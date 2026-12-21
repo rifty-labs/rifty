@@ -11,9 +11,3 @@ export default function createNodeStreamCore(
   bind: (id: string) => unknown,
   process: object,
 ): (id: string) => unknown;
-/** Node's lib/zlib.js over a core (`require` its loader), anew per call (`../zlib.ts`). */
-export function evaluateNodeZlib(
-  require: (id: string) => unknown,
-  internalBinding: (id: string) => unknown,
-  process: object,
-): Record<string, unknown>;

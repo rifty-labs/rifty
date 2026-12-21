@@ -52,8 +52,12 @@ const GROUPS = {
     // The engine and its WASM, the group's own file.
     sources: /\/runtime-js\/src\/(?:zlib-engine\/|builtins\/zlib\.ts)/u,
     // io's packed files hold the core beside them: their bytes, not their sources. Node's lib/zlib.js
-    // (`evaluateNodeZlib`) and the constants table, each by strings only it has.
-    text: [/have should not go down/u, /BROTLI_MODE_FONT|BROTLI_PARAM_LARGE_WINDOW/u],
+    // (`evaluateNodeZlib`), the constants table and `createNodeZlib`, each by strings only it has.
+    text: [
+      /have should not go down/u,
+      /BROTLI_MODE_FONT|BROTLI_PARAM_LARGE_WINDOW/u,
+      /node-zlib: no internalBinding/u,
+    ],
     absent: 'zlibAbsent',
     capability: 'zlib',
   },
@@ -210,6 +214,43 @@ async function heldSources(inputs, pattern) {
     for (const source of await sourcesOf(input)) if (pattern.test(`/${source}`)) held.push(source);
   }
   return held;
+}
+
+/**
+ * The stock no-COI owner composes zlib: its JS (each `text` of the group) is fetched with the zlib
+ * group, beside opening, never in the start set ready waits for (ADR-0616, ADR-0620). Over the packed
+ * consumer's toolchain row (`measure-bundles.mjs`): its start set (`eager`) and runner. And io's
+ * packed zlib entry imports no file of its `dist`: one it shared with the root would be a chunk of
+ * its own, one more request at start for a host loading `dist` unbundled.
+ */
+export async function provePackedZlibOutOfStartSet(root, report) {
+  const zlibEntry = await readFile(
+    resolve(root, 'node_modules/@riftydev/io/dist/internal/zlib.js'),
+    'utf8',
+  );
+  assert.deepEqual(
+    zlibEntry.match(/(?:\bfrom|^import)\s*['"][^'"]+['"]/gmu) ?? [],
+    [],
+    "io's dist/internal/zlib.js imports a file of io's dist",
+  );
+  const row = report.rows.find(({ name }) => name === 'toolchain');
+  const holding = async (paths, pattern) => {
+    const held = [];
+    for (const path of paths)
+      if (pattern.test(await readFile(resolve(root, `.${path}`), 'utf8'))) held.push(path);
+    return held;
+  };
+  for (const pattern of GROUPS.zlibBuiltins.text) {
+    assert.deepEqual(
+      await holding(row.eager, pattern),
+      [],
+      `zlib's JS (${pattern}) is in the no-COI owner's start set`,
+    );
+    assert(
+      (await holding(row.runner.eager, pattern)).length > 0,
+      `zlib's JS (${pattern}) is not fetched with the no-COI owner's program`,
+    );
+  }
 }
 
 /**

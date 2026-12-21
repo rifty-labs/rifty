@@ -28,6 +28,15 @@ Live Node 24.16.0 under a Linux PTY: `npm run` child prints
 Not closed by the worker-child TTY inheritance work (`t3/terminal-tty-inherit`):
 this child is not a guest `child_process` spawn.
 
+stdout/stderr (PR #982 review, code trace; repro not run): the child's `NodeProcess(spec)` keeps
+bare writers (`makeStdioWriter` sets no `TTY_STREAMS`), and the child calls neither
+`runNodeEntry` nor `refreshRuntimeJsProcessBuiltin`, so with `stdoutIsTTY: true`
+`applyTtyShape` sets `isTTY` but not the `tty.WriteStream` prototype: no `getColorDepth`/
+`hasColors`, and `util.styleText` takes the bare `isTTY` path. Repro to run: the template's
+exact `dev` (`directNodeServerCommand`) printing `[process.stdout instanceof
+require('tty').WriteStream, typeof process.stdout.getColorDepth]` (Node under a PTY:
+`[true,"function"]`).
+
 ## Next
 
 Give the dev-server child the run's `ctx.terminalInput` exactly as the node

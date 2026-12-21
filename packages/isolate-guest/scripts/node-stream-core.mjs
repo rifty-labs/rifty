@@ -1,7 +1,7 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
- * One realm, one core. Seven modules, by exact path; a path the build did not reach or an anchor it did
+ * One realm, one core. Eight modules, by exact path; a path the build did not reach or an anchor it did
  * not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const IO_INDEX = `${ROOT}packages/io/src/index.ts`;
 const IO_STREAMS = `${ROOT}packages/io/src/streams/host.ts`;
 const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
+const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
@@ -22,7 +23,7 @@ const OPEN_FILE = `${ROOT}packages/isolate-guest/src/guest/open-file.ts`;
 const GUEST_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-streams.ts`;
 
 const MARK = '__RIFTY_NODE_STREAM_CORE__';
-/** The generated file's one import: io's primordials, which the inserted text takes as its parameter. */
+/** The generated core's one import: io's primordials, which the inserted text takes as its parameter. */
 const IMPORT =
   "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n";
 /** `text` cut at the only match of `anchor`. */
@@ -65,6 +66,11 @@ const LOADS = {
     contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,
     loader: 'js',
   }),
+  // lib/zlib.js's own file: its text goes in with the core's, in one expression.
+  [CORE_ZLIB]: () => ({
+    contents: "export { evaluateNodeZlib } from './node-streams.js';\n",
+    loader: 'js',
+  }),
 };
 
 export const nodeStreamCore = {
@@ -99,16 +105,18 @@ export const nodeStreamCore = {
 };
 
 /**
- * The generated module (strict, as an ES module is) as one expression of its import: its two
- * functions, the core's factory and Node's lib/zlib.js over a core.
+ * The two generated modules (strict, as an ES module is) as one expression of the core's import: their
+ * two functions, the core's factory and Node's lib/zlib.js over a core (which imports nothing).
  */
-export function coreExpression(text) {
+export function coreExpression(text, zlibText) {
   const own = cut(text, IMPORT, CORE).join('');
-  const [head, tail] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
-  const [core, zlib] = cut(tail, /^export (?=function evaluateNodeZlib\()/m, CORE);
-  return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}${core}${zlib}return { createNodeStreamCore, evaluateNodeZlib };\n})`;
+  const [head, core] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
+  const [zlibHead, zlib] = cut(zlibText, /^export (?=function evaluateNodeZlib\()/m, CORE_ZLIB);
+  return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}${core}${zlibHead}${zlib}return { createNodeStreamCore, evaluateNodeZlib };\n})`;
 }
 
-/** The bundle with the generated core's text, as generated, in place of the mark. */
+/** The bundle with the generated files' text, as generated, in place of the mark. */
 export const withStreamCore = (bundle) =>
-  cut(bundle, MARK, 'the bundle').join(coreExpression(readFileSync(CORE, 'utf8')));
+  cut(bundle, MARK, 'the bundle').join(
+    coreExpression(readFileSync(CORE, 'utf8'), readFileSync(CORE_ZLIB, 'utf8')),
+  );

@@ -244,7 +244,7 @@ const MODULES = {
 /**
  * Of Node's `internalBinding('constants').zlib`, what the core reads: `ZLIB_FAILURES` (adapters.js:94),
  * `Z_NEED_DICT` and every negative code, Node's values and order. The whole table comes with zlib
- * (`zlib.ts`): a core without it carries none (ADR-0616).
+ * (`../zlib.ts`): a core without it carries none (ADR-0616).
  */
 const ZLIB_FAILURE_CODES = {
   __proto__: null,
@@ -301,7 +301,7 @@ const INTERNAL = {
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
   types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
   uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
-  // The engine is runtime-js's (ADR-0573): `zlib.ts` binds it with Node's lib/zlib.js, never the core.
+  // The engine is runtime-js's (ADR-0573): `../zlib.ts` binds it with Node's lib/zlib.js, never the core.
   zlib: /* @__PURE__ */ gap('zlib engine binding'),
 } as unknown as Table;
 

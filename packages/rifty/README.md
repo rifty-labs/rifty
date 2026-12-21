@@ -310,6 +310,132 @@ means no flush-count event; failures never synthesize completion. These are sepa
 operation counts, not a percentage of the whole opening. Dispose/restart cancels
 old requests; their late frames cannot update the replacement operation.
 
+### One namespace across tabs
+
+A `storage.namespace` has one owner per origin; it cannot be taken, only released by
+its owner (ADR-0428). The replica writer guard is the lock; a waiting `createSandbox`
+polls it, unordered. A tab asks the owner to release over a `BroadcastChannel`, the
+owner answers busy or flushes and disposes, the asker opens. Host code, run as is by
+`tests/no-coi/namespace-handover.spec.ts`:
+
+<!-- namespace-holder recipe -->
+```js
+import { createSandbox, sandboxErrorKind } from '@riftydev/sdk';
+
+export function namespaceHolder(options, { isBusy = () => false, onReleased = () => {}, answerMs = 1000 } = {}) {
+  // Memory has no guard and keeps no files for the next tab.
+  if (options.storage?.persistence !== 'required') throw new Error("namespaceHolder needs storage.persistence 'required'");
+  const channel = new BroadcastChannel(`rifty-namespace:${options.storage.namespace}`);
+  let sandbox = null; // set only while this tab owns the namespace
+  let jobs = Promise.resolve(); // this tab's take() and release() calls, one at a time, each to its end
+  function queue(job) {
+    const run = jobs.then(job);
+    jobs = run.catch(() => {});
+    return run;
+  }
+  const release = () => queue(async () => {
+    const owned = sandbox;
+    if (owned === null) return 'free';
+    if (isBusy()) return 'busy'; // the host's own turn
+    sandbox = null; // nothing new starts on it
+    try {
+      await owned.fs.flush(); // refuses busy only during a project command
+    } catch (error) {
+      const kind = sandboxErrorKind(error);
+      if (kind !== undefined) {
+        sandbox = owned; // a refusal: this tab keeps it
+        return kind;
+      } // no kind: disposed, its Worker gone or replaced: nothing to keep
+    }
+    owned.dispose();
+    onReleased();
+    return 'released';
+  });
+  channel.onmessage = async ({ data }) => {
+    if (data.type === 'release' && sandbox !== null)
+      channel.postMessage({ type: await release(), id: data.id });
+  };
+  // Resolves once the answer is known; the job ends when its opening settles.
+  const take = () => new Promise((answered, failed) => queue(async () => {
+    if (sandbox !== null) return answered({ answer: 'owned' });
+    const answer = await ask();
+    if (answer !== 'released' && answer !== 'no-answer') return answered({ answer });
+    const opening = createSandbox(options); // waits for the guard
+    const settled = opening.then((opened) => { sandbox = opened; }, () => {});
+    answered({ answer, opening });
+    await settled;
+  }).catch(failed));
+  function ask() {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => done('no-answer'), answerMs);
+      const done = (type) => {
+        clearTimeout(timer);
+        channel.removeEventListener('message', onAnswer);
+        resolve(type);
+      };
+      const onAnswer = ({ data }) => data.id === id && data.type !== 'release' && done(data.type);
+      channel.addEventListener('message', onAnswer);
+      channel.postMessage({ type: 'release', id });
+    });
+  }
+  return { take, release, get sandbox() { return sandbox; } };
+}
+```
+
+`take()` answers `owned` (this tab already owns), `released` or `no-answer` (both with
+an `opening`), or `busy` (or another `sandboxErrorKind`: the owner keeps it) without
+opening anything; a refusal that arrives after `answerMs` comes too late, the tab has
+already opened. `no-answer` = no tab answered in time: the namespace is free, or its
+owner has no listener, is mid-release to another tab, has its own opening pending,
+is still in synchronous guest code (below), or its page is hung (frozen: not
+produced, see below). Its opening then gets the
+namespace or rejects at `startupTimeoutMs` (or 30 s, the guard's own deadline, if
+sooner), `occupied` when it was waiting for the guard. Two takers at once: the guard
+admits one, the other waits the same way. A started opening cannot be cancelled;
+meanwhile the tab can be admitted.
+For a non-`blob:` `workerUrl`, `opening.runtime.on` attached after `take()` resolves
+misses `worker-spawned` only.
+
+`release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
+`isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
+One tab's `take()` and `release()` calls, the release a request asks for included, run
+one at a time in call order, each to its end (a `take()` until its opening settles): a
+`take()` after a `take()` that opened answers `owned`, a `release()` after a `take()`
+releases what it opened, and a request that arrives while this tab's own opening is pending is
+not answered (`no-answer` above).
+A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
+`runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
+released on the next request or `release()`; until then `take()` answers `owned`: after
+an `exit` with `reason: 'error'`, call `release()`, then `take()`.
+The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
+`runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
+has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
+waits at the guard, `occupied` if the loop outlasts its deadline (above). The loop
+finishes, then release; a loop that never yields holds the namespace, and this tab's
+later calls, until its page goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
+
+The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
+only while a project command (`project.run`, its `npm install` included), a `project.fs`
+call or a resident's launch runs; not during `toolchain.install`, `runBin`,
+`runtime.eval` or a running resident from `startBin`: release kills what awaits I/O or
+timers there (the taker starts its own resident).
+Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
+back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
+answers; ending ownership with `release()`; the UI of a tab that released
+(`onReleased`); `isBusy` and `onReleased` that never throw (a throw rejects
+`release()` and leaves a request unanswered). A write in flight at `dispose()` rejects `WorkerTerminated` with unknown
+effects; `release()` flushes every write started before it.
+
+Measured 2026-12-20, Chromium 148.0.7778.96 headless, macOS, Apple M3 Pro, 20 files
+(spread, not a bound): flush of an idle owner < 1 ms; its `dispose()` → taker's
+`storage-admitted` 7–25 ms, resolved 18–36 ms; owner with a resident, a command or a
+write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded or
+navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
+`waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
+frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
+not produced: `Page.setWebLifecycleState` left the page running.
+
 ### Original npm and npx (provisional, no COI)
 
 For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`

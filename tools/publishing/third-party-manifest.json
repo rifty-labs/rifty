@@ -178,7 +178,7 @@
       "changes": "lib/browser.js patched at exact anchors, tools/shadow-registry/tools/generate-esbuild-runtime.ts"
     },
     "packages/io/src/streams/node/generated": {
-      "files": ["node-streams.js", "node-webstreams.js", "node.LICENSE"],
+      "files": ["node-streams.js", "node-webstreams.js", "node-zlib.js", "node.LICENSE"],
       "name": "node",
       "version": "v24.16.0",
       "license": "MIT",
@@ -192,6 +192,7 @@
     "packages/runtime-js/src/builtins/path-node/generated/sources.json",
     "packages/io/src/streams/node/generated/node-streams.d.ts",
     "packages/io/src/streams/node/generated/node-webstreams.d.ts",
+    "packages/io/src/streams/node/generated/node-zlib.d.ts",
     "packages/io/src/streams/node/generated/sources.json",
     "packages/isolate-guest/src/guest/exodus-bytes/generated/sources.json",
     "packages/isolate-guest/src/guest/exodus-bytes/generated/text-decoder.d.ts",

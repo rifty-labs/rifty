@@ -23,7 +23,8 @@
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
     "./internal": "./src/util/index.ts",
-    "./streams/node": "./src/streams/node/index.ts"
+    "./streams/node": "./src/streams/node/index.ts",
+    "./internal/zlib": "./src/streams/zlib.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -43,6 +44,10 @@
       "./internal": {
         "types": "./dist/internal.d.ts",
         "import": "./dist/internal.js"
+      },
+      "./internal/zlib": {
+        "types": "./dist/internal/zlib.d.ts",
+        "import": "./dist/internal/zlib.js"
       }
     }
   },
