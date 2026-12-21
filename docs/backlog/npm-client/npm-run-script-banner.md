@@ -40,3 +40,7 @@ claimed transcript or tool comparing `npm run` output, or the next npm
 CLI unit. Parity first against npm 11.17.0: banner bytes with/without
 name/version, pre/post steps, forwarded args (`npm run x -- --y`),
 `--silent`/`-s` suppression, and the stream (stdout).
+
+On a terminal npm 11.21.3 also draws its progress spinner on stderr (`lib/utils/display.js`
+Progress.dots after 200 ms, each frame erased by `\x1b[1G\x1b[0K`); rifty's shell `npm` draws
+none. `tests/browser-unit/sh-script-files.spec.ts` excludes the frames with the banner.

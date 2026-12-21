@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
@@ -10,8 +9,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -20,13 +17,13 @@ import {
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
 import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { terminalLineRaw } from '../fixtures/terminal-oracle.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
-import { PTY_SESSION_ENV } from './fixtures/pty-session-env.ts';
 
 const files = {
   'package.json': `${JSON.stringify({ name: 'app', private: true, dependencies: { semver: semver.version }, scripts: { probe: 'pnpm --version && node hello.cjs && semver 1.2.3' } })}\n`,
@@ -209,21 +206,14 @@ function nativeTerminal(dir: string, registry: Registry, app: Record<string, str
     mkdirSync(dirname(join(cwd, name)), { recursive: true });
     writeFileSync(join(cwd, name), text);
   }
-  const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
   return async (line) => {
-    const env = { ...registry.env, PATH: bin, ...PTY_SESSION_ENV };
-    const { stdout } = await promisify(execFile)(
-      '/usr/bin/python3',
-      ['-I', pty, line, JSON.stringify(env)],
-      {
-        cwd,
-        env,
-        timeout: 60_000,
-        maxBuffer: 8 * 1024 * 1024,
-      },
-    );
-    const result = JSON.parse(stdout);
-    expect(result.code, result.stderr + result.stdout).toBe(0);
+    // The bytes as written: the caller renders them on a screen.
+    const result = await terminalLineRaw(line, {
+      cwd,
+      env: { ...registry.env, PATH: bin },
+      timeout: 60_000,
+    });
+    expect(result.status, result.stderr + result.stdout).toBe(0);
     return { stdout: result.stdout, stderr: result.stderr };
   };
 }
@@ -320,8 +310,7 @@ const textOf = (screens: Record<string, { stdout: string; stderr: string }>) =>
       { stdout: unstyled(stdout), stderr: unstyled(stderr) },
     ]),
   );
-// Declared (`backlog/terminal/console-auto-colour.md`): Node's console colours a number on a
-// colour TTY (`200` yellow); rifty's console never colours.
+// Node's console colours a number on a colour TTY (`200` yellow); rifty's the same screen.
 const NODE_CONSOLE_200 = '200 hello express ⟦0:16777216.3.0.-1.0.0.0.0.0.0.0.0 3:⟧\n█';
 
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
@@ -384,8 +373,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
       await workbench.dispose();
-      const plain = out('200 hello express');
-      expect(actual).toEqual({ ...expected, before: plain, after: plain });
+      expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
       await closeOwner(page);
@@ -412,9 +400,11 @@ const sessionFiles = {
 };
 const SESSION_ENV_LINE = `node -p "[process.env.TERM, process.env.COLORTERM, process.env.LANG].join(' ')"`;
 // The session's colour depth (`tty-colors.ts`): strings only, a console number is the console's
-// colour (`backlog/terminal/console-auto-colour`).
+// colour (parity `console/colors-*`).
 const DEPTH_LINE = `node -e "process.stdout.write([process.stdout.getColorDepth(), process.stderr.hasColors(256), 'getColorDepth' in process.stdin].join(' '))"`;
 const STYLE_LINE = `node -e "console.log(require('util').styleText(['bold', 'red'], 'styled'), 'plain')"`;
+// `node -p` prints through the global console: an object coloured on the session's terminal.
+const PRINT_LINE = `node -p "({ a: 1, s: 'x' })"`;
 
 test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY session does', async ({
   page,
@@ -442,6 +432,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     const pack = await shown('npm pack ./lib');
     const dumb = await shown('TERM=dumb node -p process.env.TERM');
     const unset = await shown('env -u TERM node -p "String(process.env.TERM)"');
+    const printed = await shown(PRINT_LINE);
     const depth = await shown(DEPTH_LINE);
     const depthDumb = await shown(`TERM=dumb ${DEPTH_LINE}`);
     const style = await shown(STYLE_LINE);
@@ -459,7 +450,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     await reopen?.();
     const reopened = await shown(SESSION_ENV_LINE);
     return {
-      ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset },
+      ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset, printed },
       ...{ depth, depthDumb, style, stylePiped, styleForced, styleNoColor },
       ...{ pnpmInstall, list, listDumb, listPiped, reopened, npmRequests, pnpmRequests },
     };
@@ -487,6 +478,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
       reopened: out('xterm-256color truecolor en_US.UTF-8'),
     });
     expect(expected.pack.stderr).toContain('📦  lib@1.0.0');
+    expect(expected.printed.stdout).toMatch(styled);
     expect(expected.pnpmInstall.stdout).toMatch(styled);
     expect(expected.list.stdout).toMatch(styled);
     expect(expected.listDumb.stdout).not.toMatch(styled);

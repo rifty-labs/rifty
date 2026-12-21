@@ -42,7 +42,7 @@ import type { ParityCase } from '../../src/types.ts';
  *
  * Output discipline (same as the sibling sqlite cases): every assertion prints a
  * STRING argument (`'tag:' + JSON.stringify(...)`), so the rifty console-capture
- * (`formatArgs`) and Node's `console.log` emit the SAME bytes — the comparison is
+ * (`installConsole`) and Node's `console.log` emit the SAME bytes — the comparison is
  * on the serialised row set, not on inspect formatting.
  *
  * SQL-literal note (same as the sibling cases): SINGLE-quoted string literals are

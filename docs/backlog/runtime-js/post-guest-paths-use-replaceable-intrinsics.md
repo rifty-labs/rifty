@@ -84,6 +84,10 @@ Node's stdout too: corpus `stdio-sink-replaced Buffer.from, a hex write`). Sampl
 `console.*` with plain arguments (before: a throwing `Buffer.from` left the core's `writing` set and lost all later
 output, exit 0). `console.ts`'s own maps and argument pass read captures too. Left, off the sink:
 - `console.*`'s format/inspect (rifty's `util`: `String.prototype.slice/indexOf`, … read live; on `main` too);
+- `console.table` (PR #995 port of Node's `table`): a missing cell reads `cells[r] ?? ''`, so an
+  `Array.prototype[n]` getter fills it (Node's `cli_table` checks own properties: blank); its
+  `properties` check is `ArrayIsArray` alone, so a Proxy whose `length` trap throws passes (Node's
+  `validateArray` reads `length` and throws);
 - io's `Buffer` codec wherever it runs: a write in a spelling `handleWriteReq` does not take natively (`'hex'`,
   `'base64'`, `'UTF-8'`, `'UTF8'`, …) under a replaced `String.prototype.charCodeAt` (`'UTF-8'`: `TextEncoder.prototype.encode`)
   loses the line and all later output, Node prints (corpus ceiling `stdio-sink-replaced String.prototype.charCodeAt, a hex

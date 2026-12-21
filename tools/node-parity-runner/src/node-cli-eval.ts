@@ -588,8 +588,9 @@ export function createNodeCliEvalCapture(): {
   };
 }
 
+// Colours stay: they are output (`console/colors-eval-print`).
 function normaliseText(text: string, replacements: Readonly<Record<string, string>>): string {
-  let out = text.replace(/\r\n/gu, '\n').replace(ANSI_SGR, '');
+  let out = text.replace(/\r\n/gu, '\n');
   for (const [from, to] of Object.entries(replacements)) {
     if (from.length > 0) out = out.replaceAll(from, to);
   }

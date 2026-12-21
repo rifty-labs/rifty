@@ -262,7 +262,13 @@ for (const [method, cancel] of [
         events.filter((e) => e === 'worker'),
         JSON.stringify(events),
       ).toHaveLength(shell ? 2 : dirty ? 4 : 3);
-      expect(result).toEqual({ code: 0, out: dirty ? 'next true' : 'next false' });
+      // Node 24.16.0 on a terminal (tests/fixtures/pty.py, PTY_SESSION_ENV): the inherited
+      // spawnSync child's console colours its boolean; execSync's captured bytes are plain.
+      const next = dirty ? 'next true' : 'next false';
+      expect(result).toEqual({
+        code: 0,
+        out: method === 'spawnSync' ? 'next \x1b[33mfalse\x1b[39m' : next,
+      });
     } finally {
       release();
       await observed.dispose();

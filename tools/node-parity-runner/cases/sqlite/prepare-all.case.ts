@@ -28,7 +28,7 @@ import type { ParityCase } from '../../src/types.ts';
  *     no-rows case must be `[]`, not `null`/`undefined`/a thrown error.
  *
  * Output discipline: every assertion prints `JSON.stringify(rows)` (a STRING
- * argument), so the rifty console-capture (`formatArgs`) and Node's
+ * argument), so the rifty console-capture (`installConsole`) and Node's
  * `console.log` emit the SAME bytes — the comparison is on the serialized row
  * shape, not on inspect formatting. BigInt would make `JSON.stringify` throw,
  * so the `setReadBigInts(false)` plain-number assertion also implicitly proves

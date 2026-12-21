@@ -32,7 +32,8 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
@@ -51,6 +52,7 @@ import {
 
 const utf8 = new TextDecoder();
 const reflectApplyPrimordial = Reflect.apply;
+const PromisePrimordial = Promise;
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
 
@@ -67,12 +69,17 @@ function publishMainModule(module: object): void {
 }
 
 interface NodeEvalTerminalProcess {
-  writeStdout(chunk: string): void;
+  /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */
+  printer(): (value: unknown) => void;
+  /** The global console's options for stdout (a promise's `-p` line). */
+  printOptions(): InspectOptions;
   writeStderr(chunk: string): void;
   terminateFatal(reason: unknown): unknown;
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
+  // Node's `require('internal/console/global')`: the console the program started with.
+  const programConsole = globalThis.console as unknown as { readonly log: unknown };
   const process = (
     globalThis as typeof globalThis & {
       process?: {
@@ -84,23 +91,23 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
   ).process;
   const stdout = process?.stdout;
   const stderr = process?.stderr;
-  const writeStdout = stdout?.write;
   const writeStderr = stderr?.write;
   const exit = process?.exit;
   if (
     process === undefined ||
     stdout === undefined ||
     stderr === undefined ||
-    typeof writeStdout !== 'function' ||
     typeof writeStderr !== 'function' ||
     typeof exit !== 'function'
   ) {
     throw new Error('node eval requires the active process stdout, stderr, and exit');
   }
   return {
-    writeStdout(chunk) {
-      reflectApplyPrimordial(writeStdout, stdout, [chunk]);
+    printer() {
+      const log = programConsole.log as (value: unknown) => void;
+      return (value) => reflectApplyPrimordial(log, undefined, [value]);
     },
+    printOptions: () => autoInspectOptions(stdout),
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
@@ -282,14 +289,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         throw projectNodeEvalError(error, opts.source, 'sync', compiler);
       printCompletion = false;
     }
+    const print = printCompletion ? terminalProcess.printer() : undefined;
     registerNodeEvalDrainLifecycle({
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
-        if (!printCompletion) return;
-        const now = formatNodeEvalPrintValueNow(completion);
-        if (now !== null) return void terminalProcess.writeStdout(`${now}\n`);
+        if (print === undefined) return;
+        if (!(completion instanceof PromisePrimordial)) return void print(completion);
+        const promise = completion;
         return (async () => {
-          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion)}\n`);
+          const options = terminalProcess.printOptions();
+          print(await formatNodeEvalPrintValue(promise, options));
         })();
       },
       projectUnhandled: (reason, origin) =>

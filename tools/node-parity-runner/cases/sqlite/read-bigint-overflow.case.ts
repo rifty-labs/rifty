@@ -41,7 +41,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Output discipline (same as the sibling cases): every assertion prints a STRING
  * argument — either `'tag:' + String(value)` for the no-throw reads or
  * `'tag:' + err.constructor.name + ':' + err.code` for the throws — so the rifty
- * console-capture (`formatArgs`) and Node's `console.log` emit the SAME bytes.
+ * console-capture (`installConsole`) and Node's `console.log` emit the SAME bytes.
  * A throw is caught and serialised (name + code), never allowed to crash the
  * process (which would make the Node child exit non-zero and the case error out
  * instead of comparing).

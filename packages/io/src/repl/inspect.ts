@@ -671,10 +671,6 @@ function formatSet(
   return `${referencePrefix(set, context)}Set(${set.size}) { ${items.join(', ')} }`;
 }
 
-export function formatArgs(args: readonly unknown[]): string {
-  return args.map((a) => (typeof a === 'string' ? a : inspect(a))).join(' ');
-}
-
 type PromiseSnapshot =
   | { readonly kind: 'pending' }
   | { readonly kind: 'fulfilled'; readonly value: unknown }
@@ -694,31 +690,29 @@ async function snapshotPromise(promise: Promise<unknown>): Promise<PromiseSnapsh
   return snapshot;
 }
 
-function formatNodeEvalRejectedReason(reason: unknown): string {
-  if (!(reason instanceof Error)) return inspect(reason);
+function formatNodeEvalRejectedReason(reason: unknown, options: InspectOptions): string {
+  if (!(reason instanceof Error)) return inspect(reason, options);
   const stack = reason.stack ?? `${reason.name}: ${reason.message}`;
   const title = stack.split('\n', 1)[0] ?? `${reason.name}: ${reason.message}`;
   const frame = /(?:^|\n)\s+at (?:eval \()?\[eval\]:(\d+):(\d+)\)?(?:\n|$)/u.exec(stack);
-  if (frame === null) return inspect(reason);
+  if (frame === null) return inspect(reason, options);
   return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
 }
 
-const formatPrintPlain = (value: unknown): string =>
-  typeof value === 'string' ? value : inspect(value);
-
-/** `-p`'s line for a value read at once; null for a promise (its state needs a snapshot turn). */
-export function formatNodeEvalPrintValueNow(value: unknown): string | null {
-  return value instanceof PromiseConstructorPrimordial ? null : formatPrintPlain(value);
-}
-
-/** Node CLI `-p`'s deferred one-argument console formatting. */
-export async function formatNodeEvalPrintValue(value: unknown): Promise<string> {
-  if (!(value instanceof PromiseConstructorPrimordial)) return formatPrintPlain(value);
+/**
+ * Node CLI `-p`'s line for a promise, `options` the console's for stdout: Node's `log` reads its
+ * state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
+ */
+export async function formatNodeEvalPrintValue(
+  value: Promise<unknown>,
+  options: InspectOptions,
+): Promise<string> {
   const snapshot = await snapshotPromise(value);
-  if (snapshot.kind === 'pending') return 'Promise { <pending> }';
-  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value)} }`;
-  const reason = formatNodeEvalRejectedReason(snapshot.reason).replaceAll('\n', '\n  ');
-  return `Promise {\n  <rejected> ${reason}\n}`;
+  const s = options.colors ? stylizeWithColor : stylizeNoColor;
+  if (snapshot.kind === 'pending') return `Promise { ${s('<pending>', 'special')} }`;
+  if (snapshot.kind === 'fulfilled') return `Promise { ${inspect(snapshot.value, options)} }`;
+  const reason = formatNodeEvalRejectedReason(snapshot.reason, options).replaceAll('\n', '\n  ');
+  return `Promise {\n  ${s('<rejected>', 'special')} ${reason}\n}`;
 }
 
 inspect.colors = inspectColors;
