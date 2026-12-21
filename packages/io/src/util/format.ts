@@ -52,7 +52,7 @@ function formatWithInspectOptions(
         else if (typeof arg === 'bigint') result += `${arg}n`;
         else if (typeof arg !== 'object' || arg === null || !hasBuiltInToString(arg))
           result += StringPrimordial(arg);
-        else result += inspectImpl(arg, { ...inspectOptions, depth: 0 });
+        else result += inspectImpl(arg, { ...inspectOptions, depth: 0, colors: false });
         break;
       case 'd':
       case 'i':
