@@ -26,6 +26,12 @@ export const MODULES = [
  * Every one a function in Node, so a stand-in (`fetchAbsent`, ADR-0621 §2 applied to globals).
  */
 export const GLOBALS = { fetch: ['Request', 'Response', 'Headers', 'FormData', 'fetch'] };
+/**
+ * Of those, the ones whose call and `new` give a promise in Node, a failure as its rejection (WebIDL
+ * promise-returning; Node's `fetch` is a plain function, so its shape cannot tell): flag 16, the
+ * stand-in rejects (ADR-0621, cut U1).
+ */
+export const PROMISE_GLOBALS = ['fetch'];
 /** A module's keys, each in a fresh child: loading one builtin adds keys to another (`node:crypto`
  * adds `defaultCipherList` to `node:constants`), so this process' own reads follow import order.
  * `process`'s also follow how Node was started (IPC `send`, `--no-warnings` `noProcessWarnings`, a
@@ -61,7 +67,7 @@ function isConstructor(fn) {
 /**
  * A function's shape for its stand-in (ADR-0621 §2): `[length, flags, name, statics]`, flags 1 =
  * constructor, 2 = the module's member is an accessor (set by the caller), 4 = read-only
- * `prototype`, 8 = async; name `null` = the key;
+ * `prototype`, 8 = async, 16 = returns a promise (`PROMISE_GLOBALS`); name `null` = the key;
  * statics = its own keys after `length`/`name` in order, each `[key, attrs, value]`, attrs 1
  * writable, 2 enumerable, 4 configurable, value 0 (not a function) or a shape. `seen`: functions
  * met so far; a second meeting other than a module-level alias needs another shape.
@@ -194,7 +200,9 @@ export async function readExports() {
       const d = Object.getOwnPropertyDescriptor(globalThis, key);
       if (!d || !('value' in d) || typeof d.value !== 'function')
         throw new Error(`globalThis.${key}: not a function by data: absence needs another shape`);
-      return shapeOf(d.value, `globalThis.${key}`, key, seen);
+      const shape = shapeOf(d.value, `globalThis.${key}`, key, seen);
+      if (PROMISE_GLOBALS.includes(key)) shape[1] |= 16;
+      return shape;
     });
     const json = JSON.stringify(shapes);
     if (/['\\]/u.test(json)) throw new Error(`${capability} globals: a quote in a shape`);

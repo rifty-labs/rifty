@@ -129,15 +129,18 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   modules import runtime-js `nodeFetch` (`./internal/worker-realm`) statically and hand it where
   `installRuntimeGlobals` and the child's install ran it, so no request, `import()` or await is added,
   install order unchanged. Required, not `fn | undefined`: the absence is io's `fetchAbsent` (ADR-0621
-  correction), listed as `netAbsent` is; base holding the stand-ins would ship them in stock (#969).
+  amendment), listed as `netAbsent` is; base holding the stand-ins would ship them in stock (#969).
   Every realm keeps (`builtins/fetch-globals.ts`): the host's fetch at `HOST_FETCH` (io `fetchHost`:
   snapshot asset, twin registry, QuickJS; twin delivery uses the boot's captured `host.fetch`), Node's
   web stream globals, the Blob keepalive, the streaming-Wasm ceilings (independent of the classes:
   they throw by name whatever `fetch` is). io's `host-fetch.ts` is rifty's resource I/O, not a guest
-  value. Without fetch, `NODE_NETWORK_FETCH` stays unset: net's `node:http` egress falls back to
-  `globalThis.fetch`, the stand-in, so net without fetch fails each request naming 'fetch' (by
-  reading; no set has net). The generic `startRuntimeWorker(opfs, fetch)` takes it too; no check of
-  its own (a missing one throws at boot). Stock, bench `--runs 0` against base c0d1111de, both
+  value. Net is built on Node's fetch classes, client and server: its `node:http` egress
+  (`NODE_NETWORK_FETCH`, unset without fetch, falls back to `globalThis.fetch`), the registry route,
+  `IncomingMessage`/`ServerResponse` and the preview port construct `Request`/`Headers`/`Response`.
+  So with `fetchAbsent` each request, each local `http.get` and each preview dispatch fails by name,
+  naming 'fetch' (reviewers' Node probes, by reading; no set has net): F3 is one-way, a composition
+  with net needs fetch. The generic `startRuntimeWorker(opfs, fetch)` takes it too; no check of
+  its own (a missing one throws at boot: `TypeError`, `part is not a function`). Stock, bench `--runs 0` against base c0d1111de, both
   routes, memory and OPFS: same files in the same order at every stage; start set +4 B min / −8
   gzip; until built −1.09 KB min / +0.38 gzip: undici's classes (113 KB min) move between two runner
   chunks owner and child both fetch until built. COI packed consumer: `@riftydev/runtime-js/worker`

@@ -18,7 +18,7 @@ import { expect, test } from './fixtures/test.ts';
  * (ADR-0622). The set without zlib (that worker's `?zlib=none`): both realms take `node:zlib` and
  * throw by name on a call and on a constants read. And without the shell: both realms exec a file
  * as stock and Node, and refuse `sh` by every way in and sh's commands by name (ADR-0622 row 5).
- * Without Node's fetch: both realms read its globals in Node's shape, each use throws by name, a
+ * Without Node's fetch: both realms read its globals in Node's shape, each use fails by name, a
  * program that only feature-tests them runs.
  */
 const root = process.cwd().replaceAll('\\', '/');
@@ -525,7 +525,10 @@ try {
 } catch (error) {
   lines.push(\`try await fetch(): caught \${said(error)}\`);
 }
-lines.push(\`instantiateStreaming(fetch()): \${await use(() => WebAssembly.instantiateStreaming(fetch('/m.wasm').catch((error) => { throw error; })))}\`);
+// Handled apart: the ceiling never reads its argument, so it would leave the rejection unhandled.
+const wasm = fetch('/m.wasm');
+wasm.catch(() => {});
+lines.push(\`instantiateStreaming(fetch()): \${await use(() => WebAssembly.instantiateStreaming(wasm))}\`);
 lines.push(\`instantiateStreaming: \${await use(() => WebAssembly.instantiateStreaming(new Uint8Array()))}\`);
 writeFileSync(\`/absent/fetch-\${realm}.txt\`, lines.join('\\n'));
 `;
@@ -629,14 +632,18 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
           });
         const detect = await runBin('detect', []);
         const probed = await runBin('fetch-probe', ['owner']);
-        // A run that ends by an error the program never caught: its exit or the call's rejection.
-        const ended = (name: string) =>
-          runBin(name, []).then(
-            ({ exitCode, stderr }: { exitCode: number; stderr: string }) => ({ exitCode, stderr }),
-            (error: Error) => ({ rejected: `${error.name}: ${error.message}` }),
-          );
-        const droppedOwner = await ended('dropped');
-        const droppedFork = await ended('dropped-child');
+        // A dropped promise of `fetch`. In the owner, a fatal error rejects `runBin` (ADR-0445); in
+        // the child, its exit code and stderr, which the owner passes on.
+        const droppedOwner = await runBin('dropped', []).then(
+          ({ exitCode }: { exitCode: number }) => ({ exitCode }),
+          (error: Error) => ({ rejected: `${error.name}: ${error.message}` }),
+        );
+        const stderr: string[] = [];
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stderr') stderr.push(String(event.chunk));
+        });
+        const { exitCode } = await runBin('dropped-child', []);
+        const droppedFork = { exitCode, stderr: stderr.join('') };
         return {
           coi: crossOriginIsolated,
           detect: { ...detect, wrote: await text('/absent/detect.txt') },
@@ -670,11 +677,10 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
   });
   expect(result.owner).toEqual(fetchLines);
   expect(result.child).toEqual(fetchLines);
-  // A dropped promise of `fetch` ends the process as Node's unhandled rejection: exit 1, named.
-  for (const run of [result.dropped.owner, result.dropped.child]) {
-    expect(run.exitCode, JSON.stringify(run)).toBe(1);
-    expect(run.stderr, JSON.stringify(run)).toContain(noFetchWhy);
-  }
+  // A dropped promise of `fetch` ends the program loudly, named: as any fatal error there.
+  expect(result.dropped.owner).toEqual({ rejected: `NotImplementedError: ${noFetchWhy}` });
+  expect(result.dropped.child.exitCode, JSON.stringify(result.dropped)).toBe(1);
+  expect(result.dropped.child.stderr).toContain(noFetchWhy);
   expect(workers.length).toBeGreaterThan(1);
   expect(ownerRequests.filter((url) => FETCH_SOURCE.test(repoPath(url)))).toEqual([]);
 });

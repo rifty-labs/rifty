@@ -38,9 +38,11 @@ const defineProperty = Object.defineProperty;
 const apply = Reflect.apply;
 // Read by the first group made, at load too: a top-level read of it a bundler keeps in every entry.
 let bind: typeof Function.prototype.bind;
+// The same, by `fetchAbsent`: the realm's own rejection, whatever a guest makes `Promise` later.
+let reject: (reason: unknown) => Promise<never>;
 
 /** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
- * member, 4 read-only `prototype`, 8 async; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+ * member, 4 read-only `prototype`, 8 async, 16 returns a promise (a global); a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
 type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
 
 /** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
@@ -62,6 +64,8 @@ interface Fn {
   readonly name: string;
   readonly construct: boolean;
   readonly async: boolean;
+  /** Node's call and `new` give a promise, a failure as its rejection (`fetch`). */
+  readonly promise: boolean;
   readonly statics: readonly Member[];
 }
 
@@ -82,6 +86,7 @@ function plan(shape: Shape, key: string, feature: string): Fn {
     name: shape[2] ?? key,
     construct: !!(flags & 1),
     async: !!(flags & 8),
+    promise: !!(flags & 16),
     statics,
   };
 }
@@ -142,10 +147,13 @@ function thrower(feature: string, why: string): () => never {
  * Node's function as a stand-in: its `length`, `name`, `[[Construct]]` and own keys in Node's
  * order; call and `new` throw. Bound, so no own `prototype` comes with it: Node's is an object,
  * and its read throws as any non-function member's. Node's async function: an async arrow (no
- * `prototype` either), its call a promise rejected by name, as an async function throws.
+ * `prototype` either), its call a promise rejected by name, as an async function throws. Node's
+ * promise-returning global (`fetch`, a plain function): its call and `new` a promise rejected by
+ * name, as Node's never throws.
  */
 function standIn(fn: Fn, feature: string, why: string): object {
   const use = thrower(feature, why);
+  const fail = fn.promise ? () => reject(new NotImplementedError(feature, why)) : use;
   const made = fn.async
     ? async () => use()
     : (apply(
@@ -153,9 +161,10 @@ function standIn(fn: Fn, feature: string, why: string): object {
         fn.construct
           ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
             function () {
-              use();
+              // An object: `new` gives it, as `new fetch()` gives Node's promise.
+              return fail();
             }
-          : () => use(),
+          : fail,
         [undefined],
       ) as object);
   defineProperty(made, 'length', { __proto__: null, value: fn.length } as PropertyDescriptor);
@@ -285,12 +294,13 @@ export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
 
 /**
  * Node's fetch globals in a realm whose entry leaves the `fetch` capability out (ADR-0621 §2 applied
- * to globals): each a stand-in with Node's shape, its call and `new` throwing by name. Handed in
- * place of runtime-js `nodeFetch`, assigned as it assigns Node's, over the host's: none of the
- * host's shows through.
+ * to globals): each a stand-in with Node's shape, its call and `new` failing by name (`fetch`'s in
+ * its promise, as Node's). Handed in place of runtime-js `nodeFetch`, assigned as it assigns Node's,
+ * over the host's: none of the host's shows through.
  */
 export function fetchAbsent(target: object): void {
   bind ??= Function.prototype.bind;
+  reject ??= apply(bind, Promise.reject, [Promise]) as typeof reject;
   const names = fetchGlobals.split(' ');
   const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
   const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";

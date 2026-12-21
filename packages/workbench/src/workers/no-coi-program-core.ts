@@ -45,7 +45,10 @@ export interface NoCoiOwnerProgramList {
   readonly installShell: () => void;
   /** Registry route, resident bin, ports. Absent: the list names `netAbsent`. */
   readonly net?: NoCoiNet;
-  /** Node's fetch globals (`nodeFetch`), or their absence (`fetchAbsent`): capability `fetch`. */
+  /**
+   * Node's fetch globals (`nodeFetch`), or their absence (`fetchAbsent`): capability `fetch` (cut
+   * plan F3, the manager's default, reversible).
+   */
   readonly fetch: NodeFetch;
 }
 

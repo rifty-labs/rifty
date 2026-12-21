@@ -129,7 +129,7 @@ export const testExports =
 export const testReportersExports = 'dot junit spec tap lcov';
 export const fetchGlobals = 'Request Response Headers FormData fetch';
 export const fetchGlobalsFunctions =
-  '[[1,5],[0,5,null,[["error",7,[0,0]],["json",7,[1,0]],["redirect",7,[1,0]]]],[0,5],[0,5],[1,1]]';
+  '[[1,5],[0,5,null,[["error",7,[0,0]],["json",7,[1,0]],["redirect",7,[1,0]]]],[0,5],[0,5],[1,17]]';
 
 /** Per builtin, `node:` dropped: its `<name>Exports` (ADR-0623: each links). */
 export const nodeBuiltinExports: Readonly<Record<string, string>> = {

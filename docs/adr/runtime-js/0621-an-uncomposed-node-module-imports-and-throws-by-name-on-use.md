@@ -9,16 +9,20 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > and read `undefined`. The generator now writes every builtin's names (bar Node's `_`-internal ones;
 > `process` from a fixed launch).
 
-> Correction 2026-12-20 (ADR-0622, cut U1): the rule holds for globals a capability installs. A realm
-> without capability `fetch` gets io's `fetchAbsent` in place of runtime-js `nodeFetch`: Node's
-> `Request`, `Response`, `Headers`, `FormData`, `fetch` each a §2 stand-in (shapes by §6's generator
-> from Node's globals: `fetchGlobals`, `fetchGlobalsFunctions`), assigned as `nodeFetch` assigns
-> Node's, over the host's own: no host value shows through. `typeof`, `in`, `name`, `length` read as
-> Node's; a call, `new`, a `prototype` or static read throws `NotImplementedError` (`fetch`,
-> `Response.json`, `Request.prototype`): `Not implemented: fetch (Node's fetch is not in this
-> sandbox: add the 'fetch' capability)`. Beyond §2's known differences: `fetch()` throws at the
-> call, where Node's (a plain function, not async) returns a rejected promise (unit
-> `absent-builtins-node.test.ts`, every global against Node's; `no-coi-uncomposed-module.spec.ts`).
+> Amended 2026-12-20 (ADR-0622, cut U1; capability `fetch` apart from net is cut plan F3, the
+> manager's default, reversible): the rule holds for globals a capability installs. A realm without
+> capability `fetch` gets io's `fetchAbsent` in place of runtime-js `nodeFetch`: Node's `Request`,
+> `Response`, `Headers`, `FormData`, `fetch` each a §2 stand-in (shapes by §6's generator from Node's
+> globals: `fetchGlobals`, `fetchGlobalsFunctions`), assigned as `nodeFetch` assigns Node's, over the
+> host's own: no host value shows through, the host's attributes (Node's) stay. `typeof`, `in`,
+> `name`, `length` read as Node's; a call, `new`, a `prototype` or static read throws
+> `NotImplementedError` (`Response.json`, `Request.prototype`): `Not implemented: fetch (Node's fetch
+> is not in this sandbox: add the 'fetch' capability)`. A global whose call gives a promise in Node,
+> a failure as its rejection (the generator's `PROMISE_GLOBALS`: `fetch`, a plain function, so its
+> shape cannot tell; flag 16), rejects by name at call and `new` and never throws, as #953's async
+> function: `fetch(u).catch(fallback)` runs its fallback, a dropped one ends the program as an
+> unhandled rejection (unit `absent-builtins-node.test.ts`, every global against Node's;
+> `no-coi-uncomposed-module.spec.ts`).
 
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are

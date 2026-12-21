@@ -214,7 +214,7 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
   }
 }
 
-/** Install once per child realm, beside `installFetchKeepalive`. */
+/** Install once per child realm, after its fetch globals (`installFetchGlobals`). */
 export function installHostAsyncKeepalive(
   target: HostAsyncTarget = globalThis as HostAsyncTarget,
 ): void {
