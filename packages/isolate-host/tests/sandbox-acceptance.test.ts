@@ -1277,9 +1277,21 @@ main();`;
             const fs = require('fs');
             const origAlloc = Buffer.allocUnsafe;
             let allocCalls = 0;
-            Buffer.allocUnsafe = function (n) { allocCalls++; return origAlloc(n); };
+            let allocGets = 0;
+            Object.defineProperty(Buffer, 'allocUnsafe', {
+              configurable: true,
+              get() {
+                if (++allocGets > 1) throw new Error('second allocUnsafe get');
+                return function (n) { allocCalls++; return origAlloc(n); };
+              },
+            });
             const med = fs.readFileSync('medium.bin');
-            Buffer.allocUnsafe = origAlloc;
+            Object.defineProperty(Buffer, 'allocUnsafe', {
+              configurable: true,
+              writable: true,
+              enumerable: true,
+              value: origAlloc,
+            });
             const origU8 = globalThis.Uint8Array;
             globalThis.Uint8Array = undefined;
             const st = fs.statSync('medium.bin').size;
