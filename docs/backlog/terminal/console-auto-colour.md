@@ -34,7 +34,9 @@ Also left: `console.clear()` writes nothing; Node writes `cursorTo(0, 0)` + `cle
 Declared on the global console (compat process.md «Console colours»): it writes to the stream its
 host gives (Workbench `node-entry-main`: `proc.stdout.write` read per line), so a program that puts
 another stream in `process.stdout` after its first console line gets its next lines there; Node's
-global console keeps the stream it first read. Its colours are decided by that first stream, as Node's.
+global console keeps the stream it first read. Its colours are decided by that first stream (read at
+its first line, one string included; each process its own), as Node's. `node -p` of a promise
+hands `log` its formatted line, not the promise (rifty reads a promise's state in a snapshot turn).
 
 ## Options or Next
 

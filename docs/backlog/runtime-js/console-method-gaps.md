@@ -1,0 +1,47 @@
+---
+area: runtime-js
+status: draft
+title: rifty's Console table, count/time, trace, groupIndentation and require('node:console') identity differ from Node's
+created: 2026-12-21
+why: since PR console-auto-colour the program's global console on every host is rifty's `Console` (table, count, time, trace reach the Workbench terminal), so the class's old gaps now print or throw where Node prints otherwise.
+user_story: As a developer running a script that calls `console.table(map)` or `console.count(i)` in the Workbench terminal, I want Node's lines, but today rifty prints an empty table or separate counters.
+sources: ["PR #995 review 2026-12-21 (Codex, Claude, Antigravity reviewers), probes `node -e` v24.16.0 below"]
+code: [packages/runtime-js/src/builtins/console.ts]
+---
+
+## Context
+
+Probe 2026-12-21, Node v24.16.0 `node -e` on a pipe vs rifty at PR #995 (`console.ts`); all in
+the `Console` class before that PR, reached by Workbench programs since (on main their global
+`table`/`count`/`time` went to the worker's devtools).
+
+- `console.table(new Map([['x', 2]]))`: Node `(iteration index) │ Key │ Values` with `0 │ 'x' │ 2`
+  (`Set`: `(iteration index) │ Values`); rifty an empty `(index)` table.
+- `console.table([, 1])`: Node `(index) │ Values`, row `1 │ 1`; rifty throws
+  `TypeError: .for is not iterable`.
+- `console.table([{ n: [1, 2, 3, 4], o: { a: { b: { c: 1 } } } }])`: Node cells
+  `[ 1, 2, 3, ... 1 more item ]`, `{ a: [Object] }` (`_inspect`: depth 0, or -1 past 2 keys,
+  `maxArrayLength: 3`, `breakLength: Infinity`); rifty `[ 1, 2, 3, 4 ]`, `{ a: { b: { c: 1 } } }`.
+- `console.table([1, { a: 2 }], ['a'])`: Node only `(index) │ a`; rifty adds `Values` with `1`.
+  `console.table([1], 'ab')`: Node throws `ERR_INVALID_ARG_TYPE`; rifty columns `a`, `b`. rifty's
+  `k in rec` reads inherited keys (Node own ones).
+- `console.count(1); console.count('1')`: Node `1: 1`, `1: 2` (label `${label}`); rifty `1: 1`,
+  `1: 1`. `time(1); timeEnd('1')`: Node `1: <n>ms`; rifty warns no such label.
+- `timeEnd('x')` / `timeLog('x')` without `time`, `time('a')` twice, `countReset('nope')`: Node
+  `process.emitWarning` (`(node:PID) Warning: No such label 'x' for console.timeEnd()` + the
+  `--trace-warnings` hint, after the current line, `NODE_NO_WARNINGS` quiets it); rifty writes
+  `Warning: …` at once to the console's stderr inside the group indent; `countReset` silent.
+- `new Console({ stdout, groupIndentation: 1001 })` (`1.5`, `-1`): Node `ERR_OUT_OF_RANGE`
+  (`'2'`: `ERR_INVALID_ARG_TYPE`); rifty accepts (`-1` throws in `group()`).
+- `console.trace('t')`: rifty's first frame is its own `console.trace` (`console.ts`); Node hides it
+  (`ErrorCaptureStackTrace(err, trace)`). `Error.stackTraceLimit = 0`: Node `Trace: t`; rifty adds
+  `Error: Trace`.
+- `require('node:console') === console`: Node `true`; rifty a separate instance (its own counters,
+  timers, group indent; a program's replaced `console.log` gets none of its `count` lines).
+
+## Question
+
+Port `lib/internal/console/constructor.js` + `cli_table.js` for these (table's Map/Set/iterator
+rows and `_inspect`, label coercion, `emitWarning`, `validateInteger` on `groupIndentation`,
+trace's frame), and whether `require('node:console')` can be the global console object on every
+host (the Workbench global console writes through its host's sink).

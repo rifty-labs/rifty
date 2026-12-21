@@ -502,7 +502,20 @@ export interface ConsoleSink {
  * its lines: written through `sink`, colours decided by the process's stream it first read.
  */
 export function globalConsole(sink: ConsoleSink): Console {
-  return consoleOver({ stream: defaultStream, write: (name, text) => sink[name](text) });
+  // Node's `kBindStreamsLazy`, per console (a reused realm's next process reads its own): a stream
+  // is read at its first line, one string included, and kept.
+  const bound = { __proto__: null } as Partial<Record<StreamName, unknown>>;
+  const stream = (name: StreamName): unknown => {
+    bound[name] ??= (publicNodeProcess() as Record<StreamName, unknown>)[name];
+    return bound[name];
+  };
+  return consoleOver({
+    stream,
+    write: (name, text) => {
+      stream(name);
+      sink[name](text);
+    },
+  });
 }
 
 // Node's module export is the default instance augmented with the `Console`

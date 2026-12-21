@@ -699,24 +699,14 @@ function formatNodeEvalRejectedReason(reason: unknown, options: InspectOptions):
   return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
 }
 
-// The console's one-string fast path, else inspect with the console's options (its colours).
-const formatPrintValue = (value: unknown, options: InspectOptions): string =>
-  typeof value === 'string' ? value : inspect(value, options);
-
-/** `-p`'s line for a value read at once; null for a promise (its state needs a snapshot turn). */
-export function formatNodeEvalPrintValueNow(
-  value: unknown,
-  options: InspectOptions,
-): string | null {
-  return value instanceof PromiseConstructorPrimordial ? null : formatPrintValue(value, options);
-}
-
-/** Node CLI `-p`'s deferred one-argument console formatting, `options` the console's for stdout. */
+/**
+ * Node CLI `-p`'s line for a promise, `options` the console's for stdout: Node's `log` reads its
+ * state at once, rifty in a snapshot turn. Any other value goes to the console's `log` itself.
+ */
 export async function formatNodeEvalPrintValue(
-  value: unknown,
+  value: Promise<unknown>,
   options: InspectOptions,
 ): Promise<string> {
-  if (!(value instanceof PromiseConstructorPrimordial)) return formatPrintValue(value, options);
   const snapshot = await snapshotPromise(value);
   const s = options.colors ? stylizeWithColor : stylizeNoColor;
   if (snapshot.kind === 'pending') return `Promise { ${s('<pending>', 'special')} }`;

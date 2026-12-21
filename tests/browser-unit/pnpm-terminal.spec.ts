@@ -413,6 +413,8 @@ const SESSION_ENV_LINE = `node -p "[process.env.TERM, process.env.COLORTERM, pro
 // colour (parity `console/colors-*`).
 const DEPTH_LINE = `node -e "process.stdout.write([process.stdout.getColorDepth(), process.stderr.hasColors(256), 'getColorDepth' in process.stdin].join(' '))"`;
 const STYLE_LINE = `node -e "console.log(require('util').styleText(['bold', 'red'], 'styled'), 'plain')"`;
+// `node -p` prints through the global console: an object coloured on the session's terminal.
+const PRINT_LINE = `node -p "({ a: 1, s: 'x' })"`;
 
 test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY session does', async ({
   page,
@@ -440,6 +442,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     const pack = await shown('npm pack ./lib');
     const dumb = await shown('TERM=dumb node -p process.env.TERM');
     const unset = await shown('env -u TERM node -p "String(process.env.TERM)"');
+    const printed = await shown(PRINT_LINE);
     const depth = await shown(DEPTH_LINE);
     const depthDumb = await shown(`TERM=dumb ${DEPTH_LINE}`);
     const style = await shown(STYLE_LINE);
@@ -457,7 +460,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     await reopen?.();
     const reopened = await shown(SESSION_ENV_LINE);
     return {
-      ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset },
+      ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset, printed },
       ...{ depth, depthDumb, style, stylePiped, styleForced, styleNoColor },
       ...{ pnpmInstall, list, listDumb, listPiped, reopened, npmRequests, pnpmRequests },
     };
@@ -485,6 +488,7 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
       reopened: out('xterm-256color truecolor en_US.UTF-8'),
     });
     expect(expected.pack.stderr).toContain('📦  lib@1.0.0');
+    expect(expected.printed.stdout).toMatch(styled);
     expect(expected.pnpmInstall.stdout).toMatch(styled);
     expect(expected.list.stdout).toMatch(styled);
     expect(expected.listDumb.stdout).not.toMatch(styled);
