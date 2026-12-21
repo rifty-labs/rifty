@@ -249,7 +249,7 @@ async function runErrorPriorityCase(page: Page, api: StreamingApi, fault: Priori
   );
 }
 
-type RejectingSource = 'node-fetch-bad-url' | 'throwing-then';
+type RejectingSource = 'node-fetch-bad-url' | 'throwing-then' | 'guest-patched-promise';
 
 /** A source that rejects: the call rejects with that very reason, once, as Node's awaits it first. */
 async function runRejectingSourceCase(page: Page, api: StreamingApi, kind: RejectingSource) {
@@ -268,40 +268,64 @@ async function runRejectingSourceCase(page: Page, api: StreamingApi, kind: Rejec
       };
       installFetchKeepalive(target);
       const unhandled: string[] = [];
+      const marker = new Error('marker');
+      let markerReported = () => {};
+      const reported = new Promise<void>((resolve) => {
+        markerReported = resolve;
+      });
       const onUnhandledRejection = (event: PromiseRejectionEvent) => {
         event.preventDefault();
-        unhandled.push(String(event.reason));
+        if (event.reason === marker) markerReported();
+        else unhandled.push(String(event.reason));
       };
       globalThis.addEventListener('unhandledrejection', onUnhandledRejection);
       try {
         const thrown = new Error('then getter');
         // Node's fetch (installed on `target`): an unparsable URL rejects, no request made.
         const source =
-          kind === 'node-fetch-bad-url'
-            ? target.fetch('http://[')
-            : ({
+          kind === 'throwing-then'
+            ? ({
                 get then() {
                   throw thrown;
                 },
-              } as unknown as PromiseLike<Response>);
-        const operation =
-          api === 'compileStreaming'
-            ? target.WebAssembly.compileStreaming(source)
-            : target.WebAssembly.instantiateStreaming(source, {});
+              } as unknown as PromiseLike<Response>)
+            : target.fetch('http://[');
+        // A guest may replace `Promise.resolve` and `then`; V8's call uses neither.
+        const { resolve } = Promise;
+        const { then } = Promise.prototype;
+        if (kind === 'guest-patched-promise') {
+          Promise.resolve = (() => {
+            throw new Error('guest Promise.resolve');
+          }) as typeof Promise.resolve;
+          Promise.prototype.then = function () {
+            throw new Error('guest then');
+          } as typeof then;
+        }
+        let operation: Promise<unknown>;
+        try {
+          operation =
+            api === 'compileStreaming'
+              ? target.WebAssembly.compileStreaming(source)
+              : target.WebAssembly.instantiateStreaming(source, {});
+        } finally {
+          Promise.resolve = resolve;
+          Promise.prototype.then = then;
+        }
         const reason = await operation.then(
           () => undefined,
           (error: unknown) => error,
         );
-        // The call settles after its source (it awaits it): a task later, an unhandled rejection of
-        // the source is reported before the late handler below.
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        // Rejections are reported in the order they went unhandled: once a marker rejected after the
+        // source is reported, an unhandled source would have been too, before the late handler below.
+        void Promise.reject(marker);
+        await reported;
         const own =
-          kind === 'node-fetch-bad-url'
-            ? await (source as Promise<Response>).then(
+          kind === 'throwing-then'
+            ? thrown
+            : await (source as Promise<Response>).then(
                 () => undefined,
                 (error: unknown) => error,
-              )
-            : thrown;
+              );
         return {
           same: reason === own,
           reason: reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason),
@@ -453,7 +477,7 @@ for (const scenario of errorPriorityCases) {
 }
 
 for (const api of ['compileStreaming', 'instantiateStreaming'] as const) {
-  for (const kind of ['node-fetch-bad-url', 'throwing-then'] as const) {
+  for (const kind of ['node-fetch-bad-url', 'throwing-then', 'guest-patched-promise'] as const) {
     test(`Chromium WebAssembly.${api} rejects with its ${kind} source's own reason, nothing left unhandled`, async ({
       browserName,
       page,
