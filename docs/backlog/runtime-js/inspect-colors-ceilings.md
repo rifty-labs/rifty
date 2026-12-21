@@ -27,12 +27,22 @@ What that keeps from main, declared:
   `formatWithOptions(opts, '%O', 1)`): main `1`, Node `1` (reads options through `Object.keys`, so
   never an absent key), head throws `absent colors`; a trap that mutates the inspected value or
   revokes the Proxy there likewise.
-- Style-call order follows main's layout, visible only to a style getter (`inspect.styles.x`
-  read per call) that changes its answer: a key is styled before its value (Node: the value
-  first, `formatProperty`); a getter's `[Getter:` before a primitive value (Node: the value
-  first, `null` after the label); a Buffer's extra keys read and styled one by one (Node reads
-  them all first); a live `Timeout` at `depth: 0` styles each object-valued property's marker
-  twice, a function's twice (Node once).
+- Style-call order follows main's layout, visible when a style changes during the inspection
+  (`inspect.styles` written by a getter of the inspected value, or a style getter): a key is
+  styled before its value (Node: the value first, `formatProperty`); a getter's `[Getter:` before
+  a primitive value (Node: the value first, `null` after the label); a Buffer's extra keys read
+  and styled one by one (Node reads them all first); a live `Timeout` at `depth: 0` styles each
+  object-valued property's marker twice, a function's twice (Node once). E.g. `{ get x() {
+  inspect.styles.special = 'red'; inspect.styles.name = 'blue'; return 1 } }` with `getters` and
+  colours: Node `{ B(x): R([Getter:) Y(1)R(]) }`, rifty `{ x: C([Getter:) Y(1)R(]) }`; a Buffer
+  whose 2nd extra key's getter sets `styles.number = 'red'`: Node both values red, rifty the 1st
+  yellow. Plain output: main's.
+- An own `colors` getter runs (as Node); main never read `colors`: `inspect(data, { get colors()
+  { data.n++; return false } })` main `{ n: 0 }`, Node and rifty `{ n: 1 }`.
+- A getter that throws prints main's `<Inspection threw (<err.message>)>`, unstyled; Node
+  inspects the thrown value (`('str')`, `(5)`, an Error's stack, and with colours a grey
+  `undefined`/bold `null`). The plain text differs from Node on main already
+  (`inspect-default-format-gaps`); with colours only `undefined`/`null` would otherwise match.
 - A Timeout's own `[inspect.custom]` replaced by a guest gets `{ stylize, depth, colors,
   customInspect, getters }` with colours on and main's `{ depth, getters, customInspect }` off
   (Node: `getUserOptions`, the user's options overlaid when they hold unknown keys).
