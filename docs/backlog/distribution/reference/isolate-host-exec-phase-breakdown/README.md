@@ -112,6 +112,10 @@ Tails (light, warm calls): copy-in p90 / max 40–143 / 106–1 175 ms; the requ
 before a worker's retire: **16 retires over 612 template execs** (light + full, ≈ 1 per 38); the first exec on the new
 worker is cold, +0.5–1 s (spawn, template admission, bundle compile 127–161 ms). Plain has no hooks to tell cold calls,
 so its p90 includes them (empty 283).
+Copy-in's tail is work, not waiting: in the 15 longest `restoreLayered` applies of 612 (216–1 385 ms) the isolate's CPU
+equals the wall within 0.2 ms, so neither the machine's load nor the worker's retire path (14 of 15 are not a worker's
+last call) stretches them; the copy and a GC inside it are not split (no GC marks; 14 of 15 in the first light cycle,
+load1 6.7–17).
 
 ## Instrumentation and its cost
 
@@ -131,6 +135,9 @@ Product code untouched; nothing of it is patched on disk.
   `v8check` line, the factory call, guest `require`'s resolve / builtin / read, read bytes, restoreLayered's index /
   decode). `full` also wraps every method of the run's layered FS. Exclusive time per root (the outermost
   `require` from guest code) × category; record read once before capture (0.2 ms, its own row).
+  On a build of this branch the same patches find the renamed sites (`functionConstructorEdits` → `acornFn`,
+  `assertCjsFunctionBody` → `v8check`, the old or new `restoreLayered` text) and also wrap `analysisOf` (a record's
+  decode → `record`); a site absent from the build (main has no record) is skipped, a present one still asserted once.
 - **Clock:** the isolate's own `Date.now()` (≈ 60 ns). A sync host callback (1.35 µs idle) was tried first: under
   load 18 a `require('pdf-lib')` showed runFile 916 ms wall at 452 ms isolate CPU — each crossing waits for the
   worker's main thread to wake. Whole ms are unbiased per span (a span's start phase in the ms is uniform): totals over
@@ -144,14 +151,14 @@ Product code untouched; nothing of it is patched on disk.
 | # | idea | gain per exec, bound | promise touched | smallest mechanism | status |
 |---|---|---|---|---|---|
 | A | one acorn parse when the dynamic-import rewrite changed nothing | `acornImport`: docx 104, exceljs 12, pdf-lib 7.5; pptxgenjs 0 (its 3 real `import()` change the text) | none (same text, same parse options, same errors) | `rewriteDynamicImports` returns its program when it made no edit; the routing walk reads it | **built** on this branch, paired below |
-| B | the loader's source analyses computed with the template (detect verdict, helper names, edits, ceiling verdict) | detect + helperNames + acorn: pdf-lib 154, exceljs 368, docx ~80 (after A), pptx 162 | ADR-0572 pack format; Fidelity: same ceilings (re-thrown with the real filename); only untouched template rows | per-entry analysis record in the pack, built by the consumer (trusted side) | not built: new mechanism |
-| C | one V8 compile instead of three (detect / check / factory) | detect + v8check: pdf-lib 50, exceljs 133, docx 13, pptx 25 | Node's `compileFunction` contract and syntax-error behavior (compat modules.md "CJS stack positions"); the check runs on rewritten text | carry the detect / check verdict to the factory, or make the checked function the factory | not built: an equivalence to prove, not plain waste |
+| B | the loader's source analyses computed with the template (detect verdict, helper names, edits, ceiling verdict) | detect + helperNames + acorn: pdf-lib 154, exceljs 368, docx ~80 (after A), pptx 162 | ADR-0572 pack format; Fidelity: same ceilings (re-thrown with the real filename); only untouched template rows | per-entry analysis record in the pack, built by the consumer (trusted side) | **built** (manager 2026-12-21), paired below |
+| C | one V8 compile instead of three (detect / check / factory) | detect + v8check: pdf-lib 50, exceljs 133, docx 13, pptx 25 | Node's `compileFunction` contract and syntax-error behavior (compat modules.md "CJS stack positions"); the check runs on rewritten text | carry the detect / check verdict to the factory, or make the checked function the factory | **built** for recorded modules only (B's record carries both verdicts; the factory's eval stays): paired below |
 | D | V8 code cache for template modules, held by the worker | v8check + v8compile ≤ 41 / 119 / 21 / 22 (+ detect if routed too; + an unmeasured part of `exec`) | ADR-0557 trust model: a new host call compiling guest-supplied text in its own isolate; SyntaxError text gains isolated-vm's `[file:line:col]` | worker cache keyed by content; the guest's compile goes through `compileScriptSync` re-entered from a sync callback | feasible (`code-cache-feasibility.mjs`, below); not built |
 | E | V8 snapshot with the bundle run | compile + boot (+ setUp) ≤ 27–35; floor measured ~18 | ADR-0568 fresh runtime per exec stays (new isolate); bundle must not read WebAssembly / bridge at load | snapshot held by the worker; bundle split into snapshot-safe init + post-restore wiring | **as shipped: refused** (`WebAssembly is not defined`); with stubs only, below |
 | E′ | snapshot with the libraries loaded | the whole require: 226–738 | ADR-0568 + Fidelity: module top-level effects run once at build, not per exec; `require.cache` pre-filled; files the guest changed not re-read | as E, per template | not measured (E fails first) |
 | F | lazy template read: no pack copy per isolate | copy-in 40 (and its tails to 1.2 s); index 16 only if it shrinks to a records-only copy | ADR-0572 §3 (one copy of the pack per isolate); trust model (bytes per host call) | file bytes by entry index via a sync host callback; records eager | not built; price: pdf-lib 173 / exceljs 660 crossings (1.35 µs idle, ~70 µs at load 18) |
 | G | one live isolate per agent turn | 2nd+ exec of a turn: 1–7 + restore 59 + setUp 8 + require (if modules stay) | ADR-0568 fresh isolate per `exec` and per-call `memoryLimitMb`; rollback of a killed run | earlier probes `../isolate-host-sandbox-lifecycle-probes/` | not re-measured |
-| H | cheaper `templateIndex` (children sorted at pack time, lazy lists) | ≤ 16 | none if the index answers the same | pack writes sorted order | not built: gain unknown below 16 |
+| H | cheaper `templateIndex` (children sorted at pack time, lazy lists) | ≤ 16 | none if the index answers the same | pack writes sorted order | **built**: one walk, no sort; cold index 21.7 → 16.5 ms (Node, n 8), paired below |
 
 Upper bounds overlap (B and C both drop `detect`; D drops what C keeps). SharedArrayBuffer for the pack (zero copy)
 is out: the guest could write the shared template.
@@ -195,11 +202,47 @@ should not change. They move by −14…+27 ms with mixed signs, which is noise 
 files that hold `import` are small, and pptxgenjs's `import()` edits the text. A first pair without the load gate (load
 31.8 at the first block, n 29 / 30) gave the same picture: docx −43 / −2 e2e, require 243 → 200, `acornFn` 77 → 30.
 
+## A/B: B, C, H (the branch's head)
+
+B = the loader's analysis of template modules computed with the template (ADR-0572 Corrections 2026-12-21, the
+manager's decision); C = a recorded module compiled by V8 once (no detect compile, no body check); H = `templateIndex` in
+one walk over a pack written in path order. `pair.mjs --level light --rounds 5 --cycles 7 --max-load 20`, three pairs in
+one hold of `/tmp/rifty-heavy.lock`, load1 1.1–3.1, blocks alternating ABBA; builds: main `e8016fffe` (`guest.js`
+`47b89f19…`), B (`44676c1a…`), B+C (`9b657684…`), B+C+H (`3ec27883…`, this branch's code on main `e8016fffe`; the head also merges main's later
+work — Web Crypto in the guest, no loader file — not re-measured). Raw: `runs/pair-final.txt`, `runs/pair-{main-BCH,B-BC,BC-BCH}.json.gz`; the per-step pairs of an earlier
+hold (main vs B, vs B+C, vs B+C+H, n 24–29, load1 1.7–13.7): `runs/pair-steps*`. Medians, ms; Node = fresh process
+(§Results):
+
+| row | e2e main → head | Δ | `require` main → head | Node `require` | of it C (B → B+C) | H (B+C → B+C+H), e2e |
+|---|---:|---:|---:|---:|---:|---:|
+| empty | 106 → 99 | −6.6 | — | — | — | −7.6 |
+| require pdf-lib | 369 → 193 | −175 | 263 → 92 | 74 | −19 | −7.1 |
+| require exceljs | 789 → 376 | −412 | 684 → 275 | 196 | −52 | −6.7 |
+| require docx | 315 → 137 | −178 | 209 → 37 | 23 | −10 | −6.3 |
+| require pptxgenjs | 311 → 146 | −165 | 203 → 48 | 29 | −10 | −8.5 |
+| pdf (pdf-lib) | 389 → 216 | −173 | 260 → 92 | 73 | −16 | −5.1 |
+| xlsx (exceljs) | 838 → 424 | −414 | 680 → 273 | 183 | −53 | −5.6 |
+| docx (docx) | 348 → 181 | −168 | 200 → 36 | 23 | −11 | −5.8 |
+| pptx (pptxgenjs) | 359 → 209 | −150 | 194 → 48 | 30 | −10 | −1.9 |
+
+n warm calls per row: main 29 / head 31 (B vs B+C, B+C vs B+C+H: 31 / 33). Source analysis (detect + helperNames + both
+acorn walks + record decode) 137–340 → 0–3 ms; `v8check` 12–69 → 0. C's share is the check it drops (B's `v8check` 11–62
+ms, `require` −10…−53); H's is the index (`restoreLayered`), the same in every row: −6…−8 ms e2e here, cold index
+21.7 → 16.5 ms in Node (n 8). What `require` still costs over Node's: the guest's resolve and reads, the factory's eval,
+the modules' own top level — not split here.
+
+**Price** (the template build, once per artifact per consumer process, synchronous on its event loop):
+`registerTemplate` 540 → 4 153 ms (median of 7 processes each, this hold; B alone 3 665); the analysis itself
+3.0–3.9 s (`pack-cost.mjs`, n 3); the pack 87 709 612 → 88 423 206 B (+713 594, +0.8 %: es-abstract 411 KB of it, exceljs
+57, pdf-lib 30, docx 4.9, pptxgenjs 1.5); `dist/codec.js` 105 → 396 KB. README §Sandbox template states «about 5 s»,
+watched by `scripts/measure-edges.mjs` (4.6–5.4 s event-loop gap here at load ~6).
+
 ## Not verified
 
 - macOS arm64 (the rerun this probe is for); any machine but this shared VM.
 - Concurrency: one `exec` at a time only.
 - The first exec of a sandbox / on a new worker: counted apart (cold), not broken down.
 - `exec`'s lazy-compile share and GC inside `exec` (V8 does not split them without a profiler).
-- Candidates B–H: bounds from this table, not built; D and E only by their throwaway probes.
-- `library-*` / template tests of `packages/isolate-host` after A: CI's (locally the runtime-js loader tests, 137).
+- Candidates D–G: bounds from this table, not built; D and E only by their throwaway probes. B, C, H: paired on this machine only, warm calls, one `exec` at a time.
+- The cold `exec` (a new worker) after B: not re-measured; nor `registerTemplate` on macOS / arm64 or a CI runner (measure-edges' nightly row is the first).
+- `library-*` tests and the whole suites of `packages/isolate-host` / runtime-js after B, C, H: CI's (locally the loader, template-layer and template-analysis files).
