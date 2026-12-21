@@ -35,6 +35,11 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/runtime-js/src/builtins/fetch-globals.ts',
+    1,
+    'The streaming-Wasm ceiling awaits its source as V8’s `WebAssembly.*Streaming` does: a promise job, not a tick, pool or task (ADR-0541 2026-12-21).',
+  ],
+  [
     'packages/kernel/src/ipc/sync-dispatch.ts',
     1,
     'Resume an already claimed child RPC after a synchronous relay pass unwinds. The ring needs a reply even during guest exit, until detach.',

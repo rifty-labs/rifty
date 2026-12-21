@@ -292,8 +292,9 @@ async function runRejectingSourceCase(page: Page, api: StreamingApi, kind: Rejec
           () => undefined,
           (error: unknown) => error,
         );
-        // Past the source's own settling: an unhandled rejection is reported before a late handler.
-        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+        // The call settles after its source (it awaits it): a task later, an unhandled rejection of
+        // the source is reported before the late handler below.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
         const own =
           kind === 'node-fetch-bad-url'
             ? await (source as Promise<Response>).then(
