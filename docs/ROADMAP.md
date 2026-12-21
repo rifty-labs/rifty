@@ -169,7 +169,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   after a restore (`distribution/isolate-host-fs-snapshot-restore-then-snapshot-peak`); the
   16 383-unit name cap stays reachable from guest code until rifty refuses names over NAME_MAX
   (`vfs/file-names-over-name-max-accepted`).
-- B — delivered (PR #419, #424; guest-capture isolation closed by ADR-0626, meeting all `isolate-host-live-sandbox` invariants I1–I9): live sandbox — `createSandbox()` with host binary file ops, `exec` = `node <path>
+- B — delivered (PR #419, #424; guest-capture isolation closed by ADR-0626, epic close pending closing review): live sandbox — `createSandbox()` with host binary file ops, `exec` = `node <path>
   [args]` with `runCode`'s limits, one sandbox through write → run → error → fix (every run end
   keeps the sandbox; killed runs roll back), `snapshot()` / create-from-snapshot, `destroy()`
   after which no isolate of the sandbox runs and no operation still in flight resolves —

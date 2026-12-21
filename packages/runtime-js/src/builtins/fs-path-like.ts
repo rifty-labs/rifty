@@ -4,12 +4,20 @@
  * `process`).
  */
 import { bytesToString } from '@riftydev/io';
+import { invalidArgType } from '../internal/node-received.ts';
 import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
 
 export type PathLike = string | URL | Uint8Array;
 
 export function pathToString(p: PathLike, name = 'path'): string {
   const str = pathText(p);
+  if (typeof str !== 'string') {
+    throw invalidArgType(
+      `"${name}" argument`,
+      'of type string or an instance of Buffer or URL',
+      str,
+    );
+  }
   // Node's `nullCheck`: a NUL never reaches the filesystem (ERR_INVALID_ARG_VALUE).
   if (str.includes('\0')) {
     const shown = `'${str.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\0', '\\x00')}'`;

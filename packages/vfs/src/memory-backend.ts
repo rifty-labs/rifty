@@ -47,7 +47,15 @@ const utf8Encode = (s: string): Uint8Array => apply(textEncodeFn, encoder, [s]);
 const cmpCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function assertEntryName(name: unknown): asserts name is string {
-  if (typeof name !== 'string') throw new VFS_P.TypeError('entry name must be a string');
+  if (
+    typeof name !== 'string' ||
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    VFS_P.strIndexOf(name, '/') !== -1
+  ) {
+    throw new VFS_P.TypeError('entry name must be a non-empty string without "/"');
+  }
 }
 
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
@@ -141,8 +149,8 @@ export class MemoryBackend {
     if (!parentNode) throw new VfsError('ENOENT', reportPath);
     if (parentNode.kind !== 'dir') throw new VfsError('ENOTDIR', reportPath);
     const name = VFS_P.strSlice(normalized, parent === '/' ? 1 : parent.length + 1);
-    assertEntryName(name);
     if (name === '') throw new VfsError('EINVAL', reportPath);
+    assertEntryName(name);
     return { dir: parentNode, name };
   }
 
@@ -457,8 +465,9 @@ export class MemoryBackend {
     // writeFile validates dst's parent (ENOENT/ENOTDIR) and stamps mtime=now.
     // A copy so src and dst are independent buffers (never `.slice()`: a Buffer's is a view).
     const srcBytes = readFileNodeBytes(node);
-    const copy = new VFS_P.Uint8Array(VFS_P.taByteLength(srcBytes));
-    VFS_P.u8Set(copy, srcBytes);
+    const srcLen = VFS_P.taByteLength(srcBytes);
+    const copy = new VFS_P.Uint8Array(srcLen);
+    if (srcLen > 0) VFS_P.u8Set(copy, srcBytes);
     this.writeFile(d, copy, node.mode);
     (this.resolve(d) as FileNode).mode = node.mode;
   }

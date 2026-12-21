@@ -257,4 +257,37 @@ export function syncStore(): FsSync {
   return linkStore(activeSync);
 }
 
+const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
+
+/**
+ * Untrusted-guest FsSync boundary (ADR-0626): forwards every method to `store` except
+ * `readFileBytesSync`, which returns a primordial copy via `readFileRangeSync(0, MAX_SAFE_INT)` so
+ * `FileNode.#data` and template `RIFTYTPL` pack buffers never leave the VFS store on any read path.
+ */
+export function copyOnReadFs(store: FsSync): FsSync {
+  return {
+    existsSync: (p) => store.existsSync(p),
+    readFileBytesSync: (p) => store.readFileRangeSync(p, 0, MAX_SAFE_INT),
+    readFileRangeSync: (p, pos, len) => store.readFileRangeSync(p, pos, len),
+    writeFileSync: (p, data, mode) => store.writeFileSync(p, data, mode),
+    writeFileRangeSync: (p, data, pos) => store.writeFileRangeSync(p, data, pos),
+    syncFile: (p) => store.syncFile(p),
+    readdirSync: (p) => store.readdirSync(p),
+    mkdirSync: (p, opts) => store.mkdirSync(p, opts),
+    rmSync: (p, opts) => store.rmSync(p, opts),
+    statSync: (p) => store.statSync(p),
+    statSyncOrNull: (p) => store.statSyncOrNull(p),
+    utimes: (p, a, m) => store.utimes(p, a, m),
+    copyFileSync: (s, d) => store.copyFileSync(s, d),
+    cpSync: (s, d, opts) => store.cpSync(s, d, opts),
+    renameSync: (s, d) => store.renameSync(s, d),
+    lstatSync: (p) => store.lstatSync(p),
+    readlinkSync: (p) => store.readlinkSync(p),
+    symlinkSync: (t, p) => store.symlinkSync(t, p),
+    chmodSync: (p, m) => store.chmodSync(p, m),
+    lutimesSync: (p, a, m) => store.lutimesSync(p, a, m),
+    realpathSync: (p) => store.realpathSync(p),
+  };
+}
+
 export { joinPath };

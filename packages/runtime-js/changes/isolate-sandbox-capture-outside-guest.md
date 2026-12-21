@@ -1,1 +1,1 @@
-- Hardening: `fileURLToPathPosix` (`internal/posix-file-url.ts`) validates `typeof url.pathname === 'string'` before inspecting pathname characters, blocking non-string `URL.pathname` objects from reaching VFS syscalls (ADR-0626).
+- Hardening: `fs-path-like.ts` enforces `typeof str === 'string'` at filesystem ingress (preserving `node:url.fileURLToPath` Node 24 parity), and `fs` read/stream/resize/blob paths use load-time TypedArray primordials without aliasing store bytes (ADR-0626).

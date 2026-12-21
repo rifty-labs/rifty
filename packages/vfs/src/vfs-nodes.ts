@@ -144,7 +144,7 @@ export function ownData(obj: object, key: string): unknown {
 }
 
 /** Construct a view over `[start, start + length)` without calling species-sensitive `subarray`. */
-function viewOf(src: Uint8Array, start: number, length: number): Uint8Array {
+export function viewOf(src: Uint8Array, start: number, length: number): Uint8Array {
   return new VFS_P.Uint8Array(VFS_P.taBuffer(src), VFS_P.taByteOffset(src) + start, length);
 }
 
@@ -213,7 +213,7 @@ export class FileNode {
     if (room === undefined || VFS_P.taByteLength(room) < next) {
       // Doubling: n appends copy O(n) bytes in all.
       room = new VFS_P.Uint8Array(VFS_P.MathMax(next, size * 2));
-      VFS_P.u8Set(room, this.#data);
+      if (size > 0) VFS_P.u8Set(room, this.#data);
     }
     VFS_P.u8Set(room, bytes, start);
     this.#data = viewOf(room, 0, next);
@@ -226,6 +226,11 @@ export class FileNode {
   static readBytes(node: FileNode): Uint8Array {
     return node.#data;
   }
+  /** Read `#data` for hand-out (`describe()`): clears `#room` so a later range write copies once (ADR-0576). */
+  static readBytesForExport(node: FileNode): Uint8Array {
+    node.#room = undefined;
+    return node.#data;
+  }
   static is(value: unknown): value is FileNode {
     return value !== null && typeof value === 'object' && #data in value;
   }
@@ -233,11 +238,17 @@ export class FileNode {
 VFS_P.ObjectSetPrototypeOf(FileNode.prototype, null);
 VFS_P.ObjectFreeze(FileNode.prototype);
 const readFileBytesInternal = FileNode.readBytes;
+const readFileBytesForExportInternal = FileNode.readBytesForExport;
 const checkFileNode = FileNode.is;
 
-/** Private-slot reader for {@link FileNode.#data} (never touches `FileNode.prototype.data`). */
+/** Private-slot reader for internal operations that never hand out references (`copyFile`, WeakMap lookup). */
 export function readFileNodeBytes(node: FileNode): Uint8Array {
   return readFileBytesInternal(node);
+}
+
+/** Private-slot reader for hand-out (`describe()`): releases `#room` without touching `FileNode.prototype.data`. */
+export function readFileNodeBytesForExport(node: FileNode): Uint8Array {
+  return readFileBytesForExportInternal(node);
 }
 
 export function isFileNode(value: unknown): value is FileNode {

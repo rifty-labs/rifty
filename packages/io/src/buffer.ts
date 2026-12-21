@@ -24,6 +24,7 @@ import {
   normalizeEncoding,
   outOfRange,
   resolveEncoding,
+  viewByteLength,
 } from './buffer-codec.ts';
 import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
@@ -212,11 +213,10 @@ function ownStore(size: number, refusal: () => RangeError): FastBuffer {
 
 /** io-internal: an own-store copy, as Node's native-made Buffers (`readFile`, sockets, hashes): never the pool. */
 export function unpooledCopy(bytes: ArrayLike<number>): Buffer {
-  const out = new FastBuffer(bytes.length);
+  const out = new FastBuffer(viewByteLength(bytes));
   reflectApply(typedArraySet, out, [bytes]);
   return out;
 }
-
 /** io-internal: the parts' bytes in one own store, never the pool (Node's native joins: blobs, socket frames). */
 export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
   let length = 0;
@@ -229,7 +229,6 @@ export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
   }
   return out;
 }
-
 /** io-internal: a string's bytes in their own store, as Node's native string writes (`writeSync`, sockets): never the pool. */
 export function unpooledFromString(value: string, encoding: string): Buffer {
   const bytes = encode(value, resolveEncoding(encoding));

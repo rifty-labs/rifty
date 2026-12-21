@@ -27,6 +27,7 @@ export {
   resetSyncMirror,
   installMemoryFs,
   createMemoryFs,
+  copyOnReadFs,
   MemoryFsSync,
   type MemoryNode,
   syncMirror,

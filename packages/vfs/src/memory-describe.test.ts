@@ -69,6 +69,22 @@ describe('MemoryFsSync.describe', () => {
     expect(described(fs)).toHaveLength(1);
   });
 
+  it('describe() releases ADR-0576 #room so a later range write never mutates handed-out bytes', () => {
+    const { fsSync: fs } = createMemoryFs();
+    fs.writeFileSync('/f', new Uint8Array([1, 2]));
+    // First range write allocates #room (doubling backing).
+    fs.writeFileRangeSync('/f', new Uint8Array([3]), null);
+    let handed: Uint8Array | undefined;
+    fs.describe((node) => {
+      if (node.kind === 'file' && node.path === '/f') handed = node.bytes;
+    });
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    // Subsequent in-place range write must copy first, leaving `handed` unchanged.
+    fs.writeFileRangeSync('/f', new Uint8Array([99]), 0);
+    expect(Array.from(handed ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(fs.readFileBytesSync('/f'))).toEqual([99, 2, 3]);
+  });
+
   it('reaches each node from its parent: no path-addressed backend call', () => {
     const { fsSync: fs } = createMemoryFs();
     fs.mkdirSync('/a/b/c', { recursive: true });

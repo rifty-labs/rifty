@@ -98,7 +98,7 @@ describe('primordials-only', () => {
     ]);
   });
 
-  it('refuses species-sensitive methods and Object.prototype.isPrototypeOf even inside CAPTURES, while allowing String.prototype.slice', () => {
+  it('refuses species-sensitive methods, String.prototype.split, and Object.prototype.isPrototypeOf even inside CAPTURES, while allowing String.prototype.slice', () => {
     writeFileSync(
       join(dir, 'species.ts'),
       [
@@ -107,8 +107,9 @@ describe('primordials-only', () => {
         '  const badSubarray = Uint8Array.prototype.subarray;',
         '  const badArrSlice = Array.prototype.slice;',
         '  const badAbSlice = ArrayBuffer.prototype.slice;',
+        '  const badStrSplit = String.prototype.split;',
         '  const badIsProto = Object.prototype.isPrototypeOf;',
-        '  return { okStrSlice, badSubarray, badArrSlice, badAbSlice, badIsProto };',
+        '  return { okStrSlice, badSubarray, badArrSlice, badAbSlice, badStrSplit, badIsProto };',
         '}',
         'export const P = capture();',
       ].join('\n'),
@@ -120,7 +121,8 @@ describe('primordials-only', () => {
       '3:23 species-sensitive method reads constructor / Symbol.species: Uint8Array.prototype.subarray',
       '4:23 species-sensitive method reads constructor / Symbol.species: Array.prototype.slice',
       '5:22 species-sensitive method reads constructor / Symbol.species: ArrayBuffer.prototype.slice',
-      '6:22 isPrototypeOf walks the prototype chain into guest Proxies: Object.prototype.isPrototypeOf',
+      '6:23 String.prototype.split dispatches [Symbol.split]: String.prototype.split',
+      '7:22 isPrototypeOf walks the prototype chain into guest Proxies: Object.prototype.isPrototypeOf',
     ]);
   });
 });

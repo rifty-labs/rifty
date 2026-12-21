@@ -85,9 +85,6 @@ export function fileURLToPathPosix(input: URL | string): string {
     );
   }
   const pathname = url.pathname;
-  if (typeof pathname !== 'string') {
-    throw codedTypeError('ERR_INVALID_ARG_TYPE', 'The URL pathname must be of type string');
-  }
   if (hasEncodedPathSeparator(pathname)) {
     const error = codedTypeError(
       'ERR_INVALID_FILE_URL_PATH',

@@ -2,9 +2,11 @@
  * POSIX-style path utilities for VFS. We don't depend on Node's `path` so this
  * works untouched inside Workers / browsers / Node.
  *
- * String/array methods are captured at load so guest overrides of
- * `String.prototype.slice` / `split` / `startsWith` cannot smuggle non-string
- * entry names into VFS directories (ADR-0626).
+ * String methods are captured at load, `/` splitting uses `indexOf` + `slice`
+ * (never `String.prototype.split`, which dispatches `[Symbol.split]`), and
+ * working arrays use a frozen null-prototype subclass so guest overrides of
+ * `String.prototype.*` or `Array.prototype['0']` cannot smuggle non-string or
+ * `/`-containing entry names into VFS directories (ADR-0626).
  */
 import { VfsError } from './errors.ts';
 
@@ -13,16 +15,52 @@ const uncurry =
   <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
   (self: T, ...args: A): R =>
     apply(fn, self, args);
+const NativeArray = Array;
+const ArrayPrototype = NativeArray.prototype;
+const ObjectFreeze = Object.freeze;
+const ObjectSetPrototypeOf = Object.setPrototypeOf;
 const strStartsWith = uncurry(String.prototype.startsWith);
 const strEndsWith = uncurry(String.prototype.endsWith);
 const strIncludes = uncurry(String.prototype.includes);
+const strIndexOf = uncurry(String.prototype.indexOf);
 const strSlice = uncurry(String.prototype.slice);
-const strSplit = uncurry(String.prototype.split as (this: string, separator: string) => string[]);
 const strLastIndexOf = uncurry(String.prototype.lastIndexOf);
-const arrayJoin = uncurry(Array.prototype.join);
-const arrayPush = uncurry(Array.prototype.push as (this: string[], item: string) => number);
-const arrayPop = uncurry(Array.prototype.pop as (this: string[]) => string | undefined);
+const NativeError = Error;
 const NativeTypeError = TypeError;
+
+class NullArray<T> extends NativeArray<T> {}
+ObjectSetPrototypeOf(NullArray.prototype, null);
+ObjectFreeze(NullArray.prototype);
+
+/** Split `s` on `'/'` without invoking `String.prototype[Symbol.split]` or `Array.prototype`. */
+function splitSlash(s: string): string[] {
+  const out = new NullArray<string>();
+  let len = 0;
+  let start = 0;
+  for (;;) {
+    const idx = strIndexOf(s, '/', start);
+    if (idx === -1) {
+      out[len++] = start === 0 ? s : strSlice(s, start);
+      return out;
+    }
+    out[len++] = strSlice(s, start, idx);
+    start = idx + 1;
+  }
+}
+
+/** Like {@link splitSlash}, restoring `Array.prototype` for callers outside `path.ts` (never calls `[Symbol.split]`). */
+export function splitSlashArray(s: string): string[] {
+  const out = splitSlash(s);
+  ObjectSetPrototypeOf(out, ArrayPrototype);
+  return out;
+}
+
+function joinSlash(arr: readonly string[], len: number): string {
+  if (len === 0) return '';
+  let out = arr[0] as string;
+  for (let i = 1; i < len; i++) out += `/${arr[i] as string}`;
+  return out;
+}
 
 function assertString(p: string): void {
   if (typeof p !== 'string') throw new NativeTypeError('VFS path must be a string');
@@ -42,7 +80,7 @@ export function normalizePath(p: string): string {
   if (p === '/') return '/';
   if (strStartsWith(p, '/') && !strEndsWith(p, '/') && !strIncludes(p, '//')) {
     let dotted = false;
-    const parts = strSplit(strSlice(p, 1), '/');
+    const parts = splitSlash(strSlice(p, 1));
     for (let i = 0; i < parts.length; i++) {
       const seg = parts[i];
       if (seg === '.' || seg === '..') {
@@ -53,22 +91,23 @@ export function normalizePath(p: string): string {
     if (!dotted) return p;
   }
   const absolute = strStartsWith(p, '/');
-  const parts = strSplit(p, '/');
-  const stack: string[] = [];
+  const parts = splitSlash(p);
+  const stack = new NullArray<string>();
+  let len = 0;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (part === undefined || part === '' || part === '.') continue;
     if (part === '..') {
-      if (stack.length > 0 && stack[stack.length - 1] !== '..') {
-        arrayPop(stack);
+      if (len > 0 && stack[len - 1] !== '..') {
+        len--;
       } else if (!absolute) {
-        arrayPush(stack, '..');
+        stack[len++] = '..';
       }
       continue;
     }
-    arrayPush(stack, part);
+    stack[len++] = part;
   }
-  const joined = arrayJoin(stack, '/');
+  const joined = joinSlash(stack, len);
   if (absolute) return `/${joined}`;
   return joined === '' ? '.' : joined;
 }
@@ -82,19 +121,20 @@ export function normalizePath(p: string): string {
 export function walkPath(p: string): string {
   assertString(p);
   if (!strIncludes(p, '..')) return normalizePath(p);
-  const kept: string[] = [];
+  const kept = new NullArray<string>();
+  let len = 0;
   let dotDot = false;
-  const parts = strSplit(p, '/');
+  const parts = splitSlash(p);
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (part === undefined || part === '' || part === '.') continue;
     if (part === '..') {
-      if (kept.length === 0) continue;
+      if (len === 0) continue;
       dotDot = true;
     }
-    arrayPush(kept, part);
+    kept[len++] = part;
   }
-  return dotDot ? `/${arrayJoin(kept, '/')}` : normalizePath(p);
+  return dotDot ? `/${joinSlash(kept, len)}` : normalizePath(p);
 }
 
 /**
@@ -150,16 +190,17 @@ export function askedPath(raw: string, cwd: string): AskedPath {
 
 export function joinPath(...segments: string[]): string {
   if (segments.length === 0) return '.';
-  const filtered: string[] = [];
+  const filtered = new NullArray<string>();
+  let len = 0;
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
-    if (typeof s === 'string' && s.length > 0) arrayPush(filtered, s);
+    if (typeof s === 'string' && s.length > 0) filtered[len++] = s;
   }
-  if (filtered.length === 0) return '.';
+  if (len === 0) return '.';
   const first = filtered[0] ?? '';
   const absolute = strStartsWith(first, '/');
   // `normalizePath` drops the empty parts a `//` makes (no RegExp: a guest may replace its methods).
-  const normalized = normalizePath(arrayJoin(filtered, '/'));
+  const normalized = normalizePath(joinSlash(filtered, len));
   if (absolute && !strStartsWith(normalized, '/')) return `/${normalized}`;
   return normalized;
 }
@@ -228,9 +269,11 @@ export function extname(p: string): string {
  */
 export function segments(p: string): string[] {
   const normalized = normalizePath(p);
-  if (normalized === '/' || normalized === '') return [];
+  if (normalized === '/' || normalized === '') return new NativeArray<string>();
   const stripped = strStartsWith(normalized, '/') ? strSlice(normalized, 1) : normalized;
-  return strSplit(stripped, '/');
+  const out = splitSlash(stripped);
+  ObjectSetPrototypeOf(out, ArrayPrototype);
+  return out;
 }
 
 /**
@@ -248,7 +291,7 @@ export function segments(p: string): string[] {
 export function normalizeAbsolute(p: string): string {
   assertString(p);
   if (!strStartsWith(p, '/')) {
-    throw new Error(`VFS path must be absolute (ADR-0199); got: '${p}'`);
+    throw new NativeError(`VFS path must be absolute (ADR-0199); got: '${p}'`);
   }
   return normalizePath(p);
 }

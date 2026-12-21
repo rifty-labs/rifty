@@ -1348,36 +1348,69 @@ describe('external review round 3 (manager 2026-11-23)', () => {
 });
 
 describe('a refused write leaves the state as it was, times included (Greptile, PR #419)', () => {
-  // The state's clock is this process's `Date.now()`. On the OS's, the refused writes come a whole
-  // run after every time `before` shows; one an hour on (supplied) cannot share a millisecond.
+  // The state's clock is the process's `Date.now()` captured at module load (ADR-0626). On the
+  // OS's, the refused writes come a whole run after every time `before` shows; on the supplied
+  // clock (installed via `--import` preload before `@riftydev/isolate-host` evaluates), the clock
+  // jumps +1 hour — proved by a control write observing the shifted mtime.
+  const CLOCK_PRELOAD = pathToFileURL(
+    fileURLToPath(new URL('./fixtures/clock-offset/preload.mjs', import.meta.url)),
+  ).href;
+
   carrier.each([
     ['the OS clock', 0],
     ['a clock an hour on', 3_600_000],
   ])(
     'overwrite, new file, new directories: the next run sees the same times (%s)',
     async (_, ahead) => {
-      const sb = await createSandbox({ maxFsBytes: 64 << 10 });
-      const now = Date.now;
-      try {
-        await sb.writeFile('d/f', 'old');
-        await sb.writeFile(
-          'st.js',
-          "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
-        );
-        const seen = async () =>
-          (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
-        const before = await seen();
-        Date.now = () => now() + ahead;
-        const big = new Uint8Array(70 << 10);
-        for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f'])
-          await expect(sb.writeFile(path, big)).rejects.toMatchObject({
-            code: 'ERR_ISOLATE_HOST_SANDBOX_FULL',
+      const { value } = await consumer(
+        `
+        const sb = await createSandbox({ maxFsBytes: 64 << 10 });
+        try {
+          await sb.writeFile('d/f', 'old');
+          await sb.writeFile(
+            'st.js',
+            "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
+          );
+          const seen = async () =>
+            (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
+          const before = await seen();
+          const beforeMtime = JSON.parse(before.split(' ')[0])[1][1];
+          globalThis.__riftyClockAhead = ${ahead};
+          const big = new Uint8Array(70 << 10);
+          const codes = [];
+          for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f']) {
+            try { await sb.writeFile(path, big); codes.push('ok'); }
+            catch (e) { codes.push(e && e.code); }
+          }
+          const afterRefused = await seen();
+          // Control write while offset is active: proves the supplied clock actually shifts VFS times.
+          await sb.writeFile('d/control', 'ok');
+          const controlOut = (await sb.exec('st.js', { args: ['d/control'] })).stdout;
+          const controlMtime = JSON.parse(controlOut.split(' ')[0])[0][1];
+          globalThis.__riftyClockAhead = 0;
+          out({
+            codes,
+            unchanged: afterRefused === before,
+            controlDelta: controlMtime - beforeMtime,
           });
-        Date.now = now;
-        expect(await seen()).toBe(before);
-      } finally {
-        Date.now = now;
-        await sb.destroy();
+        } finally {
+          await sb.destroy();
+        }`,
+        { flags: ahead > 0 ? ['--import', CLOCK_PRELOAD] : [] },
+      );
+      expect(value).toMatchObject({
+        codes: [
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          'ERR_ISOLATE_HOST_SANDBOX_FULL',
+        ],
+        unchanged: true,
+      });
+      if (ahead > 0) {
+        expect((value as { controlDelta: number }).controlDelta).toBeGreaterThanOrEqual(
+          ahead - 5_000,
+        );
       }
     },
   );

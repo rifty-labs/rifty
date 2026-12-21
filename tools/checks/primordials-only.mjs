@@ -12,8 +12,9 @@
 //   array iterator); a template substitution or `+` operand that is not a primitive (coercion);
 // - even inside load-time `CAPTURES`: species-sensitive array/TypedArray/ArrayBuffer methods
 //   (`subarray`, `slice`, `map`, `filter`, `concat`, `splice`, `flat`, `flatMap` — these read
-//   `constructor` / `Symbol.species` at call time) and `Object.prototype.isPrototypeOf` (walks
-//   the prototype chain into guest Proxies).
+//   `constructor` / `Symbol.species` at call time), `String.prototype.split` (dispatches
+//   `[Symbol.split]`), and `Object.prototype.isPrototypeOf` (walks the prototype chain into guest
+//   Proxies).
 // Allowed: load-time intrinsic captures inside the top-level declarations a file lists in `FILES`,
 // and type-only positions. `node tools/checks/primordials-only.mjs` exits 1 on a violation.
 // Limits: static lint over the listed files, not a formal proof. Known bypasses (PR #482 review
@@ -222,6 +223,11 @@ export function check(files = FILES, root = ROOT) {
             node,
             `isPrototypeOf walks the prototype chain into guest Proxies: ${node.getText(sf)}`,
           );
+        } else if (name === 'split') {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && d.parent?.name?.text === 'String')) {
+            report(node, `String.prototype.split dispatches [Symbol.split]: ${node.getText(sf)}`);
+          }
         } else if (SPECIES_METHODS.has(name)) {
           const decls = sym?.declarations ?? [];
           if (decls.some((d) => isLib(d) && SPECIES_RECEIVER.test(d.parent?.name?.text ?? ''))) {
@@ -258,6 +264,11 @@ export function check(files = FILES, root = ROOT) {
             node,
             `isPrototypeOf walks the prototype chain into guest Proxies: ${node.getText(sf)}`,
           );
+        } else if (name === 'split') {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && d.parent?.name?.text === 'String')) {
+            report(node, `String.prototype.split dispatches [Symbol.split]: ${node.getText(sf)}`);
+          }
         } else if (SPECIES_METHODS.has(name)) {
           const decls = sym?.declarations ?? [];
           if (decls.some((d) => isLib(d) && SPECIES_RECEIVER.test(d.parent?.name?.text ?? ''))) {

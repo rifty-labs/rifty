@@ -206,6 +206,17 @@ const taByteLength = Object.getOwnPropertyDescriptor(taProto, 'byteLength')?.get
 const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as (
   this: ArrayBuffer,
 ) => number;
+const taTag = Object.getOwnPropertyDescriptor(taProto, Symbol.toStringTag)?.get as (
+  this: unknown,
+) => string | undefined;
+
+/** Internal-slot byteLength for genuine TypedArrays, else `.length` for generic ArrayLikes. */
+export function viewByteLength(bytes: ArrayLike<number>): number {
+  if (bytes !== null && typeof bytes === 'object' && apply(taTag, bytes, []) !== undefined) {
+    return apply(taByteLength, bytes as Uint8Array, []);
+  }
+  return bytes.length;
+}
 
 /** Internal-slot check: returns `[buf, off, len]` when `bytes` owns its exact `ArrayBuffer`, else `null`. */
 export function exactOwnBuffer(bytes: Uint8Array): readonly [ArrayBuffer, number, number] | null {
@@ -388,7 +399,7 @@ function utf16Decode(view: Uint8Array): string {
   // Pair bytes LE → 16-bit code units → string. Trailing odd byte ignored
   // (matches Node's `buffer.write` truncation behavior): `units` floors the
   // count so view[i*2] and view[i*2+1] are always in range (i < units).
-  const units = view.length >>> 1;
+  const units = apply(taByteLength, view, []) >>> 1;
   let s = '';
   for (let off = 0; off < units; off += FROM_CHARCODE_CHUNK) {
     const end = Math.min(off + FROM_CHARCODE_CHUNK, units);
@@ -402,9 +413,10 @@ function utf16Decode(view: Uint8Array): string {
 
 function asciiDecode(view: Uint8Array): string {
   // Node's ascii decode is 7-bit: mask each byte with & 0x7f.
+  const len = apply(taByteLength, view, []);
   let s = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = (view[i] ?? 0) & 0x7f;
     s += String.fromCharCode.apply(null, codes);
@@ -413,9 +425,10 @@ function asciiDecode(view: Uint8Array): string {
 }
 
 function latin1Decode(view: Uint8Array): string {
+  const len = apply(taByteLength, view, []);
   let s = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = view[i] ?? 0;
     s += String.fromCharCode.apply(null, codes);
@@ -424,15 +437,17 @@ function latin1Decode(view: Uint8Array): string {
 }
 
 function hexDecode(view: Uint8Array): string {
+  const len = apply(taByteLength, view, []);
   let out = '';
-  for (let i = 0; i < view.length; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
+  for (let i = 0; i < len; i++) out += (view[i] ?? 0).toString(16).padStart(2, '0');
   return out;
 }
 
 function base64Decode(view: Uint8Array, url: boolean): string {
+  const len = apply(taByteLength, view, []);
   let bin = '';
-  for (let off = 0; off < view.length; off += FROM_CHARCODE_CHUNK) {
-    const end = Math.min(off + FROM_CHARCODE_CHUNK, view.length);
+  for (let off = 0; off < len; off += FROM_CHARCODE_CHUNK) {
+    const end = Math.min(off + FROM_CHARCODE_CHUNK, len);
     const codes = new Array<number>(end - off);
     for (let i = off; i < end; i++) codes[i - off] = view[i] ?? 0;
     bin += String.fromCharCode.apply(null, codes);

@@ -62,9 +62,9 @@ import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
   MemoryFsSync,
-  installMemoryFs,
+  copyOnReadFs,
+  createMemoryFs,
   setSyncMirror,
-  syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import {
@@ -115,9 +115,9 @@ bindErrorsRuntime({ inspect, describeReceived });
 
 const CWD = '/workspace';
 // The realm's FS exists from load, so a restore before `run` is the tree `run` sees (ADR-0567 §6).
-installMemoryFs();
-// The store under the realm's link view: a snapshot keeps a link as a link (ADR-0596).
-const guestFs = syncStore() as MemoryFsSync;
+// `copyOnReadFs` ensures guest reads never observe live `FileNode.#data` (ADR-0626).
+const { vfs: guestAsyncVfs, fsSync: guestFs } = createMemoryFs();
+setSyncMirror(copyOnReadFs(guestFs), { async: guestAsyncVfs });
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
 // Captured at load (before any guest code): capture calls these directly, never dynamic `fs.describe`.
 const describeGuestFs: (visit: (node: SnapshotNode, depth: number) => void) => void =
@@ -752,7 +752,7 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   );
   // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
-  setSyncMirror(fs, { async: readable as Vfs });
+  setSyncMirror(copyOnReadFs(fs), { async: readable as Vfs });
   layeredFs = fs;
   describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
     visit: (node: DescribedNode, depth: number) => void,

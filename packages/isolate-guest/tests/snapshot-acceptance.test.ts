@@ -278,6 +278,34 @@ describe('guest FS snapshot — scenario', () => {
     },
   );
 
+  carrier(
+    'a layered snapshot that runs out of isolate memory is a named ERR_FS_SNAPSHOT_TOO_LARGE error; the FS is intact (I4)',
+    async () => {
+      const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
+      const pack = packTemplate([
+        { path: '/', dir: true, times: T },
+        { path: '/workspace', dir: true, times: T },
+        { path: '/workspace/t', dir: false, bytes: new TextEncoder().encode('layer'), times: T },
+      ]);
+      const layered = writeLayeredState(new LayeredFsSync(templateIndex(pack)), OPTIONS);
+      const options = { template: null, maxBytes: 1 << 30 };
+      const [, restored, built, snap, again] = await drive([
+        { op: 'isolate', memoryLimit: 96 },
+        { op: 'restoreLayered', pack: b64(pack), bytes: b64(layered), options },
+        {
+          op: 'run',
+          code: "for (let i = 0; i < 5; i++) require('fs').writeFileSync('/workspace/big' + i, new Uint8Array(10 * 1024 * 1024))",
+        },
+        { op: 'snapshot', options },
+        { op: 'snapshot', options },
+      ]);
+      expect(restored).toMatchObject({ ok: true });
+      expect(built?.exitCode).toBe(0);
+      expect(snap?.error).toMatch(/^ERR_FS_SNAPSHOT_TOO_LARGE: /);
+      expect(again?.error).toMatch(/^ERR_FS_SNAPSHOT_TOO_LARGE: /);
+    },
+  );
+
   carrier('restore over maxBytes is refused before the blob is read (I4)', async () => {
     const file = join(work, 'big.blob');
     writeFileSync(file, Buffer.alloc(60 * MiB, 0x41));

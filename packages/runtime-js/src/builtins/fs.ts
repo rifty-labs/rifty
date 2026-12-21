@@ -90,7 +90,7 @@ import {
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { readdirRecursive } from './fs-readdir.ts';
-import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
+import { STORE_BYTES, calledBack, ownedBuffer, poolBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
@@ -186,14 +186,7 @@ function isUtf8Name(encoding: Encoding | null): boolean {
 function poolRead(bytes: Uint8Array, encoding: Encoding | null): Uint8Array | string {
   if (encoding === STORE_BYTES) return bytes;
   if (encoding !== null && isUtf8Name(encoding)) return bytesToString(bytes, 'utf8');
-  let buffer: Buffer;
-  if (bytes.length === 0) {
-    Buffer.allocUnsafe(8192);
-    buffer = Buffer.concat([], 0);
-  } else {
-    buffer = Buffer.allocUnsafe(bytes.length);
-    buffer.set(bytes);
-  }
+  const buffer = poolBuffer(bytes);
   return encoding ? buffer.toString(encoding) : buffer;
 }
 

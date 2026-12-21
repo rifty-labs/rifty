@@ -360,16 +360,15 @@ export function ownData(obj: object, key: string): unknown {
 }
 
 /**
- * Read an option property: never consults `Object.prototype`. When `ownDataOnly` is true
- * (in-isolate capture, where isolated-vm copies plain data), own accessors are ignored too;
- * on public host-side calls, an own getter on the caller's options object is honored.
+ * Read an option property: when `ownDataOnly` is true (in-isolate capture, where isolated-vm
+ * copies plain data), only own data descriptors are read (never consulting `Object.prototype`
+ * or running guest accessors); on public host-side calls, ordinary JS property access is preserved
+ * (including inherited prototype/class getters).
  */
 export function readOption(obj: object, key: string, ownDataOnly: boolean): unknown {
+  if (!ownDataOnly) return (obj as Record<string, unknown>)[key];
   const desc = P.ObjectGetOwnPropertyDescriptor(obj, key);
-  if (desc === undefined) return undefined;
-  if (P.ObjectHasOwn(desc, 'value')) return desc.value;
-  if (!ownDataOnly && typeof desc.get === 'function') return P.reflectApply(desc.get, obj, []);
-  return undefined;
+  return desc !== undefined && P.ObjectHasOwn(desc, 'value') ? desc.value : undefined;
 }
 
 /** True iff `value` is a genuine `Uint8Array` (checked by internal slot; no Proxy trap runs). */

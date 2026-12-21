@@ -20,7 +20,7 @@ import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { type Checks, type Outcome, valueOf } from './fs-io-turn.ts';
 import { StringDecoder } from './string_decoder.ts';
-import { byteLengthOf } from './view-bytes.ts';
+import { byteLengthOf, storeByteLength, storeBytesSet } from './view-bytes.ts';
 
 type Signal = { aborted?: unknown; reason?: unknown } | null | undefined;
 
@@ -36,6 +36,18 @@ export const STORE_BYTES = Symbol('store bytes') as unknown as Encoding;
 /** An owned `Buffer` of `bytes`, never the pool: Node's `readFile` result (`Buffer.allocUnsafeSlow(size)`). */
 export function ownedBuffer(bytes: Uint8Array): Buffer {
   return unpooledCopy(bytes);
+}
+
+/** A pool-allocated `Buffer` copy of `bytes` (`readFileSync`), using load-time TypedArray primordials. */
+export function poolBuffer(bytes: Uint8Array): Buffer {
+  const len = storeByteLength(bytes);
+  if (len === 0) {
+    Buffer.allocUnsafe(8192);
+    return Buffer.concat([], 0);
+  }
+  const buffer = Buffer.allocUnsafe(len);
+  storeBytesSet(buffer, bytes);
+  return buffer;
 }
 
 type Read = {

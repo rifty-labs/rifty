@@ -15,7 +15,6 @@ import {
   type SnapshotStat,
   encodeFlat,
   entryCost,
-  fileByteLength,
   isAllocationRangeError,
   nodeCharge,
   nodeSize,
@@ -24,7 +23,6 @@ import {
   snapshotTypeError,
   unrepresentable,
   validName,
-  validTarget,
   validTime,
 } from './snapshot-encode.ts';
 
@@ -552,11 +550,14 @@ export function layeredStateBudget(fs: DescribableFs, index: TemplateIndex): num
   return n;
 }
 
+const MAX_U32 = 0xffff_ffff;
+
 /**
  * Capture layered wire state from a pre-bound `describe` callback (no dynamic `fs.describe` lookup).
- * Validates every field before calling `nodeSize`/`nodeCharge`, catches OOM across the entire
- * collect + allocate + encode pass, and writes the inner blob directly at `STATE_HEAD` without
- * species-sensitive `subarray`.
+ * Validates every field before calling `nodeSize`/`nodeCharge`, rejects `blobSize` or `rowCount`
+ * past the u32 header width before allocating, catches OOM across the entire collect + allocate +
+ * encode pass, and writes the inner blob directly at `STATE_HEAD` without species-sensitive
+ * `subarray`.
  */
 export function writeLayeredStateFromDescribe(
   describe: (visit: (node: DescribedNode, depth: number) => void) => void,
@@ -573,21 +574,19 @@ export function writeLayeredStateFromDescribe(
     describe((n, depth) => {
       if (isRow(n)) {
         rows.pushRow(n);
+        if (rows.count > MAX_U32) throw layerTooLarge(maxBytes);
         size += ROW + 2 * (n.path.length + n.origin.length);
         charges += entryCost(n.path.length, depth);
       } else {
-        // Validate path, target, mode, times, and file bytes BEFORE nodeSize/nodeCharge.
-        if (typeof n.path !== 'string') throw unrepresentable('a path that is not a string');
+        // `pushNode` validates path, times, mode, target, and file bytes BEFORE nodeSize/nodeCharge.
+        entries.pushNode(n);
         if (n.path !== '/' && !validName(nameOf(n.path)))
           throw unrepresentable(
             "a name that is empty, '.', '..', holds '/' or NUL, or is too long",
           );
-        if (n.kind === 'link' && !validTarget(n.target))
-          throw unrepresentable('a link target empty or holding NUL');
-        if (n.kind === 'file') fileByteLength(n.bytes);
-        entries.pushNode(n);
         const sz = nodeSize(n);
         blobSize += sz;
+        if (blobSize > MAX_U32) throw layerTooLarge(maxBytes);
         size += sz;
         charges += nodeCharge(n, depth);
       }

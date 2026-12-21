@@ -24,7 +24,13 @@ import { closeStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts'
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { masked, parseFileMode } from './process-umask.ts';
-import { bytesOf, isView } from './view-bytes.ts';
+import {
+  bytesOf,
+  isView,
+  storeByteLength,
+  storeBytesSet,
+  storeBytesSliceCopy,
+} from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
 export type OpenFlags = string | number;
@@ -283,7 +289,8 @@ export function resizeFile(path: string, len: number): void {
   assertNonNegativeInteger(len, 'len');
   const current = syncMirror().readFileBytesSync(path);
   const next = new Uint8Array(len);
-  next.set(current.subarray(0, Math.min(current.byteLength, len)));
+  const copyLen = Math.min(storeByteLength(current), len);
+  if (copyLen > 0) storeBytesSet(next, storeBytesSliceCopy(current, 0, copyLen));
   syncMirror().writeFileSync(path, next);
 }
 

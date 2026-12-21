@@ -25,6 +25,7 @@ import {
   isLinkNode,
   ownData,
   readFileNodeBytes,
+  readFileNodeBytesForExport,
 } from './vfs-nodes.ts';
 
 export interface DescribedTimes {
@@ -241,7 +242,15 @@ function sortedChildNames(dir: DirNode, restoreProto: boolean): readonly string[
   const names = new VFS_P.NullArray<string>();
   let len = 0;
   VFS_P.mapForEach(children, (_child, name) => {
-    if (typeof name !== 'string') throw new VFS_P.TypeError('entry name must be a string');
+    if (
+      typeof name !== 'string' ||
+      name === '' ||
+      name === '.' ||
+      name === '..' ||
+      VFS_P.strIndexOf(name, '/') !== -1
+    ) {
+      throw new VFS_P.TypeError('entry name must be a valid single path segment');
+    }
     names[len++] = name;
   });
   VFS_P.arraySort(names, cmpCodeUnits);
@@ -275,7 +284,10 @@ export function describeMemoryTree(
     const depth = depths[top] as number;
     const times = nodeTimes(n);
     if (isFileNode(n)) {
-      visit(new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytes(n)), depth);
+      visit(
+        new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytesForExport(n)),
+        depth,
+      );
       continue;
     }
     if (isLinkNode(n)) {
@@ -449,7 +461,10 @@ export function describeLayeredTree(
         VFS_P.setAdd(named, o);
         visit(new RowRecord('ref', path, o, times), depth);
       } else {
-        visit(new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytes(n)), depth);
+        visit(
+          new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytesForExport(n)),
+          depth,
+        );
       }
       continue;
     }
