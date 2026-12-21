@@ -10,10 +10,13 @@
  * Surface implemented:
  *  - `new Console(stdout[, stderr])` / `new Console({ stdout, stderr,
  *    inspectOptions, colorMode, groupIndentation, ignoreErrors })`.
+ *  - Colours as Node's `kGetInspectOptions`: `colorMode` `'auto'` decides per
+ *    stream (`shouldColorize`), `true`/`false` force; `inspectOptions` (an
+ *    object or a per-stream Map) gets the decided `colors` if it has none.
  *  - `log` / `info` / `debug` / `dir` → stdout; `warn` / `error` / `trace` →
- *    stderr. `log`-family apply `util.format` printf semantics.
- *  - `assert(value, ...message)` — writes `Assertion failed[: message]` to
- *    stderr when `value` is falsy (no throw — Node's never throws).
+ *    stderr. `log`-family apply `util.formatWithOptions` printf semantics.
+ *  - `assert(value, ...message)` — `warn`s `Assertion failed[: message]`
+ *    when `value` is falsy (no throw — Node's never throws).
  *  - `group` / `groupCollapsed` / `groupEnd` — indent tracking, configurable
  *    `groupIndentation` (default 2 spaces).
  *  - `count` / `countReset` — per-label monotonic counter, `label: n` to stdout.
@@ -22,8 +25,7 @@
  *    `Values` column for primitive rows, the union of own keys across object
  *    rows, left-aligned cells, and fall-back to `log` for non-tabular input.
  *    Matches Node v24's `lib/internal/cli_table.js` byte-for-byte (ASCII).
- *  - `clear` — no-op against a non-TTY stream (Node only emits the clear escape
- *    on a TTY; our backing streams are not TTYs).
+ *  - `clear` — no-op (`backlog/terminal/console-auto-colour`: Node clears a TTY).
  *
  * The module-level export is Node-shaped: a default `Console` instance (routed
  * at `process.stdout` / `process.stderr`) augmented with the `Console`
@@ -31,65 +33,91 @@
  * `const { Console } = require('node:console')` work.
  */
 import { primordials } from '@riftydev/io';
+import { invalidArgType, invalidArgValue } from '../internal/node-received.ts';
+import { withCode } from '../internal/primordial-error.ts';
 import { inspect } from '../repl/inspect.ts';
 import { publicNodeProcess } from './process-public.ts';
-import { format } from './util.ts';
+import { shouldColorize } from './tty-colors.ts';
+import { isMap } from './util-types.ts';
+import { formatWithOptions, stripVTControlCharacters } from './util.ts';
+
+const { ArrayIsArray, ArrayPrototypeUnshift, MapPrototypeGet, MapPrototypeValues, SafeMap } =
+  primordials as unknown as {
+    ArrayIsArray(value: unknown): boolean;
+    ArrayPrototypeUnshift(list: unknown[], value: unknown): number;
+    MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
+    MapPrototypeValues<V>(map: Map<unknown, V>): Iterable<V>;
+    SafeMap: new <K, V>(entries: readonly (readonly [K, V])[]) => Map<K, V>;
+  };
+const { ReflectApply } = primordials;
 
 /** A writable-stream-shaped sink: anything exposing `write(chunk)`. */
 interface WritableLike {
   write(chunk: string): unknown;
 }
 
-interface ConsoleOptions {
-  stdout: WritableLike;
-  stderr?: WritableLike;
-  // Accepted for shape compatibility (undici passes `inspectOptions`); our
-  // inspector models no colors, so only `groupIndentation` affects output.
-  inspectOptions?: Record<string, unknown>;
-  colorMode?: boolean | 'auto';
-  ignoreErrors?: boolean;
-  groupIndentation?: number;
+type StreamName = 'stdout' | 'stderr';
+type InspectOptions = Record<string, unknown>;
+
+/** A console's two streams: the one it decides colours by, and how a line reaches it. */
+interface ConsoleStreams {
+  stream(name: StreamName): unknown;
+  write(name: StreamName, text: string): unknown;
 }
 
-const kColorInspectOptions = Symbol('kColorInspectOptions');
-
-/**
- * Apply `util.format` printf semantics to a log call's arguments. A zero-arg
- * call yields `''` (Node's `util.format()` → `''`, distinct from
- * `util.format(undefined)` → `'undefined'`).
- */
-function formatLine(args: readonly unknown[]): string {
-  if (args.length === 0) return '';
-  // No spread: it reads the guest-replaceable array iterator (Node's console reads none).
-  return primordials.ReflectApply(format, undefined, args) as string;
-}
+// Node's shared `kColorInspectOptions` / `kNoColorInspectOptions`.
+const COLOR_OPTIONS: InspectOptions = { colors: true };
+const NO_COLOR_OPTIONS: InspectOptions = {};
 
 /**
- * Render a table cell the way Node's table does: strings single-quoted,
- * `undefined`/`null`/booleans/numbers/bigints bare, everything else through the
- * structural inspector.
+ * Node's `kGetInspectOptions`: the one colour decision for a console stream. `'auto'` asks
+ * `shouldColorize(stream)`; the stream's own options get that value as `colors` when they have
+ * none (kept from then on, as Node's).
  */
-function formatCell(value: unknown): string {
-  if (typeof value === 'string') return `'${value}'`;
-  return inspect(value);
+function inspectOptionsFor(
+  colorMode: unknown,
+  optionsMap: Map<unknown, InspectOptions> | undefined,
+  stream: unknown,
+): InspectOptions {
+  const color = colorMode === 'auto' ? shouldColorize(stream) : colorMode;
+  const options = optionsMap === undefined ? undefined : MapPrototypeGet(optionsMap, stream);
+  if (options) {
+    if (options.colors === undefined) options.colors = color;
+    return options;
+  }
+  return color ? COLOR_OPTIONS : NO_COLOR_OPTIONS;
 }
+
+/** `node -p`: the global console's stdout decision (`'auto'`, no `inspectOptions`). */
+export function autoInspectOptions(stream: unknown): InspectOptions {
+  return inspectOptionsFor('auto', undefined, stream);
+}
+
+function consoleWritableStream(name: StreamName): TypeError {
+  return withCode(
+    new TypeError(`Console expects a writable stream instance for ${name}`),
+    'ERR_CONSOLE_WRITABLE_STREAM',
+  );
+}
+
+/** Node's `getStringWidth` for the ASCII and SGR cells rifty renders: escapes take no column. */
+const width = (text: string): number => stripVTControlCharacters(text).length;
 
 /**
  * Re-implements Node's `lib/internal/cli_table.js`. Each column carries a header
  * plus already-stringified cells aligned by row index (missing cells empty).
- * Box-drawing table, trailing newline, left-aligned cells wrapped in one
- * leading and one trailing space.
+ * Box-drawing table, left-aligned cells wrapped in one leading and one trailing space.
  */
 function renderTable(columns: readonly TableColumn[]): string {
   const rows = columns.length === 0 ? 0 : Math.max(...columns.map((c) => c.cells.length));
   const widths = columns.map((col) => {
-    let w = col.header.length;
-    for (const cell of col.cells) if (cell.length > w) w = cell.length;
+    let w = width(col.header);
+    for (const cell of col.cells) if (width(cell) > w) w = width(cell);
     return w;
   });
 
   const HORIZ = '─';
-  const pad = (s: string, w: number): string => ` ${s}${' '.repeat(w - s.length)} `;
+  const pad = (s: string, w: number): string => ` ${s}${' '.repeat(w - width(s))} `;
   const line = (left: string, mid: string, right: string): string =>
     left + widths.map((w) => HORIZ.repeat(w + 2)).join(mid) + right;
 
@@ -99,7 +127,7 @@ function renderTable(columns: readonly TableColumn[]): string {
   for (let r = 0; r < rows; r++) {
     out += `│${columns.map((col, i) => pad(col.cells[r] ?? '', widths[i] as number)).join('│')}│\n`;
   }
-  out += `${line('└', '┴', '┘')}\n`;
+  out += line('└', '┴', '┘');
   return out;
 }
 
@@ -109,110 +137,159 @@ interface TableColumn {
   cells: string[];
 }
 
+/** Set in `Console`'s static block: a console over streams no constructor argument names. */
+let consoleOver: (streams: ConsoleStreams) => Console;
+
 export class Console {
-  #stdout: WritableLike;
-  #stderr: WritableLike;
+  #streams: ConsoleStreams;
+  #colorMode: unknown = 'auto';
+  #inspectOptions: Map<unknown, InspectOptions> | undefined;
   #groupIndentation: number;
   #indent = '';
   #counts = new Map<string, number>();
   #times = new Map<string, number>();
-  [kColorInspectOptions]?: Record<string, unknown>;
 
-  constructor(stdoutOrOptions: WritableLike | ConsoleOptions, stderr?: WritableLike) {
-    let stdout: WritableLike;
-    let resolvedStderr: WritableLike | undefined;
-    let groupIndentation = 2;
-    if (
-      stdoutOrOptions &&
-      typeof (stdoutOrOptions as ConsoleOptions).stdout !== 'undefined' &&
-      typeof (stdoutOrOptions as WritableLike).write !== 'function'
-    ) {
-      const opts = stdoutOrOptions as ConsoleOptions;
-      stdout = opts.stdout;
-      resolvedStderr = opts.stderr;
-      if (typeof opts.groupIndentation === 'number') groupIndentation = opts.groupIndentation;
-      this[kColorInspectOptions] = opts.inspectOptions;
-    } else {
-      stdout = stdoutOrOptions as WritableLike;
-      resolvedStderr = stderr;
+  static {
+    consoleOver = (streams) => {
+      const created = new Console({ write: () => undefined });
+      created.#streams = streams;
+      return created;
+    };
+  }
+
+  // Node's reads and checks, in its order (`lib/internal/console/constructor.js`).
+  constructor(options?: unknown, stderrArg?: unknown) {
+    const opts = (
+      !options || typeof (options as Partial<WritableLike>).write === 'function'
+        ? { stdout: options, stderr: stderrArg }
+        : options
+    ) as Record<string, unknown>;
+    const { stdout, stderr = stdout, colorMode = 'auto', inspectOptions, groupIndentation } = opts;
+    const out = stdout as Partial<WritableLike> | null | undefined;
+    const err = stderr as Partial<WritableLike> | null | undefined;
+    if (!out || typeof out.write !== 'function') throw consoleWritableStream('stdout');
+    if (!err || typeof err.write !== 'function') throw consoleWritableStream('stderr');
+    if (colorMode !== 'auto' && colorMode !== true && colorMode !== false) {
+      throw invalidArgValue('colorMode', colorMode, "must be one of: 'auto', true, false");
     }
-    if (!stdout || typeof stdout.write !== 'function') {
-      throw new TypeError('Console expects a writable stream instance');
+    if (inspectOptions !== undefined) {
+      if (
+        inspectOptions === null ||
+        typeof inspectOptions !== 'object' ||
+        ArrayIsArray(inspectOptions)
+      ) {
+        throw invalidArgType('"options.inspectOptions" property', 'of type object', inspectOptions);
+      }
+      const map = (
+        isMap(inspectOptions)
+          ? inspectOptions
+          : new SafeMap([
+              [stdout, inspectOptions],
+              [stderr, inspectOptions],
+            ])
+      ) as Map<unknown, InspectOptions>;
+      for (const each of MapPrototypeValues(map)) {
+        if (each.colors !== undefined && opts.colorMode !== undefined) {
+          throw withCode(
+            new TypeError(
+              'Option "options.inspectOptions.color" cannot be used in combination with option "colorMode"',
+            ),
+            'ERR_INCOMPATIBLE_OPTION_PAIR',
+          );
+        }
+      }
+      this.#inspectOptions = map;
     }
-    this.#stdout = stdout;
-    this.#stderr = resolvedStderr ?? stdout;
-    this.#groupIndentation = groupIndentation;
+    const streams = { stdout: out as WritableLike, stderr: err as WritableLike };
+    this.#streams = {
+      stream: (name) => streams[name],
+      write: (name, text) => streams[name].write(text),
+    };
+    this.#colorMode = colorMode;
+    this.#groupIndentation = typeof groupIndentation === 'number' ? groupIndentation : 2;
   }
 
-  #writeOut(text: string): void {
-    this.#stdout.write(this.#indent ? this.#applyIndent(text) : text);
+  #options(name: StreamName): InspectOptions {
+    return inspectOptionsFor(this.#colorMode, this.#inspectOptions, this.#streams.stream(name));
   }
 
-  #writeErr(text: string): void {
-    this.#stderr.write(this.#indent ? this.#applyIndent(text) : text);
+  /** Node's `kFormatForStdout` / `kFormatForStderr`: one string as is, else formatted. */
+  #format(name: StreamName, args: readonly unknown[]): string {
+    if (args.length === 1 && typeof args[0] === 'string') return args[0];
+    // No spread: it reads the guest-replaceable array iterator (Node's console reads none).
+    const list: unknown[] = [this.#options(name)];
+    for (let i = 0; i < args.length; i++) list[i + 1] = args[i];
+    return ReflectApply(formatWithOptions, undefined, list) as string;
   }
 
-  #applyIndent(text: string): string {
-    // Indent every line except the trailing empty segment after the final
-    // newline, matching Node's per-line group indentation.
-    const nl = text.endsWith('\n');
-    const body = nl ? text.slice(0, -1) : text;
-    const indented = body
-      .split('\n')
-      .map((l) => this.#indent + l)
-      .join('\n');
-    return nl ? `${indented}\n` : indented;
+  /** Node's `kWriteToConsole`: the group indent on every line, then a newline. */
+  #write(name: StreamName, text: string): void {
+    const line = this.#indent ? this.#indent + text.replaceAll('\n', `\n${this.#indent}`) : text;
+    this.#streams.write(name, `${line}\n`);
   }
 
   log = (...args: unknown[]): void => {
-    this.#writeOut(`${formatLine(args)}\n`);
+    this.#write('stdout', this.#format('stdout', args));
   };
 
   info = (...args: unknown[]): void => {
-    this.#writeOut(`${formatLine(args)}\n`);
+    this.#write('stdout', this.#format('stdout', args));
   };
 
   debug = (...args: unknown[]): void => {
-    this.#writeOut(`${formatLine(args)}\n`);
+    this.#write('stdout', this.#format('stdout', args));
   };
 
-  dir = (value: unknown, _options?: unknown): void => {
-    this.#writeOut(`${inspect(value)}\n`);
+  dir = (value: unknown, options?: unknown): void => {
+    this.#write(
+      'stdout',
+      inspect(value, {
+        customInspect: false,
+        ...this.#options('stdout'),
+        ...(options as InspectOptions | undefined),
+      }),
+    );
   };
 
-  // Node's `console.dirxml(...data)` for non-DOM data is exactly `this.log(...data)`.
+  // Node's `dirxml` is `log` itself (for non-DOM data).
   dirxml = (...args: unknown[]): void => {
-    this.log(...args);
+    this.#write('stdout', this.#format('stdout', args));
   };
 
   warn = (...args: unknown[]): void => {
-    this.#writeErr(`${formatLine(args)}\n`);
+    this.#write('stderr', this.#format('stderr', args));
   };
 
   error = (...args: unknown[]): void => {
-    this.#writeErr(`${formatLine(args)}\n`);
+    this.#write('stderr', this.#format('stderr', args));
   };
 
   trace = (...args: unknown[]): void => {
+    const message = this.#format('stderr', args);
     const stack = new Error('Trace').stack ?? '';
     const tail = stack.slice(stack.indexOf('\n') + 1);
-    const msg = args.length > 0 ? `: ${formatLine(args)}` : '';
-    this.#writeErr(`Trace${msg}\n${tail}\n`);
+    this.error(`Trace${message ? `: ${message}` : ''}\n${tail}`);
   };
 
   assert = (value: unknown, ...message: unknown[]): void => {
     if (value) return;
-    const tail = message.length > 0 ? `: ${formatLine(message)}` : '';
-    this.#writeErr(`Assertion failed${tail}\n`);
+    if (message.length > 0 && typeof message[0] === 'string') {
+      message[0] = `Assertion failed: ${message[0]}`;
+    } else {
+      ArrayPrototypeUnshift(message, 'Assertion failed');
+    }
+    ReflectApply(this.warn, this, message);
   };
 
   group = (...label: unknown[]): void => {
-    if (label.length > 0) this.log(...label);
+    if (label.length > 0) ReflectApply(this.log, this, label);
     this.#indent += ' '.repeat(this.#groupIndentation);
   };
 
+  // Node's `groupCollapsed` is `group` itself.
   groupCollapsed = (...label: unknown[]): void => {
-    this.group(...label);
+    if (label.length > 0) ReflectApply(this.log, this, label);
+    this.#indent += ' '.repeat(this.#groupIndentation);
   };
 
   groupEnd = (): void => {
@@ -223,7 +300,7 @@ export class Console {
   count = (label = 'default'): void => {
     const next = (this.#counts.get(label) ?? 0) + 1;
     this.#counts.set(label, next);
-    this.#writeOut(`${label}: ${next}\n`);
+    this.log(`${label}: ${next}`);
   };
 
   countReset = (label = 'default'): void => {
@@ -232,7 +309,7 @@ export class Console {
 
   time = (label = 'default'): void => {
     if (this.#times.has(label)) {
-      this.#writeErr(`Warning: Label '${label}' already exists for console.time()\n`);
+      this.#write('stderr', `Warning: Label '${label}' already exists for console.time()`);
       return;
     }
     this.#times.set(label, performanceNow());
@@ -241,21 +318,22 @@ export class Console {
   timeEnd = (label = 'default'): void => {
     const start = this.#times.get(label);
     if (start === undefined) {
-      this.#writeErr(`Warning: No such label '${label}' for console.timeEnd()\n`);
+      this.#write('stderr', `Warning: No such label '${label}' for console.timeEnd()`);
       return;
     }
     this.#times.delete(label);
-    this.#writeOut(`${label}: ${formatDuration(performanceNow() - start)}\n`);
+    this.log('%s: %s', label, formatDuration(performanceNow() - start));
   };
 
   timeLog = (label = 'default', ...data: unknown[]): void => {
     const start = this.#times.get(label);
     if (start === undefined) {
-      this.#writeErr(`Warning: No such label '${label}' for console.timeLog()\n`);
+      this.#write('stderr', `Warning: No such label '${label}' for console.timeLog()`);
       return;
     }
-    const suffix = data.length > 0 ? ` ${formatLine(data)}` : '';
-    this.#writeOut(`${label}: ${formatDuration(performanceNow() - start)}${suffix}\n`);
+    const list: unknown[] = ['%s: %s', label, formatDuration(performanceNow() - start)];
+    for (let i = 0; i < data.length; i++) list[i + 3] = data[i];
+    ReflectApply(this.log, this, list);
   };
 
   clear = (): void => {
@@ -271,6 +349,8 @@ export class Console {
 
     const INDEX_HEADER = '(index)';
     const VALUES_HEADER = 'Values';
+    // Node's `_inspect`: each cell through inspect with stdout's options (colours included).
+    const cell = (value: unknown): string => inspect(value, { ...this.#options('stdout') });
 
     const entries: Array<[string, unknown]> = Array.isArray(data)
       ? (data as unknown[]).map((v, i) => [String(i), v])
@@ -307,19 +387,19 @@ export class Console {
       if (value !== null && typeof value === 'object') {
         const rec = value as Record<string, unknown>;
         dataKeys.forEach((k, i) => {
-          keyCols[i]?.cells.push(k in rec ? formatCell(rec[k]) : '');
+          keyCols[i]?.cells.push(k in rec ? cell(rec[k]) : '');
         });
         if (hasPrimitiveRow) valuesCol.cells.push('');
       } else {
         for (const col of keyCols) col.cells.push('');
-        if (hasPrimitiveRow) valuesCol.cells.push(formatCell(value));
+        if (hasPrimitiveRow) valuesCol.cells.push(cell(value));
       }
     }
 
     const cols: TableColumn[] = [indexCol, ...keyCols];
     if (hasPrimitiveRow) cols.push(valuesCol);
 
-    this.#writeOut(renderTable(cols));
+    this.log(renderTable(cols));
   };
 }
 
@@ -347,7 +427,8 @@ const defaultStreams = new primordials.SafeWeakMap<
   object,
   Partial<Record<'stdout' | 'stderr', WritableLike>>
 >();
-function writeDefault(stream: 'stdout' | 'stderr', chunk: string): unknown {
+/** The process's stream, read once per process (Node's `kBindStreamsLazy`). */
+function defaultStream(stream: StreamName): WritableLike {
   const process = publicNodeProcess() as { stdout: WritableLike; stderr: WritableLike };
   let streams = defaultStreams.get(process);
   if (!streams) {
@@ -355,7 +436,7 @@ function writeDefault(stream: 'stdout' | 'stderr', chunk: string): unknown {
     defaultStreams.set(process, streams);
   }
   streams[stream] ??= process[stream];
-  return writeToConsole(streams[stream], chunk);
+  return streams[stream];
 }
 
 interface CoreWritable {
@@ -405,10 +486,24 @@ function writeToConsole(stream: WritableLike, text: string): unknown {
   }
   return undefined;
 }
-const defaultConsole = new Console(
-  { write: (chunk) => writeDefault('stdout', chunk) },
-  { write: (chunk) => writeDefault('stderr', chunk) },
-);
+const defaultConsole = consoleOver({
+  stream: defaultStream,
+  write: (name, text) => writeToConsole(defaultStream(name), text),
+});
+
+/** Where the program's global console puts a line (`repl/console.ts` `installConsole`). */
+export interface ConsoleSink {
+  stdout(chunk: string): void;
+  stderr(chunk: string): void;
+}
+
+/**
+ * Node's global console (`internal/console/global`, `colorMode: 'auto'`) for a host that carries
+ * its lines: written through `sink`, colours decided by the process's stream it first read.
+ */
+export function globalConsole(sink: ConsoleSink): Console {
+  return consoleOver({ stream: defaultStream, write: (name, text) => sink[name](text) });
+}
 
 // Node's module export is the default instance augmented with the `Console`
 // constructor as a property.

@@ -320,8 +320,7 @@ const textOf = (screens: Record<string, { stdout: string; stderr: string }>) =>
       { stdout: unstyled(stdout), stderr: unstyled(stderr) },
     ]),
   );
-// Declared (`backlog/terminal/console-auto-colour.md`): Node's console colours a number on a
-// colour TTY (`200` yellow); rifty's console never colours.
+// Node's console colours a number on a colour TTY (`200` yellow); rifty's the same screen.
 const NODE_CONSOLE_200 = '200 hello express ⟦0:16777216.3.0.-1.0.0.0.0.0.0.0.0 3:⟧\n█';
 
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
@@ -384,8 +383,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
       await workbench.dispose();
-      const plain = out('200 hello express');
-      expect(actual).toEqual({ ...expected, before: plain, after: plain });
+      expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
       await closeOwner(page);
@@ -412,7 +410,7 @@ const sessionFiles = {
 };
 const SESSION_ENV_LINE = `node -p "[process.env.TERM, process.env.COLORTERM, process.env.LANG].join(' ')"`;
 // The session's colour depth (`tty-colors.ts`): strings only, a console number is the console's
-// colour (`backlog/terminal/console-auto-colour`).
+// colour (parity `console/colors-*`).
 const DEPTH_LINE = `node -e "process.stdout.write([process.stdout.getColorDepth(), process.stderr.hasColors(256), 'getColorDepth' in process.stdin].join(' '))"`;
 const STYLE_LINE = `node -e "console.log(require('util').styleText(['bold', 'red'], 'styled'), 'plain')"`;
 

@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * A child whose env sets FORCE_COLOR beside NO_COLOR and NODE_DISABLE_COLORS: its default
  * `process.env` read (`getColorDepth()`, `hasColors()`, `util.styleText`) warns once, on its stderr,
  * in Node's default writer's text (pid masked). Strings only: FORCE_COLOR colours a console number
- * (the console's colorMode, `backlog/terminal/console-auto-colour`).
+ * (the console's colorMode, `console/colors-*`).
  */
 const c: ParityCase = {
   kind: 'child-worker',

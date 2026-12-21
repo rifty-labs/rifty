@@ -32,7 +32,12 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
+import {
+  type InspectOptions,
+  formatNodeEvalPrintValue,
+  formatNodeEvalPrintValueNow,
+} from '../repl/inspect.ts';
+import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
@@ -67,6 +72,8 @@ function publishMainModule(module: object): void {
 }
 
 interface NodeEvalTerminalProcess {
+  /** The global console's options for stdout (`-p` prints with its `log`). */
+  printOptions(): InspectOptions;
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
   terminateFatal(reason: unknown): unknown;
@@ -98,6 +105,7 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
     throw new Error('node eval requires the active process stdout, stderr, and exit');
   }
   return {
+    printOptions: () => autoInspectOptions(stdout),
     writeStdout(chunk) {
       reflectApplyPrimordial(writeStdout, stdout, [chunk]);
     },
@@ -286,10 +294,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
         if (!printCompletion) return;
-        const now = formatNodeEvalPrintValueNow(completion);
+        const options = terminalProcess.printOptions();
+        const now = formatNodeEvalPrintValueNow(completion, options);
         if (now !== null) return void terminalProcess.writeStdout(`${now}\n`);
         return (async () => {
-          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion)}\n`);
+          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion, options)}\n`);
         })();
       },
       projectUnhandled: (reason, origin) =>

@@ -1,0 +1,1 @@
+- `node -p`'s value formatting takes the console's inspect options (colours, `<pending>`/`<rejected>` styled `special`).

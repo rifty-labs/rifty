@@ -1,0 +1,1 @@
+- Parity runner: the in-process rifty side prints through the product's global console (`installConsole`), a TTY case's stderr joins its terminal transcript, and `node-cli-eval` keeps colours in compared output.

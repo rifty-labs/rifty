@@ -39,7 +39,8 @@ const spy = vi.hoisted(() => {
 });
 
 const { Buffer } = await import('@riftydev/io');
-const { inspect, formatArgs } = await import('./inspect.ts');
+const { inspect } = await import('./inspect.ts');
+const { format } = await import('@riftydev/io/internal');
 
 afterAll(() => {
   for (const restore of spy.restore) restore();
@@ -97,7 +98,7 @@ describe('longer than the limit: no string key is read', () => {
       expect(inspect(new Set([value]))).toBe(`Set(1) { ${line} }`);
       expect(inspect({ a: { b: value } })).toBe(`{ a: { b: ${line} } }`);
       expect(inspect(value, { customInspect: false, getters: true })).toBe(line);
-      expect(formatArgs([value])).toBe(line);
+      expect(format(value)).toBe(line);
       expect(spy.calls).toEqual([]);
     }
   });
@@ -112,7 +113,7 @@ describe('longer than the limit: no string key is read', () => {
       expect(inspect(new Map([['k', value]]))).toBe(`Map(1) { 'k' => ${line} }`);
       expect(inspect({ a: { b: value } })).toBe(`{ a: { b: ${line} } }`);
       expect(inspect(value, { customInspect: false })).toBe(line);
-      expect(formatArgs([value])).toBe(line);
+      expect(format(value)).toBe(line);
     }
     expect(spy.calls).toEqual([]);
   });
