@@ -5,6 +5,7 @@ import {
   setEncodingNameFormat,
   setReceivedInspect,
 } from '@riftydev/io';
+import { setInspectFileHref } from '@riftydev/io/internal';
 import assertModule, { strict as assertStrict } from '../assert.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
@@ -38,7 +39,7 @@ import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
 import ttyModule from '../tty.ts';
-import urlModule from '../url.ts';
+import urlModule, { pathToFileURL } from '../url.ts';
 import utilTypesModule from '../util-types.ts';
 import utilModule, { format as utilFormat } from '../util.ts';
 
@@ -127,6 +128,9 @@ export const baseBuiltins: BuiltinGroup = {
     // Node's internal `inspect(v, { depth: -1 })` of an `ERR_INVALID_ARG_TYPE` value without a constructor name.
     const utilInspect = utilModule.inspect;
     setReceivedInspect((value) => utilInspect(value, { depth: -1 }));
+    // Node's internal `pathToFileUrlHref` for inspect's coloured `file:` frames: the module's own
+    // function, not the `node:url` export a guest can replace.
+    setInspectFileHref((path) => pathToFileURL(path).href);
     installed = true;
     refreshRuntimeJsProcessBuiltin();
   },

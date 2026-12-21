@@ -67,6 +67,8 @@ export const FILES = {
     'getPrototypeOf',
     'RangeErrorPrototype',
   ],
+  // `util.inspect`'s colour tables and stack-frame marks (inspect `colors`); tables built at load.
+  'packages/io/src/repl/inspect-colors.ts': ['colorTables'],
   'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
     'apply',
     'charCodeAt',
