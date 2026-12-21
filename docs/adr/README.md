@@ -721,6 +721,7 @@ superseded.
 | 0159 Transform-stream deferral | 0178 | `createGzip()` / `Gzip` landed for the Vite preview compression consumer; later superseded by 0573 |
 | 0159 one-shot flush knobs | 0159 note 2026-06-29 | `flush` / `finishFlush` became named gaps |
 | 0159 and 0178 web compression subset | 0573 | Node’s deflate family on all hosts, including flush options |
+| 0557 §5 `Crypto`/`CryptoKey`/`SubtleCrypto`/`crypto.subtle` ceiling clause | 0625 / note 2026-12-21 | `crypto.subtle` and WebCrypto globals leave the ceiling list, backed by per-call host Node v24 `webcrypto.subtle` handles across `createHostBridge` |
 
 ## Appendix A — Q→ADR provenance
 

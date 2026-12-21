@@ -11,6 +11,7 @@ import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
 import { jsTransferable } from './node-internal.ts';
 import { encodeUtf8 } from './text-codec.ts';
+import { bindWebIdlSharedArrayBuffer } from './web-crypto-webidl.ts';
 import { createWebCrypto } from './web-crypto.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -76,6 +77,7 @@ if (!allowSharedArrayBuffer) {
 } else if (typeof SharedArrayBuffer === 'function') {
   bindSharedArrayBuffer(SharedArrayBuffer);
   bindSubtleSharedArrayBuffer(SharedArrayBuffer);
+  bindWebIdlSharedArrayBuffer(SharedArrayBuffer);
 }
 const WasmMemory = typeof WebAssembly !== 'undefined' ? WebAssembly.Memory : undefined;
 if (typeof WasmMemory === 'function')

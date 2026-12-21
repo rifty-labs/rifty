@@ -32,11 +32,16 @@ import {
   RequestReader,
   type ResultRequest,
   type RunRequest,
+  SHARD,
   STUCK_GRACE_MS,
   frame,
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
+
+// Keep >= SHARD + 2 libuv threads so one call's slow OpenSSL/WebCrypto job cannot starve
+// concurrent neighbours on a shared worker, while keeping /proc/<pid>/environ empty (ADR-0625).
+process.env.UV_THREADPOOL_SIZE = String(SHARD + 2);
 
 // A young GC V8 posts as a task runs before isolated-vm reads its weak rejection records, taking a
 // promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
@@ -100,6 +105,8 @@ interface Live {
   stateSent: boolean;
   /** The consumer settled one of its host calls (ADR-0591 §7). */
   result(request: ResultRequest, bytes: Uint8Array | undefined): void;
+  /** Unsettled host OpenSSL/WebCrypto ops for this call (ADR-0625). */
+  pendingSubtle(): number;
 }
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
@@ -300,6 +307,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     holdsState: request.sandbox !== undefined,
     status: 1,
     stateSent: false,
+    pendingSubtle: () => pendingSubtle(),
     result(request, bytes) {
       const size = hostCalls.get(request.id);
       if (size === undefined || state.reported) return;
@@ -330,10 +338,9 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.reported = true;
       closeBridge();
-      // An abandoned slow OpenSSL job (PBKDF2, huge RSA keygen) may still hold a libuv thread:
-      // retire the worker if it does not finish within the stuck grace.
-      if (pendingSubtle() > 0)
-        setTimeout(() => pendingSubtle() > 0 && retire(), STUCK_GRACE_MS).unref();
+      // An abandoned host OpenSSL job (PBKDF2, RSA keygen) still holds a libuv thread:
+      // retire synchronously BEFORE sending `KIND.gone` so no new call lands on this worker.
+      if (pendingSubtle() > 0) retire();
       // Retire first (call 0, order-free): no call is placed here once this slot frees, however the
       // bytes are split — except on the settle path below, where `retire` may follow `gone`.
       // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
@@ -569,6 +576,8 @@ function cancel(id: number): void {
   if (state === undefined || state.reported) return;
   state.cancelled = true;
   state.disposedHere = true;
+  // Retire immediately if this call leaves an unsettled host OpenSSL job on libuv.
+  if (state.pendingSubtle() > 0) retire();
   // Its heap limit may have disposed it already (inside the 25 ms poll window).
   if (!state.isolate.isDisposed) state.isolate.dispose();
   // The run unwinds into `run`'s catch, which sends its terminal frame; a builtin that

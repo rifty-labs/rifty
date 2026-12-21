@@ -173,7 +173,7 @@ your own, you must perform them yourself.
 | `timerClear(id)` | `id`: guest | `id` as above; an unknown `id` is a no-op |
 | `now()` | none | returns ms since `timeOrigin`, the start of this call |
 | `random(byteLength)` | `byteLength`: guest | an integer in 0..65536; returns that many random bytes |
-| `subtleStart(op, argsBytes)` | all: guest | `op` in the 17-method `SubtleCrypto` allowlist, `argsBytes` a `Uint8Array` ≤ 32 MiB; runs Node's real `webcrypto.subtle` with per-call opaque `CryptoKey` handles (≤ 64 in-flight, ≤ 32 MiB in-flight/output, ≤ 4096 keys), settles via `subtleSettle` (ADR-0625) |
+| `subtleStart(op, argsBytes)` | all: guest | `op` in the 17-method `SubtleCrypto` allowlist, `argsBytes` a `Uint8Array` ≤ 32 MiB; runs Node's real `webcrypto.subtle` with per-call opaque `CryptoKey` handles (1 active op per call — excess ops queue in the guest FIFO — ≤ 32 MiB payload/output/retained key bytes, ≤ 65 536 nodes, ≤ 4096 keys, depth 32), settles via `subtleSettle` (ADR-0625) |
 | `subtleRelease(keyId)` | `keyId`: guest | an integer in 1..2^31-1; releases that handle from this bridge's key map |
 | `subtleSupports(argsBytes)` | `argsBytes`: guest | a `Uint8Array` ≤ 64 KiB; runs synchronous `SubtleCrypto.supports` on the host |
 | `exhausted()` | none | then your `exhausted` hook: the run ran out of memory outside its isolate heap (the URL engine's wasm memory, or its module could not be built, ADR-0590). End the call as out of memory; the guest throws next and may run on until you dispose the isolate |

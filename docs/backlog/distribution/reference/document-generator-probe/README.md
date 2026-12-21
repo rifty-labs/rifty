@@ -164,7 +164,7 @@ reached.
 as in Node (pngjs, image-size, jpeg-js, jimp, d3-shape, d3-scale, qrcode, echarts, ejs, handlebars, parse5, marked,
 turndown, js-yaml, yaml, xmlbuilder, fast-csv, date-fns, dayjs, pako, nanoid, uuid, @noble/hashes,
 epub-gen-memory, @react-pdf/renderer, jsdom, html-to-docx) — echarts's `.mjs` with a larger `memoryLimitMb`; fflate's synchronous API as in
-Node, its callback API stopped; 1 stopped: jose (at K). Every `= Node` route's main output passes `verify any`
+Node, its callback API stopped; jose (formerly stopped at K) now runs as in Node after ADR-0625. Every `= Node` route's main output passes `verify any`
 on both sides. Node's five runs agree on exit code, stdout and stderr on every route; files differ
 between Node runs only by random ids (uuid, EPUB book id: normalized) and, in html-to-docx's
 docx, a random 32-hex image name per run (the probe's `diff-ids` does not normalize it: the run reports
@@ -179,7 +179,7 @@ repro run on live Node v24.16.0 and in the guest (sandbox `exec`, same commit).
 | # | stop | blocks | compat | owner |
 |---|---|---|---|---|
 | C | structured clone: `structuredClone`, `worker_threads.markAsUncloneable` — fixed by PR #762 (ADR-0598), re-run: jsdom and html-to-docx all routes = Node, jose to K | 0 (first run: jose 261.5 M, jsdom 176.6 M, html-to-docx 0.41 M; 5 routes) | `isolate-host.md` "`structuredClone`; …" ⚠️ | done (ADR-0598) |
-| K | `crypto.subtle` — fixed (ADR-0625): `jose` 6.3.1 (CJS + ESM) runs as in Node (`crypto-subtle.test.ts`, `structured-clone-consumers.test.ts`) | 0 (first run: jose 261.5 M — every JWT/JWS sign or verify) | `isolate-host.md` "`crypto.subtle`, `Crypto`, …" ✅ | done (ADR-0625) |
+| K | `crypto.subtle` — fixed (ADR-0625): `jose` 6.3.1 (CJS + ESM) runs as in Node (`crypto-subtle.test.ts`, `structured-clone-consumers.test.ts`) | 0 (first run: jose 261.5 M — every JWT/JWS sign or verify) | `isolate-host.md` "`crypto.subtle`, `Crypto`, …" ⚠️ | done (ADR-0625) |
 | F | `fs.promises.open` read `undefined` — fixed by PR #728, re-run: image-size both routes = Node | 0 (first run: image-size, 40.3 M) | `fs.md` "`fs.promises.open` / `FileHandle`" ⚠️ | done (`runtime-js/fs-promises-filehandle`, PR #728) |
 | S-a | ESM import-binding rewriter: a `var` in a nested block does not shadow an import (silent class; loud form here) — fixed on branch `t3/esm-import-binding-as-node`, re-run: @react-pdf/renderer both routes = Node | 0 (first run: @react-pdf/renderer, 10.8 M, 2 routes) | `modules.md` §Known limitations (corrected) | done (scope model + generated corpus, parity `modules/esm-import-binding-corpus-*`) |
 | B | `require('buffer').constants` read `undefined` — fixed by branch `t3/node-buffer-exports`, re-run: jimp both routes = Node | 0 (first run: jimp, 4.6 M; beyond this probe tar@8 `extractSync` of a gzip, now = Node in `isolate-host/tests/buffer-exports.test.ts`) | `buffer.md` "`node:buffer` `kMaxLength`, `kStringMaxLength`, `constants`" ✅ | done (PR #743) |
@@ -221,9 +221,8 @@ the routes themselves).
   `from worker 42` → `NotImplementedError: … isolate-host.worker_threads.Worker`. Site: fflate
   `lib/node.cjs:48`.
 
-Ranking for what to build next, by packages a fix makes run as in Node (C fixed since): K (jose) > W (an API of a
-package whose other API works) > R (a setting). `crypto.subtle`: of the packages a document
-generator takes here, only jose needs it (JWT/JWS).
+Ranking for what to build next, by packages a fix makes run as in Node (C and K fixed since): W (an API of a
+package whose other API works) > R (a setting). `crypto.subtle` (K, jose) shipped under ADR-0625.
 
 ## Costs (2026-12-09, load 11.7–26)
 

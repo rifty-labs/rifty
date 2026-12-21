@@ -37,69 +37,100 @@ probe `xlsx-browser` at `require`).
 ## Decision
 
 1. **Per-call host engine (`packages/isolate-guest/src/subtle-host.ts` in `createHostBridge`).**
-   Each `createHostBridge` instance owns a private `Map<number, CryptoKey>` (`keys`) and per-call
-   counters. No `CryptoKey` object or raw key material crosses into the isolate unless explicitly
-   exported on an extractable key. Cross-call and cross-sandbox key handle isolation holds by
-   construction: each isolate call has its own closure-local `Map`.
+   Each `createHostBridge` instance owns a private `Map<number, { key: CryptoKey; bytes: number }>`
+   (`keys`) and per-call counters (`activeOps`, `inFlightBytes`, `retainedKeyBytes`). No `CryptoKey`
+   object or raw key material crosses into the isolate unless explicitly exported on an extractable
+   key. Cross-call and cross-sandbox key handle isolation holds by construction: each isolate call
+   has its own closure-local `Map`.
 2. **Three validated bridge entries (`contract.ts`, `bridge.ts`).**
    - `subtleStart(op, argsBytes) -> id`: validates `op` against the 17-method closed allowlist,
-     validates `argsBytes` (`Uint8Array`, bounded), enforces per-call bounds, decodes arguments in
-     the host realm (resolving `CryptoKey` handle tags strictly from THIS bridge's `keys`), runs
-     Node's real `webcrypto.subtle[op]`, and delivers the encoded result or sanitized error via
-     `hooks.subtleSettle(id, ok, resultBytes)` -> `GuestEntry.subtleSettle(id, ok, resultBytes)`.
+     validates `argsBytes` (`Uint8Array`, bounded), enforces at most 1 active host OpenSSL/libuv op
+     per call, decodes arguments in the host realm (resolving `CryptoKey` handle tags strictly from
+     THIS bridge's `keys`, using direct array assignment on the trusted host decode path), runs
+     pre-flight WebIDL `ToUint32` / `[EnforceRange]` output and HMAC key-length checks BEFORE
+     OpenSSL allocates, runs Node's real `webcrypto.subtle[op]`, and delivers the encoded result or
+     sanitized error via `hooks.subtleSettle(id, ok, resultBytes)` ->
+     `GuestEntry.subtleSettle(id, ok, resultBytes)`.
    - `subtleRelease(keyId)`: validated integer handle release driven by the guest's captured
-     `FinalizationRegistry` (refcounted across `structuredClone`), so loops creating/discarding
-     keys (e.g. `jose` importing a raw HMAC secret per `SignJWT`/`jwtVerify`) reclaim host
-     `CryptoKey` entries without hitting the live-key cap.
+     `FinalizationRegistry` (refcounted across `structuredClone`), reclaiming both handle count and
+     cumulative `retainedKeyBytes` so loops creating/discarding keys (e.g. `jose` importing a raw
+     HMAC secret per `SignJWT`/`jwtVerify`) never hit the live-key or retained-byte cap.
    - `subtleSupports(argsBytes) -> resultBytes`: synchronous bridge for `SubtleCrypto.supports`,
-     capped at 64 KiB encoded arguments.
-3. **Wire codec (`packages/isolate-guest/src/subtle-codec.ts`).**
-   Shared binary format (little-endian tags) used in both directions, written with load-captured
-   primordials so guest prototype tampering cannot hijack encoding, decoding, or settlement:
-   - Distinguishes `ArrayBuffer`, `Uint8Array` (required by RSA `publicExponent`), non-`Uint8Array`
-     views (`DataView`), `SharedArrayBuffer` / SAB-backed view markers (0-byte markers decoded on
-     the host to 0-byte `SharedArrayBuffer` / view so Node produces its exact `ERR_INVALID_ARG_TYPE`),
-     `BigInt`, `Symbol`, `Function`, `CryptoKey` handle refs, `CryptoKey` metadata, plain objects
-     (decoded via `Object.defineProperty` so `__proto__` is never an assignment), arrays, and
-     sanitized errors (`kind`, `name`, `message`, optional `code` — never host stack frames or paths).
-   - Guest-side encoding reads algorithm/JWK objects (including inherited properties up to
-     `Object.prototype`) and `keyUsages` iterables inside the guest realm before crossing: no guest
-     getter or `Proxy` trap ever runs on the host.
-4. **Trust-model bounds and teardown.**
-   - `MAX_SUBTLE_IN_FLIGHT = 64` concurrent ops per call.
-   - `MAX_SUBTLE_BYTES = 32 MiB` max encoded payload, max total in-flight request bytes, and max
-     `deriveBits` output bytes (matching ADR-0591's 32 MiB bound).
+     capped at 64 KiB encoded arguments, resolving per-call `CryptoKey` handles for key-bearing
+     algorithms (e.g. ECDH `deriveBits`).
+3. **Guest WebIDL normalization (`web-crypto-webidl.ts`) & primordial wire codec (`subtle-codec.ts`).**
+   - Operation-specific WebIDL conversion runs inside the guest realm before wire encoding: checks
+     arity synchronously (so missing-arg rejections settle in a microtask even during
+     `process.on('exit')`), reads ONLY relevant algorithm/JWK dictionary members in Node v24.16.0's
+     WebIDL order (inherited `name` first, then lexicographical members — honoring non-enumerable
+     prototype getters and function-as-algorithm, ignoring unrelated throwing/cyclic getters, and
+     snapshotting `BufferSource` fields at read time), and converts sequences via captured
+     `Symbol.iterator` (including overridden `Array[Symbol.iterator]` and `Set`).
+   - Shared binary wire format (little-endian tags) using load-captured primordials (`DataView`
+     getters, `Reflect.apply`, `Object.defineProperty`, `WeakSet` brand check for
+     `SubtleCodecLimit`) so guest prototype tampering cannot hijack encoding, decoding, or
+     settlement. Carries sanitized errors (`kind`, `name`, `message`, optional `code`, and 1-level
+     sanitized `cause` — never host stack frames or paths).
+4. **Trust-model bounds, neighbour isolation, and teardown.**
+   - **Guest FIFO queue + 1 active host op per call + worker `UV_THREADPOOL_SIZE = SHARD + 2`**:
+     excess concurrent guest calls queue in a guest-side FIFO (charged to the isolate's own heap
+     limit) instead of throwing at an artificial concurrency cap, dispatching 1 active host op at a
+     time. Workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding) at startup
+     (preserving empty `/proc/<pid>/environ`), so one call's slow PBKDF2/RSA op can never starve
+     concurrent neighbours on the same worker.
+   - `MAX_SUBTLE_BYTES = 32 MiB` max single-op binary payload, max `deriveBits` output bytes, and
+     max cumulative retained host `CryptoKey` bytes per call. Off-heap OpenSSL buffers and retained
+     key structs live in worker RSS outside the isolate heap limit, bounded per call by these caps
+     and globally by the worker RSS watchdog ceiling (`docs/public/trust-model.md`).
+   - `MAX_SUBTLE_NODES = 65 536` max encoded/decoded values per wire message (prevents synchronous
+     host decode DoS from 1-byte-node payloads).
    - `MAX_SUBTLE_KEYS = 4096` live `CryptoKey` handles per call (atomic rollback on key-pair limit
      hit; no torn state).
-   - `MAX_SUBTLE_DEPTH = 32` object/array nesting depth.
-   - On `close()` (normal exit, timeout, memory limit, cancel, sandbox destroy): `closed = true`
-     and `keys.clear()`; late host completions drop without touching the disposed isolate. In
-     `packages/isolate-host/src/child/main.ts`, if a call ends while host OpenSSL/libuv crypto work
-     is still unsettled, the worker retires after `STUCK_GRACE_MS` (1 s) if still pending, keeping
-     new calls off a worker with lingering libuv crypto threads.
+   - `MAX_SUBTLE_DEPTH = 32` object/array nesting depth (aligned across guest WebIDL, encode, and
+     host decode: depth 31–32 reach Node cleanly, depth 33 rejects with `ERR_ISOLATE_HOST_SUBTLE_LIMIT`).
+   - On `close()` (normal exit, timeout, memory limit, cancel, sandbox destroy): `closed = true`,
+     `keys.clear()`, `retainedKeyBytes = 0`; late host completions drop without touching the
+     disposed isolate. In `packages/isolate-host/src/child/main.ts`, if `pendingSubtle() > 0` when
+     a call ends, the worker calls `retire()` **synchronously before** sending `KIND.gone` (matching
+     the RSS retirement ordering), eliminating any wedged-worker admission window.
 5. **Guest WebCrypto surface (`packages/isolate-guest/src/guest/web-crypto.ts`) & `structuredClone`.**
-   - Installed at `web-shim.ts` load (before `@riftydev/runtime-js` evaluates), so
-     `require('node:crypto').webcrypto === globalThis.crypto` (in file runs) and
-     `require('node:crypto').subtle === require('node:crypto').webcrypto.subtle` in both `exec` and
-     `runCode`.
-   - `Crypto`, `SubtleCrypto`, `CryptoKey` carry Node v24.16.0's illegal constructors
-     (`ERR_ILLEGAL_CONSTRUCTOR`), brand checks (`ERR_INVALID_THIS`), `Symbol.toStringTag`, exact
-     prototype descriptors/lengths, and `ref()`/`unref()` event-loop keepalive while ops are pending.
-   - `CryptoKey` is cloneable via `jsTransferable` (`kClone`/`kDeserialize` over an unexposed
-     `internal/crypto/keys:InternalCryptoKey` in `structured-clone/install.ts`): cloning an
-     extractable or unextractable key (even after mutating `.algorithm`/`.usages`) preserves its
-     immutable metadata, increments the handle refcount, and registers the clone for GC release.
+   - Installed at `web-shim.ts` load (before `@riftydev/runtime-js` evaluates), with
+     `node:crypto.webcrypto` and `node:crypto.subtle` defined as non-configurable getters matching
+     Node v24.16.0.
+   - `Crypto`, `SubtleCrypto`, `CryptoKey` preserve exact `.name` through bundling, carry Node
+     v24.16.0's illegal constructors (`ERR_ILLEGAL_CONSTRUCTOR`), brand checks (`ERR_INVALID_THIS`),
+     `Symbol.toStringTag`, genuine `AsyncFunction` methods on `SubtleCrypto.prototype`, exact
+     `getRandomValues` edge cases (missing arg, detached `TypedArray`, exact `QuotaExceededError`),
+     and `ref()`/`unref()` event-loop keepalive while ops are pending.
+   - `CryptoKey` matches Node's 2-level prototype chain (`instance -> InternalCryptoKey.prototype ->
+     CryptoKey.prototype`), keeping `kClone`/`kDeserialize` off `CryptoKey.prototype`, hardening
+     `kDeserialize` with an uninitialized-shell `WeakSet` (incrementing `handleRefs` only after
+     cloning + binding + `FinalizationRegistry` registration succeed), and preserving immutable
+     metadata and unextractable refusal across `structuredClone`.
 
 ## Consequences
 
 - `jose` 6.3.1 (CJS & ESM: HS256, RS256, ES256, EdDSA, JWK/PKCS8/SPKI, JWE) and `exceljs`'s
-  browser bundle (`xlsx-browser`) run in the isolate guest as in Node v24.16.0.
-- `Crypto`, `CryptoKey`, `SubtleCrypto`, and `crypto.subtle` leave `CEILING_GLOBALS`.
-- Declared bounds/differences (recorded in `docs/public/compat/isolate-host.md`):
-  - Per-call caps: 64 in-flight ops, 32 MiB encoded/in-flight/deriveBits bytes, 4096 live keys,
-    depth 32 (exceeding rejects with `RangeError [ERR_ISOLATE_HOST_SUBTLE_LIMIT]`).
+  browser bundle (`xlsx-browser`, part-for-part via `ooxmlParts`) run in the isolate guest as in
+  Node v24.16.0.
+- `Crypto`, `CryptoKey`, `SubtleCrypto`, and `crypto.subtle` leave `CEILING_GLOBALS` (ADR-0557 §5
+  amended 2026-12-21).
+- Declared bounds/differences (recorded in `docs/public/compat/isolate-host.md` as ⚠️):
+  - Per-call caps: 32 MiB single-op binary payload / `deriveBits` output / cumulative retained key
+    bytes, 65 536 codec nodes, 4096 live keys, depth 32 (exceeding rejects with
+    `RangeError [ERR_ISOLATE_HOST_SUBTLE_LIMIT]`).
+  - In `runCode` (`-e`), rifty exposes `node:crypto` on `globalThis.crypto` (while
+    `require('node:crypto').webcrypto` is `Crypto` and `.subtle` is `SubtleCrypto`); in file runs
+    (`exec`), `globalThis.crypto === require('node:crypto').webcrypto` matches Node.
+  - Inside `process.on('exit')`, invalid-argument calls reject in a microtask as in Node, whereas
+    valid ops that Node settles in a microtask during `'exit'` (e.g. raw AES `importKey`) do not
+    cross the closed host bridge and remain pending.
+  - `require('node:crypto').createHmac(alg, cryptoKey)` throws
+    `NotImplementedError('crypto.createHmac(CryptoKey)')`.
   - Experimental Node warnings emitted by host `SubtleCrypto.supports` / `getPublicKey` /
-    `encapsulate*` / `ML-KEM` / `ML-DSA` go to the worker's ignored stderr, not guest stderr.
+    `encapsulate*` / `ML-KEM` / `ML-DSA` / `Ed448` go to the worker's ignored stderr, not guest
+    stderr.
   - `util.inspect(cryptoKey)` follows the guest's `util.inspect.custom` limitation.
-  - Custom embedders using `@riftydev/isolate-guest` must wire `subtleSettle` in
-    `createHostBridge` to `GuestEntry.subtleSettle` (updated in `packages/isolate-guest/README.md`).
+  - **Breaking for custom embedders** using `@riftydev/isolate-guest`: `createHostBridge` callers
+    must wire `subtleSettle` to `GuestEntry.subtleSettle` (updated in
+    `packages/isolate-guest/README.md`).

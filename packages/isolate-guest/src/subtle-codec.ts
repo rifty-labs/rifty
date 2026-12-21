@@ -27,20 +27,18 @@ export const SUBTLE_OPS = [
 
 export type SubtleOp = (typeof SUBTLE_OPS)[number];
 
-/** Max concurrent in-flight `crypto.subtle` ops per isolate call. */
-export const MAX_SUBTLE_IN_FLIGHT = 64;
-/** Max encoded request size, total in-flight bytes, and `deriveBits` output bytes per call. */
+/** Max encoded request size, total in-flight bytes, retained key bytes, and `deriveBits` output bytes per call. */
 export const MAX_SUBTLE_BYTES = 32 * 2 ** 20;
 /** Max live `CryptoKey` handles held on the host per isolate call. */
 export const MAX_SUBTLE_KEYS = 4096;
 /** Max object/array nesting depth in subtle arguments or results. */
 export const MAX_SUBTLE_DEPTH = 32;
+/** Max total encoded/decoded values per wire message (prevents 1-byte-node DoS). */
+export const MAX_SUBTLE_NODES = 65_536;
 /** Max encoded argument bytes for synchronous `SubtleCrypto.supports`. */
 export const MAX_SUBTLE_SUPPORTS_BYTES = 64 * 1024;
 /** Max characters of a sanitized error message crossing host -> guest. */
 const MAX_ERROR_MESSAGE_CHARS = 4096;
-/** Max elements materialized from a non-Array `keyUsages` iterable. */
-const MAX_ITERABLE_ITEMS = 1024;
 
 // Wire tags (little-endian).
 const TAG_UNDEFINED = 0;
@@ -84,26 +82,13 @@ export interface EncodedSubtleError {
   readonly name: string;
   readonly message: string;
   readonly code?: string;
-}
-
-/** Malformed wire bytes: what an honest encoder never emits. */
-export class SubtleCodecMalformed extends Error {}
-
-/** Bound exceeded while encoding/decoding (payload size, nesting depth, cycle). */
-export class SubtleCodecLimit extends RangeError {
-  readonly code = 'ERR_ISOLATE_HOST_SUBTLE_LIMIT';
+  readonly cause?: EncodedSubtleError;
 }
 
 // Primordials captured at module load.
 type Fn = (...args: never[]) => unknown;
 const { apply: reflectApply, ownKeys } = Reflect;
-const {
-  getPrototypeOf,
-  getOwnPropertyDescriptor,
-  hasOwn,
-  defineProperty,
-  prototype: ObjectPrototype,
-} = Object;
+const { getPrototypeOf, getOwnPropertyDescriptor, hasOwn, defineProperty } = Object;
 const { isArray } = Array;
 const { fromCharCode } = String;
 const charCodeAt = String.prototype.charCodeAt as Fn;
@@ -113,7 +98,9 @@ const BigIntCtor = BigInt;
 const Uint8ArrayCtor = Uint8Array;
 const DataViewCtor = DataView;
 const SymbolCtor = Symbol;
-const SymbolIterator = Symbol.iterator;
+const WeakSetCtor = WeakSet;
+const weakSetAdd = WeakSet.prototype.add as Fn;
+const weakSetHas = WeakSet.prototype.has as Fn;
 const uint8Slice = Uint8Array.prototype.slice as Fn;
 const uint8Set = Uint8Array.prototype.set as Fn;
 const abByteLength = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as Fn;
@@ -128,6 +115,13 @@ const taByteLength = getOwnPropertyDescriptor(TypedArrayProto, 'byteLength')?.ge
 const dvBuffer = getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get as Fn;
 const dvByteOffset = getOwnPropertyDescriptor(DataView.prototype, 'byteOffset')?.get as Fn;
 const dvByteLength = getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get as Fn;
+const dvGetUint32 = DataView.prototype.getUint32 as Fn;
+const dvGetUint16 = DataView.prototype.getUint16 as Fn;
+const dvGetFloat64 = DataView.prototype.getFloat64 as Fn;
+const float64Buf = new Float64Array(1);
+const float64Bytes = new Uint8Array(float64Buf.buffer);
+const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 let sabCtor: SharedArrayBufferConstructor | undefined;
 let sabByteLength: Fn | undefined;
 
@@ -136,9 +130,39 @@ export function bindSubtleSharedArrayBuffer(Ctor: SharedArrayBufferConstructor):
   sabCtor = Ctor;
   sabByteLength = getOwnPropertyDescriptor(Ctor.prototype, 'byteLength')?.get as Fn | undefined;
 }
-const float64Buf = new Float64Array(1);
-const float64Bytes = new Uint8Array(float64Buf.buffer);
-const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+const limitBrands = new WeakSetCtor<object>();
+
+/** Malformed wire bytes: what an honest encoder never emits. */
+export class SubtleCodecMalformed extends Error {}
+
+/** Bound exceeded while encoding/decoding (payload size, node count, nesting depth, cycle). */
+export class SubtleCodecLimit extends RangeError {
+  readonly code = 'ERR_ISOLATE_HOST_SUBTLE_LIMIT';
+  constructor(message: string) {
+    super(message);
+    reflectApply(weakSetAdd, limitBrands, [this]);
+  }
+}
+
+/** Primordial brand check for `SubtleCodecLimit` (immune to `Symbol.hasInstance` tampering). */
+export function isSubtleCodecLimit(error: unknown): error is SubtleCodecLimit {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (reflectApply(weakSetHas, limitBrands, [error]) as boolean)
+  );
+}
+
+function defineData(target: object, key: PropertyKey, value: unknown): void {
+  defineProperty(target, key, {
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  } as PropertyDescriptor);
+}
 
 function tries(fn: Fn, self: unknown): boolean {
   try {
@@ -165,10 +189,17 @@ function isDetachedAb(ab: object): boolean {
 class Writer {
   bytes: Uint8Array;
   at = 0;
+  nodes = 0;
+  binaryBytes = 0;
   readonly maxBytes: number;
   constructor(maxBytes: number) {
     this.maxBytes = maxBytes;
     this.bytes = new Uint8ArrayCtor(256);
+  }
+  countNode(): void {
+    if (++this.nodes > MAX_SUBTLE_NODES) {
+      throw new SubtleCodecLimit(`SubtleCrypto value exceeds ${MAX_SUBTLE_NODES} nodes`);
+    }
   }
   room(n: number): void {
     if (n < 0 || this.at + n > this.maxBytes) {
@@ -201,8 +232,9 @@ class Writer {
     for (let i = 0; i < 8; i++) this.bytes[this.at++] = float64Bytes[LITTLE ? i : 7 - i] as number;
   }
   rawBytes(tag: number, src: Uint8Array, len: number): void {
-    if (this.at + 5 + len > this.maxBytes) {
-      throw new SubtleCodecLimit(`SubtleCrypto payload exceeds ${this.maxBytes} bytes`);
+    this.binaryBytes += len;
+    if (this.binaryBytes > MAX_SUBTLE_BYTES || this.at + 5 + len > this.maxBytes) {
+      throw new SubtleCodecLimit(`SubtleCrypto payload exceeds ${MAX_SUBTLE_BYTES} bytes`);
     }
     this.u8(tag);
     this.u32(len);
@@ -250,6 +282,8 @@ class Reader {
   readonly bytes: Uint8Array;
   readonly len: number;
   at = 0;
+  nodes = 0;
+  binaryBytes = 0;
   constructor(bytes: Uint8Array, maxBytes: number) {
     const len = reflectApply(taByteLength, bytes, []) as number;
     if (len > maxBytes) throw new SubtleCodecMalformed('payload over bound');
@@ -258,6 +292,9 @@ class Reader {
     this.bytes = bytes;
     this.len = len;
     this.view = new DataViewCtor(buf, off, len);
+  }
+  countNode(): void {
+    if (++this.nodes > MAX_SUBTLE_NODES) throw new SubtleCodecMalformed('node count over bound');
   }
   need(n: number): void {
     if (n < 0 || n > this.len - this.at) throw new SubtleCodecMalformed('truncated');
@@ -268,13 +305,13 @@ class Reader {
   }
   u32(): number {
     this.need(4);
-    const v = this.view.getUint32(this.at, true);
+    const v = reflectApply(dvGetUint32, this.view, [this.at, true]) as number;
     this.at += 4;
     return v;
   }
   f64(): number {
     this.need(8);
-    const v = this.view.getFloat64(this.at, true);
+    const v = reflectApply(dvGetFloat64, this.view, [this.at, true]) as number;
     this.at += 8;
     return v;
   }
@@ -285,10 +322,13 @@ class Reader {
     let s = '';
     const codes: number[] = [];
     for (let i = 0; i < n; i++) {
-      codes[codes.length] =
+      defineData(
+        codes,
+        codes.length,
         unit === 2
-          ? this.view.getUint16(this.at + 2 * i, true)
-          : (this.bytes[this.at + i] as number);
+          ? (reflectApply(dvGetUint16, this.view, [this.at + 2 * i, true]) as number)
+          : (this.bytes[this.at + i] as number),
+      );
       if (codes.length === 8192 || i === n - 1) {
         s += reflectApply(fromCharCode, undefined, codes) as string;
         codes.length = 0;
@@ -304,86 +344,17 @@ class Reader {
   }
   copyBytes(): Uint8Array {
     const n = this.u32();
+    this.binaryBytes += n;
+    if (this.binaryBytes > MAX_SUBTLE_BYTES)
+      throw new SubtleCodecMalformed('binary payload over bound');
     this.need(n);
-    const out = new Uint8ArrayCtor(n);
-    if (n > 0) {
-      const slice = reflectApply(uint8Slice, this.bytes, [this.at, this.at + n]) as Uint8Array;
-      reflectApply(uint8Set, out, [slice]);
-    }
+    const out = reflectApply(uint8Slice, this.bytes, [this.at, this.at + n]) as Uint8Array;
     this.at += n;
     return out;
   }
   done(): void {
     if (this.at !== this.len) throw new SubtleCodecMalformed('trailing bytes');
   }
-}
-
-/** Collect string property keys of `o` (own string keys + enumerable inherited keys up to Object.prototype). */
-function collectObjectKeys(o: object): string[] {
-  const keys: string[] = [];
-  const seen: Record<string, 1> = { __proto__: null } as unknown as Record<string, 1>;
-  const first = ownKeys(o);
-  for (let i = 0; i < first.length; i++) {
-    const k = first[i];
-    if (typeof k === 'string' && !(k in seen)) {
-      seen[k] = 1;
-      keys[keys.length] = k;
-    }
-  }
-  for (
-    let cur = getPrototypeOf(o);
-    cur !== null && cur !== ObjectPrototype;
-    cur = getPrototypeOf(cur)
-  ) {
-    const pKeys = ownKeys(cur);
-    for (let i = 0; i < pKeys.length; i++) {
-      const k = pKeys[i];
-      if (typeof k !== 'string' || k in seen) continue;
-      const d = getOwnPropertyDescriptor(cur, k);
-      if (d?.enumerable) {
-        seen[k] = 1;
-        keys[keys.length] = k;
-      }
-    }
-  }
-  return keys;
-}
-
-function defineData(target: object, key: PropertyKey, value: unknown): void {
-  defineProperty(target, key, {
-    __proto__: null,
-    value,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  } as PropertyDescriptor);
-}
-
-/** Materialize a non-Array iterable (e.g. `Set(['sign'])`) for a WebIDL `sequence<KeyUsage>` arg. */
-function maybeMaterializeIterable(v: unknown): unknown {
-  if (typeof v !== 'object' || v === null || isArray(v)) return v;
-  // Do not treat BufferSource as a sequence<KeyUsage>.
-  if (
-    isArrayBuffer(v) ||
-    isSharedArrayBuffer(v) ||
-    reflectApply(taTag, v, []) !== undefined ||
-    tries(dvBuffer, v)
-  )
-    return v;
-  const iterFn = (v as Record<symbol, unknown>)[SymbolIterator];
-  if (typeof iterFn !== 'function') return v;
-  const iter = reflectApply(iterFn as Fn, v, []) as { next(): { done?: boolean; value?: unknown } };
-  if (typeof iter !== 'object' || iter === null) return v;
-  const out: unknown[] = [];
-  for (;;) {
-    const step = reflectApply(iter.next as Fn, iter, []) as { done?: boolean; value?: unknown };
-    if (step.done) break;
-    if (out.length >= MAX_ITERABLE_ITEMS) {
-      throw new SubtleCodecLimit(`keyUsages iterable exceeds ${MAX_ITERABLE_ITEMS} entries`);
-    }
-    defineData(out, out.length, step.value);
-  }
-  return out;
 }
 
 function writeValue(
@@ -393,6 +364,7 @@ function writeValue(
   getKeyId: ((o: object) => number | undefined) | undefined,
   registerKey: ((o: object) => EncodedCryptoKeyMeta | undefined) | undefined,
 ): void {
+  w.countNode();
   switch (typeof v) {
     case 'undefined':
       w.u8(TAG_UNDEFINED);
@@ -487,12 +459,9 @@ function writeValue(
       w.u8(TAG_SAB_VIEW);
       return;
     }
-    if (isDetachedAb(buf)) {
-      w.rawBytes(TAG_DATA_VIEW, new Uint8ArrayCtor(0), 0);
-      return;
-    }
-    const off = reflectApply(dvByteOffset, o, []) as number;
+    // Let detached/OOB DataView throw V8's exact TypeError (byteLength before byteOffset, matching Node).
     const len = reflectApply(dvByteLength, o, []) as number;
+    const off = reflectApply(dvByteOffset, o, []) as number;
     w.rawBytes(TAG_DATA_VIEW, new Uint8ArrayCtor(buf as ArrayBuffer, off, len), len);
     return;
   }
@@ -514,7 +483,12 @@ function writeValue(
       }
       return;
     }
-    const keys = collectObjectKeys(o);
+    const rawKeys = ownKeys(o);
+    const keys: string[] = [];
+    for (let i = 0; i < rawKeys.length; i++) {
+      const k = rawKeys[i];
+      if (typeof k === 'string') defineData(keys, keys.length, k);
+    }
     w.u8(TAG_OBJECT);
     w.u32(keys.length);
     for (let i = 0; i < keys.length; i++) {
@@ -530,9 +504,11 @@ function writeValue(
 function readValue(
   r: Reader,
   depth: number,
+  fastArray: boolean,
   resolveKey: ((id: number) => unknown) | undefined,
   makeKey: ((meta: EncodedCryptoKeyMeta) => unknown) | undefined,
 ): unknown {
+  r.countNode();
   const tag = r.u8();
   switch (tag) {
     case TAG_UNDEFINED:
@@ -573,11 +549,15 @@ function readValue(
       const id = r.u32();
       const type = r.readString();
       const extractable = r.u8() !== 0;
-      const algorithm = readValue(r, depth + 1, undefined, undefined);
+      const algorithm = readValue(r, depth + 1, fastArray, undefined, undefined);
       const usageCount = r.u32();
       r.need(usageCount);
       const usages: string[] = [];
-      for (let i = 0; i < usageCount; i++) defineData(usages, i, r.readString());
+      for (let i = 0; i < usageCount; i++) {
+        const u = r.readString();
+        if (fastArray) usages[i] = u;
+        else defineData(usages, i, u);
+      }
       return makeKey({ id, type, extractable, algorithm, usages });
     }
     case TAG_ARRAY: {
@@ -585,7 +565,11 @@ function readValue(
       const n = r.u32();
       r.need(n);
       const out: unknown[] = [];
-      for (let i = 0; i < n; i++) defineData(out, i, readValue(r, depth + 1, resolveKey, makeKey));
+      for (let i = 0; i < n; i++) {
+        const v = readValue(r, depth + 1, fastArray, resolveKey, makeKey);
+        if (fastArray) out[i] = v;
+        else defineData(out, i, v);
+      }
       return out;
     }
     case TAG_OBJECT: {
@@ -596,7 +580,7 @@ function readValue(
       for (let i = 0; i < n; i++) {
         const key = r.readString();
         if (hasOwn(out, key)) throw new SubtleCodecMalformed('duplicate key');
-        defineData(out, key, readValue(r, depth + 1, resolveKey, makeKey));
+        defineData(out, key, readValue(r, depth + 1, fastArray, resolveKey, makeKey));
       }
       return out;
     }
@@ -622,16 +606,13 @@ export function encodeSubtleArgs(
   args: readonly unknown[],
   getKeyId: ((o: object) => number | undefined) | undefined,
   maxBytes: number,
-  keyUsageArgIndex?: number,
 ): Uint8Array {
   const w = new Writer(maxBytes);
   const open: object[] = [];
   w.u8(TAG_ARRAY);
   w.u32(args.length);
   for (let i = 0; i < args.length; i++) {
-    const raw = args[i];
-    const item = keyUsageArgIndex === i ? maybeMaterializeIterable(raw) : raw;
-    writeValue(w, item, open, getKeyId, undefined);
+    writeValue(w, args[i], open, getKeyId, undefined);
   }
   return w.finish();
 }
@@ -643,10 +624,15 @@ export function decodeSubtleArgs(
   maxBytes: number,
 ): unknown[] {
   const r = new Reader(bytes, maxBytes);
-  const decoded = readValue(r, 0, resolveKey, undefined);
+  if (r.u8() !== TAG_ARRAY) throw new SubtleCodecMalformed('args must be an array');
+  const count = r.u32();
+  r.need(count);
+  const out: unknown[] = [];
+  for (let i = 0; i < count; i++) {
+    out[i] = readValue(r, 0, true, resolveKey, undefined);
+  }
   r.done();
-  if (!isArray(decoded)) throw new SubtleCodecMalformed('args must be an array');
-  return decoded;
+  return out;
 }
 
 /** Host -> guest: encode a subtle result, registering any `CryptoKey` via `registerKey`. */
@@ -668,23 +654,24 @@ export function decodeSubtleValue(
   maxBytes = MAX_SUBTLE_BYTES,
 ): unknown {
   const r = new Reader(bytes, maxBytes);
-  const value = readValue(r, 0, undefined, makeKey);
+  const value = readValue(r, 0, false, undefined, makeKey);
   r.done();
   return value;
 }
 
-/** Host -> guest: encode a sanitized error (kind, name, message, optional code; never stack). */
-export function encodeSubtleError(error: unknown): Uint8Array {
+function writeErrorRecord(w: Writer, error: unknown, includeCause: boolean): void {
   let kind = ERR_KIND_ERROR;
   let name = 'Error';
   let message = '';
   let code: string | undefined;
+  let cause: unknown;
 
   if (typeof error === 'object' && error !== null) {
     const e = error as {
       name?: unknown;
       message?: unknown;
       code?: unknown;
+      cause?: unknown;
       constructor?: { name?: unknown };
     };
     const ctorName = e.constructor?.name;
@@ -706,6 +693,10 @@ export function encodeSubtleError(error: unknown): Uint8Array {
     }
     message = typeof e.message === 'string' ? e.message : '';
     if (kind !== ERR_KIND_DOM && typeof e.code === 'string') code = e.code;
+    if (includeCause && typeof e.cause === 'object' && e.cause !== null) {
+      const c = e.cause as { name?: unknown; message?: unknown };
+      if (typeof c.name === 'string' || typeof c.message === 'string') cause = e.cause;
+    }
   } else {
     message = String(error);
   }
@@ -713,48 +704,56 @@ export function encodeSubtleError(error: unknown): Uint8Array {
     message = reflectApply(stringSlice, message, [0, MAX_ERROR_MESSAGE_CHARS]) as string;
   }
 
-  const w = new Writer(MAX_ERROR_MESSAGE_CHARS * 2 + 512);
   w.u8(TAG_ERROR);
   w.u8(kind);
   w.string(name);
   w.string(message);
   w.u8(code !== undefined ? 1 : 0);
   if (code !== undefined) w.string(code);
+  w.u8(cause !== undefined ? 1 : 0);
+  if (cause !== undefined) writeErrorRecord(w, cause, false);
+}
+
+const ERR_KINDS: readonly SubtleErrorKind[] = ['Error', 'TypeError', 'RangeError', 'DOMException'];
+
+function readErrorRecord(r: Reader, allowCause: boolean): EncodedSubtleError {
+  if (r.u8() !== TAG_ERROR) throw new SubtleCodecMalformed('expected error');
+  const kind = ERR_KINDS[r.u8()] ?? 'Error';
+  const name = r.readString();
+  const message = r.readString();
+  const code = r.u8() !== 0 ? r.readString() : undefined;
+  const hasCause = r.u8() !== 0;
+  if (hasCause && !allowCause) throw new SubtleCodecMalformed('nested error cause');
+  const cause = hasCause ? readErrorRecord(r, false) : undefined;
+  return {
+    kind,
+    name,
+    message,
+    ...(code !== undefined ? { code } : {}),
+    ...(cause !== undefined ? { cause } : {}),
+  };
+}
+
+/** Host -> guest: encode a sanitized error (kind, name, message, optional code & 1-level cause; never stack). */
+export function encodeSubtleError(error: unknown): Uint8Array {
+  const w = new Writer(MAX_ERROR_MESSAGE_CHARS * 4 + 1024);
+  writeErrorRecord(w, error, true);
   return w.finish();
 }
 
 /** Guest side: decode a sanitized error from host bytes. */
 export function decodeSubtleError(bytes: Uint8Array): EncodedSubtleError {
-  const r = new Reader(bytes, MAX_ERROR_MESSAGE_CHARS * 2 + 512);
-  if (r.u8() !== TAG_ERROR) throw new SubtleCodecMalformed('expected error');
-  const k = r.u8();
-  const kind: SubtleErrorKind =
-    k === ERR_KIND_DOM
-      ? 'DOMException'
-      : k === ERR_KIND_TYPE
-        ? 'TypeError'
-        : k === ERR_KIND_RANGE
-          ? 'RangeError'
-          : 'Error';
-  const name = r.readString();
-  const message = r.readString();
-  const hasCode = r.u8() !== 0;
-  const code = hasCode ? r.readString() : undefined;
+  const r = new Reader(bytes, MAX_ERROR_MESSAGE_CHARS * 4 + 1024);
+  const err = readErrorRecord(r, true);
   r.done();
-  return code !== undefined ? { kind, name, message, code } : { kind, name, message };
+  return err;
 }
 
 /** Host -> guest sync result for `SubtleCrypto.supports`. */
 export function encodeSupportsResult(ok: boolean, valueOrError: unknown): Uint8Array {
-  if (ok) {
-    const w = new Writer(8);
-    w.u8(1);
-    w.u8(valueOrError ? 1 : 0);
-    return w.finish();
-  }
+  if (ok) return Uint8ArrayCtor.of(1, valueOrError ? 1 : 0);
   const errBytes = encodeSubtleError(valueOrError);
-  const errLen = reflectApply(taByteLength, errBytes, []) as number;
-  const out = new Uint8ArrayCtor(1 + errLen);
+  const out = new Uint8ArrayCtor(1 + (reflectApply(taByteLength, errBytes, []) as number));
   out[0] = 0;
   reflectApply(uint8Set, out, [errBytes, 1]);
   return out;

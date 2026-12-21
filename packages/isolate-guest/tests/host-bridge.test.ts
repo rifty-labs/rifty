@@ -510,30 +510,120 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
   });
 
   carrier(
-    'subtleStart refuses malformed bytes, unknown key handles, and drops late settles after close()',
+    'subtleStart enforces 1 active op, node-count cap, retained key bytes, supports key handles, and drops late settles after close()',
     async () => {
       const { createHostBridge } = await load();
-      const settled: number[] = [];
+      const { decodeSubtleValue, encodeSubtleArgs, decodeSupportsResult } = await import(
+        '../src/subtle-codec.ts'
+      );
+      const settled: { id: number; ok: boolean; bytes: Uint8Array }[] = [];
+      let wake: (() => void) | undefined;
+      const nextSettle = (): Promise<{ id: number; ok: boolean; bytes: Uint8Array }> =>
+        settled.length > 0
+          ? Promise.resolve(settled.shift()!)
+          : new Promise((resolve) => {
+              wake = () => {
+                wake = undefined;
+                resolve(settled.shift()!);
+              };
+            });
       const { functions, close, pendingSubtle } = createHostBridge({
         write: () => {},
         fire: () => {},
-        subtleSettle: (id) => {
-          settled.push(id);
+        subtleSettle: (id, ok, bytes) => {
+          settled.push({ id, ok, bytes });
+          wake?.();
         },
       });
       // Truncated / malformed wire bytes are refused guest-safely.
       expect(() => functions.subtleStart('digest', Uint8Array.of(255))).toThrow(
         /^isolate-host bridge: subtleStart: /,
       );
-      // Forged key handle ref (array of 1 element: TAG_KEY_REF=12, id=99) is refused.
+      // Forged key handle ref (array of 1 element: TAG_KEY_REF=12, id=99) is refused on both start & supports.
       const forgedKeyRef = Uint8Array.of(14, 1, 0, 0, 0, 12, 99, 0, 0, 0);
       expect(() => functions.subtleStart('exportKey', forgedKeyRef)).toThrow(
         /^isolate-host bridge: subtleStart: unknown key handle 99$/,
       );
+      expect(() => functions.subtleSupports(forgedKeyRef)).toThrow(
+        /^isolate-host bridge: subtleSupports: unknown key handle 99$/,
+      );
+      // Oversized node count (2 MiB of 1-byte TAG_UNDEFINED entries) is refused at MAX_SUBTLE_NODES + 1.
+      const tooManyNodes = new Uint8Array(5 + 2 * 1024 * 1024);
+      tooManyNodes[0] = 14; // TAG_ARRAY
+      new DataView(tooManyNodes.buffer).setUint32(1, 2 * 1024 * 1024, true);
+      expect(() => functions.subtleStart('digest', tooManyNodes)).toThrow(
+        /^isolate-host bridge: subtleStart: node count over bound$/,
+      );
+
+      // 1 active op per call: a 2nd concurrent subtleStart while op 1 is still active is refused.
+      const validDigest = encodeSubtleArgs(['SHA-256', new Uint8Array([1])], undefined, 1024);
+      const id1 = functions.subtleStart('digest', validDigest);
+      expect(id1).toBeGreaterThan(0);
+      expect(pendingSubtle()).toBe(1);
+      expect(() => functions.subtleStart('digest', validDigest)).toThrow(
+        /^isolate-host bridge: subtleStart: in-flight limit exceeded$/,
+      );
+      const res1 = await nextSettle();
+      expect(res1.id).toBe(id1);
+      expect(res1.ok).toBe(true);
+      expect(pendingSubtle()).toBe(0);
+
+      // Retained key bytes cap + release reclaims bytes; supports resolves live key handles.
+      const bigRaw = new Uint8Array(17 * 1024 * 1024);
+      const importBig = encodeSubtleArgs(
+        ['raw', bigRaw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']],
+        undefined,
+        32 * 1024 * 1024 + 65536,
+      );
+      functions.subtleStart('importKey', importBig);
+      const k1Res = await nextSettle();
+      expect(k1Res.ok).toBe(true);
+      let key1Id = 0;
+      decodeSubtleValue(k1Res.bytes, (meta) => {
+        key1Id = meta.id;
+        return meta;
+      });
+      expect(key1Id).toBeGreaterThan(0);
+      // Second 17 MiB key exceeds 32 MiB retained cap before storing.
+      functions.subtleStart('importKey', importBig);
+      const k2Fail = await nextSettle();
+      expect(k2Fail.ok).toBe(false);
+      // Releasing key1 reclaims the 17 MiB budget so a new 17 MiB import succeeds.
+      functions.subtleRelease(key1Id);
+      functions.subtleStart('importKey', importBig);
+      const k2Ok = await nextSettle();
+      expect(k2Ok.ok).toBe(true);
+      let key2Id = 0;
+      decodeSubtleValue(k2Ok.bytes, (meta) => {
+        key2Id = meta.id;
+        return meta;
+      });
+      functions.subtleRelease(key2Id);
+
+      // Generate ECDH keypair and pass its public key handle into synchronous subtleSupports.
+      const genArgs = encodeSubtleArgs(
+        [{ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']],
+        undefined,
+        4096,
+      );
+      functions.subtleStart('generateKey', genArgs);
+      const genRes = await nextSettle();
+      expect(genRes.ok).toBe(true);
+      const pair = decodeSubtleValue(genRes.bytes, (meta) => meta) as {
+        publicKey: { id: number };
+      };
+      const supArgs = encodeSubtleArgs(
+        ['deriveBits', { name: 'ECDH', public: pair.publicKey }],
+        (o) => (o === pair.publicKey ? pair.publicKey.id : undefined),
+        4096,
+      );
+      const supRes = decodeSupportsResult(functions.subtleSupports(supArgs));
+      expect(supRes).toEqual({ ok: true, value: true });
+
       // Starting an op and closing immediately drops the late completion.
       const validEmptyArgs = Uint8Array.of(14, 0, 0, 0, 0);
-      const id = functions.subtleStart('digest', validEmptyArgs);
-      expect(id).toBeGreaterThan(0);
+      const lateId = functions.subtleStart('digest', validEmptyArgs);
+      expect(lateId).toBeGreaterThan(0);
       close();
       expect(functions.subtleStart('digest', validEmptyArgs)).toBe(0);
       while (pendingSubtle() > 0) await new Promise<void>((r) => setImmediate(r));

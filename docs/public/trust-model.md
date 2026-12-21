@@ -60,9 +60,19 @@ calls share a worker process — except a run given host functions, alone on its
   'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). WebCrypto
   (`crypto.subtle`, ADR-0625) runs over Node's `webcrypto.subtle` inside each call's
   `createHostBridge` with per-call opaque `CryptoKey` handles (never shared across calls or
-  sandboxes, cleared on `close()`), bounded to 64 in-flight ops, 32 MiB encoded/in-flight/output
-  bytes, 4096 live keys, and depth 32; a worker with unsettled host OpenSSL work left after a run
-  ends retires after the 1 s stuck grace. The worker's shared resources and their bounds: ADR-0563 §7.
+  sandboxes, cleared on `close()`). Excess concurrent guest calls queue in a guest-side FIFO
+  (charged to the isolate's own heap limit) and dispatch at most 1 active host OpenSSL/libuv op per
+  call while workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding), so one
+  call's slow PBKDF2/RSA op cannot starve concurrent neighbours. Off-heap OpenSSL buffers and
+  retained `CryptoKey` structs live in worker RSS outside the V8 isolate heap limit, bounded per
+  call by hard caps enforced before OpenSSL allocates — 32 MiB single-op binary payload /
+  `deriveBits` output (checked after WebIDL `ToUint32` / `[EnforceRange]` conversion), 32 MiB
+  cumulative retained host key bytes, 4096 live keys (reclaimed via `FinalizationRegistry`), 65 536
+  codec nodes per message (prevents synchronous decode DoS), and depth 32 — and globally by the
+  worker RSS watchdog ceiling below. If a call ends with unsettled host OpenSSL work still in flight
+  (`pendingSubtle() > 0`), the worker retires synchronously before sending `KIND.gone` so no new
+  call lands on a worker holding an abandoned libuv crypto thread. The worker's shared resources and
+  their bounds: ADR-0563 §7.
 - **Not protected: an isolate escape.** A V8 or isolated-vm bug can give the guest code execution
   as the worker's OS user, in a process that hosts other calls' guests, now and later: their
   code, data and output are reachable. Escaped code can read the consumer's `/proc/<ppid>/environ`,
