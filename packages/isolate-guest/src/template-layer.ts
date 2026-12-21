@@ -156,21 +156,28 @@ const editsOf = (flat: readonly (number | string)[] | null): Edits | undefined =
   if (flat === null) return undefined;
   const out: Edits = [];
   for (let i = 0; i < flat.length; i += 3)
-    out.push({
+    out[i / 3] = {
       start: flat[i] as number,
       end: flat[i + 1] as number,
       text: flat[i + 2] as string,
-    });
+    };
   return out;
 };
-/** {@link analysisText} read back: own properties only (a guest's `Object.prototype` adds none). */
+/**
+ * {@link analysisText} read back: own properties only (a guest's `Object.prototype` adds none), no
+ * intrinsic read past load (no destructuring, no `push`).
+ */
 function analysisOf(text: string): ModuleAnalysis {
-  const [syntax, helpers, imports, functions] = jsonParse(text) as [
+  const record = jsonParse(text) as [
     '' | 'cjs' | 'esm',
     string[] | null,
     (number | string)[] | null,
     (number | string)[] | null,
   ];
+  const syntax = record[0];
+  const helpers = record[1];
+  const imports = record[2];
+  const functions = record[3];
   return {
     __proto__: null,
     syntax: syntax === '' ? undefined : syntax,
@@ -186,9 +193,11 @@ function analysisOf(text: string): ModuleAnalysis {
  * path (UTF-16 code units), four times, two numbers — a file's offset and size in the bytes that
  * follow the records, a link's offset and target units there (UTF-16), a directory's subtree as
  * {@link TemplateIndex.weight} needs it (entries, budget) — and a file's analysis as offset and
- * units there ({@link analysisText}; 0 units: none). `entries`: parents before their children.
+ * units there ({@link analysisText}; 0 units: none). Written in path order (UTF-16 code units): parents
+ * before their children, each directory's names sorted as {@link TemplateIndex.children} returns them.
  */
-export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
+export function packTemplate(given: readonly PackEntry[]): Uint8Array {
+  const entries = [...given].sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
   let records = PACK_HEAD;
   let data = 0;
   let longest = 0;
@@ -267,18 +276,22 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
-function text(view: DataView, o: number, units: number): string {
+// Captured at load: a record is read lazily, while the guest runs (its globals may be replaced by then).
+const fromCharCode = String.fromCharCode;
+const apply = Reflect.apply;
+const weakMapGet = WeakMap.prototype.get;
+const ArrayCtor = Array;
+
+/** Little-endian UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
+function text(bytes: Uint8Array, o: number, units: number): string {
   let s = '';
-  const chunk: number[] = [];
-  for (let i = 0; i < units; i++) {
-    chunk.push(view.getUint16(o + 2 * i, true));
-    if (chunk.length === 4096) {
-      s += String.fromCharCode(...chunk);
-      chunk.length = 0;
-    }
+  for (let from = 0; from < units; from += 4096) {
+    const chunk = new ArrayCtor<number>(units - from < 4096 ? units - from : 4096);
+    for (let i = 0, at = o + 2 * from; i < chunk.length; i++, at += 2)
+      chunk[i] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
+    s += apply(fromCharCode, null, chunk) as string;
   }
-  return s + String.fromCharCode(...chunk);
+  return s;
 }
 
 /**
@@ -295,56 +308,39 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const entries = new Map<string, TemplateEntry>();
   const kids = new Map<string, string[]>();
   const trees = new Map<string, { n: number; cost: number }>();
-  const files: {
-    path: string;
-    kind: number;
-    mode: number;
-    a: number;
-    b: number;
-    t: number[];
-    /** The analysis's offset and units. */
-    at: number;
-    units: number;
-  }[] = [];
-  let o = PACK_HEAD;
-  for (let n = 0; n < count; n++) {
-    const kind = pack[o++] as number;
-    const mode = view.getUint16(o, true);
-    o += 2;
-    const units = view.getUint32(o, true);
-    o += 4;
-    const path = text(view, o, units);
-    o += 2 * units;
-    const t = [0, 1, 2, 3].map((i) => view.getFloat64(o + 8 * i, true));
-    o += 32;
-    files.push({
-      path,
-      kind,
-      mode,
-      a: view.getFloat64(o, true),
-      b: view.getFloat64(o + 8, true),
-      t,
-      at: view.getUint32(o + 16, true),
-      units: view.getUint32(o + 20, true),
-    });
-    o += 24;
-  }
-  const data = o;
+  // Where the bytes after the records start: a first walk over the path lengths.
+  let data = PACK_HEAD;
+  for (let n = 0; n < count; n++) data += PACK_RECORD + 2 * view.getUint32(data + 3, true);
   const empty = new Uint8Array(0);
   // A file's analysis by its bytes view: the loader is handed the view a read returns.
   const analyses = new WeakMap<Uint8Array, readonly [number, number]>();
-  for (const { path, kind, mode, a, b, t, at, units } of files) {
-    const [mtimeMs, atimeMs, ctimeMs, birthtimeMs] = t as [number, number, number, number];
+  let o = PACK_HEAD;
+  for (let n = 0; n < count; n++) {
+    const kind = pack[o] as number;
+    const mode = view.getUint16(o + 1, true);
+    const units = view.getUint32(o + 3, true);
+    const path = text(pack, o + 7, units);
+    o += 7 + 2 * units;
+    const times = {
+      mtimeMs: view.getFloat64(o, true),
+      atimeMs: view.getFloat64(o + 8, true),
+      ctimeMs: view.getFloat64(o + 16, true),
+      birthtimeMs: view.getFloat64(o + 24, true),
+    };
+    const a = view.getFloat64(o + 32, true);
+    const b = view.getFloat64(o + 40, true);
+    const at = view.getUint32(o + 48, true);
+    const analysisUnits = view.getUint32(o + 52, true);
+    o += 56;
     const dir = kind === DIR;
-    const times = { mtimeMs, atimeMs, ctimeMs, birthtimeMs };
     const bytes = kind === FILE ? pack.subarray(data + a, data + a + b) : empty;
     entries.set(
       path,
       kind === LINK
-        ? { dir, bytes, mode: 0o777, link: text(view, data + a, b), ...times }
+        ? { dir, bytes, mode: 0o777, link: text(pack, data + a, b), ...times }
         : { dir, bytes, mode, ...times },
     );
-    if (units > 0) analyses.set(bytes, [at, units]);
+    if (analysisUnits > 0) analyses.set(bytes, [at, analysisUnits]);
     if (dir) {
       trees.set(path, { n: a, cost: b });
       if (!kids.has(path)) kids.set(path, []);
@@ -356,9 +352,9 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
       list = [];
       kids.set(parent, list);
     }
+    // Sorted already: `packTemplate` writes entries in path order.
     list.push(nameOf(path));
   }
-  for (const list of kids.values()) list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const none: readonly string[] = [];
   return {
     get: (p) => entries.get(p),
@@ -374,8 +370,8 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     longest: view.getFloat64(16, true),
     slack: view.getFloat64(24, true),
     analysis(bytes) {
-      const where = analyses.get(bytes);
-      return where === undefined ? undefined : analysisOf(text(view, data + where[0], where[1]));
+      const where = apply(weakMapGet, analyses, [bytes]) as readonly [number, number] | undefined;
+      return where === undefined ? undefined : analysisOf(text(pack, data + where[0], where[1]));
     },
   };
 }
@@ -520,7 +516,7 @@ export function readLayeredState(
   };
   const string = (n: number): string => {
     o += 2 * n;
-    return text(view, o - 2 * n, n);
+    return text(bytes, o - 2 * n, n);
   };
   for (let n = 0; n < count; n++) {
     const at = o;

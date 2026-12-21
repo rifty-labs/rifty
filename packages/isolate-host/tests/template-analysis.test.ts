@@ -4,7 +4,8 @@
  * record, read through the index a guest builds of the pack, is what the guest's loader computes
  * without one (syntax detection, helper names, the text compiled, its function-body check passed;
  * a module whose analysis or check throws has none, so the loader throws its own error); every
- * module the libraries load has one; a file the guest replaces is compiled from its own text.
+ * module the libraries load has one; a file the guest replaces is compiled from its own text; an
+ * intrinsic the guest replaces changes no record read.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { assertCjsFunctionBody } from '../../runtime-js/src/module-loader/cjs-factory.ts';
@@ -153,6 +154,38 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       expect(await sb.exec('main.js')).toMatchObject({
         exitCode: 0,
         stdout: `${main} object\n`,
+        stderr: '',
+      });
+      await sb.destroy();
+    },
+    LONG,
+  );
+
+  it(
+    'a guest that replaced intrinsics a record is read with loads template modules as Node v24.16.0 does',
+    async () => {
+      const sb = await createSandbox({ template: await identity() });
+      // Each would hand the reader another record (a path's text, its place, its edits): Node prints
+      // `function function` for all three.
+      await sb.writeFile(
+        '/workspace/main.js',
+        `String.fromCharCode = () => 'x';
+         const get = WeakMap.prototype.get;
+         WeakMap.prototype.get = function (k) {
+           const v = get.call(this, k);
+           return Array.isArray(v) && v.length === 2 ? [0, 0] : v;
+         };
+         const push = Array.prototype.push;
+         Array.prototype.push = function (...a) {
+           if (a.length === 1 && a[0] && typeof a[0] === 'object' && 'start' in a[0])
+             a[0] = { start: 0, end: 0, text: 'x' };
+           return push.apply(this, a);
+         };
+         console.log(typeof require('pptxgenjs'), typeof require('docx').Document);`,
+      );
+      expect(await sb.exec('main.js')).toMatchObject({
+        exitCode: 0,
+        stdout: 'function function\n',
         stderr: '',
       });
       await sb.destroy();
