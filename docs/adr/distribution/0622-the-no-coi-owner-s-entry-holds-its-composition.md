@@ -139,8 +139,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   `IncomingMessage`/`ServerResponse` and the preview port construct `Request`/`Headers`/`Response`.
   So with `fetchAbsent` each request, each local `http.get` and each preview dispatch fails by name,
   naming 'fetch' (reviewers' Node probes, by reading; no set has net): F3 is one-way, a composition
-  with net needs fetch. The generic `startRuntimeWorker(opfs, fetch)` takes it too; no check of
-  its own (a missing one throws at boot: `TypeError`, `part is not a function`). Stock, bench `--runs 0` against base c0d1111de, both
+  with net needs fetch. The generic `startRuntimeWorker(opfs, fetch)` takes it too; a missing one
+  throws a `TypeError` naming `nodeFetch` and `fetchAbsent` before anything installs (manager,
+  2026-12-21: a host written for #963's `startRuntimeWorker(opfs)` is told what to hand). Stock, bench `--runs 0` against base c0d1111de, both
   routes, memory and OPFS: same files in the same order at every stage; start set +4 B min / −8
   gzip; until built −1.09 KB min / +0.38 gzip: undici's classes (113 KB min) move between two runner
   chunks owner and child both fetch until built. COI packed consumer: `@riftydev/runtime-js/worker`
