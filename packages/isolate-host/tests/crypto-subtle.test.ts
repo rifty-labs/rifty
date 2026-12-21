@@ -353,6 +353,11 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           supportsEcdhClonedKey: SubtleCrypto.supports('deriveBits', { name: 'ECDH', public: clonedPub }),
           supportsWrap: SubtleCrypto.supports('wrapKey', 'AES-KW', 'AES-GCM'),
           supportsUnwrap: SubtleCrypto.supports('unwrapKey', 'AES-KW', 'AES-GCM'),
+          supportsOrder: (() => {
+            const ord = [];
+            SubtleCrypto.supports('unwrapKey', { get name() { ord.push('1st'); return 'AES-KW'; } }, { get name() { ord.push('3rd'); return 'AES-GCM'; } });
+            return ord;
+          })(),
           supportsDeriveKey: SubtleCrypto.supports('deriveKey', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, { name: 'AES-GCM', length: 256 }),
           supportsDeriveBitsLen: SubtleCrypto.supports('deriveBits', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, 256),
           supportsGetterThrow: SubtleCrypto.supports('digest', { get name() { throw new Error('boom'); } }),
@@ -589,9 +594,31 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           },
         };
         const mutItKey = await s.importKey('raw', new Uint8Array(16).fill(8), { name: 'HMAC', hash: 'SHA-256' }, false, { [Symbol.iterator]() { return mutIt; } });
+        let nextGets = 0;
+        const cntIt = {
+          i: 0,
+          get next() {
+            nextGets++;
+            return () => (this.i++ === 0 ? { done: false, value: 'sign' } : { done: true });
+          },
+        };
+        await s.importKey('raw', new Uint8Array(16).fill(8), { name: 'HMAC', hash: 'SHA-256' }, false, { [Symbol.iterator]() { return cntIt; } });
+        let hashReads = 0;
+        const statefulHash = { get name() { return ++hashReads === 1 ? 'SHA-256' : 'SHA-384'; } };
+        const statefulHmac = await s.importKey('raw', new Uint8Array(32).fill(1), { name: 'HMAC', hash: statefulHash }, false, ['sign']);
         const errCases = {
           deriveBigInt: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 256n)),
           deriveBigIntHuge: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 536870912n)),
+          deriveBigIntBeforeAlg: await capAsync(() => s.deriveBits({ get name() { throw new Error('alg'); } }, hm, 256n)),
+          deriveSymBeforeAlg: await capAsync(() => s.deriveBits({ get name() { throw new Error('alg'); } }, hm, Symbol('x'))),
+          signSymBeforeKey: await capAsync(() => s.sign(Symbol('x'), {}, null)),
+          unwrapBothBad: await capAsync(() => s.unwrapKey('raw', null, {}, 'AES-KW', 'AES-GCM', false, ['encrypt'])),
+          iterBadSymIter: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]: 1 })),
+          iterBadNext: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]() { return { next: 1 }; } })),
+          iterRemovedNext: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]() { return {}; } })),
+          iterStepUndef: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]() { return { next() { return undefined; } }; } })),
+          iterStepNull: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]() { return { next() { return null; } }; } })),
+          iterStepOne: await capAsync(() => s.generateKey('Ed25519', false, { [Symbol.iterator]() { return { next() { return 1; } }; } })),
           hmacBigInt: await capAsync(() => s.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256n }, false, ['sign'])),
           digestSym: await capAsync(() => s.digest(Symbol('x'), data)),
           jwkOthNum: await capAsync(() => s.importKey('jwk', { kty: 'RSA', n: 'AQAB', e: 'AQAB', oth: 123 }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])),
@@ -661,6 +688,8 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           opScopeOrder,
           taJwkType: taJwkKey.type,
           mutItUsages: mutItKey.usages,
+          nextGets,
+          statefulHmac: { hashReads, hashName: statefulHmac.algorithm.hash.name },
           errCases,
           bitsLenMutSalt,
           bitsValOf,
@@ -1012,7 +1041,6 @@ describe('Trust model and fault tests (ADR-0625)', () => {
           get() { throw new Error('poison u16 species'); },
           configurable: true,
         });
-        Uint8Array.prototype.constructor = function () { throw new Error('poison u8 ctor'); };
         Map.prototype.get = () => { throw new Error('poison map'); };
         WeakMap.prototype.get = () => { throw new Error('poison weakmap'); };
         Array.prototype.push = () => { throw new Error('poison push'); };
@@ -1039,13 +1067,15 @@ describe('Trust model and fault tests (ADR-0625)', () => {
         };
 
         const results = {};
-        let pending = 4;
+        let pending = 5;
         const finish = () => {
           if (--pending > 0) return;
           const hits = thenPoisonHits;
           restore();
           console.log(JSON.stringify({ hits, ...results }));
         };
+        // Phase A: Uint8Array[Symbol.species] / Uint16Array[Symbol.species] active (without masking via .constructor).
+        // Includes UTF-16 response path (importKey error message with non-Latin1 format string echoed back).
         observe(s.digest('SHA-256', new Uint8Array([1])), (d) => {
           results.d = Buffer.from(d).toString('hex').slice(0, 16);
           finish();
@@ -1053,12 +1083,18 @@ describe('Trust model and fault tests (ADR-0625)', () => {
         observe(
           s.importKey('raw', new Uint8Array(16), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']),
           (k) => {
+            // Phase B: also poison Uint8Array.prototype.constructor around sign + response decode.
+            Uint8Array.prototype.constructor = function () { throw new Error('poison u8 ctor'); };
             observe(s.sign('HMAC', k, new Uint8Array([2])), (sig) => {
               results.sigLen = sig.byteLength;
               finish();
             });
           },
         );
+        observe(s.importKey('fmt-π-✓', new Uint8Array(16), 'AES-GCM', false, ['encrypt']), null, (utf16Err) => {
+          results.utf16Msg = utf16Err.message;
+          finish();
+        });
         // Trigger a SubtleCodecLimit while RangeError[Symbol.hasInstance] is poisoned.
         const hugeSeq = {
           [Symbol.iterator]() {
@@ -1088,11 +1124,13 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       sigLen: number;
       limName: string;
       limCode: string;
+      utf16Msg: string;
       errStack: string;
     };
     expect(parsed.hits).toBe(0);
     expect(parsed.d).toBe('4bf5122f344554c5');
     expect(parsed.sigLen).toBe(32);
+    expect(parsed.utf16Msg).toContain('fmt-π-✓');
     expect(parsed.limName).toBe('RangeError');
     expect(parsed.limCode).toBe('ERR_ISOLATE_HOST_SUBTLE_LIMIT');
     expect(parsed.errStack).not.toMatch(HOST_PATH);
