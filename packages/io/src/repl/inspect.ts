@@ -117,7 +117,7 @@ interface InspectContext {
   readonly customDepth: number;
   /** Node's `ctx.colors` as given (truthy = colour); gates the stack-frame marks. */
   readonly colors: unknown;
-  readonly stylize: Stylize;
+  stylize: Stylize;
 }
 
 export interface InspectOptions {
@@ -158,37 +158,32 @@ export function inspect(
   ...legacy: [depth?: unknown, colors?: unknown]
 ): string {
   const depthOpt = options?.depth;
-  const getters = options?.getters;
-  const customInspect = options?.customInspect !== false;
-  const optionColors = options?.colors;
-  const colors =
-    optionColors !== undefined
-      ? optionColors
-      : legacy.length > 1 && legacy[1] !== undefined
-        ? legacy[1]
-        : false;
-  const stylize = colors ? stylizeWithColor : stylizeNoColor;
   const maxDepth =
     depthOpt === null
       ? Number.POSITIVE_INFINITY
       : typeof depthOpt === 'number'
         ? depthOpt
         : DEFAULT_DEPTH;
-  return inspectValue(
-    value,
-    0,
-    {
-      ancestors: new WeakSet(),
-      referenceIds: new WeakMap(),
-      nextReferenceId: 1,
-      getters,
-      customInspect,
-      customDepth: depthOpt === undefined ? 2 : maxDepth,
-      colors,
-      stylize,
-    },
-    maxDepth,
-  );
+  // main's evaluation order; `colors` is read last.
+  const context: InspectContext = {
+    ancestors: new WeakSet(),
+    referenceIds: new WeakMap(),
+    nextReferenceId: 1,
+    getters: options?.getters,
+    customInspect: options?.customInspect !== false,
+    customDepth: depthOpt === undefined ? 2 : maxDepth,
+    colors: optionsColors(options, legacy),
+    stylize: stylizeNoColor,
+  };
+  if (context.colors) context.stylize = stylizeWithColor;
+  return inspectValue(value, 0, context, maxDepth);
+}
+
+/** The `colors` option, else Node's legacy 4th argument (read by index). */
+function optionsColors(options: InspectOptions | undefined, legacy: unknown[]): unknown {
+  const colors = options?.colors;
+  if (colors !== undefined) return colors;
+  return legacy.length > 1 && legacy[1] !== undefined ? legacy[1] : false;
 }
 
 function inspectValue(
@@ -555,7 +550,8 @@ function formatObject(
   if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
     const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
     if (typeof hook === 'function') {
-      // With colours, Node's `getUserOptions` (`stylize` and `colors` too); without, main's object.
+      // With colours, Node's `getUserOptions` (`stylize` and `colors` too); without, main's object,
+      // plus the resolved `colors` for rifty's own hook (its re-inspection must not read it anew).
       const options = context.colors
         ? {
             stylize: context.stylize,
@@ -564,7 +560,14 @@ function formatObject(
             customInspect: true,
             getters: context.getters,
           }
-        : { depth: context.customDepth, getters: context.getters, customInspect: true };
+        : hook === timeoutInspect
+          ? {
+              depth: context.customDepth,
+              getters: context.getters,
+              customInspect: true,
+              colors: context.colors,
+            }
+          : { depth: context.customDepth, getters: context.getters, customInspect: true };
       const result = reflectApplyPrimordial(hook, obj, [options.depth - depth, options, inspect]);
       if (typeof result === 'string') return result;
       if (result !== obj) return inspectValue(result, depth, context, options.depth);
@@ -579,7 +582,7 @@ function formatObject(
         // main's sequence (a function's `name` read three times, as Node).
         let text = propertyValue(obj, key, depth, context, maxDepth);
         // Node's depth marker names the constructor (`[TimersList]`).
-        if (typeof value === 'object' && value !== null && text === s('[Object]', 'special'))
+        if (text === s('[Object]', 'special'))
           text = s(`[${constructorNameOf(value) || 'Object'}]`, 'special');
         if (typeof value === 'function') {
           const kind = constructorNameOf(value) || 'Function';

@@ -22,6 +22,11 @@ What that keeps from main, declared:
   key order: a Proxy options object sees `ownKeys` there, `get` here); own `colors: undefined`
   falls back to the 4th argument (Node: `undefined` wins). Parity `util/inspect-colors-declared`
   `legacy-depth`, `own-stylize`, `colors-inherited`, `colors-hidden`.
+- The `colors` read is a `[[Get]]` main did not make. Options `new Proxy({}, { get(t, k) { if (k
+  === 'colors') throw Error('absent colors'); return t[k] } })` → `inspect(1, opts)` (also
+  `formatWithOptions(opts, '%O', 1)`): main `1`, Node `1` (reads options through `Object.keys`, so
+  never an absent key), head throws `absent colors`; a trap that mutates the inspected value or
+  revokes the Proxy there likewise.
 - Style-call order follows main's layout, visible only to a style getter (`inspect.styles.x`
   read per call) that changes its answer: a key is styled before its value (Node: the value
   first, `formatProperty`); a getter's `[Getter:` before a primitive value (Node: the value
@@ -31,10 +36,14 @@ What that keeps from main, declared:
 - A Timeout's own `[inspect.custom]` replaced by a guest gets `{ stylize, depth, colors,
   customInspect, getters }` with colours on and main's `{ depth, getters, customInspect }` off
   (Node: `getUserOptions`, the user's options overlaid when they hold unknown keys).
-- Colours on under a replaced `Array.prototype[Symbol.iterator]`/`%ArrayIteratorPrototype%.next`
-  (an error's stack) or `RegExp.prototype.exec` (an object's keys, a getter), Node's inspect throws;
-  rifty's colour path reads primordials and prints. A guest `process.cwd` returning `null` leaves
-  frames unmarked (Node throws).
+- Colours on under a replaced `RegExp.prototype.exec` (an object's keys, a getter), Node's inspect
+  throws; rifty prints. A guest `process.cwd` returning `null` leaves frames unmarked (Node throws).
+- Colours on, a frame with a `file:` URL: `e.stack = 'Error: x\n    at f (file:///other/m.mjs:1:1)'`
+  with `Array.prototype.unshift`, `String.prototype.includes`/`slice`, the array iterator or its
+  `next` replaced → `inspect(e, { colors: true })`: main (plain path) prints the stack, Node prints
+  it, head throws — the cwd's `pathToFileURL` (`path.resolve`, live intrinsics) runs whenever a
+  line holds `file://`, even without the cwd. The frame walk's `split` dispatches to a guest
+  `String.prototype[Symbol.split]`: main prints, Node and head throw.
 
 Stack frames (`formatError` with colours, `io/src/repl/inspect-colors.ts`):
 
