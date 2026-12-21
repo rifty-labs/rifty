@@ -17,7 +17,7 @@ import {
 
 type Fn = (...args: never[]) => unknown;
 const { apply: reflectApply } = Reflect;
-const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf, hasOwn } = Object;
+const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object;
 const TypeErrorOf = TypeError;
 const StringOf = String;
 const NumberOf = Number;
@@ -28,18 +28,20 @@ const SetOf = Set;
 const SymbolIterator = Symbol.iterator;
 const setHas = Set.prototype.has as Fn;
 const stringToUpperCase = String.prototype.toUpperCase as Fn;
-const abByteLength = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as Fn;
-const abDetached = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get as
-  | Fn
-  | undefined;
+const stringToLowerCase = String.prototype.toLowerCase as Fn;
+const stringStartsWith = String.prototype.startsWith as Fn;
+const getter = (proto: object, key: PropertyKey): Fn =>
+  getOwnPropertyDescriptor(proto, key)?.get as Fn;
+const abByteLength = getter(ArrayBuffer.prototype, 'byteLength');
+const abDetached = getter(ArrayBuffer.prototype, 'detached') as Fn | undefined;
 const TypedArrayProto = getPrototypeOf(Uint8Array.prototype) as object;
-const taTag = getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag)?.get as Fn;
-const taBuffer = getOwnPropertyDescriptor(TypedArrayProto, 'buffer')?.get as Fn;
-const taByteOffset = getOwnPropertyDescriptor(TypedArrayProto, 'byteOffset')?.get as Fn;
-const taByteLength = getOwnPropertyDescriptor(TypedArrayProto, 'byteLength')?.get as Fn;
-const dvBuffer = getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get as Fn;
-const dvByteOffset = getOwnPropertyDescriptor(DataView.prototype, 'byteOffset')?.get as Fn;
-const dvByteLength = getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get as Fn;
+const taTag = getter(TypedArrayProto, Symbol.toStringTag);
+const taBuffer = getter(TypedArrayProto, 'buffer');
+const taByteOffset = getter(TypedArrayProto, 'byteOffset');
+const taByteLength = getter(TypedArrayProto, 'byteLength');
+const dvBuffer = getter(DataView.prototype, 'buffer');
+const dvByteOffset = getter(DataView.prototype, 'byteOffset');
+const dvByteLength = getter(DataView.prototype, 'byteLength');
 const uint8Set = Uint8Array.prototype.set as Fn;
 
 const JWK_OTH_FIELDS = ['d', 'r', 't'] as const;
@@ -56,33 +58,13 @@ const BUFFER_KEY_FORMATS = new SetOf(
   'raw,pkcs8,spki,raw-public,raw-private,raw-secret,raw-seed'.split(','),
 );
 
-const ROLE_BY_OP: Readonly<Record<string, AlgRole>> = {
-  __proto__: null as unknown as AlgRole,
-  digest: 'digest',
-  generateKey: 'generateKey',
-  importKey: 'importKey',
-  encrypt: 'encrypt',
-  decrypt: 'encrypt',
-  wrapKey: 'encrypt',
-  unwrapKey: 'encrypt',
-  sign: 'sign',
-  verify: 'sign',
-  deriveBits: 'deriveBits',
-  deriveKey: 'deriveBits',
-};
-
-const SUPPORTS_THIRD_ROLE: Readonly<Record<string, AlgRole>> = {
-  __proto__: null as unknown as AlgRole,
-  deriveKey: 'generateKey',
-  wrapKey: 'kem',
-  unwrapKey: 'importKey',
-  encapsulateKey: 'importKey',
-  decapsulateKey: 'importKey',
-};
-
 let sabByteLength: Fn | undefined;
+let domExceptionCtor: new (message?: string, name?: string) => Error = Error;
 export function bindWebIdlSharedArrayBuffer(Ctor: SharedArrayBufferConstructor): void {
   sabByteLength = getOwnPropertyDescriptor(Ctor.prototype, 'byteLength')?.get as Fn | undefined;
+}
+export function bindWebIdlDomException(Ctor: new (message?: string, name?: string) => Error): void {
+  domExceptionCtor = Ctor;
 }
 
 function defineData(target: object, key: PropertyKey, value: unknown): void {
@@ -95,18 +77,17 @@ function defineData(target: object, key: PropertyKey, value: unknown): void {
   } as PropertyDescriptor);
 }
 
-function missingArgsError(op: string, required: number, present: number): TypeError {
-  const err = new TypeErrorOf(
-    `Failed to execute '${op}' on 'SubtleCrypto': ${required} argument${required === 1 ? '' : 's'} required, but only ${present} present.`,
-  );
-  defineData(err, 'code', 'ERR_MISSING_ARGS');
+function codedTypeError(code: string, message: string): TypeError {
+  const err = new TypeErrorOf(message);
+  defineData(err, 'code', code);
   return err;
 }
 
-function invalidArgTypeError(message: string): TypeError {
-  const err = new TypeErrorOf(message);
-  defineData(err, 'code', 'ERR_INVALID_ARG_TYPE');
-  return err;
+function missingArgsError(op: string, required: number, present: number): TypeError {
+  return codedTypeError(
+    'ERR_MISSING_ARGS',
+    `Failed to execute '${op}' on 'SubtleCrypto': ${required} argument${required === 1 ? '' : 's'} required, but only ${present} present.`,
+  );
 }
 
 function isObjectLike(v: unknown): v is object {
@@ -130,16 +111,6 @@ function isDetachedAb(ab: object): boolean {
   return abDetached !== undefined && (reflectApply(abDetached, ab, []) as boolean);
 }
 
-function isBufferSource(v: unknown): boolean {
-  if (typeof v !== 'object' || v === null) return false;
-  return (
-    tries(abByteLength, v) ||
-    isSharedArrayBuffer(v) ||
-    reflectApply(taTag, v, []) !== undefined ||
-    tries(dvBuffer, v)
-  );
-}
-
 function copyBytes(buf: ArrayBuffer, off: number, len: number): Uint8Array {
   const src = new Uint8ArrayOf(buf, off, len);
   const copy = new Uint8ArrayOf(len);
@@ -153,16 +124,15 @@ function checkByteCap(len: number): void {
   }
 }
 
-/** Validate a top-level `BufferSource` synchronously before encoding (also during `process.on('exit')`). */
+/** Validate top-level `BufferSource` synchronously before encoding (incl. during `process.on('exit')`). */
 function validateDataBufferSource(v: unknown, op: string, ordinal: string): unknown {
-  const notBuf = (): TypeError =>
-    invalidArgTypeError(
-      `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument is not instance of ArrayBuffer, Buffer, TypedArray, or DataView.`,
+  const argErr = (detail: string): TypeError =>
+    codedTypeError(
+      'ERR_INVALID_ARG_TYPE',
+      `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument ${detail}`,
     );
-  const sabView = (): TypeError =>
-    invalidArgTypeError(
-      `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument is a view on a SharedArrayBuffer, which is not allowed.`,
-    );
+  const notBuf = () => argErr('is not instance of ArrayBuffer, Buffer, TypedArray, or DataView.');
+  const sabView = () => argErr('is a view on a SharedArrayBuffer, which is not allowed.');
   if (typeof v !== 'object' || v === null || isSharedArrayBuffer(v)) throw notBuf();
   if (tries(abByteLength, v)) {
     if (!isDetachedAb(v)) checkByteCap(reflectApply(abByteLength, v, []) as number);
@@ -261,22 +231,27 @@ function convertStringSequence(v: unknown): unknown {
   return isObjectLike(v) ? (readIterable(v, 'sequence', toDomString) ?? {}) : v;
 }
 
-/** WebIDL `sequence<KeyUsage>` conversion: validates each enum element per step as in Node. */
-function convertKeyUsages(v: unknown, op: string, ordinal: string): unknown {
-  if (!isObjectLike(v)) return v;
-  return (
-    readIterable(v, 'sequence', (item, idx) => {
-      const s = typeof item === 'symbol' ? StringOf(item) : `${item as string}`;
-      if (!(reflectApply(setHas, VALID_KEY_USAGES, [s]) as boolean)) {
-        const err = new TypeErrorOf(
-          `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument[${idx}] value '${s}' is not a valid enum value of type KeyUsage.`,
-        );
-        defineData(err, 'code', 'ERR_INVALID_ARG_VALUE');
-        throw err;
-      }
-      return s;
-    }) ?? {}
-  );
+/** WebIDL `sequence<KeyUsage>` conversion: validates sequence and each enum element per step as in Node. */
+function convertKeyUsages(v: unknown, op: string, ordinal: string): string[] {
+  const res = isObjectLike(v)
+    ? readIterable(v, 'sequence', (item, idx) => {
+        const s = typeof item === 'symbol' ? StringOf(item) : `${item as string}`;
+        if (!(reflectApply(setHas, VALID_KEY_USAGES, [s]) as boolean)) {
+          throw codedTypeError(
+            'ERR_INVALID_ARG_VALUE',
+            `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument[${idx}] value '${s}' is not a valid enum value of type KeyUsage.`,
+          );
+        }
+        return s;
+      })
+    : null;
+  if (res === null) {
+    throw codedTypeError(
+      'ERR_INVALID_ARG_TYPE',
+      `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument can not be converted to sequence.`,
+    );
+  }
+  return res;
 }
 
 /** Pass genuine guest `CryptoKey` untouched (codec emits key ref); non-keys become `{}` for Node's ERR_INVALID_ARG_TYPE. */
@@ -284,10 +259,11 @@ function passKey(v: unknown, getKeyId: (o: object) => number | undefined): unkno
   return isObjectLike(v) && getKeyId(v) !== undefined ? v : isObjectLike(v) ? {} : v;
 }
 
-function rejectSymbolAlg(v: unknown, op: string): void {
+function rejectSymbolAlg(v: unknown, op: string, ordinal = '1st'): void {
   if (typeof v === 'symbol') {
-    throw invalidArgTypeError(
-      `Failed to execute '${op}' on 'SubtleCrypto': 1st argument is a Symbol and cannot be converted to a string.`,
+    throw codedTypeError(
+      'ERR_INVALID_ARG_TYPE',
+      `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument is a Symbol and cannot be converted to a string.`,
     );
   }
 }
@@ -296,7 +272,8 @@ function convertDeriveBitsLength(v: unknown, op: string): unknown {
   if (v === undefined || v === null) return v;
   if (typeof v === 'bigint' || typeof v === 'symbol') {
     const kind = typeof v === 'bigint' ? 'BigInt' : 'Symbol';
-    throw invalidArgTypeError(
+    throw codedTypeError(
+      'ERR_INVALID_ARG_TYPE',
       `Failed to execute '${op}' on 'SubtleCrypto': 3rd argument is a ${kind} and cannot be converted to a number.`,
     );
   }
@@ -311,7 +288,8 @@ function assertKey(
   ordinal: string,
 ): unknown {
   if (isObjectLike(v) && getKeyId(v) !== undefined) return v;
-  throw invalidArgTypeError(
+  throw codedTypeError(
+    'ERR_INVALID_ARG_TYPE',
     `Failed to execute '${op}' on 'SubtleCrypto': ${ordinal} argument is not of type CryptoKey.`,
   );
 }
@@ -325,16 +303,23 @@ interface PendingBuffer {
 type AlgRole = 'digest' | 'generateKey' | 'importKey' | 'encrypt' | 'sign' | 'deriveBits' | 'kem';
 
 function roleForOp(op: string): AlgRole {
-  return hasOwn(ROLE_BY_OP, op) ? (ROLE_BY_OP[op] as AlgRole) : 'kem';
+  if (op === 'digest' || op === 'generateKey' || op === 'importKey') return op;
+  if (op === 'encrypt' || op === 'decrypt' || op === 'wrapKey' || op === 'unwrapKey') {
+    return 'encrypt';
+  }
+  if (op === 'sign' || op === 'verify') return 'sign';
+  return op === 'deriveBits' || op === 'deriveKey' ? 'deriveBits' : 'kem';
 }
 
-/**
- * Convert an `AlgorithmIdentifier` (`object` or `DOMString`) for a specific WebCrypto operation
- * role following Node v24.16.0's `kAlgorithmDefinitions`:
- * - Reads inherited `name` first, then only role-relevant members in lexicographical order.
- * - Normalizes nested `hash` AFTER outer dictionary members (Node step 10).
- * - Snapshots `BufferSource` members AFTER all dictionary getters have run.
- */
+function thirdRoleForSupports(op: string): AlgRole | undefined {
+  if (op === 'deriveKey') return 'generateKey';
+  if (op === 'wrapKey') return 'kem';
+  return op === 'unwrapKey' || op === 'encapsulateKey' || op === 'decapsulateKey'
+    ? 'importKey'
+    : undefined;
+}
+
+/** Convert `AlgorithmIdentifier` per Node v24.16.0 `kAlgorithmDefinitions` (deferred BufferSource + step-10 hash). */
 function convertAlgorithmInner(
   v: unknown,
   role: AlgRole,
@@ -373,17 +358,32 @@ function convertAlgorithmInner(
       defineData(pendingBuffers, pendingBuffers.length, { target: out, key: k, raw: val });
     }
   };
-  const readHashRef = (validateName = false): void => {
+  const readHashRef = (dictName: string): void => {
     const val = obj.hash;
-    if (val !== undefined) {
-      hasHash = true;
-      rawHash = val;
-      if (validateName && isObjectLike(val)) {
-        // Mirror Node's Hmac*Params initial `AlgorithmIdentifier` conversion before reading `length`.
-        const hName = (val as Record<string, unknown>).name;
-        if (hName !== undefined) toDomString(hName);
-      }
+    if (val === undefined) {
+      throw codedTypeError(
+        'ERR_MISSING_OPTION',
+        `Failed to normalize algorithm: passed algorithm can not be converted to '${dictName}' because 'hash' is required in '${dictName}'.`,
+      );
     }
+    const hName =
+      typeof val === 'string'
+        ? val
+        : isObjectLike(val)
+          ? (val as Record<string, unknown>).name
+          : undefined;
+    const ok =
+      typeof hName === 'string' &&
+      (reflectApply(stringStartsWith, reflectApply(stringToLowerCase, hName, []) as string, [
+        'sha',
+      ]) as boolean);
+    if (!ok)
+      throw new domExceptionCtor(
+        `Only SHA hashes are supported in ${dictName}`,
+        'NotSupportedError',
+      );
+    hasHash = true;
+    rawHash = val;
   };
 
   if (role === 'digest') {
@@ -395,7 +395,7 @@ function convertAlgorithmInner(
   } else if (role === 'generateKey') {
     switch (upper) {
       case 'HMAC':
-        readHashRef(true);
+        readHashRef('HmacKeyGenParams');
         readNum('length');
         break;
       case 'KMAC128':
@@ -410,7 +410,7 @@ function convertAlgorithmInner(
       case 'RSASSA-PKCS1-V1_5':
       case 'RSA-PSS':
       case 'RSA-OAEP':
-        readHashRef();
+        readHashRef('RsaHashedKeyGenParams');
         readNum('modulusLength');
         readBuf('publicExponent');
         break;
@@ -422,7 +422,7 @@ function convertAlgorithmInner(
   } else if (role === 'importKey') {
     switch (upper) {
       case 'HMAC':
-        readHashRef(true);
+        readHashRef('HmacImportParams');
         readNum('length');
         break;
       case 'KMAC128':
@@ -432,7 +432,7 @@ function convertAlgorithmInner(
       case 'RSASSA-PKCS1-V1_5':
       case 'RSA-PSS':
       case 'RSA-OAEP':
-        readHashRef();
+        readHashRef('RsaHashedImportParams');
         break;
       case 'ECDSA':
       case 'ECDH':
@@ -465,7 +465,7 @@ function convertAlgorithmInner(
         readNum('saltLength');
         break;
       case 'ECDSA':
-        readHashRef();
+        readHashRef('EcdsaParams');
         break;
       case 'KMAC128':
       case 'KMAC256':
@@ -489,12 +489,12 @@ function convertAlgorithmInner(
         break;
       }
       case 'PBKDF2':
-        readHashRef();
+        readHashRef('Pbkdf2Params');
         readNum('iterations');
         readBuf('salt');
         break;
       case 'HKDF':
-        readHashRef();
+        readHashRef('HkdfParams');
         readBuf('info');
         readBuf('salt');
         break;
@@ -514,11 +514,8 @@ function convertAlgorithmInner(
 
   // Node step 10: normalize nested `hash` AFTER outer dictionary fields were read.
   if (hasHash) {
-    defineData(
-      out,
-      'hash',
-      convertAlgorithmInner(rawHash, 'digest', getKeyId, pendingBuffers, depth + 1),
-    );
+    const h = convertAlgorithmInner(rawHash, 'digest', getKeyId, pendingBuffers, depth + 1);
+    defineData(out, 'hash', h);
   }
   return out;
 }
@@ -614,6 +611,7 @@ export function prepareSubtleArgs(
 
   switch (op) {
     case 'digest': {
+      rejectSymbolAlg(args[0], 'digest');
       const data = validateDataBufferSource(args[1], 'digest', '2nd');
       fill(convertAlgorithm(args[0], 'digest', getKeyId), data);
       break;
@@ -636,6 +634,7 @@ export function prepareSubtleArgs(
       break;
     }
     case 'generateKey': {
+      rejectSymbolAlg(args[0], 'generateKey');
       const extractable = BooleanOf(args[1]);
       const usages = convertKeyUsages(args[2], 'generateKey', '3rd');
       fill(convertAlgorithm(args[0], 'generateKey', getKeyId), extractable, usages);
@@ -654,114 +653,104 @@ export function prepareSubtleArgs(
     case 'deriveKey': {
       rejectSymbolAlg(args[0], 'deriveKey');
       const key = assertKey(args[1], getKeyId, 'deriveKey', '2nd');
-      const extractable = BooleanOf(args[3]);
-      const usages = convertKeyUsages(args[4], 'deriveKey', '5th');
-      const alg1 = convertAlgorithm(args[0], 'deriveBits', getKeyId);
-      const alg2 = convertAlgorithm(args[2], 'generateKey', getKeyId);
-      fill(alg1, key, alg2, extractable, usages);
+      rejectSymbolAlg(args[2], 'deriveKey', '3rd');
+      const ext = BooleanOf(args[3]);
+      const u = convertKeyUsages(args[4], 'deriveKey', '5th');
+      const a1 = convertAlgorithm(args[0], 'deriveBits', getKeyId);
+      const a2 = convertAlgorithm(args[2], 'generateKey', getKeyId);
+      fill(a1, key, a2, ext, u);
       break;
     }
     case 'importKey': {
       const fmt = toDomString(args[0]);
+      if (!isValidKeyFmt(fmt)) {
+        fill(fmt, {}, {}, false, []);
+        break;
+      }
       const keyData =
-        fmt === 'jwk'
-          ? convertJwk(args[1])
-          : isBufferKeyFmt(fmt)
-            ? validateDataBufferSource(args[1], 'importKey', '2nd')
-            : isObjectLike(args[1]) && !isBufferSource(args[1])
-              ? {}
-              : args[1];
-      const extractable = BooleanOf(args[3]);
-      const usages = convertKeyUsages(args[4], 'importKey', '5th');
-      fill(fmt, keyData, convertAlgorithm(args[2], 'importKey', getKeyId), extractable, usages);
+        fmt === 'jwk' ? convertJwk(args[1]) : validateDataBufferSource(args[1], 'importKey', '2nd');
+      rejectSymbolAlg(args[2], 'importKey', '3rd');
+      const ext = BooleanOf(args[3]);
+      const u = convertKeyUsages(args[4], 'importKey', '5th');
+      fill(fmt, keyData, convertAlgorithm(args[2], 'importKey', getKeyId), ext, u);
       break;
     }
     case 'exportKey': {
       const fmt = toDomString(args[0]);
-      const key = isValidKeyFmt(fmt)
-        ? assertKey(args[1], getKeyId, 'exportKey', '2nd')
-        : passKey(args[1], getKeyId);
-      fill(fmt, key);
+      fill(fmt, isValidKeyFmt(fmt) ? assertKey(args[1], getKeyId, 'exportKey', '2nd') : {});
       break;
     }
     case 'wrapKey': {
       const fmt = toDomString(args[0]);
-      const validFmt = isValidKeyFmt(fmt);
-      const key = validFmt
-        ? assertKey(args[1], getKeyId, 'wrapKey', '2nd')
-        : passKey(args[1], getKeyId);
-      const wrapKey = validFmt
-        ? assertKey(args[2], getKeyId, 'wrapKey', '3rd')
-        : passKey(args[2], getKeyId);
+      if (!isValidKeyFmt(fmt)) {
+        fill(fmt, {}, {}, {});
+        break;
+      }
+      const key = assertKey(args[1], getKeyId, 'wrapKey', '2nd');
+      const wrapKey = assertKey(args[2], getKeyId, 'wrapKey', '3rd');
+      rejectSymbolAlg(args[3], 'wrapKey', '4th');
       fill(fmt, key, wrapKey, convertAlgorithm(args[3], 'encrypt', getKeyId));
       break;
     }
     case 'unwrapKey': {
       const fmt = toDomString(args[0]);
-      const validFmt = isValidKeyFmt(fmt);
-      const wrapped = validFmt
-        ? validateDataBufferSource(args[1], 'unwrapKey', '2nd')
-        : isObjectLike(args[1]) && !isBufferSource(args[1])
-          ? {}
-          : args[1];
-      const unwrapKey = validFmt
-        ? assertKey(args[2], getKeyId, 'unwrapKey', '3rd')
-        : passKey(args[2], getKeyId);
-      const extractable = BooleanOf(args[5]);
-      const usages = convertKeyUsages(args[6], 'unwrapKey', '7th');
-      const wrapAlg = convertAlgorithm(args[3], 'encrypt', getKeyId);
-      const unwrappedAlg = convertAlgorithm(args[4], 'importKey', getKeyId);
-      fill(fmt, wrapped, unwrapKey, wrapAlg, unwrappedAlg, extractable, usages);
+      if (!isValidKeyFmt(fmt)) {
+        fill(fmt, {}, {}, {}, {}, false, []);
+        break;
+      }
+      const wrapped = validateDataBufferSource(args[1], 'unwrapKey', '2nd');
+      const unwrapKey = assertKey(args[2], getKeyId, 'unwrapKey', '3rd');
+      rejectSymbolAlg(args[3], 'unwrapKey', '4th');
+      rejectSymbolAlg(args[4], 'unwrapKey', '5th');
+      const ext = BooleanOf(args[5]);
+      const u = convertKeyUsages(args[6], 'unwrapKey', '7th');
+      const wAlg = convertAlgorithm(args[3], 'encrypt', getKeyId);
+      const uAlg = convertAlgorithm(args[4], 'importKey', getKeyId);
+      fill(fmt, wrapped, unwrapKey, wAlg, uAlg, ext, u);
       break;
     }
     case 'getPublicKey':
-      fill(
-        assertKey(args[0], getKeyId, 'getPublicKey', '1st'),
-        convertKeyUsages(args[1], 'getPublicKey', '2nd'),
-      );
+      fill(assertKey(args[0], getKeyId, op, '1st'), convertKeyUsages(args[1], op, '2nd'));
       break;
-    case 'encapsulateBits': {
-      rejectSymbolAlg(args[0], 'encapsulateBits');
-      const key = assertKey(args[1], getKeyId, 'encapsulateBits', '2nd');
-      fill(convertAlgorithm(args[0], 'kem', getKeyId), key);
+    case 'encapsulateBits':
+      rejectSymbolAlg(args[0], op);
+      fill(convertAlgorithm(args[0], 'kem', getKeyId), assertKey(args[1], getKeyId, op, '2nd'));
       break;
-    }
     case 'encapsulateKey': {
-      rejectSymbolAlg(args[0], 'encapsulateKey');
-      const key = assertKey(args[1], getKeyId, 'encapsulateKey', '2nd');
-      const extractable = BooleanOf(args[3]);
-      const usages = convertKeyUsages(args[4], 'encapsulateKey', '5th');
-      const alg1 = convertAlgorithm(args[0], 'kem', getKeyId);
-      const alg2 = convertAlgorithm(args[2], 'importKey', getKeyId);
-      fill(alg1, key, alg2, extractable, usages);
+      rejectSymbolAlg(args[0], op);
+      const key = assertKey(args[1], getKeyId, op, '2nd');
+      rejectSymbolAlg(args[2], op, '3rd');
+      const ext = BooleanOf(args[3]);
+      const u = convertKeyUsages(args[4], op, '5th');
+      const a1 = convertAlgorithm(args[0], 'kem', getKeyId);
+      const a2 = convertAlgorithm(args[2], 'importKey', getKeyId);
+      fill(a1, key, a2, ext, u);
       break;
     }
     case 'decapsulateBits': {
-      rejectSymbolAlg(args[0], 'decapsulateBits');
-      const key = assertKey(args[1], getKeyId, 'decapsulateBits', '2nd');
-      const ct = validateDataBufferSource(args[2], 'decapsulateBits', '3rd');
+      rejectSymbolAlg(args[0], op);
+      const key = assertKey(args[1], getKeyId, op, '2nd');
+      const ct = validateDataBufferSource(args[2], op, '3rd');
       fill(convertAlgorithm(args[0], 'kem', getKeyId), key, ct);
       break;
     }
     case 'decapsulateKey': {
-      rejectSymbolAlg(args[0], 'decapsulateKey');
-      const key = assertKey(args[1], getKeyId, 'decapsulateKey', '2nd');
-      const ct = validateDataBufferSource(args[2], 'decapsulateKey', '3rd');
-      const extractable = BooleanOf(args[4]);
-      const usages = convertKeyUsages(args[5], 'decapsulateKey', '6th');
-      const alg1 = convertAlgorithm(args[0], 'kem', getKeyId);
-      const alg2 = convertAlgorithm(args[3], 'importKey', getKeyId);
-      fill(alg1, key, ct, alg2, extractable, usages);
+      rejectSymbolAlg(args[0], op);
+      const key = assertKey(args[1], getKeyId, op, '2nd');
+      const ct = validateDataBufferSource(args[2], op, '3rd');
+      rejectSymbolAlg(args[3], op, '4th');
+      const ext = BooleanOf(args[4]);
+      const u = convertKeyUsages(args[5], op, '6th');
+      const a1 = convertAlgorithm(args[0], 'kem', getKeyId);
+      const a2 = convertAlgorithm(args[3], 'importKey', getKeyId);
+      fill(a1, key, ct, a2, ext, u);
       break;
     }
   }
   return out;
 }
 
-/**
- * Validate arity and convert arguments for synchronous `SubtleCrypto.supports`.
- * Returns `null` when algorithm conversion throws (Node's `SubtleCrypto.supports` returns `false`).
- */
+/** Validate arity and convert args for sync `SubtleCrypto.supports`; returns `null` when normalization throws. */
 export function prepareSupportsArgs(
   args: readonly unknown[],
   getKeyId: (o: object) => number | undefined,
@@ -774,17 +763,21 @@ export function prepareSupportsArgs(
     defineData(out, 1, {});
     return out;
   }
+  rejectSymbolAlg(args[1], 'supports', '2nd');
   const hasThird = args.length >= 3 && args[2] !== undefined;
+  const thirdRole = hasThird ? thirdRoleForSupports(op) : undefined;
   let thirdVal: unknown;
   let hasThirdOut = false;
   if (hasThird && op === 'deriveBits') {
     thirdVal = convertDeriveBitsLength(args[2], 'supports');
     hasThirdOut = true;
+  } else if (thirdRole !== undefined) {
+    rejectSymbolAlg(args[2], 'supports', '3rd');
   }
   try {
     // Node normalizes additionalAlgorithm (3rd arg) BEFORE primary algorithm (2nd arg).
-    if (hasThird && hasOwn(SUPPORTS_THIRD_ROLE, op)) {
-      thirdVal = convertAlgorithm(args[2], SUPPORTS_THIRD_ROLE[op] as AlgRole, getKeyId);
+    if (thirdRole !== undefined) {
+      thirdVal = convertAlgorithm(args[2], thirdRole, getKeyId);
       hasThirdOut = true;
     }
     defineData(out, 1, convertAlgorithm(args[1], roleForOp(op), getKeyId));

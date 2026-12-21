@@ -22,7 +22,12 @@ import {
 } from '../subtle-codec.ts';
 import { bridge } from './host-bridge.ts';
 import { jsTransferable } from './node-internal.ts';
-import { OP_ARITY, prepareSubtleArgs, prepareSupportsArgs } from './web-crypto-webidl.ts';
+import {
+  OP_ARITY,
+  bindWebIdlDomException,
+  prepareSubtleArgs,
+  prepareSupportsArgs,
+} from './web-crypto-webidl.ts';
 
 type Fn = (...args: never[]) => unknown;
 type DomExceptionCtor = new (
@@ -167,6 +172,7 @@ function cloneUsages(usages: readonly string[]): string[] {
 }
 
 export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
+  bindWebIdlDomException(DOMExceptionCtor);
   const cryptoInstances = new WeakSetOf<object>();
   const subtleInstances = new WeakSetOf<object>();
   const keyStates = new WeakMapOf<object, KeyState>();

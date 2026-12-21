@@ -361,6 +361,8 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           supportsDeriveKey: SubtleCrypto.supports('deriveKey', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, { name: 'AES-GCM', length: 256 }),
           supportsDeriveBitsLen: SubtleCrypto.supports('deriveBits', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, 256),
           supportsGetterThrow: SubtleCrypto.supports('digest', { get name() { throw new Error('boom'); } }),
+          supportsSymBeforeBigInt: (() => { try { return { ok: true, v: SubtleCrypto.supports('deriveBits', Symbol('x'), 256n) }; } catch (e) { return { ok: false, name: e.name, code: e.code, msg: e.message }; } })(),
+          supportsSymThird: (() => { try { return { ok: true, v: SubtleCrypto.supports('deriveKey', 'PBKDF2', Symbol('x')) }; } catch (e) { return { ok: false, name: e.name, code: e.code, msg: e.message }; } })(),
           cshakeHex: Buffer.from(await s.digest({ name: 'cSHAKE128', outputLength: 128 }, new Uint8Array([3, 4]))).toString('hex'),
           kmacHex: await (async () => {
             const kk = await s.importKey('raw-secret', new Uint8Array(16).fill(1), 'KMAC128', false, ['sign', 'verify']);
@@ -606,7 +608,24 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
         let hashReads = 0;
         const statefulHash = { get name() { return ++hashReads === 1 ? 'SHA-256' : 'SHA-384'; } };
         const statefulHmac = await s.importKey('raw', new Uint8Array(32).fill(1), { name: 'HMAC', hash: statefulHash }, false, ['sign']);
+        let badHashReads = 0;
         const errCases = {
+          importBadFmtBeforeUsage: await capAsync(() => s.importKey('badFmt', new Uint8Array(16), 'AES-GCM', false, ['bad'])),
+          unwrapBadFmtBeforeUsage: await capAsync(() => s.unwrapKey('badFmt', null, {}, 'AES-KW', 'AES-GCM', false, ['bad'])),
+          genSymBeforeUsage: await capAsync(() => s.generateKey(Symbol('x'), false, ['bad'])),
+          digestSymBeforeData: await capAsync(() => s.digest(Symbol('x'), null)),
+          importSymBeforeUsage: await capAsync(() => s.importKey('raw', new Uint8Array(16), Symbol('x'), false, ['bad'])),
+          deriveKeySymAlg2: await capAsync(() => s.deriveKey('PBKDF2', hm, Symbol('x'), false, ['bad'])),
+          genNonIterBeforeAlg: await capAsync(() => s.generateKey({ get name() { throw new Error('alg'); } }, false, 123)),
+          genUndefStepBeforeAlg: await capAsync(() => s.generateKey({ get name() { throw new Error('alg'); } }, false, { [Symbol.iterator]() { return { next() { return undefined; } }; } })),
+          rawPrivateBadData: await capAsync(() => s.importKey('raw-private', null, 'Ed25519', false, ['sign'])),
+          rawPrivateUnsupported: await capAsync(() => s.importKey('raw-private', new Uint8Array(32), 'Ed25519', false, ['sign'])),
+          ensureShaNoToSha: await capAsync(() => s.generateKey({ name: 'HMAC', hash: { get name() { return ++badHashReads === 1 ? 'no' : 'SHA-384'; } }, get length() { throw new Error('len'); } }, false, ['sign'])),
+          ensureShaBoxedHash: await capAsync(() => s.generateKey({ name: 'HMAC', hash: new String('SHA-256') }, false, ['sign'])),
+          ensureShaBoxedName: await capAsync(() => s.generateKey({ name: 'HMAC', hash: { name: new String('SHA-256') } }, false, ['sign'])),
+          ensureShaPbkdf2: await capAsync(() => s.deriveBits({ name: 'PBKDF2', hash: 'MD5', get iterations() { throw new Error('iter'); }, salt: new Uint8Array(1) }, hm, 128)),
+          ensureShaRsa: await capAsync(() => s.generateKey({ name: 'RSA-PSS', hash: 'MD5', get modulusLength() { throw new Error('mod'); }, publicExponent: new Uint8Array([1, 0, 1]) }, false, ['sign'])),
+          ensureShaHkdf: await capAsync(() => s.deriveBits({ name: 'HKDF', hash: 'MD5', get info() { throw new Error('info'); }, salt: new Uint8Array(1) }, hm, 128)),
           deriveBigInt: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 256n)),
           deriveBigIntHuge: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 536870912n)),
           deriveBigIntBeforeAlg: await capAsync(() => s.deriveBits({ get name() { throw new Error('alg'); } }, hm, 256n)),
@@ -689,7 +708,7 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           taJwkType: taJwkKey.type,
           mutItUsages: mutItKey.usages,
           nextGets,
-          statefulHmac: { hashReads, hashName: statefulHmac.algorithm.hash.name },
+          statefulHmac: { hashReads, badHashReads, hashName: statefulHmac.algorithm.hash.name },
           errCases,
           bitsLenMutSalt,
           bitsValOf,
