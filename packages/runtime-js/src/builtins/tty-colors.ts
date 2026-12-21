@@ -272,10 +272,15 @@ export function hasColors(count?: unknown, env?: Env): boolean {
   return (colors as number) <= 2 ** getColorDepth(from);
 }
 
-/** Node's `shouldColorize(stream)`: `FORCE_COLOR` first, else a TTY whose depth is > 2. */
-export function shouldColorize(stream: unknown): boolean {
+/**
+ * Node's `shouldColorize(stream)`: `FORCE_COLOR` first, else a TTY whose depth is > 2. Node's value
+ * as is (a falsy `isTTY` itself): a console writes it into `inspectOptions.colors`.
+ */
+export function shouldColorize(stream: unknown): unknown {
   if (envReader(colorProcess().env)('FORCE_COLOR') !== undefined) return getColorDepth() > 2;
   const target = stream as { isTTY?: unknown; getColorDepth?: () => unknown } | null | undefined;
-  if (!target?.isTTY) return false;
-  return typeof target.getColorDepth === 'function' ? (target.getColorDepth() as number) > 2 : true;
+  return (
+    target?.isTTY &&
+    (typeof target.getColorDepth === 'function' ? (target.getColorDepth() as number) > 2 : true)
+  );
 }

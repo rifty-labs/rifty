@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine } from '../browser-unit/fixtures.ts';
+import { shellLine, terminalLineSync } from '../fixtures/terminal-oracle.ts';
 
 // graceful-fs/polyfills.js:3–25 as shipped with Node 24.16.0's npm.
 const graceful = `
@@ -170,7 +171,8 @@ const rows: Row[] = [
   },
 ];
 
-async function oracle({ change, read }: Row) {
+/** Each entry on pipes (a project command's stdio), or as a terminal line. */
+async function oracle({ change, read }: Row, terminal = false) {
   const dir = await mkdtemp(join(tmpdir(), 'process-state-'));
   try {
     const results = [];
@@ -181,11 +183,9 @@ async function oracle({ change, read }: Row) {
       const cwd = join(dir, name);
       await mkdir(cwd);
       await writeFile(join(cwd, 'entry.cjs'), source);
-      const { status, stdout, stderr } = spawnSync(process.execPath, ['entry.cjs'], {
-        cwd,
-        encoding: 'utf8',
-        env: {},
-      });
+      const { status, stdout, stderr } = terminal
+        ? terminalLineSync(shellLine([process.execPath, 'entry.cjs']), { cwd, env: {} })
+        : spawnSync(process.execPath, ['entry.cjs'], { cwd, encoding: 'utf8', env: {} });
       expect(stderr).toBe('');
       results.push({ exitCode: status, stdout });
     }
@@ -308,7 +308,7 @@ for (const row of rows) {
 test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) => {
   test.setTimeout(120_000);
   const row = rows[0]!;
-  const native = await oracle(row);
+  const native = await oracle(row, true);
   const port = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
   await page.goto(`http://localhost:${port}/unit-harness.html`);
   await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');

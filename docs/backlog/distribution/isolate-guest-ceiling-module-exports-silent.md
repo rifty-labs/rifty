@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: In the isolate guest some module exports of ceiling Web APIs are a silent `undefined` or throw under another name instead of the ceiling's named gap
 created: 2026-11-25
-why: `require('crypto').subtle` is `undefined` in a file run (named gap only under `-e`) and `require('stream/web').*` throws `stream/web.X` with no identity to the global — a gap that must be loud reads as absent or under the wrong name
+why: `require('stream/web').*` throws `stream/web.X` with no identity to the global — a gap that must be loud reads under the wrong name (class a1 `crypto.subtle` is closed since ADR-0625: real `crypto.subtle` is installed before runtime-js loads)
 sources: [docs/backlog/epics/isolate-guest-web-api/reference/enumerate/README.md, docs/adr/runtime-js/0590-node-s-own-url-over-a-wasm-build-of-node-s-deps-ada-in-the-isolate-guest.md]
 code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/builtins/stream-web.ts, packages/isolate-guest/src/guest/web-shim.ts]
 ---

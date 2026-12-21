@@ -104,12 +104,8 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
       'CloseEvent',
       'MessageEvent',
       'URLPattern',
-      'Crypto',
-      'CryptoKey',
-      'SubtleCrypto',
     ];
     const members = [
-      'crypto.subtle',
       'performance.eventLoopUtilization',
       'performance.timerify',
       'performance.nodeTiming',

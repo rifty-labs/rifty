@@ -5,6 +5,10 @@ import type * as Assets from '../../apps/playground/src/browser-unit/workbench-v
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
+// `console.log(chunk([1,2,3],2))` from Node 24.16.0 on a terminal (tests/fixtures/pty.py,
+// PTY_SESSION_ENV): numbers coloured.
+const CHUNKED = '[ [ \x1b[33m1\x1b[39m, \x1b[33m2\x1b[39m ], [ \x1b[33m3\x1b[39m ] ]\n';
+
 const ownerModuleUrl = `/@fs${process.cwd()}/tests/browser-unit/fixtures/interrupted-install-owner.ts?worker&url`;
 
 for (const boundary of ['before', 'after'] as const) {
@@ -189,11 +193,11 @@ for (const boundary of ['before', 'after'] as const) {
     if (boundary === 'before') expect(recovered.beforeRetry?.exit).not.toBe(0);
     else {
       expect(recovered.beforeRetry?.exit).toBe(0);
-      expect(recovered.beforeRetry?.out).toContain('[ 1, 2 ]');
+      expect(recovered.beforeRetry?.out).toContain(CHUNKED);
     }
     expect(recovered.install?.exit).toBe(0);
     expect(recovered.repaired?.exit).toBe(0);
-    expect(recovered.repaired?.out).toContain('[ 1, 2 ]');
+    expect(recovered.repaired?.out).toContain(CHUNKED);
     expect(arrivals.some((url) => url.includes('lodash'))).toBe(true);
   });
 }

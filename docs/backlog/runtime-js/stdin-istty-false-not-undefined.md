@@ -38,3 +38,9 @@ branch, `tests/browser-unit/fixtures/tty-inherit-programs.ts` CHILD (`!!s.isTTY`
 shape`). Closing tightens each to the raw value. Dedup:
 `stdin-terminal-source` (terminal vs pipe provenance), `raw-stdin-deferred-items` (raw mode) —
 neither covers the property's absence. Compat ⚠️: process.md «Supervised Node stdin» names it.
+
+Console colours (PR console-auto-colour, 2026-12-21): Node's `shouldColorize` returns `isTTY` as is,
+and a console writes it into a stream's `inspectOptions.colors` when that is unset. On a pipe Node's
+`undefined` keeps it unset, rifty's `false` fixes it: `new Console({ stdout: process.stdout,
+inspectOptions: {} })`, `c.log(1)`, then `process.env.FORCE_COLOR = '1'`, `c.log(2)` — Node colours
+`2`, rifty does not.

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { shellLine, terminalLineSync } from './terminal-oracle.ts';
 
 /**
  * What npm's script runner does (ADR-0595 acceptance; parity twin
@@ -36,9 +37,9 @@ child.on('close', (code, signal) => {
 
 /**
  * Real Node's stdout for `node runner.cjs` over the same files (the exec bit set: rifty's VFS
- * has none); `session`: a terminal session's additions to the login env.
+ * has none), on pipes or as a terminal line (terminal-oracle.ts).
  */
-export function nodeScriptRunnerOutput(session: Readonly<Record<string, string>> = {}): string {
+export function nodeScriptRunnerOutput({ terminal = false } = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-script-runner-'));
   try {
     for (const [path, body] of Object.entries(SCRIPT_RUNNER_FILES)) {
@@ -47,8 +48,10 @@ export function nodeScriptRunnerOutput(session: Readonly<Record<string, string>>
     }
     chmodSync(join(dir, 'bin/my-bin'), 0o755);
     // A plain login env: the runner's own FORCE_COLOR would colour Node's console.
-    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, ...session };
-    const run = spawnSync(process.execPath, ['runner.cjs'], { cwd: dir, env, encoding: 'utf8' });
+    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir };
+    const run = terminal
+      ? terminalLineSync(shellLine([process.execPath, 'runner.cjs']), { cwd: dir, env })
+      : spawnSync(process.execPath, ['runner.cjs'], { cwd: dir, env, encoding: 'utf8' });
     if (run.status !== 0 || run.stderr !== '') throw new Error(`node oracle failed: ${run.stderr}`);
     return run.stdout;
   } finally {

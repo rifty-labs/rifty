@@ -610,7 +610,11 @@ the cwd, and `/tmp`, rifty's `os.tmpdir()`; a sandbox run: the sandbox's files),
 `node <file>`), `TextEncoder`/`TextDecoder` (Node v24.16.0's `encoding.js`, ADR-0577: utf-8 and
 the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis, euc-kr throw
 `NotImplementedError` at construction),
-`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`, and `node:zlib`'s deflate family
+`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID`/`subtle` (`Crypto`, `CryptoKey`,
+`SubtleCrypto`, backed by Node v24's real `webcrypto.subtle` across `createHostBridge` with
+per-call opaque key handles and a guest-side FIFO queue, ADR-0625: 1 active host op per call,
+≤ 32 MiB binary payload / output / retained key bytes / Argon2 memory, Argon2 `parallelism` ≤ 4,
+≤ 65 536 codec nodes, ≤ 4096 live keys, depth 32) and `performance.now`, and `node:zlib`'s deflate family
 (Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes),
 `URL`/`URLSearchParams` (Node v24.16.0's own `internal/url` over a wasm build of Node's `deps/ada`,
 ADR-0590: Node's parsing, setters and errors; the engine starts at the first parse; `URL.createObjectURL`
@@ -627,9 +631,9 @@ Not available. Each of these throws `NotImplementedError` naming the API:
   (they load with Node's shape; a request, server, socket or an Agent's pool
   throws when used), `node:tls`/`dgram`/`http2`;
 - web streams, `Request`/`Response`/`Headers`/`FormData`,
-  `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream,
-  `Crypto*` and event classes, `URLPattern`, `navigator.locks`,
-  `crypto.subtle`, `performance.nodeTiming`/`timerify`/`eventLoopUtilization`. Static members of these (`Response.json`,
+  `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream
+  and event classes, `URLPattern`, `navigator.locks`,
+  `performance.nodeTiming`/`timerify`/`eventLoopUtilization`. Static members of these (`Response.json`,
   `ReadableStream.from`, …) are missing and give a plain `TypeError`;
 - ESM syntax in the code (`import … from`, top-level `await`). Node runs such
   input as a module; this host evaluates CommonJS only, so use `require()`.
