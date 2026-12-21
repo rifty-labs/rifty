@@ -3,7 +3,7 @@ import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
 /**
  * `node -p` prints its value with the global console's `log` as it stands then (Node v24.16.0
  * `internal/process/execution`), so its colours are stdout's `'auto'` decision, the env read when
- * it prints, inside its groups, through a program's own `console.log`. Pipes here: FORCE_COLOR set by the program decides. `node-cli-eval`: rifty's
+ * it prints, inside its groups, through a program's own `console.log` (read once the script has run). Pipes here: FORCE_COLOR set by the program decides. `node-cli-eval`: rifty's
  * physical node entry, whose global console (`installConsole`) the last row reads.
  */
 const print = (label: string, source: string): NodeCliEvalInvocation => ({
@@ -26,6 +26,12 @@ const sequential: readonly NodeCliEvalInvocation[] = [
   print(
     'replaced-log',
     "console.log = (...a) => process.stdout.write('hook ' + JSON.stringify(a) + '\\n'); 42",
+  ),
+  // `log` is read once the script has run, and called with no receiver.
+  print('late-replace', 'setImmediate(() => { console.log = () => {}; }); 42'),
+  print(
+    'receiver',
+    "console.log = function (x) { 'use strict'; process.stdout.write(String(this === undefined) + ' ' + x + '\\n'); }; 42",
   ),
   // One string: the console's fast path decides no colour (no FORCE_COLOR beside NO_COLOR warning).
   print('string-no-decision', "process.env.FORCE_COLOR = '1'; process.env.NO_COLOR = '1'; 'str'"),

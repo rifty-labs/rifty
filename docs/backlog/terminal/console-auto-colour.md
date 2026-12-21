@@ -36,7 +36,8 @@ host gives (Workbench `node-entry-main`: `proc.stdout.write` read per line), so 
 another stream in `process.stdout` after its first console line gets its next lines there; Node's
 global console keeps the stream it first read. Its colours are decided by that first stream (read at
 its first line, one string included; each process its own), as Node's. `node -p` of a promise
-hands `log` its formatted line, not the promise (rifty reads a promise's state in a snapshot turn).
+hands `log` its formatted line, not the promise (rifty reads a promise's state in a snapshot turn),
+coloured by the `process.stdout` the eval started with, not the console's bound stream.
 
 ## Options or Next
 

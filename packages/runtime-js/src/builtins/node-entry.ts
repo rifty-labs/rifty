@@ -69,8 +69,8 @@ function publishMainModule(module: object): void {
 }
 
 interface NodeEvalTerminalProcess {
-  /** `-p`: the global console's `log` as it stands now (Node's `internal/process/execution`). */
-  print(value: unknown): void;
+  /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */
+  printer(): (value: unknown) => void;
   /** The global console's options for stdout (a promise's `-p` line). */
   printOptions(): InspectOptions;
   writeStderr(chunk: string): void;
@@ -103,10 +103,9 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
     throw new Error('node eval requires the active process stdout, stderr, and exit');
   }
   return {
-    print(value) {
-      reflectApplyPrimordial(programConsole.log as (value: unknown) => void, programConsole, [
-        value,
-      ]);
+    printer() {
+      const log = programConsole.log as (value: unknown) => void;
+      return (value) => reflectApplyPrimordial(log, undefined, [value]);
     },
     printOptions: () => autoInspectOptions(stdout),
     writeStderr(chunk) {
@@ -290,16 +289,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         throw projectNodeEvalError(error, opts.source, 'sync', compiler);
       printCompletion = false;
     }
+    const print = printCompletion ? terminalProcess.printer() : undefined;
     registerNodeEvalDrainLifecycle({
       // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
       beforeExit: () => {
-        if (!printCompletion) return;
-        if (!(completion instanceof PromisePrimordial))
-          return void terminalProcess.print(completion);
+        if (print === undefined) return;
+        if (!(completion instanceof PromisePrimordial)) return void print(completion);
         const promise = completion;
         return (async () => {
           const options = terminalProcess.printOptions();
-          terminalProcess.print(await formatNodeEvalPrintValue(promise, options));
+          print(await formatNodeEvalPrintValue(promise, options));
         })();
       },
       projectUnhandled: (reason, origin) =>
