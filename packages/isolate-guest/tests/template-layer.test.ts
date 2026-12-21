@@ -412,16 +412,37 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     // An untouched template directory under a name too long: a row.
     expect(write((fs) => fs.renameSync('/node_modules/a', `/${long}`))).toBe(bad);
     expect(write((fs) => fs.utimes('/workspace', 9e15, 0))).toBe(bad);
-    const huge = { byteLength: 2 ** 45 } as unknown as Uint8Array;
-    const fake = {
+    // Real Uint8Array allocation refusal: 65 536 entries referencing one 16 MiB Uint8Array exceed
+    // 1 TiB (> V8 max TypedArray length on 64-bit) so `new Uint8Array(size)` throws RangeError → TOO_LARGE.
+    const chunk = new Uint8Array(1 << 24);
+    const huge = {
       describe(visit: (n: DescribedNode, depth: number) => void) {
         visit({ kind: 'dir', path: '/', times: TIMES, mode: 0o755 }, 0);
-        visit({ kind: 'file', path: '/x', times: TIMES, mode: 0o644, bytes: huge }, 1);
+        for (let i = 0; i < 65_536; i++) {
+          visit({ kind: 'file', path: `/f${i}`, times: TIMES, mode: 0o644, bytes: chunk }, 1);
+        }
       },
     };
-    expect(() => writeLayeredState(fake, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(
+    expect(() => writeLayeredState(huge, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(
       expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
     );
+    // Consistent maxBytes option validation: refuses missing/invalid/prototype-inherited maxBytes,
+    // while honoring an own getter on host-side calls.
+    const small = new LayeredFsSync(INDEX);
+    expect(() => writeLayeredState(small, null as unknown as { maxBytes: number })).toThrow(
+      TypeError,
+    );
+    expect(() => writeLayeredState(small, {} as { maxBytes: number })).toThrow(TypeError);
+    expect(() => writeLayeredState(small, { maxBytes: Number.NaN })).toThrow(TypeError);
+    expect(() => writeLayeredState(small, { maxBytes: 0 })).toThrow(TypeError);
+    const inherited = Object.create({ maxBytes: 1 << 20 }) as { maxBytes: number };
+    expect(() => writeLayeredState(small, inherited)).toThrow(TypeError);
+    const ownGetter = {
+      get maxBytes() {
+        return 1 << 20;
+      },
+    };
+    expect(writeLayeredState(small, ownGetter).byteLength).toBeGreaterThan(0);
   });
 
   it('a template of 12 000 levels: a failed call at its bottom, the count, a run boundary, no stack', () => {

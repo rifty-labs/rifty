@@ -1,22 +1,50 @@
 /**
  * POSIX-style path utilities for VFS. We don't depend on Node's `path` so this
  * works untouched inside Workers / browsers / Node.
+ *
+ * String/array methods are captured at load so guest overrides of
+ * `String.prototype.slice` / `split` / `startsWith` cannot smuggle non-string
+ * entry names into VFS directories (ADR-0626).
  */
 import { VfsError } from './errors.ts';
 
+const { apply } = Reflect;
+const uncurry =
+  <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
+  (self: T, ...args: A): R =>
+    apply(fn, self, args);
+const strStartsWith = uncurry(String.prototype.startsWith);
+const strEndsWith = uncurry(String.prototype.endsWith);
+const strIncludes = uncurry(String.prototype.includes);
+const strSlice = uncurry(String.prototype.slice);
+const strSplit = uncurry(String.prototype.split as (this: string, separator: string) => string[]);
+const strLastIndexOf = uncurry(String.prototype.lastIndexOf);
+const arrayJoin = uncurry(Array.prototype.join);
+const arrayPush = uncurry(Array.prototype.push as (this: string[], item: string) => number);
+const arrayPop = uncurry(Array.prototype.pop as (this: string[]) => string | undefined);
+const NativeTypeError = TypeError;
+
+function assertString(p: string): void {
+  if (typeof p !== 'string') throw new NativeTypeError('VFS path must be a string');
+}
+
 export function isAbsolute(p: string): boolean {
-  return p.startsWith('/');
+  assertString(p);
+  return strStartsWith(p, '/');
 }
 
 export function normalizePath(p: string): string {
+  assertString(p);
   if (p === '' || p === '.') return '/';
   // Fast path (#10, perf audit 2026-06-05): an already-normalized ABSOLUTE
   // path is returned untouched — no split/stack alloc. Absolute-only by
   // design; relative inputs fall through to the slow path unchanged.
   if (p === '/') return '/';
-  if (p.startsWith('/') && !p.endsWith('/') && !p.includes('//')) {
+  if (strStartsWith(p, '/') && !strEndsWith(p, '/') && !strIncludes(p, '//')) {
     let dotted = false;
-    for (const seg of p.slice(1).split('/')) {
+    const parts = strSplit(strSlice(p, 1), '/');
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
       if (seg === '.' || seg === '..') {
         dotted = true;
         break;
@@ -24,22 +52,23 @@ export function normalizePath(p: string): string {
     }
     if (!dotted) return p;
   }
-  const absolute = isAbsolute(p);
-  const parts = p.split('/');
+  const absolute = strStartsWith(p, '/');
+  const parts = strSplit(p, '/');
   const stack: string[] = [];
-  for (const part of parts) {
-    if (part === '' || part === '.') continue;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part === undefined || part === '' || part === '.') continue;
     if (part === '..') {
       if (stack.length > 0 && stack[stack.length - 1] !== '..') {
-        stack.pop();
+        arrayPop(stack);
       } else if (!absolute) {
-        stack.push('..');
+        arrayPush(stack, '..');
       }
       continue;
     }
-    stack.push(part);
+    arrayPush(stack, part);
   }
-  const joined = stack.join('/');
+  const joined = arrayJoin(stack, '/');
   if (absolute) return `/${joined}`;
   return joined === '' ? '.' : joined;
 }
@@ -51,18 +80,21 @@ export function normalizePath(p: string): string {
  * path asks for is {@link askedPath}'s.
  */
 export function walkPath(p: string): string {
-  if (!p.includes('..')) return normalizePath(p);
+  assertString(p);
+  if (!strIncludes(p, '..')) return normalizePath(p);
   const kept: string[] = [];
   let dotDot = false;
-  for (const part of p.split('/')) {
-    if (part === '' || part === '.') continue;
+  const parts = strSplit(p, '/');
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part === undefined || part === '' || part === '.') continue;
     if (part === '..') {
       if (kept.length === 0) continue;
       dotDot = true;
     }
-    kept.push(part);
+    arrayPush(kept, part);
   }
-  return dotDot ? `/${kept.join('/')}` : normalizePath(p);
+  return dotDot ? `/${arrayJoin(kept, '/')}` : normalizePath(p);
 }
 
 /**
@@ -101,13 +133,15 @@ export interface AskedPath {
  * replace beyond those the kit already reads paths with.
  */
 export function askedPath(raw: string, cwd: string): AskedPath {
+  assertString(raw);
+  assertString(cwd);
   if (raw === '') throw new VfsError('ENOENT', raw);
-  const absolute = raw.startsWith('/') ? raw : `${cwd}/${raw}`;
+  const absolute = strStartsWith(raw, '/') ? raw : `${cwd}/${raw}`;
   let end = absolute.length;
   while (end > 1 && absolute[end - 1] === '/') end--;
   let cut = end - 1;
   while (cut >= 0 && absolute[cut] !== '/') cut--;
-  const last = absolute.slice(cut + 1, end);
+  const last = strSlice(absolute, cut + 1, end);
   const walked = walkPath(absolute);
   const entry = last === '.' && walked !== '/' ? `${walked}/.` : walked;
   const slashed = end < absolute.length && last !== '' && last !== '.' && last !== '..';
@@ -116,32 +150,36 @@ export function askedPath(raw: string, cwd: string): AskedPath {
 
 export function joinPath(...segments: string[]): string {
   if (segments.length === 0) return '.';
-  const filtered = segments.filter((s) => s.length > 0);
+  const filtered: string[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (typeof s === 'string' && s.length > 0) arrayPush(filtered, s);
+  }
   if (filtered.length === 0) return '.';
   const first = filtered[0] ?? '';
-  const absolute = isAbsolute(first);
+  const absolute = strStartsWith(first, '/');
   // `normalizePath` drops the empty parts a `//` makes (no RegExp: a guest may replace its methods).
-  const normalized = normalizePath(filtered.join('/'));
-  if (absolute && !isAbsolute(normalized)) return `/${normalized}`;
+  const normalized = normalizePath(arrayJoin(filtered, '/'));
+  if (absolute && !strStartsWith(normalized, '/')) return `/${normalized}`;
   return normalized;
 }
 
 export function dirname(p: string): string {
   const normalized = normalizePath(p);
   if (normalized === '/') return '/';
-  const idx = normalized.lastIndexOf('/');
+  const idx = strLastIndexOf(normalized, '/');
   if (idx === -1) return '.';
   if (idx === 0) return '/';
-  return normalized.slice(0, idx);
+  return strSlice(normalized, 0, idx);
 }
 
 export function basename(p: string, ext?: string): string {
   const normalized = normalizePath(p);
   if (normalized === '/') return '';
-  const idx = normalized.lastIndexOf('/');
-  const tail = idx === -1 ? normalized : normalized.slice(idx + 1);
-  if (ext !== undefined && tail.endsWith(ext) && tail !== ext) {
-    return tail.slice(0, tail.length - ext.length);
+  const idx = strLastIndexOf(normalized, '/');
+  const tail = idx === -1 ? normalized : strSlice(normalized, idx + 1);
+  if (ext !== undefined && strEndsWith(tail, ext) && tail !== ext) {
+    return strSlice(tail, 0, tail.length - ext.length);
   }
   return tail;
 }
@@ -153,11 +191,12 @@ export function basename(p: string, ext?: string): string {
  * (#10, perf audit 2026-06-05) — NOT exported; UNSAFE on un-normalized input.
  */
 export function dirnameNormalized(p: string): string {
+  assertString(p);
   if (p === '/') return '/';
-  const idx = p.lastIndexOf('/');
+  const idx = strLastIndexOf(p, '/');
   if (idx === -1) return '.';
   if (idx === 0) return '/';
-  return p.slice(0, idx);
+  return strSlice(p, 0, idx);
 }
 
 /**
@@ -166,20 +205,21 @@ export function dirnameNormalized(p: string): string {
  * fast path (#10, perf audit 2026-06-05) — NOT exported; UNSAFE on un-normalized input.
  */
 export function basenameNormalized(p: string, ext?: string): string {
+  assertString(p);
   if (p === '/') return '';
-  const idx = p.lastIndexOf('/');
-  const tail = idx === -1 ? p : p.slice(idx + 1);
-  if (ext !== undefined && tail.endsWith(ext) && tail !== ext) {
-    return tail.slice(0, tail.length - ext.length);
+  const idx = strLastIndexOf(p, '/');
+  const tail = idx === -1 ? p : strSlice(p, idx + 1);
+  if (ext !== undefined && strEndsWith(tail, ext) && tail !== ext) {
+    return strSlice(tail, 0, tail.length - ext.length);
   }
   return tail;
 }
 
 export function extname(p: string): string {
   const base = basename(p);
-  const idx = base.lastIndexOf('.');
+  const idx = strLastIndexOf(base, '.');
   if (idx <= 0) return '';
-  return base.slice(idx);
+  return strSlice(base, idx);
 }
 
 /**
@@ -189,8 +229,8 @@ export function extname(p: string): string {
 export function segments(p: string): string[] {
   const normalized = normalizePath(p);
   if (normalized === '/' || normalized === '') return [];
-  const stripped = normalized.startsWith('/') ? normalized.slice(1) : normalized;
-  return stripped.split('/');
+  const stripped = strStartsWith(normalized, '/') ? strSlice(normalized, 1) : normalized;
+  return strSplit(stripped, '/');
 }
 
 /**
@@ -206,7 +246,8 @@ export function segments(p: string): string[] {
  * forwarding to the backend.
  */
 export function normalizeAbsolute(p: string): string {
-  if (!p.startsWith('/')) {
+  assertString(p);
+  if (!strStartsWith(p, '/')) {
     throw new Error(`VFS path must be absolute (ADR-0199); got: '${p}'`);
   }
   return normalizePath(p);

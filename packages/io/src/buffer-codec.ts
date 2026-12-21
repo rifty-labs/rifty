@@ -190,7 +190,35 @@ export function resolveEncoding(enc: unknown): CanonicalEncoding {
 // BOM like Node (WHATWG default strips it).
 // Do NOT use these for the streaming {stream:true} decoder (cross-chunk state).
 const UTF8_ENCODER = new TextEncoder();
+const utf8EncodeFn = TextEncoder.prototype.encode;
+const utf8Encode = (s: string): Uint8Array => apply(utf8EncodeFn, UTF8_ENCODER, [s]);
 const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+const taProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const taBuffer = Object.getOwnPropertyDescriptor(taProto, 'buffer')?.get as (
+  this: Uint8Array,
+) => ArrayBufferLike;
+const taByteOffset = Object.getOwnPropertyDescriptor(taProto, 'byteOffset')?.get as (
+  this: Uint8Array,
+) => number;
+const taByteLength = Object.getOwnPropertyDescriptor(taProto, 'byteLength')?.get as (
+  this: Uint8Array,
+) => number;
+const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as (
+  this: ArrayBuffer,
+) => number;
+
+/** Internal-slot check: returns `[buf, off, len]` when `bytes` owns its exact `ArrayBuffer`, else `null`. */
+export function exactOwnBuffer(bytes: Uint8Array): readonly [ArrayBuffer, number, number] | null {
+  const len = apply(taByteLength, bytes, []);
+  const buf = apply(taBuffer, bytes, []);
+  const off = apply(taByteOffset, bytes, []);
+  try {
+    if (len === apply(abByteLength, buf as ArrayBuffer, [])) return [buf as ArrayBuffer, off, len];
+  } catch {
+    // Non-ArrayBuffer (e.g. SharedArrayBuffer).
+  }
+  return null;
+}
 
 // Batch code units through String.fromCharCode.apply in slices of this size to
 // avoid the O(n^2) per-char string concat, while staying under the engine
@@ -292,7 +320,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
       return (n * 3) >>> 2;
     }
     default:
-      return UTF8_ENCODER.encode(s).length;
+      return utf8Encode(s).length;
   }
 }
 
@@ -300,7 +328,7 @@ export function byteLengthOf(s: string, enc: CanonicalEncoding): number {
 export function encode(s: string, enc: string): Uint8Array {
   switch (enc) {
     case 'utf8':
-      return UTF8_ENCODER.encode(s);
+      return utf8Encode(s);
     case 'utf16le': {
       // Node's `utf16le` is UTF-16 LE without BOM; surrogate pairs preserved as-is
       // (no normalisation). Two bytes per JS char-code unit.

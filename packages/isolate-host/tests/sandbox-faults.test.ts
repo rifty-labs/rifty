@@ -509,12 +509,14 @@ describe('end-state capture resists guest intrinsic poisoning', () => {
         neighbour: unknown;
         shared: number;
         names: string[];
+        next: string;
       };
       expect(v.neighbour).toEqual({ stdout: 'n\n', stderr: '', exitCode: 0 });
       expect(v.shared).toBe(1);
       expect(v.exec).toEqual({ stdout: 'ran\n', stderr: '', exitCode: 0 });
       expect(JSON.stringify(v.exec)).not.toContain('evil');
       expect(v.names).toEqual(['keep', 'new', 'p.js']);
+      expect(v.next).toBe('ran\n');
     });
   }
 });

@@ -67,8 +67,13 @@ import {
   syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
-import { FsSnapshotError, type SnapshotOptions, restoreFs } from '../snapshot.ts';
-import { decodeLayeredState, templateIndex } from '../template-layer.ts';
+import {
+  FsSnapshotError,
+  type SnapshotNode,
+  type SnapshotOptions,
+  restoreFs,
+} from '../snapshot.ts';
+import { type DescribedNode, decodeLayeredState, templateIndex } from '../template-layer.ts';
 import { captureGuestFs } from './capture.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
@@ -114,8 +119,14 @@ installMemoryFs();
 // The store under the realm's link view: a snapshot keeps a link as a link (ADR-0596).
 const guestFs = syncStore() as MemoryFsSync;
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
+// Captured at load (before any guest code): capture calls these directly, never dynamic `fs.describe`.
+const describeGuestFs: (visit: (node: SnapshotNode, depth: number) => void) => void =
+  Function.prototype.bind.call(MemoryFsSync.prototype.describe, guestFs);
+const layeredDescribeProto = LayeredFsSync.prototype.describe;
+const bindFn = Function.prototype.bind;
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;
+let describeLayeredFs: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined;
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -700,7 +711,7 @@ const deliveries = {
 
 /** The realm's whole FS; whenever no guest code runs. Primordial-isolated from guest replacements. */
 function snapshot(options: SnapshotOptions): Uint8Array {
-  return captureGuestFs(broken, layeredFs, guestFs, options);
+  return captureGuestFs(broken, describeLayeredFs, describeGuestFs, options);
 }
 
 /** Replace the realm's FS; only in a fresh isolate (module cache, fds and cwd would keep the old tree). */
@@ -743,6 +754,9 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
   setSyncMirror(fs, { async: readable as Vfs });
   layeredFs = fs;
+  describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
+    visit: (node: DescribedNode, depth: number) => void,
+  ) => void;
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {

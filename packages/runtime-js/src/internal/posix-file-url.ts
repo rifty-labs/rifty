@@ -84,7 +84,11 @@ export function fileURLToPathPosix(input: URL | string): string {
       'File URL host must be "localhost" or empty on a POSIX platform',
     );
   }
-  if (hasEncodedPathSeparator(url.pathname)) {
+  const pathname = url.pathname;
+  if (typeof pathname !== 'string') {
+    throw codedTypeError('ERR_INVALID_ARG_TYPE', 'The URL pathname must be of type string');
+  }
+  if (hasEncodedPathSeparator(pathname)) {
     const error = codedTypeError(
       'ERR_INVALID_FILE_URL_PATH',
       'File URL path must not include encoded / characters',
@@ -92,9 +96,7 @@ export function fileURLToPathPosix(input: URL | string): string {
     error.input = url;
     throw error;
   }
-  return pathnameHasPercent(url.pathname)
-    ? decodeURIComponentPrimordial(url.pathname)
-    : url.pathname;
+  return pathnameHasPercent(pathname) ? decodeURIComponentPrimordial(pathname) : pathname;
 }
 
 function pathnameHasPercent(pathname: string): boolean {

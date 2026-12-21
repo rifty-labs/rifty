@@ -1,27 +1,30 @@
 /**
- * Primordial-isolated template layer pack, index and wire-state writer (ADR-0572 §1, §5):
- * everything reachable during sandbox end-state capture over a template. Every builtin
- * constructor, method and getter is captured at module load so guest code replacing intrinsics
- * or installing prototype traps cannot observe, corrupt, forge or hang capture.
+ * Primordial-isolated template layer pack, index and wire-state writer (ADR-0572 §1, §5, ADR-0626):
+ * everything reachable during sandbox end-state capture over a template. Every builtin constructor,
+ * method, and internal-slot getter is captured at module load; no species-sensitive methods
+ * (`subarray`, `slice`) or prototype walks (`isPrototypeOf`) are used.
  *
  * Checked statically by `tools/checks/primordials-only.mjs`.
  */
 import {
   BLOB_FRAME,
-  type Entry,
   type ExplicitNode,
+  FlatEntries,
   FsSnapshotError,
   type SnapshotFs,
   type SnapshotStat,
-  encode,
+  encodeFlat,
   entryCost,
-  entryOf,
   fileByteLength,
+  isAllocationRangeError,
   nodeCharge,
   nodeSize,
+  readOption,
   recordSize,
+  snapshotTypeError,
   unrepresentable,
   validName,
+  validTarget,
   validTime,
 } from './snapshot-encode.ts';
 
@@ -29,15 +32,16 @@ function capturePrimordials() {
   const {
     Array: NativeArray,
     DataView: NativeDataView,
+    Float64Array: NativeFloat64Array,
     Map: NativeMap,
     Math: { max: MathMax },
+    Number: { isSafeInteger: NumberIsSafeInteger },
     Object: {
+      freeze: ObjectFreeze,
       getOwnPropertyDescriptor: ObjectGetOwnPropertyDescriptor,
       getPrototypeOf: ObjectGetPrototypeOf,
-      hasOwn: ObjectHasOwn,
       setPrototypeOf: ObjectSetPrototypeOf,
     },
-    RangeError: NativeRangeError,
     Reflect: { apply: reflectApply },
     String: { fromCharCode: StringFromCharCode },
     TypeError: NativeTypeError,
@@ -50,22 +54,22 @@ function capturePrimordials() {
   const TypedArrayPrototype = ObjectGetPrototypeOf(NativeUint8Array.prototype) as object;
   const taSlot = <R>(key: PropertyKey) =>
     uncurry(ObjectGetOwnPropertyDescriptor(TypedArrayPrototype, key)?.get as (this: unknown) => R);
+  class NullArray<T> extends NativeArray<T> {}
+  ObjectSetPrototypeOf(NullArray.prototype, null);
+  ObjectFreeze(NullArray.prototype);
   const packMagic = new NativeUint8Array([0x52, 0x49, 0x46, 0x54, 0x59, 0x54, 0x50, 0x4c]); // RIFTYTPL
   const stateMagic = new NativeUint8Array([0x52, 0x49, 0x46, 0x54, 0x59, 0x4c, 0x59, 0x52]); // RIFTYLYR
   return {
     Array: NativeArray,
     ArrayPrototype: NativeArray.prototype,
     DataView: NativeDataView,
+    Float64Array: NativeFloat64Array,
     Map: NativeMap,
     MathMax,
-    ObjectGetOwnPropertyDescriptor,
-    ObjectHasOwn,
-    ObjectPrototypeIsPrototypeOf: uncurry(Object.prototype.isPrototypeOf) as (
-      proto: object,
-      value: unknown,
-    ) => boolean,
+    NullArray,
+    NumberIsSafeInteger,
+    ObjectFreeze,
     ObjectSetPrototypeOf,
-    RangeErrorPrototype: NativeRangeError.prototype,
     StringFromCharCode,
     TypeError: NativeTypeError,
     Uint8Array: NativeUint8Array,
@@ -81,6 +85,13 @@ function capturePrimordials() {
     dvSetFloat64: uncurry(NativeDataView.prototype.setFloat64),
     dvSetUint16: uncurry(NativeDataView.prototype.setUint16),
     dvSetUint32: uncurry(NativeDataView.prototype.setUint32),
+    f64Set: uncurry(
+      NativeFloat64Array.prototype.set as (
+        this: Float64Array,
+        src: Float64Array,
+        offset?: number,
+      ) => void,
+    ),
     mapForEach: uncurry(NativeMap.prototype.forEach) as <K, V>(
       m: Map<K, V>,
       cb: (value: V, key: K) => void,
@@ -107,21 +118,9 @@ function capturePrimordials() {
         offset?: number,
       ) => void,
     ),
-    u8Subarray: uncurry(NativeUint8Array.prototype.subarray),
   };
 }
 const P = capturePrimordials();
-
-function newNullArray<T>(): T[] {
-  const out = new P.Array<T>();
-  P.ObjectSetPrototypeOf(out, null);
-  return out;
-}
-
-function ownData(obj: object, key: string): unknown {
-  const desc = P.ObjectGetOwnPropertyDescriptor(obj, key);
-  return desc !== undefined && P.ObjectHasOwn(desc, 'value') ? desc.value : undefined;
-}
 
 const cmpCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -222,6 +221,22 @@ function depthOf(p: string): number {
 const ownCost = (path: string, size: number | null, link?: string): number =>
   recordSize(path.length, size, link) + entryCost(path.length, depthOf(path), link);
 
+/** Fast-mode null-prototype template entry (explicit own `link` never consults `Object.prototype`). */
+class TemplateEntryRecord implements TemplateEntry {
+  constructor(
+    readonly dir: boolean,
+    readonly bytes: Uint8Array,
+    readonly mode: number,
+    readonly link: string | undefined,
+    readonly mtimeMs: number,
+    readonly atimeMs: number,
+    readonly ctimeMs: number,
+    readonly birthtimeMs: number,
+  ) {}
+}
+P.ObjectSetPrototypeOf(TemplateEntryRecord.prototype, null);
+P.ObjectFreeze(TemplateEntryRecord.prototype);
+
 /**
  * A template's pack: magic, version, entry count, longest path, slack, then per entry kind, mode,
  * path (UTF-16 code units), four times and two numbers — a file's offset and size in the bytes that
@@ -235,7 +250,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   let slack = STATE_HEAD + 4;
   const trees = new P.Map<string, { n: number; cost: number }>();
   // One parent string per entry: a long path is hashed once, not at each lookup.
-  const ups = newNullArray<string>();
+  const ups = new P.NullArray<string>();
   for (let i = 0; i < entries.length; i++) ups[i] = parentOf((entries[i] as PackEntry).path);
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as PackEntry;
@@ -321,7 +336,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
 /** UTF-16 code units at `o` as a string, in chunks (no spread of a long path). */
 export function readUtf16(view: DataView, o: number, units: number): string {
   let s = '';
-  const chunk = newNullArray<number>();
+  const chunk = new P.NullArray<number>();
   let n = 0;
   for (let i = 0; i < units; i++) {
     chunk[n++] = P.dvGetUint16(view, o + 2 * i, true);
@@ -335,12 +350,15 @@ export function readUtf16(view: DataView, o: number, units: number): string {
 }
 
 /**
- * The index of a pack its own consumer built. File bytes are views into `pack`: a copy would hold
- * every template twice, and a typed array cannot be frozen. Nothing hands one out: a host op returns
- * a copy, the guest's `fs` too, and an isolate has its own pack.
+ * The index of a pack its own consumer built. File bytes are views into `pack` built via the
+ * captured `Uint8Array` constructor (never species-sensitive `subarray`). Nothing hands one out:
+ * a host op returns a copy, the guest's `fs` too, and an isolate has its own pack.
  */
 export function templateIndex(pack: Uint8Array): TemplateIndex {
-  const view = new P.DataView(P.taBuffer(pack), P.taByteOffset(pack), P.taByteLength(pack));
+  const packBuffer = P.taBuffer(pack);
+  const packOffset = P.taByteOffset(pack);
+  const packLen = P.taByteLength(pack);
+  const view = new P.DataView(packBuffer, packOffset, packLen);
   for (let i = 0; i < 8; i++)
     if (pack[i] !== P.packMagic[i]) throw new P.TypeError('templateIndex: not a template pack');
   if (P.dvGetUint32(view, 8, true) !== LAYER_VERSION)
@@ -349,91 +367,79 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const entries = new P.Map<string, TemplateEntry>();
   const kids = new P.Map<string, string[]>();
   const trees = new P.Map<string, { n: number; cost: number }>();
-  const files = newNullArray<{
-    path: string;
-    kind: number;
-    mode: number;
-    a: number;
-    b: number;
-    mtimeMs: number;
-    atimeMs: number;
-    ctimeMs: number;
-    birthtimeMs: number;
-  }>();
+  const paths = new P.NullArray<string>();
+  const kinds = new P.Uint8Array(count);
+  const modes = new P.Uint8Array(count * 2);
+  const modeView = new P.DataView(P.taBuffer(modes), P.taByteOffset(modes), P.taByteLength(modes));
+  const nums = new P.Float64Array(count * 6);
   let o = PACK_HEAD;
   for (let n = 0; n < count; n++) {
-    const kind = pack[o++] as number;
-    const mode = P.dvGetUint16(view, o, true);
+    kinds[n] = pack[o++] as number;
+    P.dvSetUint16(modeView, n * 2, P.dvGetUint16(view, o, true), true);
     o += 2;
     const units = P.dvGetUint32(view, o, true);
     o += 4;
-    const path = readUtf16(view, o, units);
+    paths[n] = readUtf16(view, o, units);
     o += 2 * units;
-    const mtimeMs = P.dvGetFloat64(view, o, true);
-    const atimeMs = P.dvGetFloat64(view, o + 8, true);
-    const ctimeMs = P.dvGetFloat64(view, o + 16, true);
-    const birthtimeMs = P.dvGetFloat64(view, o + 24, true);
+    const ni = n * 6;
+    nums[ni] = P.dvGetFloat64(view, o, true);
+    nums[ni + 1] = P.dvGetFloat64(view, o + 8, true);
+    nums[ni + 2] = P.dvGetFloat64(view, o + 16, true);
+    nums[ni + 3] = P.dvGetFloat64(view, o + 24, true);
     o += 32;
-    const a = P.dvGetFloat64(view, o, true);
-    const b = P.dvGetFloat64(view, o + 8, true);
+    nums[ni + 4] = P.dvGetFloat64(view, o, true);
+    nums[ni + 5] = P.dvGetFloat64(view, o + 8, true);
     o += 16;
-    files[n] = {
-      __proto__: null,
-      path,
-      kind,
-      mode,
-      a,
-      b,
-      mtimeMs,
-      atimeMs,
-      ctimeMs,
-      birthtimeMs,
-    } as unknown as (typeof files)[number];
   }
   const data = o;
   const empty = new P.Uint8Array(0);
   for (let i = 0; i < count; i++) {
-    const f = files[i] as (typeof files)[number];
-    const { path, kind, mode, a, b, mtimeMs, atimeMs, ctimeMs, birthtimeMs } = f;
+    const path = paths[i] as string;
+    const kind = kinds[i] as number;
+    const mode = P.dvGetUint16(modeView, i * 2, true);
+    const ni = i * 6;
+    const mtimeMs = nums[ni] as number;
+    const atimeMs = nums[ni + 1] as number;
+    const ctimeMs = nums[ni + 2] as number;
+    const birthtimeMs = nums[ni + 3] as number;
+    const a = nums[ni + 4] as number;
+    const b = nums[ni + 5] as number;
     const dir = kind === DIR;
-    // Null prototype + own `link` property: reading `entry.link` never consults `Object.prototype`.
-    const entry: TemplateEntry =
+    const entry =
       kind === LINK
-        ? ({
-            __proto__: null,
+        ? new TemplateEntryRecord(
             dir,
-            bytes: empty,
-            mode: 0o777,
-            link: readUtf16(view, data + a, b),
+            empty,
+            0o777,
+            readUtf16(view, data + a, b),
             mtimeMs,
             atimeMs,
             ctimeMs,
             birthtimeMs,
-          } as unknown as TemplateEntry)
-        : ({
-            __proto__: null,
+          )
+        : new TemplateEntryRecord(
             dir,
-            bytes: dir ? empty : P.u8Subarray(pack, data + a, data + a + b),
+            dir ? empty : new P.Uint8Array(packBuffer, packOffset + data + a, b),
             mode,
-            link: undefined,
+            undefined,
             mtimeMs,
             atimeMs,
             ctimeMs,
             birthtimeMs,
-          } as unknown as TemplateEntry);
+          );
     P.mapSet(entries, path, entry);
     if (dir) {
       P.mapSet(trees, path, { __proto__: null, n: a, cost: b } as unknown as {
         n: number;
         cost: number;
       });
-      if (!P.mapHas(kids, path)) P.mapSet(kids, path, newNullArray<string>());
+      if (!P.mapHas(kids, path)) P.mapSet(kids, path, new P.NullArray<string>());
     }
     if (path === '/') continue;
     const parent = parentOf(path);
     let list = P.mapGet(kids, parent);
     if (list === undefined) {
-      list = newNullArray<string>();
+      list = new P.NullArray<string>();
       P.mapSet(kids, parent, list);
     }
     list[list.length] = nameOf(path);
@@ -443,7 +449,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     P.ObjectSetPrototypeOf(list, P.ArrayPrototype);
   });
   const none: readonly string[] = new P.Array();
-  return {
+  return P.ObjectFreeze({
     __proto__: null,
     get: (p: string) => P.mapGet(entries, p),
     children: (p: string) => P.mapGet(kids, p) ?? none,
@@ -457,7 +463,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     },
     longest: P.dvGetFloat64(view, 16, true),
     slack: P.dvGetFloat64(view, 24, true),
-  } as unknown as TemplateIndex;
+  }) as unknown as TemplateIndex;
 }
 
 export const layerTooLarge = (maxBytes: number): FsSnapshotError =>
@@ -466,25 +472,69 @@ export const layerTooLarge = (maxBytes: number): FsSnapshotError =>
     `the state needs more than maxBytes ${maxBytes} (bytes + 384 per entry or row + 8 per path code unit + 80 per level of depth)`,
   );
 
-/** The state in describe order and its wire size; its bytes + a charge per node and row over `maxBytes` is refused as it is met. */
-function collect(fs: DescribableFs, maxBytes: number): { nodes: DescribedNode[]; size: number } {
-  const nodes = newNullArray<DescribedNode>();
-  let count = 0;
-  let size = STATE_HEAD + BLOB_FRAME + 4;
-  let charges = 0;
-  fs.describe((n, depth) => {
-    nodes[count++] = n;
-    if (isRow(n)) {
-      size += ROW + 2 * (n.path.length + n.origin.length);
-      charges += entryCost(n.path.length, depth);
-    } else {
-      if (n.kind === 'file') fileByteLength(n.bytes);
-      size += nodeSize(n);
-      charges += nodeCharge(n, depth);
+/** Compact flat buffer of validated layer rows (zero per-row JS objects retained). */
+class FlatRows {
+  count = 0;
+  private cap = 64;
+  kinds: Uint8Array = new P.Uint8Array(64);
+  times: Float64Array = new P.Float64Array(64 * 4);
+  readonly paths: string[] = new P.NullArray<string>();
+  readonly origins: string[] = new P.NullArray<string>();
+
+  pushRow(r: LayerRow): void {
+    const path = r.path;
+    const origin = r.origin;
+    if (typeof path !== 'string' || typeof origin !== 'string')
+      throw unrepresentable('a path or origin that is not a string');
+    if (path !== '/' && !validName(nameOf(path)))
+      throw unrepresentable("a name that is empty, '.', '..', holds '/' or NUL, or is too long");
+    const t = r.times;
+    if (t === null || typeof t !== 'object')
+      throw unrepresentable('a time outside the Date range or not finite');
+    const mtimeMs = t.mtimeMs;
+    const atimeMs = t.atimeMs;
+    const ctimeMs = t.ctimeMs;
+    const birthtimeMs = t.birthtimeMs;
+    if (
+      !validTime(mtimeMs) ||
+      !validTime(atimeMs) ||
+      !validTime(ctimeMs) ||
+      !validTime(birthtimeMs)
+    )
+      throw unrepresentable('a time outside the Date range or not finite');
+
+    const idx = this.count;
+    if (idx === this.cap) {
+      const nextCap = this.cap * 2;
+      const nextKinds = new P.Uint8Array(nextCap);
+      P.u8Set(nextKinds, this.kinds);
+      this.kinds = nextKinds;
+      const nextTimes = new P.Float64Array(nextCap * 4);
+      P.f64Set(nextTimes, this.times);
+      this.times = nextTimes;
+      this.cap = nextCap;
     }
-    if (size + charges > maxBytes) throw layerTooLarge(maxBytes);
-  });
-  return { __proto__: null, nodes, size } as unknown as { nodes: DescribedNode[]; size: number };
+    this.kinds[idx] = r.kind === 'lazy' ? LAZY : REF;
+    const ti = idx * 4;
+    this.times[ti] = mtimeMs;
+    this.times[ti + 1] = atimeMs;
+    this.times[ti + 2] = ctimeMs;
+    this.times[ti + 3] = birthtimeMs;
+    this.paths[idx] = path;
+    this.origins[idx] = origin;
+    this.count = idx + 1;
+  }
+}
+P.ObjectSetPrototypeOf(FlatRows.prototype, null);
+P.ObjectFreeze(FlatRows.prototype);
+
+function checkLayerMaxBytes(options: { maxBytes: number }, ownDataOnly: boolean): number {
+  if (typeof options !== 'object' || options === null)
+    throw snapshotTypeError('snapshot options must be an object');
+  const maxBytes = readOption(options, 'maxBytes', ownDataOnly) as number;
+  if (!P.NumberIsSafeInteger(maxBytes) || maxBytes < 1)
+    throw snapshotTypeError('snapshot maxBytes must be a positive safe integer');
+  return maxBytes;
 }
 
 /**
@@ -503,75 +553,93 @@ export function layeredStateBudget(fs: DescribableFs, index: TemplateIndex): num
 }
 
 /**
+ * Capture layered wire state from a pre-bound `describe` callback (no dynamic `fs.describe` lookup).
+ * Validates every field before calling `nodeSize`/`nodeCharge`, catches OOM across the entire
+ * collect + allocate + encode pass, and writes the inner blob directly at `STATE_HEAD` without
+ * species-sensitive `subarray`.
+ */
+export function writeLayeredStateFromDescribe(
+  describe: (visit: (node: DescribedNode, depth: number) => void) => void,
+  options: { maxBytes: number },
+  ownDataOnly = true,
+): Uint8Array {
+  const maxBytes = checkLayerMaxBytes(options, ownDataOnly);
+  try {
+    const entries = new FlatEntries();
+    const rows = new FlatRows();
+    let size = STATE_HEAD + BLOB_FRAME + 4;
+    let blobSize = BLOB_FRAME;
+    let charges = 0;
+    describe((n, depth) => {
+      if (isRow(n)) {
+        rows.pushRow(n);
+        size += ROW + 2 * (n.path.length + n.origin.length);
+        charges += entryCost(n.path.length, depth);
+      } else {
+        // Validate path, target, mode, times, and file bytes BEFORE nodeSize/nodeCharge.
+        if (typeof n.path !== 'string') throw unrepresentable('a path that is not a string');
+        if (n.path !== '/' && !validName(nameOf(n.path)))
+          throw unrepresentable(
+            "a name that is empty, '.', '..', holds '/' or NUL, or is too long",
+          );
+        if (n.kind === 'link' && !validTarget(n.target))
+          throw unrepresentable('a link target empty or holding NUL');
+        if (n.kind === 'file') fileByteLength(n.bytes);
+        entries.pushNode(n);
+        const sz = nodeSize(n);
+        blobSize += sz;
+        size += sz;
+        charges += nodeCharge(n, depth);
+      }
+      if (size + charges > maxBytes) throw layerTooLarge(maxBytes);
+    });
+    let out: Uint8Array;
+    try {
+      out = new P.Uint8Array(size);
+    } catch {
+      throw layerTooLarge(maxBytes);
+    }
+    const view = new P.DataView(P.taBuffer(out), P.taByteOffset(out), P.taByteLength(out));
+    P.u8Set(out, P.stateMagic, 0);
+    P.dvSetUint32(view, 8, LAYER_VERSION, true);
+    P.dvSetUint32(view, 12, blobSize, true);
+    encodeFlat(entries, null, out, STATE_HEAD);
+    let o = STATE_HEAD + blobSize;
+    const rowCount = rows.count;
+    P.dvSetUint32(view, o, rowCount, true);
+    o += 4;
+    const units = (t: string): void => {
+      P.dvSetUint32(view, o, t.length, true);
+      o += 4;
+      for (let i = 0; i < t.length; i++, o += 2)
+        P.dvSetUint16(view, o, P.strCharCodeAt(t, i), true);
+    };
+    const rowKinds = rows.kinds;
+    const rowPaths = rows.paths;
+    const rowOrigins = rows.origins;
+    const rowTimes = rows.times;
+    for (let i = 0; i < rowCount; i++) {
+      const ti = i * 4;
+      out[o++] = rowKinds[i] as number;
+      units(rowPaths[i] as string);
+      units(rowOrigins[i] as string);
+      P.dvSetFloat64(view, o, rowTimes[ti] as number, true);
+      P.dvSetFloat64(view, o + 8, rowTimes[ti + 1] as number, true);
+      P.dvSetFloat64(view, o + 16, rowTimes[ti + 2] as number, true);
+      P.dvSetFloat64(view, o + 24, rowTimes[ti + 3] as number, true);
+      o += 32;
+    }
+    return out;
+  } catch (error) {
+    if (isAllocationRangeError(error)) throw layerTooLarge(maxBytes);
+    throw error;
+  }
+}
+
+/**
  * `fs`'s state as wire bytes, written in place: one buffer of exactly its size. Over `maxBytes`
  * (its bytes + a charge per node and row) refused first; what the reader refuses is refused here.
  */
 export function writeLayeredState(fs: DescribableFs, options: { maxBytes: number }): Uint8Array {
-  const maxBytes =
-    typeof options === 'object' && options !== null
-      ? (ownData(options, 'maxBytes') as number)
-      : (options as unknown as { maxBytes: number }).maxBytes;
-  const { nodes, size } = collect(fs, maxBytes);
-  const entries = newNullArray<Entry>();
-  let entryCount = 0;
-  const rows = newNullArray<LayerRow>();
-  let rowCount = 0;
-  let blobSize = BLOB_FRAME;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i] as DescribedNode;
-    if (n.path !== '/' && !validName(nameOf(n.path)))
-      throw unrepresentable("a name that is empty, '.', '..', holds '/' or NUL, or is too long");
-    if (isRow(n)) {
-      const t = n.times;
-      if (
-        !validTime(t.mtimeMs) ||
-        !validTime(t.atimeMs) ||
-        !validTime(t.ctimeMs) ||
-        !validTime(t.birthtimeMs)
-      )
-        throw unrepresentable('a time outside the Date range or not finite');
-      rows[rowCount++] = n;
-      continue;
-    }
-    blobSize += nodeSize(n);
-    entries[entryCount++] = entryOf(n);
-  }
-  let out: Uint8Array;
-  try {
-    out = new P.Uint8Array(size);
-  } catch (error) {
-    // An allocation the isolate's memory limit refused: a refusal, not a crash (as `snapshotFs`).
-    if (
-      error !== null &&
-      typeof error === 'object' &&
-      P.ObjectPrototypeIsPrototypeOf(P.RangeErrorPrototype, error)
-    )
-      throw layerTooLarge(maxBytes);
-    throw error;
-  }
-  const view = new P.DataView(P.taBuffer(out), P.taByteOffset(out), P.taByteLength(out));
-  P.u8Set(out, P.stateMagic, 0);
-  P.dvSetUint32(view, 8, LAYER_VERSION, true);
-  P.dvSetUint32(view, 12, blobSize, true);
-  encode(entries, null, P.u8Subarray(out, STATE_HEAD, STATE_HEAD + blobSize));
-  let o = STATE_HEAD + blobSize;
-  P.dvSetUint32(view, o, rowCount, true);
-  o += 4;
-  const units = (t: string): void => {
-    P.dvSetUint32(view, o, t.length, true);
-    o += 4;
-    for (let i = 0; i < t.length; i++, o += 2) P.dvSetUint16(view, o, P.strCharCodeAt(t, i), true);
-  };
-  for (let i = 0; i < rowCount; i++) {
-    const r = rows[i] as LayerRow;
-    out[o++] = r.kind === 'lazy' ? LAZY : REF;
-    units(r.path);
-    units(r.origin);
-    P.dvSetFloat64(view, o, r.times.mtimeMs, true);
-    P.dvSetFloat64(view, o + 8, r.times.atimeMs, true);
-    P.dvSetFloat64(view, o + 16, r.times.ctimeMs, true);
-    P.dvSetFloat64(view, o + 24, r.times.birthtimeMs, true);
-    o += 32;
-  }
-  return out;
+  return writeLayeredStateFromDescribe((visit) => fs.describe(visit), options, false);
 }

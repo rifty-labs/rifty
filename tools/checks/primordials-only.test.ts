@@ -20,13 +20,17 @@ describe('primordials-only', () => {
     expect(reached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
   });
 
-  // Sandbox end-state capture: capture.ts + every file it reaches by value import is checked.
-  it('sandbox end-state capture: every file capture.ts reaches by value import is checked', () => {
-    const reached = importClosure('packages/isolate-guest/src/guest/capture.ts');
-    expect(reached).toContain('packages/isolate-guest/src/snapshot-encode.ts');
-    expect(reached).toContain('packages/isolate-guest/src/template-layer-encode.ts');
-    expect(reached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
-    expect('packages/vfs/src/describe-tree.ts' in FILES).toBe(true);
+  // Sandbox end-state capture: capture.ts AND describe-tree.ts + every file either reaches by value import is checked.
+  it('sandbox end-state capture: every file capture.ts and describe-tree.ts reach by value import is checked', () => {
+    const captureReached = importClosure('packages/isolate-guest/src/guest/capture.ts');
+    expect(captureReached).toContain('packages/isolate-guest/src/snapshot-encode.ts');
+    expect(captureReached).toContain('packages/isolate-guest/src/template-layer-encode.ts');
+    expect(captureReached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
+
+    const treeReached = importClosure('packages/vfs/src/describe-tree.ts');
+    expect(treeReached).toContain('packages/vfs/src/vfs-nodes.ts');
+    expect(treeReached).toContain('packages/vfs/src/stat-metadata.ts');
+    expect(treeReached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
   });
 
   const dir = mkdtempSync(join(tmpdir(), 'primordials-only-'));
@@ -91,6 +95,32 @@ describe('primordials-only', () => {
       '18:9 array destructuring reads the live iterator',
       '19:3 prototype accessor read: u.length',
       '20:3 prototype accessor read: i.exports',
+    ]);
+  });
+
+  it('refuses species-sensitive methods and Object.prototype.isPrototypeOf even inside CAPTURES, while allowing String.prototype.slice', () => {
+    writeFileSync(
+      join(dir, 'species.ts'),
+      [
+        'function capture() {',
+        '  const okStrSlice = String.prototype.slice;',
+        '  const badSubarray = Uint8Array.prototype.subarray;',
+        '  const badArrSlice = Array.prototype.slice;',
+        '  const badAbSlice = ArrayBuffer.prototype.slice;',
+        '  const badIsProto = Object.prototype.isPrototypeOf;',
+        '  return { okStrSlice, badSubarray, badArrSlice, badAbSlice, badIsProto };',
+        '}',
+        'export const P = capture();',
+      ].join('\n'),
+    );
+    const found = check({ 'species.ts': ['capture', 'P'] }, dir).map((v) =>
+      v.replace(/^species\.ts:/, ''),
+    );
+    expect(found).toEqual([
+      '3:23 species-sensitive method reads constructor / Symbol.species: Uint8Array.prototype.subarray',
+      '4:23 species-sensitive method reads constructor / Symbol.species: Array.prototype.slice',
+      '5:22 species-sensitive method reads constructor / Symbol.species: ArrayBuffer.prototype.slice',
+      '6:22 isPrototypeOf walks the prototype chain into guest Proxies: Object.prototype.isPrototypeOf',
     ]);
   });
 });

@@ -35,7 +35,6 @@ import {
 
 export {
   BLOB_FRAME,
-  type Entry,
   type ExplicitNode,
   FsSnapshotError,
   type FsSnapshotErrorCode,
@@ -44,9 +43,7 @@ export {
   type SnapshotOptions,
   type SnapshotStat,
   type SnapshotTemplate,
-  encode,
   entryCost,
-  entryOf,
   fileByteLength,
   nodeCharge,
   nodeSize,

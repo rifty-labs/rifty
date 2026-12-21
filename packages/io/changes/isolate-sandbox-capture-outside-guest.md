@@ -1,0 +1,1 @@
+- Hardening: capture `TextEncoder.prototype.encode` in `buffer-codec.ts` and read TypedArray/ArrayBuffer slots via load-time getters in `unpooledFromString` (`buffer.ts`) so guest overrides cannot alias a detachable `ArrayBuffer` into VFS file storage (ADR-0626).

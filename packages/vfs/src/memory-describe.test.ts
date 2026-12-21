@@ -102,4 +102,24 @@ describe('MemoryFsSync.describe', () => {
     expect(got).toHaveLength(20_001);
     expect(got.every(([n, depth]) => n.path.length === (depth === 0 ? 1 : 2 * depth))).toBe(true);
   });
+
+  it('refuses directory cycles and unbranded forged nodes (defense in depth, ADR-0626)', () => {
+    const { fsSync: fsCycle, backend: bCycle } = createMemoryFs();
+    fsCycle.mkdirSync('/a', {});
+    const dirA = bCycle.root.children.get('a');
+    expect(dirA?.kind).toBe('dir');
+    if (dirA?.kind === 'dir') dirA.children.set('loop', bCycle.root);
+    expect(() => described(fsCycle)).toThrow(TypeError);
+
+    const { fsSync: fsForged, backend: bForged } = createMemoryFs();
+    bForged.root.children.set('forged', {
+      kind: 'file',
+      data: new Uint8Array([1, 2, 3]),
+      mtime: 1,
+      atime: 1,
+      mode: 0o644,
+      metadata: { ino: 1, birthtime: 1, ctime: 1 },
+    } as never);
+    expect(() => described(fsForged)).toThrow(TypeError);
+  });
 });

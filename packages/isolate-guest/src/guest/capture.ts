@@ -1,42 +1,33 @@
 /**
  * Isolate-side end-state capture wrapper: invokes the primordial-only snapshot/layer codecs over
- * private closure FS state and seals any thrown error with own data `name`/`message`/`stack` so
- * isolated-vm's `CopyThrownValue` never invokes a guest's `Error.prepareStackTrace` or
- * `Error.prototype` getters.
+ * pre-bound private VFS describe callbacks and seals any thrown error with own data
+ * `name`/`message`/`stack` without walking `Error.prototype` so isolated-vm's `CopyThrownValue`
+ * never invokes guest `Error.prepareStackTrace`, `Error.prototype` getters, or Proxy traps.
  *
  * Checked statically by `tools/checks/primordials-only.mjs` (along with its full import closure).
  */
 import {
   FsSnapshotError,
-  type SnapshotFs,
+  type SnapshotNode,
   type SnapshotOptions,
-  snapshotFs,
+  isFsSnapshotError,
+  isSnapshotOptionError,
+  snapshotFromDescribe,
 } from '../snapshot-encode.ts';
-import { type DescribableFs, writeLayeredState } from '../template-layer-encode.ts';
+import { type DescribedNode, writeLayeredStateFromDescribe } from '../template-layer-encode.ts';
 
 function capturePrimordials() {
   const {
-    Error: NativeError,
     Object: {
       defineProperty: ObjectDefineProperty,
       getOwnPropertyDescriptor: ObjectGetOwnPropertyDescriptor,
       hasOwn: ObjectHasOwn,
     },
-    TypeError: NativeTypeError,
   } = globalThis;
-  const call = Function.prototype.call;
-  const bind = Function.prototype.bind;
-  const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
-    bind.call(call, fn) as (self: T, ...args: A) => R;
   return {
-    Error: NativeError,
-    FsSnapshotErrorPrototype: FsSnapshotError.prototype,
     ObjectDefineProperty,
     ObjectGetOwnPropertyDescriptor,
     ObjectHasOwn,
-    TypeError: NativeTypeError,
-    TypeErrorPrototype: NativeTypeError.prototype,
-    hasProto: uncurry(Object.prototype.isPrototypeOf) as (proto: object, value: unknown) => boolean,
   };
 }
 const P = capturePrimordials();
@@ -74,30 +65,34 @@ function ownString(obj: object, key: string): string | undefined {
 }
 
 /**
- * Seal a capture failure before crossing isolated-vm: own data `name`/`message`/`stack` ensure
- * `CopyThrownValue` executes zero guest code even if `Error.prepareStackTrace` or
- * `Error.prototype` getters were poisoned.
+ * Seal a capture failure before crossing isolated-vm: WeakSet brand checks avoid walking
+ * `Error.prototype` (which a guest may reparent onto a trapping Proxy), own data
+ * `name`/`message`/`stack` ensure `CopyThrownValue` runs zero guest getters, and the fallback is
+ * a null-prototype object (never calls `new Error()`).
  */
-function sealError(error: unknown): Error {
-  if (error !== null && typeof error === 'object') {
-    if (P.hasProto(P.FsSnapshotErrorPrototype, error)) {
-      const message =
-        ownString(error, 'message') ?? 'ERR_FS_SNAPSHOT_UNREPRESENTABLE: snapshot failed';
-      return sealOwn(error, 'FsSnapshotError', message);
-    }
-    if (P.hasProto(P.TypeErrorPrototype, error)) {
-      const message = ownString(error, 'message') ?? 'invalid snapshot arguments';
-      return sealOwn(error, 'TypeError', message);
-    }
+function sealError(error: unknown): unknown {
+  if (isFsSnapshotError(error)) {
+    const message =
+      ownString(error, 'message') ?? 'ERR_FS_SNAPSHOT_UNREPRESENTABLE: snapshot failed';
+    return sealOwn(error, 'FsSnapshotError', message);
   }
-  return sealOwn(new P.Error('snapshot failed'), 'Error', 'snapshot failed');
+  if (isSnapshotOptionError(error)) {
+    const message = ownString(error, 'message') ?? 'invalid snapshot arguments';
+    return sealOwn(error, 'TypeError', message);
+  }
+  return {
+    __proto__: null,
+    name: 'Error',
+    message: 'snapshot failed',
+    stack: 'Error: snapshot failed',
+  };
 }
 
-/** Capture `layeredFs` (when set) or `guestFs` with zero live-intrinsic lookups. */
+/** Capture `describeLayered` (when set) or `describeMemory` with zero live-intrinsic lookups. */
 export function captureGuestFs(
   broken: boolean,
-  layeredFs: DescribableFs | undefined,
-  guestFs: SnapshotFs,
+  describeLayered: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined,
+  describeMemory: (visit: (node: SnapshotNode, depth: number) => void) => void,
   options: SnapshotOptions,
 ): Uint8Array {
   try {
@@ -106,8 +101,9 @@ export function captureGuestFs(
         'ERR_FS_SNAPSHOT_INCOMPLETE',
         'a restore failed while writing; dispose this isolate',
       );
-    if (layeredFs !== undefined) return writeLayeredState(layeredFs, options);
-    return snapshotFs(guestFs, options);
+    if (describeLayered !== undefined)
+      return writeLayeredStateFromDescribe(describeLayered, options, true);
+    return snapshotFromDescribe(describeMemory, options, true);
   } catch (error) {
     throw sealError(error);
   }

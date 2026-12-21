@@ -1,14 +1,31 @@
 /**
  * Primordial-isolated tree traversal for {@link MemoryFsSync.describe} and
- * {@link LayeredFsSync} (ADR-0567, ADR-0572). Every builtin constructor,
- * prototype method and getter used during sandbox end-state capture is
- * captured at module load so guest code replacing intrinsics or installing
- * prototype accessors cannot observe, alter or hang capture.
+ * {@link LayeredFsSync} (ADR-0567, ADR-0572, ADR-0626). Every builtin constructor,
+ * prototype method, and getter used during sandbox end-state capture is captured at
+ * module load, every VFS node is brand-checked and read through own data / private
+ * slots, every emitted record is a fast-mode null-prototype instance, and directory
+ * walks guard against cycles.
  *
  * Checked statically by `tools/checks/primordials-only.mjs`.
  */
-import { type DirNode, FileNode, type Node } from './memory-backend.ts';
-import { createStatMetadata } from './stat-metadata.ts';
+import {
+  type StatMetadata,
+  cloneStatMetadata,
+  createStatMetadata,
+  isStatMetadata,
+} from './stat-metadata.ts';
+import {
+  DirNode,
+  FileNode,
+  LinkNode,
+  type Node,
+  VFS_P,
+  isDirNode,
+  isFileNode,
+  isLinkNode,
+  ownData,
+  readFileNodeBytes,
+} from './vfs-nodes.ts';
 
 export interface DescribedTimes {
   readonly mtimeMs: number;
@@ -92,114 +109,160 @@ export interface LayeredTreeState {
   readonly bytes: WeakMap<Uint8Array, string>;
 }
 
-function capturePrimordials() {
-  const {
-    Array: NativeArray,
-    Map: NativeMap,
-    Set: NativeSet,
-    Object: { getOwnPropertyDescriptor, setPrototypeOf },
-  } = globalThis;
-  const ArrayPrototype = NativeArray.prototype;
-  const call = Function.prototype.call;
-  const bind = Function.prototype.bind;
-  const uncurry = <T, A extends unknown[], R>(fn: (this: T, ...args: A) => R) =>
-    bind.call(call, fn) as (self: T, ...args: A) => R;
-  const mapSizeDesc = getOwnPropertyDescriptor(NativeMap.prototype, 'size');
-  return {
-    Array: NativeArray,
-    ArrayPrototype,
-    Map: NativeMap,
-    Set: NativeSet,
-    setProto: setPrototypeOf,
-    arraySort: uncurry(
-      ArrayPrototype.sort as (this: string[], cmp: (a: string, b: string) => number) => string[],
-    ),
-    mapGet: uncurry(NativeMap.prototype.get) as <K, V>(m: Map<K, V>, k: K) => V | undefined,
-    mapSet: uncurry(NativeMap.prototype.set) as <K, V>(m: Map<K, V>, k: K, v: V) => Map<K, V>,
-    mapForEach: uncurry(NativeMap.prototype.forEach) as <K, V>(
-      m: Map<K, V>,
-      cb: (value: V, key: K) => void,
-    ) => void,
-    mapSize: uncurry(mapSizeDesc?.get as (this: Map<unknown, unknown>) => number),
-    setHas: uncurry(NativeSet.prototype.has) as <T>(s: Set<T>, v: T) => boolean,
-    setAdd: uncurry(NativeSet.prototype.add) as <T>(s: Set<T>, v: T) => Set<T>,
-    weakMapGet: uncurry(WeakMap.prototype.get) as <K extends object, V>(
-      m: WeakMap<K, V>,
-      k: K,
-    ) => V | undefined,
-    weakMapHas: uncurry(WeakMap.prototype.has) as <K extends object>(
-      m: WeakMap<K, unknown>,
-      k: K,
-    ) => boolean,
-    weakMapSet: uncurry(WeakMap.prototype.set) as <K extends object, V>(
-      m: WeakMap<K, V>,
-      k: K,
-      v: V,
-    ) => WeakMap<K, V>,
-    weakSetHas: uncurry(WeakSet.prototype.has) as <K extends object>(
-      s: WeakSet<K>,
-      k: K,
-    ) => boolean,
-    weakSetAdd: uncurry(WeakSet.prototype.add) as <K extends object>(
-      s: WeakSet<K>,
-      k: K,
-    ) => WeakSet<K>,
-    weakSetDelete: uncurry(WeakSet.prototype.delete) as <K extends object>(
-      s: WeakSet<K>,
-      k: K,
-    ) => boolean,
-  };
+/** Fast-mode null-prototype records (no `Object.prototype`, no V8 dictionary mode). */
+class TimesRecord implements DescribedTimes {
+  constructor(
+    readonly mtimeMs: number,
+    readonly atimeMs: number,
+    readonly ctimeMs: number,
+    readonly birthtimeMs: number,
+  ) {}
 }
-const P = capturePrimordials();
+VFS_P.ObjectSetPrototypeOf(TimesRecord.prototype, null);
+VFS_P.ObjectFreeze(TimesRecord.prototype);
+
+class MemoryDirRecord {
+  readonly kind = 'dir' as const;
+  constructor(
+    readonly path: string,
+    readonly times: DescribedTimes,
+    readonly mode: number,
+    readonly names: readonly string[],
+  ) {}
+}
+VFS_P.ObjectSetPrototypeOf(MemoryDirRecord.prototype, null);
+VFS_P.ObjectFreeze(MemoryDirRecord.prototype);
+
+class LayeredDirRecord {
+  readonly kind = 'dir' as const;
+  constructor(
+    readonly path: string,
+    readonly times: DescribedTimes,
+    readonly mode: number,
+  ) {}
+}
+VFS_P.ObjectSetPrototypeOf(LayeredDirRecord.prototype, null);
+VFS_P.ObjectFreeze(LayeredDirRecord.prototype);
+
+class FileRecord {
+  readonly kind = 'file' as const;
+  constructor(
+    readonly path: string,
+    readonly times: DescribedTimes,
+    readonly mode: number,
+    readonly bytes: Uint8Array,
+  ) {}
+}
+VFS_P.ObjectSetPrototypeOf(FileRecord.prototype, null);
+VFS_P.ObjectFreeze(FileRecord.prototype);
+
+class LinkRecord {
+  readonly kind = 'link' as const;
+  constructor(
+    readonly path: string,
+    readonly times: DescribedTimes,
+    readonly target: string,
+  ) {}
+}
+VFS_P.ObjectSetPrototypeOf(LinkRecord.prototype, null);
+VFS_P.ObjectFreeze(LinkRecord.prototype);
+
+class RowRecord implements LayeredRow {
+  constructor(
+    readonly kind: 'lazy' | 'ref',
+    readonly path: string,
+    readonly origin: string,
+    readonly times: DescribedTimes,
+  ) {}
+}
+VFS_P.ObjectSetPrototypeOf(RowRecord.prototype, null);
+VFS_P.ObjectFreeze(RowRecord.prototype);
 
 const cmpCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-function newNullArray<T>(): T[] {
-  const out = new P.Array<T>();
-  P.setProto(out, null);
-  return out;
-}
-
 const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-const nodeTimes = (n: Node): DescribedTimes => ({
-  mtimeMs: n.mtime,
-  atimeMs: n.atime,
-  ctimeMs: n.metadata.ctime,
-  birthtimeMs: n.metadata.birthtime,
-});
+function readOwnNumber(obj: object, key: string): number {
+  const v = ownData(obj, key);
+  if (typeof v !== 'number') throw new VFS_P.TypeError(`corrupt VFS field: ${key}`);
+  return v;
+}
 
-const hasTimes = (n: Node, e: LayeredTemplateEntry): boolean =>
-  n.mtime === e.mtimeMs &&
-  n.atime === e.atimeMs &&
-  n.metadata.ctime === e.ctimeMs &&
-  n.metadata.birthtime === e.birthtimeMs &&
-  (n.kind === 'link' ? n.target === e.link : n.mode === e.mode);
+function readOwnString(obj: object, key: string): string {
+  const v = ownData(obj, key);
+  if (typeof v !== 'string') throw new VFS_P.TypeError(`corrupt VFS field: ${key}`);
+  return v;
+}
 
-/** Sorted child names of `dir`, built and sorted without touching `Array.prototype`. */
-function sortedChildNames(dir: DirNode, restoreProto: boolean): string[] {
-  const names = newNullArray<string>();
+function readMeta(n: Node): StatMetadata {
+  const m = ownData(n, 'metadata');
+  if (!isStatMetadata(m)) throw new VFS_P.TypeError('corrupt VFS metadata');
+  return m;
+}
+
+function nodeTimes(n: Node): DescribedTimes {
+  const m = readMeta(n);
+  return new TimesRecord(
+    readOwnNumber(n, 'mtime'),
+    readOwnNumber(n, 'atime'),
+    readOwnNumber(m, 'ctime'),
+    readOwnNumber(m, 'birthtime'),
+  );
+}
+
+function hasTimes(n: Node, e: LayeredTemplateEntry): boolean {
+  const m = readMeta(n);
+  if (
+    readOwnNumber(n, 'mtime') !== e.mtimeMs ||
+    readOwnNumber(n, 'atime') !== e.atimeMs ||
+    readOwnNumber(m, 'ctime') !== e.ctimeMs ||
+    readOwnNumber(m, 'birthtime') !== e.birthtimeMs
+  )
+    return false;
+  if (isLinkNode(n)) return readOwnString(n, 'target') === e.link;
+  return readOwnNumber(n, 'mode') === e.mode;
+}
+
+function assertBrandedNode(n: unknown): Node {
+  if (isFileNode(n) || isDirNode(n) || isLinkNode(n)) return n;
+  throw new VFS_P.TypeError('unbranded VFS node');
+}
+
+function readDirChildren(dir: DirNode): Map<string, Node> {
+  const children = ownData(dir, 'children');
+  if (children === null || typeof children !== 'object')
+    throw new VFS_P.TypeError('corrupt VFS dir children');
+  return children as Map<string, Node>;
+}
+
+/** Sorted child names of `dir`, validating string names before sorting without touching `Array.prototype`. */
+function sortedChildNames(dir: DirNode, restoreProto: boolean): readonly string[] {
+  const children = readDirChildren(dir);
+  if (VFS_P.mapSize(children) === 0) return VFS_P.emptyNames;
+  const names = new VFS_P.NullArray<string>();
   let len = 0;
-  P.mapForEach(dir.children, (_child, name) => {
+  VFS_P.mapForEach(children, (_child, name) => {
+    if (typeof name !== 'string') throw new VFS_P.TypeError('entry name must be a string');
     names[len++] = name;
   });
-  P.arraySort(names, cmpCodeUnits);
+  VFS_P.arraySort(names, cmpCodeUnits);
   // Every index 0..len-1 is an own data property; restoring Array.prototype keeps `toEqual` parity.
-  if (restoreProto) P.setProto(names, P.ArrayPrototype);
+  if (restoreProto) VFS_P.ObjectSetPrototypeOf(names, VFS_P.ArrayPrototype);
   return names;
 }
 
 /**
  * Every entry of `root`, `/` first, a directory before its children, siblings in code-unit order.
- * Reaches each node from its parent with zero live-intrinsic lookups.
+ * Reaches each node from its parent with zero live-intrinsic lookups and cycle protection.
  */
 export function describeMemoryTree(
   root: DirNode,
   visit: (node: MemoryDescribedNode, depth: number) => void,
 ): void {
-  const paths = newNullArray<string>();
-  const nodes = newNullArray<Node>();
-  const depths = newNullArray<number>();
+  if (!isDirNode(root)) throw new VFS_P.TypeError('unbranded VFS root');
+  const visited = new VFS_P.Set<DirNode>();
+  const paths = new VFS_P.NullArray<string>();
+  const nodes = new VFS_P.NullArray<Node>();
+  const depths = new VFS_P.NullArray<number>();
   let top = 0;
   paths[top] = '/';
   nodes[top] = root;
@@ -208,24 +271,27 @@ export function describeMemoryTree(
   while (top > 0) {
     top--;
     const path = paths[top] as string;
-    const n = nodes[top] as Node;
+    const n = assertBrandedNode(nodes[top]);
     const depth = depths[top] as number;
     const times = nodeTimes(n);
-    if (n.kind === 'file') {
-      visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
+    if (isFileNode(n)) {
+      visit(new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytes(n)), depth);
       continue;
     }
-    if (n.kind === 'link') {
-      visit({ kind: 'link', path, times, target: n.target }, depth);
+    if (isLinkNode(n)) {
+      visit(new LinkRecord(path, times, readOwnString(n, 'target')), depth);
       continue;
     }
+    if (VFS_P.setHas(visited, n)) throw new VFS_P.TypeError('VFS directory cycle');
+    VFS_P.setAdd(visited, n);
+    const children = readDirChildren(n);
     const names = sortedChildNames(n, true);
-    visit({ kind: 'dir', path, times, mode: n.mode, names }, depth);
+    visit(new MemoryDirRecord(path, times, readOwnNumber(n, 'mode'), names), depth);
     const prefix = path === '/' ? '/' : `${path}/`;
     for (let i = names.length - 1; i >= 0; i--) {
       const name = names[i] as string;
       paths[top] = prefix + name;
-      nodes[top] = P.mapGet(n.children, name) as Node;
+      nodes[top] = VFS_P.mapGet(children, name) as Node;
       depths[top] = depth + 1;
       top++;
     }
@@ -239,44 +305,31 @@ export function makeTemplateNode(
   state: Pick<LayeredTreeState, 'bytes' | 'origin' | 'lazy'>,
 ): Node {
   const metadata = createStatMetadata(0);
-  const ownMeta = { ino: metadata.ino, birthtime: e.birthtimeMs, ctime: e.ctimeMs };
+  const ownMeta = cloneStatMetadata(metadata.ino, e.birthtimeMs, e.ctimeMs);
   if (e.link !== undefined) {
-    return {
-      kind: 'link',
-      target: e.link,
-      mtime: e.mtimeMs,
-      atime: e.atimeMs,
-      metadata: ownMeta,
-    };
+    return new LinkNode(e.link, e.mtimeMs, e.atimeMs, ownMeta);
   }
   if (!e.dir) {
-    P.weakMapSet(state.bytes, e.bytes, lowerPath);
+    VFS_P.weakMapSet(state.bytes, e.bytes, lowerPath);
     return new FileNode(e.bytes, e.mtimeMs, e.atimeMs, ownMeta, e.mode);
   }
-  const dir: DirNode = {
-    kind: 'dir',
-    children: new P.Map<string, Node>(),
-    sortedDirents: null,
-    mode: e.mode,
-    mtime: e.mtimeMs,
-    atime: e.atimeMs,
-    metadata: ownMeta,
-  };
-  P.weakMapSet(state.origin, dir, lowerPath);
-  P.weakSetAdd(state.lazy, dir);
+  const dir = new DirNode(e.mtimeMs, e.atimeMs, ownMeta, e.mode);
+  VFS_P.weakMapSet(state.origin, dir, lowerPath);
+  VFS_P.weakSetAdd(state.lazy, dir);
   return dir;
 }
 
 /** Materialize `dir`'s lazy children from the template index, keeping `dir`'s own times. */
 export function materializeLayeredDir(dir: DirNode, state: LayeredTreeState): void {
-  if (!P.weakSetDelete(state.lazy, dir)) return;
-  const low = P.weakMapGet(state.origin, dir) as string;
+  if (!VFS_P.weakSetDelete(state.lazy, dir)) return;
+  const low = VFS_P.weakMapGet(state.origin, dir) as string;
   const kids = state.lower.children(low);
+  const children = readDirChildren(dir);
   for (let i = 0; i < kids.length; i++) {
     const name = kids[i] as string;
     const path = join(low, name);
-    P.mapSet(
-      dir.children,
+    VFS_P.mapSet(
+      children,
       name,
       makeTemplateNode(path, state.lower.get(path) as LayeredTemplateEntry, state),
     );
@@ -285,8 +338,8 @@ export function materializeLayeredDir(dir: DirNode, state: LayeredTreeState): vo
 }
 
 function untouchedFile(n: Node, state: LayeredTreeState): string | undefined {
-  if (n.kind !== 'file') return undefined;
-  const o = P.weakMapGet(state.bytes, n.data);
+  if (!isFileNode(n)) return undefined;
+  const o = VFS_P.weakMapGet(state.bytes, readFileNodeBytes(n));
   if (o === undefined) return undefined;
   const e = state.lower.get(o);
   return e !== undefined && hasTimes(n, e) ? o : undefined;
@@ -298,8 +351,10 @@ export function untouchedLayeredDir(
   judged: Map<DirNode, string>,
   state: LayeredTreeState,
 ): string | undefined {
-  const o = P.weakMapGet(state.origin, n);
-  return o === undefined || o === '/' || P.weakSetHas(state.dirty, n) ? P.mapGet(judged, n) : o;
+  const o = VFS_P.weakMapGet(state.origin, n);
+  return o === undefined || o === '/' || VFS_P.weakSetHas(state.dirty, n)
+    ? VFS_P.mapGet(judged, n)
+    : o;
 }
 
 function isOrigin(
@@ -310,20 +365,22 @@ function isOrigin(
 ): boolean {
   const entry = state.lower.get(o);
   if (entry === undefined || !hasTimes(n, entry)) return false;
-  if (P.weakSetHas(state.lazy, n)) return true;
+  if (VFS_P.weakSetHas(state.lazy, n)) return true;
   const names = state.lower.children(o);
-  if (names.length !== P.mapSize(n.children)) return false;
+  const children = readDirChildren(n);
+  if (names.length !== VFS_P.mapSize(children)) return false;
   for (let i = 0; i < names.length; i++) {
     const name = names[i] as string;
-    const c = P.mapGet(n.children, name);
+    const c = VFS_P.mapGet(children, name);
     if (c === undefined) return false;
+    assertBrandedNode(c);
     const path = join(o, name);
-    if (c.kind === 'link') {
+    if (isLinkNode(c)) {
       const e = state.lower.get(path);
       if (e === undefined || e.link === undefined || !hasTimes(c, e)) return false;
       continue;
     }
-    const own = c.kind === 'dir' ? untouchedLayeredDir(c, judged, state) : untouchedFile(c, state);
+    const own = isDirNode(c) ? untouchedLayeredDir(c, judged, state) : untouchedFile(c, state);
     if (own !== path) return false;
   }
   return true;
@@ -331,40 +388,50 @@ function isOrigin(
 
 /** Of the dirty directories the ones still their origin, children before parents (no recursion). */
 export function judgeLayered(state: LayeredTreeState): Map<DirNode, string> {
-  const judged = new P.Map<DirNode, string>();
-  const dirs = newNullArray<DirNode>();
+  if (!isDirNode(state.root)) throw new VFS_P.TypeError('unbranded VFS root');
+  const judged = new VFS_P.Map<DirNode, string>();
+  const visited = new VFS_P.Set<DirNode>();
+  const dirs = new VFS_P.NullArray<DirNode>();
   let len = 0;
   dirs[len++] = state.root;
+  VFS_P.setAdd(visited, state.root);
   // Grows as it is walked: parents first; a clean template directory is not entered.
   for (let idx = 0; idx < len; idx++) {
     const n = dirs[idx] as DirNode;
-    P.mapForEach(n.children, (c) => {
-      if (c.kind === 'dir' && (P.weakSetHas(state.dirty, c) || !P.weakMapHas(state.origin, c))) {
-        dirs[len++] = c;
+    const children = readDirChildren(n);
+    VFS_P.mapForEach(children, (c) => {
+      assertBrandedNode(c);
+      if (isDirNode(c)) {
+        if (VFS_P.setHas(visited, c)) throw new VFS_P.TypeError('VFS directory cycle');
+        VFS_P.setAdd(visited, c);
+        if (VFS_P.weakSetHas(state.dirty, c) || !VFS_P.weakMapHas(state.origin, c)) {
+          dirs[len++] = c;
+        }
       }
     });
   }
   for (let i = len - 1; i > 0; i--) {
     const n = dirs[i] as DirNode;
-    const o = P.weakMapGet(state.origin, n);
-    if (o !== undefined && isOrigin(n, o, judged, state)) P.mapSet(judged, n, o);
+    const o = VFS_P.weakMapGet(state.origin, n);
+    if (o !== undefined && isOrigin(n, o, judged, state)) VFS_P.mapSet(judged, n, o);
   }
   return judged;
 }
 
 /**
  * The layered state, pre-order, siblings by code unit; `visit` gets each explicit node or row.
- * Zero live-intrinsic lookups so sandbox end-state capture is unreachable by guest code.
+ * Zero live-intrinsic lookups, brand-checked nodes, and cycle protection.
  */
 export function describeLayeredTree(
   state: LayeredTreeState,
   visit: (node: LayeredDescribedNode, depth: number) => void,
 ): void {
   const judged = judgeLayered(state);
-  const named = new P.Set<string>();
-  const paths = newNullArray<string>();
-  const nodes = newNullArray<Node>();
-  const depths = newNullArray<number>();
+  const visited = new VFS_P.Set<DirNode>();
+  const named = new VFS_P.Set<string>();
+  const paths = new VFS_P.NullArray<string>();
+  const nodes = new VFS_P.NullArray<Node>();
+  const depths = new VFS_P.NullArray<number>();
   let top = 0;
   paths[top] = '/';
   nodes[top] = state.root;
@@ -373,35 +440,38 @@ export function describeLayeredTree(
   while (top > 0) {
     top--;
     const path = paths[top] as string;
-    const n = nodes[top] as Node;
+    const n = assertBrandedNode(nodes[top]);
     const depth = depths[top] as number;
-    if (n.kind === 'file') {
+    if (isFileNode(n)) {
       const times = nodeTimes(n);
       const o = untouchedFile(n, state);
-      if (o !== undefined && !P.setHas(named, o)) {
-        P.setAdd(named, o);
-        visit({ kind: 'ref', path, origin: o, times }, depth);
+      if (o !== undefined && !VFS_P.setHas(named, o)) {
+        VFS_P.setAdd(named, o);
+        visit(new RowRecord('ref', path, o, times), depth);
       } else {
-        visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
+        visit(new FileRecord(path, times, readOwnNumber(n, 'mode'), readFileNodeBytes(n)), depth);
       }
       continue;
     }
-    if (n.kind === 'link') {
-      visit({ kind: 'link', path, times: nodeTimes(n), target: n.target }, depth);
+    if (isLinkNode(n)) {
+      visit(new LinkRecord(path, nodeTimes(n), readOwnString(n, 'target')), depth);
       continue;
     }
+    if (VFS_P.setHas(visited, n)) throw new VFS_P.TypeError('VFS directory cycle');
+    VFS_P.setAdd(visited, n);
     const o = untouchedLayeredDir(n, judged, state);
     if (o !== undefined) {
-      visit({ kind: 'lazy', path, origin: o, times: nodeTimes(n) }, depth);
+      visit(new RowRecord('lazy', path, o, nodeTimes(n)), depth);
       continue;
     }
     materializeLayeredDir(n, state);
-    visit({ kind: 'dir', path, times: nodeTimes(n), mode: n.mode }, depth);
+    visit(new LayeredDirRecord(path, nodeTimes(n), readOwnNumber(n, 'mode')), depth);
+    const children = readDirChildren(n);
     const names = sortedChildNames(n, false);
     for (let i = names.length - 1; i >= 0; i--) {
       const name = names[i] as string;
       paths[top] = join(path, name);
-      nodes[top] = P.mapGet(n.children, name) as Node;
+      nodes[top] = VFS_P.mapGet(children, name) as Node;
       depths[top] = depth + 1;
       top++;
     }

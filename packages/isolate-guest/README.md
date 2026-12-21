@@ -286,10 +286,13 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
   restore would refuse. A sandbox run whose guest created such a state cannot
   save it. V8 hashes strings over 16 383 units by length alone, so longer
   names would make directory maps quadratic.
-- **After guest code** the realm is the guest's: `snapshot` may return
-  anything, hang, or throw an error whose text the guest chose. Give the call
-  a deadline, never show its error text as your own, and accept its bytes
-  only through `restoreFs`, which relies on nothing the writer promises.
+- **After guest code** `snapshot` runs solely through load-time captured
+  primordials over private, branded VFS closure state and seals thrown errors
+  before crossing `isolated-vm` (ADR-0626), so guest intrinsic or prototype
+  replacements cannot forge, corrupt, or hang capture. As defense in depth,
+  still give the call a deadline, never expose raw isolate error text as your
+  own, and accept the bytes only through `restoreFs`, which validates every
+  byte independently.
 - **Budget:** `maxBytes` (required both ways) counts the blob's bytes + 384
   per entry + 8 per code unit of each entry's path + 80 per level of its
   depth, so a blob dense in entries, depth or long names is bounded like one

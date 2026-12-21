@@ -2,7 +2,7 @@
 
 ## Items
 
-None — `distribution/isolate-host-sandbox-capture-outside-guest-realm` landed via ADR-0626 (primordial-isolated end-state capture over private VFS closure state with error sealing and static `primordials-only.mjs` gate). All invariants I1–I9 are met; this epic is ready to close.
+None — `distribution/isolate-host-sandbox-capture-outside-guest-realm` landed via ADR-0626 (primordial-isolated end-state capture over private VFS closure state with error sealing and static `primordials-only.mjs` gate); close pending closing review.
 
 ## Open questions
 

@@ -17,6 +17,10 @@
  * untouched. `#dirty` only says where to look: a directory no mutating call has passed through
  * since it was materialized is untouched without a look. So a call that fails, or is undone,
  * leaves nothing behind, and reading never changes the state.
+ *
+ * Every internal `#origin`, `#lazy`, `#dirty`, `#bytes`, and `DirNode.children` operation uses
+ * load-time primordial `Map`/`WeakMap`/`WeakSet` methods (`VFS_P.*`) so guest code replacing
+ * prototype methods cannot leak or forge live VFS nodes (ADR-0626).
  */
 import {
   type LayeredTreeState,
@@ -33,8 +37,7 @@ import { normalizeAbsolute } from './path.ts';
 import type { FsStat } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
-
-const { WeakMap: NativeWeakMap, WeakSet: NativeWeakSet } = globalThis;
+import { VFS_P } from './vfs-nodes.ts';
 
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -86,9 +89,9 @@ export interface LayerRow {
 }
 
 const join = (d: string, n: string): string => (d === '/' ? `/${n}` : `${d}/${n}`);
-const parentOf = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
+const parentOf = (p: string): string => VFS_P.strSlice(p, 0, VFS_P.strLastIndexOf(p, '/')) || '/';
 const under = (p: string, root: string): boolean =>
-  p === root || p.startsWith(root === '/' ? '/' : `${root}/`);
+  p === root || VFS_P.strStartsWith(p, root === '/' ? '/' : `${root}/`);
 const timesOf = (e: EntryTimes): EntryTimes => ({
   mtimeMs: e.mtimeMs,
   atimeMs: e.atimeMs,
@@ -101,30 +104,31 @@ export class LayeredFsSync implements FsSync {
   readonly #upper = new MemoryFsSync(this.#backend);
   readonly #lower: TemplateIndex;
   /** Directory node → the template directory it is. */
-  readonly #origin = new NativeWeakMap<DirNode, string>();
+  readonly #origin = new VFS_P.WeakMap<DirNode, string>();
   /** Of these, the ones whose children are not materialized. */
-  readonly #lazy = new NativeWeakSet<DirNode>();
+  readonly #lazy = new VFS_P.WeakSet<DirNode>();
   /** Directories a mutating call passed through since they were materialized. */
-  readonly #dirty = new NativeWeakSet<DirNode>();
+  readonly #dirty = new VFS_P.WeakSet<DirNode>();
   /** A template file's bytes, by reference → that file. */
-  readonly #bytes = new NativeWeakMap<Uint8Array, string>();
+  readonly #bytes = new VFS_P.WeakMap<Uint8Array, string>();
   readonly #treeState: LayeredTreeState;
 
   /** A sandbox holding exactly the template (`/` its root); `fresh` false: an empty upper. */
   constructor(lower: TemplateIndex, fresh = true) {
     this.#lower = lower;
-    this.#treeState = {
+    this.#treeState = VFS_P.ObjectFreeze({
+      __proto__: null,
       root: this.#backend.root,
       lower: this.#lower,
       origin: this.#origin,
       lazy: this.#lazy,
       dirty: this.#dirty,
       bytes: this.#bytes,
-    };
+    } as unknown as LayeredTreeState);
     const root = lower.get('/');
     if (!fresh || root === undefined) return;
-    this.#origin.set(this.#backend.root, '/');
-    this.#lazy.add(this.#backend.root);
+    VFS_P.weakMapSet(this.#origin, this.#backend.root, '/');
+    VFS_P.weakSetAdd(this.#lazy, this.#backend.root);
     this.#upper.restoreStatSync('/', timesOf(root));
   }
 
@@ -142,9 +146,9 @@ export class LayeredFsSync implements FsSync {
     for (let from = 1; ; ) {
       this.#materialize(dir);
       visit?.(dir);
-      const to = p.indexOf('/', from);
+      const to = VFS_P.strIndexOf(p, '/', from);
       if (to === -1) return;
-      const next = dir.children.get(p.slice(from, to));
+      const next = VFS_P.mapGet(dir.children, VFS_P.strSlice(p, from, to));
       if (next?.kind !== 'dir') return;
       dir = next;
       from = to + 1;
@@ -152,17 +156,24 @@ export class LayeredFsSync implements FsSync {
   }
   /** A mutating call at `p`: the directories above it, and `p` if it is one, are to be looked at. */
   #mark(p: string): void {
-    this.#touch(p, (dir) => this.#dirty.add(dir));
+    this.#touch(p, (dir) => {
+      VFS_P.weakSetAdd(this.#dirty, dir);
+    });
     const node = this.#backend.resolve(p);
-    if (node?.kind === 'dir') this.#dirty.add(node);
+    if (node?.kind === 'dir') VFS_P.weakSetAdd(this.#dirty, node);
   }
   /** Every directory at and below `node` materialized. */
   #tree(node: Node | null, mark: boolean): void {
-    const stack = node?.kind === 'dir' ? [node] : [];
-    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    const stack = new VFS_P.NullArray<DirNode>();
+    let top = 0;
+    if (node?.kind === 'dir') stack[top++] = node;
+    while (top > 0) {
+      const n = stack[--top] as DirNode;
       this.#materialize(n);
-      if (mark) this.#dirty.add(n);
-      for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
+      if (mark) VFS_P.weakSetAdd(this.#dirty, n);
+      VFS_P.mapForEach(n.children, (c) => {
+        if (c.kind === 'dir') stack[top++] = c;
+      });
     }
   }
   #at(path: string): string {
@@ -265,14 +276,26 @@ export class LayeredFsSync implements FsSync {
     // The source inside the destination: it grows while it is copied.
     if (under(s, d)) this.#tree(to, true);
     // A copy merges: the directories it writes into, found by its source, hold their real children.
-    const stack: (readonly [Node | null | undefined, Node | null | undefined])[] = [[from, to]];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [a, b] = next;
+    const stackA = new VFS_P.NullArray<Node | null | undefined>();
+    const stackB = new VFS_P.NullArray<Node | null | undefined>();
+    let top = 0;
+    stackA[top] = from;
+    stackB[top] = to;
+    top++;
+    while (top > 0) {
+      top--;
+      const a = stackA[top];
+      const b = stackB[top];
       if (b?.kind !== 'dir') continue;
       this.#materialize(b);
-      this.#dirty.add(b);
-      if (a?.kind === 'dir')
-        for (const [name, child] of a.children) stack.push([child, b.children.get(name)]);
+      VFS_P.weakSetAdd(this.#dirty, b);
+      if (a?.kind === 'dir') {
+        VFS_P.mapForEach(a.children, (child, name) => {
+          stackA[top] = child;
+          stackB[top] = VFS_P.mapGet(b.children, name);
+          top++;
+        });
+      }
     }
     this.#upper.cpSync(s, d, options);
   }
@@ -296,17 +319,24 @@ export class LayeredFsSync implements FsSync {
   /** A run boundary: an untouched directory is lazy again, so what was only read is not held. */
   forgetReads(): void {
     const judged = judgeLayered(this.#treeState);
-    const stack: DirNode[] = [this.#backend.root];
-    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    const stack = new VFS_P.NullArray<DirNode>();
+    let top = 0;
+    stack[top++] = this.#backend.root;
+    while (top > 0) {
+      const n = stack[--top] as DirNode;
       if (
         n !== this.#backend.root &&
         untouchedLayeredDir(n, judged, this.#treeState) !== undefined
       ) {
-        n.children.clear();
+        VFS_P.mapClear(n.children);
         n.sortedDirents = null;
-        this.#dirty.delete(n);
-        this.#lazy.add(n);
-      } else for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
+        VFS_P.weakSetDelete(this.#dirty, n);
+        VFS_P.weakSetAdd(this.#lazy, n);
+      } else {
+        VFS_P.mapForEach(n.children, (c) => {
+          if (c.kind === 'dir') stack[top++] = c;
+        });
+      }
     }
   }
 
@@ -325,8 +355,10 @@ export class LayeredFsSync implements FsSync {
     const up = L.#upper;
     const paths = ['/'];
     const stack = ['/'];
-    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop())
-      for (const d of explicit.readdirSync(dir)) {
+    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
+      const entries = explicit.readdirSync(dir);
+      for (let i = 0; i < entries.length; i++) {
+        const d = entries[i] as VfsDirent;
         const p = join(dir, d.name);
         paths.push(p);
         if (d.isSymbolicLink) up.symlinkSync(explicit.readlinkSync(p), p);
@@ -335,15 +367,26 @@ export class LayeredFsSync implements FsSync {
           stack.push(p);
         } else up.writeFileSync(p, explicit.readFileBytesSync(p));
       }
+    }
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] as LayerRow;
       const parent = L.#backend.resolve(parentOf(r.path));
-      const name = r.path.slice(r.path.lastIndexOf('/') + 1);
-      if (parent?.kind !== 'dir' || L.#origin.has(parent) || parent.children.has(name)) return null;
-      parent.children.set(name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
+      const name = VFS_P.strSlice(r.path, VFS_P.strLastIndexOf(r.path, '/') + 1);
+      if (
+        parent?.kind !== 'dir' ||
+        VFS_P.weakMapHas(L.#origin, parent) ||
+        VFS_P.mapHas(parent.children, name)
+      )
+        return null;
+      VFS_P.mapSet(
+        parent.children,
+        name,
+        L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry),
+      );
       parent.sortedDirents = null;
     }
-    for (const p of paths) {
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i] as string;
       const st = explicit.lstatSync(p);
       if (!st.isSymbolicLink) up.chmodSync(p, st.mode as number);
       up.restoreStatSync(p, {

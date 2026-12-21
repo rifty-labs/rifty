@@ -19,6 +19,7 @@ import {
   byteLengthOf,
   compareSlices,
   encode,
+  exactOwnBuffer,
   invalidArgType,
   normalizeEncoding,
   outOfRange,
@@ -232,9 +233,8 @@ export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
 /** io-internal: a string's bytes in their own store, as Node's native string writes (`writeSync`, sockets): never the pool. */
 export function unpooledFromString(value: string, encoding: string): Buffer {
   const bytes = encode(value, resolveEncoding(encoding));
-  return bytes.byteLength === bytes.buffer.byteLength
-    ? new FastBuffer(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength)
-    : unpooledCopy(bytes);
+  const own = exactOwnBuffer(bytes);
+  return own !== null ? new FastBuffer(own[0], own[1], own[2]) : unpooledCopy(bytes);
 }
 
 function validateSize(size: unknown): asserts size is number {
