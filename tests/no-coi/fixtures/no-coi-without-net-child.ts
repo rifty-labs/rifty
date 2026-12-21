@@ -7,6 +7,7 @@ import { vmBuiltins } from '../../../packages/runtime-js/src/builtins/groups/vm.
 import { wasiBuiltins } from '../../../packages/runtime-js/src/builtins/groups/wasi.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
 import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/internal/index.ts';
+import { nodeFetch } from '../../../packages/runtime-js/src/worker-realm.ts';
 import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 
@@ -19,7 +20,7 @@ registerBuiltins([
   netAbsent,
 ]);
 installProjectShell();
-installNoCoiChildWorker(installHttpRegistry, async (call, cwd, entry) => {
+installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
   const { invocationTwins } = await import(
     '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
   );

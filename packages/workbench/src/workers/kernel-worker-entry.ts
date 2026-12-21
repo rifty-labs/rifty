@@ -43,6 +43,7 @@ import {
   installFetchKeepalive,
   installHostAsyncKeepalive,
   installNodeRuntime,
+  nodeFetch,
 } from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
@@ -61,7 +62,7 @@ setKernelPreEntryHook((spec) => {
   const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;
   if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
   const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
-  return installNodeRuntime(spec, devServer ? 'node' : undefined);
+  return installNodeRuntime(spec, nodeFetch, devServer ? 'node' : undefined);
 });
 
 installTimerGlobals();

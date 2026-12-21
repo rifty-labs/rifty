@@ -23,6 +23,7 @@ import {
   readKernelProcessSpec,
 } from '@riftydev/kernel';
 import { Buffer } from '../builtins/buffer.ts';
+import type { NodeFetch } from '../builtins/fetch-globals.ts';
 import { readNodeEntryBootstrapIfPresent } from '../builtins/node-entry-runtime-config.ts';
 import {
   sameRealmCallbacks,
@@ -86,10 +87,12 @@ export function installNodeProcessShim(
  * Other workers retain the `__RIFTY_WASI_WASM_URL` gate and get NEITHER the
  * Promise.then nextTick patch NOR `globalThis.Buffer` NOR `globalThis.global`
  * (no Node over-implementation where it shouldn't be).
- * Timers + keepalive stay universal at `kernel-worker-entry.ts` module top-level.
+ * Timers + keepalive stay universal at `kernel-worker-entry.ts` module top-level. `fetch`: Node's
+ * or its absence, the entry's (ADR-0622).
  */
 export function installNodeRuntime(
   spec: Pick<WorkerSpawnSpec, 'pid' | 'ppid' | 'env'>,
+  fetch: NodeFetch,
   hostRuntime?: 'node',
 ): void | Promise<void> {
   const launch = readNodeEntryBootstrapIfPresent()?.launch;
@@ -114,7 +117,7 @@ export function installNodeRuntime(
     installSymbolDisposePolyfill();
     patchPromiseForNextTick();
     (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
-    installWebGlobals();
+    installWebGlobals(fetch);
     installAbortSignalPatch();
     // Node-CJS realm-compat globals (`global`/writable `self`/shared-memory
     // `TextDecoder`) that Rolldown's emnapi pthread worker needs — see
