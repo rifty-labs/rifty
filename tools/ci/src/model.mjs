@@ -4,14 +4,7 @@
 // (merge_group: the merge queue's candidate, ADR-0588). probe = its `workflow_dispatch` run
 // (build + browser lanes on a branch head, verdict `CI probe gate`): gates nothing, no part of
 // I1–I5's gating populations; its reds are read once its head landed (invariants.mjs `landed`).
-import {
-  GATE_JOB,
-  PROBE_GATE_JOB,
-  RED,
-  gatingLane,
-  isTestLane,
-  reportLane,
-} from './lanes.mjs';
+import { GATE_JOB, PROBE_GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 
 /**
  * @typedef {import('./source.mjs').Run} Run

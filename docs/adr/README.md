@@ -543,6 +543,7 @@ superseded.
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
+| 0588 correction 2026-12-19 «flake-sentry files nothing from a probe … its reds are evidence for other runs' reds» | note 2026-12-21 (§Corrections) | flake-sentry and `ci:report` read a probe's reds once the queue merged its head, never before |
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
@@ -564,7 +565,6 @@ superseded.
 | 0469 §Decision «verified — Firefox: … lanes run by manual dispatch» | note 2026-12-08 (§Corrections) | the lane is not run (user); the tier rests on the 2026-09-27 reading, no-COI 109/110 |
 | 0585 Consequences «Not seen: … runner-level `retries`» | note 2026-12-08 (§Corrections) | `check:test-oracles` refuses runner retries other than 0 (PR #672) |
 | 0586 §Nightly «gate's retries … `--retries=0`» | note 2026-12-08 (§Corrections) | gate and nightly Playwright lanes run retries 0; hosted flag removed (PR #672) |
-| 0588 correction 2026-12-19 «flake-sentry files nothing from a probe … its reds are evidence for other runs' reds» | note 2026-12-21 (§Corrections) | flake-sentry and `ci:report` read a probe's reds once the queue merged its head, never before |
 | 0588 §Decision 4 «non-PR → hold on its incident, enqueue again once the fix is on `main`» | note 2026-12-08 (§Corrections) | a candidate red not from the diff is enqueued again at once; the root fix is assigned apart (user) |
 | 0153 §3 «`COPYFILE_FICLONE_FORCE` → `NotImplementedError`» | note 2026-12-09 (§Corrections) | `ENOTSUP`, destination removed, as Node on ext4 |
 | 0576 §2 «Open» (pieces, staging) and the FsSync method set | note 2026-12-09 (§Corrections) | delivered: pieces with a prefix visible mid-write; `syncFile` added; OPFS persist residual |
