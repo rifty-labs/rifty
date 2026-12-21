@@ -372,8 +372,10 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     queueMerged(w);
     w.run('p2', 'b2', 1, {}); // the workflow that carries `CI gate`
     const o = { ...PROBE, extra: ['perf-bench (prod)'] };
-    const c = await go(w, w.run('p6', 'b6', 2, {}, o), true);
+    w.run('p1c', 'b1', 2, {}, o);
+    const c = await go(w, w.run('p6', 'b6', 3, {}, o), true);
     expect(c.rows.map((x: { outcome: string }) => x.outcome)).toEqual([
+      expect.stringMatching(/no lane rule/),
       expect.stringMatching(/no lane rule/),
     ]);
   });
