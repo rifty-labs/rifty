@@ -178,11 +178,9 @@ interface FunctionRewriteCtx {
 const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 
-function rewriteDynamicImports(source: string, id: string, helperName: string): string {
-  if (!/\bimport\b/.test(source)) return source;
-  let program: Program;
+function parseCjsProgram(source: string, id: string): Program {
   try {
-    program = acornParse(source, {
+    return acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowAwaitOutsideFunction: true,
@@ -199,6 +197,16 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
       id,
     );
   }
+}
+
+/** `program`: the parse of `source` when nothing was rewritten — the routing walk reads it too. */
+function rewriteDynamicImports(
+  source: string,
+  id: string,
+  helperName: string,
+): { source: string; program?: Program } {
+  if (!/\bimport\b/.test(source)) return { source };
+  const program = parseCjsProgram(source, id);
 
   const edits: Edit[] = [];
   const walk = (node: unknown): void => {
@@ -238,37 +246,19 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
   };
 
   walk(program);
-  if (edits.length === 0) return source;
-  return applyEdits(source, edits);
+  if (edits.length === 0) return { source, program };
+  return { source: applyEdits(source, edits) };
 }
 
 function rewriteCjsFunctionConstructorReferences(
-  source: string,
+  { source, program: parsed }: { source: string; program?: Program },
   id: string,
   functionHelperName: string,
   dynamicImportHelperName: string,
   globalKeyHelperName: string,
 ): string {
   if (!functionRoutingAnalysisToken.test(source)) return source;
-  let program: Program;
-  try {
-    program = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: true,
-      allowReturnOutsideFunction: true,
-      allowHashBang: true,
-      locations: false,
-    }) as Program;
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      id,
-      `Failed to parse CJS source for ${id}: ${msg}`,
-      id,
-    );
-  }
+  const program = parsed ?? parseCjsProgram(source, id);
 
   const rootScope = createScope();
   predeclareFunctionScope(program.body as unknown as AnyNodeShape[], rootScope);

@@ -1,0 +1,1 @@
+- A CommonJS module whose text holds the word `import` but no `import()` expression is parsed by acorn once, not twice: the `Function`/`eval` routing walk reads the program the dynamic-import rewrite already parsed. Same rewrite, same errors; docx 9.15.3's 1 MB `index.cjs` drops one full acorn parse per load.

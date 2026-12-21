@@ -1,0 +1,1 @@
+- A sandbox `exec` that requires a CommonJS package whose text holds the word `import` but no `import()` expression no longer parses its files twice in the guest (runtime-js loader): docx over the four-library template, per-row numbers in `docs/backlog/distribution/reference/isolate-host-exec-phase-breakdown/`.
