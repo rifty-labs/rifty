@@ -10,6 +10,7 @@ import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { installOwnerEsmTransformCache } from '../glue/esm-transform-cache.ts';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -18,9 +19,14 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installOwnerWorkerBridge } from '../glue/owner-worker-bridge.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
-import { installSqliteOwner } from '../glue/sqlite-owner.ts';
-import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
+import { installSqliteDbOwner, wrapGuardWithSqliteEpoch } from '../glue/sqlite-db-owner.ts';
+import { createSqliteOwnerTable, installSqliteOwner } from '../glue/sqlite-owner.ts';
+import {
+  installSqliteWasmSyncProvider,
+  preloadSqliteWasmModule,
+} from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import {
@@ -42,6 +48,7 @@ import {
 } from '../workbench/project-materialization.ts';
 import {
   DEFAULT_PUBLIC_PROJECT_ROOT,
+  contains,
   createGuestLayout,
   guestPrivateRoot,
 } from './guest-layout.ts';
@@ -337,6 +344,16 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       : {}),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
+  if (config.deployment.wasm.sqlite) {
+    void preloadSqliteWasmModule(config.deployment.wasm.sqlite).catch(() => {});
+  }
+  const sqliteTable = createSqliteOwnerTable();
+  const workerBridge = installOwnerWorkerBridge({
+    dispatcher: getKernelDispatcher(),
+    kernelWorkerUrl: config.deployment.workers.kernel,
+    nodeEntryWorkerUrl: config.deployment.workers.node,
+    sqliteEpochSab: sqliteTable.epochSab,
+  });
 
   const acquisition = config.packageAcquisition;
   const ownerVfs = new SyncMirrorVfs();
@@ -471,20 +488,36 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         ? null
         : { root: activeProjectRoot, vfs: activeProjectVfs },
   });
-  installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
-  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => terminalFs, childGuard, {
-    getVfs: () =>
-      new ProjectTerminalFsSync(
-        terminalFs,
-        createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
-      ),
-    runWorker: createOwnerExecSyncRunner(
-      config.deployment.workers.node,
-      nodeWorkerRuntimeEnv,
-      () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-      packageState.reserveChildAdmission,
-    ),
+  installOwnerEsmTransformCache(getKernelDispatcher());
+  installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard, sqliteTable);
+  installSqliteDbOwner(getKernelDispatcher(), () => terminalFs, sqliteTable, {
+    guard: childGuard,
+    isPrivatePath: (ownerPath) =>
+      activeProjectRoot !== null && contains(guestPrivateRoot(activeProjectRoot), ownerPath),
+    assertActiveProject: () => {
+      if (activeProjectRoot === null || activeProjectVfs === null) {
+        throw new Error('ClosedHandleError: no active Workbench project owns child VFS writes');
+      }
+    },
   });
+  installOwnerSyncRuntimeHandlers(
+    getKernelDispatcher(),
+    () => terminalFs,
+    wrapGuardWithSqliteEpoch(childGuard, sqliteTable),
+    {
+      getVfs: () =>
+        new ProjectTerminalFsSync(
+          terminalFs,
+          createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
+        ),
+      runWorker: createOwnerExecSyncRunner(
+        config.deployment.workers.node,
+        nodeWorkerRuntimeEnv,
+        () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
+        packageState.reserveChildAdmission,
+      ),
+    },
+  );
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');
@@ -756,5 +789,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, 'Workbench owner failed and cleanup also failed');
+  } finally {
+    workerBridge.dispose();
   }
 }

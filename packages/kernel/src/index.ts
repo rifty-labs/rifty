@@ -43,6 +43,7 @@ export type {
   WorkerEntryDescriptor,
   WorkerExitMessage,
   WorkerInitMessage,
+  WorkerPrewarmMessage,
   WorkerSpawnSpec,
   WorkerStdioPorts,
 } from './worker-entry.ts';
@@ -60,7 +61,12 @@ export {
   setKernelFatalStatusHook,
 } from './kernel-hooks.ts';
 
-// ADR-0011 phase 2 — kernel.spawnWorker allocator + host-side URL setter.
+export {
+  type KernelWorkerHostHooks,
+  type WorkerLike,
+  getKernelWorkerHostHooks,
+  setKernelWorkerHostHooks,
+} from './worker-like.ts';
 export { getKernelWorkerUrl } from './kernel-worker.ts';
 export { setKernelWorkerUrl, spawnKernelWorker } from './spawn-worker.ts';
 export type {
@@ -116,10 +122,18 @@ export {
   type KernelSyncCall,
   hasSpawnedWorker,
   markRealmExiting,
+  publishKernelDirectOwnerSyncApi,
   publishKernelEntryBootstrap,
+  publishKernelOwnerBridgePort,
   publishKernelProcessSpec,
   publishKernelSyncApi,
+  publishPrecompiledSqliteWasm,
+  publishSqliteEpochSab,
+  readKernelDirectOwnerSyncApi,
   readKernelEntryBootstrap,
+  readKernelOwnerBridgePort,
   readKernelProcessSpec,
   readKernelSyncApi,
+  readPrecompiledSqliteWasm,
+  readSqliteEpochSab,
 } from './shared-globals.ts';

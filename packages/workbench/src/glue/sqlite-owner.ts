@@ -82,7 +82,7 @@ function requestOf(raw: unknown, caller?: SyncRpcCallerContext) {
   return { req, signal: caller.detached };
 }
 
-interface Handle {
+export interface SqliteLockHandle {
   path: string;
   signal: AbortSignal;
   ino: number;
@@ -90,8 +90,44 @@ interface Handle {
   close: () => void;
 }
 
+export interface SqliteOwnerTable {
+  readonly handles: Map<number, SqliteLockHandle>;
+  readonly openedPaths: Set<string>;
+  readonly epochSab: SharedArrayBuffer | null;
+  nextId(): number;
+  lock(file: SqliteLockHandle, level: number): number;
+  currentEpoch(): number;
+  bumpEpoch(): number;
+}
+
+export function createSqliteOwnerTable(): SqliteOwnerTable {
+  const handles = new Map<number, SqliteLockHandle>();
+  const openedPaths = new Set<string>();
+  const epochSab =
+    typeof SharedArrayBuffer === 'function' && globalThis.crossOriginIsolated !== false
+      ? new SharedArrayBuffer(4)
+      : null;
+  const epochView = epochSab ? new Int32Array(epochSab) : null;
+  let localEpoch = 1;
+  if (epochView) Atomics.store(epochView, 0, 1);
+  let next = 0;
+  return {
+    handles,
+    openedPaths,
+    epochSab,
+    nextId: () => ++next,
+    lock: (file, level) => lock(handles, file, level),
+    currentEpoch: () => (epochView ? Atomics.load(epochView, 0) : localEpoch),
+    bumpEpoch: () => {
+      if (epochView) return (Atomics.add(epochView, 0, 1) + 1) | 0;
+      localEpoch = (localEpoch + 1) | 0;
+      return localEpoch;
+    },
+  };
+}
+
 // SQLite rollback file locks: NONE=0, SHARED=1, RESERVED=2, PENDING=3, EXCLUSIVE=4.
-function lock(handles: Map<number, Handle>, file: Handle, level: number) {
+function lock(handles: Map<number, SqliteLockHandle>, file: SqliteLockHandle, level: number) {
   if (level !== 1 && level !== 2 && level !== 4) throw Error('Invalid SQLite lock level');
   if (level <= file.level) return 0;
   if (level > 1 && !file.level) throw Error('SQLite lock upgrade without SHARED');
@@ -113,10 +149,11 @@ export function installSqliteOwner(
   dispatcher: SyncRpcDispatcher,
   getFs: () => FsSync,
   guard?: VfsMutationGuard,
-) {
+  sharedTable?: SqliteOwnerTable,
+): SqliteOwnerTable {
   // Paths can be renamed or reused. Only the inode identifies competing locks.
-  const handles = new Map<number, Handle>();
-  let nextId = 0;
+  const table = sharedTable ?? createSqliteOwnerTable();
+  const { handles } = table;
   const handle = (raw: unknown, caller?: SyncRpcCallerContext) => {
     // An upstream detach has already closed the entire subtree.
     if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
@@ -132,10 +169,12 @@ export function installSqliteOwner(
       if (typeof req.create !== 'boolean' || typeof req.exclusive !== 'boolean')
         throw Error('Invalid SQLite flags');
       const open = () => {
+        table.openedPaths.add(path);
         const stat = fs.statSyncOrNull(path);
         if (!stat) {
           if (!req.create) throw Error('Missing SQLite file');
           fs.writeFileSync(path, new Uint8Array());
+          table.bumpEpoch();
         } else if (req.exclusive || !stat.isFile) throw Error('Cannot open SQLite file');
         const ino = (stat ?? fs.statSync(path)).metadata?.ino;
         if (ino === undefined) throw Error('SQLite requires file identity');
@@ -143,7 +182,7 @@ export function installSqliteOwner(
       };
       const register = (ino: number) => {
         signal.throwIfAborted();
-        const id = ++nextId;
+        const id = table.nextId();
         const close = () => {
           signal.removeEventListener('abort', close);
           handles.delete(id);
@@ -165,6 +204,7 @@ export function installSqliteOwner(
         signal.throwIfAborted();
         if (fs.lstatSync(path).metadata?.ino !== ino) throw Error('SQLite journal replaced');
         fs.rmSync(path, { force: false });
+        table.bumpEpoch();
         return fs.syncFile(path)?.then(() => 0) ?? 0;
       });
     }
@@ -185,7 +225,9 @@ export function installSqliteOwner(
       case 'write':
         return mutate(() => {
           current();
-          return fs.writeFileRangeSync(path, req.data, req.offset);
+          const n = fs.writeFileRangeSync(path, req.data, req.offset);
+          table.bumpEpoch();
+          return n;
         });
       case 'size':
         return current().size;
@@ -212,6 +254,7 @@ export function installSqliteOwner(
           if (old === undefined) throw Error('Missing SQLite size');
           if (size < old) fs.writeFileSync(path, fs.readFileRangeSync(path, 0, size));
           if (size > old) fs.writeFileRangeSync(path, new Uint8Array(1), size - 1);
+          table.bumpEpoch();
           return 0;
         });
       default:
@@ -219,6 +262,7 @@ export function installSqliteOwner(
     }
   };
   dispatcher.register(METHOD, handle, { decodeBinaryRequest });
+  return table;
 }
 
 /** Nested Workers share their parent's upstream attachment. Only the owner decides locks. */

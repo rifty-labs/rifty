@@ -19,16 +19,68 @@
  * ADR-0615 pairs the existing sql.js glue with our VFS-capable binary.
  */
 import initSqlJs from 'sql.js';
-import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import type { SqlJsConfig, SqlJsStatic, SqlValue } from 'sql.js';
 import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
 export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
+export interface SqliteRemoteRunResult {
+  readonly lastInsertRowid: number;
+  readonly changes: number;
+}
+
+export type SqliteRemoteRow = Record<string, SqlValue> | SqlValue[];
+
+export interface SqliteRemoteStatement {
+  all(
+    params: readonly unknown[],
+    returnArrays: boolean,
+    allowBareNamed: boolean,
+  ): SqliteRemoteRow[];
+  get(
+    params: readonly unknown[],
+    returnArrays: boolean,
+    allowBareNamed: boolean,
+  ): SqliteRemoteRow | undefined;
+  run(params: readonly unknown[], allowBareNamed: boolean): SqliteRemoteRunResult;
+  iterate(
+    params: readonly unknown[],
+    returnArrays: boolean,
+    allowBareNamed: boolean,
+  ): IterableIterator<SqliteRemoteRow>;
+}
+
+export interface SqliteRemoteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteRemoteStatement;
+  close(): void;
+}
+
+export interface SqliteRemoteDatabaseHost {
+  open(
+    filename: string,
+    options: {
+      readonly timeout: number;
+      readonly readOnly: boolean;
+      readonly enableForeignKeyConstraints: boolean;
+    },
+  ): SqliteRemoteDatabase | null;
+}
+
 let wasm: WebAssembly.Exports | undefined;
 let fileHost: SqliteFileHost | undefined;
+let remoteDatabaseHost: SqliteRemoteDatabaseHost | undefined;
 let openFile: ReturnType<typeof registerFileVfs> | undefined;
 
 export function setSqliteFileHost(host: SqliteFileHost): void {
   fileHost = host;
+}
+
+export function setSqliteRemoteDatabaseHost(host: SqliteRemoteDatabaseHost | undefined): void {
+  remoteDatabaseHost = host;
+}
+
+export function getSqliteRemoteDatabaseHost(): SqliteRemoteDatabaseHost | undefined {
+  return remoteDatabaseHost;
 }
 
 export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
@@ -145,7 +197,7 @@ export function initSqliteEngine(config?: SqlJsConfig): Promise<SqlJsStatic> {
  * @returns The ready {@link SqlJsStatic} engine handle.
  */
 export function initSqliteEngineSync(
-  wasmBytes: ArrayBuffer | Uint8Array,
+  wasmBytes: ArrayBuffer | Uint8Array | WebAssembly.Module,
   config?: SqlJsConfig,
 ): SqlJsStatic {
   if (engine !== undefined) return engine;
@@ -159,10 +211,12 @@ export function initSqliteEngineSync(
     ...config,
     // Own hook LAST so caller config cannot clobber the sync path.
     instantiateWasm(imports, receiveInstance) {
-      // Node's Buffer is typed Uint8Array<ArrayBufferLike>, which TS excludes
-      // from BufferSource; widening cast avoids forcing callers to copy —
-      // wasm compile copies the bytes internally anyway.
-      const module = new WebAssembly.Module(wasmBytes as BufferSource);
+      // Reuse a precompiled WebAssembly.Module when supplied (e.g. shared across Workers),
+      // else compile synchronously from raw bytes.
+      const module =
+        wasmBytes instanceof WebAssembly.Module
+          ? wasmBytes
+          : new WebAssembly.Module(wasmBytes as BufferSource);
       const instance = new WebAssembly.Instance(module, imports);
       wasm = instance.exports;
       receiveInstance(instance);
@@ -188,7 +242,7 @@ export function initSqliteEngineSync(
  * Provider of `sql-wasm.wasm` bytes for on-demand sync bring-up. Called at
  * most once, on the first `require('node:sqlite')` with the engine not ready.
  */
-export type SqliteWasmBytesProvider = () => ArrayBuffer | Uint8Array;
+export type SqliteWasmBytesProvider = () => ArrayBuffer | Uint8Array | WebAssembly.Module;
 
 let syncBytesProvider: SqliteWasmBytesProvider | undefined;
 

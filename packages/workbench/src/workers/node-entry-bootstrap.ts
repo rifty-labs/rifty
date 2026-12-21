@@ -9,7 +9,15 @@
  * top-level await, so it is evaluated before the program starts.
  */
 
-const { runNodeEntryBootstrap } = await import('./node-entry-main.ts');
-await runNodeEntryBootstrap();
+// Capture prewarm mode synchronously before any `await` so an `init` arriving
+// mid-import never triggers a duplicate `runNodeEntryBootstrap()`.
+const prewarming = (globalThis as { __riftyPrewarmMode__?: boolean }).__riftyPrewarmMode__ === true;
+const mod = await import('./node-entry-main.ts');
 
-export {};
+export function runPrewarmedEntry(): Promise<void> {
+  return mod.runNodeEntryBootstrap();
+}
+
+if (!prewarming) {
+  await mod.runNodeEntryBootstrap();
+}

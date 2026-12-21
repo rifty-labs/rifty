@@ -24,12 +24,16 @@
 // TODO(backlog: net/sqlite-registration-path) — exact node:sqlite builtin registration module path
 import type { BuiltinGroup } from '@riftydev/io';
 import { DatabaseSync } from './database-sync.ts';
-import { ensureSqliteEngineFromProvider } from './engine.ts';
+import { ensureSqliteEngineFromProvider, getSqliteRemoteDatabaseHost } from './engine.ts';
 
 export const sqliteBuiltins: BuiltinGroup = {
   builtins: {
     sqlite: () => {
-      ensureSqliteEngineFromProvider();
+      // When file-backed databases are served by the owner's single SQLite engine,
+      // defer local WASM bring-up until a realm actually opens a local (:memory:) DB.
+      if (getSqliteRemoteDatabaseHost() === undefined) {
+        ensureSqliteEngineFromProvider();
+      }
       return { DatabaseSync };
     },
   },

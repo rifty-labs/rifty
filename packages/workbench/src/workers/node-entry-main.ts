@@ -31,7 +31,15 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
+import {
+  getKernelDispatcher,
+  globalProcessManager,
+  readKernelDirectOwnerSyncApi,
+  readKernelOwnerBridgePort,
+  readKernelSyncApi,
+  readPrecompiledSqliteWasm,
+  readSqliteEpochSab,
+} from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -56,12 +64,21 @@ import {
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
+  installEsmTransformCacheRelay,
+  installRemoteEsmTransformCache,
+} from '../glue/esm-transform-cache.ts';
+import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installChildWorkerBridge } from '../glue/owner-worker-bridge.ts';
+import { installRemoteSqliteDatabaseHost, installSqliteDbRelay } from '../glue/sqlite-db-client.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
-import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
+import {
+  installSqliteWasmSyncProvider,
+  setPrecompiledSqliteWasmModule,
+} from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runShProcess } from './node-entry-sh.ts';
@@ -75,9 +92,36 @@ import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 // The rest came with this realm's kernel worker entry.
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
+/**
+ * Coherent Workbench browser-container parallelism budget (like cgroups/Docker `--cpus=4`):
+ * caps `navigator.hardwareConcurrency` (which `os.availableParallelism()` and `os.cpus()` read)
+ * so worker pools (e.g. pnpm) don't spawn 19+ heavy Web Workers on high-core hosts against a
+ * single-threaded owner VFS. Never inflates above actual host cores.
+ */
+const WORKBENCH_CONTAINER_MAX_PARALLELISM = 4;
+
+function applyContainerParallelismBudget(): void {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.hardwareConcurrency === 'number' &&
+    navigator.hardwareConcurrency > WORKBENCH_CONTAINER_MAX_PARALLELISM
+  ) {
+    try {
+      Object.defineProperty(navigator, 'hardwareConcurrency', {
+        get: () => WORKBENCH_CONTAINER_MAX_PARALLELISM,
+        enumerable: true,
+        configurable: true,
+      });
+    } catch {
+      // ignore if host locked navigator
+    }
+  }
+}
+
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
   assertSingleRuntimeRealm();
+  applyContainerParallelismBudget();
   const proc = globalThis.process;
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
@@ -112,15 +156,26 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // ADR-0150: a supervised child that reads the owner fs over sync-RPC makes the
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
+  // Nested worker_threads receive a direct 1-hop owner SAB ring (`directOwnerApi`)
+  // bypassing the parent Worker for all FS, SQLite, twin and cache RPCs.
+  const ownerBridgePort = readKernelOwnerBridgePort();
+  if (ownerBridgePort !== null) {
+    installChildWorkerBridge(ownerBridgePort);
+  }
+  const precompiledSqliteWasm = readPrecompiledSqliteWasm();
+  if (precompiledSqliteWasm !== null) {
+    setPrecompiledSqliteWasmModule(precompiledSqliteWasm);
+  }
   let twins: { twinSubstitution?: TwinSubstitution } = {};
   if (launch.remoteFs) {
     const syncApi = readKernelSyncApi();
     if (syncApi === null) {
       throw new Error('node-entry: remote owner fs requested but no kernel sync call published');
     }
+    const ownerApi = readKernelDirectOwnerSyncApi() ?? syncApi;
     const remoteFs = installNodeEntryRemoteFs(
-      syncApi.call,
-      syncApi.callBinary,
+      ownerApi.call,
+      ownerApi.callBinary,
       launch.remoteFsRoot,
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
@@ -130,17 +185,27 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
-    const options = nodeEntryTwins(syncApi.call, entryPath);
+    const options = nodeEntryTwins(ownerApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure'])
-      getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
+      getKernelDispatcher().register(method, (request) => ownerApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
-    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
+    installEsmTransformCacheRelay(getKernelDispatcher(), ownerApi);
+    installRemoteEsmTransformCache(ownerApi);
+    installSqliteRelay(getKernelDispatcher(), sqliteCall(ownerApi));
+    installSqliteDbRelay(getKernelDispatcher(), ownerApi);
     installSqliteFiles(
-      sqliteCall(syncApi),
+      sqliteCall(ownerApi),
       launch.remoteFsRoot,
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
+    );
+    installRemoteSqliteDatabaseHost(
+      ownerApi,
+      launch.remoteFsRoot,
+      launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
+      readSqliteEpochSab(),
     );
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),

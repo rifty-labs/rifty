@@ -6,6 +6,8 @@
  * Worker boundary as opaque.
  */
 
+import type { SyncRpcCallerContext } from './ipc/sync-dispatch.ts';
+
 /**
  * Structural subset of DOM `Worker` that `spawnKernelWorker` touches.
  * Declared here so it's testable in Node (no `Worker` global) without a
@@ -21,7 +23,18 @@ export interface WorkerLike {
 /** Test-only factory: substitutes a stub for `new Worker(url, opts)`. */
 export type WorkerFactory = (url: string | URL) => WorkerLike;
 
+/** Host-installed worker acquisition & init hooks (e.g. standby pool / owner bridge). */
+export interface KernelWorkerHostHooks {
+  acquireWorker?(url: string | URL, entryUrl?: string): WorkerLike;
+  prepareInit?(
+    init: Record<string, unknown>,
+    transfer: Transferable[],
+    callerContext: SyncRpcCallerContext,
+  ): void;
+}
+
 let workerFactoryForTests: WorkerFactory | null = null;
+let workerHostHooks: KernelWorkerHostHooks | null = null;
 
 /** Test-only: install a stub factory used in place of `new Worker(...)`. */
 export function setWorkerFactoryForTests(factory: WorkerFactory): void {
@@ -33,12 +46,24 @@ export function clearWorkerFactoryForTests(): void {
   workerFactoryForTests = null;
 }
 
+/** Host-side hook for pre-warmed standby workers and direct owner-bridge channels. */
+export function setKernelWorkerHostHooks(hooks: KernelWorkerHostHooks | null): void {
+  workerHostHooks = hooks;
+}
+
+export function getKernelWorkerHostHooks(): KernelWorkerHostHooks | null {
+  return workerHostHooks;
+}
+
 /**
  * Construct a {@link WorkerLike}: the test stub if installed via
- * {@link setWorkerFactoryForTests}, else a real DOM `Worker` (which must
- * exist in the runtime calling `spawnKernelWorker`).
+ * {@link setWorkerFactoryForTests}, else the host hook if installed, else a
+ * real DOM `Worker` (which must exist in the runtime calling `spawnKernelWorker`).
  */
-export function makeKernelWorker(url: string | URL): WorkerLike {
+export function makeKernelWorker(url: string | URL, entryUrl?: string): WorkerLike {
   if (workerFactoryForTests !== null) return workerFactoryForTests(url);
+  if (workerHostHooks?.acquireWorker !== undefined) {
+    return workerHostHooks.acquireWorker(url, entryUrl);
+  }
   return new Worker(url, { type: 'module' }) as unknown as WorkerLike;
 }

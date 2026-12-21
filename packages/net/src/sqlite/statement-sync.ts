@@ -20,6 +20,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { BindParams, Database, ParamsObject, SqlValue, Statement } from 'sql.js';
+import type { SqliteRemoteStatement } from './engine.ts';
 
 /**
  * A single result row, object-keyed (Node default) or a bare value tuple (after
@@ -102,9 +103,11 @@ function guardSafeInteger(value: SqlValue): SqlValue {
  */
 export class StatementSync {
   /** Owning sql.js database — for `last_insert_rowid()` / `getRowsModified()`. */
-  readonly #db: Database;
+  readonly #db: Database | undefined;
 
-  readonly #stmt: Statement;
+  readonly #stmt: Statement | undefined;
+
+  readonly #remote: SqliteRemoteStatement | undefined;
 
   /** `true`: rows are bare value tuples; `false` (default): object-keyed. */
   #returnArrays = false;
@@ -116,9 +119,10 @@ export class StatementSync {
    */
   #allowBareNamedParameters = true;
 
-  constructor(db: Database, stmt: Statement) {
+  constructor(db?: Database, stmt?: Statement, remote?: SqliteRemoteStatement) {
     this.#db = db;
     this.#stmt = stmt;
+    this.#remote = remote;
   }
 
   /**
@@ -166,6 +170,9 @@ export class StatementSync {
    * @returns Rows; `[]` when none match.
    */
   all(...params: StatementParam[]): ResultRow[] {
+    if (this.#remote !== undefined) {
+      return this.#remote.all(params, this.#returnArrays, this.#allowBareNamedParameters);
+    }
     return Array.from(this.iterate(...params));
   }
 
@@ -177,6 +184,9 @@ export class StatementSync {
    * @returns The first row, or `undefined`.
    */
   get(...params: StatementParam[]): ResultRow | undefined {
+    if (this.#remote !== undefined) {
+      return this.#remote.get(params, this.#returnArrays, this.#allowBareNamedParameters);
+    }
     // Returning from the loop resets the cursor, including when row conversion throws.
     for (const row of this.iterate(...params)) return row;
     return undefined;
@@ -192,16 +202,21 @@ export class StatementSync {
    * @returns An iterator over rows in cursor order.
    */
   *iterate(...params: StatementParam[]): IterableIterator<ResultRow> {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
+    if (this.#remote !== undefined) {
+      yield* this.#remote.iterate(params, this.#returnArrays, this.#allowBareNamedParameters);
+      return;
+    }
+    const stmt = this.#stmt!;
+    stmt.reset();
+    stmt.bind(this.#bindParams(params));
     try {
-      while (this.#stmt.step()) {
+      while (stmt.step()) {
         yield this.#readRow();
       }
     } finally {
       // Reset even on early abandon (`break`/`return` runs `finally`) to keep the
       // prepared statement reusable.
-      this.#stmt.reset();
+      stmt.reset();
     }
   }
 
@@ -214,17 +229,22 @@ export class StatementSync {
    * @returns `{ lastInsertRowid, changes }`.
    */
   run(...params: StatementParam[]): RunResult {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
+    if (this.#remote !== undefined) {
+      return this.#remote.run(params, this.#allowBareNamedParameters);
+    }
+    const db = this.#db!;
+    const stmt = this.#stmt!;
+    stmt.reset();
+    stmt.bind(this.#bindParams(params));
     // Step to completion, discarding rows: a single step suffices for DML, loop
     // defensively in case the statement yields rows.
     try {
-      while (this.#stmt.step()) {}
+      while (stmt.step()) {}
     } finally {
-      this.#stmt.reset();
+      stmt.reset();
     }
-    const changes = this.#db.getRowsModified();
-    const rowidResult = this.#db.exec('SELECT last_insert_rowid()');
+    const changes = db.getRowsModified();
+    const rowidResult = db.exec('SELECT last_insert_rowid()');
     const lastInsertRowid = Number(rowidResult[0]?.values[0]?.[0] ?? 0);
     return { lastInsertRowid, changes };
   }
@@ -309,10 +329,11 @@ export class StatementSync {
    * a silent precision lie (ADR-0065 finding #2).
    */
   #readRow(): ResultRow {
+    const stmt = this.#stmt!;
     if (this.#returnArrays) {
-      return this.#stmt.get().map(guardSafeInteger);
+      return stmt.get().map(guardSafeInteger);
     }
-    const obj = this.#stmt.getAsObject();
+    const obj = stmt.getAsObject();
     for (const key of Object.keys(obj)) {
       obj[key] = guardSafeInteger(obj[key] as SqlValue);
     }

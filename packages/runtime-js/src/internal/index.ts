@@ -118,7 +118,12 @@ export {
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
 export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
-export { createModuleLoader } from '../module-loader/loader.ts';
+export {
+  type SharedEsmTransformCache,
+  createModuleLoader,
+  setSharedEsmTransformCache,
+} from '../module-loader/loader.ts';
+export type { PreparedEsmTransform } from '../module-loader/esm-job-types.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,

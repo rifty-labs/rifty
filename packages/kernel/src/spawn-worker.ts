@@ -25,7 +25,7 @@ import type {
   WorkerSpawnSpec,
   WorkerStdioPorts,
 } from './worker-entry.ts';
-import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
+import { type WorkerLike, getKernelWorkerHostHooks, makeKernelWorker } from './worker-like.ts';
 import { startWorkerProcess } from './worker-process.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import type { WorkerInput } from './worker-stdin.ts';
@@ -431,7 +431,7 @@ export function spawnWithWorkerInput(
     };
 
     markWorkerSpawned();
-    worker = makeKernelWorker(url);
+    worker = makeKernelWorker(url, entry.kind === 'url' ? entry.url : undefined);
     dispatcher = getKernelDispatcher();
     callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
@@ -445,13 +445,17 @@ export function spawnWithWorkerInput(
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
     const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
-    worker.postMessage(pageHeapSizeLimit === undefined ? init : { ...init, pageHeapSizeLimit }, [
+    const wireInit: Record<string, unknown> =
+      pageHeapSizeLimit === undefined ? { ...init } : { ...init, pageHeapSizeLimit };
+    const transferList: Transferable[] = [
       childPorts.stdout,
       childPorts.stderr,
       childPorts.stdin,
       childPorts.ipc,
       ...(spec.transfer ?? []),
-    ]);
+    ];
+    getKernelWorkerHostHooks()?.prepareInit?.(wireInit, transferList, callerContext);
+    worker.postMessage(wireInit, transferList);
 
     for (const [type, listener] of lifecycleListeners) {
       worker.addEventListener(type, listener);

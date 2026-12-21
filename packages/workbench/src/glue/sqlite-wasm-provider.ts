@@ -11,6 +11,41 @@
  */
 import { setSqliteEngineSyncProvider } from '@riftydev/net/sqlite/engine';
 
+let precompiledModule: WebAssembly.Module | undefined;
+let preloadPromise: Promise<WebAssembly.Module> | undefined;
+
+export function setPrecompiledSqliteWasmModule(mod: WebAssembly.Module): void {
+  precompiledModule = mod;
+}
+
+export function getPrecompiledSqliteWasmModule(): WebAssembly.Module | undefined {
+  return precompiledModule;
+}
+
+/**
+ * Fetch and compile `sql-wasm.wasm` once asynchronously so the compiled
+ * `WebAssembly.Module` can be reused in the owner and shared with Workers via
+ * structured clone without per-Worker sync XHR or recompilation.
+ */
+export function preloadSqliteWasmModule(url: string): Promise<WebAssembly.Module> {
+  if (precompiledModule !== undefined) return Promise.resolve(precompiledModule);
+  if (preloadPromise !== undefined) return preloadPromise;
+  preloadPromise = (async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`node:sqlite wasm fetch failed: HTTP ${response.status} for ${url}`);
+    }
+    const bytes = await response.arrayBuffer();
+    const mod = await WebAssembly.compile(bytes);
+    precompiledModule = mod;
+    return mod;
+  })();
+  preloadPromise.catch(() => {
+    preloadPromise = undefined;
+  });
+  return preloadPromise;
+}
+
 export function fetchWasmBytesSync(url: string): Uint8Array {
   const xhr = new XMLHttpRequest();
   xhr.open('GET', url, false);
@@ -31,5 +66,5 @@ export function installSqliteWasmSyncProvider(url: string | undefined): void {
   if (typeof url !== 'string' || url.trim().length === 0) {
     throw new Error('node:sqlite wasm URL must be non-empty');
   }
-  setSqliteEngineSyncProvider(() => fetchWasmBytesSync(url));
+  setSqliteEngineSyncProvider(() => precompiledModule ?? fetchWasmBytesSync(url));
 }

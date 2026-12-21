@@ -56,9 +56,13 @@ import {
   type KernelSyncBinaryCall,
   type KernelSyncCall,
   isExitingLeaf,
+  publishKernelDirectOwnerSyncApi,
   publishKernelEntryBootstrap,
+  publishKernelOwnerBridgePort,
   publishKernelProcessSpec,
   publishKernelSyncApi,
+  publishPrecompiledSqliteWasm,
+  publishSqliteEpochSab,
   readKernelSyncApi,
 } from './shared-globals.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
@@ -166,6 +170,19 @@ export interface WorkerSpawnSpec {
 export interface WorkerInitMessage {
   readonly type: 'init';
   readonly spec: WorkerSpawnSpec;
+  readonly directOwnerRing?: SharedArrayBuffer;
+  readonly directOwnerRingCapacity?: number;
+  readonly ownerBridgePort?: MessagePort;
+  readonly sqliteWasmModule?: WebAssembly.Module;
+  readonly sqliteEpochSab?: SharedArrayBuffer;
+}
+
+/** Optional prewarm wire message sent to virgin standby workers before `init`. */
+export interface WorkerPrewarmMessage {
+  readonly type: 'prewarm';
+  readonly url: string;
+  readonly sqliteWasmModule?: WebAssembly.Module;
+  readonly sqliteEpochSab?: SharedArrayBuffer;
 }
 
 /** Exit wire message. The worker posts exactly one of these before close. */
@@ -246,8 +263,25 @@ function publishProcessSpec(spec: WorkerSpawnSpec): void {
   publishKernelProcessSpec(out);
 }
 
+function indirectDynamicImport(url: string): Promise<unknown> {
+  // biome-ignore lint/security/noGlobalEval: indirect eval hides the import() literal from bundler static analysis — intentional, see comment below
+  // biome-ignore lint/style/noCommaOperator: (0, eval) is the standard idiom for indirect eval — avoids direct `eval` name which some bundlers still detect
+  const indirectImport = (0, eval)('u => import(u)') as (u: string) => Promise<unknown>;
+  return indirectImport(url);
+}
+
+let prewarmedEntryUrl: string | null = null;
+let prewarmedEntryPromise: Promise<unknown> | null = null;
+
 async function runEntry(entry: WorkerEntryDescriptor): Promise<void> {
   if (entry.kind === 'url') {
+    if (prewarmedEntryUrl === entry.url && prewarmedEntryPromise !== null) {
+      const mod = (await prewarmedEntryPromise) as { runPrewarmedEntry?: () => Promise<void> };
+      if (typeof mod?.runPrewarmedEntry === 'function') {
+        await mod.runPrewarmedEntry();
+        return;
+      }
+    }
     // Import via an indirectly-eval'd importer so NO bundler's static dynamic-
     // import analysis sees a literal `import(<var>)` here. The kernel is layer-0
     // and bundler-agnostic: a literal variable import() lets a bundler/dev-server
@@ -259,10 +293,7 @@ async function runEntry(entry: WorkerEntryDescriptor): Promise<void> {
     // (CSP: this realm already permits eval — see the new AsyncFunction below.)
     // Cost: the eval'd importer carries no source map for this one import call —
     // acceptable, the imported entry is the realm bootstrap (infra), not user code.
-    // biome-ignore lint/security/noGlobalEval: indirect eval hides the import() literal from bundler static analysis — intentional, see comment above
-    // biome-ignore lint/style/noCommaOperator: (0, eval) is the standard idiom for indirect eval — avoids direct `eval` name which some bundlers still detect
-    const indirectImport = (0, eval)('u => import(u)') as (u: string) => Promise<unknown>;
-    await indirectImport(entry.url);
+    await indirectDynamicImport(entry.url);
     return;
   }
   // Compile via `new AsyncFunction(code)` so top-level await works; append a
@@ -495,9 +526,31 @@ export function installWorkerEntry(
   const postToParent = target.postMessage.bind(target);
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
-    const msg = ev.data as
+    const raw = ev.data as
       | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+      | WorkerPrewarmMessage
       | undefined;
+    if (raw && raw.type === 'prewarm') {
+      if (raw.sqliteWasmModule instanceof WebAssembly.Module) {
+        publishPrecompiledSqliteWasm(raw.sqliteWasmModule);
+      }
+      if (
+        typeof SharedArrayBuffer === 'function' &&
+        raw.sqliteEpochSab instanceof SharedArrayBuffer
+      ) {
+        publishSqliteEpochSab(raw.sqliteEpochSab);
+      }
+      if (typeof raw.url === 'string' && prewarmedEntryUrl === null) {
+        (globalThis as { __riftyPrewarmMode__?: boolean }).__riftyPrewarmMode__ = true;
+        prewarmedEntryUrl = raw.url;
+        prewarmedEntryPromise = indirectDynamicImport(raw.url).catch(() => {
+          prewarmedEntryUrl = null;
+          prewarmedEntryPromise = null;
+        });
+      }
+      return;
+    }
+    const msg = raw;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
     target.removeEventListener('message', onMessage as unknown as EventListener);
@@ -527,6 +580,29 @@ export function installWorkerEntry(
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
         publishSyncCallShim(ring);
+        if (msg.directOwnerRing instanceof SharedArrayBuffer) {
+          const directRing = SabRing.attach(
+            msg.directOwnerRing,
+            msg.directOwnerRingCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
+          );
+          const directClient = new SyncRpcClient(directRing);
+          publishKernelDirectOwnerSyncApi({
+            call: (method, payload) => directClient.call(method, payload),
+            callBinary: (method, payload) => directClient.callBinary(method, payload),
+          });
+        } else {
+          publishKernelDirectOwnerSyncApi(null);
+        }
+        publishKernelOwnerBridgePort(msg.ownerBridgePort ?? null);
+        if (msg.sqliteWasmModule instanceof WebAssembly.Module) {
+          publishPrecompiledSqliteWasm(msg.sqliteWasmModule);
+        }
+        if (
+          typeof SharedArrayBuffer === 'function' &&
+          msg.sqliteEpochSab instanceof SharedArrayBuffer
+        ) {
+          publishSqliteEpochSab(msg.sqliteEpochSab);
+        }
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },

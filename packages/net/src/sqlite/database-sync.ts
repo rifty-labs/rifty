@@ -18,7 +18,12 @@
  */
 import { bytesToString } from '@riftydev/io';
 import type { Database } from 'sql.js';
-import { openSqliteDatabase } from './engine.ts';
+import {
+  type SqliteRemoteDatabase,
+  ensureSqliteEngineFromProvider,
+  getSqliteRemoteDatabaseHost,
+  openSqliteDatabase,
+} from './engine.ts';
 import { StatementSync } from './statement-sync.ts';
 
 /**
@@ -66,6 +71,8 @@ export class DatabaseSync {
 
   /** Live sql.js database, or `undefined` when not open (closed / `open:false`). */
   #db: Database | undefined;
+  /** Owner-hosted remote database handle when served via `sqlite.db`. */
+  #remoteDb: SqliteRemoteDatabase | undefined;
 
   /**
    * @param filename - Guest database path or `:memory:`.
@@ -106,11 +113,36 @@ export class DatabaseSync {
    * `ERR_INVALID_STATE` (`database is already open`).
    */
   open(): void {
-    if (this.#db !== undefined) {
+    if (this.#db !== undefined || this.#remoteDb !== undefined) {
       const err = new Error('database is already open') as Error & { code: string };
       err.code = 'ERR_INVALID_STATE';
       throw err;
     }
+    const remoteHost = getSqliteRemoteDatabaseHost();
+    if (remoteHost !== undefined) {
+      if (
+        !Number.isInteger(this.#timeout) ||
+        this.#timeout < -2147483648 ||
+        this.#timeout > 2147483647
+      ) {
+        throw Object.assign(new TypeError('The "options.timeout" argument must be an integer.'), {
+          code: 'ERR_INVALID_ARG_TYPE',
+        });
+      }
+      if (typeof this.#filename !== 'string' || this.#filename.includes('\0')) {
+        throw Object.assign(new TypeError('Invalid SQLite path'), { code: 'ERR_INVALID_ARG_TYPE' });
+      }
+      const remote = remoteHost.open(this.#filename, {
+        timeout: this.#timeout,
+        readOnly: this.#readOnly,
+        enableForeignKeyConstraints: this.#enableForeignKeyConstraints,
+      });
+      if (remote !== null) {
+        this.#remoteDb = remote;
+        return;
+      }
+    }
+    ensureSqliteEngineFromProvider();
     this.#db = openSqliteDatabase(this.#filename, this.#timeout, this.#readOnly);
     this.#db.run(`PRAGMA foreign_keys = ${this.#enableForeignKeyConstraints ? 'ON' : 'OFF'};`);
   }
@@ -129,6 +161,10 @@ export class DatabaseSync {
    *   constructed with `open: false` and not yet opened.
    */
   exec(sql: string): undefined {
+    if (this.#remoteDb !== undefined) {
+      this.#remoteDb.exec(sql);
+      return undefined;
+    }
     if (this.#db === undefined) throw notOpenError();
     this.#db.run(sql);
     return undefined;
@@ -142,6 +178,11 @@ export class DatabaseSync {
    * @throws {Error} `ERR_INVALID_STATE` if already closed / not open.
    */
   close(): void {
+    if (this.#remoteDb !== undefined) {
+      this.#remoteDb.close();
+      this.#remoteDb = undefined;
+      return;
+    }
     if (this.#db === undefined) throw notOpenError();
     this.#db.close();
     this.#db = undefined;
@@ -160,6 +201,9 @@ export class DatabaseSync {
    *   constructed with `open: false` and not yet opened.
    */
   prepare(sql: string): StatementSync {
+    if (this.#remoteDb !== undefined) {
+      return new StatementSync(undefined, undefined, this.#remoteDb.prepare(sql));
+    }
     if (this.#db === undefined) throw notOpenError();
     return new StatementSync(this.#db, this.#db.prepare(sql));
   }

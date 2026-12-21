@@ -117,11 +117,19 @@ export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
 export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
+export const KERNEL_DIRECT_OWNER_SYNC_KEY = '__riftyKernelDirectOwnerSync__' as const;
+export const KERNEL_OWNER_BRIDGE_PORT_KEY = '__riftyKernelOwnerBridgePort__' as const;
+export const KERNEL_PRECOMPILED_SQLITE_WASM_KEY = '__riftyPrecompiledSqliteWasm__' as const;
+export const KERNEL_SQLITE_EPOCH_SAB_KEY = '__riftySqliteEpochSab__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
   [KERNEL_PROCESS_SPEC_KEY]?: KernelProcessSpec;
   [KERNEL_ENTRY_BOOTSTRAP_KEY]?: KernelEntryBootstrapEnvelope | null;
+  [KERNEL_DIRECT_OWNER_SYNC_KEY]?: KernelSyncApi | null;
+  [KERNEL_OWNER_BRIDGE_PORT_KEY]?: MessagePort | null;
+  [KERNEL_PRECOMPILED_SQLITE_WASM_KEY]?: WebAssembly.Module | null;
+  [KERNEL_SQLITE_EPOCH_SAB_KEY]?: SharedArrayBuffer | null;
 }
 
 function asGlobal(): GlobalWithKernelHooks {
@@ -237,6 +245,62 @@ export function publishKernelEntryBootstrap(bootstrap: KernelEntryBootstrapEnvel
 /** Read this entry's bootstrap envelope; `null` when absent or unpublished. */
 export function readKernelEntryBootstrap(): KernelEntryBootstrapEnvelope | null {
   return asGlobal()[KERNEL_ENTRY_BOOTSTRAP_KEY] ?? null;
+}
+
+/** Publish a direct 1-hop owner sync-RPC API (for nested worker_threads bypassing parent relay). */
+export function publishKernelDirectOwnerSyncApi(api: KernelSyncApi | null): void {
+  Object.defineProperty(globalThis, KERNEL_DIRECT_OWNER_SYNC_KEY, {
+    value: api,
+    writable: false,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+export function readKernelDirectOwnerSyncApi(): KernelSyncApi | null {
+  return asGlobal()[KERNEL_DIRECT_OWNER_SYNC_KEY] ?? null;
+}
+
+/** Publish the owner bridge MessagePort used by nested workers to acquire owner-hosted workers. */
+export function publishKernelOwnerBridgePort(port: MessagePort | null): void {
+  Object.defineProperty(globalThis, KERNEL_OWNER_BRIDGE_PORT_KEY, {
+    value: port,
+    writable: false,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+export function readKernelOwnerBridgePort(): MessagePort | null {
+  return asGlobal()[KERNEL_OWNER_BRIDGE_PORT_KEY] ?? null;
+}
+
+/** Publish a pre-compiled sql-wasm.wasm WebAssembly.Module shared from the owner realm. */
+export function publishPrecompiledSqliteWasm(mod: WebAssembly.Module | null): void {
+  Object.defineProperty(globalThis, KERNEL_PRECOMPILED_SQLITE_WASM_KEY, {
+    value: mod,
+    writable: false,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+export function readPrecompiledSqliteWasm(): WebAssembly.Module | null {
+  return asGlobal()[KERNEL_PRECOMPILED_SQLITE_WASM_KEY] ?? null;
+}
+
+/** Publish the owner's 4-byte atomic SQLite write-epoch SharedArrayBuffer. */
+export function publishSqliteEpochSab(sab: SharedArrayBuffer | null): void {
+  Object.defineProperty(globalThis, KERNEL_SQLITE_EPOCH_SAB_KEY, {
+    value: sab,
+    writable: false,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+export function readSqliteEpochSab(): SharedArrayBuffer | null {
+  return asGlobal()[KERNEL_SQLITE_EPOCH_SAB_KEY] ?? null;
 }
 
 /**

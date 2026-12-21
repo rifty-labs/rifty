@@ -110,6 +110,24 @@ export interface ModuleLoader {
   readonly resolver: Resolver;
 }
 
+export interface SharedEsmTransformCache {
+  get(
+    id: string,
+    source: string,
+    markTopLevelAwaits: boolean,
+    compute: () => PreparedEsmTransform,
+  ): PreparedEsmTransform;
+}
+
+let sharedEsmTransformCache: SharedEsmTransformCache | null = null;
+
+/** Install a cross-Worker ESM transform cache (e.g. owner-hosted with single-flight dedup). */
+export function setSharedEsmTransformCache(cache: SharedEsmTransformCache | null): void {
+  sharedEsmTransformCache = cache;
+}
+
+const SHARED_ESM_CACHE_MIN_BYTES = 16_384;
+
 const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
@@ -331,14 +349,21 @@ function createModuleLoaderCore(
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let globalKeyCheck = '';
-    let functionHelper = '';
-    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
-      functionHelper = helperNames.sameLength('Function'.length);
-      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
-    });
-    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
+    const markTopLevelAwaits = !isSharedRealm();
+    const compute = (): PreparedEsmTransform => {
+      let globalKeyCheck = '';
+      let functionHelper = '';
+      const transformed = transformEsm(source, id, markTopLevelAwaits, (program, helperNames) => {
+        globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+        functionHelper = helperNames.sameLength('Function'.length);
+        return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+      });
+      return { transformed, globalKeyCheck, functionHelper };
+    };
+    const prepared =
+      sharedEsmTransformCache !== null && source.length >= SHARED_ESM_CACHE_MIN_BYTES
+        ? sharedEsmTransformCache.get(id, source, markTopLevelAwaits, compute)
+        : compute();
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };
