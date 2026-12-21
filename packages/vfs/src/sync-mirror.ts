@@ -23,6 +23,7 @@ import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
+import { VFS_P } from './vfs-nodes.ts';
 
 export type { FsSync };
 
@@ -258,6 +259,17 @@ export function syncStore(): FsSync {
 }
 
 const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
+/**
+ * Freshly-copied whole-file buffers handed out by {@link copyOnReadFs}, tracked via load-time
+ * primordial WeakSet ops so `fs.readFileSync`/`fs.readFile` can wrap an already-owned buffer
+ * directly as a `Buffer` without a second whole-file allocation (ADR-0626).
+ */
+const ownedReadBytes = new VFS_P.WeakSet<Uint8Array>();
+
+/** Claim (one-shot) a buffer created by {@link copyOnReadFs}; false for any borrowed store buffer. */
+export function consumeOwnedReadBytes(bytes: Uint8Array): boolean {
+  return VFS_P.weakSetDelete(ownedReadBytes, bytes);
+}
 
 /**
  * Untrusted-guest FsSync boundary (ADR-0626): forwards every method to `store` except
@@ -267,7 +279,11 @@ const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
 export function copyOnReadFs(store: FsSync): FsSync {
   return {
     existsSync: (p) => store.existsSync(p),
-    readFileBytesSync: (p) => store.readFileRangeSync(p, 0, MAX_SAFE_INT),
+    readFileBytesSync: (p) => {
+      const out = store.readFileRangeSync(p, 0, MAX_SAFE_INT);
+      VFS_P.weakSetAdd(ownedReadBytes, out);
+      return out;
+    },
     readFileRangeSync: (p, pos, len) => store.readFileRangeSync(p, pos, len),
     writeFileSync: (p, data, mode) => store.writeFileSync(p, data, mode),
     writeFileRangeSync: (p, data, pos) => store.writeFileRangeSync(p, data, pos),

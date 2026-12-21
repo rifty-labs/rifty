@@ -10,7 +10,8 @@ import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.t
 export type PathLike = string | URL | Uint8Array;
 
 export function pathToString(p: PathLike, name = 'path'): string {
-  const str = pathText(p);
+  const raw: unknown = pathText(p);
+  const str = raw instanceof Uint8Array ? bytesToString(raw, 'utf8') : raw;
   if (typeof str !== 'string') {
     throw invalidArgType(
       `"${name}" argument`,

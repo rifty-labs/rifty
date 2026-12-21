@@ -203,6 +203,9 @@ const taByteOffset = Object.getOwnPropertyDescriptor(taProto, 'byteOffset')?.get
 const taByteLength = Object.getOwnPropertyDescriptor(taProto, 'byteLength')?.get as (
   this: Uint8Array,
 ) => number;
+const taLength = Object.getOwnPropertyDescriptor(taProto, 'length')?.get as (
+  this: Uint8Array,
+) => number;
 const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as (
   this: ArrayBuffer,
 ) => number;
@@ -210,10 +213,10 @@ const taTag = Object.getOwnPropertyDescriptor(taProto, Symbol.toStringTag)?.get 
   this: unknown,
 ) => string | undefined;
 
-/** Internal-slot byteLength for genuine TypedArrays, else `.length` for generic ArrayLikes. */
-export function viewByteLength(bytes: ArrayLike<number>): number {
+/** Internal-slot element count for genuine TypedArrays, else `.length` for generic ArrayLikes. */
+export function viewLength(bytes: ArrayLike<number>): number {
   if (bytes !== null && typeof bytes === 'object' && apply(taTag, bytes, []) !== undefined) {
-    return apply(taByteLength, bytes as Uint8Array, []);
+    return apply(taLength, bytes as Uint8Array, []);
   }
   return bytes.length;
 }

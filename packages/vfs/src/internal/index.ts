@@ -28,6 +28,7 @@ export {
   installMemoryFs,
   createMemoryFs,
   copyOnReadFs,
+  consumeOwnedReadBytes,
   MemoryFsSync,
   type MemoryNode,
   syncMirror,

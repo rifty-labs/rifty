@@ -164,8 +164,9 @@ function assertReadRangePrimordial(position: number, length: number): void {
 /**
  * A file. A range write (ADR-0576 §2) extends its bytes in place, in a backing with room, while
  * nothing outside the store holds them: reading {@link data} hands them out, and the next range
- * write copies once. Capture reads `#data` directly via {@link readFileNodeBytes} without touching
- * `FileNode.prototype.data` or releasing `#room`.
+ * write copies once. Internal non-escaping reads (`copyFile`, WeakMap lookups) use
+ * {@link readFileNodeBytes} without releasing `#room`; `describe()` hand-outs use
+ * {@link readFileNodeBytesForExport}, which releases `#room` without touching `FileNode.prototype.data`.
  */
 export class FileNode {
   readonly kind = 'file';

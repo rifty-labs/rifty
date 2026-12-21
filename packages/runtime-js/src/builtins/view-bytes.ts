@@ -24,9 +24,9 @@ const u8Set = NativeUint8Array.prototype.set;
 /** Internal-slot byteLength of a Uint8Array without consulting `%TypedArray%.prototype.length`. */
 export const storeByteLength = (bytes: Uint8Array): number => reflectApply(taByteLength, bytes, []);
 
-/** Copy `src` into `dst` at offset 0 via load-time `Uint8Array.prototype.set`. */
-export const storeBytesSet = (dst: Uint8Array, src: Uint8Array): void => {
-  reflectApply(u8Set, dst, [src]);
+/** Copy `src` into `dst` at `offset` via load-time `Uint8Array.prototype.set`. */
+export const storeBytesSet = (dst: Uint8Array, src: Uint8Array, offset = 0): void => {
+  reflectApply(u8Set, dst, [src, offset]);
 };
 
 /** Independent primordial copy of `src[start..start+len)` without invoking `subarray` or `set`. */

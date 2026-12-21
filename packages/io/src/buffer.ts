@@ -24,7 +24,7 @@ import {
   normalizeEncoding,
   outOfRange,
   resolveEncoding,
-  viewByteLength,
+  viewLength,
 } from './buffer-codec.ts';
 import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
@@ -211,36 +211,37 @@ function ownStore(size: number, refusal: () => RangeError): FastBuffer {
   }
 }
 
-/** io-internal: an own-store copy, as Node's native-made Buffers (`readFile`, sockets, hashes): never the pool. */
+/** io-internal: an own-store copy (`readFile`, sockets, hashes), never the pool. */
 export function unpooledCopy(bytes: ArrayLike<number>): Buffer {
-  const out = new FastBuffer(viewByteLength(bytes));
+  const out = new FastBuffer(viewLength(bytes));
   reflectApply(typedArraySet, out, [bytes]);
   return out;
 }
-/** io-internal: the parts' bytes in one own store, never the pool (Node's native joins: blobs, socket frames). */
+/** io-internal: wrap an already-owned exact-ArrayBuffer Uint8Array as a Buffer with zero copy. */
+export function unpooledWrap(bytes: Uint8Array): Buffer {
+  const own = exactOwnBuffer(bytes);
+  return own !== null ? new FastBuffer(own[0], own[1], own[2]) : unpooledCopy(bytes);
+}
+/** io-internal: the parts' bytes in one own store, never the pool. */
 export function unpooledConcat(list: readonly Uint8Array[]): Buffer {
   let length = 0;
   for (const part of list) length += part.byteLength;
   const out = new FastBuffer(length);
-  let at = 0;
-  for (const part of list) {
+  for (let i = 0, at = 0; i < list.length; i++) {
+    const part = list[i] as Uint8Array;
     reflectApply(typedArraySet, out, [part, at]);
     at += part.byteLength;
   }
   return out;
 }
-/** io-internal: a string's bytes in their own store, as Node's native string writes (`writeSync`, sockets): never the pool. */
-export function unpooledFromString(value: string, encoding: string): Buffer {
-  const bytes = encode(value, resolveEncoding(encoding));
-  const own = exactOwnBuffer(bytes);
-  return own !== null ? new FastBuffer(own[0], own[1], own[2]) : unpooledCopy(bytes);
-}
+/** io-internal: a string's bytes in their own store, never the pool. */
+export const unpooledFromString = (value: string, encoding: string): Buffer =>
+  unpooledWrap(encode(value, resolveEncoding(encoding)));
 
 function validateSize(size: unknown): asserts size is number {
   if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
-  if (!(size >= 0 && size <= kMaxLength)) {
+  if (!(size >= 0 && size <= kMaxLength))
     throw outOfRange('size', `>= 0 && <= ${kMaxLength}`, size);
-  }
 }
 
 function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Encoding): Buffer {

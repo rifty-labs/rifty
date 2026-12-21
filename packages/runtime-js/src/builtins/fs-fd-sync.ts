@@ -24,13 +24,7 @@ import { closeStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts'
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { masked, parseFileMode } from './process-umask.ts';
-import {
-  bytesOf,
-  isView,
-  storeByteLength,
-  storeBytesSet,
-  storeBytesSliceCopy,
-} from './view-bytes.ts';
+import { bytesOf, isView, storeBytesSet } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
 
 export type OpenFlags = string | number;
@@ -287,11 +281,23 @@ export function openPreflight(
 
 export function resizeFile(path: string, len: number): void {
   assertNonNegativeInteger(len, 'len');
-  const current = syncMirror().readFileBytesSync(path);
-  const next = new Uint8Array(len);
-  const copyLen = Math.min(storeByteLength(current), len);
-  if (copyLen > 0) storeBytesSet(next, storeBytesSliceCopy(current, 0, copyLen));
-  syncMirror().writeFileSync(path, next);
+  const mirror = syncMirror();
+  const stat = mirror.statSync(path);
+  if (stat.isDirectory) throw new VfsError('EISDIR', path);
+  const copyLen = Math.min(stat.size ?? 0, len);
+  let next: Uint8Array;
+  if (copyLen === len) {
+    // Shrinking or same size: one isolated range copy straight into the new FileNode.
+    next = mirror.readFileRangeSync(path, 0, len);
+  } else {
+    // Extending: allocate target once and stream existing bytes in 1 MiB isolated chunks.
+    next = new Uint8Array(len);
+    const CHUNK = 1 << 20;
+    for (let off = 0; off < copyLen; off += CHUNK) {
+      storeBytesSet(next, mirror.readFileRangeSync(path, off, Math.min(CHUNK, copyLen - off)), off);
+    }
+  }
+  mirror.writeFileSync(path, next);
 }
 
 export function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: number | null): number {

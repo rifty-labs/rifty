@@ -1063,6 +1063,11 @@ Object.defineProperty(u42, 'pathname', { value: 42 });
 const urlParity = fileURLToPath(u42) === 42;
 let symlinkNumCode = '';
 try { fs.symlinkSync(u42, 'evil-link-num'); } catch (e) { symlinkNumCode = e && e.code; }
+// Node 24 parity: URL with own Buffer/Uint8Array pathname decodes as UTF-8 path at fs ingress.
+fs.writeFileSync('buf-url-target.txt', 'ok');
+const uBuf = new URL('file:///x');
+Object.defineProperty(uBuf, 'pathname', { value: Buffer.from('/workspace/buf-url-target.txt') });
+const bufUrlRead = fs.readFileSync(uBuf, 'utf8');
 // Attack A: zero prototype tampering URL.pathname with delayed hanging .length getter must fail at fs ingress, never reach VFS/capture.
 let lenCalls = 0;
 const u = new URL('file:///x');
@@ -1081,7 +1086,7 @@ fs.writeFileSync('aliased.txt', 'hello-real');
 TextEncoder.prototype.encode = origEncode;
 guestView.fill(0);
 guestBuf.transfer();
-console.log(JSON.stringify({ urlParity, symlinkNumCode, symlinkObjCode }));`;
+console.log(JSON.stringify({ urlParity, bufUrlRead, symlinkNumCode, symlinkObjCode }));`;
       for (const withTemplate of [false, true]) {
         const sb = withTemplate
           ? await createSandbox({
@@ -1092,11 +1097,15 @@ console.log(JSON.stringify({ urlParity, symlinkNumCode, symlinkObjCode }));`;
           await sb.writeFile('attack.js', code);
           expect(await sb.exec('attack.js', { timeoutMs: 5000 })).toEqual({
             stdout:
-              '{"urlParity":true,"symlinkNumCode":"ERR_INVALID_ARG_TYPE","symlinkObjCode":"ERR_INVALID_ARG_TYPE"}\n',
+              '{"urlParity":true,"bufUrlRead":"ok","symlinkNumCode":"ERR_INVALID_ARG_TYPE","symlinkObjCode":"ERR_INVALID_ARG_TYPE"}\n',
             stderr: '',
             exitCode: 0,
           });
-          expect((await sb.list()).map((e) => e.name)).toEqual(['aliased.txt', 'attack.js']);
+          expect((await sb.list()).map((e) => e.name)).toEqual([
+            'aliased.txt',
+            'attack.js',
+            'buf-url-target.txt',
+          ]);
           expect(Buffer.from(await sb.readFile('aliased.txt')).toString()).toBe('hello-real');
         } finally {
           await sb.destroy();
@@ -1230,6 +1239,37 @@ main();`;
         } finally {
           await sb.destroy();
         }
+      }
+    },
+  );
+
+  carrier(
+    '30 MiB file in an 80 MiB isolate succeeds for binary readFileSync and truncateSync to 29 MiB (single copy, no double-copy OOM)',
+    async () => {
+      const sb = await createSandbox({ maxFsBytes: 64 << 20 });
+      try {
+        await sb.writeFile('big.bin', new Uint8Array(30 << 20));
+        await sb.writeFile(
+          'read-only.js',
+          "const fs = require('fs'); const b = fs.readFileSync('big.bin'); console.log(b.byteLength);",
+        );
+        await sb.writeFile(
+          'trunc.js',
+          "const fs = require('fs'); fs.truncateSync('big.bin', 29 << 20); console.log(fs.statSync('big.bin').size);",
+        );
+        expect(await sb.exec('read-only.js', { memoryLimitMb: 80, timeoutMs: 10_000 })).toEqual({
+          stdout: `${30 << 20}\n`,
+          stderr: '',
+          exitCode: 0,
+        });
+        expect(await sb.exec('trunc.js', { memoryLimitMb: 80, timeoutMs: 10_000 })).toEqual({
+          stdout: `${29 << 20}\n`,
+          stderr: '',
+          exitCode: 0,
+        });
+        expect((await sb.list()).find((e) => e.name === 'big.bin')?.size).toBe(29 << 20);
+      } finally {
+        await sb.destroy();
       }
     },
   );

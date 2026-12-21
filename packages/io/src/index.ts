@@ -43,6 +43,7 @@ export {
   unpooledConcat,
   unpooledCopy,
   unpooledFromString,
+  unpooledWrap,
 } from './buffer.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { transcode } from './buffer-transcode.ts';

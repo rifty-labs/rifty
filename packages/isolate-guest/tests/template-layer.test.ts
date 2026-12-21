@@ -414,6 +414,8 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(write((fs) => fs.utimes('/workspace', 9e15, 0))).toBe(bad);
     // u32 header overflow guard: 257 entries referencing one 16 MiB Uint8Array exceed 4 GiB
     // (`blobSize > 0xffff_ffff`), refused BEFORE `new Uint8Array(size)` is ever called.
+    // The sentinel immediately after the loop ensures a regression fails fast here instead of
+    // attempting a >4 GiB host allocation.
     const chunk = new Uint8Array(1 << 24);
     const overU32 = {
       describe(visit: (n: DescribedNode, depth: number) => void) {
@@ -421,6 +423,7 @@ describe('the layered state reader (ADR-0572 §5)', () => {
         for (let i = 0; i < 257; i++) {
           visit({ kind: 'file', path: `/f${i}`, times: TIMES, mode: 0o644, bytes: chunk }, 1);
         }
+        throw new Error('SENTINEL_U32_GUARD_MISSED');
       },
     };
     expect(() => writeLayeredState(overU32, { maxBytes: Number.MAX_SAFE_INTEGER })).toThrow(

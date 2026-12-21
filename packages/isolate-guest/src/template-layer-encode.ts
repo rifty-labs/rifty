@@ -447,7 +447,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     P.ObjectSetPrototypeOf(list, P.ArrayPrototype);
   });
   const none: readonly string[] = new P.Array();
-  return P.ObjectFreeze({
+  return {
     __proto__: null,
     get: (p: string) => P.mapGet(entries, p),
     children: (p: string) => P.mapGet(kids, p) ?? none,
@@ -461,7 +461,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     },
     longest: P.dvGetFloat64(view, 16, true),
     slack: P.dvGetFloat64(view, 24, true),
-  }) as unknown as TemplateIndex;
+  } as unknown as TemplateIndex;
 }
 
 export const layerTooLarge = (maxBytes: number): FsSnapshotError =>
