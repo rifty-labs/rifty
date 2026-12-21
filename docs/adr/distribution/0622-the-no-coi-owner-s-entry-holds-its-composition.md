@@ -137,9 +137,12 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   value. Net is built on Node's fetch classes, client and server: its `node:http` egress
   (`NODE_NETWORK_FETCH`, unset without fetch, falls back to `globalThis.fetch`), the registry route,
   `IncomingMessage`/`ServerResponse` and the preview port construct `Request`/`Headers`/`Response`.
-  So with `fetchAbsent` each request, each local `http.get` and each preview dispatch fails by name,
-  naming 'fetch' (reviewers' Node probes, by reading; no set has net): F3 is one-way, a composition
-  with net needs fetch. The generic `startRuntimeWorker(opfs, fetch)` takes it too; a missing one
+  Run once (2026-12-21, stock composition with `fetchAbsent` swapped in, owner and child alike):
+  `http.get` egress, the registry route and a local `http.get` each emit `'error'`, a
+  `NotImplementedError` naming `fetch` / `Headers` / `Request` and 'fetch'; no hang, nothing
+  unhandled, no browser fetch behind it; `startBin`'s preview answers 502 naming `Request`; the
+  owner's `install` (npm-client, the host's fetch) as stock. No set has net, so no row: F3 is
+  one-way, a composition with net needs fetch (map item 7). The generic `startRuntimeWorker(opfs, fetch)` takes it too; a missing one
   throws a `TypeError` naming `nodeFetch` and `fetchAbsent` before anything installs (manager,
   2026-12-21: a host written for #963's `startRuntimeWorker(opfs)` is told what to hand). Stock, bench `--runs 0` against base c0d1111de, both
   routes, memory and OPFS: same files in the same order at every stage; start set +4 B min / −8
