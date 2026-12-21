@@ -525,10 +525,20 @@ try {
 } catch (error) {
   lines.push(\`try await fetch(): caught \${said(error)}\`);
 }
-// Handled apart: the ceiling never reads its argument, so it would leave the rejection unhandled.
-const wasm = fetch('/m.wasm');
-wasm.catch(() => {});
-lines.push(\`instantiateStreaming(fetch()): \${await use(() => WebAssembly.instantiateStreaming(wasm))}\`);
+// A fallback that never uses fetch runs, as on Node: the source's rejection is the call's.
+for (const [api, call] of Object.entries({
+  compileStreaming: (source) => WebAssembly.compileStreaming(source),
+  instantiateStreaming: (source) => WebAssembly.instantiateStreaming(source, {}),
+})) {
+  let fallback;
+  try {
+    await call(fetch('/m.wasm'));
+    fallback = 'no fallback';
+  } catch (error) {
+    fallback = \`fallback after \${said(error)}\`;
+  }
+  lines.push(\`try \${api}(fetch()): \${fallback}\`);
+}
 lines.push(\`instantiateStreaming: \${await use(() => WebAssembly.instantiateStreaming(new Uint8Array()))}\`);
 writeFileSync(\`/absent/fetch-\${realm}.txt\`, lines.join('\\n'));
 `;
@@ -572,8 +582,9 @@ const fetchLines = [
   'fetch().catch: no throw',
   `  fallback ${noFetch('fetch')}`,
   `try await fetch(): caught ${noFetch('fetch')}`,
-  // The ceiling stays the base's, whatever fetch is (ADR-0541).
-  'instantiateStreaming(fetch()): rejects NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
+  `try compileStreaming(fetch()): fallback after ${noFetch('fetch')}`,
+  `try instantiateStreaming(fetch()): fallback after ${noFetch('fetch')}`,
+  // The ceiling stays the base's for a source that resolves (ADR-0541).
   'instantiateStreaming: rejects NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
 ];
 /** Node's fetch's sources (`no-coi-frontend-build-set.spec.ts`'s pattern). */
