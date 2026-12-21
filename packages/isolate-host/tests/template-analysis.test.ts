@@ -192,4 +192,37 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
     },
     LONG,
   );
+
+  it(
+    'a guest with an index accessor on Array.prototype loads template modules as Node v24.16.0 does',
+    async () => {
+      const sb = await createSandbox({ template: await identity() });
+      // A hole reads the getter; a write to a missing index calls the setter: one that drops a
+      // record's `[` or an edit would hand the reader another record. Node: `function function`.
+      await sb.writeFile(
+        '/workspace/main.js',
+        `const drop = (v) => v === 91 || (v !== null && typeof v === 'object' && 'start' in v);
+         Object.defineProperty(Array.prototype, '0', {
+           configurable: true,
+           get() { return 120; },
+           set(v) {
+             if (drop(v)) return;
+             Object.defineProperty(this, '0', { value: v, writable: true, enumerable: true, configurable: true });
+           },
+         });
+         let r;
+         try { r = typeof require('pptxgenjs') + ' ' + typeof require('docx').Document; }
+         catch (e) { r = 'threw ' + e.message.split('\\n')[0]; }
+         delete Array.prototype[0];
+         console.log(r);`,
+      );
+      expect(await sb.exec('main.js')).toMatchObject({
+        exitCode: 0,
+        stdout: 'function function\n',
+        stderr: '',
+      });
+      await sb.destroy();
+    },
+    LONG,
+  );
 });

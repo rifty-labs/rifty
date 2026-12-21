@@ -150,22 +150,27 @@ function analysisText(a: ModuleAnalysis | undefined): string {
   ]);
 }
 
+// Captured at load, as {@link recordText}'s.
 const jsonParse = JSON.parse;
+const defineProperty = Object.defineProperty;
 type Edits = { start: number; end: number; text: string }[];
 const editsOf = (flat: readonly (number | string)[] | null): Edits | undefined => {
   if (flat === null) return undefined;
   const out: Edits = [];
+  // Defined, not assigned: an assignment to a missing index calls a setter on `Array.prototype`.
   for (let i = 0; i < flat.length; i += 3)
-    out[i / 3] = {
-      start: flat[i] as number,
-      end: flat[i + 1] as number,
-      text: flat[i + 2] as string,
-    };
+    defineProperty(out, i / 3, {
+      __proto__: null,
+      value: { start: flat[i] as number, end: flat[i + 1] as number, text: flat[i + 2] as string },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
   return out;
 };
 /**
  * {@link analysisText} read back: own properties only (a guest's `Object.prototype` adds none), no
- * intrinsic read past load (no destructuring, no `push`).
+ * intrinsic read past load (no destructuring, no `push`, no array hole or assignment).
  */
 function analysisOf(text: string): ModuleAnalysis {
   const record = jsonParse(text) as [
@@ -294,6 +299,14 @@ function text(bytes: Uint8Array, o: number, units: number): string {
   return s;
 }
 
+/** {@link text} of a record: a unit at a time, no array (its holes and writes reach `Array.prototype`). */
+function recordText(bytes: Uint8Array, o: number, units: number): string {
+  let s = '';
+  for (let at = o, end = o + 2 * units; at < end; at += 2)
+    s += fromCharCode((bytes[at] as number) | ((bytes[at + 1] as number) << 8));
+  return s;
+}
+
 /**
  * The index of a pack its own consumer built. File bytes are views into `pack`: a copy would hold
  * every template twice, and a typed array cannot be frozen. Nothing hands one out: a host op returns
@@ -371,7 +384,9 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     slack: view.getFloat64(24, true),
     analysis(bytes) {
       const where = apply(weakMapGet, analyses, [bytes]) as readonly [number, number] | undefined;
-      return where === undefined ? undefined : analysisOf(text(pack, data + where[0], where[1]));
+      return where === undefined
+        ? undefined
+        : analysisOf(recordText(pack, data + where[0], where[1]));
     },
   };
 }

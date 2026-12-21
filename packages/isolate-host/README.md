@@ -519,7 +519,7 @@ Node's young generation per isolate (§What the guest gets) 364–366 / 378–38
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
 376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
-`registerTemplate` 649 / 12 ms (first / the same bytes);
+`registerTemplate` 649 / 12 ms (first / the same bytes; first about 4.2 s since the loader's analysis at intake, §Sandbox template, Intake);
 `createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
 run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
 A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs
