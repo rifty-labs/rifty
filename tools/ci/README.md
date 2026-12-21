@@ -87,6 +87,8 @@ after every CI run that is not green: every red test job of the 7-day window, cl
 test id by `classifyReds` above, opens or bumps one public issue per non-PR signature (label
 `flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). Gating = `pull_request`,
 `merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);
+a browser probe (`workflow_dispatch`, `CI probe gate`) is read — filed, and evidence for other reds, in
+`ci:report`'s I2 too — only once the queue merged its head unchanged (`src/invariants.mjs` `landed`);
 the report's `Merge queue` line counts candidates: passed, ejected PR-caused / non-PR / no
 verdict, rebuilt (built on a candidate ahead that did not land, or is still on its way to
 `main`; a candidate ahead the window does not hold is taken as `main`'s tip), PRs re-enqueued

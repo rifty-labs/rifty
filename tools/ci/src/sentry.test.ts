@@ -77,7 +77,13 @@ function world() {
     branch: string,
     h: number,
     reds: Record<string, string | null>,
-    o: { event?: string; repo?: string; extra?: string[]; conclusion?: string } = {},
+    o: {
+      event?: string;
+      repo?: string;
+      extra?: string[];
+      conclusion?: string;
+      gate?: string;
+    } = {},
   ) => {
     const rid = id++;
     const mk = (name: string, conclusion: string): Job => ({
@@ -96,7 +102,7 @@ function world() {
       mk('lint-and-typecheck', 'success'),
       ...Object.keys(reds).map((n) => mk(n, 'failure')),
       ...(o.extra ?? []).map((n) => mk(n, o.conclusion ?? 'failure')),
-      mk('CI gate', 'failure'),
+      mk(o.gate ?? 'CI gate', 'failure'),
     ];
     for (const j of js) if (j.name in reds) logs.set(j.id, reds[j.name] ?? null);
     runs.push({
@@ -331,6 +337,67 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
         job: 'perf-bench (prod)',
         outcome: expect.stringMatching(/no lane rule/),
       }),
+    ]);
+  });
+
+  // Browser probe (ADR-0588): `workflow_dispatch` on a branch head, verdict `CI probe gate`. PR 5
+  // (b1) merged at head p1c; PR 6 (b6, head p6) is open.
+  const PROBE = { event: 'workflow_dispatch', gate: 'CI probe gate' };
+  const Y = 'tests/browser-unit/y.spec.ts';
+  it("reads a probe once its head landed: the queue merged that head, so its red was not the diff's", async () => {
+    const w = world();
+    const other = w.run('p2', 'b2', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') });
+    const probe = w.run('p1c', 'b1', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') }, PROBE);
+    const c = await go(w, probe, true);
+    expect(c.occurrences.map((o: { run: number; event: string }) => [o.run, o.event])).toEqual([
+      [other, 'pull_request'],
+      [probe, 'workflow_dispatch'],
+    ]);
+    expect((await go(w, probe)).occurrences).toEqual([
+      expect.objectContaining({ run: probe, sig: `test:${Y} > boots`, branch: 'b1' }),
+    ]);
+  });
+
+  it("never reads a probe of a head that did not land (an open PR's, a merged PR's earlier head): no evidence, not filed, listed", async () => {
+    const w = world();
+    const open = w.run('p6', 'b6', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') }, PROBE);
+    const early = w.run('p1', 'b1', 2, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') }, PROBE);
+    const r = w.run('p2', 'b2', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') });
+    const read: number[] = [];
+    const log = w.source.log;
+    w.source.log = async (j: number) => {
+      read.push(j);
+      return log(j);
+    };
+    const c = await go(w, r, true);
+    expect(read).toHaveLength(1);
+    expect(c.occurrences).toEqual([]);
+    const outcome = (run: number) => c.rows.find((x: { run: number }) => x.run === run).outcome;
+    expect(outcome(r)).toMatch(/^not filed: red only on trees carrying this diff/);
+    expect(outcome(open)).toMatch(/^not read: a probe of a head not landed/);
+    expect(outcome(early)).toMatch(/^not read: a probe of a head not landed/);
+  });
+
+  it('a merge after the window end is not yet known: the probe stays unread', async () => {
+    const w = world();
+    const pulls = await w.source.pulls();
+    w.source.pulls = async () =>
+      pulls.map((p) => (p.number === 5 ? { ...p, merged_at: TO, closed_at: TO } : p));
+    w.run('p2', 'b2', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') });
+    const probe = w.run('p1c', 'b1', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') }, PROBE);
+    const c = await go(w, probe, true);
+    expect(c.occurrences).toEqual([]);
+    expect(c.rows.find((x: { run: number }) => x.run === probe).outcome).toMatch(/^not read/);
+  });
+
+  it('a lane of a landed probe that timed out (cancelled, `CI probe gate` ran red) is a red', async () => {
+    const w = world();
+    w.run('p2', 'b2', 1, {}); // the workflow that carries `CI gate`
+    const o = { ...PROBE, extra: ['e2e-chromium (packed)'], conclusion: 'cancelled' };
+    const probe = w.run('p1c', 'b1', 5, {}, o);
+    const c = await go(w, probe);
+    expect(c.occurrences.map((x: { sig: string }) => x.sig)).toEqual([
+      'unclassified:log-gone:e2e-chromium',
     ]);
   });
 

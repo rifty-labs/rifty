@@ -289,6 +289,25 @@ describe('non-PR reds (I2)', () => {
     expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(2 \/ 4\)/);
   });
 
+  it("a browser probe's red is evidence only once its head landed (the queue merged that head)", async () => {
+    const why = async (merged: string | null) => {
+      const w = world();
+      const red = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+      w.add({ head_sha: 'p1', head_branch: 'b1' }, red);
+      w.logs.set(red[3].id, FAIL(ID));
+      const probe = ciJobs(20, { 'browser-unit-chromium (suite)': 'failure' });
+      w.add({ head_sha: 'p2', head_branch: 'b2', event: 'workflow_dispatch' }, probe);
+      w.logs.set(probe[3].id, FAIL(ID));
+      w.pulls.push({
+        ...{ number: 2, base_ref: 'main', head_ref: 'b2', head_sha: 'p2', created_at: t(0) },
+        ...{ closed_at: merged, merged_at: merged, merge_commit_sha: null },
+      });
+      return inv(await report(w), 'I2').details.join('\n');
+    };
+    expect(await why(null)).toMatch(/no re-execution step/);
+    expect(await why(t(50))).toMatch(/red in run 2 on a tree without this diff/);
+  });
+
   it("a push to main is judged against main before that push: a red on a branch carrying the push's commit is no evidence", async () => {
     const w = world();
     const redPush = ciJobs(301, {

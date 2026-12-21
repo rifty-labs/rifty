@@ -281,7 +281,7 @@ image is a lane input; drift = a non-PR class).
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
   A queue red of this kind: answered 2026-12-08 (above, enqueue again). A PR run's: what may
   such a PR do? — owner: user — the user's answer.
-- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Since 2026-12-19 a browser probe's reds are such evidence too (browser ids, on heads no review has read). Narrow the clause? — owner: user — the user's answer.
+- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). A browser probe's reds were such evidence from 2026-12-19 to 2026-12-21 (browser ids, on heads no review has read): #954's probe, red on its own pin moves, made the sentry file #958–#962 off #845's own queue red of 12-17 (its fix `efe211546`); since then a probe is read only once the queue merged its head (`tools/ci/src/invariants.mjs` `landed`, ADR-0588 correction 2026-12-21). Narrow the clause for PR branches? — owner: user — the user's answer.
   Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
   red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
   have filed #593, #606–#609 (#588 and #605 each broke the same `pr-check.test.ts` rows by their

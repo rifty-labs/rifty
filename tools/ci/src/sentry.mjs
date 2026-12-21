@@ -1,10 +1,11 @@
-// flake-sentry: every red test job of a gating run, classified by the throughput report's own
+// flake-sentry: every red test job of a gating run, and of a browser probe whose head landed
+// (invariants.mjs `landed`), classified by the throughput report's own
 // rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
 // tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
 // Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
-import { classifyReds, loadReds } from './invariants.mjs';
+import { classifyReds, landed, loadReds } from './invariants.mjs';
 import { RED } from './lanes.mjs';
 import { loadModel } from './model.mjs';
 
@@ -40,7 +41,8 @@ const NIGHTLY = 'nightly';
 
 /**
  * Classify the reds of the window ending at `to` and return the occurrences in scope: run `runId`'s
- * reds, or with `all` every gating run's (reconcile: a run the sentry missed is filed by the next).
+ * reds, or with `all` every gating run's and landed probe's (reconcile: a run the sentry missed
+ * is filed by the next; a probe's reds are filed by the run its PR's merge wakes).
  * Evidence is always the whole window; a fork's run is neither filed nor evidence (its log is the
  * fork's text).
  * @param {Source} source
@@ -62,9 +64,13 @@ export async function collect(source, { repo, to, runId, all }) {
   if (!tip) throw new IncompleteDataError('main has no commit in the window');
 
   const own = (/** @type {RunX} */ r) => r.head_repo === repo;
-  const inScope = (/** @type {RunX} */ r) => r.gating && (all || r.id === runId);
+  // every PR, closed too: a queue candidate's PR names the branch its other runs ran on
+  const pulls = await source.pulls();
+  const land = landed(pulls, to);
+  const asked = (/** @type {RunX} */ r) => all || r.id === runId;
+  const inScope = (/** @type {RunX} */ r) => (r.gating || (r.probe && land(r))) && asked(r);
   // a fork's logs are never read: its jobs are named by the fork (no quota it can spend)
-  const all_ = await loadReds({ ...model, runs: model.runs.filter(own) }, source);
+  const all_ = await loadReds({ ...model, runs: model.runs.filter(own) }, source, pulls);
   // classifyReds decides a job by its first id seen elsewhere; split per id so each id is judged
   // alone (a PR-caused id beside a flaky one stays PR-caused). Same rule, one id per pseudo-job.
   /** @type {Array<{ red: Red, id: string | null, job: JobX }>} */
@@ -75,11 +81,10 @@ export async function collect(source, { repo, to, runId, all }) {
       job: red.job,
     })),
   );
-  // every PR, closed too: a queue candidate's PR names the branch its other runs ran on
   const verdicts = await classifyReds(
     parts.map((p) => p.red),
     ancestry(source, main, model.runs),
-    await source.pulls(),
+    pulls,
   );
 
   /** @type {Occurrence[]} */
@@ -205,6 +210,13 @@ export async function collect(source, { repo, to, runId, all }) {
       });
     }
 
+  for (const run of model.runs.filter((r) => r.probe && !land(r) && asked(r)))
+    for (const job of run.redTestJobs)
+      rows.push({
+        ...base(run, job),
+        what: '—',
+        outcome: "not read: a probe of a head not landed on main (its red may be the diff's)",
+      });
   for (const run of model.runs.filter((r) => !own(r) && inScope(r)))
     for (const job of run.redTestJobs)
       rows.push({
@@ -212,7 +224,7 @@ export async function collect(source, { repo, to, runId, all }) {
         what: '—',
         outcome: "not filed: a fork's run (its log is the fork's text, never evidence)",
       });
-  // a red job of a gating run that no lane rule names is no test job the rules know: listed loud
+  // a red job of a run in scope that no lane rule names is no test job the rules know: listed loud
   // red = the model's rule for a test job: failure/timed_out, or cancelled while the gate ran
   for (const run of model.runs.filter(inScope))
     for (const { jobs, gate } of run.attempts)

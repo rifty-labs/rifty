@@ -39,7 +39,7 @@ export async function buildReport(source, { from, to, slots, slotsSource }) {
   const onMain = (/** @type {import('./source.mjs').Pull} */ p) =>
     p.base_ref === 'main' && p.merge_commit_sha !== null && main.mergeShas.has(p.merge_commit_sha);
   const merged = mergedInWindow.filter(onMain);
-  const reds = await loadReds(model, source);
+  const reds = await loadReds(model, source, pulls);
   const anc = ancestry(source, main, model.runs);
   const verdicts = await classifyReds(reds, anc, pulls);
   const docsOnly = await docsOnlyOf(source, merged);
