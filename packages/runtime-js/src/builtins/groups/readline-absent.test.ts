@@ -1,6 +1,6 @@
 // A realm whose list has `readlineAbsent` for the readline group (ADR-0616, ADR-0621): `node:readline`
 // and `node:readline/promises` import with Node's names, a use throws by name, and base's
-// `FileHandle.readLines` (readline's route) refuses naming the capability before its stream opens.
+// `FileHandle.readLines` (readline's route) refuses naming the capability; the handle stays usable.
 // Order matters: one registry per file, each test lists one more group.
 import {
   NotImplementedError,
@@ -41,7 +41,7 @@ describe('readline without its group', () => {
     });
   });
 
-  it("with its absence: Node's names, a use names the capability, readLines refused before its stream opens", async () => {
+  it("with its absence: Node's names, a use names the capability, readLines refused by name", async () => {
     registerBuiltins([readlineAbsent]);
     const readline = loadBuiltin('node:readline') as Record<string, () => unknown>;
     const promisesModule = loadBuiltin('readline/promises') as Record<string, () => unknown>;
@@ -75,7 +75,7 @@ describe('readline without its group', () => {
           message: `Not implemented: FileHandle.readLines (${why('readline')})`,
         }),
       );
-      // No stream took the handle: it still reads from 0 and stays open.
+      // The handle stays usable: open, read from 0.
       expect(String(await handle.readFile('utf8'))).toBe('a\n');
       expect(handle.fd).toBeGreaterThanOrEqual(0);
     });

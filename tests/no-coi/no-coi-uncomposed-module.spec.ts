@@ -936,7 +936,7 @@ try {
 } catch (error) {
   lines.push(\`readLines: \${said(error)}\`);
 }
-// Refused before its stream opened: the handle is still open and reads from 0.
+// The handle stays usable: open, read from 0.
 lines.push(\`handle \${handle.fd >= 0} \${(await handle.read(Buffer.alloc(6), 0, 6, null)).bytesRead}\`);
 await handle.close();
 writeFileSync(\`/absent/readline-\${realm}.txt\`, lines.join('\\n'));

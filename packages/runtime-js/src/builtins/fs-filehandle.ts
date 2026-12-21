@@ -209,7 +209,7 @@ export class FileHandle extends EventEmitter {
   }
   readLines(options?: unknown): unknown {
     // Node's: `internal/readline/interface`'s Interface, not the public readline one. The readline
-    // group's, or its absence's refusal, before the stream opens; a realm with neither: by name.
+    // group's, or its absence's refusal; a realm with neither: by name.
     if (readLinesInterface === undefined) throw new NotImplementedError('FileHandle.readLines');
     const Interface = readLinesInterface();
     return new Interface({
