@@ -51,7 +51,7 @@ const isHostCryptoKey = (v: object): v is CryptoKey =>
 
 /** WebIDL `unsigned long` (`ToUint32`) conversion for non-EnforceRange bit lengths (`deriveBits`). */
 function webIdlUnsignedLong(value: unknown): number | undefined {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined || value === null || typeof value === 'bigint') return undefined;
   try {
     const n = Number(value);
     if (!Number.isFinite(n) || n === 0) return 0;
@@ -63,7 +63,7 @@ function webIdlUnsignedLong(value: unknown): number | undefined {
 
 /** WebIDL `[EnforceRange] unsigned long` bit length if in range (`0..2^32-1`); otherwise let Node reject. */
 function enforcedUnsignedLong(value: unknown): number | undefined {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined || value === null || typeof value === 'bigint') return undefined;
   try {
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 0xffffffff) return undefined;

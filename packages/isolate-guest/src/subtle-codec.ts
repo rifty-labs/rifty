@@ -105,11 +105,7 @@ const SymbolCtor = Symbol;
 const WeakSetCtor = WeakSet;
 const weakSetAdd = WeakSet.prototype.add as Fn;
 const weakSetHas = WeakSet.prototype.has as Fn;
-const uint8Slice = Uint8Array.prototype.slice as Fn;
-const uint8Subarray = Uint8Array.prototype.subarray as Fn;
 const uint8Set = Uint8Array.prototype.set as Fn;
-const utf16Subarray = Uint16Array.prototype.subarray as Fn;
-const utf16Chunk = new Uint16ArrayCtor(8192);
 const abByteLength = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as Fn;
 const abDetached = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get as
   | Fn
@@ -125,9 +121,22 @@ const dvByteLength = getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?
 const dvGetUint32 = DataView.prototype.getUint32 as Fn;
 const dvGetUint16 = DataView.prototype.getUint16 as Fn;
 const dvGetFloat64 = DataView.prototype.getFloat64 as Fn;
+const utf16Chunk = new Uint16ArrayCtor(8192);
+const utf16ChunkBuf = reflectApply(taBuffer, utf16Chunk, []) as ArrayBuffer;
 const float64Buf = new Float64Array(1);
 const float64Bytes = new Uint8Array(float64Buf.buffer);
 const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/** Copy `len` bytes starting at `start` without invoking `SpeciesConstructor` (`slice`/`subarray`). */
+function copyU8(src: Uint8Array, start: number, len: number): Uint8Array {
+  const out = new Uint8ArrayCtor(len);
+  if (len > 0) {
+    const buf = reflectApply(taBuffer, src, []) as ArrayBuffer;
+    const off = reflectApply(taByteOffset, src, []) as number;
+    reflectApply(uint8Set, out, [new Uint8ArrayCtor(buf, off + start, len)]);
+  }
+  return out;
+}
 
 let sabCtor: SharedArrayBufferConstructor | undefined;
 let sabByteLength: Fn | undefined;
@@ -204,14 +213,12 @@ class Writer {
     this.bytes = new Uint8ArrayCtor(256);
   }
   countNode(): void {
-    if (++this.nodes > MAX_SUBTLE_NODES) {
+    if (++this.nodes > MAX_SUBTLE_NODES)
       throw new SubtleCodecLimit(`SubtleCrypto value exceeds ${MAX_SUBTLE_NODES} nodes`);
-    }
   }
   room(n: number): void {
-    if (n < 0 || this.at + n > this.maxBytes) {
+    if (n < 0 || this.at + n > this.maxBytes)
       throw new SubtleCodecLimit(`SubtleCrypto payload exceeds ${this.maxBytes} bytes`);
-    }
     const has = reflectApply(taByteLength, this.bytes, []) as number;
     if (this.at + n <= has) return;
     let size = has * 2;
@@ -240,9 +247,8 @@ class Writer {
   }
   rawBytes(tag: number, src: Uint8Array, len: number): void {
     this.binaryBytes += len;
-    if (this.binaryBytes > MAX_SUBTLE_BYTES || this.at + 5 + len > this.maxBytes) {
+    if (this.binaryBytes > MAX_SUBTLE_BYTES || this.at + 5 + len > this.maxBytes)
       throw new SubtleCodecLimit(`SubtleCrypto payload exceeds ${MAX_SUBTLE_BYTES} bytes`);
-    }
     this.u8(tag);
     this.u32(len);
     if (len > 0) {
@@ -261,9 +267,8 @@ class Writer {
       }
     }
     const byteLen = wide ? 2 * n : n;
-    if (this.at + 5 + byteLen > this.maxBytes) {
+    if (this.at + 5 + byteLen > this.maxBytes)
       throw new SubtleCodecLimit(`SubtleCrypto payload exceeds ${this.maxBytes} bytes`);
-    }
     this.u8(wide ? TAG_UTF16 : TAG_LATIN1);
     this.u32(n);
     this.room(byteLen);
@@ -280,13 +285,15 @@ class Writer {
   }
   finish(): Uint8Array {
     // Exact buffer: isolated-vm copies a Uint8Array's entire backing store.
-    return reflectApply(uint8Slice, this.bytes, [0, this.at]) as Uint8Array;
+    return copyU8(this.bytes, 0, this.at);
   }
 }
 
 class Reader {
   readonly view: DataView;
   readonly bytes: Uint8Array;
+  readonly buf: ArrayBuffer;
+  readonly off: number;
   readonly len: number;
   at = 0;
   nodes = 0;
@@ -297,6 +304,8 @@ class Reader {
     const buf = reflectApply(taBuffer, bytes, []) as ArrayBuffer;
     const off = reflectApply(taByteOffset, bytes, []) as number;
     this.bytes = bytes;
+    this.buf = buf;
+    this.off = off;
     this.len = len;
     this.view = new DataViewCtor(buf, off, len);
   }
@@ -322,18 +331,16 @@ class Reader {
     this.at += 8;
     return v;
   }
-  string(tag: number): string {
+  string(tag: number, maxChars?: number): string {
     const n = this.u32();
+    if (maxChars !== undefined && n > maxChars) throw new SubtleCodecMalformed('bigint too large');
     const unit = tag === TAG_UTF16 ? 2 : 1;
     this.need(n * unit);
     let s = '';
     if (unit === 1) {
       for (let i = 0; i < n; i += 8192) {
         const take = n - i < 8192 ? n - i : 8192;
-        const chunk = reflectApply(uint8Subarray, this.bytes, [
-          this.at + i,
-          this.at + i + take,
-        ]) as Uint8Array;
+        const chunk = new Uint8ArrayCtor(this.buf, this.off + this.at + i, take);
         s += reflectApply(fromCharCode, undefined, chunk as unknown as never[]) as string;
       }
     } else {
@@ -343,20 +350,17 @@ class Reader {
         for (let j = 0; j < take; j++) {
           utf16Chunk[j] = reflectApply(dvGetUint16, this.view, [base + 2 * j, true]) as number;
         }
-        const slice =
-          take === 8192
-            ? utf16Chunk
-            : (reflectApply(utf16Subarray, utf16Chunk, [0, take]) as Uint16Array);
+        const slice = take === 8192 ? utf16Chunk : new Uint16ArrayCtor(utf16ChunkBuf, 0, take);
         s += reflectApply(fromCharCode, undefined, slice as unknown as never[]) as string;
       }
     }
     this.at += n * unit;
     return s;
   }
-  readString(): string {
+  readString(maxChars?: number): string {
     const tag = this.u8();
     if (tag !== TAG_LATIN1 && tag !== TAG_UTF16) throw new SubtleCodecMalformed('expected string');
-    return this.string(tag);
+    return this.string(tag, maxChars);
   }
   copyBytes(): Uint8Array {
     const n = this.u32();
@@ -364,7 +368,7 @@ class Reader {
     if (this.binaryBytes > MAX_SUBTLE_BYTES)
       throw new SubtleCodecMalformed('binary payload over bound');
     this.need(n);
-    const out = reflectApply(uint8Slice, this.bytes, [this.at, this.at + n]) as Uint8Array;
+    const out = copyU8(this.bytes, this.at, n);
     this.at += n;
     return out;
   }
@@ -602,8 +606,7 @@ function readValue(
       return out;
     }
     case TAG_BIGINT: {
-      const s = r.readString();
-      if (s.length > MAX_BIGINT_READ_CHARS) throw new SubtleCodecMalformed('bigint too large');
+      const s = r.readString(MAX_BIGINT_READ_CHARS);
       try {
         return BigIntCtor(s);
       } catch {
@@ -789,9 +792,6 @@ export function decodeSupportsResult(
     if (len !== 2) throw new SubtleCodecMalformed('trailing supports bytes');
     return { ok: true, value: bytes[1] !== 0 };
   }
-  if (bytes[0] === 0) {
-    const errSlice = reflectApply(uint8Slice, bytes, [1, len]) as Uint8Array;
-    return { ok: false, error: decodeSubtleError(errSlice) };
-  }
+  if (bytes[0] === 0) return { ok: false, error: decodeSubtleError(copyU8(bytes, 1, len - 1)) };
   throw new SubtleCodecMalformed('bad supports flag');
 }

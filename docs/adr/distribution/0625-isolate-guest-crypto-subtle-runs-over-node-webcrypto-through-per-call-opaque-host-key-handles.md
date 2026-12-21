@@ -60,24 +60,26 @@ probe `xlsx-browser` at `require`).
      algorithms (e.g. ECDH `deriveBits`).
 3. **Guest WebIDL normalization (`web-crypto-webidl.ts`) & primordial wire codec (`subtle-codec.ts`).**
    - Operation-specific WebIDL conversion runs inside the guest realm before wire encoding: checks
-     arity synchronously (so missing-arg rejections settle in a microtask even during
-     `process.on('exit')`), reads ONLY relevant algorithm/JWK dictionary members in Node v24.16.0's
-     WebIDL order (inherited `name` first, then lexicographical members — honoring non-enumerable
-     prototype getters and function-as-algorithm, ignoring unrelated throwing/cyclic getters, and
-     snapshotting `BufferSource` fields at read time), and converts sequences via captured
-     `Symbol.iterator` (including overridden `Array[Symbol.iterator]` and `Set`).
+     arity, `CryptoKey` brands, and data `BufferSource`s synchronously (so missing-arg, bad-key, and
+     invalid-`BufferSource` rejections settle in a microtask even during `process.on('exit')`),
+     reads ONLY operation-relevant algorithm/JWK dictionary members in Node v24.16.0's WebIDL order
+     (inherited `name` first, then lexicographical members — honoring non-enumerable prototype
+     getters and function-as-algorithm, ignoring unrelated throwing/cyclic getters), performs
+     two-phase deferred `BufferSource` snapshotting AFTER all dictionary getters have run, and
+     converts sequences via `Symbol.iterator` (reading `iter.next` per step and checking
+     `step.done === true`).
    - Shared binary wire format (little-endian tags) using load-captured primordials (`DataView`
      getters, `Reflect.apply`, `Object.defineProperty`, `WeakSet` brand check for
      `SubtleCodecLimit`) so guest prototype tampering cannot hijack encoding, decoding, or
      settlement. Carries sanitized errors (`kind`, `name`, `message`, optional `code`, and 1-level
      sanitized `cause` — never host stack frames or paths).
 4. **Trust-model bounds, neighbour isolation, and teardown.**
-   - **Guest FIFO queue + 1 active host op per call + worker `UV_THREADPOOL_SIZE = SHARD + 2`**:
-     excess concurrent guest calls queue in a guest-side FIFO (charged to the isolate's own heap
-     limit) instead of throwing at an artificial concurrency cap, dispatching 1 active host op at a
-     time. Workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding) at startup
-     (preserving empty `/proc/<pid>/environ`), so one call's slow PBKDF2/RSA op can never starve
-     concurrent neighbours on the same worker.
+   - **Guest FIFO queue + 1 active host op per call + synchronous retirement**: excess concurrent
+     guest calls queue in a guest-side FIFO (charged to the isolate's own heap limit) instead of
+     throwing at an artificial concurrency cap, dispatching 1 active host op at a time. Combined
+     with 4-way worker sharding (`SHARD = 4`) and synchronous `retire()` before `KIND.gone`, a
+     worker has at most 4 active libuv crypto jobs (fitting Node's default 4-thread libuv pool
+     without starving concurrent neighbours).
    - `MAX_SUBTLE_BYTES = 32 MiB` max single-op binary payload (+ 64 KiB wire framing), max
      `deriveBits`/`cSHAKE*`/`KMAC*` output bytes, max `HMAC`/`KMAC*` key generation length, max
      Argon2 `memory` (`32 768 KiB`; `parallelism <= 4`), and max estimated cumulative retained host
@@ -130,9 +132,10 @@ probe `xlsx-browser` at `require`).
   - In `runCode` (`-e`), rifty exposes `node:crypto` on `globalThis.crypto` (while
     `require('node:crypto').webcrypto` is `Crypto` and `.subtle` is `SubtleCrypto`); in file runs
     (`exec`), `globalThis.crypto === require('node:crypto').webcrypto` matches Node.
-  - Inside `process.on('exit')`, invalid-argument calls reject in a microtask as in Node, whereas
-    valid ops that Node settles in a microtask during `'exit'` (e.g. raw AES `importKey`) do not
-    cross the closed host bridge and remain pending.
+  - Inside `process.on('exit')`, guest-validated rejections (missing args, invalid `CryptoKey`
+    brands, invalid `BufferSource`s) reject in a microtask as in Node, whereas host-evaluated
+    rejections (e.g. unknown algorithm name) and valid ops that Node settles in a microtask during
+    `'exit'` (e.g. raw AES `importKey`) do not cross the closed host bridge and remain pending.
   - `require('node:crypto').createHmac(alg, cryptoKey)` throws
     `NotImplementedError('crypto.createHmac(CryptoKey)')`.
   - Experimental Node warnings emitted by host `SubtleCrypto.supports` / `getPublicKey` /

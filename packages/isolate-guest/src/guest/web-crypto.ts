@@ -61,7 +61,6 @@ const taBuffer = getOwnPropertyDescriptor(TypedArrayProto, 'buffer')?.get as Fn;
 const taByteOffset = getOwnPropertyDescriptor(TypedArrayProto, 'byteOffset')?.get as Fn;
 const taByteLength = getOwnPropertyDescriptor(TypedArrayProto, 'byteLength')?.get as Fn;
 const uint8Set = Uint8Array.prototype.set as Fn;
-const uint8Slice = Uint8Array.prototype.slice as Fn;
 const numberToString = Number.prototype.toString as Fn;
 const stringPadStart = String.prototype.padStart as Fn;
 const stringSlice = String.prototype.slice as Fn;
@@ -137,7 +136,14 @@ function limitError(message: string): RangeError {
 function cloneAlgorithmMeta(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
   if (reflectApply(taTag, v, []) === 'Uint8Array') {
-    return reflectApply(uint8Slice, v, []) as Uint8Array;
+    const len = reflectApply(taByteLength, v, []) as number;
+    const out = new Uint8ArrayOf(len);
+    if (len > 0) {
+      const buf = reflectApply(taBuffer, v, []) as ArrayBuffer;
+      const off = reflectApply(taByteOffset, v, []) as number;
+      reflectApply(uint8Set, out, [new Uint8ArrayOf(buf, off, len)]);
+    }
+    return out;
   }
   if (isArray(v)) {
     const out: unknown[] = [];

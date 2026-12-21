@@ -62,8 +62,9 @@ calls share a worker process — except a run given host functions, alone on its
   `createHostBridge` with per-call opaque `CryptoKey` handles (never shared across calls or
   sandboxes, cleared on `close()`). Excess concurrent guest calls queue in a guest-side FIFO
   (charged to the isolate's own heap limit) and dispatch at most 1 active host OpenSSL/libuv op per
-  call while workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding), so one
-  call's slow PBKDF2/RSA op cannot starve concurrent neighbours. Off-heap OpenSSL buffers and
+  call; combined with 4-way worker sharding and synchronous retirement before `KIND.gone`, a worker
+  holds at most 4 active libuv crypto jobs (fitting Node's default 4-thread pool without starving
+  concurrent neighbours). Off-heap OpenSSL buffers and
   retained `CryptoKey` structs live in worker RSS outside the V8 isolate heap limit. Per-call
   pre-flight caps are enforced before OpenSSL allocates or spawns threads — 32 MiB binary payload
   (+ 64 KiB wire framing), 32 MiB `deriveBits`/`cSHAKE*`/`KMAC*` output (checked after WebIDL

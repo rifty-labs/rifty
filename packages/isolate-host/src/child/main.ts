@@ -32,16 +32,11 @@ import {
   RequestReader,
   type ResultRequest,
   type RunRequest,
-  SHARD,
   STUCK_GRACE_MS,
   frame,
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
-
-// Keep >= SHARD + 2 libuv threads so one call's slow OpenSSL/WebCrypto job cannot starve
-// concurrent neighbours on a shared worker, while keeping /proc/<pid>/environ empty (ADR-0625).
-process.env.UV_THREADPOOL_SIZE = String(SHARD + 2);
 
 // A young GC V8 posts as a task runs before isolated-vm reads its weak rejection records, taking a
 // promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an

@@ -361,7 +361,14 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
             const kk = await s.importKey('raw-secret', new Uint8Array(16).fill(1), 'KMAC128', false, ['sign', 'verify']);
             const sig = await s.sign({ name: 'KMAC128', outputLength: 128 }, kk, new Uint8Array([3, 4]));
             const ok = await s.verify({ name: 'KMAC128', outputLength: 128 }, kk, sig, new Uint8Array([3, 4]));
-            return { hex: Buffer.from(sig).toString('hex'), ok };
+            const cap = async (fn) => { try { await fn(); return 'ok'; } catch (e) { return { name: e.name, msg: e.message }; } };
+            return {
+              hex: Buffer.from(sig).toString('hex'),
+              ok,
+              len64: await cap(() => s.importKey('raw-secret', new Uint8Array(32), { name: 'KMAC128', length: 64 }, false, ['sign'])),
+              len121: await cap(() => s.importKey('raw-secret', new Uint8Array(32), { name: 'KMAC128', length: 121 }, false, ['sign'])),
+              len256_64: await cap(() => s.importKey('raw-secret', new Uint8Array(32), { name: 'KMAC256', length: 64 }, false, ['sign'])),
+            };
           })(),
           chachaBadTag: await (async () => {
             const ck = await s.generateKey('ChaCha20-Poly1305', false, ['encrypt']);
@@ -558,7 +565,9 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           }, data);
         } catch {}
 
-        // 8. BigInt, Symbol, JWK non-iterable oth, cyclic/throwing non-BufferSource data/iv
+        // 8. BigInt, Symbol, JWK non-iterable oth, cyclic/throwing non-BufferSource data/iv,
+        //    HMAC/KMAC importKey & unwrapKey length validation, detached dictionary iv, CryptoKey pre-validation,
+        //    deriveBits length-before-algorithm order, per-step iter.next & done===true, JWK TypedArray
         const capAsync = async (fn) => {
           try { await fn(); return { ok: true }; }
           catch (e) { return { ok: false, name: e?.name, code: e?.code, msg: e?.message }; }
@@ -566,8 +575,23 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
         const cycObj = {};
         cycObj.self = cycObj;
         const throwObj = { get x() { throw new Error('must not touch'); } };
+        const kwKey = await s.importKey('raw', new Uint8Array(16).fill(6), 'AES-KW', false, ['wrapKey', 'unwrapKey']);
+        const rawHmac32 = await s.importKey('raw', new Uint8Array(32).fill(5), { name: 'HMAC', hash: 'SHA-256' }, true, ['sign']);
+        const wrappedHmac = await s.wrapKey('raw', rawHmac32, kwKey, 'AES-KW');
+        const hmacJwk = await s.exportKey('jwk', rawHmac32);
+        const taJwk = new Uint8Array(4);
+        Object.assign(taJwk, jwk);
+        const taJwkKey = await s.importKey('jwk', taJwk, 'AES-GCM', false, ['encrypt']);
+        const mutIt = {
+          next() {
+            this.next = () => ({ done: true });
+            return { done: 1, value: 'sign' };
+          },
+        };
+        const mutItKey = await s.importKey('raw', new Uint8Array(16).fill(8), { name: 'HMAC', hash: 'SHA-256' }, false, { [Symbol.iterator]() { return mutIt; } });
         const errCases = {
           deriveBigInt: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 256n)),
+          deriveBigIntHuge: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 536870912n)),
           hmacBigInt: await capAsync(() => s.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256n }, false, ['sign'])),
           digestSym: await capAsync(() => s.digest(Symbol('x'), data)),
           jwkOthNum: await capAsync(() => s.importKey('jwk', { kty: 'RSA', n: 'AQAB', e: 'AQAB', oth: 123 }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])),
@@ -576,10 +600,27 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           digestThrowData: await capAsync(() => s.digest('SHA-256', throwObj)),
           encryptCycIv: await capAsync(() => s.encrypt({ name: 'AES-GCM', iv: cycObj }, aesKey, data)),
           encryptThrowIv: await capAsync(() => s.encrypt({ name: 'AES-GCM', iv: throwObj }, aesKey, data)),
+          hmacImpLen0: await capAsync(() => s.importKey('raw', new Uint8Array(32), { name: 'HMAC', hash: 'SHA-256', length: 0 }, false, ['sign'])),
+          hmacImpLen64: await capAsync(() => s.importKey('raw', new Uint8Array(32), { name: 'HMAC', hash: 'SHA-256', length: 64 }, false, ['sign'])),
+          hmacImpLen121: await capAsync(() => s.importKey('raw', new Uint8Array(32), { name: 'HMAC', hash: 'SHA-256', length: 121 }, false, ['sign'])),
+          hmacJwkLen64: await capAsync(() => s.importKey('jwk', hmacJwk, { name: 'HMAC', hash: 'SHA-256', length: 64 }, false, ['sign'])),
+          hmacUnwrapLen64: await capAsync(() => s.unwrapKey('raw', wrappedHmac, kwKey, 'AES-KW', { name: 'HMAC', hash: 'SHA-256', length: 64 }, false, ['sign'])),
+          detachedDictIv: await capAsync(() => {
+            const iv3 = new Uint8Array(12);
+            return s.encrypt({ name: 'AES-GCM', iv: iv3, get tagLength() { iv3.buffer.transfer(); return 128; } }, aesKey, data);
+          }),
+          signBadKeyBeforeData: await capAsync(() => s.sign({ get name() { throw new Error('alg'); } }, {}, null)),
+          deriveBadKeyBeforeAlg: await capAsync(() => s.deriveBits({ get name() { throw new Error('alg'); } }, {}, 256)),
         };
 
-        // 9. Numeric coercion via valueOf() & deriveBits ToUint32 wrap (2**32 + 256 -> 256 bits)
+        // 9. Numeric coercion via valueOf(), deriveBits length-before-alg salt mutation, & ToUint32 wrap
         const pw = await s.importKey('raw', new Uint8Array(16).fill(5), 'PBKDF2', false, ['deriveBits']);
+        const mutSalt = new Uint8Array(8);
+        const bitsLenMutSalt = hex(await s.deriveBits(
+          { name: 'PBKDF2', salt: mutSalt, iterations: 1, hash: 'SHA-256' },
+          pw,
+          { valueOf() { mutSalt[0] = 1; return 128; } },
+        ));
         const bitsValOf = hex(await s.deriveBits(
           { name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' },
           pw,
@@ -618,7 +659,10 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           jwkUsages: jwkKey.usages,
           jwkOrder,
           opScopeOrder,
+          taJwkType: taJwkKey.type,
+          mutItUsages: mutItKey.usages,
           errCases,
+          bitsLenMutSalt,
           bitsValOf,
           bitsWrap,
           hmacLen: hmacValOf.algorithm.length,
@@ -933,11 +977,19 @@ describe('Trust model and fault tests (ADR-0625)', () => {
         const origWeakMapGet = WeakMap.prototype.get;
         const origPush = Array.prototype.push;
         const origDvU32 = DataView.prototype.getUint32;
+        const origU8Ctor = Uint8Array.prototype.constructor;
+        const origU8Species = Object.getOwnPropertyDescriptor(Uint8Array, Symbol.species);
+        const origU16Species = Object.getOwnPropertyDescriptor(Uint16Array, Symbol.species);
         const restore = () => {
           Promise.prototype.then = origThen;
           Promise.prototype.constructor = origCtor;
           Uint8Array.prototype.set = origSet;
           Uint8Array.prototype.slice = origSlice;
+          Uint8Array.prototype.constructor = origU8Ctor;
+          if (origU8Species) Object.defineProperty(Uint8Array, Symbol.species, origU8Species);
+          else delete Uint8Array[Symbol.species];
+          if (origU16Species) Object.defineProperty(Uint16Array, Symbol.species, origU16Species);
+          else delete Uint16Array[Symbol.species];
           Map.prototype.get = origMapGet;
           WeakMap.prototype.get = origWeakMapGet;
           Array.prototype.push = origPush;
@@ -952,6 +1004,15 @@ describe('Trust model and fault tests (ADR-0625)', () => {
         Object.prototype.name = 'POISON';
         Uint8Array.prototype.set = () => { throw new Error('poison set'); };
         Uint8Array.prototype.slice = () => { throw new Error('poison slice'); };
+        Object.defineProperty(Uint8Array, Symbol.species, {
+          get() { throw new Error('poison u8 species'); },
+          configurable: true,
+        });
+        Object.defineProperty(Uint16Array, Symbol.species, {
+          get() { throw new Error('poison u16 species'); },
+          configurable: true,
+        });
+        Uint8Array.prototype.constructor = function () { throw new Error('poison u8 ctor'); };
         Map.prototype.get = () => { throw new Error('poison map'); };
         WeakMap.prototype.get = () => { throw new Error('poison weakmap'); };
         Array.prototype.push = () => { throw new Error('poison push'); };
@@ -1444,7 +1505,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
     expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
   }, 60_000);
 
-  it('3 concurrent slow PBKDF2s + neighbour digest on one shared worker never starve (UV_THREADPOOL_SIZE = SHARD + 2)', async () => {
+  it('3 concurrent slow PBKDF2s + neighbour digest on one shared worker never starve (1 active op/call <= 4-thread pool)', async () => {
     const { value } = await consumer(
       `${FRAMES}
        const slowCode = \`
