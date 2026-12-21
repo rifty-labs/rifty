@@ -25,7 +25,11 @@ import {
 } from '../../tools/checks/client-bundle-budget.mjs';
 import { provePackedArchive } from './agent-archive-browser-proof.mjs';
 import { browserRegistryPackages } from './browser-registry-fixture.mjs';
-import { provePackedBuiltinLists, provePackedZlibOutOfStartSet } from './builtin-lists-proof.mjs';
+import {
+  provePackedBuiltinLists,
+  provePackedKernelProcessOutOfStartSet,
+  provePackedZlibOutOfStartSet,
+} from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
 import {
   closeServer,
@@ -1175,6 +1179,7 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   await provePackedVmSelection(consumerRoot, await report());
   await provePackedBuiltinLists(consumerRoot);
   await provePackedZlibOutOfStartSet(consumerRoot, await report());
+  await provePackedKernelProcessOutOfStartSet(consumerRoot, await report());
   await provePackedSabKernel(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());

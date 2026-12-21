@@ -86,6 +86,16 @@ const CAPABILITIES = {
 type Capability = keyof typeof CAPABILITIES;
 
 /**
+ * The kernel's process manager and Worker stdio: no process exists before a program runs, so they
+ * come with what runs one (`@riftydev/kernel/internal/rpc` is all the start graph takes; ADR-0620).
+ */
+const KERNEL_PROCESS = [
+  'packages/kernel/src/process-manager.ts',
+  'packages/kernel/src/child-output.ts',
+  'packages/kernel/src/worker-stdin-writer.ts',
+];
+
+/**
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
@@ -302,6 +312,13 @@ async function buildSet(
     startGraph.filter((path) => CAPABILITIES.zlib.some((pattern) => pattern.test(path))),
     "zlib's JS in the owner's start graph",
   ).toEqual([]);
+  expect(
+    startGraph.filter((path) => KERNEL_PROCESS.includes(path)),
+    "the kernel's process manager or Worker stdio in the owner's start graph",
+  ).toEqual([]);
+  expect(owner, 'the owner requested them with its program').toEqual(
+    expect.arrayContaining(KERNEL_PROCESS),
+  );
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {
       const files = byCapability[capability];

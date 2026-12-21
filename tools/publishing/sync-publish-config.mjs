@@ -86,7 +86,12 @@ const SPEC = {
   },
   '@riftydev/kernel': {
     dir: 'packages/kernel',
-    addExports: { './internal': './src/internal/index.ts' },
+    addExports: {
+      './internal': './src/internal/index.ts',
+      // Handler table + codecs: the no-COI owner's start graph, apart from ProcessManager and
+      // Worker stdio, which come with what runs a program (ADR-0620).
+      './internal/rpc': './src/rpc-handlers.ts',
+    },
     sideEffects: ['./dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
