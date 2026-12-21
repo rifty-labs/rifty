@@ -13,18 +13,14 @@ code: [packages/runtime-js/src/builtins/console.ts]
 
 Probe 2026-12-21, Node v24.16.0 `node -e` on a pipe vs rifty at PR #995 (`console.ts`); all in
 the `Console` class before that PR, reached by Workbench programs since (on main their global
-`table`/`count`/`time` went to the worker's devtools).
+`table`/`count`/`time` went to the worker's devtools). `table` of an object or array is Node's
+since (parity `console/table-object-rows`); left below.
 
 - `console.table(new Map([['x', 2]]))`: Node `(iteration index) │ Key │ Values` with `0 │ 'x' │ 2`
   (`Set`: `(iteration index) │ Values`); rifty an empty `(index)` table.
-- `console.table([, 1])`: Node `(index) │ Values`, row `1 │ 1`; rifty throws
-  `TypeError: .for is not iterable`.
 - `console.table([{ n: [1, 2, 3, 4], o: { a: { b: { c: 1 } } } }])`: Node cells
   `[ 1, 2, 3, ... 1 more item ]`, `{ a: [Object] }` (`_inspect`: depth 0, or -1 past 2 keys,
   `maxArrayLength: 3`, `breakLength: Infinity`); rifty `[ 1, 2, 3, 4 ]`, `{ a: { b: { c: 1 } } }`.
-- `console.table([1, { a: 2 }], ['a'])`: Node only `(index) │ a`; rifty adds `Values` with `1`.
-  `console.table([1], 'ab')`: Node throws `ERR_INVALID_ARG_TYPE`; rifty columns `a`, `b`. rifty's
-  `k in rec` reads inherited keys (Node own ones).
 - `console.count(1); console.count('1')`: Node `1: 1`, `1: 2` (label `${label}`); rifty `1: 1`,
   `1: 1`. `time(1); timeEnd('1')`: Node `1: <n>ms`; rifty warns no such label.
 - `timeEnd('x')` / `timeLog('x')` without `time`, `time('a')` twice, `countReset('nope')`: Node
@@ -49,7 +45,6 @@ the `Console` class before that PR, reached by Workbench programs since (on main
   reused no-COI realm (one `riftyProcess`, `openCommandStdio` per command) a later command's
   `require('node:console').log` writes to, and colours by, the first command's `process.stdout`
   (PR #995 review; the write target predates it). Node: each process its own.
-- `table` returns `undefined`; Node returns its `this.log(...)`'s value (a replaced `log`'s).
 
 ## Question
 

@@ -41,14 +41,23 @@ import { shouldColorize } from './tty-colors.ts';
 import { isMap } from './util-types.ts';
 import { formatWithOptions, stripVTControlCharacters } from './util.ts';
 
-const { ArrayIsArray, ArrayPrototypeUnshift, MapPrototypeGet, MapPrototypeValues, SafeMap } =
-  primordials as unknown as {
-    ArrayIsArray(value: unknown): boolean;
-    ArrayPrototypeUnshift(list: unknown[], value: unknown): number;
-    MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
-    MapPrototypeValues<V>(map: Map<unknown, V>): Iterable<V>;
-    SafeMap: new <K, V>(entries: readonly (readonly [K, V])[]) => Map<K, V>;
-  };
+const {
+  ArrayIsArray,
+  ArrayPrototypeUnshift,
+  MapPrototypeGet,
+  MapPrototypeValues,
+  ObjectKeys,
+  ObjectPrototypeHasOwnProperty,
+  SafeMap,
+} = primordials as unknown as {
+  ArrayIsArray(value: unknown): boolean;
+  ObjectKeys(value: object): string[];
+  ObjectPrototypeHasOwnProperty(value: unknown, key: PropertyKey): boolean;
+  ArrayPrototypeUnshift(list: unknown[], value: unknown): number;
+  MapPrototypeGet<V>(map: Map<unknown, V>, key: unknown): V | undefined;
+  MapPrototypeValues<V>(map: Map<unknown, V>): Iterable<V>;
+  SafeMap: new <K, V>(entries: readonly (readonly [K, V])[]) => Map<K, V>;
+};
 const { ReflectApply } = primordials;
 
 /** A writable-stream-shaped sink: anything exposing `write(chunk)`. */
@@ -112,7 +121,8 @@ function renderTable(columns: readonly TableColumn[]): string {
   const rows = columns.length === 0 ? 0 : Math.max(...columns.map((c) => c.cells.length));
   const widths = columns.map((col) => {
     let w = width(col.header);
-    for (const cell of col.cells) if (width(cell) > w) w = width(cell);
+    // A row a column has no cell for is `''` (`cli_table.js` `ObjectPrototypeHasOwnProperty`).
+    for (let r = 0; r < rows; r++) w = Math.max(w, width(col.cells[r] ?? ''));
     return w;
   });
 
@@ -340,66 +350,40 @@ export class Console {
     // Backing streams are not TTYs, so — like Node — nothing to clear.
   };
 
-  table = (data: unknown, columns?: readonly string[]): void => {
-    // Non-tabular (primitive/null) input falls back to `log`, matching Node.
-    if (data === null || typeof data !== 'object') {
-      this.log(data);
-      return;
+  // Node v24.16.0 `lib/internal/console/constructor.js` `table` (554–664) for objects and arrays;
+  // its Map / Set / iterator rows are `backlog/runtime-js/console-method-gaps`.
+  table = (data: unknown, properties?: unknown): unknown => {
+    if (properties !== undefined && !ArrayIsArray(properties)) {
+      throw invalidArgType('"properties" argument', 'an instance of Array', properties);
     }
-
-    const INDEX_HEADER = '(index)';
-    const VALUES_HEADER = 'Values';
+    if (data === null || typeof data !== 'object') return this.log(data);
+    const keysOf = properties as readonly PropertyKey[] | undefined;
     // Node's `_inspect`: each cell through inspect with stdout's options (colours included).
     const cell = (value: unknown): string => inspect(value, { ...this.#options('stdout') });
-
-    const entries: Array<[string, unknown]> = Array.isArray(data)
-      ? (data as unknown[]).map((v, i) => [String(i), v])
-      : Object.entries(data as Record<string, unknown>);
-
-    // Union of inner-object keys (first-seen order); a primitive row needs the
-    // `Values` column.
-    const innerKeys: string[] = [];
-    const seen = new Set<string>();
-    let hasPrimitiveRow = false;
-    for (const [, value] of entries) {
-      if (value !== null && typeof value === 'object') {
-        for (const k of Object.keys(value as Record<string, unknown>)) {
-          if (!seen.has(k)) {
-            seen.add(k);
-            innerKeys.push(k);
-          }
+    const map = { __proto__: null } as unknown as Record<PropertyKey, string[]>;
+    let hasPrimitives = false;
+    const valuesKeyArray: string[] = [];
+    const indexKeyArray = ObjectKeys(data);
+    for (let i = 0; i < indexKeyArray.length; i++) {
+      const item = (data as Record<string, unknown>)[indexKeyArray[i] as string];
+      const primitive = item === null || (typeof item !== 'function' && typeof item !== 'object');
+      if (keysOf === undefined && primitive) {
+        hasPrimitives = true;
+        valuesKeyArray[i] = cell(item);
+      } else {
+        for (const key of keysOf ?? ObjectKeys(item as object)) {
+          map[key] ??= [];
+          (map[key] as string[])[i] =
+            (primitive && keysOf) || !ObjectPrototypeHasOwnProperty(item, key)
+              ? ''
+              : cell((item as Record<PropertyKey, unknown>)[key]);
         }
-      } else {
-        hasPrimitiveRow = true;
       }
     }
-
-    const dataKeys = columns ? [...columns] : innerKeys;
-
-    // Column 0 = indices; middle = per-key cells; last (optional) = primitive
-    // values. Cells filled per row so columns stay aligned (absent key → empty).
-    const indexCol: TableColumn = { header: INDEX_HEADER, cells: [] };
-    const keyCols: TableColumn[] = dataKeys.map((k) => ({ header: k, cells: [] }));
-    const valuesCol: TableColumn = { header: VALUES_HEADER, cells: [] };
-
-    for (const [indexKey, value] of entries) {
-      indexCol.cells.push(indexKey);
-      if (value !== null && typeof value === 'object') {
-        const rec = value as Record<string, unknown>;
-        dataKeys.forEach((k, i) => {
-          keyCols[i]?.cells.push(k in rec ? cell(rec[k]) : '');
-        });
-        if (hasPrimitiveRow) valuesCol.cells.push('');
-      } else {
-        for (const col of keyCols) col.cells.push('');
-        if (hasPrimitiveRow) valuesCol.cells.push(cell(value));
-      }
-    }
-
-    const cols: TableColumn[] = [indexCol, ...keyCols];
-    if (hasPrimitiveRow) cols.push(valuesCol);
-
-    this.log(renderTable(cols));
+    const cols: TableColumn[] = [{ header: '(index)', cells: indexKeyArray }];
+    for (const key of ObjectKeys(map)) cols.push({ header: key, cells: map[key] as string[] });
+    if (hasPrimitives) cols.push({ header: 'Values', cells: valuesKeyArray });
+    return this.log(renderTable(cols));
   };
 }
 
