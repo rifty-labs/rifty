@@ -6,6 +6,7 @@ import { type RequestListener, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { shellLine, terminalLine } from '../../../fixtures/terminal-oracle.ts';
 
 export const manifest = '{"name":"app","private":true}\n';
 export const archive = new URL('./express.br', import.meta.url);
@@ -29,6 +30,8 @@ export async function withRegistry(
     dir: string,
     origin: string,
     node: (args: string[]) => Promise<{ stdout: string; stderr: string }>,
+    /** `node <args>` as a terminal line (terminal-oracle.ts). */
+    terminal: (args: string[]) => Promise<{ stdout: string; stderr: string }>,
   ) => Promise<void>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'npm-express-'));
@@ -44,18 +47,28 @@ export async function withRegistry(
     );
     const { port } = server.address() as { port: number };
     const origin = `http://127.0.0.1:${port}`;
-    await run(dir, origin, (args) =>
-      promisify(execFile)(process.execPath, args, {
-        cwd,
-        env: {
-          HOME: dir,
-          TMPDIR: dir,
-          npm_config_globalconfig: join(dir, 'global.npmrc'),
-          npm_config_registry: `${origin}/`,
-        },
-        timeout: 30_000,
-        encoding: 'utf8',
-      }),
+    const env = {
+      HOME: dir,
+      TMPDIR: dir,
+      npm_config_globalconfig: join(dir, 'global.npmrc'),
+      npm_config_registry: `${origin}/`,
+    };
+    await run(
+      dir,
+      origin,
+      (args) =>
+        promisify(execFile)(process.execPath, args, {
+          cwd,
+          env,
+          timeout: 30_000,
+          encoding: 'utf8',
+        }),
+      async (args) => {
+        const line = shellLine([process.execPath, ...args]);
+        const { status, ...output } = await terminalLine(line, { cwd, env, timeout: 30_000 });
+        assert.equal(status, 0, output.stderr + output.stdout);
+        return output;
+      },
     );
   } finally {
     process.umask(mask);

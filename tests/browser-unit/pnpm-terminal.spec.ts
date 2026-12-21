@@ -209,7 +209,7 @@ function nativeTerminal(dir: string, registry: Registry, app: Record<string, str
     mkdirSync(dirname(join(cwd, name)), { recursive: true });
     writeFileSync(join(cwd, name), text);
   }
-  const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
+  const pty = fileURLToPath(new URL('../fixtures/pty.py', import.meta.url));
   return async (line) => {
     const env = { ...registry.env, PATH: bin, ...PTY_SESSION_ENV };
     const { stdout } = await promisify(execFile)(

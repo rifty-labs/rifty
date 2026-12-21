@@ -2,6 +2,7 @@
 # stderr): a terminal session whose two output streams stay apart. Prints JSON.
 # argv[2]: the line's exact env as JSON (Python's own, under a C locale, has the
 # LC_CTYPE=C.UTF-8 its PEP 538 coercion adds).
+# argv[3] (optional): typed on the stdin terminal, then its EOF character.
 import errno, fcntl, json, os, pty, select, struct, subprocess, sys, termios
 
 pairs = [pty.openpty() for _ in range(3)]
@@ -16,6 +17,8 @@ proc = subprocess.Popen(
 )
 for _, slave in pairs:
     os.close(slave)
+if len(sys.argv) > 3:
+    os.write(pairs[0][0], sys.argv[3].encode() + b'\x04')  # VEOF (^D) after a newline
 out = {pairs[1][0]: b'', pairs[2][0]: b''}
 reading = set(out)
 while reading:
