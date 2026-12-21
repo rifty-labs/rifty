@@ -75,9 +75,36 @@ import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 // The rest came with this realm's kernel worker entry.
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
+/**
+ * Coherent Workbench browser-container parallelism budget (like cgroups/Docker `--cpus=4`):
+ * caps `navigator.hardwareConcurrency` (which `os.availableParallelism()` and `os.cpus()` read)
+ * so worker pools (e.g. pnpm) don't spawn 19+ heavy Web Workers on high-core hosts against a
+ * single-threaded owner VFS. Never inflates above actual host cores.
+ */
+const WORKBENCH_CONTAINER_MAX_PARALLELISM = 4;
+
+function applyContainerParallelismBudget(): void {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.hardwareConcurrency === 'number' &&
+    navigator.hardwareConcurrency > WORKBENCH_CONTAINER_MAX_PARALLELISM
+  ) {
+    try {
+      Object.defineProperty(navigator, 'hardwareConcurrency', {
+        get: () => WORKBENCH_CONTAINER_MAX_PARALLELISM,
+        enumerable: true,
+        configurable: true,
+      });
+    } catch {
+      // ignore if host locked navigator
+    }
+  }
+}
+
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
   assertSingleRuntimeRealm();
+  applyContainerParallelismBudget();
   const proc = globalThis.process;
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
