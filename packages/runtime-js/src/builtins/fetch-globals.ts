@@ -46,7 +46,8 @@ const WEBASSEMBLY_STREAMING_APIS = ['compileStreaming', 'instantiateStreaming'] 
 /**
  * Preserve effective property + name/length/own descriptors; close the realm loudly. The source
  * first, as Node awaits it: its rejection is the call's (nothing left unhandled); once it settles,
- * the ceiling's.
+ * the ceiling's, made at the call (the guest's frames). `await`, not `Promise.resolve`/`then`: no
+ * guest replacement reaches it.
  */
 export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebAssembly']): void {
   if (namespace === undefined) return;
@@ -57,9 +58,7 @@ export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebA
     const feature = `WebAssembly.${name}`;
     const ceiling = runtimeProxy(original, {
       apply(_target, _this, args: unknown[]) {
-        return Promise.resolve(args[0]).then(() => {
-          throw new NotImplementedError(feature);
-        });
+        return rejectAfter(args[0], new NotImplementedError(feature));
       },
     });
     const descriptor = findPropertyDescriptor(namespace, name);
@@ -70,6 +69,11 @@ export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebA
       writable: descriptor !== undefined && 'writable' in descriptor ? descriptor.writable : true,
     });
   }
+}
+
+async function rejectAfter(source: unknown, error: Error): Promise<never> {
+  await source;
+  throw error;
 }
 
 function findPropertyDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
