@@ -36,7 +36,23 @@ for (let c = 0; c < cycles; c++) {
     process.stderr.write(`${k} cycle ${c + 1}/${cycles}, load ${loadavg()[0].toFixed(1)}\n`);
     const r = spawnSync(
       process.execPath,
-      [join(here, 'consumer.mjs'), '--pkg', builds[k], '--out', dir, '--level', level, '--n', String(rounds), '--warm', '1', '--artifact', artifact, '--rows', rowNames.join(',')],
+      [
+        join(here, 'consumer.mjs'),
+        '--pkg',
+        builds[k],
+        '--out',
+        dir,
+        '--level',
+        level,
+        '--n',
+        String(rounds),
+        '--warm',
+        '1',
+        '--artifact',
+        artifact,
+        '--rows',
+        rowNames.join(','),
+      ],
       { stdio: ['ignore', 'inherit', 'inherit'] },
     );
     if (r.status !== 0) throw new Error(`consumer ${k} cycle ${c} failed`);
@@ -50,23 +66,36 @@ for (const name of rowNames) {
   for (const k of ['A', 'B']) {
     const items = runs[k].flatMap((run) => aggregate(run)[name].items).filter((i) => !i.cold);
     const cat = (c) => stats(items.map((i) => i.roots?.[lib]?.[c]?.[0] ?? 0)).median;
-    const total = (i) => Object.entries(i.roots?.[lib] ?? {}).filter(([c]) => !c.startsWith('fs.')).reduce((a, [, x]) => a + x[0], 0);
+    const total = (i) =>
+      Object.entries(i.roots?.[lib] ?? {})
+        .filter(([c]) => !c.startsWith('fs.'))
+        .reduce((a, [, x]) => a + x[0], 0);
     row[k] = {
       e2e: stats(items.map((i) => i.e2e)),
       run: stats(items.map((i) => i.phases['g.total'])),
       runCpu: stats(items.map((i) => i.isolateCpu.run)),
-      ...(lib && level !== 'shim' ? { require: stats(items.map(total)).median, acornImport: cat('acornImport'), acornFn: cat('acornFn') } : {}),
+      ...(lib && level !== 'shim'
+        ? {
+            require: stats(items.map(total)).median,
+            acornImport: cat('acornImport'),
+            acornFn: cat('acornFn'),
+          }
+        : {}),
     };
   }
   result.rows[name] = row;
 }
 writeFileSync(join(out, 'pair.json'), JSON.stringify(result, null, 1));
 const f = (x) => (x === undefined ? '—' : x < 10 ? x.toFixed(1) : x.toFixed(0));
-console.log(`| row | e2e A | e2e B | B − A | runFile CPU A | B | require A | B | acornImport A | B | acornFn A | B |`);
-console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`);
+console.log(
+  '| row | e2e A | e2e B | B − A | runFile CPU A | B | require A | B | acornImport A | B | acornFn A | B |',
+);
+console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
 for (const [name, { A, B }] of Object.entries(result.rows))
   console.log(
     `| ${name} | ${f(A.e2e.median)} [${f(A.e2e.p10)}–${f(A.e2e.p90)}] | ${f(B.e2e.median)} [${f(B.e2e.p10)}–${f(B.e2e.p90)}] | ${f(B.e2e.median - A.e2e.median)} | ${f(A.runCpu.median)} | ${f(B.runCpu.median)} | ${f(A.require)} | ${f(B.require)} | ${f(A.acornImport)} | ${f(B.acornImport)} | ${f(A.acornFn)} | ${f(B.acornFn)} |`,
   );
-console.log(`n per build per row: ${result.rows[rowNames[0]].A.e2e.n} / ${result.rows[rowNames[0]].B.e2e.n} (warm); load1 at block starts ${loads.map((l) => l.toFixed(1)).join(' ')}`);
+console.log(
+  `n per build per row: ${result.rows[rowNames[0]].A.e2e.n} / ${result.rows[rowNames[0]].B.e2e.n} (warm); load1 at block starts ${loads.map((l) => l.toFixed(1)).join(' ')}`,
+);
 console.error(`raw: ${out}`);

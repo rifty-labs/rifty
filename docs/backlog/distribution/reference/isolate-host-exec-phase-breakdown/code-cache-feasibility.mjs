@@ -83,7 +83,9 @@ async function observe() {
     '__hostCompile',
     new ivm.Callback((text) => {
       try {
-        const s = iso.compileScriptSync(`__slot = (function(${PARAMS}){${text}\n})`, { filename: file });
+        const s = iso.compileScriptSync(`__slot = (function(${PARAMS}){${text}\n})`, {
+          filename: file,
+        });
         s.runSync(ctx, { release: true });
         return 'ok';
       } catch (e) {
@@ -114,7 +116,12 @@ async function observe() {
   return r;
 }
 
-const result = { node: process.version, platform: `${process.platform}-${process.arch}`, n, sets: {} };
+const result = {
+  node: process.version,
+  platform: `${process.platform}-${process.arch}`,
+  n,
+  sets: {},
+};
 for (const [name, list] of Object.entries(sets)) {
   const bytes = list.reduce((a, f) => a + statSync(f).size, 0);
   await trial(list, 'host'); // produces the caches

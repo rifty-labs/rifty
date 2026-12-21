@@ -142,17 +142,39 @@ export function phasesOf(exec, consumer, byCall) {
     pid: h.pid,
     cold: cache?.produced === true,
     statusCalls: statusSpans.length,
-    isolateCpu: { restore: need.restore.cpu, run: need.run.cpu, snapshot: need.snap.cpu, boot: need.boot.cpu },
-    isolateWall: { restore: need.restore.wall, run: need.run.wall, snapshot: need.snap.wall, boot: need.boot.wall },
+    isolateCpu: {
+      restore: need.restore.cpu,
+      run: need.run.cpu,
+      snapshot: need.snap.cpu,
+      boot: need.boot.cpu,
+    },
+    isolateWall: {
+      restore: need.restore.wall,
+      run: need.run.wall,
+      snapshot: need.snap.wall,
+      boot: need.boot.wall,
+    },
   };
   p['d.worker'] = p['w.isolate'] + p['w.bridge'];
   p['d.consumer'] = p['c.before'] + p['c.after'];
-  p['d.gaps'] = p['wire.in'] + p['w.parse'] + p['w.refs'] + p['w.del'] + p['w.status'] + p['w.state'] + p['w.tail'] + p['wire.out'];
+  p['d.gaps'] =
+    p['wire.in'] +
+    p['w.parse'] +
+    p['w.refs'] +
+    p['w.del'] +
+    p['w.status'] +
+    p['w.state'] +
+    p['w.tail'] +
+    p['wire.out'];
   if (dump === undefined) return { phases: p, ...extra };
   // Guest record: per root|category [ms, count, bytes].
   const acc = dump.record.acc;
   const get = (key) => acc[key]?.[0] ?? 0;
-  const rl = get('@restoreLayered|restoreLayered') + get('@restoreLayered|index') + get('@restoreLayered|decode') + get('@restoreLayered|fs');
+  const rl =
+    get('@restoreLayered|restoreLayered') +
+    get('@restoreLayered|index') +
+    get('@restoreLayered|decode') +
+    get('@restoreLayered|fs');
   p['r.index'] = get('@restoreLayered|index');
   p['r.decode'] = get('@restoreLayered|decode');
   p['r.rest'] = rl - p['r.index'] - p['r.decode'];
@@ -175,8 +197,8 @@ export function phasesOf(exec, consumer, byCall) {
       if (cat === 'exec') own += ms;
       else if (!cat.startsWith('fs.')) entry += ms;
     } else if (isRequireRoot(root)) {
-      const r = (roots[root] ??= {});
-      r[cat] = [ms, count, bytes];
+      roots[root] ??= {};
+      roots[root][cat] = [ms, count, bytes];
       if (!cat.startsWith('fs.')) req += ms;
     }
   }
@@ -186,7 +208,8 @@ export function phasesOf(exec, consumer, byCall) {
   p['g.own'] = own;
   p['g.async'] = p['g.total'] - setUp - entry - req - own;
   // A row whose program has no async work (empty, a bare require): its async rest is unexplained too.
-  p['d.unexplained'] = p['d.gaps'] + (exec.row === 'empty' || exec.row.startsWith('require ') ? p['g.async'] : 0);
+  p['d.unexplained'] =
+    p['d.gaps'] + (exec.row === 'empty' || exec.row.startsWith('require ') ? p['g.async'] : 0);
   return { phases: p, roots, open: dump.record.open, ...extra };
 }
 
@@ -195,13 +218,13 @@ export function aggregate(run) {
   const byCall = new Map();
   for (const e of run.worker) {
     if (e.call === undefined) continue;
-    let list = byCall.get(e.call);
-    if (list === undefined) byCall.set(e.call, (list = []));
-    list.push(e);
+    if (!byCall.has(e.call)) byCall.set(e.call, []);
+    byCall.get(e.call).push(e);
   }
   const out = {};
   for (const exec of run.execs) {
-    const row = (out[exec.row] ??= { e2e: [], warmE2e: [], items: [], dropped: [], cold: 0 });
+    out[exec.row] ??= { e2e: [], warmE2e: [], items: [], dropped: [], cold: 0 };
+    const row = out[exec.row];
     row.e2e.push(exec.t1 - exec.t0);
     if (run.level === 'plain') {
       row.warmE2e.push(exec.t1 - exec.t0);

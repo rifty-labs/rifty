@@ -107,8 +107,7 @@ class Isolate extends real.Isolate {
     }
     return proxy(context, (t, key) => {
       if (key === 'global') return reference(t.global, this, 'jail');
-      if (key === 'eval')
-        return (...args) => span(this, 'bridgeEval', () => t.eval(...args));
+      if (key === 'eval') return (...args) => span(this, 'bridgeEval', () => t.eval(...args));
       return undefined;
     });
   }

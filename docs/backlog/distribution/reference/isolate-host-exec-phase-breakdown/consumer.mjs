@@ -59,7 +59,11 @@ export function decodeLayeredState(...a) { return span('dec', () => real.decodeL
     const write = stdin.write;
     stdin.write = function (chunk, encoding, cb) {
       if (chunk instanceof Uint8Array && chunk[0] === 0x7b) {
-        const text = Buffer.from(chunk.buffer, chunk.byteOffset, Math.min(256, chunk.byteLength)).toString('latin1');
+        const text = Buffer.from(
+          chunk.buffer,
+          chunk.byteOffset,
+          Math.min(256, chunk.byteLength),
+        ).toString('latin1');
         const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(text);
         if (m) emit(Number(m[1]), 'h', { pid: child.pid });
       }
@@ -94,10 +98,17 @@ export function decodeLayeredState(...a) { return span('dec', () => real.decodeL
   };
   const spawn = childProcess.spawn;
   childProcess.spawn = function (command, args, options, ...rest) {
-    const entry = Array.isArray(args) ? args.findIndex((a) => String(a).endsWith('dist/child.js')) : -1;
+    const entry = Array.isArray(args)
+      ? args.findIndex((a) => String(a).endsWith('dist/child.js'))
+      : -1;
     if (entry < 0) return spawn.call(this, command, args, options, ...rest);
     const t0 = now();
-    const child = spawn.call(this, command, [...args.slice(0, entry), '--import', preload, ...args.slice(entry)], options);
+    const child = spawn.call(
+      this,
+      command,
+      [...args.slice(0, entry), '--import', preload, ...args.slice(entry)],
+      options,
+    );
     emit(undefined, 'spawn', { t0, t1: now(), pid: child.pid });
     instrument(child);
     return child;
@@ -128,7 +139,9 @@ for (let round = -warm; round < n; round++) {
     const t1 = now();
     const ok = r.exitCode === 0 && r.stateRefused === undefined && r.termination === undefined;
     if (!ok)
-      throw new Error(`${row.name}: exit ${r.exitCode} ${r.stateRefused ?? ''} ${r.termination ?? ''} ${r.stderr ?? ''}`);
+      throw new Error(
+        `${row.name}: exit ${r.exitCode} ${r.stateRefused ?? ''} ${r.termination ?? ''} ${r.stderr ?? ''}`,
+      );
     if (round >= 0) execs.push({ row: row.name, round, t0, t1 });
   }
 }
@@ -143,6 +156,16 @@ for (const f of readdirSync(out).filter((f) => f.startsWith('worker-')))
     if (line !== '') worker.push(JSON.parse(line));
 writeFileSync(
   join(out, 'execs.json'),
-  JSON.stringify({ level, n, warm, rows: rowNames, load: [load0, load1], took, execs, consumer: events, worker }),
+  JSON.stringify({
+    level,
+    n,
+    warm,
+    rows: rowNames,
+    load: [load0, load1],
+    took,
+    execs,
+    consumer: events,
+    worker,
+  }),
 );
 process.exit(0);

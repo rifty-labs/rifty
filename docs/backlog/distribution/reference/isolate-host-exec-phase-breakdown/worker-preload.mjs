@@ -100,10 +100,24 @@ JSON.parse = (text, reviver) => {
 };
 
 // Frames on fd 3: `[u32 length][u8 kind][u32 call]` heads each; a terminal + `gone` may share a write.
-const KINDS = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
+const KINDS = {
+  1: 'output',
+  2: 'exit',
+  3: 'memory',
+  4: 'error',
+  5: 'retire',
+  6: 'state',
+  7: 'refused',
+  8: 'gone',
+};
 const write = Socket.prototype.write;
 Socket.prototype.write = function (data, encoding, cb) {
-  if (this === process.stdout || this === process.stderr || !(data instanceof Uint8Array) || data.byteLength < 9)
+  if (
+    this === process.stdout ||
+    this === process.stderr ||
+    !(data instanceof Uint8Array) ||
+    data.byteLength < 9
+  )
     return write.call(this, data, encoding, cb);
   const kind = KINDS[data[4]] ?? `k${data[4]}`;
   const call = new DataView(data.buffer, data.byteOffset).getUint32(5);

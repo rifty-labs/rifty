@@ -236,7 +236,8 @@ const once = (text, find) => {
 
 export function instrumentGuest(source) {
   const head = '"use strict";\n';
-  if (!source.startsWith(head)) throw new Error('instrument: bundle does not start with "use strict"');
+  if (!source.startsWith(head))
+    throw new Error('instrument: bundle does not start with "use strict"');
   let text = head + PRELUDE + source.slice(head.length);
   for (const [find, replace] of SITES) {
     const at = once(text, find);

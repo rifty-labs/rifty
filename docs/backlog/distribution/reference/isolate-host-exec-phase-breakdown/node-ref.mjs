@@ -23,7 +23,9 @@ if (mode === 'one') {
   if (gen !== undefined && gen !== '') {
     process.argv = [process.argv[0], gen, outFile];
     process.on('exit', () => {
-      process.stdout.write(`${JSON.stringify({ startedAt, require: t1 - t0, work: now() - t1 })}\n`);
+      process.stdout.write(
+        `${JSON.stringify({ startedAt, require: t1 - t0, work: now() - t1 })}\n`,
+      );
     });
     require(gen);
   } else process.stdout.write(`${JSON.stringify({ startedAt, require: t1 - t0 })}\n`);
@@ -49,7 +51,8 @@ export function nodeReference(pkg, row, n, tmp) {
   const fresh = [];
   for (let i = 0; i < n; i++) {
     const args = [self, 'one', row.lib ?? ''];
-    if (row.gen !== undefined) args.push(join(pkg, 'tests/fixtures/template', row.gen), join(tmp, `node-${row.args[0]}`));
+    if (row.gen !== undefined)
+      args.push(join(pkg, 'tests/fixtures/template', row.gen), join(tmp, `node-${row.args[0]}`));
     const t0 = now();
     const r = spawnSync(process.execPath, args, { cwd: pkg, encoding: 'utf8' });
     const wall = now() - t0;
@@ -58,7 +61,10 @@ export function nodeReference(pkg, row, n, tmp) {
   }
   let warm;
   if (row.lib !== undefined && row.gen === undefined) {
-    const r = spawnSync(process.execPath, [self, 'warm', row.lib, String(n)], { cwd: pkg, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [self, 'warm', row.lib, String(n)], {
+      cwd: pkg,
+      encoding: 'utf8',
+    });
     if (r.status !== 0) throw new Error(`node warm ${row.name}: ${r.stderr}`);
     warm = JSON.parse(r.stdout.trim());
   }

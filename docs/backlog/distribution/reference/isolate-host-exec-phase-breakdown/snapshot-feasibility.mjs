@@ -76,7 +76,12 @@ const fromSnapshot = async () => {
   const t1 = now();
   const heap = iso.getHeapStatisticsSync();
   iso.dispose();
-  return { ms: t1 - t0, ok, heapMiB: heap.used_heap_size / MB, totalMiB: heap.total_heap_size / MB };
+  return {
+    ms: t1 - t0,
+    ok,
+    heapMiB: heap.used_heap_size / MB,
+    totalMiB: heap.total_heap_size / MB,
+  };
 };
 
 await fresh();

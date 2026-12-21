@@ -3,9 +3,20 @@
 export const LIBS = ['pdf-lib', 'exceljs', 'docx', 'pptxgenjs'];
 export const ROWS = [
   { name: 'empty', file: 'empty.cjs', source: '' },
-  ...LIBS.map((lib) => ({ name: `require ${lib}`, lib, file: `req-${lib}.cjs`, source: `require('${lib}');\n` })),
+  ...LIBS.map((lib) => ({
+    name: `require ${lib}`,
+    lib,
+    file: `req-${lib}.cjs`,
+    source: `require('${lib}');\n`,
+  })),
   { name: 'pdf (pdf-lib)', lib: 'pdf-lib', file: 'pdf.cjs', gen: 'pdf.cjs', args: ['out.pdf'] },
   { name: 'xlsx (exceljs)', lib: 'exceljs', file: 'xlsx.cjs', gen: 'xlsx.cjs', args: ['out.xlsx'] },
   { name: 'docx (docx)', lib: 'docx', file: 'docx.cjs', gen: 'docx.cjs', args: ['out.docx'] },
-  { name: 'pptx (pptxgenjs)', lib: 'pptxgenjs', file: 'pptx.cjs', gen: 'pptx.cjs', args: ['out.pptx'] },
+  {
+    name: 'pptx (pptxgenjs)',
+    lib: 'pptxgenjs',
+    file: 'pptx.cjs',
+    gen: 'pptx.cjs',
+    args: ['out.pptx'],
+  },
 ];
