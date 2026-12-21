@@ -1,5 +1,5 @@
 import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
-import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
+import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell/child-commands';
 import type { FsStat, FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';

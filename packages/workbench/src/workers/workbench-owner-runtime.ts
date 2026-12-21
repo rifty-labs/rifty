@@ -5,7 +5,12 @@ import {
 /// <reference lib="webworker" />
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { getKernelDispatcher } from '@riftydev/kernel';
+import {
+  configureKernelWorkerPool,
+  disposeKernelWorkerPool,
+  getKernelDispatcher,
+  warmKernelWorkerPool,
+} from '@riftydev/kernel';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -63,6 +68,11 @@ import {
   createPlaygroundProjectAuthority,
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
+import {
+  OwnerPreparedModuleStore,
+  PREPARED_CACHE_CHANNEL,
+  installPreparedFileVersionHandlers,
+} from './prepared-module-store.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   createWorkbenchOwnerChildVfsMutationGuard,
@@ -338,6 +348,22 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
 
+  const preparedStore = new OwnerPreparedModuleStore(config.deployment.workers.node);
+  configureKernelWorkerPool({
+    size: 3,
+    replenishDelayMs: 40,
+    buildPrewarmPayload: () => preparedStore.snapshotForPrewarm(),
+    onInfraMessage: (channel, payload) => {
+      if (channel === PREPARED_CACHE_CHANNEL) preparedStore.ingestBatch(payload);
+    },
+  });
+  warmKernelWorkerPool(config.deployment.workers.kernel, 3);
+  installPreparedFileVersionHandlers(getKernelDispatcher(), authority, () =>
+    activeProjectRoot === null
+      ? null
+      : createGuestLayout(publicRoot, activeProjectRoot, !!npmImageUrl),
+  );
+
   const acquisition = config.packageAcquisition;
   const ownerVfs = new SyncMirrorVfs();
   const starterInitialOids = new Map<string, string>();
@@ -513,9 +539,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         await packageState.prepareNpmImage(signal, async () => {
           signal.throwIfAborted();
           if (mounted.imageMounted) return;
-          const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
-          const image = await fetchNpmImage(url, signal, base);
+          const { fetchNpmImageWithSab, npmMount } = await import('./npm-image.ts');
+          const { fs: image, sab } = await fetchNpmImageWithSab(url, signal, base);
           mounted.mount(npmMount(authority, image, base));
+          preparedStore.setNpmImageSab(sab);
         });
       },
     };
@@ -756,5 +783,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, 'Workbench owner failed and cleanup also failed');
+  } finally {
+    disposeKernelWorkerPool();
   }
 }

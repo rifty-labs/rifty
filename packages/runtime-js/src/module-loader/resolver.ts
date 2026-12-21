@@ -10,6 +10,13 @@ import {
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
+  isImmutablePreparedPath,
+  isStartTraceEnabled,
+  lookupPreparedResolution,
+  reportPreparedResolution,
+  startTraceStats,
+} from './prepared-cache.ts';
+import {
   type ModuleKind,
   type ModuleRoute,
   type ResolvedModule,
@@ -159,6 +166,22 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       return { kind: 'builtin', id: `node:${name}` };
     }
 
+    const tracing = isStartTraceEnabled();
+    const tResolve = tracing ? performance.now() : 0;
+    // Fast-path for immutable npm tree: skip statSyncOrNull(fromFile) + full node_modules walk.
+    if (isImmutablePreparedPath(opts.fromFile) && !opts.esm && explicitPaths === undefined) {
+      const quickFromDir = dirname(opts.fromFile);
+      const quickKey = `0\0${quickFromDir}\0${specifier}`;
+      const quickHit = lookupPreparedResolution(quickKey);
+      if (quickHit !== undefined) {
+        if (tracing) {
+          startTraceStats().resolveHits++;
+          startTraceStats().resolveMs += performance.now() - tResolve;
+        }
+        return { kind: 'file', path: quickHit, canonical: true };
+      }
+    }
+
     const fromFileStat =
       specifier === opts.fromFile && isAbsolute(specifier)
         ? null
@@ -231,13 +254,35 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
     const cached = resolveCache.get(resolveKey);
-    if (cached !== undefined) return fileTarget(cached, opts.esm);
+    if (cached !== undefined) {
+      if (tracing) {
+        startTraceStats().resolveHits++;
+        startTraceStats().resolveMs += performance.now() - tResolve;
+      }
+      return fileTarget(cached, opts.esm);
+    }
 
     const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
     if (filePath === null) {
+      if (tracing) {
+        startTraceStats().resolveMisses++;
+        startTraceStats().resolveMs += performance.now() - tResolve;
+      }
       throw moduleNotFound(specifier, opts.fromFile, opts.esm);
     }
     resolveCache.set(resolveKey, filePath);
+    if (
+      !opts.esm &&
+      explicitPaths === undefined &&
+      isImmutablePreparedPath(opts.fromFile) &&
+      isImmutablePreparedPath(filePath)
+    ) {
+      reportPreparedResolution(resolveKey, filePath);
+    }
+    if (tracing) {
+      startTraceStats().resolveMisses++;
+      startTraceStats().resolveMs += performance.now() - tResolve;
+    }
     return fileTarget(filePath, opts.esm);
   };
   return {

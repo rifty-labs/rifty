@@ -33,6 +33,11 @@ export function clearWorkerFactoryForTests(): void {
   workerFactoryForTests = null;
 }
 
+/** True when a test factory override is active (bypasses real Worker pooling). */
+export function hasWorkerFactoryForTests(): boolean {
+  return workerFactoryForTests !== null;
+}
+
 /**
  * Construct a {@link WorkerLike}: the test stub if installed via
  * {@link setWorkerFactoryForTests}, else a real DOM `Worker` (which must

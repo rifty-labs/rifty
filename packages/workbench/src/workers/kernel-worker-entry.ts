@@ -30,7 +30,11 @@
 // keepalive, regardless of Node-vs-WASI),
 // NOT inside the pre-entry hook.
 import { registerBuiltins } from '@riftydev/io';
-import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
+import {
+  installWorkerEntry,
+  setKernelPreEntryHook,
+  setKernelPrewarmHook,
+} from '@riftydev/kernel/worker-entry';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
@@ -43,9 +47,11 @@ import {
   installFetchKeepalive,
   installHostAsyncKeepalive,
   installNodeRuntime,
+  loadSelectedVmEngine,
 } from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
+import type { NodeEntryPrewarmPayload } from './prepared-module-store.ts';
 
 // Every child realm starts here. The owner, node and dev-server entries it then loads add net and sqlite.
 registerBuiltins([
@@ -62,6 +68,36 @@ setKernelPreEntryHook((spec) => {
   if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
   const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
   return installNodeRuntime(spec, devServer ? 'node' : undefined);
+});
+
+let prewarmedNodeEntry: {
+  readonly runNodeEntryBootstrap: () => Promise<void>;
+  readonly applyNodeEntryPrewarm: (payload: NodeEntryPrewarmPayload) => void;
+} | null = null;
+
+setKernelPrewarmHook(async (rawPayload, isUpdate) => {
+  const payload =
+    typeof rawPayload === 'object' && rawPayload !== null
+      ? (rawPayload as NodeEntryPrewarmPayload)
+      : {};
+  if (prewarmedNodeEntry === null) {
+    // Load node-entry-main + QuickJS WASM in parallel while the virgin Worker is idle.
+    const [mod] = await Promise.all([
+      import('./node-entry-main.ts'),
+      loadSelectedVmEngine()?.catch(() => undefined),
+    ]);
+    prewarmedNodeEntry = {
+      runNodeEntryBootstrap: mod.runNodeEntryBootstrap,
+      applyNodeEntryPrewarm: mod.applyNodeEntryPrewarm,
+    };
+  }
+  prewarmedNodeEntry.applyNodeEntryPrewarm(payload);
+  if (!isUpdate && payload.nodeEntryUrl) {
+    return {
+      entryUrl: payload.nodeEntryUrl,
+      runEntry: prewarmedNodeEntry.runNodeEntryBootstrap,
+    };
+  }
 });
 
 installTimerGlobals();

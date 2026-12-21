@@ -118,6 +118,21 @@ export {
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
 export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export {
+  type PreparedCacheBatch,
+  type PreparedCjsWireEntry,
+  type PreparedEsmWireEntry,
+  type PreparedMetaWireEntry,
+  type PreparedResolveWireEntry,
+  type StartTraceStats,
+  configurePreparedModuleCache,
+  flushPreparedModuleReports,
+  installPreparedModuleBatch,
+  isStartTraceEnabled,
+  setStartTraceEnabled,
+  startTraceStats,
+  stopIdlePreparedCompilation,
+} from '../module-loader/prepared-cache.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
 export {
   installChildCommandExecutor,

@@ -91,6 +91,42 @@ export function getKernelDrainHook(): KernelDrainHook | null {
 }
 
 /**
+ * Optional prewarm hook invoked on virgin pooled Workers BEFORE `init` arrives.
+ * May pre-import entry modules, preload WASM, mount immutable images, or
+ * pre-compile cached module factories — never executing guest code.
+ */
+export interface KernelPrewarmResult {
+  readonly entryUrl?: string;
+  readonly runEntry?: () => Promise<void>;
+}
+
+export type KernelPrewarmHook = (
+  payload: unknown,
+  isUpdate: boolean,
+) => KernelPrewarmResult | undefined | Promise<KernelPrewarmResult | undefined>;
+
+let prewarmHook: KernelPrewarmHook | null = null;
+
+export function setKernelPrewarmHook(hook: KernelPrewarmHook | null): void {
+  prewarmHook = hook;
+}
+
+export function getKernelPrewarmHook(): KernelPrewarmHook | null {
+  return prewarmHook;
+}
+
+type KernelInfraPoster = (channel: string, payload: unknown) => void;
+let infraPoster: KernelInfraPoster | null = null;
+
+export function setKernelInfraPoster(poster: KernelInfraPoster | null): void {
+  infraPoster = poster;
+}
+
+export function postKernelInfraMessage(channel: string, payload: unknown): void {
+  infraPoster?.(channel, payload);
+}
+
+/**
  * A kernel Worker whose entry left the bootstrap out: its parent would wait for the process forever.
  * Every kernel bundle loads this; only the kernel's own `init` makes it throw.
  */

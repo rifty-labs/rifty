@@ -54,7 +54,7 @@ interface EsmFunctionGuardCtx {
 // TODO(backlog: runtime-js/function-constructor-exhaustive-metaprogramming-ceiling):
 // finite guard for known Function/eval import escapes, not proof-complete JS alias analysis.
 const functionRoutingAnalysisToken =
-  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
+  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 const directEvalImportProbeHelper = '__riftyDynamicImport';
 
 /** Runs the ESM Function-routing guard over a pre-parsed AST and returns explicit `EsmEdit` items. */

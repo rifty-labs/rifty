@@ -15,6 +15,10 @@ export function cjsLineOnePrefix(filename: string): number | undefined {
   return lineOnePrefix.get(filename);
 }
 
+export function setCjsLineOnePrefix(filename: string, prefix: number): void {
+  lineOnePrefix.set(filename, prefix);
+}
+
 /**
  * A first-line `-->` (behind whitespace or one-line block comments) is a
  * comment only at the start of input or after a line terminator; behind the
@@ -72,6 +76,34 @@ export function compileCjsFactory(
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)
       : outer(...helperValues);
+    if (!multiline) objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
+    return factory;
+  };
+}
+
+/**
+ * Compile an ALREADY-validated, pre-rewritten CJS source in one pass (skips the
+ * redundant `new Function` syntax-validation pass). Used only by prepared-cache.
+ */
+export function compileValidatedCjsOuter(
+  helpers: readonly string[],
+  source: string,
+  filename: string,
+): (...helperValues: unknown[]) => Factory {
+  const sourceURL = `\n//# sourceURL=${filename}`;
+  const body = asWrappedBody(source);
+  const wrapper = `return function(${NODE_WRAPPER}){`;
+  const definition = `${wrapper}${body}\n}`;
+  const prefix = `(function(${helpers.join(',')}){`;
+  const multiline = /[\r\n\u2028\u2029]/.test(filename);
+  const outer = (
+    multiline
+      ? new Function(...helpers, `${definition}${sourceURL}`)
+      : indirectEval(`${prefix}${definition}})${sourceURL}`)
+  ) as (...helperValues: unknown[]) => Factory;
+  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
+  return (...helperValues) => {
+    const factory = outer(...helperValues);
     if (!multiline) objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
     return factory;
   };

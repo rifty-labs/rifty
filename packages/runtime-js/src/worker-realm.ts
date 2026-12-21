@@ -5,7 +5,7 @@
  */
 export { installFetchKeepalive } from './builtins/fetch-keepalive.ts';
 export { installHostAsyncKeepalive } from './builtins/host-async-keepalive.ts';
-export { QUICKJS_WASM_URL_ENV } from './builtins/vm/engine-name.ts';
+export { QUICKJS_WASM_URL_ENV, loadSelectedVmEngine } from './builtins/vm/engine-name.ts';
 export { installNodeRuntime } from './ipc/node-runtime.ts';
 export { type SyncBinaryCall, type SyncCall, SyncRpcFsSync } from './ipc/sync-rpc-fs.ts';
 export { installEventLoopKeepalive } from './internal/event-loop-keepalive.ts';

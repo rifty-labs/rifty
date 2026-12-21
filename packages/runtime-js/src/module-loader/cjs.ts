@@ -24,6 +24,7 @@ import {
   staticPropertyName,
   unwrapChain,
 } from './global-write-key.ts';
+import { resolveOrCompileCjsFactory, traceCjsEval } from './prepared-cache.ts';
 import {
   type CjsModule,
   type ModuleRecord,
@@ -176,7 +177,7 @@ interface FunctionRewriteCtx {
 // TODO(backlog: runtime-js/function-constructor-exhaustive-metaprogramming-ceiling):
 // finite guard for known Function/eval import escapes, not proof-complete JS alias analysis.
 const functionRoutingAnalysisToken =
-  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
+  /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 
 function rewriteDynamicImports(source: string, id: string, helperName: string): string {
   if (!/\bimport\b/.test(source)) return source;
@@ -1776,18 +1777,10 @@ export function compileCjsSource(
   ) => void;
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
-  const helpers = cjsHelperNames(sourceText, deps.childGlobal !== undefined);
-  const [dynamicImportHelperName, functionHelperName, globalKeyHelperName] = helpers;
-  const source = rewriteCjsFunctionConstructorReferences(
-    rewriteDynamicImports(sourceText, filename, dynamicImportHelperName),
-    filename,
-    functionHelperName,
-    dynamicImportHelperName,
-    globalKeyHelperName,
-  );
-  let fn: CjsFactory;
-  try {
-    fn = compileCjsFactory(helpers, source, filename, deps.childGlobal)(
+  const instantiate = (
+    outer: (...helperValues: unknown[]) => (...args: unknown[]) => unknown,
+  ): CjsFactory =>
+    outer(
       dynamicImport,
       routedConstructors.Function,
       createGlobalWriteKeyCheck(
@@ -1796,6 +1789,27 @@ export function compileCjsSource(
       ),
       sharedFunction,
     ) as CjsFactory;
+
+  let fn: CjsFactory;
+  try {
+    fn = resolveOrCompileCjsFactory(
+      filename,
+      deps.childGlobal !== undefined,
+      instantiate,
+      () => {
+        const helpers = cjsHelperNames(sourceText, deps.childGlobal !== undefined);
+        const [dynHelper, fnHelper, gkHelper] = helpers;
+        const source = rewriteCjsFunctionConstructorReferences(
+          rewriteDynamicImports(sourceText, filename, dynHelper),
+          filename,
+          fnHelper,
+          dynHelper,
+          gkHelper,
+        );
+        return { helpers, source };
+      },
+      (helpers, source) => compileCjsFactory(helpers, source, filename, deps.childGlobal),
+    );
   } catch (error) {
     // `new Function` SyntaxError has no file context — surface a directed
     // error naming the module (mirrors the ESM path in esm.ts).
@@ -1809,13 +1823,15 @@ export function compileCjsSource(
   }
 
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  return fn.call(
-    moduleObject.exports,
-    moduleObject.exports,
-    require,
-    moduleObject,
-    filename,
-    dirname(filename),
+  return traceCjsEval(() =>
+    fn.call(
+      moduleObject.exports,
+      moduleObject.exports,
+      require,
+      moduleObject,
+      filename,
+      dirname(filename),
+    ),
   );
 }
 

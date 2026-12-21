@@ -11,7 +11,31 @@ const decodedSize = 12_473_222;
 const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
 const label = 'npm 11.21.3 image';
 
-export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
+export function decodeNpmImageBuffer(bytes: Uint8Array, base = ''): MemoryFsSync {
+  // Only the build-pinned index reaches the parser. Memory nodes reference slices of one buffer.
+  const end = bytes.indexOf(10);
+  const rows: [string, number, string | number][] = JSON.parse(
+    new TextDecoder().decode(bytes.subarray(0, end)),
+  );
+  const fs = new MemoryFsSync();
+  let at = end + 1;
+  for (const [guest, mode, value] of rows) {
+    const path = base + guest;
+    fs.mkdirSync(dirname(path), { recursive: true });
+    if (typeof value === 'string') fs.symlinkSync(value, path);
+    else {
+      fs.writeFileSync(path, bytes.subarray(at, at + value), mode);
+      at += value;
+    }
+  }
+  return fs;
+}
+
+export async function fetchNpmImageWithSab(
+  url: string,
+  signal: AbortSignal,
+  base = '',
+): Promise<{ readonly fs: FsSync; readonly sab: SharedArrayBuffer | null }> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
       label,
@@ -30,26 +54,19 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
     });
     if ((await sha256Identity(bytes)) !== digest) throw new Error('digest mismatch');
     signal.throwIfAborted();
-    // Only the build-pinned index reaches the parser. Memory nodes reference slices of one buffer.
-    const end = bytes.indexOf(10);
-    const rows: [string, number, string | number][] = JSON.parse(
-      new TextDecoder().decode(bytes.subarray(0, end)),
-    );
-    const fs = new MemoryFsSync();
-    let at = end + 1;
-    for (const [guest, mode, value] of rows) {
-      const path = base + guest;
-      fs.mkdirSync(dirname(path), { recursive: true });
-      if (typeof value === 'string') fs.symlinkSync(value, path);
-      else {
-        fs.writeFileSync(path, bytes.subarray(at, at + value), mode);
-        at += value;
-      }
+    let sab: SharedArrayBuffer | null = null;
+    if (typeof SharedArrayBuffer !== 'undefined') {
+      sab = new SharedArrayBuffer(bytes.byteLength);
+      new Uint8Array(sab).set(bytes);
     }
-    return fs;
+    return { fs: decodeNpmImageBuffer(bytes, base), sab };
   } catch (error) {
     throw new Error(`${label}: ${signal.aborted ? 'aborted' : String(error)}`, { cause: error });
   }
+}
+
+export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
+  return (await fetchNpmImageWithSab(url, signal, base)).fs;
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.

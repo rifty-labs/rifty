@@ -31,7 +31,15 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
+import {
+  configureKernelWorkerPool,
+  disposeKernelWorkerPool,
+  getKernelDispatcher,
+  globalProcessManager,
+  postKernelInfraMessage,
+  readKernelSyncApi,
+  warmKernelWorkerPool,
+} from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -42,19 +50,25 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   awaitDrain,
+  configurePreparedModuleCache,
   drainProgramEntry,
   exitNodeProcessNaturally,
+  flushPreparedModuleReports,
   installChildCommandExecutor,
   installConsole,
+  installPreparedModuleBatch,
   runNodeEntry,
+  setStartTraceEnabled,
+  startTraceStats,
   startTtyMode,
+  stopIdlePreparedCompilation,
 } from '@riftydev/runtime-js/internal';
 import {
   type TwinSubstitution,
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { type MemoryFsSync, syncMirror } from '@riftydev/vfs/internal';
 import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
@@ -70,18 +84,90 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { decodeNpmImageBuffer } from './npm-image.ts';
+import {
+  type NodeEntryPrewarmPayload,
+  OwnerPreparedModuleStore,
+  PREPARED_CACHE_CHANNEL,
+} from './prepared-module-store.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
+let localNpmImageSab: SharedArrayBuffer | null = null;
+let localNpmImage: MemoryFsSync | null = null;
+let childPreparedStore: OwnerPreparedModuleStore | null = null;
+
+/** Apply prewarm payload while this virgin Worker is still idle (before `init`). */
+export function applyNodeEntryPrewarm(payload: NodeEntryPrewarmPayload): void {
+  if (payload.nodeEntryUrl && childPreparedStore === null) {
+    childPreparedStore = new OwnerPreparedModuleStore(payload.nodeEntryUrl);
+  }
+  if (payload.npmImageSab && localNpmImageSab !== payload.npmImageSab) {
+    localNpmImageSab = payload.npmImageSab;
+    childPreparedStore?.setNpmImageSab(payload.npmImageSab);
+    // Copy SAB once into a non-shared Uint8Array so TextDecoder/Buffer never see a shared view.
+    const copy = new Uint8Array(payload.npmImageSab.byteLength);
+    copy.set(new Uint8Array(payload.npmImageSab));
+    localNpmImage = decodeNpmImageBuffer(copy, '');
+  }
+  if (payload.prepared) {
+    childPreparedStore?.ingestBatch(payload.prepared);
+    installPreparedModuleBatch(payload.prepared);
+  }
+}
+
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
+  stopIdlePreparedCompilation();
+  const tBootstrapStart = performance.now();
   assertSingleRuntimeRealm();
   const proc = globalThis.process;
+  const tracing = proc.env.RIFTY_START_TRACE === '1';
+  setStartTraceEnabled(tracing);
   // ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
   // `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
-  const nodeExit = proc.exit;
+  let traceEmitted = false;
+  const emitStartTrace = (): void => {
+    if (!tracing || traceEmitted) return;
+    traceEmitted = true;
+    const raw = (globalThis as Record<string, unknown>).__riftyStartTrace as
+      | Record<string, unknown>
+      | undefined;
+    const nowAbs = performance.timeOrigin + performance.now();
+    const tracePayload = {
+      ...(raw ?? {}),
+      bootstrapStartOffsetMs: tBootstrapStart,
+      totalFromSpawnMs: raw && typeof raw.spawnAt === 'number' ? nowAbs - raw.spawnAt : null,
+      initDeliveryMs:
+        raw && typeof raw.spawnAt === 'number' && typeof raw.initRecvAt === 'number'
+          ? raw.initRecvAt - raw.spawnAt
+          : null,
+      prewarmWaitMs:
+        raw && typeof raw.initRecvAt === 'number' && typeof raw.afterPrewarmAt === 'number'
+          ? raw.afterPrewarmAt - raw.initRecvAt
+          : null,
+      bootstrapSetupMs: tSetupDone - tBootstrapStart,
+      entryRunMs: performance.now() - tEntryStart,
+      loader: { ...startTraceStats() },
+    };
+    try {
+      proc.stderr.write(`__RIFTY_START_TRACE__=${JSON.stringify(tracePayload)}\n`);
+    } catch {
+      /* ignore */
+    }
+  };
+  let tSetupDone = tBootstrapStart;
+  let tEntryStart = tBootstrapStart;
+  if (tracing) {
+    proc.on('exit', emitStartTrace);
+  }
+  const origExit = proc.exit;
+  const nodeExit = (...args: Parameters<typeof origExit>): ReturnType<typeof origExit> => {
+    emitStartTrace();
+    return origExit(...args);
+  };
   adoptNodeProcessBootstrap(proc, globalProcessManager);
   const nodeEntryBootstrap = readNodeEntryBootstrap();
   const launch = nodeEntryBootstrap.launch;
@@ -90,6 +176,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     'node-entry-bootstrap',
   );
   installNodeWorkerRuntimeConfig(nodeWorkerRuntimeConfig);
+  if (childPreparedStore === null && nodeWorkerRuntimeConfig.nodeEntryWorkerUrl) {
+    childPreparedStore = new OwnerPreparedModuleStore(nodeWorkerRuntimeConfig.nodeEntryWorkerUrl);
+    if (localNpmImageSab !== null) childPreparedStore.setNpmImageSab(localNpmImageSab);
+  }
   const bin = launch.kind === 'program' && launch.bin;
   const nodeServe = launch.kind === 'eval' || (launch.kind === 'program' && launch.nodeServe);
   const previewScope = launch.kind === 'worker-thread' ? undefined : launch.previewScope;
@@ -124,7 +214,27 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       launch.remoteFsRoot,
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
+      localNpmImage,
     );
+
+    configurePreparedModuleCache({
+      report: (batch) => postKernelInfraMessage(PREPARED_CACHE_CHANNEL, batch),
+      readEsmToken: (path) => {
+        try {
+          const token = syncApi.call('prepared.fileToken', { path });
+          return typeof token === 'string' ? token : null;
+        } catch {
+          return null;
+        }
+      },
+      validateEsmToken: (path, token) => {
+        try {
+          return syncApi.call('prepared.validateToken', { path, token }) === true;
+        } catch {
+          return false;
+        }
+      },
+    });
 
     // This realm owns the dispatcher for every kernel Worker it creates. Relay
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
@@ -132,8 +242,49 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
-    for (const method of ['twin.catalogue', 'twin.ensure'])
+    for (const method of [
+      'twin.catalogue',
+      'twin.ensure',
+      'prepared.fileToken',
+      'prepared.validateToken',
+    ])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
+
+    // Allow nested children (e.g. npm run scripts, postinstall, pnpm worker_threads)
+    // to share prepared caches and (for npm scripts/installs) draw from a 1-slot warm pool.
+    if (launch.kind !== 'worker-thread' && childPreparedStore !== null) {
+      const store = childPreparedStore;
+      const isNpmScriptOrInstall =
+        typeof entryPath === 'string' &&
+        (entryPath.includes('/npm-cli.js') || entryPath.endsWith('/bin/npm')) &&
+        proc.argv.some(
+          (a) =>
+            a === 'run' ||
+            a === 'run-script' ||
+            a === 'install' ||
+            a === 'i' ||
+            a === 'ci' ||
+            a === 'test' ||
+            a === 'exec',
+        );
+      configureKernelWorkerPool({
+        size: isNpmScriptOrInstall ? 1 : 0,
+        replenishDelayMs: 0,
+        // Child scripts (npm run / postinstall) usually run `node`, not `npm` — keep their prewarm slim!
+        buildPrewarmPayload: () => ({
+          nodeEntryUrl: nodeWorkerRuntimeConfig.nodeEntryWorkerUrl,
+        }),
+        onInfraMessage: (channel, payload) => {
+          if (channel !== PREPARED_CACHE_CHANNEL) return;
+          store.ingestBatch(payload);
+          postKernelInfraMessage(PREPARED_CACHE_CHANNEL, payload);
+        },
+      });
+      if (isNpmScriptOrInstall && nodeWorkerRuntimeConfig.kernelWorkerUrl) {
+        // Warm 1 slim child Worker right away while npm runs so `npm run` / `postinstall` gets a ready child!
+        warmKernelWorkerPool(nodeWorkerRuntimeConfig.kernelWorkerUrl, 1);
+      }
+    }
     installInheritedNodeSpawn(getKernelDispatcher());
     installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
     installSqliteFiles(
@@ -231,36 +382,50 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // same runtime-owned flowing stdin and its loud unsupported pull/raw surfaces.
   // The worker-thread and execSync branches already have Buffer + nextTick from pre-entry;
   // a server-capable launch additionally serves its ports.
-  if (nodeServe) {
-    await runNodeProgramLifecycle({
-      runEntry,
-      listPorts: () => listPorts(),
-      onPortsChange: (cb) => onRegistryChange(cb),
-      // A serve-capable foreground process may be a real long-lived supervisor
-      // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
-      // The owner signal/peer boundary remains the physical stop authority.
-      drainFromLaunch: launch.kind !== 'eval',
-      awaitDrain: () =>
-        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
-      servePreview: (port) =>
-        serveCrossRealmPreview(
-          port,
-          async (request) => dispatchToPort(port, request),
-          previewScope === undefined ? {} : { scope: previewScope },
-        ),
-      postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
-      exit: (...code) => nodeExit(...code),
-      exitNaturally: () => exitNodeProcessNaturally(proc),
-    });
-  } else if (launch.kind === 'worker-thread') {
-    // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
-    // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
-    await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
-    exitNodeProcessNaturally(proc);
-  } else {
-    // execSync `node <script>` child: Node's natural exit after the loop drains —
-    // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
-    await runEntryToDrain();
-    exitNodeProcessNaturally(proc);
+  tSetupDone = performance.now();
+  tEntryStart = tSetupDone;
+
+  try {
+    if (nodeServe) {
+      await runNodeProgramLifecycle({
+        runEntry,
+        listPorts: () => listPorts(),
+        onPortsChange: (cb) => onRegistryChange(cb),
+        // A serve-capable foreground process may be a real long-lived supervisor
+        // (nodemon) whose referenced watcher/timer handles are its Node lifetime.
+        // The owner signal/peer boundary remains the physical stop authority.
+        drainFromLaunch: launch.kind !== 'eval',
+        awaitDrain: () =>
+          awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: () => listPorts().length > 0 }),
+        servePreview: (port) =>
+          serveCrossRealmPreview(
+            port,
+            async (request) => dispatchToPort(port, request),
+            previewScope === undefined ? {} : { scope: previewScope },
+          ),
+        postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
+        exit: (...code) => nodeExit(...code),
+        exitNaturally: () => {
+          emitStartTrace();
+          return exitNodeProcessNaturally(proc);
+        },
+      });
+    } else if (launch.kind === 'worker-thread') {
+      // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
+      // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
+      await runEntryToDrain({ capMs: Number.POSITIVE_INFINITY });
+      emitStartTrace();
+      exitNodeProcessNaturally(proc);
+    } else {
+      // execSync `node <script>` child: Node's natural exit after the loop drains —
+      // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
+      await runEntryToDrain();
+      emitStartTrace();
+      exitNodeProcessNaturally(proc);
+    }
+  } finally {
+    flushPreparedModuleReports();
+    disposeKernelWorkerPool();
+    emitStartTrace();
   }
 }

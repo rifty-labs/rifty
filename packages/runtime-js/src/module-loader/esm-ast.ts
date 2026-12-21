@@ -48,7 +48,7 @@ export interface TransformResult {
   /** The rewritten body (no `async () =>` wrapper — caller adds that). */
   readonly body: string;
   /** 1-based body-line -> 1-based pre-rewrite source line. `0` means generated code. */
-  readonly lineMap: readonly number[];
+  readonly lineMap: readonly number[] | Int32Array;
   /** Every static import / re-export specifier — preloaded by the caller. */
   readonly staticImports: readonly string[];
   /** True when module evaluation itself can suspend (nested functions excluded). */

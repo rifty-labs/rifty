@@ -1,5 +1,15 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { twinEntrySource } from './lightningcss-twin.ts';
+import {
+  type CompiledEsmHit,
+  hasImmutablePreparedCjs,
+  isImmutablePreparedPath,
+  isStartTraceEnabled,
+  lookupPreparedModuleMeta,
+  lookupValidatedPreparedEsm,
+  reportPreparedModuleMeta,
+  startTraceStats,
+} from './prepared-cache.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
 
@@ -41,6 +51,8 @@ export interface ResolvedModule {
    * `"type": "module"`): Node keeps the two module instances apart.
    */
   readonly besideImport?: boolean;
+  /** Pre-compiled ESM hit from the cross-Worker prepared module cache (freshness-verified). */
+  readonly preparedEsmHit?: CompiledEsmHit;
 }
 
 export interface PackageScopeRecord {
@@ -65,6 +77,50 @@ export function readResolvedModule(
   route: ModuleRoute = 'require',
   redirected = false,
 ): ResolvedModule {
+  const tracing = isStartTraceEnabled();
+  const t0 = tracing ? performance.now() : 0;
+  // Fast-path 1: pre-compiled, freshness-verified ESM module (e.g. 11 MB pnpm.mjs / worker.js).
+  // Skips reading megabytes over Sync-RPC and UTF-8 decoding.
+  if (!redirected && (route === 'import' || route === 'main')) {
+    const esmHit = lookupValidatedPreparedEsm(resolvedPath);
+    if (esmHit !== null) {
+      if (tracing) {
+        startTraceStats().readHits++;
+        startTraceStats().readMs += performance.now() - t0;
+      }
+      return {
+        id: esmHit.id,
+        twinCandidate: false,
+        kind: 'esm',
+        source: '',
+        packageRoot: esmHit.packageRoot,
+        preparedEsmHit: esmHit,
+      };
+    }
+  }
+  // Fast-path 2: immutable npm CJS module whose outer factory is already compiled in this Worker.
+  if (
+    !redirected &&
+    route === 'require' &&
+    isImmutablePreparedPath(resolvedPath) &&
+    hasImmutablePreparedCjs(resolvedPath)
+  ) {
+    const meta = lookupPreparedModuleMeta(resolvedPath);
+    if (meta !== undefined && meta.kind === 'cjs') {
+      if (tracing) {
+        startTraceStats().readHits++;
+        startTraceStats().readMs += performance.now() - t0;
+      }
+      return {
+        id: resolvedPath,
+        twinCandidate: false,
+        kind: 'cjs',
+        source: '',
+        packageRoot: meta.packageRoot,
+      };
+    }
+  }
+  if (tracing) startTraceStats().readMisses++;
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   const scope = findScope(filePath);
@@ -97,12 +153,22 @@ export function readResolvedModule(
   const compiledSource = withoutShebang(raw);
   const kind = detectKind(filePath, scope?.pkg.type, compiledSource, bytes, route);
   const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
+  const packageRoot = scope ? scope.dir : null;
+  if (
+    !redirected &&
+    !twinCandidate &&
+    filePath === resolvedPath &&
+    isImmutablePreparedPath(filePath)
+  ) {
+    reportPreparedModuleMeta(filePath, kind, packageRoot);
+  }
+  if (tracing) startTraceStats().readMs += performance.now() - t0;
   return {
     id: filePath,
     twinCandidate,
     kind,
     source: scope ? twinEntrySource(scope, filePath, source, twinHook) : source,
-    packageRoot: scope ? scope.dir : null,
+    packageRoot,
     ...(kind === 'cjs' &&
       route === 'require' &&
       scope?.pkg.type === 'module' &&

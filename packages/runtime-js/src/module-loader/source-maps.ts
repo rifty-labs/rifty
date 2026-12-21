@@ -20,7 +20,7 @@ export interface DecodedSourceMap {
 
 interface SourceMapEntry {
   map?: DecodedSourceMap;
-  lineMap?: readonly number[];
+  lineMap?: readonly number[] | Int32Array;
 }
 
 interface SourceMapSegment {
@@ -47,7 +47,7 @@ export class SourceMapRegistry {
     this.#entries.set(id, { ...this.#entries.get(id), map });
   }
 
-  setGeneratedLineMap(id: string, lineMap: readonly number[]): void {
+  setGeneratedLineMap(id: string, lineMap: readonly number[] | Int32Array): void {
     this.#entries.set(id, { ...this.#entries.get(id), lineMap });
   }
 

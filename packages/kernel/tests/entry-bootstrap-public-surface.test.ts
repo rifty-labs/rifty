@@ -23,11 +23,14 @@ describe('kernel entry bootstrap public surface', () => {
       'SyncRpcClient',
       'SyncRpcDispatcher',
       'SyncRpcProtocolMismatchError',
+      'broadcastKernelWorkerPrewarmUpdate',
       'clearKernelDispatcher',
+      'configureKernelWorkerPool',
       'createSabRing',
       'decodeIpcFrame',
       'decodeReply',
       'decodeRequest',
+      'disposeKernelWorkerPool',
       'encodeBinaryReply',
       'encodeBinaryRequest',
       'encodeReply',
@@ -43,6 +46,7 @@ describe('kernel entry bootstrap public surface', () => {
       'isSabIpcSupported',
       'markRealmExiting',
       'observeProcessTerminalOutcome',
+      'postKernelInfraMessage',
       'publishKernelEntryBootstrap',
       'publishKernelProcessSpec',
       'publishKernelSyncApi',
@@ -53,8 +57,10 @@ describe('kernel entry bootstrap public surface', () => {
       'setKernelDrainHook',
       'setKernelFatalStatusHook',
       'setKernelPreEntryHook',
+      'setKernelPrewarmHook',
       'setKernelWorkerUrl',
       'spawnKernelWorker',
+      'warmKernelWorkerPool',
     ]);
   });
 });

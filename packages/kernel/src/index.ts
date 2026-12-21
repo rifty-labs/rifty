@@ -53,12 +53,24 @@ export type {
 export {
   type KernelPreEntryHook,
   type KernelDrainHook,
+  type KernelPrewarmHook,
+  type KernelPrewarmResult,
   getKernelPreEntryHook,
   setKernelPreEntryHook,
   getKernelDrainHook,
   setKernelDrainHook,
   setKernelFatalStatusHook,
+  setKernelPrewarmHook,
+  postKernelInfraMessage,
 } from './kernel-hooks.ts';
+
+export {
+  type KernelWorkerPoolConfig,
+  broadcastKernelWorkerPrewarmUpdate,
+  configureKernelWorkerPool,
+  disposeKernelWorkerPool,
+  warmKernelWorkerPool,
+} from './worker-pool.ts';
 
 // ADR-0011 phase 2 — kernel.spawnWorker allocator + host-side URL setter.
 export { getKernelWorkerUrl } from './kernel-worker.ts';

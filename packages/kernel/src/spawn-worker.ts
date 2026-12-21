@@ -25,7 +25,12 @@ import type {
   WorkerSpawnSpec,
   WorkerStdioPorts,
 } from './worker-entry.ts';
-import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
+import type { WorkerLike } from './worker-like.ts';
+import {
+  acquireKernelWorker,
+  handleKernelInfraMessage,
+  notifyKernelWorkerSettled,
+} from './worker-pool.ts';
 import { startWorkerProcess } from './worker-process.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import type { WorkerInput } from './worker-stdin.ts';
@@ -188,8 +193,16 @@ export function spawnWithWorkerInput(
   const uncaughtErrorListeners: WorkerErrorListener[] = [];
   let sealedExitCode: number | null = null;
   let uncaughtErrorObserved = false;
+  let poolSlotCounted = false;
+
+  const settlePoolSlot = (): void => {
+    if (!poolSlotCounted) return;
+    poolSlotCounted = false;
+    notifyKernelWorkerSettled();
+  };
 
   const dispatchExit = (code: number): void => {
+    settlePoolSlot();
     // Snapshot so a handler that unsubscribes itself doesn't skip a peer.
     for (const cb of [...exitListeners]) cb(code);
   };
@@ -222,6 +235,7 @@ export function spawnWithWorkerInput(
     }
     terminated = true;
     released = release;
+    settlePoolSlot();
     try {
       inputBinding?.dispose();
     } catch {
@@ -286,6 +300,7 @@ export function spawnWithWorkerInput(
   // Named handlers let teardown remove traffic listeners while retaining the
   // guarded error boundary for events queued before physical termination.
   const onMessage = (ev: MessageEvent): void => {
+    if (handleKernelInfraMessage(ev.data)) return;
     const outputSeal = inspectOutputSeal();
     if (outputSeal.diagnostic.length > 0) {
       dispatchUncaughtError(outputSeal.diagnostic, false, { report: '' });
@@ -431,7 +446,9 @@ export function spawnWithWorkerInput(
     };
 
     markWorkerSpawned();
-    worker = makeKernelWorker(url);
+    const acquired = acquireKernelWorker(url);
+    poolSlotCounted = acquired.counted;
+    worker = acquired.worker;
     dispatcher = getKernelDispatcher();
     callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
@@ -445,13 +462,29 @@ export function spawnWithWorkerInput(
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
     const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
-    worker.postMessage(pageHeapSizeLimit === undefined ? init : { ...init, pageHeapSizeLimit }, [
-      childPorts.stdout,
-      childPorts.stderr,
-      childPorts.stdin,
-      childPorts.ipc,
-      ...(spec.transfer ?? []),
-    ]);
+    const spawnStamp = performance.timeOrigin + performance.now();
+    worker.postMessage(
+      {
+        ...init,
+        ...(pageHeapSizeLimit === undefined ? {} : { pageHeapSizeLimit }),
+        ...(spec.env.RIFTY_START_TRACE === '1'
+          ? {
+              __riftyTrace: {
+                spawnAt: spawnStamp,
+                pooled: acquired.pooled,
+                wasReady: acquired.wasReady,
+              },
+            }
+          : {}),
+      },
+      [
+        childPorts.stdout,
+        childPorts.stderr,
+        childPorts.stdin,
+        childPorts.ipc,
+        ...(spec.transfer ?? []),
+      ],
+    );
 
     for (const [type, listener] of lifecycleListeners) {
       worker.addEventListener(type, listener);

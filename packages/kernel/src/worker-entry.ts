@@ -42,11 +42,14 @@ import {
   type KernelDrainHook,
   type KernelFatalStatusHook,
   type KernelPreEntryHook,
+  type KernelPrewarmResult,
   bootstrapInstalled,
   getKernelDrainHook,
   getKernelFatalStatusHook,
   getKernelPreEntryHook,
+  getKernelPrewarmHook,
   isDedicatedWorker,
+  setKernelInfraPoster,
 } from './kernel-hooks.ts';
 import {
   KERNEL_SYNC_BINARY_CALL_KEY,
@@ -61,6 +64,7 @@ import {
   publishKernelSyncApi,
   readKernelSyncApi,
 } from './shared-globals.ts';
+import { disposeKernelWorkerPool } from './worker-pool.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
   type WorkerOutputState,
@@ -87,11 +91,16 @@ export {
   type KernelDrainHook,
   type KernelFatalStatusHook,
   type KernelPreEntryHook,
+  type KernelPrewarmHook,
+  type KernelPrewarmResult,
   getKernelDrainHook,
   getKernelPreEntryHook,
+  getKernelPrewarmHook,
+  postKernelInfraMessage,
   setKernelDrainHook,
   setKernelFatalStatusHook,
   setKernelPreEntryHook,
+  setKernelPrewarmHook,
 } from './kernel-hooks.ts';
 
 /**
@@ -493,16 +502,79 @@ export function installWorkerEntry(
   bootstrapInstalled();
   // Bound before guest code: a guest's replaced `postMessage` never sees the attested exit.
   const postToParent = target.postMessage.bind(target);
+  setKernelInfraPoster((channel, payload) => {
+    try {
+      postToParent({ type: 'rifty:infra', channel, payload });
+    } catch {
+      /* parent may be gone */
+    }
+  });
+
+  let prewarmChain: Promise<void> = Promise.resolve();
+  let prewarmedEntry: KernelPrewarmResult | null = null;
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
-    const msg = ev.data as
-      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+    const raw = ev.data as
+      | (WorkerInitMessage & {
+          readonly pageHeapSizeLimit?: unknown;
+          readonly __riftyTrace?: {
+            readonly spawnAt: number;
+            readonly pooled: boolean;
+            readonly wasReady: boolean;
+          };
+        })
+      | { readonly type: 'prewarm' | 'prewarm-update'; readonly payload?: unknown }
       | undefined;
-    if (!msg || msg.type !== 'init') return;
+    if (!raw) return;
+    if (raw.type === 'prewarm' || raw.type === 'prewarm-update') {
+      const isUpdate = raw.type === 'prewarm-update';
+      const hook = getKernelPrewarmHook();
+      if (hook !== null) {
+        prewarmChain = prewarmChain
+          .then(async () => {
+            const res = await hook(raw.payload, isUpdate);
+            if (res && (res.entryUrl || res.runEntry)) prewarmedEntry = res;
+          })
+          .catch(() => {
+            /* prewarm failure is non-fatal; init falls back to normal cold boot */
+          })
+          .finally(() => {
+            if (!isUpdate) {
+              try {
+                postToParent({ type: 'prewarm-ready' });
+              } catch {
+                /* ignore */
+              }
+            }
+          });
+      } else if (!isUpdate) {
+        try {
+          postToParent({ type: 'prewarm-ready' });
+        } catch {
+          /* ignore */
+        }
+      }
+      return;
+    }
+    if (raw.type !== 'init') return;
+    const msg = raw;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
     target.removeEventListener('message', onMessage as unknown as EventListener);
 
+    const tInitRecv = performance.timeOrigin + performance.now();
+    await prewarmChain;
+    const tAfterPrewarm = performance.timeOrigin + performance.now();
+
     const spec = msg.spec;
+    if (msg.__riftyTrace) {
+      (globalThis as Record<string, unknown>).__riftyStartTrace = {
+        ...msg.__riftyTrace,
+        initRecvAt: tInitRecv,
+        afterPrewarmAt: tAfterPrewarm,
+        pid: spec.pid,
+        argv: spec.argv,
+      };
+    }
     const closeAfterExit = installWorkerPeerCloseAttestation(target, spec);
     target.addEventListener('error', (event) => {
       scheduleWorkerMicrotask(() => {
@@ -515,11 +587,17 @@ export function installWorkerEntry(
       'stderr',
       spec.stdio.ipc,
     );
-    // Run pre-entry hook + entry, drain a run-to-completion child's loop, and
-    // compute the outcome — the realm-independent core (unit-tested via
-    // runEntryLifecycle). ADR-0152: serve workers are kept
-    // alive by their ports (never drained here); a drain rejection (recorded
-    // unhandledrejection / cap timeout) becomes stderr + exit 1 (no silent stub).
+    const runWithPrewarm = async (entry: WorkerEntryDescriptor): Promise<void> => {
+      if (
+        entry.kind === 'url' &&
+        prewarmedEntry?.runEntry &&
+        (prewarmedEntry.entryUrl === undefined || prewarmedEntry.entryUrl === entry.url)
+      ) {
+        await prewarmedEntry.runEntry();
+        return;
+      }
+      await runEntry(entry);
+    };
     const outcome = await runEntryLifecycleInternal(spec, {
       prepareEntry: (workerSpec) => {
         const ring = SabRing.attach(
@@ -530,14 +608,24 @@ export function installWorkerEntry(
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },
-      preEntryHook: getKernelPreEntryHook(),
+      preEntryHook: async (workerSpec) => {
+        const hook = getKernelPreEntryHook();
+        const t0 = performance.now();
+        if (hook !== null) await hook(workerSpec);
+        const trace = (globalThis as Record<string, unknown>).__riftyStartTrace as
+          | Record<string, unknown>
+          | undefined;
+        if (trace) trace.preEntryMs = performance.now() - t0;
+      },
       drainHook: getKernelDrainHook(),
       fatalStatus: getKernelFatalStatusHook(),
-      runEntry,
+      runEntry: runWithPrewarm,
       writeStderr: (bytes) => {
         stderr.write(bytes);
       },
     });
+
+    disposeKernelWorkerPool();
 
     // ADR-0144: a `serve` worker that finished setup cleanly stays alive; every
     // other case posts exit + closes the realm. (Lets the parent observe exit
