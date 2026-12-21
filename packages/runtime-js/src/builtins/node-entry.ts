@@ -26,11 +26,13 @@ import { forgetUncountedSources } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import {
   type ModuleLoader,
+  type ModuleLoaderOptions,
   createModuleLoader,
   createNodeEvalScriptRunner,
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import type { ModuleAnalysisLookup } from '../module-loader/resolved-module-read.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
@@ -209,10 +211,12 @@ export interface RunNodeProgramEntryOptions {
   /** Loader factory seam (tests inject; production uses the real loader). */
   readonly createLoader?: (
     vfs: FsSync,
-    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
+    opts: ModuleLoaderOptions & { cwd: string },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -224,6 +228,8 @@ export interface RunNodeEvalEntryOptions {
   readonly explicitCommonJs: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
@@ -273,6 +279,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
         ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+        ...(opts.precomputedAnalysis === undefined
+          ? {}
+          : { precomputedAnalysis: opts.precomputedAnalysis }),
       }).run(opts.source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
@@ -320,6 +329,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.precomputedAnalysis === undefined
+      ? {}
+      : { precomputedAnalysis: opts.precomputedAnalysis }),
   });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';

@@ -51,7 +51,7 @@ interface ObjectMethodAliases {
 const importToken = /\bimport\b/;
 const dynamicScopeToken = /\beval\b|\bwith\b/;
 
-const RealFunction = Function as unknown as RuntimeFunctionConstructor;
+export const RealFunction = Function as unknown as RuntimeFunctionConstructor;
 
 export function createFunctionImportRouting(
   dynamicImport: DynamicImport,
@@ -62,7 +62,7 @@ export function createFunctionImportRouting(
   };
 }
 
-function makeRoutedConstructor(
+export function makeRoutedConstructor(
   realConstructor: RuntimeFunctionConstructor,
   dynamicImport: DynamicImport,
   baseId: string,

@@ -1,0 +1,1 @@
+- Template pack v3: a file's loader analysis (`PackEntry.analysis`) is packed with it and read back by `TemplateIndex.analysis(bytes)` for the index's own bytes view; the guest hands it to each run's loader (ADR-0572 Corrections 2026-12-21).

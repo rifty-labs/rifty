@@ -52,6 +52,7 @@
     "./internal/runtime-worker-boot": "./src/runtime-worker-boot.ts",
     "./internal/worker-realm": "./src/worker-realm.ts",
     "./internal/twin-substitution": "./src/module-loader/twin-substitution.ts",
+    "./internal/module-analysis": "./src/module-loader/module-analysis.ts",
     "./internal/builtins/zlib": "./src/builtins/groups/zlib.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
@@ -184,6 +185,10 @@
       "./internal/twin-substitution": {
         "types": "./dist/internal/twin-substitution.d.ts",
         "import": "./dist/internal/twin-substitution.js"
+      },
+      "./internal/module-analysis": {
+        "types": "./dist/internal/module-analysis.d.ts",
+        "import": "./dist/internal/module-analysis.js"
       },
       "./internal/builtins/zlib": {
         "types": "./dist/internal/builtins/zlib.d.ts",

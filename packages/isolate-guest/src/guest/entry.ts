@@ -68,7 +68,12 @@ import {
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
-import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
+import {
+  type TemplateIndex,
+  decodeLayeredState,
+  templateIndex,
+  writeLayeredState,
+} from '../template-layer.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
@@ -115,6 +120,8 @@ const guestFs = syncStore() as MemoryFsSync;
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
 /** The realm's FS once a layered state replaced it (`restoreLayered`). */
 let layeredFs: LayeredFsSync | undefined;
+/** Its template's loader analyses (ADR-0572 Corrections 2026-12-21), for each run's loader. */
+let precomputed: { precomputedAnalysis?: TemplateIndex['analysis'] } = {};
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -473,6 +480,7 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
       source,
       print: false,
       explicitCommonJs: false,
+      ...precomputed,
     });
   });
 }
@@ -482,7 +490,7 @@ function runFile(path: string, args: readonly string[]): Promise<number | typeof
   return runToExit(() => {
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
-    return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
+    return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD, ...precomputed });
   }, true);
 }
 
@@ -734,16 +742,13 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
-  const fs = decodeLayeredState(
-    { LayeredFsSync, MemoryFsSync },
-    templateIndex(new Uint8Array(pack)),
-    bytes,
-    options,
-  );
+  const index = templateIndex(new Uint8Array(pack));
+  const fs = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);
   // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
   const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
   setSyncMirror(fs, { async: readable as Vfs });
   layeredFs = fs;
+  precomputed = { precomputedAnalysis: index.analysis };
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {

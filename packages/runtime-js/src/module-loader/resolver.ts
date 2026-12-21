@@ -10,6 +10,7 @@ import {
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
+  type ModuleAnalysisLookup,
   type ModuleKind,
   type ModuleRoute,
   type ResolvedModule,
@@ -72,6 +73,8 @@ export interface ResolverOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 // Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
@@ -133,7 +136,15 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route);
+    const resolved = readResolvedModule(
+      vfs,
+      p,
+      findScope,
+      twinHook,
+      route,
+      false,
+      resolverOpts.precomputedAnalysis,
+    );
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };

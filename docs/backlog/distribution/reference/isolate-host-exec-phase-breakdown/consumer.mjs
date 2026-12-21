@@ -117,7 +117,11 @@ export function decodeLayeredState(...a) { return span('dec', () => real.decodeL
 }
 
 const { createSandbox, registerTemplate } = await import(join(pkg, 'dist/index.js'));
-const template = await registerTemplate(readFileSync(artifactPath));
+const artifact = readFileSync(artifactPath);
+const tRegister = now();
+const template = await registerTemplate(artifact);
+// The template build: the consumer's main thread, codec load included (once per process).
+const register = now() - tRegister;
 const gens = join(pkg, 'tests/fixtures/template');
 const boxes = [];
 for (const row of rows) {
@@ -163,6 +167,7 @@ writeFileSync(
     rows: rowNames,
     load: [load0, load1],
     took,
+    register,
     execs,
     consumer: events,
     worker,

@@ -2,11 +2,13 @@
  * A sandbox template as one immutable layer (ADR-0572 §1, §5): the template pack (its index and
  * file bytes in one buffer, built once by the consumer, copied once into each run's isolate) and
  * the state of a `LayeredFsSync` on the consumer ↔ worker wire — an ADR-0567 blob of its
- * explicit nodes and a row per node untouched from its template entry. Pack and state are v2
- * (modes and links, ADR-0596); both live in one process, never kept, so neither reads v1. Pure JS (`Uint8Array`,
+ * explicit nodes and a row per node untouched from its template entry. The pack is v3 (a file's
+ * loader analysis, ADR-0572 Corrections 2026-12-21), the state v2 (modes and links, ADR-0596); both
+ * live in one process, never kept, so neither reads an older one. Pure JS (`Uint8Array`,
  * `DataView`, `Map`, `String.fromCharCode`), so it runs in the bare isolate and in the consumer.
  * The reader trusts no state: one taken after guest code ran comes from the guest's realm.
  */
+import type { ModuleAnalysis } from '@riftydev/runtime-js/internal/module-analysis';
 import {
   BLOB_FRAME,
   type Entry,
@@ -50,6 +52,8 @@ export interface TemplateIndex {
   readonly longest: number;
   /** The most a state's wire bytes and charges exceed its count ({@link layeredStateBudget}) by: one row a template entry. */
   readonly slack: number;
+  /** The loader's analysis of the file whose bytes these are (this index's own view), if packed. */
+  analysis(bytes: Uint8Array): ModuleAnalysis | undefined;
 }
 export interface LayerRow {
   readonly kind: 'lazy' | 'ref';
@@ -84,6 +88,7 @@ export interface LayeredClasses<L> {
 
 const PACK_MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x54, 0x50, 0x4c]; // RIFTYTPL
 const STATE_MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x4c, 0x59, 0x52]; // RIFTYLYR
+const PACK_VERSION = 3;
 const VERSION = 2;
 const DIR = 1;
 const FILE = 2;
@@ -94,8 +99,8 @@ const REF = 2;
 const STATE_HEAD = 16;
 /** magic + version + entry count + longest path + slack. */
 const PACK_HEAD = 32;
-/** kind + mode + path length + four f64 times + two f64. */
-const PACK_RECORD = 55;
+/** kind + mode + path length + four f64 times + two f64 + analysis offset and units. */
+const PACK_RECORD = 63;
 /** kind + two path lengths + four f64 times. */
 const ROW = 41;
 
@@ -108,6 +113,8 @@ export interface PackEntry {
   readonly mode?: number;
   /** A link's target (`dir` false, no `bytes`). */
   readonly link?: string;
+  /** A file's: runtime-js `analyzeModule` of its bytes. */
+  readonly analysis?: ModuleAnalysis;
 }
 
 const isRow = (n: DescribedNode): n is LayerRow => n.kind === 'lazy' || n.kind === 'ref';
@@ -127,10 +134,59 @@ const ownCost = (path: string, size: number | null, link?: string): number =>
   recordSize(path.length, size, link) + entryCost(path.length, depthOf(path), link);
 
 /**
+ * A file's analysis as packed text (UTF-16): a JSON array of the syntax (`''` none), the helper
+ * names, the import edits and the function edits (each `null` none; an edit as start, end, text).
+ */
+function analysisText(a: ModuleAnalysis | undefined): string {
+  if (a === undefined) return '';
+  const edits = (list: readonly { start: number; end: number; text: string }[] | undefined) =>
+    list === undefined ? null : list.flatMap((e) => [e.start, e.end, e.text]);
+  const { cjs } = a;
+  return JSON.stringify([
+    a.syntax ?? '',
+    cjs === undefined ? null : cjs.helpers,
+    edits(cjs?.imports),
+    edits(cjs?.functions),
+  ]);
+}
+
+const jsonParse = JSON.parse;
+type Edits = { start: number; end: number; text: string }[];
+const editsOf = (flat: readonly (number | string)[] | null): Edits | undefined => {
+  if (flat === null) return undefined;
+  const out: Edits = [];
+  for (let i = 0; i < flat.length; i += 3)
+    out.push({
+      start: flat[i] as number,
+      end: flat[i + 1] as number,
+      text: flat[i + 2] as string,
+    });
+  return out;
+};
+/** {@link analysisText} read back: own properties only (a guest's `Object.prototype` adds none). */
+function analysisOf(text: string): ModuleAnalysis {
+  const [syntax, helpers, imports, functions] = jsonParse(text) as [
+    '' | 'cjs' | 'esm',
+    string[] | null,
+    (number | string)[] | null,
+    (number | string)[] | null,
+  ];
+  return {
+    __proto__: null,
+    syntax: syntax === '' ? undefined : syntax,
+    cjs:
+      helpers === null
+        ? undefined
+        : { __proto__: null, helpers, imports: editsOf(imports), functions: editsOf(functions) },
+  } as ModuleAnalysis;
+}
+
+/**
  * A template's pack: magic, version, entry count, longest path, slack, then per entry kind, mode,
- * path (UTF-16 code units), four times and two numbers — a file's offset and size in the bytes that
+ * path (UTF-16 code units), four times, two numbers — a file's offset and size in the bytes that
  * follow the records, a link's offset and target units there (UTF-16), a directory's subtree as
- * {@link TemplateIndex.weight} needs it (entries, budget). `entries`: parents before their children.
+ * {@link TemplateIndex.weight} needs it (entries, budget) — and a file's analysis as offset and
+ * units there ({@link analysisText}; 0 units: none). `entries`: parents before their children.
  */
 export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   let records = PACK_HEAD;
@@ -140,11 +196,12 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   const trees = new Map<string, { n: number; cost: number }>();
   // One parent string per entry: a long path is hashed once, not at each lookup.
   const ups = entries.map((e) => parentOf(e.path));
+  const analyses = entries.map((e) => analysisText(e.analysis));
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i] as PackEntry;
     const size = e.link === undefined ? (e.bytes?.byteLength ?? 0) : 2 * e.link.length;
     records += PACK_RECORD + 2 * e.path.length;
-    if (!e.dir) data += size;
+    if (!e.dir) data += size + 2 * (analyses[i] as string).length;
     longest = Math.max(longest, e.path.length);
     slack += ROW - recordSize(0, null) + 2 * e.path.length;
     const own = trees.get(e.path) ?? { n: 0, cost: 0 };
@@ -161,7 +218,7 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
   const out = new Uint8Array(records + data);
   const view = new DataView(out.buffer);
   out.set(PACK_MAGIC, 0);
-  view.setUint32(8, VERSION, true);
+  view.setUint32(8, PACK_VERSION, true);
   view.setUint32(12, entries.length, true);
   view.setFloat64(16, longest, true);
   view.setFloat64(24, slack, true);
@@ -194,13 +251,18 @@ export function packTemplate(entries: readonly PackEntry[]): Uint8Array {
     view.setFloat64(o, e.dir ? tree.n : at, true);
     view.setFloat64(o + 8, e.dir ? tree.cost : (link?.length ?? bytes.byteLength), true);
     o += 16;
-    if (e.dir) continue;
     if (link === undefined) {
       out.set(bytes, records + at);
       at += bytes.byteLength;
     } else
       for (let i = 0; i < link.length; i++, at += 2)
         view.setUint16(records + at, link.charCodeAt(i), true);
+    const analysis = analyses[n] as string;
+    view.setUint32(o, analysis.length === 0 ? 0 : at, true);
+    view.setUint32(o + 4, analysis.length, true);
+    o += 8;
+    for (let i = 0; i < analysis.length; i++, at += 2)
+      view.setUint16(records + at, analysis.charCodeAt(i), true);
   }
   return out;
 }
@@ -228,7 +290,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const view = new DataView(pack.buffer, pack.byteOffset, pack.byteLength);
   for (let i = 0; i < 8; i++)
     if (pack[i] !== PACK_MAGIC[i]) throw new TypeError('templateIndex: not a template pack');
-  if (view.getUint32(8, true) !== VERSION) throw new TypeError('templateIndex: pack version');
+  if (view.getUint32(8, true) !== PACK_VERSION) throw new TypeError('templateIndex: pack version');
   const count = view.getUint32(12, true);
   const entries = new Map<string, TemplateEntry>();
   const kids = new Map<string, string[]>();
@@ -240,6 +302,9 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     a: number;
     b: number;
     t: number[];
+    /** The analysis's offset and units. */
+    at: number;
+    units: number;
   }[] = [];
   let o = PACK_HEAD;
   for (let n = 0; n < count; n++) {
@@ -259,21 +324,27 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
       a: view.getFloat64(o, true),
       b: view.getFloat64(o + 8, true),
       t,
+      at: view.getUint32(o + 16, true),
+      units: view.getUint32(o + 20, true),
     });
-    o += 16;
+    o += 24;
   }
   const data = o;
   const empty = new Uint8Array(0);
-  for (const { path, kind, mode, a, b, t } of files) {
+  // A file's analysis by its bytes view: the loader is handed the view a read returns.
+  const analyses = new WeakMap<Uint8Array, readonly [number, number]>();
+  for (const { path, kind, mode, a, b, t, at, units } of files) {
     const [mtimeMs, atimeMs, ctimeMs, birthtimeMs] = t as [number, number, number, number];
     const dir = kind === DIR;
     const times = { mtimeMs, atimeMs, ctimeMs, birthtimeMs };
+    const bytes = kind === FILE ? pack.subarray(data + a, data + a + b) : empty;
     entries.set(
       path,
       kind === LINK
-        ? { dir, bytes: empty, mode: 0o777, link: text(view, data + a, b), ...times }
-        : { dir, bytes: dir ? empty : pack.subarray(data + a, data + a + b), mode, ...times },
+        ? { dir, bytes, mode: 0o777, link: text(view, data + a, b), ...times }
+        : { dir, bytes, mode, ...times },
     );
+    if (units > 0) analyses.set(bytes, [at, units]);
     if (dir) {
       trees.set(path, { n: a, cost: b });
       if (!kids.has(path)) kids.set(path, []);
@@ -302,6 +373,10 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     },
     longest: view.getFloat64(16, true),
     slack: view.getFloat64(24, true),
+    analysis(bytes) {
+      const where = analyses.get(bytes);
+      return where === undefined ? undefined : analysisOf(text(view, data + where[0], where[1]));
+    },
   };
 }
 

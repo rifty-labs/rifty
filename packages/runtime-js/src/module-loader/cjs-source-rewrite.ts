@@ -121,6 +121,22 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   };
 }
 
+/**
+ * What `compileCjsSource` compiles: its helper names and its rewrite — `imports` the edits of the
+ * source, then `functions` those of that result (each absent: none).
+ */
+export interface CjsAnalysis {
+  readonly helpers: readonly string[];
+  readonly imports?: readonly Edit[] | undefined;
+  readonly functions?: readonly Edit[] | undefined;
+}
+
+/** The text an analysis compiles. */
+export function analyzedCjsSource(sourceText: string, analysis: CjsAnalysis): string {
+  const imported = analysis.imports ? applyEdits(sourceText, analysis.imports) : sourceText;
+  return analysis.functions ? applyEdits(imported, analysis.functions) : imported;
+}
+
 export function applyEdits(source: string, edits: readonly Edit[]): string {
   let out = '';
   let pos = 0;

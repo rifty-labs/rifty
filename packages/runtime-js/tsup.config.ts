@@ -36,6 +36,7 @@ export default defineConfig({
     'internal/runtime-worker-boot': 'src/runtime-worker-boot.ts',
     'internal/worker-realm': 'src/worker-realm.ts',
     'internal/twin-substitution': 'src/module-loader/twin-substitution.ts',
+    'internal/module-analysis': 'src/module-loader/module-analysis.ts',
     'internal/builtins/zlib': 'src/builtins/groups/zlib.ts',
   },
   format: ['esm'],

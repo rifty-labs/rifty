@@ -1,20 +1,25 @@
 import { NotImplementedError, primordials } from '@riftydev/io';
 import type { Edit } from './cjs-source-rewrite.ts';
 import type { EsmEdit } from './esm-edits.ts';
-import { createFunctionImportRouting } from './function-import-routing.ts';
+import { RealFunction, makeRoutedConstructor } from './function-import-routing.ts';
 
 const { ArrayPrototypePush } = primordials;
 
 /**
  * ADR-0171 §Corrections 2026-12-07: the `Function` every module of this realm sees (Node: one
- * global). It has no module base: `import()` in source built through it rejects.
+ * global). It has no module base: `import()` in source built through it rejects. Pure for a
+ * bundle that has the source analysis but no loader (isolate-host's codec): it drops it there.
  */
-export const sharedFunction = createFunctionImportRouting(async () => {
-  throw new NotImplementedError(
-    'module-loader.function-constructor-passed',
-    'import() in source built through a Function constructor that was passed, aliased or reached other than `new Function(…)`/`Function(…)` written in a module: rifty routes import() only from the module whose code names `Function` at the call, so write `new Function(…)` in the module that needs the import',
-  );
-}, 'a passed Function').Function;
+export const sharedFunction = /* @__PURE__ */ makeRoutedConstructor(
+  RealFunction,
+  async () => {
+    throw new NotImplementedError(
+      'module-loader.function-constructor-passed',
+      'import() in source built through a Function constructor that was passed, aliased or reached other than `new Function(…)`/`Function(…)` written in a module: rifty routes import() only from the module whose code names `Function` at the call, so write `new Function(…)` in the module that needs the import',
+    );
+  },
+  'a passed Function',
+);
 
 interface SiteNode {
   readonly type: string;

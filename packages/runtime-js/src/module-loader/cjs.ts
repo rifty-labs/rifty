@@ -5,7 +5,13 @@ import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import { type Edit, applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
+import {
+  type CjsAnalysis,
+  type Edit,
+  analyzedCjsSource,
+  applyEdits,
+  cjsHelperNames,
+} from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -109,6 +115,31 @@ export interface CjsLoaderDeps {
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
   /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
+  /** The analysis computed ahead of exactly `source`, if it was read with one (`ResolvedModule.analysis`). */
+  precomputedCjs?(source: string): CjsAnalysis | undefined;
+}
+
+/** `sourceText`'s analysis; `child`: for a child realm's factory. Throws as compiling it would. */
+export function analyzeCjsSource(
+  sourceText: string,
+  filename: string,
+  child: boolean,
+): CjsAnalysis {
+  const helpers = cjsHelperNames(sourceText, child);
+  const [dynamicImportHelperName, functionHelperName, globalKeyHelperName] = helpers;
+  const imported = rewriteDynamicImports(sourceText, filename, dynamicImportHelperName);
+  const functions = functionConstructorEdits(
+    imported,
+    filename,
+    functionHelperName,
+    dynamicImportHelperName,
+    globalKeyHelperName,
+  );
+  return {
+    helpers,
+    ...(imported.edits !== undefined && { imports: imported.edits }),
+    ...(functions.length > 0 && { functions }),
+  };
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -204,7 +235,7 @@ function rewriteDynamicImports(
   source: string,
   id: string,
   helperName: string,
-): { source: string; program?: Program } {
+): { source: string; program?: Program; edits?: Edit[] } {
   if (!/\bimport\b/.test(source)) return { source };
   const program = parseCjsProgram(source, id);
 
@@ -247,17 +278,17 @@ function rewriteDynamicImports(
 
   walk(program);
   if (edits.length === 0) return { source, program };
-  return { source: applyEdits(source, edits) };
+  return { source: applyEdits(source, edits), edits };
 }
 
-function rewriteCjsFunctionConstructorReferences(
+function functionConstructorEdits(
   { source, program: parsed }: { source: string; program?: Program },
   id: string,
   functionHelperName: string,
   dynamicImportHelperName: string,
   globalKeyHelperName: string,
-): string {
-  if (!functionRoutingAnalysisToken.test(source)) return source;
+): Edit[] {
+  if (!functionRoutingAnalysisToken.test(source)) return [];
   const program = parsed ?? parseCjsProgram(source, id);
 
   const rootScope = createScope();
@@ -282,8 +313,7 @@ function rewriteCjsFunctionConstructorReferences(
   };
   walkFunctionReferences(program as unknown as AnyNodeShape, ctx);
   assertNoFunctionRoutingCeiling('CJS', id, ctx);
-  if (ctx.edits.length === 0) return source;
-  return applyEdits(source, ctx.edits);
+  return ctx.edits;
 }
 
 function createScope(): Scope {
@@ -1766,15 +1796,12 @@ export function compileCjsSource(
   ) => void;
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
-  const helpers = cjsHelperNames(sourceText, deps.childGlobal !== undefined);
-  const [dynamicImportHelperName, functionHelperName, globalKeyHelperName] = helpers;
-  const source = rewriteCjsFunctionConstructorReferences(
-    rewriteDynamicImports(sourceText, filename, dynamicImportHelperName),
-    filename,
-    functionHelperName,
-    dynamicImportHelperName,
-    globalKeyHelperName,
-  );
+  const child = deps.childGlobal !== undefined;
+  const analysis =
+    (child ? undefined : deps.precomputedCjs?.(sourceText)) ??
+    analyzeCjsSource(sourceText, filename, child);
+  const { helpers } = analysis;
+  const source = analyzedCjsSource(sourceText, analysis);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(helpers, source, filename, deps.childGlobal)(
