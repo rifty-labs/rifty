@@ -1,4 +1,3 @@
-import { isPreviewUpstreamResponse } from '@riftydev/io';
 import { observeProcessTerminalOutcome } from '@riftydev/kernel';
 import { createPtyClient } from '../glue/pty-client.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame, PtyPreview } from '../glue/pty-protocol.ts';
@@ -72,7 +71,10 @@ import {
   type ProjectTerminalSnapshot,
   createProjectTerminal,
 } from './project-terminal.ts';
-import { proveRiftyServiceWorkerControl } from './service-worker-control.ts';
+import {
+  probeControlledPreview,
+  proveRiftyServiceWorkerControl,
+} from './service-worker-control.ts';
 import {
   type BrowserOwnerDependencies,
   browserDependencies,
@@ -866,11 +868,8 @@ export function startBrowserWorkspaceOwner(
         // Mounted, SW-proven routes add HTTP proof and share retirement's route barrier.
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
-        probe: async (url, signal) => {
-          const response = await dependencies.fetch(url, { cache: 'no-store', signal });
-          await response.body?.cancel().catch(() => {});
-          return { ok: isPreviewUpstreamResponse(response), status: response.status };
-        },
+        probe: (url, signal) =>
+          probeControlledPreview(dependencies.fetch, url, signal, dependencies.serviceWorker),
       });
 
     const closeOwner = async (): Promise<void> => {

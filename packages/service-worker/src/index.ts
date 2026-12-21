@@ -52,6 +52,8 @@ export {
   SW_PREVIEW_READY,
   SW_PREVIEW_REQUEST,
   SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
 } from './protocol.ts';
 export type {
   SwPingFrame,

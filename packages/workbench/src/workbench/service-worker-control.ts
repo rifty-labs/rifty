@@ -1,5 +1,12 @@
-import { DEFAULT_PREVIEW_PREFIX } from '@riftydev/io';
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
+import { DEFAULT_PREVIEW_PREFIX, isPreviewUpstreamResponse } from '@riftydev/io';
+import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
+  recordSwTransportErrorToken,
+} from '@riftydev/service-worker';
 
 export interface ServiceWorkerControlWorker {
   postMessage(message: unknown, transfer: Transferable[]): void;
@@ -109,7 +116,9 @@ export function proveRiftyServiceWorkerControl(
           finish(toError(error));
           return;
         }
-        if (currentController !== controller || !isMatchingPong(event.data, previewPrefix)) return;
+        const transportErrorToken = matchPongToken(event.data, previewPrefix);
+        if (currentController !== controller || transportErrorToken === null) return;
+        recordSwTransportErrorToken(controller, transportErrorToken);
         finish();
       };
       activeAttempt = { controller, port: channel.port1, onMessage };
@@ -152,17 +161,34 @@ export function proveRiftyServiceWorkerControl(
   });
 }
 
-function isMatchingPong(value: unknown, previewPrefix: string): boolean {
-  if (value === null || typeof value !== 'object') return false;
+function matchPongToken(value: unknown, previewPrefix: string): string | null {
+  if (value === null || typeof value !== 'object') return null;
   const frame = value as Readonly<Record<string, unknown>>;
-  return (
-    frame.type === SW_PONG &&
-    frame.from === 'service-worker' &&
-    frame.frameVersion === SW_FRAME_VERSION &&
-    frame.routingVersion === SW_ROUTING_VERSION &&
-    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) ===
+  if (
+    frame.type !== SW_PONG ||
+    frame.from !== 'service-worker' ||
+    frame.frameVersion !== SW_FRAME_VERSION ||
+    frame.routingVersion !== SW_ROUTING_VERSION ||
+    (frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix) !==
       previewPrefix
-  );
+  ) {
+    return null;
+  }
+  return typeof frame.transportErrorToken === 'string' && frame.transportErrorToken.length > 0
+    ? frame.transportErrorToken
+    : null;
+}
+
+export async function probeControlledPreview(
+  fetchImpl: (url: string, init: RequestInit) => Promise<Response>,
+  url: string,
+  signal: AbortSignal,
+  serviceWorker: ServiceWorkerControlContainer,
+): Promise<{ readonly ok: boolean; readonly status: number }> {
+  const res = await fetchImpl(url, { cache: 'no-store', signal });
+  await res.body?.cancel().catch(() => {});
+  const token = getSwTransportErrorToken(serviceWorker.controller);
+  return { ok: isPreviewUpstreamResponse(res, token), status: res.status };
 }
 
 function toError(value: unknown): Error {

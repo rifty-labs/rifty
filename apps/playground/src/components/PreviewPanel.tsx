@@ -3,8 +3,9 @@
  * owner PreviewRegistry after its Service Worker bridge proof.
  *
  * Two-step readiness so the pill never lies:
- *   1. Poll the published URL until `ok` — proves the server is up and
- *      the SW bridge round-trips a *subresource* request (what M7 e2e exercises).
+ *   1. Poll the published URL until an upstream server responds — proves the
+ *      server is up and the SW bridge round-trips a *subresource* request
+ *      (including real upstream non-2xx responses like Vite's 403).
  *   2. Point the iframe at the route and check the nav actually *committed*
  *      (frame left `about:blank`). A sub-frame nav can abort on commit even
  *      when the subresource fetch succeeds, so report `live` only on a real
@@ -25,6 +26,7 @@
  * re-transforms on the next fetch but pushes nothing, and non-editor file changes
  * aren't watched — so seeing an edit needs a manual Reload here.
  */
+import { getSwTransportErrorToken } from '@riftydev/service-worker';
 import {
   type Accessor,
   For,
@@ -50,9 +52,9 @@ export interface PreviewPanelTarget {
   readonly frame: HTMLIFrameElement;
 }
 
-// `unreachable` = the route never answered ok (dev server down); `error` = the
-// route responded but the in-page frame didn't commit. Distinct so the overlay
-// never claims a running server it hasn't observed.
+// `unreachable` = the route never got an upstream response (dev server down);
+// `error` = the route responded but the in-page frame didn't commit. Distinct so
+// the overlay never claims a running server it hasn't observed.
 type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 // Which port the switcher should show given the live set + current selection
@@ -88,6 +90,8 @@ export function PreviewPanel(props: {
   onNotify?: (message: string, tone: 'error' | 'success') => void;
   /** Live previews published by the owner registry (ADR-0278). */
   ports?: Accessor<readonly PreviewPanelEntry[]>;
+  /** Optional override for the proven SW transport-error nonce (defaults to active controller's proven token). */
+  transportErrorToken?: () => string | undefined;
   onPreviewChange?: (target: PreviewPanelTarget | undefined) => void;
 }) {
   const [port, setPort] = createSignal(props.initialPort ?? 3000);
@@ -201,6 +205,9 @@ export function PreviewPanel(props: {
         }),
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
+      transportErrorToken: () =>
+        props.transportErrorToken?.() ??
+        getSwTransportErrorToken(globalThis.navigator?.serviceWorker?.controller),
     }).then((result) => {
       if (result !== 'cancelled') setPhase(result);
     });

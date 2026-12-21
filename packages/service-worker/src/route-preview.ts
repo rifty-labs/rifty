@@ -33,11 +33,11 @@ import {
 // (route-preview.ts ~118-127) or the iframe blocks them under page COEP
 // credentialless (D-001). 503/502 honesty: a foreign tab sees the page, not
 // ERR_BLOCKED_BY_RESPONSE.
-function previewErrorResponse(body: string, status: number): Response {
+function previewErrorResponse(body: string, status: number, transportErrorToken: string): Response {
   const headers = new Headers();
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
-  headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, 'sw');
+  headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken);
   return new Response(body, { status, headers });
 }
 
@@ -60,26 +60,39 @@ export async function routePreview(
   timeoutMs: number,
   clientId: string | null,
   binding: PreviewOwnerBinding,
+  transportErrorToken = 'sw',
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
-    return previewErrorResponse(`No client to serve preview port ${match.port}`, 503);
+    return previewErrorResponse(
+      `No client to serve preview port ${match.port}`,
+      503,
+      transportErrorToken,
+    );
   }
   if (readiness.isMismatched(client.id)) {
-    return previewErrorResponse('protocol version mismatch', 503);
+    return previewErrorResponse('protocol version mismatch', 503, transportErrorToken);
   }
   const outcome = await readiness.waitForReady(client.id, timeoutMs);
   if (outcome === 'mismatch') {
-    return previewErrorResponse('protocol version mismatch', 503);
+    return previewErrorResponse('protocol version mismatch', 503, transportErrorToken);
   }
   if (outcome === 'gone') {
-    return previewErrorResponse(`preview owner ${client.id} departed before handshake`, 503);
+    return previewErrorResponse(
+      `preview owner ${client.id} departed before handshake`,
+      503,
+      transportErrorToken,
+    );
   }
   if (outcome === 'timeout') {
     if (readiness.isMismatched(client.id)) {
-      return previewErrorResponse('protocol version mismatch', 503);
+      return previewErrorResponse('protocol version mismatch', 503, transportErrorToken);
     }
-    return previewErrorResponse(`preview-bridge not ready within ${timeoutMs}ms`, 503);
+    return previewErrorResponse(
+      `preview-bridge not ready within ${timeoutMs}ms`,
+      503,
+      transportErrorToken,
+    );
   }
 
   const channel = new MessageChannel();
@@ -121,13 +134,25 @@ export async function routePreview(
             expected: err.expected,
             got: err.got,
           });
-          resolve(previewErrorResponse(err.message, 503));
+          resolve(previewErrorResponse(err.message, 503, transportErrorToken));
           return;
         }
-        resolve(previewErrorResponse(typeof err === 'string' ? err : err.message, 502));
+        resolve(
+          previewErrorResponse(
+            typeof err === 'string' ? err : err.message,
+            502,
+            transportErrorToken,
+          ),
+        );
         return;
       }
       const headers = new Headers(data.headers);
+      // Authoritative transport provenance: stamp the per-activation SW nonce ONLY
+      // when rifty's internal bridge/registry/SW synthesized a 502/503 frame.
+      // Real upstream guest headers are left untouched.
+      if (data.transportError !== undefined) {
+        headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken);
+      }
       // Page is cross-origin-isolated (COOP same-origin + COEP credentialless —
       // D-001); iframe-loaded preview responses need their own CORP + COEP or
       // the browser blocks them. Only set if absent so handler-supplied values win.

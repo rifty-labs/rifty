@@ -10,6 +10,7 @@ import {
 export function createControlPingHandler(
   warn: (message: string) => void = (message) => console.warn(message),
   previewPrefix?: string,
+  transportErrorToken?: string,
 ): (event: ExtendableMessageEvent) => void {
   const mismatchWarned = new Set<string>();
   return (event): void => {
@@ -46,6 +47,7 @@ export function createControlPingHandler(
       routingVersion: SW_ROUTING_VERSION,
       from: 'service-worker',
       ...(previewPrefix === undefined ? {} : { previewPrefix }),
+      ...(transportErrorToken === undefined ? {} : { transportErrorToken }),
     };
     const replyPort = event.ports[0];
     if (replyPort === undefined) {

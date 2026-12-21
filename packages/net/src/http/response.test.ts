@@ -377,4 +377,74 @@ describe('ServerResponse — statusMessage Node parity', () => {
     unknownCode.end('unknown');
     expect((await unknownCode.toResponse()).statusText).toBe('unknown');
   });
+
+  it('matches Node 24 writeHead overloads, flat array headers, commit immutability, and ERR_HTTP_HEADERS_SENT', async () => {
+    // 3-arg writeHead(status, undefined | null, headers) preserves 3rd-arg headers.
+    for (const reason of [undefined, null] as const) {
+      const res = new ServerResponse();
+      res.writeHead(403, reason, { 'Content-Type': 'text/plain', 'X-Num': 42 });
+      expect(res.headersSent).toBe(true);
+      res.end('blocked');
+      const response = await res.toResponse();
+      expect(response.status).toBe(403);
+      expect(response.statusText).toBe('Forbidden');
+      expect(response.headers.get('content-type')).toBe('text/plain');
+      expect(response.headers.get('x-num')).toBe('42');
+      expect(response.headers.get('transfer-encoding')).toBe('chunked');
+      expect(response.headers.get('content-length')).toBeNull();
+    }
+
+    // Flat header array form (2-arg and 3-arg) overwrites setHeader and appends duplicates.
+    const arrRes = new ServerResponse();
+    arrRes.setHeader('x-a', '1');
+    arrRes.writeHead(403, ['x-a', '2', 'x-a', '3', 'X-Test', 'yes']);
+    arrRes.end('blocked');
+    const arrResp = await arrRes.toResponse();
+    expect(arrResp.status).toBe(403);
+    expect(arrResp.statusText).toBe('Forbidden');
+    expect(arrResp.headers.get('x-a')).toBe('2, 3');
+    expect(arrResp.headers.get('x-test')).toBe('yes');
+
+    const arr3Res = new ServerResponse();
+    arr3Res.writeHead(403, 'Custom', ['X-Test', 'three-arg']);
+    arr3Res.end('blocked');
+    const arr3Resp = await arr3Res.toResponse();
+    expect(arr3Resp.statusText).toBe('Custom');
+    expect(arr3Resp.headers.get('x-test')).toBe('three-arg');
+
+    // Odd-length flat header array throws ERR_INVALID_ARG_VALUE and leaves headersSent false.
+    const oddRes = new ServerResponse();
+    expect(codeOf(() => oddRes.writeHead(403, ['only-key']))).toBe('ERR_INVALID_ARG_VALUE');
+    expect(oddRes.headersSent).toBe(false);
+
+    // writeHead commits status/statusMessage/headers immediately; later mutations do not change wire head,
+    // and second writeHead / setHeader throw ERR_HTTP_HEADERS_SENT.
+    const committed = new ServerResponse();
+    committed.writeHead(403, '');
+    expect(committed.headersSent).toBe(true);
+    expect(codeOf(() => committed.writeHead(200))).toBe('ERR_HTTP_HEADERS_SENT');
+    expect(codeOf(() => committed.setHeader('x-late', '1'))).toBe('ERR_HTTP_HEADERS_SENT');
+    committed.statusCode = 200;
+    committed.statusMessage = undefined;
+    committed.end('blocked');
+    const committedResp = await committed.toResponse();
+    expect(committedResp.status).toBe(403);
+    expect(committedResp.statusText).toBe('');
+
+    // writeHead + destroy (without flushHeaders) resets before head lands; writeHead + flushHeaders + destroy delivers head then resets body.
+    const destroyedBeforeFlush = new ServerResponse();
+    destroyedBeforeFlush.writeHead(200);
+    destroyedBeforeFlush.destroy();
+    await expect(destroyedBeforeFlush.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+    const destroyedAfterFlush = new ServerResponse();
+    destroyedAfterFlush.writeHead(200);
+    destroyedAfterFlush.flushHeaders();
+    const flushedResp = await destroyedAfterFlush.toResponse();
+    expect(flushedResp.status).toBe(200);
+    destroyedAfterFlush.destroy();
+    await expect(flushedResp.body!.getReader().read()).rejects.toMatchObject({
+      code: 'ECONNRESET',
+    });
+  });
 });

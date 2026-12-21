@@ -49,10 +49,15 @@ static entry captures its own URL once, passes that prefix to routing and PONG,
 and recovers it on a fresh SW realm without a page configuration replay.
 Serve the copied asset at its query-bearing URL.
 
-Routing version7 identifies this addressing capability. Optional PONG
-`previewPrefix` defaults to `/preview/`; frame version1 remains. Workbench's
-existing transferred-port proof compares actual controller identity, versions
-and prefix. Existing owner binding and HTTP request frames stay unchanged.
+Routing version 7 identified this addressing capability; version 8 adds a
+per-SW-activation random `transportErrorToken` on `SW_PONG` and out-of-band
+`SerializedResponse.transportError` provenance so rifty-synthesized 502/503
+responses carry an unforgeable per-activation nonce and stale v7 SWs are
+refused during control proof. Optional PONG `previewPrefix` defaults to
+`/preview/`; frame version 1 remains. Workbench's existing transferred-port
+proof compares actual controller identity, versions, non-empty
+`transportErrorToken`, and prefix. Existing owner binding and HTTP request
+frames stay unchanged.
 
 ### Body-transport / streaming carrier
 

@@ -28,9 +28,10 @@ type Chunk = Uint8Array | string;
 // `getHeader`/`getHeaders` parity); stringified only when the wire `Headers` are
 // built in `flushHeaders`. Arrays hold the appended/multi values.
 type HeaderValue = string | number | Array<string | number>;
+type OutgoingHttpHeaders = Record<string, HeaderValue | undefined> | ReadonlyArray<string | number>;
 
-function headersSentError(): Error {
-  return Object.assign(new Error('Cannot set headers after they are sent to the client'), {
+function headersSentError(action: 'set' | 'write' = 'set'): Error {
+  return Object.assign(new Error(`Cannot ${action} headers after they are sent to the client`), {
     code: 'ERR_HTTP_HEADERS_SENT',
   });
 }
@@ -43,7 +44,8 @@ export class ServerResponse extends EventEmitter {
 
   private readonly _headers: Record<string, HeaderValue> = {};
   private _headersSent = false;
-  private _statusMessageExplicit = false;
+  private _responseFlushed = false;
+  private _committedHead: { status: number; statusText: string; headers: Headers } | null = null;
   readonly writable = true;
   readonly writableHighWaterMark = getDefaultHighWaterMark(false);
   private _ended = false;
@@ -239,26 +241,70 @@ export class ServerResponse extends EventEmitter {
 
   writeHead(
     status: number,
-    statusMessage?: string | Record<string, string>,
-    headers?: Record<string, string>,
+    statusMessage?: string | OutgoingHttpHeaders | null,
+    headers?: OutgoingHttpHeaders | null,
   ): this {
     if (this._headersSent) {
-      throw new Error('Cannot writeHead after headers are sent');
+      throw headersSentError('write');
+    }
+    let reason: string | undefined;
+    let headerArg: OutgoingHttpHeaders | null | undefined;
+    if (typeof statusMessage === 'string') {
+      reason = statusMessage;
+      headerArg = headers;
+    } else {
+      reason = undefined;
+      headerArg = statusMessage ?? headers;
     }
     this.statusCode = status;
-    if (typeof statusMessage === 'string') {
-      this.statusMessage = statusMessage;
-      this._statusMessageExplicit = true;
-      if (headers) {
-        for (const k of Object.keys(headers)) this.setHeader(k, headers[k]!);
+    this.statusMessage =
+      reason !== undefined ? reason : this.statusMessage || STATUS_CODES[status] || 'unknown';
+    if (Array.isArray(headerArg) && headerArg.length % 2 !== 0) {
+      throw Object.assign(
+        new TypeError(`The argument 'headers' is invalid. Received ${JSON.stringify(headerArg)}`),
+        { code: 'ERR_INVALID_ARG_VALUE' },
+      );
+    }
+    this._committedHead = {
+      status: this.statusCode,
+      statusText: this.statusMessage,
+      headers: this.#buildHeaders(headerArg),
+    };
+    this._headersSent = true;
+    return this;
+  }
+
+  #buildHeaders(extra?: OutgoingHttpHeaders | null): Headers {
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(this._headers)) {
+      if (Array.isArray(v)) for (const item of v) headers.append(k, String(item));
+      else headers.set(k, String(v));
+    }
+    if (Array.isArray(extra)) {
+      const seen = new Set<string>();
+      for (let i = 0; i < extra.length; i += 2) {
+        const key = String(extra[i]);
+        const lower = key.toLowerCase();
+        const val = String(extra[i + 1]);
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          headers.set(key, val);
+        } else {
+          headers.append(key, val);
+        }
       }
-    } else {
-      this.statusMessage = this.statusMessage || STATUS_CODES[status] || 'unknown';
-      if (statusMessage) {
-        for (const k of Object.keys(statusMessage)) this.setHeader(k, statusMessage[k]!);
+    } else if (extra && typeof extra === 'object') {
+      for (const [k, v] of Object.entries(extra)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          headers.delete(k);
+          for (const item of v) headers.append(k, String(item));
+        } else {
+          headers.set(k, String(v));
+        }
       }
     }
-    return this;
+    return headers;
   }
 
   /**
@@ -270,27 +316,28 @@ export class ServerResponse extends EventEmitter {
   }
 
   private get nullBodyStatus(): boolean {
-    return (
-      this.statusCode === 204 ||
-      this.statusCode === 205 ||
-      this.statusCode === 304 ||
-      (this.statusCode >= 100 && this.statusCode < 200)
-    );
+    const status = this._committedHead?.status ?? this.statusCode;
+    return status === 204 || status === 205 || status === 304 || (status >= 100 && status < 200);
   }
 
   #flushHeaders(writeCallback?: WriteCallback): void {
-    if (this._headersSent || this.destroyed) return;
+    if (this._responseFlushed || this.destroyed) return;
     if (this.#exchange?.request.signal.aborted) {
       if (writeCallback) deferTick(() => writeCallback(connectionReset()));
       this.#disconnect();
       return;
     }
     this._headersSent = true;
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(this._headers)) {
-      if (Array.isArray(v)) for (const item of v) headers.append(k, String(item));
-      else headers.set(k, String(v));
+    this._responseFlushed = true;
+    const status = this._committedHead?.status ?? this.statusCode;
+    const statusText =
+      this._committedHead?.statusText ?? (this.statusMessage || STATUS_CODES[status] || 'unknown');
+    if (!this._committedHead && !this.statusMessage) {
+      this.statusMessage = statusText;
     }
+    const headers = this._committedHead
+      ? new Headers(this._committedHead.headers)
+      : this.#buildHeaders();
     // Null-body statuses (RFC 9110: 204/205/304; fetch spec list incl. 1xx):
     // the Response constructor THROWS on any body, and Node sends none — drop
     // the stream, the chunked framing, AND any content-length `end(chunk)`
@@ -306,13 +353,10 @@ export class ServerResponse extends EventEmitter {
     if (!this.noBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
       headers.set('transfer-encoding', 'chunked');
     }
-    if (!this._statusMessageExplicit && !this.statusMessage) {
-      this.statusMessage = STATUS_CODES[this.statusCode] || 'unknown';
-    }
     this.resolveResp(
       new Response(this.noBody ? null : this.body, {
-        status: this.statusCode,
-        statusText: this.statusMessage ?? '',
+        status,
+        statusText,
         headers,
       }),
     );
@@ -427,7 +471,7 @@ export class ServerResponse extends EventEmitter {
       if (!ending) this.writeError(done);
       return;
     }
-    if (this.noBody || (!this.headersSent && this.nullBodyStatus))
+    if (this.noBody || (!this._responseFlushed && this.nullBodyStatus))
       return { done, bytes: undefined };
     // Writable passes the internal 'buffer' encoding for decoded byte chunks.
     const enc = !encoding || encoding === 'buffer' ? 'utf8' : normalizeEncoding(encoding);
@@ -481,7 +525,7 @@ export class ServerResponse extends EventEmitter {
     if (this._finished) return;
     this.removeListener('finish', this.scheduleClose);
     const reset = connectionReset();
-    if (!this.headersSent) this.resolveResp(reset);
+    if (!this._responseFlushed) this.resolveResp(reset);
     this.controller.error(reset);
     const callbacks = this.callbacks;
     this.callbacks = [];

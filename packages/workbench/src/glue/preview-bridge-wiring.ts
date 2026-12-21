@@ -10,7 +10,11 @@
  * port-binding state — so it stays a pure adapter between two package
  * boundaries (`@riftydev/service-worker` ↔ `@riftydev/net`).
  */
-import { type CrossRealmPortHandler, dispatchToPort } from '@riftydev/net';
+import {
+  type CrossRealmPortHandler,
+  dispatchToPort,
+  getPreviewTransportError,
+} from '@riftydev/net';
 import {
   type SerializedRequest,
   type SerializedResponse,
@@ -67,11 +71,13 @@ export function mountPlaygroundPreviewBridge(
       }
       response = await dispatchToPort(req.port, new Request(req.url, init));
     }
+    const transportError = getPreviewTransportError(response);
     return {
       status: response.status,
       statusText: response.statusText,
       headers: Object.fromEntries(response.headers),
       body: response.body,
+      ...(transportError === undefined ? {} : { transportError }),
     };
   }, opts);
 }

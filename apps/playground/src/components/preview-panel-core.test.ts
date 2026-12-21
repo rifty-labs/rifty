@@ -124,48 +124,72 @@ describe('preview-panel-core', () => {
     expect(frames.at(-1)?.srcWrites).toEqual([]);
   });
 
-  it('[fault: false-fallback] navigates the iframe immediately on a real upstream 403 instead of polling to unreachable', async () => {
-    let probes = 0;
-    const { host, frames } = makeHost({
-      fetchImpl: async () => {
-        probes += 1;
-        return new Response('Blocked request. This host ("evil.example") is not allowed.', {
+  it('[fault: false-fallback] navigates the iframe immediately on real upstream 403 and guest-spoofed 503', async () => {
+    const token = 'proven-sw-nonce';
+    for (const resp of [
+      () =>
+        new Response('Blocked request. This host ("evil.example") is not allowed.', {
           status: 403,
           statusText: 'Forbidden',
           headers: { 'content-type': 'text/plain' },
-        });
-      },
-    });
-    await expect(
-      runPreviewFrameWarmup('/preview/5174/', host, {
-        warmupTimeoutMs: 1_000,
-        warmupIntervalMs: 50,
-        probeTimeoutMs: 500,
-        commitTimeoutMs: 500,
-        commitIntervalMs: 50,
-      }),
-    ).resolves.toBe('live');
-    expect(probes).toBe(1);
-    expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
+        }),
+      () =>
+        new Response('guest maintenance', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+        }),
+    ]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        transportErrorToken: () => token,
+        fetchImpl: async () => {
+          probes += 1;
+          return resp();
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5174/', host, {
+          warmupTimeoutMs: 1_000,
+          warmupIntervalMs: 50,
+          probeTimeoutMs: 500,
+          commitTimeoutMs: 500,
+          commitIntervalMs: 50,
+        }),
+      ).resolves.toBe('live');
+      expect(probes).toBe(1);
+      expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
+    }
   });
 
-  it('keeps polling and ends unreachable on rifty-synthesized SW/bridge 503/502 transport errors', async () => {
-    const { host, frames } = makeHost({
-      fetchImpl: async () =>
+  it('keeps polling and ends unreachable on rifty-synthesized SW/bridge 503/502 or status 0', async () => {
+    const token = 'proven-sw-nonce';
+    for (const resp of [
+      () =>
         new Response('No client to serve preview port 5174', {
           status: 503,
-          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: token },
         }),
-    });
-    await expect(
-      runPreviewFrameWarmup('/preview/5174/', host, {
-        warmupTimeoutMs: 60,
-        warmupIntervalMs: 20,
-        probeTimeoutMs: 50,
-        commitTimeoutMs: 50,
-        commitIntervalMs: 20,
-      }),
-    ).resolves.toBe('unreachable');
-    expect(frames.at(-1)?.srcWrites).toEqual([]);
+      () => Response.error(),
+    ]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        transportErrorToken: () => token,
+        fetchImpl: async () => {
+          probes += 1;
+          return resp();
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5174/', host, {
+          warmupTimeoutMs: 60,
+          warmupIntervalMs: 15,
+          probeTimeoutMs: 50,
+          commitTimeoutMs: 50,
+          commitIntervalMs: 15,
+        }),
+      ).resolves.toBe('unreachable');
+      expect(probes).toBeGreaterThan(1);
+      expect(frames.at(-1)?.srcWrites).toEqual([]);
+    }
   });
 });

@@ -50,6 +50,7 @@ describe('service-worker control ping', () => {
       routingVersion: SW_ROUTING_VERSION,
       from: 'service-worker',
       previewPrefix: '/preview/',
+      transportErrorToken: expect.stringMatching(/^.+$/),
     });
     expect(replyPort.close).toHaveBeenCalledTimes(1);
     expect(source.postMessage).not.toHaveBeenCalled();
@@ -75,6 +76,7 @@ describe('service-worker control ping', () => {
       routingVersion: SW_ROUTING_VERSION,
       from: 'service-worker',
       previewPrefix: '/preview/',
+      transportErrorToken: expect.stringMatching(/^.+$/),
     });
   });
 });

@@ -9,10 +9,12 @@
 import { createControlPingHandler } from './control-ping.ts';
 import { installPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
+import { createTransportErrorToken } from './protocol.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
 const previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
+const transportErrorToken = createTransportErrorToken();
 
 self.addEventListener('install', (event: ExtendableEvent) => {
   event.waitUntil(self.skipWaiting());
@@ -22,7 +24,10 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
   event.waitUntil(self.clients.claim());
 });
 
-self.addEventListener('message', createControlPingHandler(undefined, previewPrefix));
+self.addEventListener(
+  'message',
+  createControlPingHandler(undefined, previewPrefix, transportErrorToken),
+);
 
-installPreviewInterceptor(self, previewPrefix);
+installPreviewInterceptor(self, previewPrefix, transportErrorToken);
 installSyncFsInterceptor(self);

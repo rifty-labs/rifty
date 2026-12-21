@@ -3,7 +3,7 @@ area: net
 status: ready
 title: Close generic preview WebSocket parity proofs
 created: 2026-07-02
-why: the generic preview WebSocket bridge and wrapper retirement are delivered, but fallback-port publication, host-rejection settlement, and external-wss transparency still need browser proof
+why: the generic preview WebSocket bridge and wrapper retirement are delivered, but fallback-port publication and external-wss transparency still need browser proof
 user_story: As a developer, I want stock HMR/WS from any dev server to work transparently in preview, including honest failures and native external wss egress.
 epic: preset-deglue
 blocked_by: [playground/vite-strictport-fallback-proof]
@@ -21,7 +21,7 @@ DELIVERED (acceptance 1–3 + 5): generic marker-guarded HTML injection in `serv
 
 RETIRED 2026-07-13: hidden Vite config wrappers and direct curated Vite boot are gone. Template policy is visible in user-editable `vite.config.js`; Vite args/config semantics belong to installed `.bin/vite`.
 
-REMAINING: browser-prove fallback-port publication; add an external-`wss:` egress case. (User-config host-rejection 403 verbatim relay is now proven by `tests/browser-unit/preview-blocked-host.fault.spec.ts`.) Template `optimizeDeps.noDiscovery` is visible policy, not hidden wrapper glue.
+REMAINING: browser-prove fallback-port publication; add an external-`wss:` egress case. Template `optimizeDeps.noDiscovery` is visible policy, not hidden wrapper glue.
 
 ## Acceptance
 

@@ -157,6 +157,7 @@ export {
   buildPreviewPath,
   synthesizePreviewUrl,
   parsePreviewPath,
+  type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export {

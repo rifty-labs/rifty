@@ -66,7 +66,10 @@ async function harness() {
     addEventListener: worker.add,
     removeEventListener: worker.remove,
   };
-  const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope);
+  const transportErrorToken = 'revocation-sw-token';
+  const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
+    transportErrorToken,
+  });
   const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
@@ -84,6 +87,7 @@ async function harness() {
     else Reflect.deleteProperty(globalThis, 'navigator');
   });
   return {
+    transportErrorToken,
     toPage,
     toWorker,
     mount(handler: PreviewHandler, options: PreviewBridgeOptions): () => void {
@@ -132,8 +136,8 @@ describe('[fault: observable-order] preview request against a closing server', (
     tearDown();
     const overtaking = await h.fetch(5173);
 
-    expect(overtaking.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe('sw');
-    expect(isPreviewUpstreamResponse(overtaking)).toBe(false);
+    expect(overtaking.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe(h.transportErrorToken);
+    expect(isPreviewUpstreamResponse(overtaking, h.transportErrorToken)).toBe(false);
     expect(await outcome(Promise.resolve(overtaking))).toBe(
       '503 No client to serve preview port 5173',
     );

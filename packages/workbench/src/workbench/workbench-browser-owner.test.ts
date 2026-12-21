@@ -119,7 +119,7 @@ class ControlledServiceWorkerContainer {
     this.#listeners.get(type)?.delete(listener);
   }
 
-  pong(at: number): void {
+  pong(at: number, transportErrorToken = 'test-sw-token'): void {
     const port = this.controller.replyPorts[at];
     if (port === undefined) throw new Error(`missing control reply port ${String(at)}`);
     port.postMessage({
@@ -127,6 +127,7 @@ class ControlledServiceWorkerContainer {
       from: 'service-worker',
       frameVersion: SW_FRAME_VERSION,
       routingVersion: SW_ROUTING_VERSION,
+      transportErrorToken,
     });
   }
 }
@@ -2797,9 +2798,18 @@ it('[fault: false-fallback] preview readiness resolves on real upstream 403 and 
   });
   expect(upstreamBodyCancelled).toBe(true);
 
+  const spoofedGuest503 = new Response('guest maintenance', {
+    status: 503,
+    headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+  });
+  await expect(probeOutcome(spoofedGuest503)).resolves.toEqual({
+    ok: true,
+    handle: { port: 5173, url: '/preview/5173/' },
+  });
+
   const transport503 = new Response('No client to serve preview port 5173', {
     status: 503,
-    headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+    headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'test-sw-token' },
   });
   await expect(probeOutcome(transport503)).resolves.toEqual({
     ok: false,

@@ -20,13 +20,19 @@
 import {
   DEFAULT_PREVIEW_PREFIX,
   NotImplementedError,
-  PREVIEW_TRANSPORT_ERROR_HEADER,
+  type PreviewTransportErrorSource,
   decompressHost,
   normalizePreviewPrefix,
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
+import {
+  bodyStreamFromChunks,
+  getPreviewTransportError,
+  markPreviewTransportError,
+  plainPreviewResponse,
+} from './preview-transport-error.ts';
 
 /**
  * Version of the page↔worker preview-port wire-frame. Net-local — see the
@@ -136,6 +142,7 @@ export type PreviewPortFrame =
       readonly statusText: string;
       readonly headers: Readonly<Record<string, string>>;
       readonly body: Uint8Array | null;
+      readonly transportError?: PreviewTransportErrorSource;
     }
   | {
       readonly type: 'error';
@@ -150,6 +157,7 @@ export type PreviewPortFrame =
       readonly status: number;
       readonly statusText: string;
       readonly headers: Readonly<Record<string, string>>;
+      readonly transportError?: PreviewTransportErrorSource;
     }
   | {
       readonly type: 'reply-stream-chunk';
@@ -255,12 +263,6 @@ function nextRequestId(): string {
   // Counter resets per realm; random tail guards cross-realm collisions (old +
   // new page briefly sharing a channel name during reload). ADR-0048 §Risks.
   return `r${++counter}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function plainResponse(text: string, status: number, transportError?: string): Response {
-  const headers: Record<string, string> = { 'Content-Type': 'text/plain; charset=utf-8' };
-  if (transportError) headers[PREVIEW_TRANSPORT_ERROR_HEADER] = transportError;
-  return new Response(text, { status, headers });
 }
 
 /**
@@ -448,6 +450,7 @@ export function serveCrossRealmPreview(
       if (headers['content-length'] !== undefined) {
         headers['content-length'] = String(injected.byteLength);
       }
+      const transportError = getPreviewTransportError(response);
       channel.postMessage({
         type: 'reply',
         v: PREVIEW_PORT_FRAME_VERSION,
@@ -456,10 +459,12 @@ export function serveCrossRealmPreview(
         statusText: response.statusText,
         headers,
         body: injected,
+        ...(transportError === undefined ? {} : { transportError }),
       } satisfies PreviewPortFrame);
       return;
     }
 
+    const transportError = getPreviewTransportError(response);
     // Buffered path: null body, or a peer that didn't request streaming.
     if (!wantsStream || response.body === null) {
       let bodyBytes: Uint8Array | null;
@@ -484,6 +489,7 @@ export function serveCrossRealmPreview(
         statusText: response.statusText,
         headers: headersToObject(response.headers),
         body: bodyBytes,
+        ...(transportError === undefined ? {} : { transportError }),
       } satisfies PreviewPortFrame);
       return;
     }
@@ -497,6 +503,7 @@ export function serveCrossRealmPreview(
       status: response.status,
       statusText: response.statusText,
       headers: headersToObject(response.headers),
+      ...(transportError === undefined ? {} : { transportError }),
     } satisfies PreviewPortFrame);
 
     const reader = response.body.getReader();
@@ -657,6 +664,7 @@ interface StreamAccumulator {
   status: number;
   statusText: string;
   headers: Readonly<Record<string, string>>;
+  transportError?: PreviewTransportErrorSource;
   chunks: Uint8Array[];
   nextSeq: number;
 }
@@ -683,7 +691,8 @@ export function bridgeCrossRealmPreview(
   const channel = openHostBroadcastChannel(channelName);
   const pending = new Map<string, Waiter>();
 
-  const plain = (text: string, status: number): Response => plainResponse(text, status, 'bridge');
+  const plain = (text: string, status: number): Response =>
+    plainPreviewResponse(text, status, 'bridge');
 
   /** (Re)arm the no-progress idle timer for a request. */
   const arm = (requestId: string): void => {
@@ -720,14 +729,15 @@ export function bridgeCrossRealmPreview(
               return copy;
             })()
           : null;
+        const resp = new Response(body, {
+          status: frame.status,
+          statusText: frame.statusText,
+          headers: frame.headers,
+        });
         settle(
           frame.requestId,
           waiter,
-          new Response(body, {
-            status: frame.status,
-            statusText: frame.statusText,
-            headers: frame.headers,
-          }),
+          frame.transportError ? markPreviewTransportError(resp, frame.transportError) : resp,
         );
         return;
       }
@@ -747,6 +757,7 @@ export function bridgeCrossRealmPreview(
           status: frame.status,
           statusText: frame.statusText,
           headers: frame.headers,
+          transportError: frame.transportError,
           chunks: [],
           nextSeq: 0,
         };
@@ -781,14 +792,15 @@ export function bridgeCrossRealmPreview(
           body.set(c, off);
           off += c.byteLength;
         }
+        const resp = new Response(total === 0 ? null : body, {
+          status: accum.status,
+          statusText: accum.statusText,
+          headers: accum.headers,
+        });
         settle(
           frame.requestId,
           waiter,
-          new Response(total === 0 ? null : body, {
-            status: accum.status,
-            statusText: accum.statusText,
-            headers: accum.headers,
-          }),
+          accum.transportError ? markPreviewTransportError(resp, accum.transportError) : resp,
         );
         return;
       }
@@ -929,7 +941,7 @@ export function dispatchCrossRealmLoopback(
           streamController.error(new Error('cross-realm loopback stream stalled'));
           streamController = null;
         } else if (!settled) {
-          settleWith(plainResponse('cross-realm loopback accepted but no reply', 502));
+          settleWith(plainPreviewResponse('cross-realm loopback accepted but no reply', 502));
         }
         teardown();
       }, idleTimeoutMs);
@@ -970,13 +982,13 @@ export function dispatchCrossRealmLoopback(
             streamController.error(new Error(frame.message));
             streamController = null;
           } else {
-            settleWith(plainResponse(frame.message, 502));
+            settleWith(plainPreviewResponse(frame.message, 502));
           }
           teardown();
           return;
         case 'reply-stream-start': {
           if (frame.v !== PREVIEW_PORT_FRAME_VERSION) {
-            settleWith(plainResponse('cross-realm loopback frame version mismatch', 503));
+            settleWith(plainPreviewResponse('cross-realm loopback frame version mismatch', 503));
             teardown();
             return;
           }
@@ -1041,25 +1053,5 @@ export function dispatchCrossRealmLoopback(
       body: bodyBytes,
       live: true,
     } satisfies PreviewPortFrame);
-  });
-}
-
-function bodyChunks(body: Exclude<PreviewRequestBody, null>): readonly Uint8Array[] {
-  return body instanceof Uint8Array ? [body] : body;
-}
-
-function cloneChunk(chunk: Uint8Array): Uint8Array {
-  const copy = new Uint8Array(chunk.byteLength);
-  copy.set(chunk);
-  return copy;
-}
-
-function bodyStreamFromChunks(body: Exclude<PreviewRequestBody, null>): ReadableStream<Uint8Array> {
-  const chunks = bodyChunks(body).map(cloneChunk);
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(chunk);
-      controller.close();
-    },
   });
 }

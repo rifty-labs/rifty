@@ -57,6 +57,8 @@ export interface PreviewFrameHost {
   readonly armWake: () => Promise<void>;
   readonly fireWake: () => void;
   readonly isAlive: () => boolean;
+  /** Per-SW-activation nonce proven in SW_PONG; used to distinguish SW/bridge 502/503s from guest responses. */
+  readonly transportErrorToken?: () => string | undefined;
 }
 
 /** One warm-up run: probe the route, then navigate a FRESH frame and confirm
@@ -68,11 +70,12 @@ export function runPreviewFrameWarmup(
 ): Promise<PreviewWarmupResult> {
   return runPreviewWarmup(
     {
+      // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the proven SW nonce.
       probe: async (signal) => {
         try {
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
-          return isPreviewUpstreamResponse(res);
+          return isPreviewUpstreamResponse(res, host.transportErrorToken?.());
         } catch {
           return false; // server/SW not ready, or probe aborted — keep polling
         }

@@ -16,19 +16,38 @@
 export const DEFAULT_PREVIEW_PREFIX = '/preview/';
 
 /**
- * Response header stamped ONLY by rifty's preview transport (SW, cross-realm
- * preview bridge, port registry `no_listener`) when no upstream guest response
- * exists. Real guest responses (including 403/404/500) carry no such header.
+ * Authoritative source tag for a rifty-synthesized preview transport error
+ * (carried out-of-band across internal bridge frames, never injected into
+ * upstream guest HTTP headers).
+ */
+export type PreviewTransportErrorSource = 'sw' | 'bridge' | 'no-listener';
+
+/**
+ * Response header stamped ONLY by the Service Worker on rifty-synthesized
+ * 502/503 responses (from the SW itself or from an internal bridge frame carrying
+ * `transportError`), using the SW's per-activation random nonce negotiated in
+ * `SW_PONG`. Real upstream guest responses are never modified.
  */
 export const PREVIEW_TRANSPORT_ERROR_HEADER = 'x-rifty-preview-error';
 
 /**
  * True when a preview response came from an upstream guest server (any real
- * HTTP status, including Vite's `403 Blocked request`), false for
- * rifty-synthesized transport errors (SW/bridge/no-listener 502/503).
+ * HTTP status >= 100, including Vite's `403 Blocked request` and real guest
+ * 502/503 responses even if the guest sets `x-rifty-preview-error`).
+ * False for `Response.error()` / opaque responses (`status < 100`) and for
+ * rifty-synthesized 502/503 transport errors matching the controlling SW's
+ * per-activation `expectedToken` (or any non-empty marker when no token is
+ * supplied).
  */
-export function isPreviewUpstreamResponse(response: Pick<Response, 'status' | 'headers'>): boolean {
-  return !response.headers.has(PREVIEW_TRANSPORT_ERROR_HEADER);
+export function isPreviewUpstreamResponse(
+  response: Pick<Response, 'status' | 'headers'>,
+  expectedToken?: string,
+): boolean {
+  if (response.status < 100) return false;
+  if (response.status !== 502 && response.status !== 503) return true;
+  const marker = response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER);
+  if (expectedToken !== undefined) return marker !== expectedToken;
+  return marker === null || marker === '';
 }
 
 /**
