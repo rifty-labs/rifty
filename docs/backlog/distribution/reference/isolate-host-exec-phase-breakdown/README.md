@@ -206,33 +206,34 @@ files that hold `import` are small, and pptxgenjs's `import()` edits the text. A
 
 B = the loader's analysis of template modules computed with the template (ADR-0572 Corrections 2026-12-21, the
 manager's decision); C = a recorded module compiled by V8 once (no detect compile, no body check); H = `templateIndex` in
-one walk over a pack written in path order. `pair.mjs --level light --rounds 5 --cycles 7 --max-load 20`, three pairs in
-one hold of `/tmp/rifty-heavy.lock`, load1 1.1–3.1, blocks alternating ABBA; builds: main `e8016fffe` (`guest.js`
+one walk over a pack written in path order. `pair.mjs --level light --rounds 5`, blocks alternating ABBA under
+`/tmp/rifty-heavy.lock`, `--max-load 20`: main vs head `--cycles 8` (one hold, load1 1.5–2.6, n 36 / 36 warm calls per
+row), then B vs B+C and B+C vs B+C+H `--cycles 7` (one hold, load1 1.1–1.6, n 31 / 33); builds: main `e8016fffe` (`guest.js`
 `47b89f19…`), B (`44676c1a…`), B+C (`9b657684…`), B+C+H (`3ec27883…`, this branch's code on main `e8016fffe`; the head also merges main's later
-work — Web Crypto in the guest, no loader file — not re-measured). Raw: `runs/pair-final.txt`, `runs/pair-{main-BCH,B-BC,BC-BCH}.json.gz`; the per-step pairs of an earlier
+work — Web Crypto in the guest, no loader file — not re-measured). Raw: `runs/pair-main-BCH-n36.{txt,json.gz}`, `runs/pair-final.txt` + `runs/pair-{main-BCH,B-BC,BC-BCH}.json.gz` (the
+second hold; its main vs head, n 29 / 31, within 2–8 ms of the first); the per-step pairs of an earlier
 hold (main vs B, vs B+C, vs B+C+H, n 24–29, load1 1.7–13.7): `runs/pair-steps*`. Medians, ms; Node = fresh process
 (§Results):
 
 | row | e2e main → head | Δ | `require` main → head | Node `require` | of it C (B → B+C) | H (B+C → B+C+H), e2e |
 |---|---:|---:|---:|---:|---:|---:|
-| empty | 106 → 99 | −6.6 | — | — | — | −7.6 |
-| require pdf-lib | 369 → 193 | −175 | 263 → 92 | 74 | −19 | −7.1 |
-| require exceljs | 789 → 376 | −412 | 684 → 275 | 196 | −52 | −6.7 |
-| require docx | 315 → 137 | −178 | 209 → 37 | 23 | −10 | −6.3 |
-| require pptxgenjs | 311 → 146 | −165 | 203 → 48 | 29 | −10 | −8.5 |
-| pdf (pdf-lib) | 389 → 216 | −173 | 260 → 92 | 73 | −16 | −5.1 |
-| xlsx (exceljs) | 838 → 424 | −414 | 680 → 273 | 183 | −53 | −5.6 |
-| docx (docx) | 348 → 181 | −168 | 200 → 36 | 23 | −11 | −5.8 |
-| pptx (pptxgenjs) | 359 → 209 | −150 | 194 → 48 | 30 | −10 | −1.9 |
+| empty | 109 → 102 | −6.9 | — | — | — | −7.6 |
+| require pdf-lib | 372 → 197 | −176 | 263 → 94 | 74 | −19 | −7.1 |
+| require exceljs | 797 → 379 | −418 | 690 → 276 | 196 | −52 | −6.7 |
+| require docx | 321 → 139 | −181 | 211 → 38 | 23 | −10 | −6.3 |
+| require pptxgenjs | 316 → 151 | −165 | 205 → 48 | 29 | −10 | −8.5 |
+| pdf (pdf-lib) | 395 → 219 | −177 | 263 → 93 | 73 | −16 | −5.1 |
+| xlsx (exceljs) | 843 → 426 | −417 | 682 → 274 | 183 | −53 | −5.6 |
+| docx (docx) | 354 → 183 | −172 | 202 → 37 | 23 | −11 | −5.8 |
+| pptx (pptxgenjs) | 364 → 212 | −152 | 196 → 49 | 30 | −10 | −1.9 |
 
-n warm calls per row: main 29 / head 31 (B vs B+C, B+C vs B+C+H: 31 / 33). Source analysis (detect + helperNames + both
-acorn walks + record decode) 137–340 → 0–3 ms; `v8check` 12–69 → 0. C's share is the check it drops (B's `v8check` 11–62
+Source analysis (detect + helperNames + both acorn walks + record decode) 139–343 → 0–3 ms; `v8check` 12–67 → 0. C's share is the check it drops (B's `v8check` 11–62
 ms, `require` −10…−53); H's is the index (`restoreLayered`), the same in every row: −6…−8 ms e2e here, cold index
 21.7 → 16.5 ms in Node (n 8). What `require` still costs over Node's: the guest's resolve and reads, the factory's eval,
 the modules' own top level — not split here.
 
 **Price** (the template build, once per artifact per consumer process, synchronous on its event loop):
-`registerTemplate` 540 → 4 153 ms (median of 7 processes each, this hold; B alone 3 665); the analysis itself
+`registerTemplate` 553 → 4 163 ms (median of 8 processes each; B alone 3 665, the second hold); the analysis itself
 3.0–3.9 s (`pack-cost.mjs`, n 3); the pack 87 709 612 → 88 423 206 B (+713 594, +0.8 %: es-abstract 411 KB of it, exceljs
 57, pdf-lib 30, docx 4.9, pptxgenjs 1.5); `dist/codec.js` 105 → 396 KB. README §Sandbox template states «about 5 s»,
 watched by `scripts/measure-edges.mjs` (4.6–5.4 s event-loop gap here at load ~6).
