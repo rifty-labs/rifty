@@ -1,7 +1,7 @@
 // flake-sentry: every red test job of a gating run, and of a browser probe whose head the queue
-// merged (`landed`), classified by the throughput report's own
-// rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
-// tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
+// merged (`landed`), classified by the throughput report's own rules (invariants.mjs
+// `classifyReds`), and every red job of a scheduled `nightly` run (main's tree: no ancestry), as
+// occurrences of a signature — one public issue each (sentry-issues.mjs).
 // Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
@@ -27,16 +27,17 @@ import { loadModel } from './model.mjs';
 export const WINDOW_DAYS = 7;
 
 /**
- * A browser probe is read once the queue merged its head: the candidate's lanes ran green on that
- * head merged with `main`, so the probe's red is not deterministically the diff's. Any other
- * probe's red may be — a probe runs on demand, on heads no review has read — and is neither filed
- * nor evidence (ADR-0588 correction 2026-12-21).
+ * A browser probe (`workflow_dispatch` on the gating workflow) is read once the queue merged its
+ * head: the candidate's lanes ran green on that head merged with `main`, so the probe's red is
+ * not deterministically the diff's. Any other probe's red may be — a probe runs on demand, on
+ * heads no review has read — and is neither filed nor evidence (ADR-0588 correction 2026-12-21).
+ * A merge before the window (`main` is read from its start) is not seen: such a probe stays unread.
  * @param {import('./source.mjs').Pull[]} pulls
  * @param {import('./history.mjs').Main} main
  * @param {string} to the window's end: a merge after it is not yet known
  * @returns {(run: RunX) => boolean}
  */
-export function landed(pulls, main, to) {
+function landed(pulls, main, to) {
   const queued = (/** @type {string | null} */ sha) =>
     sha !== null && main.update(sha)?.type === 'merge_queue_merge';
   const heads = new Set(
@@ -88,9 +89,11 @@ export async function collect(source, { repo, to, runId, all }) {
   // every PR, closed too: a queue candidate's PR names the branch its other runs ran on
   const pulls = await source.pulls();
   const land = landed(pulls, main, to);
-  const unread = (/** @type {RunX} */ r) => r.probe && !land(r);
+  const probe = (/** @type {RunX} */ r) =>
+    model.gatingWorkflows.includes(r.workflow) && r.event === 'workflow_dispatch';
+  const unread = (/** @type {RunX} */ r) => probe(r) && !land(r);
   const asked = (/** @type {RunX} */ r) => all || r.id === runId;
-  const inScope = (/** @type {RunX} */ r) => (r.gating || r.probe) && asked(r);
+  const inScope = (/** @type {RunX} */ r) => (r.gating || probe(r)) && asked(r);
   // a fork's logs are never read: its jobs are named by the fork (no quota it can spend)
   const read = model.runs.filter((r) => own(r) && !unread(r));
   const all_ = await loadReds({ ...model, runs: read }, source);

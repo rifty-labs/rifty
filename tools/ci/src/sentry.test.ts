@@ -363,6 +363,19 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     expect((await go(w, probe)).occurrences).toEqual([
       expect.objectContaining({ run: probe, sig: `test:${Y} > boots`, branch: 'b1' }),
     ]);
+    // asked for the other run: the probe is evidence, not filed
+    expect((await go(w, other)).occurrences.map((o: { run: number }) => o.run)).toEqual([other]);
+  });
+
+  it('a red probe job no lane rule names is listed, landed or not', async () => {
+    const w = world();
+    queueMerged(w);
+    w.run('p2', 'b2', 1, {}); // the workflow that carries `CI gate`
+    const o = { ...PROBE, extra: ['perf-bench (prod)'] };
+    const c = await go(w, w.run('p6', 'b6', 2, {}, o), true);
+    expect(c.rows.map((x: { outcome: string }) => x.outcome)).toEqual([
+      expect.stringMatching(/no lane rule/),
+    ]);
   });
 
   it("never reads a probe of a head the queue has not merged (an open PR's, a merged PR's earlier head): no evidence, not filed, log unread, listed", async () => {
@@ -391,6 +404,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
 
   it.each([
     ['a merge that is no queue merge', 'pr_merge'],
+    ['a push of the merge commit', 'push'],
     ['a merge commit main never took (merged through another PR)', null],
   ])('a head merged otherwise is not landed: %s', async (_, type) => {
     const w = world();

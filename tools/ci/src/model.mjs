@@ -1,8 +1,7 @@
 // Window model: runs created in [from, to), their jobs, runner-hours. Goal measurement comment:
 // runner-hours = job completed − started, jobs with a runner only, rerun duplicates dropped;
 // gating run = `pull_request`/`merge_group`/`push` run of the workflow carrying `CI gate`
-// (merge_group: the merge queue's candidate, ADR-0588). probe = its `workflow_dispatch` run
-// (browser lanes on a branch head, ADR-0588): gates nothing, no gating run.
+// (merge_group: the merge queue's candidate, ADR-0588).
 import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 
 /**
@@ -11,8 +10,7 @@ import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
  * @typedef {Job & { lane: string, test: boolean, browser: boolean, hours: number, duplicate: boolean, failed: boolean, red: boolean }} JobX
  * @typedef {{ n: number, jobs: JobX[], gate: string | null }} Attempt
  * @typedef {Run & {
- *   gating: boolean, probe: boolean, attempts: Attempt[], jobs: JobX[], heavy: boolean,
- *   nodeOnly: boolean,
+ *   gating: boolean, attempts: Attempt[], jobs: JobX[], heavy: boolean, nodeOnly: boolean,
  *   redTestJobs: JobX[], concludedTestJob: boolean,
  * }} RunX
  * @typedef {{ from: string, to: string, runs: RunX[], gatingWorkflows: string[], incomplete: string[], final: string[], peakRunning: number }} Model
@@ -167,7 +165,6 @@ export async function loadModel(source, from, to) {
     if (!all) continue;
     const gatingWorkflow = gatingWorkflows.includes(run.workflow);
     const gating = gatingWorkflow && GATING_EVENTS.has(run.event);
-    const probe = gatingWorkflow && run.event === 'workflow_dispatch';
     // An attempt belongs to the window when it started before `to` (a later re-run of a run
     // created in the window must not change the window's report).
     const seen = new Set();
@@ -234,7 +231,6 @@ export async function loadModel(source, from, to) {
     runs.push({
       ...run,
       gating,
-      probe,
       attempts,
       jobs,
       heavy,
