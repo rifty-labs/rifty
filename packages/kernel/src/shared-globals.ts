@@ -110,6 +110,12 @@ export interface KernelEntryBootstrapEnvelope {
   readonly payload: unknown;
 }
 
+/** Shared-memory VFS mirror buffers inherited across kernel Workers. */
+export interface KernelSharedVfs {
+  readonly meta: SharedArrayBuffer;
+  readonly content: SharedArrayBuffer;
+}
+
 /** Existing hook keys exported for cross-package compatibility/tests. */
 export const KERNEL_SYNC_CALL_KEY = '__riftyKernelSyncCall' as const;
 export const KERNEL_SYNC_BINARY_CALL_KEY = '__riftyKernelSyncBinaryCall' as const;
@@ -117,11 +123,13 @@ export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
 export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
+export const KERNEL_SHARED_VFS_KEY = '__riftyKernelSharedVfs__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
   [KERNEL_PROCESS_SPEC_KEY]?: KernelProcessSpec;
   [KERNEL_ENTRY_BOOTSTRAP_KEY]?: KernelEntryBootstrapEnvelope | null;
+  [KERNEL_SHARED_VFS_KEY]?: KernelSharedVfs | null;
 }
 
 function asGlobal(): GlobalWithKernelHooks {
@@ -237,6 +245,21 @@ export function publishKernelEntryBootstrap(bootstrap: KernelEntryBootstrapEnvel
 /** Read this entry's bootstrap envelope; `null` when absent or unpublished. */
 export function readKernelEntryBootstrap(): KernelEntryBootstrapEnvelope | null {
   return asGlobal()[KERNEL_ENTRY_BOOTSTRAP_KEY] ?? null;
+}
+
+/** Publish the shared-memory VFS mirror buffers for this realm and its spawned children. */
+export function publishKernelSharedVfs(sharedVfs: KernelSharedVfs | null): void {
+  Object.defineProperty(globalThis, KERNEL_SHARED_VFS_KEY, {
+    value: sharedVfs,
+    writable: false,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+/** Read this realm's shared-memory VFS mirror buffers; `null` when absent. */
+export function readKernelSharedVfs(): KernelSharedVfs | null {
+  return asGlobal()[KERNEL_SHARED_VFS_KEY] ?? null;
 }
 
 /**

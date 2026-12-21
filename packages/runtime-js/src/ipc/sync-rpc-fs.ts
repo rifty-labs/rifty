@@ -8,9 +8,14 @@
  * fdTable) — this implements only the `FsSync` methods.
  */
 
+import { readKernelSharedVfs } from '@riftydev/kernel';
 import type { FsSync, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
-import { VfsError } from '@riftydev/vfs/internal';
-import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
+import {
+  ShmVfsMirrorClient,
+  VfsError,
+  assertReadRange,
+  assertWriteRange,
+} from '@riftydev/vfs/internal';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
   FS_METHODS,
@@ -86,6 +91,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   constructor(
     private readonly call: SyncCall,
     private readonly callBinary: SyncBinaryCall,
+    private readonly mirror?: ShmVfsMirrorClient,
   ) {
     if (typeof call !== 'function') {
       throw new TypeError('SyncRpcFsSync: JSON call is required');
@@ -114,14 +120,26 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   existsSync(path: string): boolean {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.existsSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFsBinary(FS_METHODS.exists, encodeFsPathRequest(path)) as boolean;
   }
 
   statSync(path: string): FsStatShape {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.statSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFsBinary(FS_METHODS.stat, encodeFsPathRequest(path)) as FsStatShape;
   }
 
   statSyncOrNull(path: string): FsStatShape | null {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.statSyncOrNull(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFsBinary(
       FS_METHODS.statOrNull,
       encodeFsPathRequest(path),
@@ -129,10 +147,18 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   readdirSync(path: string): readonly VfsDirent[] {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.readdirSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFs(FS_METHODS.readdir, { path }) as VfsDirent[];
   }
 
   readFileHeadReply(path: string): Uint8Array {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.readFileBytesSync(path);
+      if (hit instanceof Uint8Array) return encodeReadFileHead(hit);
+    }
     return this.callFsBinary(FS_METHODS.readFileHead, encodeFsPathRequest(path)) as Uint8Array;
   }
 
@@ -159,6 +185,10 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
    */
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
     assertReadRange(position, length);
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.readFileRangeSync(path, position, length);
+      if (hit instanceof Uint8Array) return hit;
+    }
     if (length <= FS_RPC_CHUNK) return this.readPiece(path, position, length);
     const pieces: Uint8Array[] = [];
     let got = 0;
@@ -179,9 +209,26 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   readFileBytesSync(path: string): Uint8Array {
-    const { size, firstChunk } = decodeReadFileHead(this.readFileHeadReply(path));
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.readFileBytesSync(path);
+      if (hit instanceof Uint8Array) return hit;
+    }
+    const seqBefore = this.mirror?.currentSeq() ?? -1;
+    const { size, firstChunk } = decodeReadFileHead(
+      this.callFsBinary(FS_METHODS.readFileHead, encodeFsPathRequest(path)) as Uint8Array,
+    );
     if (size === 0) return new Uint8Array(0);
-    if (size <= FS_RPC_CHUNK) return new Uint8Array(firstChunk);
+    if (size <= FS_RPC_CHUNK) {
+      const out = new Uint8Array(firstChunk);
+      if (seqBefore !== -1) this.mirror?.cacheReadThrough(path, out, seqBefore);
+      return out;
+    }
+    // The Owner's `readFileHead` lazily publishes multi-chunk files into `contentSab`;
+    // re-checking the mirror here skips all continuation `fs.readChunk` RPCs!
+    if (this.mirror !== undefined) {
+      const published = this.mirror.readFileBytesSync(path);
+      if (published instanceof Uint8Array && published.byteLength === size) return published;
+    }
     const out = new Uint8Array(size);
     out.set(firstChunk);
     let offset = firstChunk.length;
@@ -199,6 +246,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
       out.set(chunk, offset);
       offset += chunk.length;
     }
+    if (seqBefore !== -1) this.mirror?.cacheReadThrough(path, out, seqBefore);
     return out;
   }
 
@@ -289,14 +337,26 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   }
 
   lstatSync(path: string): FsStatShape {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.lstatSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFs(FS_METHODS.lstat, { path }) as FsStatShape;
   }
 
   readlinkSync(path: string): string {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.readlinkSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFs(FS_METHODS.readlink, { path }) as string;
   }
 
   realpathSync(path: string): string {
+    if (this.mirror !== undefined) {
+      const hit = this.mirror.realpathSync(path);
+      if (hit !== undefined) return hit;
+    }
     return this.callFs(FS_METHODS.realpath, { path }) as string;
   }
 
@@ -324,7 +384,9 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
  * `fs.*` RPC. Returns the installed remote VFS.
  */
 export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall): SyncRpcFsSync {
-  const vfs = new SyncRpcFsSync(call, callBinary);
+  const shared = readKernelSharedVfs();
+  const mirror = shared !== null ? new ShmVfsMirrorClient(shared) : undefined;
+  const vfs = new SyncRpcFsSync(call, callBinary, mirror);
   setSyncMirror(vfs);
   return vfs;
 }

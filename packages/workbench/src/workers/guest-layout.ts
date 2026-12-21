@@ -120,26 +120,34 @@ function ownerOf(mount: GuestMount, path: string): string {
 
 export function resolveGuestPath(layout: GuestLayout, rawPath: string): GuestResolution {
   const path = canonical(rawPath, 'Guest path');
+  const mounts = layout.mounts;
+  let covering: GuestMount | null = null;
+  let hasChildMount = false;
+  for (let i = 0; i < mounts.length; i++) {
+    const mount = mounts[i] as GuestMount;
+    if (covering === null && contains(mount.guest, path)) covering = mount;
+    if (mount.guest !== path && contains(path, mount.guest)) hasChildMount = true;
+  }
+  if (!hasChildMount) {
+    if (covering !== null) {
+      return { kind: 'mount', mount: covering, owner: ownerOf(covering, path) };
+    }
+    return { kind: 'absent' };
+  }
   const children = new Set<string>();
-  for (const mount of layout.mounts) {
+  for (let i = 0; i < mounts.length; i++) {
+    const mount = mounts[i] as GuestMount;
     if (mount.guest !== path && contains(path, mount.guest)) {
       const rest = path === '/' ? mount.guest.slice(1) : mount.guest.slice(path.length + 1);
       children.add(rest.split('/')[0] as string);
     }
   }
-  const covering = layout.mounts.find((mount) => contains(mount.guest, path)) ?? null;
-  if (children.size > 0) {
-    return Object.freeze({
-      kind: 'virtual',
-      children: Object.freeze([...children].sort()),
-      covering,
-      owner: covering === null ? null : ownerOf(covering, path),
-    });
-  }
-  if (covering !== null) {
-    return Object.freeze({ kind: 'mount', mount: covering, owner: ownerOf(covering, path) });
-  }
-  return Object.freeze({ kind: 'absent' });
+  return Object.freeze({
+    kind: 'virtual',
+    children: Object.freeze([...children].sort()),
+    covering,
+    owner: covering === null ? null : ownerOf(covering, path),
+  });
 }
 
 /** Owner path → guest path, or `null` for owner state no mount exposes. */

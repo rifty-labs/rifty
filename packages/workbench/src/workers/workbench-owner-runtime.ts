@@ -5,11 +5,16 @@ import {
 /// <reference lib="webworker" />
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
-import { getKernelDispatcher } from '@riftydev/kernel';
+import { getKernelDispatcher, publishKernelSharedVfs } from '@riftydev/kernel';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { FsSync } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
-import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import {
+  LinkResolvingFsSync,
+  ShmVfsPublisher,
+  setSyncMirror,
+  syncMirror,
+  syncStore,
+} from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -302,9 +307,15 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
+  // Shared-memory VFS mirror: publishes every store mutation (and mounted overlays) to
+  // SharedArrayBuffers inherited by every child Worker and nested worker_thread.
+  const rawStore = syncStore();
+  const shmPublisher =
+    typeof SharedArrayBuffer === 'function' ? new ShmVfsPublisher(rawStore) : null;
+  if (shmPublisher !== null) publishKernelSharedVfs(shmPublisher.buffers);
   // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
-    syncStore(),
+    shmPublisher ?? rawStore,
     { initialRoots: ['/', '/.rifty'] },
   );
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
@@ -516,6 +527,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
           const image = await fetchNpmImage(url, signal, base);
           mounted.mount(npmMount(authority, image, base));
+          shmPublisher?.publishOverlay(image, base);
         });
       },
     };

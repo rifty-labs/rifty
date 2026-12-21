@@ -53,11 +53,13 @@ import {
   KERNEL_SYNC_CALL_KEY,
   type KernelEntryBootstrapEnvelope,
   type KernelProcessSpec,
+  type KernelSharedVfs,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
   isExitingLeaf,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
+  publishKernelSharedVfs,
   publishKernelSyncApi,
   readKernelSyncApi,
 } from './shared-globals.ts';
@@ -137,6 +139,8 @@ export interface WorkerSpawnSpec {
   /** Opaque kernel-owned capability for the stdout/stderr terminal cut. */
   readonly outputState: WorkerOutputState;
   readonly syncRing: SharedArrayBuffer;
+  /** Optional inherited shared-memory VFS mirror buffers from the Owner. */
+  readonly sharedVfs?: KernelSharedVfs;
   /**
    * Per-direction SAB ring payload capacity (ADR-0084 #19). The parent picks
    * it when allocating `syncRing`; the child attaches with the SAME value so
@@ -527,6 +531,7 @@ export function installWorkerEntry(
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
         publishSyncCallShim(ring);
+        if (workerSpec.sharedVfs !== undefined) publishKernelSharedVfs(workerSpec.sharedVfs);
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },

@@ -15,6 +15,7 @@ export function normalizePath(p: string): string {
   // design; relative inputs fall through to the slow path unchanged.
   if (p === '/') return '/';
   if (p.startsWith('/') && !p.endsWith('/') && !p.includes('//')) {
+    if (!p.includes('/.')) return p;
     let dotted = false;
     for (const seg of p.slice(1).split('/')) {
       if (seg === '.' || seg === '..') {

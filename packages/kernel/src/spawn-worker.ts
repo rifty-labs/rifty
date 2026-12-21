@@ -18,7 +18,7 @@ import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { markWorkerSpawned } from './shared-globals.ts';
+import { markWorkerSpawned, readKernelSharedVfs } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -414,6 +414,7 @@ export function spawnWithWorkerInput(
       stdin: stdinCh.port2,
       ipc: ipcCh.port2,
     };
+    const sharedVfs = readKernelSharedVfs();
     fullSpec = {
       entry,
       argv: spec.argv,
@@ -423,6 +424,7 @@ export function spawnWithWorkerInput(
       ...(spec.stdinMode === undefined ? {} : { stdinMode: spec.stdinMode }),
       outputState: createWorkerOutputState(),
       syncRing: createdRing.sab,
+      ...(sharedVfs === null ? {} : { sharedVfs }),
       payloadCapacity,
       pid,
       ppid,

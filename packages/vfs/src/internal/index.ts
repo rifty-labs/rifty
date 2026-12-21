@@ -70,3 +70,9 @@ export { guardVfsMutations } from '../mutation-intent.ts';
 
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';
+export {
+  type SharedVfsBuffers,
+  type ShmVfsPublisherOptions,
+  ShmVfsMirrorClient,
+  ShmVfsPublisher,
+} from '../shm-mirror.ts';
