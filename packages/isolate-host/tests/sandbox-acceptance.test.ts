@@ -1268,6 +1268,32 @@ main();`;
           exitCode: 0,
         });
         expect((await sb.list()).find((e) => e.name === 'big.bin')?.size).toBe(29 << 20);
+        // Replacing globalThis.Uint8Array or Buffer.allocUnsafe preserves Node 24 behavior.
+        await sb.writeFile('medium.bin', new Uint8Array(100_000).fill(7));
+        await sb.writeFile(
+          'hooks.js',
+          `
+            const fs = require('fs');
+            const origAlloc = Buffer.allocUnsafe;
+            let allocCalls = 0;
+            Buffer.allocUnsafe = function (n) { allocCalls++; return origAlloc(n); };
+            const med = fs.readFileSync('medium.bin');
+            Buffer.allocUnsafe = origAlloc;
+            const origU8 = globalThis.Uint8Array;
+            globalThis.Uint8Array = undefined;
+            const st = fs.statSync('medium.bin').size;
+            const rd = fs.readFileSync('medium.bin').byteLength;
+            fs.truncateSync('medium.bin', 123);
+            const after = fs.statSync('medium.bin').size;
+            globalThis.Uint8Array = origU8;
+            console.log(JSON.stringify({ medLen: med.byteLength, allocCalls, st, rd, after }));
+          `,
+        );
+        expect(await sb.exec('hooks.js', { timeoutMs: 10_000 })).toEqual({
+          stdout: '{"medLen":100000,"allocCalls":1,"st":100000,"rd":100000,"after":123}\n',
+          stderr: '',
+          exitCode: 0,
+        });
       } finally {
         await sb.destroy();
       }

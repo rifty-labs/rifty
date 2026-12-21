@@ -7,11 +7,26 @@ import { bytesToString } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { URLConstructor, fileURLToPathPosix } from '../internal/posix-file-url.ts';
 
+const reflectApply = Reflect.apply;
+const taTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype) as object,
+  Symbol.toStringTag,
+)?.get as (this: unknown) => string | undefined;
+
+function isUint8Array(value: unknown): value is Uint8Array {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    return reflectApply(taTag, value, []) === 'Uint8Array';
+  } catch {
+    return false;
+  }
+}
+
 export type PathLike = string | URL | Uint8Array;
 
 export function pathToString(p: PathLike, name = 'path'): string {
   const raw: unknown = pathText(p);
-  const str = raw instanceof Uint8Array ? bytesToString(raw, 'utf8') : raw;
+  const str = typeof raw === 'string' ? raw : isUint8Array(raw) ? bytesToString(raw, 'utf8') : raw;
   if (typeof str !== 'string') {
     throw invalidArgType(
       `"${name}" argument`,
@@ -35,6 +50,6 @@ export function pathToString(p: PathLike, name = 'path'): string {
 function pathText(p: PathLike): string {
   if (typeof p === 'string') return p;
   if (p instanceof URLConstructor) return fileURLToPathPosix(p);
-  if (p instanceof Uint8Array) return bytesToString(p, 'utf8'); // a leading BOM is a name char
+  if (isUint8Array(p)) return bytesToString(p, 'utf8'); // a leading BOM is a name char
   throw new TypeError('fs path must be string, Buffer, or URL');
 }

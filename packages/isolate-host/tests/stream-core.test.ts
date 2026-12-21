@@ -213,7 +213,7 @@ function listed(text: string): string[] {
 }
 // A `marked` row names the caller by its file: the guest's frames are all the bundle's.
 const P1_ROWS = listed(P1).filter((name) => !name.endsWith(' marked'));
-/** Read live, and loud: the first two by io's `Buffer`, the others by rifty's `fs` and store. */
+/** Read live, and loud: the first by io's `Buffer`, the others by rifty's `fs` and store. */
 const P1_LIVE = [
   '%TypedArray%.prototype.set',
   'Array.prototype.slice',

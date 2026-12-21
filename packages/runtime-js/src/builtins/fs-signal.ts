@@ -39,6 +39,8 @@ export function ownedBuffer(bytes: Uint8Array): Buffer {
   return consumeOwnedReadBytes(bytes) ? unpooledWrap(bytes) : unpooledCopy(bytes);
 }
 
+const ORIG_ALLOC_UNSAFE = Buffer.allocUnsafe;
+
 /** A pool-allocated `Buffer` copy of `bytes` (`readFileSync`), using load-time TypedArray primordials. */
 export function poolBuffer(bytes: Uint8Array): Buffer {
   const len = storeByteLength(bytes);
@@ -46,7 +48,11 @@ export function poolBuffer(bytes: Uint8Array): Buffer {
     Buffer.allocUnsafe(8192);
     return Buffer.concat([], 0);
   }
-  if (len >= Buffer.poolSize >>> 1 && consumeOwnedReadBytes(bytes)) {
+  if (
+    Buffer.allocUnsafe === ORIG_ALLOC_UNSAFE &&
+    len >= Buffer.poolSize >>> 1 &&
+    consumeOwnedReadBytes(bytes)
+  ) {
     return unpooledWrap(bytes);
   }
   const buffer = Buffer.allocUnsafe(len);
