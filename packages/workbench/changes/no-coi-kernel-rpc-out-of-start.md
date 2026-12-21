@@ -1,0 +1,1 @@
+- The no-COI owner fetches the kernel's process manager and Worker stdio with what runs a program, beside opening, not in the start set `ready` waits for (ADR-0620): its core takes the handler table from `@riftydev/kernel/internal/rpc`. Same files requested per stage; processes, stdio and IPC unchanged.

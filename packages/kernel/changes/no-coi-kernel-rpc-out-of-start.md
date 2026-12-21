@@ -1,0 +1,1 @@
+- `@riftydev/kernel/internal/rpc` (repo seam, no public promise): the realm's sync RPC handler table (`getKernelHandlers`) and the six frame codecs, without `ProcessManager` or Worker stdio. In `dist/` it reaches neither: `child-output` and `worker-stdin-writer` now share a chunk of their own with `./internal` and the root, apart from the handler table's.
