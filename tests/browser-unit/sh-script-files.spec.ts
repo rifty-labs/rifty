@@ -327,9 +327,8 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     for (const path of EXECUTABLE) chmodSync(join(root, path), 0o755);
     for (const [link, target] of Object.entries(LINKS)) symlinkSync(target, join(root, link));
     const nodeDir = dirname(process.execPath);
-    // npm's update notice is a registry answer (`npm@latest`, fetched when the cache's stamp is
-    // a week old or absent, shown if it arrives before the script ends; npm skips it under `CI`,
-    // which this env drops): off, as an input the script's output does not hold (#957).
+    // This env drops the lane's npm guard (tools/registry/src/lane-env.ts) and `CI`: npm's
+    // update notice, a registry answer racing the script's end, stays off (#957).
     const env = {
       PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin`,
       npm_config_update_notifier: 'false',

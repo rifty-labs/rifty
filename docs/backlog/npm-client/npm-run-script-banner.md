@@ -33,6 +33,11 @@ hi\nhi\n`. Compat `docs/public/compat/package-tooling.md` "`npm run
 <script>` for non-dev scripts" moved ✅ → ⚠️ with this draft (it did not
 mention the banner).
 
+Not this item's: npm's update notice on stderr (`npm notice New … version of npm
+available!`) — a registry answer, off in every lock lane
+(`tools/registry/src/lane-env.ts`) and in the oracles that set their own env; rifty's
+shell `npm` has none.
+
 ## Next
 
 Owner npm-client (npm CLI surface in the workbench shell). Trigger: a
