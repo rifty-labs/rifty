@@ -24,7 +24,6 @@ import {
 import { composeRuntimeWorkerFs } from './internal/worker-fs-composition.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
 import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
-import { installConsole } from './repl/console.ts';
 import type { RuntimeProgram } from './runtime-program.ts';
 import {
   checkedRuntimeFsFlush,
@@ -118,15 +117,6 @@ export function bootRuntimeWorker(
   function post(msg: ToolchainWorkerMessage): void {
     self.postMessage(msg);
   }
-
-  const sink = {
-    stdout(chunk: string) {
-      post({ type: 'stdout', chunk });
-    },
-    stderr(chunk: string) {
-      post({ type: 'stderr', chunk });
-    },
-  };
 
   // Post a `diagnostic` telemetry snapshot only when it CHANGED since the last
   // post (T15) — keeps the cadence non-spammy. JSON identity is the cheap
@@ -223,7 +213,6 @@ export function bootRuntimeWorker(
 
     composeRuntimeWorkerFs();
     if ('create' in source) program = source.create();
-    installConsole(sink);
     return { backend, ...(reason === undefined ? {} : { reason }) };
   })();
 

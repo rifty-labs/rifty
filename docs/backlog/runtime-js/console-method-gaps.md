@@ -45,6 +45,10 @@ since (parity `console/table-object-rows`); left below.
   reused no-COI realm (one `riftyProcess`, `openCommandStdio` per command) a later command's
   `require('node:console').log` writes to, and colours by, the first command's `process.stdout`
   (PR #995 review; the write target predates it). Node: each process its own.
+- No-COI owner realm: its global console comes with its program (`createRuntimeProgram`, out of
+  the start set, ADR-0620). An install after the program failed to load (long ops start "once it
+  is installed or failed") has none: npm-client's `console.warn` lines go to the Worker's own
+  console, not the toolchain's stderr, as the boot-installed console sent them before PR #995.
 
 ## Question
 
