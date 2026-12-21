@@ -1,0 +1,1 @@
+- Tests: the real-npm side of `sh-script-files.spec.ts` keeps npm's update notifier off — its bare env dropped the lane's npm guard, and the notice (a registry answer that beat the script's end) reddened a browser probe (#957).
