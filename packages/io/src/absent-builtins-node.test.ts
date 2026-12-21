@@ -52,9 +52,9 @@ const shape = ({ writable, enumerable, configurable }: PropertyDescriptor) => ({
   configurable,
 });
 
-/** A call's outcome; Node's async function's by what its promise settles to. */
-async function called(run: () => unknown, node: Fn): Promise<string> {
-  if (!types.isAsyncFunction(node)) return outcome(run);
+/** A call's outcome; Node's async or promise-returning function's by what its promise settles to. */
+async function called(run: () => unknown, promise: boolean): Promise<string> {
+  if (!promise) return outcome(run);
   try {
     return `value ${String(await run())}`;
   } catch (error) {
@@ -64,8 +64,16 @@ async function called(run: () => unknown, node: Fn): Promise<string> {
   }
 }
 
-/** Node's function `node` against its stand-in `absent`, own keys recursively. */
-async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<void> {
+/**
+ * Node's function `node` against its stand-in `absent`, own keys recursively. `promise`: Node's
+ * returns a promise from its call and `new` (a global such as `fetch`), so its stand-in rejects.
+ */
+async function expectStandIn(
+  node: Fn,
+  absent: Fn,
+  feature: string,
+  promise = types.isAsyncFunction(node),
+): Promise<void> {
   expect(typeof absent, feature).toBe('function');
   expect([absent.name, absent.length], feature).toEqual([node.name, node.length]);
   expect(Reflect.ownKeys(absent), feature).toEqual(Reflect.ownKeys(node));
@@ -76,12 +84,12 @@ async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<voi
       value: absent[key],
     });
   // Call and `new`: by name. Node's class throws TypeError on a call: here the gap comes first.
-  // Node's async function rejects: its stand-in's promise, by name.
-  expect(await called(() => absent(), node), feature).toBe(`gap ${feature}`);
+  // Node's async or promise-returning function rejects: its stand-in's promise, by name.
+  expect(await called(() => absent(), promise), feature).toBe(`gap ${feature}`);
   expect(types.isAsyncFunction(absent), feature).toBe(types.isAsyncFunction(node));
   if (isConstructor(node)) {
     expect(
-      outcome(() => new (absent as unknown as new () => unknown)()),
+      await called(() => new (absent as unknown as new () => unknown)(), promise),
       feature,
     ).toBe(`gap ${feature}`);
     // `extends` reads `prototype`: an object in Node, so its read throws.
@@ -190,7 +198,7 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
       ).toBe(outcome(() => Reflect.set(Object.create(node), name, 1)));
       expect(Reflect.deleteProperty(load(), name), feature).toBe(n.configurable);
       // An alias's stand-in names the first of Node's names for it (`net.Socket` for `Stream`).
-      expect(await called(() => standIn(), value as Fn), feature).toBe(
+      expect(await called(() => standIn(), types.isAsyncFunction(value)), feature).toBe(
         `gap ${module}.${firstName.get(value)}`,
       );
     }
@@ -213,22 +221,34 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
 describe('fetch absent', () => {
   it('each global as Node’s, assigned over the host’s; its use names the capability', async () => {
     const names = ['Request', 'Response', 'Headers', 'FormData', 'fetch'];
-    const target: Record<string, unknown> = Object.fromEntries(
-      names.map((name) => [name, () => 'host']),
+    // The host's globals with Node's attributes (a browser's IDL ones are the same).
+    const target: Record<string, unknown> = Object.defineProperties(
+      {},
+      Object.fromEntries(
+        names.map((name) => [
+          name,
+          { ...Object.getOwnPropertyDescriptor(globalThis, name), value: () => 'host' },
+        ]),
+      ),
     );
     fetchAbsent(target);
-    expect(Object.keys(target)).toEqual(names);
+    expect(Reflect.ownKeys(target)).toEqual(names);
     for (const name of names) {
       const node = (globalThis as unknown as Record<string, Fn>)[name] as Fn;
-      await expectStandIn(node, target[name] as Fn, name);
-      // Assigned: the target's own attributes stay, as Node's fetch assigns its classes.
-      expect(Object.getOwnPropertyDescriptor(target, name)).toMatchObject({
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+      // Node's returns a promise from a call that fails (`fetch`), or throws (the classes).
+      const promise =
+        outcome(() => (node() as Promise<unknown>).catch(() => {})) === 'value [object Promise]';
+      await expectStandIn(node, target[name] as Fn, name, promise);
+      // Assigned: the host's own attributes stay, as Node's fetch assigns its classes: Node's.
+      expect(
+        shape(Object.getOwnPropertyDescriptor(target, name) as PropertyDescriptor),
+        name,
+      ).toEqual(shape(Object.getOwnPropertyDescriptor(globalThis, name) as PropertyDescriptor));
     }
-    expect(() => (target.fetch as Fn)('https://example.invalid/')).toThrow(
+    // Node's never throws at the call: `fetch(u).catch(fallback)` runs its fallback.
+    await expect(
+      (target.fetch as Fn)('https://example.invalid/') as Promise<unknown>,
+    ).rejects.toThrow(
       "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)",
     );
   });

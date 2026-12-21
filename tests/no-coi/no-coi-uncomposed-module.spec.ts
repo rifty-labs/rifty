@@ -487,33 +487,46 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
 
 /**
  * Node's fetch globals in both realms of the set, which leaves Node's fetch out (cut U1): each read
- * as Node's shape (`typeof`, `name`, `length`, `in`), called, constructed and its `prototype` read,
- * one line each; then the ways in that are not the globals. As `probe` above, a file per realm.
+ * as Node's shape (`typeof`, `name`, `length`, `in`, own attributes), called, constructed and its
+ * `prototype` read, one line each; `fetch` fails in its promise, as Node's never throws at the call;
+ * then the ways in that are not the globals. As `probe` above, a file per realm.
  */
 const fetchProbe = `
 import { writeFileSync } from 'node:fs';
 const realm = process.argv[2];
-const use = (run) => {
+const said = (error) => \`\${error.name} \${error.message}\`;
+// At the call: a throw, or the promise it returns and what that settles to.
+const use = async (run) => {
+  let made;
   try {
-    run();
-    return 'no throw';
+    made = run();
   } catch (error) {
-    return \`\${error.name} \${error.message}\`;
+    return said(error);
   }
+  return made instanceof Promise ? made.then(() => 'resolved', (error) => \`rejects \${said(error)}\`) : 'no throw';
 };
 const lines = [];
 // Named, not \`globalThis[name]\`: rifty's loader refuses a call of a computed global read (Function ceiling).
 for (const [name, g] of Object.entries({ Request, Response, Headers, FormData, fetch })) {
-  const own = Object.getOwnPropertyDescriptor(globalThis, name)?.value === g;
-  lines.push(\`\${name} \${typeof g} \${g.name} \${g.length} \${name in globalThis} \${own}\`);
-  lines.push(\`  call: \${use(() => g('https://example.invalid/'))}\`);
-  lines.push(\`  new: \${use(() => new g('https://example.invalid/'))}\`);
-  lines.push(\`  prototype: \${use(() => g.prototype)}\`);
+  const d = Object.getOwnPropertyDescriptor(globalThis, name);
+  lines.push(\`\${name} \${typeof g} \${g.name} \${g.length} \${name in globalThis} \${d?.value === g} \${d?.writable} \${d?.enumerable} \${d?.configurable}\`);
+  lines.push(\`  call: \${await use(() => g('https://example.invalid/'))}\`);
+  lines.push(\`  new: \${await use(() => new g('https://example.invalid/'))}\`);
+  lines.push(\`  prototype: \${await use(() => g.prototype)}\`);
 }
-lines.push(\`Response.json: \${use(() => Response.json({}))}\`);
+lines.push(\`Response.json: \${await use(() => Response.json({}))}\`);
 lines.push(\`detect: \${typeof Response} \${globalThis.fetch?.name} \${'Headers' in globalThis}\`);
-lines.push(\`instantiateStreaming(fetch()): \${use(() => WebAssembly.instantiateStreaming(fetch('/m.wasm')))}\`);
-lines.push(\`instantiateStreaming: \${await WebAssembly.instantiateStreaming(new Uint8Array()).then(() => 'resolved', (error) => \`\${error.name} \${error.message}\`)}\`);
+let fellBack;
+lines.push(\`fetch().catch: \${await use(() => { fellBack = fetch('https://example.invalid/').catch((error) => \`fallback \${said(error)}\`); })}\`);
+lines.push(\`  \${await fellBack}\`);
+try {
+  await fetch('https://example.invalid/');
+  lines.push('try await fetch(): resolved');
+} catch (error) {
+  lines.push(\`try await fetch(): caught \${said(error)}\`);
+}
+lines.push(\`instantiateStreaming(fetch()): \${await use(() => WebAssembly.instantiateStreaming(fetch('/m.wasm').catch((error) => { throw error; })))}\`);
+lines.push(\`instantiateStreaming: \${await use(() => WebAssembly.instantiateStreaming(new Uint8Array()))}\`);
 writeFileSync(\`/absent/fetch-\${realm}.txt\`, lines.join('\\n'));
 `;
 const fetchOwner = `
@@ -523,29 +536,42 @@ import('./fetch.mjs').then(() => {
   child.on('close', (code) => { process.exitCode = code; });
 });
 `;
+/** A promise of `fetch` nobody handles: the process ends by its unhandled rejection, loudly. */
+const fetchDropped = "fetch('https://example.invalid/');\n";
+const fetchDroppedChild = `
+const child = require('node:child_process').fork('./dropped.mjs', [], { silent: true });
+child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+child.on('close', (code) => { process.exitCode = code; });
+`;
+const noFetchWhy =
+  "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)";
 const noFetch = (feature: string) =>
   `NotImplementedError Not implemented: ${feature} (Node's fetch is not in this sandbox: add the 'fetch' capability)`;
-/** Each realm's lines on the set: Node's `typeof`, `name`, `length`; every use by name. */
+/** Each realm's lines on the set: Node's `typeof`, `name`, `length`, attributes; every use by name. */
 const fetchLines = [
   ...(
     [
-      ['Request', 1],
-      ['Response', 0],
-      ['Headers', 0],
-      ['FormData', 0],
-      ['fetch', 1],
+      ['Request', 1, false],
+      ['Response', 0, false],
+      ['Headers', 0, false],
+      ['FormData', 0, false],
+      ['fetch', 1, true],
     ] as const
-  ).flatMap(([name, length]) => [
-    `${name} function ${name} ${length} true true`,
-    `  call: ${noFetch(name)}`,
-    `  new: ${noFetch(name)}`,
+  ).flatMap(([name, length, isFetch]) => [
+    // Node 24.16's attributes: its classes not enumerable, `fetch` enumerable.
+    `${name} function ${name} ${length} true true true ${isFetch} true`,
+    `  call: ${isFetch ? 'rejects ' : ''}${noFetch(name)}`,
+    `  new: ${isFetch ? 'rejects ' : ''}${noFetch(name)}`,
     `  prototype: ${noFetch(`${name}.prototype`)}`,
   ]),
   `Response.json: ${noFetch('Response.json')}`,
   'detect: function fetch true',
-  // `fetch()` throws first; the ceiling stays the base's, whatever fetch is (ADR-0541).
-  `instantiateStreaming(fetch()): ${noFetch('fetch')}`,
-  'instantiateStreaming: NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
+  'fetch().catch: no throw',
+  `  fallback ${noFetch('fetch')}`,
+  `try await fetch(): caught ${noFetch('fetch')}`,
+  // The ceiling stays the base's, whatever fetch is (ADR-0541).
+  'instantiateStreaming(fetch()): rejects NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
+  'instantiateStreaming: rejects NotImplementedError Not implemented: WebAssembly.instantiateStreaming',
 ];
 /** Node's fetch's sources (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const FETCH_SOURCE = /^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/u;
@@ -575,7 +601,7 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
   );
   const run = async () => {
     const result = await sandbox.evaluate(
-      async (sandbox, { probe, owner }) => {
+      async (sandbox, { probe, owner, dropped, droppedChild }) => {
         const text = (path: string) =>
           sandbox.fs
             .readFile(path)
@@ -588,6 +614,10 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
             "require('node:fs').writeFileSync('/absent/detect.txt', `${typeof fetch} ${typeof Request}`);",
           'node_modules/.bin/fetch-probe': "import('../../fetch-owner.cjs');\n",
           'node_modules/.bin/detect': "import('../../detect.cjs');\n",
+          'dropped.mjs': dropped,
+          'dropped-child.cjs': droppedChild,
+          'node_modules/.bin/dropped': "import('../../dropped.mjs');\n",
+          'node_modules/.bin/dropped-child': "import('../../dropped-child.cjs');\n",
         };
         for (const [path, source] of Object.entries(files))
           await sandbox.fs.writeFile(`/absent/${path}`, source);
@@ -599,15 +629,29 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
           });
         const detect = await runBin('detect', []);
         const probed = await runBin('fetch-probe', ['owner']);
+        // A run that ends by an error the program never caught: its exit or the call's rejection.
+        const ended = (name: string) =>
+          runBin(name, []).then(
+            ({ exitCode, stderr }: { exitCode: number; stderr: string }) => ({ exitCode, stderr }),
+            (error: Error) => ({ rejected: `${error.name}: ${error.message}` }),
+          );
+        const droppedOwner = await ended('dropped');
+        const droppedFork = await ended('dropped-child');
         return {
           coi: crossOriginIsolated,
           detect: { ...detect, wrote: await text('/absent/detect.txt') },
           probed,
+          dropped: { owner: droppedOwner, child: droppedFork },
           owner: (await text('/absent/fetch-owner.txt')).split('\n'),
           child: (await text('/absent/fetch-child.txt')).split('\n'),
         };
       },
-      { probe: fetchProbe, owner: fetchOwner },
+      {
+        probe: fetchProbe,
+        owner: fetchOwner,
+        dropped: fetchDropped,
+        droppedChild: fetchDroppedChild,
+      },
     );
     const ownerRequests = await workers[0]?.evaluate(() => {
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
@@ -626,6 +670,11 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
   });
   expect(result.owner).toEqual(fetchLines);
   expect(result.child).toEqual(fetchLines);
+  // A dropped promise of `fetch` ends the process as Node's unhandled rejection: exit 1, named.
+  for (const run of [result.dropped.owner, result.dropped.child]) {
+    expect(run.exitCode, JSON.stringify(run)).toBe(1);
+    expect(run.stderr, JSON.stringify(run)).toContain(noFetchWhy);
+  }
   expect(workers.length).toBeGreaterThan(1);
   expect(ownerRequests.filter((url) => FETCH_SOURCE.test(repoPath(url)))).toEqual([]);
 });
