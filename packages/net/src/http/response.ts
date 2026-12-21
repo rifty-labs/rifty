@@ -48,7 +48,7 @@ export class ServerResponse extends EventEmitter {
   statusCode = 200;
   statusMessage: string | undefined = undefined;
 
-  private readonly _headers: Record<string, HeaderValue> = {};
+  private readonly _headers: Record<string, HeaderValue> = Object.create(null);
   private _hasProgressiveHeaders = false;
   private _headersSent = false;
   private _responseFlushed = false;
@@ -257,13 +257,7 @@ export class ServerResponse extends EventEmitter {
     if (this._headersSent) {
       throw headersSentError('write');
     }
-    const originalStatus = status;
-    const coercedStatus = (status as unknown as number) | 0;
-    if (coercedStatus < 100 || coercedStatus > 999) {
-      throw Object.assign(new RangeError(`Invalid status code: ${String(originalStatus)}`), {
-        code: 'ERR_HTTP_INVALID_STATUS_CODE',
-      });
-    }
+    const coercedStatus = coerceStatusCode(status);
     let reason: string | undefined;
     let headerArg: OutgoingHttpHeaders | null | undefined;
     if (typeof statusMessage === 'string') {
@@ -351,7 +345,7 @@ export class ServerResponse extends EventEmitter {
       this.#disconnect();
       return;
     }
-    const status = this._committedHead?.status ?? this.statusCode;
+    const status = this._committedHead?.status ?? coerceStatusCode(this.statusCode);
     const statusText =
       this._committedHead?.statusText ?? (this.statusMessage || STATUS_CODES[status] || 'unknown');
     if (!this._committedHead && INVALID_STATUS_MSG_RE.test(statusText)) {
@@ -359,8 +353,9 @@ export class ServerResponse extends EventEmitter {
         code: 'ERR_INVALID_CHAR',
       });
     }
-    if (!this._committedHead && !this.statusMessage) {
-      this.statusMessage = statusText;
+    if (!this._committedHead) {
+      this.statusCode = status;
+      if (!this.statusMessage) this.statusMessage = statusText;
     }
     if (
       implicitContentLength !== undefined &&
@@ -619,6 +614,16 @@ function canceled(): Error {
   return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
 }
 
+function coerceStatusCode(status: unknown): number {
+  const coerced = (status as number) | 0;
+  if (coerced < 100 || coerced > 999) {
+    throw Object.assign(new RangeError(`Invalid status code: ${String(status)}`), {
+      code: 'ERR_HTTP_INVALID_STATUS_CODE',
+    });
+  }
+  return coerced;
+}
+
 function applyProgressiveWriteHeadHeaders(
   target: Record<string, HeaderValue>,
   headerArg: OutgoingHttpHeaders | null | undefined,
@@ -631,23 +636,25 @@ function applyProgressiveWriteHeadHeaders(
         { code: 'ERR_INVALID_ARG_VALUE' },
       );
     }
-    const seen = new Set<string>();
+    // Pass 1 (Node _http_outgoing.js): validate string keys and clear prior progressive values.
     for (let i = 0; i < headerArg.length; i += 2) {
       const rawKey = (headerArg as ReadonlyArray<unknown>)[i];
       if (typeof rawKey !== 'string') {
         throw invalidArgType('name', 'string', rawKey);
       }
       if (rawKey === '') continue;
-      const lower = rawKey.toLowerCase();
-      if (!seen.has(lower)) {
-        seen.add(lower);
-        delete target[lower];
-      }
+      delete target[rawKey.toLowerCase()];
+    }
+    // Pass 2: skip empty keys, validate and append each value in order.
+    for (let i = 0; i < headerArg.length; i += 2) {
+      const rawKey = (headerArg as ReadonlyArray<string>)[i]!;
+      if (rawKey === '') continue;
       const [, value] = validateHeaderEntry(
         rawKey,
         (headerArg as ReadonlyArray<HeaderValue | undefined>)[i + 1],
         true,
       );
+      const lower = rawKey.toLowerCase();
       const current = target[lower];
       if (current === undefined) {
         target[lower] = value;
@@ -661,9 +668,10 @@ function applyProgressiveWriteHeadHeaders(
     return;
   }
   if (typeof headerArg === 'object') {
-    for (const [key, value] of Object.entries(headerArg)) {
+    const obj = headerArg as Record<string, HeaderValue | undefined>;
+    for (const key of Object.keys(obj)) {
       if (key === '') continue;
-      const [, validValue] = validateHeaderEntry(key, value, true);
+      const [, validValue] = validateHeaderEntry(key, obj[key], true);
       target[key.toLowerCase()] = validValue;
     }
   }

@@ -543,7 +543,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     progArrUndef.end();
     expect((await progArrUndef.toResponse()).headers.get('q')).toBe('a, undefined');
 
-    // Implicit flush recovery after invalid statusMessage leaves headersSent=false and delivers on retry.
+    // Implicit flush recovery after invalid statusMessage or statusCode leaves headersSent=false and delivers on retry.
     const implicitRecover = new ServerResponse();
     expect(codeOf(() => implicitRecover.writeHead(403, 'bad\nreason'))).toBe('ERR_INVALID_CHAR');
     expect(codeOf(() => implicitRecover.end('x'))).toBe('ERR_INVALID_CHAR');
@@ -555,5 +555,45 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(recoveredResp.status).toBe(403);
     expect(recoveredResp.statusText).toBe('Forbidden');
     expect(await recoveredResp.text()).toBe('recovered-body');
+
+    const implicitStatus = new ServerResponse();
+    implicitStatus.statusCode = 99;
+    expect(codeOf(() => implicitStatus.end('x'))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(implicitStatus.headersSent).toBe(false);
+    expect(implicitStatus.writableEnded).toBe(false);
+    implicitStatus.statusCode = 403.7;
+    implicitStatus.end('ok');
+    const statusResp = await implicitStatus.toResponse();
+    expect(statusResp.status).toBe(403);
+    expect(statusResp.statusText).toBe('Forbidden');
+
+    // Null-prototype _headers prevents Object.prototype.constructor collision; two-pass array & lazy empty-key object.
+    const ctor = new ServerResponse();
+    ctor.setHeader('a', '0');
+    ctor.writeHead(200, ['constructor', 'abc']);
+    ctor.end();
+    expect((await ctor.toResponse()).headers.get('constructor')).toBe('abc');
+
+    const twoPass = new ServerResponse();
+    twoPass.setHeader('a', '1');
+    twoPass.setHeader('b', '2');
+    expect(codeOf(() => twoPass.writeHead(200, ['a', 'bad\nval', 'b', 'y']))).toBe(
+      'ERR_INVALID_CHAR',
+    );
+    expect(twoPass.getHeaders()).toEqual({});
+
+    const lazyEmpty = new ServerResponse();
+    lazyEmpty.setHeader('a', '1');
+    let emptyGetterCalled = false;
+    const objWithEmptyGetter = {
+      get ''() {
+        emptyGetterCalled = true;
+        return 'v';
+      },
+      z: '2',
+    };
+    lazyEmpty.writeHead(200, objWithEmptyGetter);
+    expect(emptyGetterCalled).toBe(false);
+    expect(lazyEmpty.getHeaders()).toEqual({ a: '1', z: '2' });
   });
 });

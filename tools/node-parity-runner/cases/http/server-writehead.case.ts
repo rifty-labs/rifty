@@ -26,9 +26,9 @@ const c: ParityCase = {
     'coerce:200|OK|200|OK',
     'overloads:undef-ok|null-ok|false-ok|second|1, 2|9',
     'progressive:2, 3|{"x-a":["2","3"],"z":42}|none:true|{}',
-    'prog-edges:rm={"y":2}|case={"a":"0","x":"b"}|arr-empty={"a":"0","z":"1"}|arr-undef=a, undefined|{"a":"0","q":["a",null]}|order=["y","x"]|nested=ERR_INVALID_ARG_TYPE:ERR_INVALID_ARG_VALUE|direct-empty=ERR_INVALID_HTTP_TOKEN|direct-case=a, b',
+    'prog-edges:rm={"y":2}|case={"a":"0","x":"b"}|arr-empty={"a":"0","z":"1"}|arr-undef=a, undefined|{"a":"0","q":["a",null]}|order=["y","x"]|ctor=abc|{"a":"0","constructor":"abc"}|twopass=ERR_INVALID_ARG_TYPE:{}|ERR_INVALID_CHAR:{}|emptygetter=false:{"a":"1","z":"2"}|nested=ERR_INVALID_ARG_TYPE:ERR_INVALID_ARG_VALUE|direct-empty=ERR_INVALID_HTTP_TOKEN|direct-case=a, b',
     'validate:ERR_HTTP_INVALID_STATUS_CODE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_HTTP_TOKEN|ERR_HTTP_INVALID_HEADER_VALUE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_ARG_TYPE|ERR_INVALID_ARG_VALUE|{"x-ok":"1","y":2}|false',
-    'precedence:prog=ERR_INVALID_HTTP_TOKEN|direct=ERR_INVALID_CHAR|implicit=403|Forbidden|ERR_INVALID_CHAR:ERR_INVALID_CHAR:y',
+    'precedence:prog=ERR_INVALID_HTTP_TOKEN|direct=ERR_INVALID_CHAR|implicit=403|Forbidden|ERR_INVALID_CHAR:ERR_INVALID_CHAR:y|implicit-status=403|Forbidden|ERR_HTTP_INVALID_STATUS_CODE:false:ok',
     'commit:403||ERR_HTTP_HEADERS_SENT',
     'destroy:flush=200:ECONNRESET|noflush=req:ECONNRESET',
   ].join('\n'),
@@ -123,6 +123,33 @@ const c: ParityCase = {
           res.writeHead(200, ['x', '3']);
           res.end(JSON.stringify(res.getHeaderNames()));
           break;
+        case '/prog-ctor':
+          res.setHeader('a', '0');
+          res.writeHead(200, ['constructor', 'abc']);
+          res.end(JSON.stringify(res.getHeaders()));
+          break;
+        case '/prog-twopass': {
+          res.setHeader('a', '1');
+          res.setHeader('b', '2');
+          let c1 = 'OK';
+          try { res.writeHead(200, ['a', 'x', 'b', 'y', 123, 'z']); } catch (e) { c1 = e.code; }
+          const h1 = JSON.stringify(res.getHeaders());
+          res.setHeader('a', '1');
+          res.setHeader('b', '2');
+          let c2 = 'OK';
+          try { res.writeHead(200, ['a', 'bad\\nval', 'b', 'y']); } catch (e) { c2 = e.code; }
+          const h2 = JSON.stringify(res.getHeaders());
+          res.end(c1 + ':' + h1 + '|' + c2 + ':' + h2);
+          break;
+        }
+        case '/prog-emptygetter': {
+          res.setHeader('a', '1');
+          let called = false;
+          const h = { get ''() { called = true; return 'v'; }, z: '2' };
+          res.writeHead(200, h);
+          res.end(String(called) + ':' + JSON.stringify(res.getHeaders()));
+          break;
+        }
         case '/prog-nested': {
           res.setHeader('a', '1');
           let eEven = 'OK';
@@ -191,6 +218,15 @@ const c: ParityCase = {
           res.end(c1 + ':' + c2 + ':y');
           break;
         }
+        case '/implicit-status': {
+          res.statusCode = 99;
+          let c1 = 'OK';
+          try { res.end('x'); } catch (e) { c1 = e.code; }
+          const sent = res.headersSent;
+          res.statusCode = 403.7;
+          res.end(c1 + ':' + String(sent) + ':ok');
+          break;
+        }
         case '/commit': {
           res.writeHead(403, '');
           let second = 'OK';
@@ -238,6 +274,9 @@ const c: ParityCase = {
       const parrEmpty = await req(port, '/prog-arr-empty');
       const parrUndef = await req(port, '/prog-arr-undef');
       const porder = await req(port, '/prog-order');
+      const pctor = await req(port, '/prog-ctor');
+      const ptwopass = await req(port, '/prog-twopass');
+      const pemptygetter = await req(port, '/prog-emptygetter');
       const pnested = await req(port, '/prog-nested');
       const dempty = await req(port, '/direct-empty');
       const dcase = await req(port, '/direct-case');
@@ -247,6 +286,9 @@ const c: ParityCase = {
         'arr-empty=' + parrEmpty.body,
         'arr-undef=' + parrUndef.headers.q + '|' + parrUndef.body,
         'order=' + porder.body,
+        'ctor=' + pctor.headers.constructor + '|' + pctor.body,
+        'twopass=' + ptwopass.body,
+        'emptygetter=' + pemptygetter.body,
         'nested=' + pnested.body,
         'direct-empty=' + dempty.body,
         'direct-case=' + dcase.headers.x,
@@ -258,10 +300,12 @@ const c: ParityCase = {
       const pprog = await req(port, '/prec-prog');
       const pdirect = await req(port, '/prec-direct');
       const imp = await req(port, '/implicit-recover');
+      const impSt = await req(port, '/implicit-status');
       console.log('precedence:' + [
         'prog=' + pprog.body,
         'direct=' + pdirect.body,
         'implicit=' + [imp.status, imp.msg, imp.body].join('|'),
+        'implicit-status=' + [impSt.status, impSt.msg, impSt.body].join('|'),
       ].join('|'));
 
       const commit = await req(port, '/commit');

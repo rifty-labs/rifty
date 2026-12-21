@@ -12,6 +12,7 @@ import {
   type PreviewFrameHost,
   type PreviewFrameLike,
   openPreviewTab,
+  previewPrefixFromUrl,
   runPreviewFrameWarmup,
 } from './preview-panel-core.ts';
 
@@ -296,5 +297,38 @@ describe('preview-panel-core', () => {
       expect(controller.pings).toBeGreaterThan(1);
       expect(frames.at(-1)?.srcWrites).toEqual([]);
     }
+  });
+
+  it('extracts multi-segment numeric prefixes cleanly (e.g. /sandbox/42/p/5173/)', async () => {
+    expect(previewPrefixFromUrl('/sandbox/42/p/5173/')).toBe('/sandbox/42/p/');
+    expect(previewPrefixFromUrl('/sandbox/42/p/5173/sub/99', 5173)).toBe('/sandbox/42/p/');
+
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/sandbox/42/p/',
+          transportErrorToken: 'token-sandbox',
+        });
+      },
+    };
+    const { host, frames } = makeHost({
+      serviceWorker: { controller },
+      fetchImpl: async () => new Response('ok', { status: 200 }),
+    });
+    await expect(
+      runPreviewFrameWarmup('/sandbox/42/p/5173/', host, {
+        warmupTimeoutMs: 500,
+        warmupIntervalMs: 15,
+        probeTimeoutMs: 200,
+        commitTimeoutMs: 200,
+        commitIntervalMs: 15,
+      }),
+    ).resolves.toBe('live');
+    expect(frames.at(-1)?.srcWrites).toEqual(['/sandbox/42/p/5173/']);
   });
 });

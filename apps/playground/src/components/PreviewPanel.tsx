@@ -37,7 +37,11 @@ import {
 } from 'solid-js';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import { Icon } from './icons.tsx';
-import { openPreviewTab, runPreviewFrameWarmup } from './preview-panel-core.ts';
+import {
+  openPreviewTab,
+  previewPrefixFromUrl,
+  runPreviewFrameWarmup,
+} from './preview-panel-core.ts';
 
 export interface PreviewPanelEntry {
   readonly port: number;
@@ -182,10 +186,11 @@ export function PreviewPanel(props: {
   // stale loop writing state after unmount / a later run. Probe/navigate hook
   // semantics live in preview-panel-core.ts; this effect only binds them.
   createEffect(() => {
-    const url = previewUrl();
+    const entry = selectedEntry();
+    const url = entry?.url;
     retry();
     setPhase('starting');
-    if (url === undefined) {
+    if (url === undefined || entry === undefined) {
       frame = undefined;
       wakeWarmup = null;
       return;
@@ -203,6 +208,7 @@ export function PreviewPanel(props: {
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
       serviceWorker: globalThis.navigator?.serviceWorker ?? null,
+      previewPrefix: previewPrefixFromUrl(url, entry.port),
     }).then((result) => {
       if (result !== 'cancelled') setPhase(result);
     });

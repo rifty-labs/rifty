@@ -68,11 +68,23 @@ export interface PreviewFrameHost {
   readonly previewPrefix?: string;
 }
 
-function previewPrefixFromUrl(url: string): string {
+export function previewPrefixFromUrl(url: string, port?: number): string {
   try {
     const pathname = new URL(url, 'http://localhost').pathname;
-    const match = /^(.*?\/)\d+(?:\/.*)?$/.exec(pathname);
-    if (match?.[1]) return normalizePreviewPrefix(match[1]);
+    if (port !== undefined) {
+      const seg = `/${String(port)}`;
+      const idx = pathname.indexOf(seg);
+      if (
+        idx !== -1 &&
+        (pathname.length === idx + seg.length || pathname[idx + seg.length] === '/')
+      ) {
+        return normalizePreviewPrefix(pathname.slice(0, idx + 1));
+      }
+    }
+    const rootMatch = /^(.*\/)\d+\/?$/.exec(pathname);
+    if (rootMatch?.[1]) return normalizePreviewPrefix(rootMatch[1]);
+    const subMatch = /^(.*?\/)\d+\//.exec(pathname);
+    if (subMatch?.[1]) return normalizePreviewPrefix(subMatch[1]);
   } catch {
     // Fall back to default preview prefix.
   }
