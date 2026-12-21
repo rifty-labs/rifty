@@ -144,13 +144,16 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   owner's `install` (npm-client, the host's fetch) as stock. No set has net, so no row: F3 is
   one-way, a composition with net needs fetch (map item 7). The generic `startRuntimeWorker(opfs, fetch)` takes it too; a missing one
   throws a `TypeError` naming `nodeFetch` and `fetchAbsent` before anything installs (manager,
-  2026-12-21: a host written for #963's `startRuntimeWorker(opfs)` is told what to hand). Stock, bench `--runs 0` against base c0d1111de, both
-  routes, memory and OPFS: same files in the same order at every stage; start set +4 B min / −8
-  gzip; until built −1.09 KB min / +0.38 gzip: undici's classes (113 KB min) move between two runner
-  chunks owner and child both fetch until built. COI packed consumer: `@riftydev/runtime-js/worker`
-  +0.18 KB min / −0.25 gzip, SharedArrayBuffer-only code unchanged; no refusal text in a stock
-  bundle. Set (stand report's method, snapshot · memory, base c0d1111de): before ready +0.31 KB min /
-  +0.09 gzip (`fetchAbsent` and its shape rows come with io's root, as every absence group's), until
-  built −113.8 / −34.2 (forecast −114.1 / −36.5); `dist` equal to Node's. Kept: `fetch-globals.ts`
+  2026-12-21: a host written for #963's `startRuntimeWorker(opfs)` is told what to hand). Stock, bench `--runs 0` at 231ff5a9f against base a68b13edd, both
+  routes, memory and OPFS: same files at every stage (16 / 39–44 / child 18), the owner's static
+  imports in the same order; start set +4 B min / +3 gzip (in io's generated-exports code, not fetch's rows); until built −0.84 KB
+  min / +0.23 gzip: code moves between runner chunks (undici's classes, 0.11 MB min, owner and
+  child both fetch until built). Generic packed consumer (`generic`): +0.39 KB min / −0.25 gzip (the
+  `startRuntimeWorker` message 0.21 KB); COI prebuilt assets 109 files, −1.3 KB; isolate guest
+  bundle byte-identical; SharedArrayBuffer-only code unchanged; no refusal text, no `fetchGlobals`
+  rows in a stock bundle (grep of the built no-COI sandbox and prebuilt assets). Set (stand report's method, snapshot · memory, base a68b13edd): before
+  ready +0.41 KB min / +0.14 gzip (`fetchAbsent` 0.31 and its shape rows 0.15 come with io's root,
+  as every absence group's), until built −113.7 / −34.1 (forecast −114.1 / −36.5), none of Node's
+  fetch source fetched; `dist` equal to Node's. Kept: `fetch-globals.ts`
   0.9 KB min. The scenario reads one global, once: esbuild-wasm's Go runtime reads `fetch` in the
   child at load, never calls it; Vite reads none.
