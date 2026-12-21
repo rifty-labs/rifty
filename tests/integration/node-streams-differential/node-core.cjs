@@ -12,7 +12,7 @@ process.emitWarning = () => {}; // internal/test/binding's own "for internal tes
 const { primordials, internalBinding } = require('internal/test/binding');
 process.emitWarning = emitWarning;
 
-// The generated file imports io's primordials itself: in this column that import is Node's own object,
+// The generated core imports io's primordials itself (lib/zlib.js takes the core's, `primordials` below): in this column that import is Node's own object,
 // for this one load (the hook reads live intrinsics, so it goes before the program runs).
 const PRIMORDIALS = Symbol.for('node-streams-differential.primordials');
 globalThis[PRIMORDIALS] = primordials;
@@ -30,8 +30,11 @@ const hooks = Module.registerHooks({
         }
       : next(url, context),
 });
-const { default: createNodeStreamCore, evaluateNodeZlib } = require(
+const { default: createNodeStreamCore } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
+);
+const { evaluateNodeZlib } = require(
+  join(__dirname, '../../../packages/io/src/streams/node/generated/node-zlib.js'),
 );
 hooks.deregister();
 delete globalThis[PRIMORDIALS];
@@ -42,7 +45,7 @@ const bind = (id) =>
     ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
     : nodeRequire(id);
 const loadCore = createNodeStreamCore(internalBinding, bind, process);
-// lib/zlib.js is apart from the core (`evaluateNodeZlib`), run as io's `createNodeZlib` runs it. It
+// lib/zlib.js is apart from the core (`evaluateNodeZlib`, `node-zlib.js`), run as io's `createNodeZlib` runs it. It
 // defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: this copy gets a subclass
 // of Node's native `Zlib`, so Node's own `require('zlib')` still loads in this process.
 const zlibBinding = {
@@ -56,6 +59,7 @@ const load = (id) => {
     loadCore,
     (b) => (b === 'zlib' ? zlibBinding : internalBinding(b)),
     process,
+    primordials,
   );
   return zlib;
 };

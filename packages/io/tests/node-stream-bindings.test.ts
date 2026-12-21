@@ -68,7 +68,7 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
     expect(probe.onlyRifty).toEqual(['ErrorPrepareStackTrace']);
   });
 
-  // What lib/zlib.js reads (`streams/node/zlib.ts`); the core alone reads its failure codes
+  // What lib/zlib.js reads (`streams/zlib.ts`); the core alone reads its failure codes
   // (node-streams-differential `internalBinding(constants).zlib`).
   it("zlib's internalBinding('constants').zlib: Node's table, key order included", () => {
     expect(Object.entries(ZLIB_CONSTANTS).map(([k, v]) => [k, String(v)])).toEqual(probe.zlib);

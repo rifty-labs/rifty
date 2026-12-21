@@ -66,6 +66,9 @@ const SPEC = {
     sideEffects: false,
     // Node's stream core, for the guest bundle's build (ADR-0575 §7).
     dropExports: ['./streams/node'],
+    // Node's lib/zlib.js on a core, for the zlib group only: no entry the core's importers load
+    // holds it, so it never shares their files (ADR-0616).
+    addExports: { './internal/zlib': './src/streams/zlib.ts' },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],

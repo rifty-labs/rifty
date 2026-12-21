@@ -105,7 +105,9 @@ export {
   bindRootStreams,
   browserWebStreams,
 } from './streams/host.ts';
-export { type NodeZlibCore, createNodeZlib } from './streams/host.ts';
+// Node's lib/zlib.js on a core (`createNodeZlib`): `@riftydev/io/internal/zlib`, which only what
+// composes zlib imports (ADR-0616); a value re-exported here would load beside the stream core.
+export type { NodeZlibCore } from './streams/zlib.ts';
 export {
   admitPool,
   admitTask,

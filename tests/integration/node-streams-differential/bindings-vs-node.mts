@@ -584,7 +584,7 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'bind(internal/webstreams/readablestream).isReadableStream': { brand: true },
   'bind(internal/webstreams/writablestream).WritableStream': { host: 'WritableStream' },
   'bind(internal/webstreams/writablestream).isWritableStream': { brand: true },
-  // The core reads only its failure codes; the whole table comes with zlib (`streams/node/zlib.ts`).
+  // The core reads only its failure codes; the whole table comes with zlib (`streams/zlib.ts`).
   'internalBinding(constants).zlib': { data: 'failures' },
   'internalBinding(stream_wrap).WriteWrap': { gap: ['new', 'stream_wrap.WriteWrap'] },
   'internalBinding(stream_wrap).ShutdownWrap': { gap: ['new', 'stream_wrap.ShutdownWrap'] },

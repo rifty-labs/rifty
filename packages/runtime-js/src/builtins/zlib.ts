@@ -1,10 +1,5 @@
-import {
-  type NodeZlibCore,
-  NotImplementedError,
-  admitPool,
-  createNodeZlib,
-  primordials,
-} from '@riftydev/io';
+import { NotImplementedError, admitPool, primordials } from '@riftydev/io';
+import { type NodeZlibCore, createNodeZlib } from '@riftydev/io/internal/zlib';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/index.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
@@ -78,6 +73,7 @@ export default function zlibModule(core: NodeZlibCore, owner?: SameRealmCallback
   const zlib = createNodeZlib(
     core,
     createNodeZlibBinding(turn(owner, work), (cb) => completion(() => deliver(cb))),
+    primordials,
   );
   for (let i = 0; i < classes.length; i++) {
     const name = classes[i]!;
