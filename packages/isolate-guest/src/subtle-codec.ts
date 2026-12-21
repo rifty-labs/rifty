@@ -39,6 +39,9 @@ export const MAX_SUBTLE_NODES = 65_536;
 export const MAX_SUBTLE_SUPPORTS_BYTES = 64 * 1024;
 /** Max characters of a sanitized error message crossing host -> guest. */
 const MAX_ERROR_MESSAGE_CHARS = 4096;
+/** Max decimal chars emitted/accepted for `TAG_BIGINT` (prevents synchronous BigInt parse DoS). */
+const MAX_BIGINT_WRITE_CHARS = 64;
+const MAX_BIGINT_READ_CHARS = 128;
 
 // Wire tags (little-endian).
 const TAG_UNDEFINED = 0;
@@ -96,13 +99,17 @@ const stringSlice = String.prototype.slice as Fn;
 const bigIntToString = BigInt.prototype.toString as Fn;
 const BigIntCtor = BigInt;
 const Uint8ArrayCtor = Uint8Array;
+const Uint16ArrayCtor = Uint16Array;
 const DataViewCtor = DataView;
 const SymbolCtor = Symbol;
 const WeakSetCtor = WeakSet;
 const weakSetAdd = WeakSet.prototype.add as Fn;
 const weakSetHas = WeakSet.prototype.has as Fn;
 const uint8Slice = Uint8Array.prototype.slice as Fn;
+const uint8Subarray = Uint8Array.prototype.subarray as Fn;
 const uint8Set = Uint8Array.prototype.set as Fn;
+const utf16Subarray = Uint16Array.prototype.subarray as Fn;
+const utf16Chunk = new Uint16ArrayCtor(8192);
 const abByteLength = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get as Fn;
 const abDetached = getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get as
   | Fn
@@ -320,18 +327,27 @@ class Reader {
     const unit = tag === TAG_UTF16 ? 2 : 1;
     this.need(n * unit);
     let s = '';
-    const codes: number[] = [];
-    for (let i = 0; i < n; i++) {
-      defineData(
-        codes,
-        codes.length,
-        unit === 2
-          ? (reflectApply(dvGetUint16, this.view, [this.at + 2 * i, true]) as number)
-          : (this.bytes[this.at + i] as number),
-      );
-      if (codes.length === 8192 || i === n - 1) {
-        s += reflectApply(fromCharCode, undefined, codes) as string;
-        codes.length = 0;
+    if (unit === 1) {
+      for (let i = 0; i < n; i += 8192) {
+        const take = n - i < 8192 ? n - i : 8192;
+        const chunk = reflectApply(uint8Subarray, this.bytes, [
+          this.at + i,
+          this.at + i + take,
+        ]) as Uint8Array;
+        s += reflectApply(fromCharCode, undefined, chunk as unknown as never[]) as string;
+      }
+    } else {
+      for (let i = 0; i < n; i += 8192) {
+        const take = n - i < 8192 ? n - i : 8192;
+        const base = this.at + 2 * i;
+        for (let j = 0; j < take; j++) {
+          utf16Chunk[j] = reflectApply(dvGetUint16, this.view, [base + 2 * j, true]) as number;
+        }
+        const slice =
+          take === 8192
+            ? utf16Chunk
+            : (reflectApply(utf16Subarray, utf16Chunk, [0, take]) as Uint16Array);
+        s += reflectApply(fromCharCode, undefined, slice as unknown as never[]) as string;
       }
     }
     this.at += n * unit;
@@ -380,9 +396,10 @@ function writeValue(
       w.string(v);
       return;
     case 'bigint': {
-      const s = reflectApply(bigIntToString, v, [10]) as string;
+      const raw = reflectApply(bigIntToString, v, [10]) as string;
+      // Every WebCrypto op rejects BigInt regardless of magnitude; clamp huge BigInts to a sentinel.
       w.u8(TAG_BIGINT);
-      w.string(s);
+      w.string(raw.length > MAX_BIGINT_WRITE_CHARS ? '0' : raw);
       return;
     }
     case 'symbol':
@@ -586,6 +603,7 @@ function readValue(
     }
     case TAG_BIGINT: {
       const s = r.readString();
+      if (s.length > MAX_BIGINT_READ_CHARS) throw new SubtleCodecMalformed('bigint too large');
       try {
         return BigIntCtor(s);
       } catch {

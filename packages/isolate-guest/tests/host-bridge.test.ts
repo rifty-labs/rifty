@@ -555,6 +555,45 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
         /^isolate-host bridge: subtleStart: node count over bound$/,
       );
 
+      // Oversized TAG_BIGINT string (> 128 chars) is refused on host decode without parsing huge BigInt.
+      const bigIntWire = new Uint8Array(5 + 1 + 5 + 200);
+      bigIntWire[0] = 14; // TAG_ARRAY
+      new DataView(bigIntWire.buffer).setUint32(1, 1, true);
+      bigIntWire[5] = 16; // TAG_BIGINT
+      bigIntWire[6] = 5; // TAG_LATIN1
+      new DataView(bigIntWire.buffer).setUint32(7, 200, true);
+      bigIntWire.fill(57, 11); // '9'
+      expect(() => functions.subtleStart('digest', bigIntWire)).toThrow(
+        /^isolate-host bridge: subtleStart: bigint too large$/,
+      );
+
+      // 1-node 4 MiB Latin-1 string decodes cleanly via chunked subarray (no per-char defineData stall).
+      const bigStrArgs = encodeSubtleArgs(
+        ['a'.repeat(4 * 1024 * 1024)],
+        undefined,
+        8 * 1024 * 1024,
+      );
+      const bigStrId = functions.subtleStart('digest', bigStrArgs);
+      expect(bigStrId).toBeGreaterThan(0);
+      const bigStrRes = await nextSettle();
+      expect(bigStrRes.id).toBe(bigStrId);
+      expect(bigStrRes.ok).toBe(false);
+
+      // Direct codec depth boundary: depths 31 and 32 encode & decode cleanly; depth 33 refuses.
+      const { decodeSubtleArgs, SubtleCodecLimit } = await import('../src/subtle-codec.ts');
+      const mkDepth = (d: number): unknown => {
+        let cur: unknown = 1;
+        for (let i = 0; i < d; i++) cur = { a: cur };
+        return cur;
+      };
+      expect(
+        decodeSubtleArgs(encodeSubtleArgs([mkDepth(31)], undefined, 4096), undefined, 4096),
+      ).toHaveLength(1);
+      expect(
+        decodeSubtleArgs(encodeSubtleArgs([mkDepth(32)], undefined, 4096), undefined, 4096),
+      ).toHaveLength(1);
+      expect(() => encodeSubtleArgs([mkDepth(33)], undefined, 4096)).toThrow(SubtleCodecLimit);
+
       // 1 active op per call: a 2nd concurrent subtleStart while op 1 is still active is refused.
       const validDigest = encodeSubtleArgs(['SHA-256', new Uint8Array([1])], undefined, 1024);
       const id1 = functions.subtleStart('digest', validDigest);

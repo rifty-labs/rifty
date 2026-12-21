@@ -27,6 +27,9 @@ if (typeof SharedArrayBuffer === 'function') bindSubtleSharedArrayBuffer(SharedA
 const MAX_WIRE_BYTES = MAX_SUBTLE_BYTES + 64 * 1024;
 const MAX_INT32 = 2 ** 31 - 1;
 const MAX_ACTIVE_PER_CALL = 1;
+/** Max Argon2 `memory` parameter in KiB (32 MiB) and `parallelism` threads per call. */
+const MAX_ARGON2_MEMORY_KIB = MAX_SUBTLE_BYTES / 1024;
+const MAX_ARGON2_PARALLELISM = 4;
 const ALLOWED_OPS = new Set<string>(SUBTLE_OPS);
 
 // Captured at host module load so nothing can tamper with them later.
@@ -86,19 +89,21 @@ function estimateKeyBytes(key: CryptoKey, inputKeyBytes: number): number {
   return Math.max(inputKeyBytes, 4096);
 }
 
-/** Check HMAC `length` in `generateKey`/`deriveKey` BEFORE OpenSSL allocates. */
-function checkHmacKeyGenLength(
+/** Check variable-length key `length` (`HMAC`/`KMAC128`/`KMAC256`) BEFORE OpenSSL allocates. */
+function checkVariableKeyGenLength(
   alg: unknown,
   retainedKeyBytes: number,
 ): SubtleCodecLimit | undefined {
   if (typeof alg !== 'object' || alg === null) return undefined;
   const a = alg as { name?: unknown; length?: unknown };
-  if (typeof a.name !== 'string' || a.name.toUpperCase() !== 'HMAC') return undefined;
+  if (typeof a.name !== 'string') return undefined;
+  const upper = a.name.toUpperCase();
+  if (upper !== 'HMAC' && upper !== 'KMAC128' && upper !== 'KMAC256') return undefined;
   if (a.length === undefined) return undefined;
   const bits = enforcedUnsignedLong(a.length);
   if (bits === undefined) return undefined;
   if (bits > MAX_SUBTLE_BYTES * 8) {
-    return new SubtleCodecLimit(`HMAC key length exceeds ${MAX_SUBTLE_BYTES * 8} bits`);
+    return new SubtleCodecLimit(`${upper} key length exceeds ${MAX_SUBTLE_BYTES * 8} bits`);
   }
   const bytes = Math.ceil(bits / 8) + 512;
   if (retainedKeyBytes + bytes > MAX_SUBTLE_BYTES) {
@@ -107,6 +112,53 @@ function checkHmacKeyGenLength(
     );
   }
   return undefined;
+}
+
+/** Check Argon2 `memory` (KiB) and `parallelism` caps BEFORE OpenSSL allocates or spawns threads. */
+function checkArgon2Params(alg: unknown): { error?: SubtleCodecLimit; memoryBytes: number } {
+  if (typeof alg !== 'object' || alg === null) return { memoryBytes: 0 };
+  const a = alg as { name?: unknown; memory?: unknown; parallelism?: unknown };
+  if (typeof a.name !== 'string') return { memoryBytes: 0 };
+  const upper = a.name.toUpperCase();
+  if (upper !== 'ARGON2D' && upper !== 'ARGON2I' && upper !== 'ARGON2ID') return { memoryBytes: 0 };
+  const memKib = enforcedUnsignedLong(a.memory);
+  if (memKib !== undefined && memKib > MAX_ARGON2_MEMORY_KIB) {
+    return {
+      error: new SubtleCodecLimit(`Argon2 memory exceeds ${MAX_ARGON2_MEMORY_KIB} KiB`),
+      memoryBytes: 0,
+    };
+  }
+  const par = enforcedUnsignedLong(a.parallelism);
+  if (par !== undefined && par > MAX_ARGON2_PARALLELISM) {
+    return {
+      error: new SubtleCodecLimit(`Argon2 parallelism exceeds ${MAX_ARGON2_PARALLELISM}`),
+      memoryBytes: 0,
+    };
+  }
+  return { memoryBytes: memKib !== undefined ? memKib * 1024 : 0 };
+}
+
+/** Check `outputLength` (bits) for `cSHAKE*` (`digest`) and `KMAC*` (`sign`/`verify`) BEFORE OpenSSL allocates. */
+function checkOutputLength(
+  op: SubtleOp,
+  alg: unknown,
+): { error?: SubtleCodecLimit; outBytes: number } {
+  if (typeof alg !== 'object' || alg === null) return { outBytes: 0 };
+  const a = alg as { name?: unknown; outputLength?: unknown };
+  if (typeof a.name !== 'string') return { outBytes: 0 };
+  const upper = a.name.toUpperCase();
+  const isCshake = op === 'digest' && (upper === 'CSHAKE128' || upper === 'CSHAKE256');
+  const isKmac = (op === 'sign' || op === 'verify') && (upper === 'KMAC128' || upper === 'KMAC256');
+  if (!isCshake && !isKmac) return { outBytes: 0 };
+  const bits = enforcedUnsignedLong(a.outputLength);
+  if (bits === undefined) return { outBytes: 0 };
+  if (bits > MAX_SUBTLE_BYTES * 8) {
+    return {
+      error: new SubtleCodecLimit(`${upper} outputLength exceeds ${MAX_SUBTLE_BYTES * 8} bits`),
+      outBytes: 0,
+    };
+  }
+  return { outBytes: Math.ceil(bits / 8) };
 }
 
 interface StoredKey {
@@ -194,34 +246,57 @@ export function createSubtleHost(
       const fn = hostSubtle[op as SubtleOp];
       if (typeof fn !== 'function') refuse('subtleStart: operation unavailable');
 
-      // Pre-flight output/key memory cap checks BEFORE calling OpenSSL.
+      // Pre-flight output/key/Argon2 memory & thread cap checks BEFORE calling OpenSSL.
       let preflightError: SubtleCodecLimit | undefined;
       let expectedOutBytes = 0;
-      if (op === 'deriveBits' && args.length >= 3) {
-        const bits = webIdlUnsignedLong(args[2]);
-        if (bits !== undefined) {
-          if (bits > MAX_SUBTLE_BYTES * 8) {
-            preflightError = new SubtleCodecLimit(
-              `deriveBits length exceeds ${MAX_SUBTLE_BYTES * 8} bits`,
-            );
-          } else {
-            expectedOutBytes = Math.ceil(bits / 8);
+      let extraWorkBytes = 0;
+      if (op === 'deriveBits') {
+        if (args.length >= 1) {
+          const a2 = checkArgon2Params(args[0]);
+          preflightError = a2.error;
+          extraWorkBytes = a2.memoryBytes;
+        }
+        if (preflightError === undefined && args.length >= 3) {
+          const bits = webIdlUnsignedLong(args[2]);
+          if (bits !== undefined) {
+            if (bits > MAX_SUBTLE_BYTES * 8) {
+              preflightError = new SubtleCodecLimit(
+                `deriveBits length exceeds ${MAX_SUBTLE_BYTES * 8} bits`,
+              );
+            } else {
+              expectedOutBytes = Math.ceil(bits / 8);
+            }
           }
         }
       } else if (op === 'generateKey' && args.length >= 1) {
-        preflightError = checkHmacKeyGenLength(args[0], retainedKeyBytes);
-      } else if (op === 'deriveKey' && args.length >= 3) {
-        preflightError = checkHmacKeyGenLength(args[2], retainedKeyBytes);
+        preflightError = checkVariableKeyGenLength(args[0], retainedKeyBytes);
+      } else if (op === 'deriveKey') {
+        if (args.length >= 1) {
+          const a2 = checkArgon2Params(args[0]);
+          preflightError = a2.error;
+          extraWorkBytes = a2.memoryBytes;
+        }
+        if (preflightError === undefined && args.length >= 3) {
+          preflightError = checkVariableKeyGenLength(args[2], retainedKeyBytes);
+        }
+      } else if (op === 'digest' || op === 'sign' || op === 'verify') {
+        if (args.length >= 1) {
+          const outCheck = checkOutputLength(op as SubtleOp, args[0]);
+          preflightError = outCheck.error;
+          expectedOutBytes = outCheck.outBytes;
+        }
       } else if (op === 'importKey' && retainedKeyBytes + byteLen > MAX_SUBTLE_BYTES) {
         preflightError = new SubtleCodecLimit(
           `CryptoKey retained memory limit (${MAX_SUBTLE_BYTES} bytes) exceeded`,
         );
       }
 
-      const reservedBytes = byteLen + expectedOutBytes;
+      const reservedBytes = byteLen + expectedOutBytes + extraWorkBytes;
       if (
         preflightError === undefined &&
-        (expectedOutBytes > MAX_SUBTLE_BYTES || inFlightBytes + reservedBytes > MAX_WIRE_BYTES * 2)
+        (expectedOutBytes > MAX_SUBTLE_BYTES ||
+          extraWorkBytes > MAX_SUBTLE_BYTES ||
+          inFlightBytes + reservedBytes > MAX_WIRE_BYTES * 2 + MAX_SUBTLE_BYTES)
       ) {
         preflightError = new SubtleCodecLimit(
           `SubtleCrypto in-flight bytes would exceed ${MAX_SUBTLE_BYTES}`,

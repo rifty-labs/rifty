@@ -64,12 +64,15 @@ calls share a worker process — except a run given host functions, alone on its
   (charged to the isolate's own heap limit) and dispatch at most 1 active host OpenSSL/libuv op per
   call while workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding), so one
   call's slow PBKDF2/RSA op cannot starve concurrent neighbours. Off-heap OpenSSL buffers and
-  retained `CryptoKey` structs live in worker RSS outside the V8 isolate heap limit, bounded per
-  call by hard caps enforced before OpenSSL allocates — 32 MiB single-op binary payload /
-  `deriveBits` output (checked after WebIDL `ToUint32` / `[EnforceRange]` conversion), 32 MiB
-  cumulative retained host key bytes, 4096 live keys (reclaimed via `FinalizationRegistry`), 65 536
-  codec nodes per message (prevents synchronous decode DoS), and depth 32 — and globally by the
-  worker RSS watchdog ceiling below. If a call ends with unsettled host OpenSSL work still in flight
+  retained `CryptoKey` structs live in worker RSS outside the V8 isolate heap limit. Per-call
+  pre-flight caps are enforced before OpenSSL allocates or spawns threads — 32 MiB binary payload
+  (+ 64 KiB wire framing), 32 MiB `deriveBits`/`cSHAKE*`/`KMAC*` output (checked after WebIDL
+  `ToUint32` / `[EnforceRange]` conversion), 32 MiB `HMAC`/`KMAC*` key generation length, Argon2
+  `memory <= 32 768 KiB` (32 MiB) and `parallelism <= 4`, 65 536 codec nodes per message (prevents
+  synchronous decode DoS), and depth 32 — alongside conservative estimated `retainedKeyBytes`
+  accounting (capped at 32 MiB and 4096 live keys, reclaimed via `FinalizationRegistry`), with the
+  worker RSS watchdog ceiling below as the hard process-level backstop. If a call ends with
+  unsettled host OpenSSL work still in flight
   (`pendingSubtle() > 0`), the worker retires synchronously before sending `KIND.gone` so no new
   call lands on a worker holding an abandoned libuv crypto thread. The worker's shared resources and
   their bounds: ADR-0563 §7.

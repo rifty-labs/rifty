@@ -351,9 +351,27 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           supportsNum: SubtleCrypto.supports(123, 'SHA-256'),
           supportsEcdhKey: SubtleCrypto.supports('deriveBits', { name: 'ECDH', public: ec.publicKey }),
           supportsEcdhClonedKey: SubtleCrypto.supports('deriveBits', { name: 'ECDH', public: clonedPub }),
+          supportsWrap: SubtleCrypto.supports('wrapKey', 'AES-KW', 'AES-GCM'),
           supportsUnwrap: SubtleCrypto.supports('unwrapKey', 'AES-KW', 'AES-GCM'),
           supportsDeriveKey: SubtleCrypto.supports('deriveKey', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, { name: 'AES-GCM', length: 256 }),
           supportsDeriveBitsLen: SubtleCrypto.supports('deriveBits', { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(1), iterations: 1 }, 256),
+          supportsGetterThrow: SubtleCrypto.supports('digest', { get name() { throw new Error('boom'); } }),
+          cshakeHex: Buffer.from(await s.digest({ name: 'cSHAKE128', outputLength: 128 }, new Uint8Array([3, 4]))).toString('hex'),
+          kmacHex: await (async () => {
+            const kk = await s.importKey('raw-secret', new Uint8Array(16).fill(1), 'KMAC128', false, ['sign', 'verify']);
+            const sig = await s.sign({ name: 'KMAC128', outputLength: 128 }, kk, new Uint8Array([3, 4]));
+            const ok = await s.verify({ name: 'KMAC128', outputLength: 128 }, kk, sig, new Uint8Array([3, 4]));
+            return { hex: Buffer.from(sig).toString('hex'), ok };
+          })(),
+          chachaBadTag: await (async () => {
+            const ck = await s.generateKey('ChaCha20-Poly1305', false, ['encrypt']);
+            try { await s.encrypt({ name: 'ChaCha20-Poly1305', iv: new Uint8Array(12), tagLength: 96 }, ck, new Uint8Array([1])); return 'ok'; }
+            catch (e) { return { name: e.name, msg: e.message }; }
+          })(),
+          argon2Hex: await (async () => {
+            const ak = await s.importKey('raw-secret', new TextEncoder().encode('pw'), 'Argon2id', false, ['deriveBits']);
+            return Buffer.from(await s.deriveBits({ name: 'Argon2id', nonce: new Uint8Array(16), parallelism: 1, memory: 64, passes: 1 }, ak, 256)).toString('hex');
+          })(),
           pubType: pub.type,
           pubUsages: pub.usages,
           pubIsKey: pub instanceof CryptoKey,
@@ -478,7 +496,9 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
         Object.defineProperty(fnAlg, 'name', { value: 'SHA-256' });
         const fnDig = hex(await s.digest(fnAlg, data));
 
-        // 4. AES-GCM member read order: name read before iv, so mutating iv inside get name() changes ciphertext
+        // 4. AES-GCM member read order & deferred BufferSource copy:
+        //    (a) get name() mutates iv before iv is read
+        //    (b) get tagLength() mutates iv AFTER iv was read, BEFORE BufferSource copy!
         const aesKey = await s.importKey('raw', new Uint8Array(16).fill(11), 'AES-GCM', false, ['encrypt']);
         const iv = new Uint8Array(12);
         const order = [];
@@ -486,18 +506,79 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           get iv() { order.push('iv'); return iv; },
           get name() { order.push('name'); iv[0] = 99; return 'AES-GCM'; },
         }, aesKey, data));
+        const iv2 = new Uint8Array(12);
+        const ctTagMut = hex(await s.encrypt({
+          name: 'AES-GCM',
+          iv: iv2,
+          get tagLength() { iv2[0] = 7; return 128; },
+        }, aesKey, data));
 
-        // 5. Overridden Array[Symbol.iterator] on keyUsages
+        // 5. Overridden Array[Symbol.iterator] on keyUsages & >1024 repeated usages
         const u = ['encrypt'];
         u[Symbol.iterator] = function* () { yield 'decrypt'; };
         const iterKey = await s.importKey('raw', new Uint8Array(16).fill(2), 'AES-GCM', false, u);
+        const manyUsagesKey = await s.importKey('raw', new Uint8Array(16).fill(2), 'AES-GCM', false, Array(2000).fill('encrypt'));
 
-        // 6. JWK key_ops as Set
+        // 6. JWK key_ops as Set, strict alphabetical member read order, non-iterable oth rejection
         const jwk = await s.exportKey('jwk', await s.importKey('raw', new Uint8Array(16).fill(3), 'AES-GCM', true, ['encrypt']));
         jwk.key_ops = new Set(['encrypt']);
         const jwkKey = await s.importKey('jwk', jwk, 'AES-GCM', false, ['encrypt']);
+        const jwkOrder = [];
+        const orderedJwk = {
+          get y() { jwkOrder.push('y'); return undefined; },
+          get kty() { jwkOrder.push('kty'); return 'oct'; },
+          get ext() { jwkOrder.push('ext'); return true; },
+          get k() { jwkOrder.push('k'); return jwk.k; },
+          get alg() { jwkOrder.push('alg'); return 'A128GCM'; },
+        };
+        await s.importKey('jwk', orderedJwk, 'AES-GCM', true, ['encrypt']);
 
-        // 7. Numeric coercion via valueOf() & deriveBits ToUint32 wrap (2**32 + 256 -> 256 bits)
+        // 7. Operation-scoped algorithm dicts & argument order
+        const opScopeOrder = [];
+        await s.importKey('raw', new Uint8Array(16).fill(4), {
+          get name() { opScopeOrder.push('imp.name'); return 'AES-GCM'; },
+          get iv() { opScopeOrder.push('imp.iv'); return new Uint8Array(12); },
+        }, false, ['encrypt']);
+        const hm = await s.importKey('raw', new Uint8Array(16).fill(4), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+        await s.sign({
+          get name() { opScopeOrder.push('sign.name'); return 'HMAC'; },
+          get hash() { opScopeOrder.push('sign.hash'); return 'SHA-256'; },
+        }, hm, data);
+        const x1 = await s.generateKey('X25519', false, ['deriveBits']);
+        const x2 = await s.generateKey('X25519', false, ['deriveBits']);
+        await s.deriveBits({
+          get name() { opScopeOrder.push('x25519.name'); return 'X25519'; },
+          get namedCurve() { opScopeOrder.push('x25519.namedCurve'); return 'P-256'; },
+          public: x2.publicKey,
+        }, x1.privateKey, 256);
+        try {
+          await s.digest({
+            get name() { opScopeOrder.push('dig.name'); return 'AES-GCM'; },
+            get iv() { opScopeOrder.push('dig.iv'); return new Uint8Array(12); },
+          }, data);
+        } catch {}
+
+        // 8. BigInt, Symbol, JWK non-iterable oth, cyclic/throwing non-BufferSource data/iv
+        const capAsync = async (fn) => {
+          try { await fn(); return { ok: true }; }
+          catch (e) { return { ok: false, name: e?.name, code: e?.code, msg: e?.message }; }
+        };
+        const cycObj = {};
+        cycObj.self = cycObj;
+        const throwObj = { get x() { throw new Error('must not touch'); } };
+        const errCases = {
+          deriveBigInt: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 256n)),
+          hmacBigInt: await capAsync(() => s.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256n }, false, ['sign'])),
+          digestSym: await capAsync(() => s.digest(Symbol('x'), data)),
+          jwkOthNum: await capAsync(() => s.importKey('jwk', { kty: 'RSA', n: 'AQAB', e: 'AQAB', oth: 123 }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])),
+          jwkOthObj: await capAsync(() => s.importKey('jwk', { kty: 'RSA', n: 'AQAB', e: 'AQAB', oth: {} }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])),
+          digestCycData: await capAsync(() => s.digest('SHA-256', cycObj)),
+          digestThrowData: await capAsync(() => s.digest('SHA-256', throwObj)),
+          encryptCycIv: await capAsync(() => s.encrypt({ name: 'AES-GCM', iv: cycObj }, aesKey, data)),
+          encryptThrowIv: await capAsync(() => s.encrypt({ name: 'AES-GCM', iv: throwObj }, aesKey, data)),
+        };
+
+        // 9. Numeric coercion via valueOf() & deriveBits ToUint32 wrap (2**32 + 256 -> 256 bits)
         const pw = await s.importKey('raw', new Uint8Array(16).fill(5), 'PBKDF2', false, ['deriveBits']);
         const bitsValOf = hex(await s.deriveBits(
           { name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' },
@@ -515,7 +596,7 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           ['sign'],
         );
 
-        // 8. getRandomValues: missing arg, detached TypedArray, > 65536 exact QuotaExceededError
+        // 10. getRandomValues: missing arg, detached TypedArray, > 65536 exact QuotaExceededError
         const trySync = (fn) => {
           try { return { ok: true, v: fn() }; }
           catch (e) { return { ok: false, ctor: e?.constructor?.name, name: e?.name, code: e?.code, msg: e?.message }; }
@@ -531,8 +612,13 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           fnDig,
           order,
           ct,
+          ctTagMut,
           iterUsages: iterKey.usages,
+          manyUsages: manyUsagesKey.usages,
           jwkUsages: jwkKey.usages,
+          jwkOrder,
+          opScopeOrder,
+          errCases,
           bitsValOf,
           bitsWrap,
           hmacLen: hmacValOf.algorithm.length,
@@ -572,6 +658,14 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
         crypto.subtle.digest().catch((e) => {
           console.log(e.code);
           process.exitCode = 7;
+        });
+      });
+    `);
+    await sameAsNodeEval(`
+      process.on('exit', () => {
+        crypto.subtle.digest('SHA-256', null).catch((e) => {
+          console.log(e.code);
+          process.exitCode = 9;
         });
       });
     `);
@@ -905,13 +999,21 @@ describe('Trust model and fault tests (ADR-0625)', () => {
           },
         );
         // Trigger a SubtleCodecLimit while RangeError[Symbol.hasInstance] is poisoned.
-        const cyc = { name: 'HMAC' };
-        cyc.hash = cyc;
-        observe(s.importKey('raw', new Uint8Array(16), cyc, false, ['sign']), null, (limE) => {
-          results.limName = limE.name;
-          results.limCode = limE.code;
-          finish();
-        });
+        const hugeSeq = {
+          [Symbol.iterator]() {
+            let n = 0;
+            return { next: () => (n++ < 70_000 ? { value: 'encrypt', done: false } : { done: true }) };
+          },
+        };
+        observe(
+          s.importKey('raw', new Uint8Array(16), 'AES-GCM', false, hugeSeq),
+          null,
+          (limE) => {
+            results.limName = limE.name;
+            results.limCode = limE.code;
+            finish();
+          },
+        );
         observe(s.digest('NOPE', new Uint8Array([1])), null, (errE) => {
           results.errStack = String(errE.stack);
           finish();
@@ -1016,24 +1118,54 @@ describe('Trust model and fault tests (ADR-0625)', () => {
           ),
         );
 
+        // 4b. Huge KMAC generateKey/deriveKey, huge cSHAKE/KMAC outputLength, Argon2 memory/parallelism caps, huge BigInt
+        const kmacKey = await s.importKey('raw-secret', new Uint8Array(16).fill(1), 'KMAC128', false, ['sign', 'verify']);
+        const argonKey = await s.importKey('raw-secret', new Uint8Array(16).fill(2), 'Argon2id', false, ['deriveBits', 'deriveKey']);
+        const kmacGenHuge = await cap(() => s.generateKey({ name: 'KMAC128', length: '536870912' }, false, ['sign']));
+        const kmacDrvHuge = await cap(() =>
+          s.deriveKey(
+            { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(8), info: new Uint8Array(8) },
+            hkdf,
+            { name: 'KMAC256', length: '536870912' },
+            false,
+            ['sign'],
+          ),
+        );
+        const cshakeOutHuge = await cap(() => s.digest({ name: 'cSHAKE128', outputLength: MAX * 8 + 8 }, new Uint8Array(4)));
+        const kmacSignHuge = await cap(() => s.sign({ name: 'KMAC128', outputLength: MAX * 8 + 8 }, kmacKey, new Uint8Array(4)));
+        const kmacVerifyHuge = await cap(() => s.verify({ name: 'KMAC128', outputLength: MAX * 8 + 8 }, kmacKey, new Uint8Array(16), new Uint8Array(4)));
+        const argonMemOver = await cap(() =>
+          s.deriveBits({ name: 'Argon2id', nonce: new Uint8Array(16), parallelism: 1, memory: 32769, passes: 1 }, argonKey, 256),
+        );
+        const argonParOver = await cap(() =>
+          s.deriveBits({ name: 'Argon2id', nonce: new Uint8Array(16), parallelism: 5, memory: 64, passes: 1 }, argonKey, 256),
+        );
+        const argonDeriveKeyMemOver = await cap(() =>
+          s.deriveKey(
+            { name: 'Argon2id', nonce: new Uint8Array(16), parallelism: 1, memory: 32769, passes: 1 },
+            argonKey,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt'],
+          ),
+        );
+        const hugeBigInt = await cap(() =>
+          s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, pw, 10n ** 1_000_000n),
+        );
+
         // 5. Cumulative retained key bytes cap (> 32 MiB across repeated raw HMAC key imports)
         const bigKey1 = await s.importKey('raw', new Uint8Array(17 * 1024 * 1024), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
         const bigKey2 = await cap(() =>
           s.importKey('raw', new Uint8Array(17 * 1024 * 1024), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']),
         );
 
-        // 6. Depth 31, 32 reach Node cleanly; depth 33 hits ERR_ISOLATE_HOST_SUBTLE_LIMIT
-        const makeNested = (depth) => {
-          let cur = 1;
-          for (let i = 0; i < depth; i++) cur = { a: cur };
-          return cur;
-        };
-        const d31 = await cap(() => s.digest('SHA-256', makeNested(31)));
-        const d32 = await cap(() => s.digest('SHA-256', makeNested(32)));
-        const d33 = await cap(() => s.digest('SHA-256', makeNested(33)));
+        // 6. Cyclic HMAC hash algorithm does not recurse infinitely (operation-scoped digest reads only name -> NotSupportedError, as Node)
+        const cycHmac = { name: 'HMAC' };
+        cycHmac.hash = cycHmac;
+        const cycAlg = await cap(() => s.importKey('raw', new Uint8Array(16), cycHmac, false, ['sign']));
 
-        // 7. Node count cap (> 65 536 nodes) rejected cleanly
-        const overNodes = await cap(() => s.digest('SHA-256', new Array(70_000)));
+        // 7. Node count / sequence cap (> 65 536 entries) rejected cleanly
+        const overNodes = await cap(() => s.importKey('raw', new Uint8Array(16), 'AES-GCM', false, new Array(70_000).fill('encrypt')));
 
         console.log(JSON.stringify({
           deriveExact,
@@ -1046,11 +1178,18 @@ describe('Trust model and fault tests (ADR-0625)', () => {
           genHugeNum,
           genHugeStr,
           drvHuge,
+          kmacGenHuge,
+          kmacDrvHuge,
+          cshakeOutHuge,
+          kmacSignHuge,
+          kmacVerifyHuge,
+          argonMemOver,
+          argonParOver,
+          argonDeriveKeyMemOver,
+          hugeBigInt: { name: hugeBigInt.name, code: hugeBigInt.code },
           bigKey1Type: bigKey1.type,
           bigKey2,
-          d31: { name: d31.name, code: d31.code },
-          d32: { name: d32.name, code: d32.code },
-          d33: { name: d33.name, code: d33.code },
+          cycAlg: { name: cycAlg.name, code: cycAlg.code },
           overNodes: { name: overNodes.name, code: overNodes.code },
         }));
       })();
@@ -1076,11 +1215,18 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       genHugeNum: CapResult;
       genHugeStr: CapResult;
       drvHuge: CapResult;
+      kmacGenHuge: CapResult;
+      kmacDrvHuge: CapResult;
+      cshakeOutHuge: CapResult;
+      kmacSignHuge: CapResult;
+      kmacVerifyHuge: CapResult;
+      argonMemOver: CapResult;
+      argonParOver: CapResult;
+      argonDeriveKeyMemOver: CapResult;
+      hugeBigInt: { name?: string; code?: string };
       bigKey1Type: string;
       bigKey2: CapResult;
-      d31: { name?: string; code?: string };
-      d32: { name?: string; code?: string };
-      d33: { name?: string; code?: string };
+      cycAlg: { name?: string; code?: number | string };
       overNodes: { name?: string; code?: string };
     };
     expect(out.deriveExact).toEqual({ ok: true, len: 32 * 1024 * 1024 });
@@ -1094,6 +1240,14 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       ['genHugeNum', out.genHugeNum],
       ['genHugeStr', out.genHugeStr],
       ['drvHuge', out.drvHuge],
+      ['kmacGenHuge', out.kmacGenHuge],
+      ['kmacDrvHuge', out.kmacDrvHuge],
+      ['cshakeOutHuge', out.cshakeOutHuge],
+      ['kmacSignHuge', out.kmacSignHuge],
+      ['kmacVerifyHuge', out.kmacVerifyHuge],
+      ['argonMemOver', out.argonMemOver],
+      ['argonParOver', out.argonParOver],
+      ['argonDeriveKeyMemOver', out.argonDeriveKeyMemOver],
       ['bigKey2', out.bigKey2],
     ] as const) {
       expect(res.ok, k).toBe(false);
@@ -1101,11 +1255,42 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       expect(res.code, k).toBe('ERR_ISOLATE_HOST_SUBTLE_LIMIT');
       expect(res.stack, k).not.toMatch(HOST_PATH);
     }
+    expect(out.hugeBigInt).toEqual({ name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE' });
     expect(out.bigKey1Type).toBe('secret');
-    expect(out.d31).toEqual({ name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE' });
-    expect(out.d32).toEqual({ name: 'TypeError', code: 'ERR_INVALID_ARG_TYPE' });
-    expect(out.d33).toEqual({ name: 'RangeError', code: 'ERR_ISOLATE_HOST_SUBTLE_LIMIT' });
+    expect(out.cycAlg).toEqual({ name: 'NotSupportedError', code: 9 });
     expect(out.overNodes).toEqual({ name: 'RangeError', code: 'ERR_ISOLATE_HOST_SUBTLE_LIMIT' });
+  }, 60_000);
+
+  it('queued X25519 deriveBits retains nested public CryptoKey across 300 queued digests + GC pressure', async () => {
+    const r = await runCode(
+      `
+      (async () => {
+        const s = crypto.subtle;
+        const a = await s.generateKey('X25519', false, ['deriveBits']);
+        let other = await s.generateKey('X25519', false, ['deriveBits']);
+        const expected = Buffer.from(
+          await s.deriveBits({ name: 'X25519', public: other.publicKey }, a.privateKey, 256),
+        ).toString('hex');
+        // Queue 300 digests ahead of the X25519 deriveBits, then drop every JS ref to \`other\` under GC pressure.
+        const digests = Array.from({ length: 300 }, (_, i) => s.digest('SHA-256', new Uint8Array([i & 255])));
+        const alg = { name: 'X25519', public: other.publicKey };
+        const queued = s.deriveBits(alg, a.privateKey, 256);
+        alg.public = null;
+        other = null;
+        for (let round = 0; round < 12; round++) {
+          const trash = [];
+          for (let j = 0; j < 20; j++) trash.push(new Uint8Array(256 * 1024));
+          await new Promise((res) => setTimeout(res, 0));
+        }
+        await Promise.all(digests);
+        const actual = Buffer.from(await queued).toString('hex');
+        console.log(JSON.stringify({ eq: actual === expected, len: actual.length }));
+      })();
+      `,
+      { memoryLimitMb: 64, timeoutMs: 60_000 },
+    );
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ eq: true, len: 64 });
   }, 60_000);
 
   it('FinalizationRegistry reclaims discarded host CryptoKey handles past 4096 while keeping retained clones valid', async () => {
@@ -1147,7 +1332,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
     `);
     expect(exited).toEqual({ stdout: '', stderr: '', exitCode: 0 });
 
-    // 1. sandbox.destroy() deterministically while a slow PBKDF2 is in flight (triggered after STARTED output frame)
+    // 1. sandbox.destroy() deterministically while a slow PBKDF2 + queued ops are in flight
     const { value: destroyOut } = await consumer(
       `${FRAMES}
        const sb = await createSandbox();
@@ -1155,7 +1340,9 @@ describe('Trust model and fault tests (ADR-0625)', () => {
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
            console.log('STARTED');
-           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 50_000_000, hash: 'SHA-512' }, pw, 256);
+           const p1 = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 50_000_000, hash: 'SHA-512' }, pw, 256);
+           const p2 = crypto.subtle.digest('SHA-256', new Uint8Array([1]));
+           await Promise.all([p1, p2]);
          })();
        \`);
        const execP = settle(sb.exec('slow.cjs', { timeoutMs: 30_000 }));
@@ -1167,9 +1354,10 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       { timeoutMs: 60_000 },
     );
     const dOut = destroyOut as {
-      execRes: { error?: string; termination?: string };
+      execRes: { rejected?: string; code?: string };
       after: { stdout: string; stderr: string; exitCode: number };
     };
+    expect(dOut.execRes.code).toBe('ERR_ISOLATE_HOST_SANDBOX_DESTROYED');
     expect(dOut.after).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
 
     // 2. memory termination mid-op (V8 fatal heap exhaustion while slow PBKDF2 is in flight)
@@ -1208,7 +1396,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 2 ? true : undefined));
        const abuserP = settle(runCode(\`
          (async () => {
-           try { await crypto.subtle.digest('SHA-256', new Array(70_000)); }
+           try { await crypto.subtle.importKey('raw', new Uint8Array(16), 'AES-GCM', false, new Array(70_000).fill('encrypt')); }
            catch (e) { console.log(e.code); }
          })();
        \`, { timeoutMs: 5000 }));
@@ -1254,6 +1442,37 @@ describe('Trust model and fault tests (ADR-0625)', () => {
     expect(out.goneSlowIdx).toBeGreaterThan(out.retireIdx);
     expect(out.newWorker).toBe(true);
     expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
+  }, 60_000);
+
+  it('3 concurrent slow PBKDF2s + neighbour digest on one shared worker never starve (UV_THREADPOOL_SIZE = SHARD + 2)', async () => {
+    const { value } = await consumer(
+      `${FRAMES}
+       const slowCode = \`
+         (async () => {
+           const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           console.log('GO');
+           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+         })();
+       \`;
+       const slows = [0, 1, 2].map(() => settle(runCode(slowCode, { timeoutMs: 700 })));
+       await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 3 ? true : undefined));
+       const neighP = settle(runCode(\`
+         crypto.subtle.digest('SHA-256', new Uint8Array([1])).then((b) => console.log(Buffer.from(b).toString('hex').slice(0, 16)));
+       \`, { timeoutMs: 5000 }));
+       const pids = children();
+       const neighRes = await neighP;
+       const slowRes = await Promise.all(slows);
+       out({ sharedWorkers: pids.length, neighRes, slowTerms: slowRes.map((r) => r.termination) });`,
+      { timeoutMs: 60_000 },
+    );
+    const out = value as {
+      sharedWorkers: number;
+      neighRes: { stdout: string; stderr: string; exitCode: number };
+      slowTerms: (string | undefined)[];
+    };
+    expect(out.sharedWorkers).toBe(1);
+    expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
+    expect(out.slowTerms).toEqual(['timeout', 'timeout', 'timeout']);
   }, 60_000);
 
   it('live key handle cap (4096) refuses cleanly with atomic pair rollback and no host crash', async () => {

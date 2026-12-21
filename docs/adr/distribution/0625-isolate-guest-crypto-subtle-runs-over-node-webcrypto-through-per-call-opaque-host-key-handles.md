@@ -78,12 +78,19 @@ probe `xlsx-browser` at `require`).
      time. Workers set `UV_THREADPOOL_SIZE = SHARD + 2` (6 threads for 4-way sharding) at startup
      (preserving empty `/proc/<pid>/environ`), so one call's slow PBKDF2/RSA op can never starve
      concurrent neighbours on the same worker.
-   - `MAX_SUBTLE_BYTES = 32 MiB` max single-op binary payload, max `deriveBits` output bytes, and
-     max cumulative retained host `CryptoKey` bytes per call. Off-heap OpenSSL buffers and retained
-     key structs live in worker RSS outside the isolate heap limit, bounded per call by these caps
+   - `MAX_SUBTLE_BYTES = 32 MiB` max single-op binary payload (+ 64 KiB wire framing), max
+     `deriveBits`/`cSHAKE*`/`KMAC*` output bytes, max `HMAC`/`KMAC*` key generation length, max
+     Argon2 `memory` (`32 768 KiB`; `parallelism <= 4`), and max estimated cumulative retained host
+     `CryptoKey` bytes per call. Off-heap OpenSSL buffers and retained key structs live in worker
+     RSS outside the isolate heap limit, bounded per call by these pre-flight and accounting caps
      and globally by the worker RSS watchdog ceiling (`docs/public/trust-model.md`).
    - `MAX_SUBTLE_NODES = 65 536` max encoded/decoded values per wire message (prevents synchronous
-     host decode DoS from 1-byte-node payloads).
+     host decode DoS from 1-byte-node payloads); `Reader.string()` decodes Latin-1/UTF-16 via
+     typed-array chunked `fromCharCode` and `TAG_BIGINT` clamps decimal length (≤ 64 chars write /
+     ≤ 128 chars read) to prevent synchronous host event-loop stalls.
+   - Queued ops retain strong references to all encoded guest `CryptoKey`s (top-level and nested
+     algorithm keys) until dispatched synchronously in `subtleStart`, preventing GC/FinalizationRegistry
+     premature handle release under queue depth + heap pressure.
    - `MAX_SUBTLE_KEYS = 4096` live `CryptoKey` handles per call (atomic rollback on key-pair limit
      hit; no torn state).
    - `MAX_SUBTLE_DEPTH = 32` object/array nesting depth (aligned across guest WebIDL, encode, and
@@ -116,9 +123,10 @@ probe `xlsx-browser` at `require`).
 - `Crypto`, `CryptoKey`, `SubtleCrypto`, and `crypto.subtle` leave `CEILING_GLOBALS` (ADR-0557 §5
   amended 2026-12-21).
 - Declared bounds/differences (recorded in `docs/public/compat/isolate-host.md` as ⚠️):
-  - Per-call caps: 32 MiB single-op binary payload / `deriveBits` output / cumulative retained key
-    bytes, 65 536 codec nodes, 4096 live keys, depth 32 (exceeding rejects with
-    `RangeError [ERR_ISOLATE_HOST_SUBTLE_LIMIT]`).
+  - Per-call caps: 32 MiB single-op binary payload (+ 64 KiB wire framing) / `deriveBits` /
+    `cSHAKE*` / `KMAC*` output / `HMAC` & `KMAC*` keygen length / estimated retained key bytes /
+    Argon2 `memory` (`32 768 KiB`), Argon2 `parallelism <= 4`, 65 536 codec nodes / sequence entries,
+    4096 live keys, depth 32 (exceeding rejects with `RangeError [ERR_ISOLATE_HOST_SUBTLE_LIMIT]`).
   - In `runCode` (`-e`), rifty exposes `node:crypto` on `globalThis.crypto` (while
     `require('node:crypto').webcrypto` is `Crypto` and `.subtle` is `SubtleCrypto`); in file runs
     (`exec`), `globalThis.crypto === require('node:crypto').webcrypto` matches Node.

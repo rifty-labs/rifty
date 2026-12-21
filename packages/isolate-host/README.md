@@ -600,8 +600,9 @@ the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis,
 `NotImplementedError` at construction),
 `atob`/`btoa`, `crypto.getRandomValues`/`randomUUID`/`subtle` (`Crypto`, `CryptoKey`,
 `SubtleCrypto`, backed by Node v24's real `webcrypto.subtle` across `createHostBridge` with
-per-call opaque key handles, ADR-0625: ≤ 64 in-flight ops, ≤ 32 MiB encoded/in-flight/`deriveBits`
-bytes, ≤ 4096 live keys, depth 32) and `performance.now`, and `node:zlib`'s deflate family
+per-call opaque key handles and a guest-side FIFO queue, ADR-0625: 1 active host op per call,
+≤ 32 MiB binary payload / output / retained key bytes / Argon2 memory, Argon2 `parallelism` ≤ 4,
+≤ 65 536 codec nodes, ≤ 4096 live keys, depth 32) and `performance.now`, and `node:zlib`'s deflate family
 (Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes),
 `URL`/`URLSearchParams` (Node v24.16.0's own `internal/url` over a wasm build of Node's `deps/ada`,
 ADR-0590: Node's parsing, setters and errors; the engine starts at the first parse; `URL.createObjectURL`

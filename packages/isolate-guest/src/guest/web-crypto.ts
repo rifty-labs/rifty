@@ -93,6 +93,8 @@ interface KeyState {
 interface QueuedOp {
   readonly op: SubtleOp;
   readonly bytes: Uint8Array;
+  /** Strong refs to every guest `CryptoKey` encoded in `bytes` until dispatched (prevents GC release while queued). */
+  retainedKeys?: object[];
   readonly resolve: (value: unknown) => void;
   readonly reject: (reason: unknown) => void;
 }
@@ -395,6 +397,7 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
       let bytes: Uint8Array;
       try {
         const prepared = prepareSupportsArgs(args, getKeyIdIfBrand);
+        if (prepared === null) return false;
         bytes = encodeSubtleArgs(prepared, getKeyIdIfBrand, MAX_SUBTLE_SUPPORTS_BYTES);
       } catch (error) {
         if (isSubtleCodecLimit(error)) throw limitError(error.message);
@@ -430,16 +433,26 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
     configurable: true,
   } as PropertyDescriptor);
 
+  function compactQueueIfNeeded(): void {
+    if (queueHead === queue.length) {
+      queue.length = 0;
+      queueHead = 0;
+    } else if (queueHead >= 1024 && queueHead * 2 >= queue.length) {
+      const rem = queue.length - queueHead;
+      for (let i = 0; i < rem; i++) defineData(queue, i, queue[queueHead + i]);
+      queue.length = rem;
+      queueHead = 0;
+    }
+  }
+
   function dispatchNext(): void {
     while (activeCount === 0 && queueHead < queue.length) {
       const next = queue[queueHead] as QueuedOp;
       defineData(queue, queueHead, undefined);
       queueHead++;
-      if (queueHead === queue.length) {
-        queue.length = 0;
-        queueHead = 0;
-      }
+      compactQueueIfNeeded();
       if (!runtime.open()) {
+        next.retainedKeys = undefined;
         runtime.unref();
         continue;
       }
@@ -447,6 +460,7 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
       try {
         id = bridge.subtleStart(next.op, next.bytes);
       } catch (error) {
+        next.retainedKeys = undefined;
         runtime.unref();
         const msg =
           typeof error === 'object' &&
@@ -465,6 +479,8 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
         }
         continue;
       }
+      // Host decoded & resolved key handles synchronously in subtleStart; guest refs can now release.
+      next.retainedKeys = undefined;
       if (id === 0) {
         runtime.unref();
         continue;
@@ -482,10 +498,16 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
     ) {
       throw invalidThis('SubtleCrypto');
     }
+    const retainedKeys: object[] = [];
+    const retainKeyId = (obj: object): number | undefined => {
+      const id = getKeyIdIfBrand(obj);
+      if (id !== undefined) defineData(retainedKeys, retainedKeys.length, obj);
+      return id;
+    };
     let bytes: Uint8Array;
     try {
       const prepared = prepareSubtleArgs(op, args, getKeyIdIfBrand);
-      bytes = encodeSubtleArgs(prepared, getKeyIdIfBrand, MAX_WIRE_BYTES);
+      bytes = encodeSubtleArgs(prepared, retainKeyId, MAX_WIRE_BYTES);
     } catch (error) {
       if (isSubtleCodecLimit(error)) throw limitError(error.message);
       throw error;
@@ -513,7 +535,13 @@ export function createWebCrypto(DOMExceptionCtor: DomExceptionCtor) {
 
     if (!runtime.open()) return promise;
 
-    defineData(queue, queue.length, { op, bytes, resolve: resolveFn, reject: rejectFn });
+    defineData(queue, queue.length, {
+      op,
+      bytes,
+      retainedKeys: retainedKeys.length > 0 ? retainedKeys : undefined,
+      resolve: resolveFn,
+      reject: rejectFn,
+    });
     runtime.ref();
     dispatchNext();
     return promise;

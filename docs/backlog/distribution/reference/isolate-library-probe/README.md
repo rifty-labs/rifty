@@ -370,8 +370,8 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   (0.1.80 ships no wasm32-wasi build: native modules are not a goal, `distribution/isolate-host-pdf-text-extraction`).
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
   'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; fixed by PR #612 (row above).
-- **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat
-  ceiling row; unchanged since 2026-11-24.
+- **D5** `xlsx-browser` — exceljs's browser bundle needed `crypto.subtle` at `require`; fixed
+  by ADR-0625 (`crypto-subtle.test.ts`: writes the xlsx Node writes part-for-part via `ooxmlParts`).
 
 ### Costs
 
