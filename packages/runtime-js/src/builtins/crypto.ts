@@ -417,21 +417,28 @@ const cryptoModule = {
   getHashes,
   getCiphers,
   ...cryptoProvider,
-  timingSafeEqual,
   webcrypto: platformCrypto,
   subtle: platformCrypto?.subtle,
+  timingSafeEqual,
   Hash,
   Hmac,
 };
 
+const roGetter = (fn: () => unknown): PropertyDescriptor => ({
+  get() {
+    return fn();
+  },
+  enumerable: true,
+  configurable: false,
+});
+Object.defineProperties(cryptoModule, {
+  webcrypto: roGetter(() => platformCrypto),
+  subtle: roGetter(() => platformCrypto?.subtle),
+});
+
 export default cryptoModule;
 
-// ---------------------------------------------------------------------------
-// Hash cores — pure JS so that .digest() can be synchronous, which is what
-// Vite and the rest of the npm tooling ecosystem expect. SHA-256 is the one
-// actually used at boot for content hashing; SHA-1 + MD5 are included because
-// many packages still call them.
-// ---------------------------------------------------------------------------
+// Pure-JS hash cores for synchronous `.digest()`.
 
 /** Node (OpenSSL): case-insensitive, cut at NUL, trailing spaces ignored. OpenSSL aliases stay loud. */
 function algorithmName(algorithm: string): string {
@@ -456,17 +463,9 @@ function createHasher(algorithm: string): Hasher {
 }
 
 function blockSizeFor(algorithm: string): number {
-  switch (algorithm) {
-    case 'sha256':
-    case 'sha1':
-    case 'md5':
-      return 64;
-    case 'sha512':
-    case 'sha384':
-      return 128;
-    default:
-      throw new NotImplementedError(`crypto.createHmac('${algorithm}')`);
-  }
+  if (algorithm === 'sha256' || algorithm === 'sha1' || algorithm === 'md5') return 64;
+  if (algorithm === 'sha512' || algorithm === 'sha384') return 128;
+  throw new NotImplementedError(`crypto.createHmac('${algorithm}')`);
 }
 
 /** Independent copy of a hash core: its typed-array state duplicated. */

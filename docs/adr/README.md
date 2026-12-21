@@ -477,6 +477,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0612 | Mount original npm for opted-in no-COI project commands |
 | 0620 | No-COI ready does not wait for what runs a program |
 | 0622 | The no-COI owner's entry holds its composition |
+| 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
 | 0626 | Capture sandbox end state through load-time primordials over private closure state |
 
 ## Superseded (removed)
@@ -724,6 +725,7 @@ superseded.
 | 0159 Transform-stream deferral | 0178 | `createGzip()` / `Gzip` landed for the Vite preview compression consumer; later superseded by 0573 |
 | 0159 one-shot flush knobs | 0159 note 2026-06-29 | `flush` / `finishFlush` became named gaps |
 | 0159 and 0178 web compression subset | 0573 | Node’s deflate family on all hosts, including flush options |
+| 0557 §5 `Crypto`/`CryptoKey`/`SubtleCrypto`/`crypto.subtle` ceiling clause | 0625 / note 2026-12-21 | `crypto.subtle` and WebCrypto globals leave the ceiling list, backed by per-call host Node v24 `webcrypto.subtle` handles across `createHostBridge` |
 
 ## Appendix A — Q→ADR provenance
 

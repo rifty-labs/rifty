@@ -28,6 +28,12 @@ export interface HostFunctions {
    * takes no call any more (never settled). A throw refuses it.
    */
   call(index: number, bytes: Uint8Array): number;
+  /** Start an async `crypto.subtle` operation (ADR-0625); returns op id or 0 when closed. */
+  subtleStart(op: string, argsBytes: Uint8Array): number;
+  /** Release a host `CryptoKey` handle once its guest wrappers are collected (ADR-0625). */
+  subtleRelease(keyId: number): void;
+  /** Synchronous `SubtleCrypto.supports` check on the host (ADR-0625). */
+  subtleSupports(argsBytes: Uint8Array): Uint8Array;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */
@@ -71,6 +77,8 @@ export interface GuestEntry {
    * `TypeError` or `RangeError`) the guest's error is made from. Delivered while the run runs only.
    */
   settle(id: number, ok: boolean, value: unknown): void;
+  /** Host `crypto.subtle` op `id` settled (ADR-0625). Delivered while the run runs only. */
+  subtleSettle(id: number, ok: boolean, bytes: Uint8Array): void;
   /**
    * The realm's whole FS as a snapshot (ADR-0567) — after `restoreLayered`, its layered state
    * (ADR-0572 §5); whenever no guest code runs, after `run` included.

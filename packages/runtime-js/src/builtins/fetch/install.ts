@@ -1,26 +1,17 @@
 import {
-  HOST_FETCH,
   NODE_NETWORK_FETCH,
   type NodeNetworkFetch,
-  bindHostFetch,
   loadBuiltin,
   registerBuiltins,
 } from '@riftydev/io';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
-import { installWebStreams } from '../../internal/web-stream-transfer.ts';
 import { Buffer } from '../buffer.ts';
+import { type FetchTarget, installFetchGlobals } from '../fetch-globals.ts';
 import { baseBuiltins } from '../groups/base.ts';
-import { installBlobKeepalive } from '../host-async-keepalive.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import streamWeb from '../stream-web.ts';
 import createFetchClasses, { type FetchClasses } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
 import { installFetchPlatformBindings } from './platform.ts';
-
-const installed = Symbol.for('rifty.fetch.installed');
-interface FetchTarget {
-  fetch?: typeof fetch;
-}
 
 // Undici probes createZstdDecompress at boot. Only a codec call should load
 // the process's zlib, which captures the then-current Buffer and kMaxLength.
@@ -59,21 +50,8 @@ export function createNodeNetworkTransport(nativeFetch: typeof fetch): NodeNetwo
   return createNodeNetworkFetch(nodeFetchClasses(), nativeFetch);
 }
 
-/** Install before guest entry; no network builtin registration is needed. */
-export function installNodeFetch(target: FetchTarget = globalThis): void {
-  if (Object.hasOwn(target, installed) || typeof target.fetch !== 'function') return;
-  const realm = globalThis as typeof globalThis & { [HOST_FETCH]?: typeof fetch };
-  const nativeFetch =
-    target === globalThis
-      ? (realm[HOST_FETCH] ?? bindHostFetch(target.fetch.bind(target)))
-      : target.fetch.bind(target);
-  if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
-    Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
-  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
-    registerBuiltins([baseBuiltins]);
-    installWebStreams(streamWeb);
-    installBlobKeepalive(globalThis);
-  }
+/** Node's fetch globals, `NODE_NETWORK_FETCH` with them: the `fetch` part a composition hands in (ADR-0622). */
+export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void {
   const classes = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,
@@ -86,5 +64,9 @@ export function installNodeFetch(target: FetchTarget = globalThis): void {
     Object.defineProperty(globalThis, NODE_NETWORK_FETCH, {
       value: createNodeNetworkFetch(classes, nativeFetch),
     });
-  Object.defineProperty(target, installed, { value: true });
+}
+
+/** Install before guest entry; no network builtin registration is needed. */
+export function installNodeFetch(target: FetchTarget = globalThis): void {
+  installFetchGlobals(nodeFetch, target);
 }

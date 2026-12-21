@@ -38,7 +38,7 @@ control over browser-local workers, not hostile-code containment.
 If a product needs to execute arbitrary hostile code, put a real containment boundary outside the
 browser runtime.
 
-## Isolate host (Node, ADR-0557, ADR-0563, ADR-0591)
+## Isolate host (Node, ADR-0557, ADR-0563, ADR-0591, ADR-0625)
 
 `@riftydev/isolate-host` is a server-side host: a Node service calls `runCode(code)` or runs files in a
 `createSandbox()` sandbox. Each call
@@ -57,7 +57,26 @@ calls share a worker process — except a run given host functions, alone on its
   process — guest memory isolated-vm does not count (wasm, resizable buffers, ICU, timers)
   included — is that call's own. rifty's own wasm engines are such memory: `node:zlib`'s (ADR-0573)
   and the guest `URL` parser's (ADR-0590; a huge input ends as Node's answer or `termination:
-  'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). The worker's shared resources and their bounds: ADR-0563 §7.
+  'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). WebCrypto
+  (`crypto.subtle`, ADR-0625) runs over Node's `webcrypto.subtle` inside each call's
+  `createHostBridge` with per-call opaque `CryptoKey` handles (never shared across calls or
+  sandboxes, cleared on `close()`). Excess concurrent guest calls queue in a guest-side FIFO
+  (charged to the isolate's own heap limit) and dispatch at most 1 active host OpenSSL/libuv op per
+  call; combined with 4-way worker sharding and synchronous retirement before `KIND.gone`, a worker
+  holds at most 4 active libuv crypto jobs (fitting Node's default 4-thread pool without starving
+  concurrent neighbours). Off-heap OpenSSL buffers and
+  retained `CryptoKey` structs live in worker RSS outside the V8 isolate heap limit. Per-call
+  pre-flight caps are enforced before OpenSSL allocates or spawns threads — 32 MiB binary payload
+  (+ 64 KiB wire framing), 32 MiB `deriveBits`/`cSHAKE*`/`KMAC*` output (checked after WebIDL
+  `ToUint32` / `[EnforceRange]` conversion), 32 MiB `HMAC`/`KMAC*` key generation length, Argon2
+  `memory <= 32 768 KiB` (32 MiB) and `parallelism <= 4`, 65 536 codec nodes per message (prevents
+  synchronous decode DoS), and depth 32 — alongside conservative estimated `retainedKeyBytes`
+  accounting (capped at 32 MiB and 4096 live keys, reclaimed via `FinalizationRegistry`), with the
+  worker RSS watchdog ceiling below as the hard process-level backstop. If a call ends with
+  unsettled host OpenSSL work still in flight
+  (`pendingSubtle() > 0`), the worker retires synchronously before sending `KIND.gone` so no new
+  call lands on a worker holding an abandoned libuv crypto thread. The worker's shared resources and
+  their bounds: ADR-0563 §7.
 - **Not protected: an isolate escape.** A V8 or isolated-vm bug can give the guest code execution
   as the worker's OS user, in a process that hosts other calls' guests, now and later: their
   code, data and output are reachable. Escaped code can read the consumer's `/proc/<ppid>/environ`,

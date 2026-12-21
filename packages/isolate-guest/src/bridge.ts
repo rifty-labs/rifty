@@ -7,6 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { HostFunctions } from './contract.ts';
+import { createSubtleHost } from './subtle-host.ts';
 
 const MAX_TIMER = 2 ** 31 - 1;
 
@@ -54,6 +55,11 @@ export interface HostHooks {
    * or 0. Omitted: the embedder gives no functions, and a call is refused.
    */
   call?(index: number, bytes: Uint8Array): number;
+  /**
+   * Deliver a settled `crypto.subtle` op to the guest (`GuestEntry.subtleSettle`, ADR-0625).
+   * Omitted: `subtleStart` refuses.
+   */
+  subtleSettle?(id: number, ok: boolean, bytes: Uint8Array): unknown;
 }
 
 export interface HostBridge {
@@ -61,7 +67,9 @@ export interface HostBridge {
   readonly functions: HostFunctions;
   /** The guest's `performance.timeOrigin`: this bridge's creation, epoch ms. */
   readonly timeOrigin: number;
-  /** End of the call: clear every host timer; later `timerStart` arms nothing. */
+  /** Unsettled host `crypto.subtle` ops (even after `close()`), for stuck-worker retirement. */
+  pendingSubtle(): number;
+  /** End of the call: clear every host timer and key handle; later starts arm nothing. */
   close(): void;
 }
 
@@ -77,6 +85,7 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
   // Per id, the slot of its current timer: a reused id gets a new slot, so a
   // stale delivery of the old timer can only touch its own.
   const timers = new Map<number, Slot>();
+  const subtle = createSubtleHost(hooks, refuse);
   let closed = false;
   const clear = (id: number): void => {
     timers.get(id)?.cancel?.();
@@ -153,12 +162,21 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       if (!isInt(n, 0, 65536)) refuse('random: length must be an integer in 0..65536');
       return new Uint8Array(randomBytes(n));
     }),
+    subtleStart: guard('subtleStart', (op: unknown, argsBytes: unknown) =>
+      subtle.start(op, argsBytes),
+    ),
+    subtleRelease: guard('subtleRelease', (keyId: unknown) => {
+      subtle.release(keyId);
+    }),
+    subtleSupports: guard('subtleSupports', (argsBytes: unknown) => subtle.supports(argsBytes)),
   };
   return {
     functions,
     timeOrigin: performance.timeOrigin + origin,
+    pendingSubtle: () => subtle.pendingCount(),
     close() {
       closed = true;
+      subtle.close();
       for (const slot of timers.values()) slot.cancel?.();
       timers.clear();
     },

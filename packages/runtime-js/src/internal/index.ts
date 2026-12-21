@@ -18,7 +18,7 @@ export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 export { installRealmStackHook } from './error-stack-hook.ts';
 export { inspect } from '../repl/inspect.ts';
 export { format } from '../builtins/util.ts';
-export { openCommandHttp } from '../builtins/fetch/network.ts';
+export { openCommandHttp } from './command-http.ts';
 export { openCommandStdio } from './command-stdio.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
@@ -118,6 +118,13 @@ export {
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
 export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+// A no-COI realm's program install (ADR-0622): `fetch` is the entry's part.
+export {
+  type NodeFetch,
+  installWebAssemblyStreamingCeilings,
+} from '../builtins/fetch-globals.ts';
+export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
+export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
 export {
   installChildCommandExecutor,
