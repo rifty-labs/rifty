@@ -360,6 +360,8 @@ export type PackageAcquisitionFailure =
 export interface PackageAcquisitionAuthority {
   /** Live projects observed by this owner; retained conservatively after revoke. */
   knownProjects?(): readonly PackageAcquisitionProject[];
+  /** True when the acquisition FIFO has no active or queued work. */
+  isIdle?(): boolean;
   /** Wait for commands admitted before this call. Promotion and publication stay inside FIFO. */
   quiesce(): Promise<void>;
   /** Hold the existing package FIFO across claim-free Save and target trust publication. */

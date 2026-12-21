@@ -1,4 +1,11 @@
-import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
+import {
+  type FastSyncMirror,
+  type FsBatchItemReply,
+  type FsBatchOp,
+  type ReadFileHeadSource,
+  fastMirrorOf,
+  readFileHeadReplyOf,
+} from '@riftydev/runtime-js/internal';
 import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
 import type { FsStat, FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
@@ -14,6 +21,11 @@ import {
   resolveGuestPath,
 } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
+import {
+  namespaceExecBatch,
+  namespaceMkdirpFast,
+  namespaceOpenFast,
+} from './project-terminal-namespace-fast.ts';
 
 type MountResolution = Extract<GuestResolution, { kind: 'mount' }>;
 
@@ -423,6 +435,46 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
         throw new VfsError('EEXIST', target.mount.guest);
       this.inner.cpSync(source.owner, target.owner, options);
     });
+  }
+
+  hasFastMirror(): boolean {
+    return fastMirrorOf(this.inner) !== null;
+  }
+
+  private fastContext() {
+    const fast: FastSyncMirror | null = fastMirrorOf(this.inner);
+    if (fast === null) return null;
+    return {
+      layout: this.layout,
+      fast,
+      resolve: (p: string, w?: boolean) => this.resolve(p, w),
+      writable: (p: string) => this.writable(p),
+      existing: (p: string) => this.existing(p),
+      removable: (p: string) => this.removable(p),
+      toGuestPath: (ownerPath: string) => ownerToGuestPath(this.layout, ownerPath) ?? ownerPath,
+    };
+  }
+
+  openFastSync(
+    path: string,
+    flags: number,
+    mode: number,
+  ): { readonly real: string; readonly existed: boolean } {
+    const ctx = this.fastContext();
+    if (ctx === null) throw new VfsError('ELINK', normalizePath(path));
+    return this.run(() => namespaceOpenFast(ctx, path, flags, mode));
+  }
+
+  mkdirpFastSync(path: string, mode: number): string | null {
+    const ctx = this.fastContext();
+    if (ctx === null) throw new VfsError('ELINK', normalizePath(path));
+    return this.run(() => namespaceMkdirpFast(ctx, path, mode));
+  }
+
+  execBatchSync(ops: readonly FsBatchOp[]): readonly FsBatchItemReply[] {
+    const ctx = this.fastContext();
+    if (ctx === null) throw new Error('GuestNamespaceFsSync: inner store lacks batch support');
+    return this.run(() => namespaceExecBatch(ctx, ops));
   }
 
   renameSync(src: string, dst: string): void {

@@ -136,6 +136,8 @@ export {
   installRemoteSyncFs,
   readFileHeadReplyOf,
 } from '../ipc/sync-rpc-fs.ts';
+export { type FastSyncMirror, fastMirrorOf } from '../builtins/fs-fast-mirror.ts';
+export type { FsBatchItemReply, FsBatchOp } from '../ipc/fs-rpc-batch.ts';
 export {
   awaitDrain,
   drainProgramEntry,

@@ -8,8 +8,9 @@ import { VfsError } from '@riftydev/vfs/internal';
 import type { AskedPath } from '@riftydev/vfs/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { toNodeFsError, withSyscall } from './fs-errors.ts';
+import { fastMirrorOf, isPlainPath } from './fs-fast-mirror.ts';
 import { lstatImpl } from './fs-links.ts';
-import { asked, followedPath, linked, pathToString, resolvePath } from './fs-path.ts';
+import { asked, followedPath, linked, pathToString, resolvePath, slashed } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { masked, parseFileMode } from './process-umask.ts';
@@ -69,6 +70,21 @@ function mkdirp(given: string, mode: number, later: boolean): string | undefined
   function fail(code: VfsErrorCode, at: string): never {
     const error = new VfsError(code, at);
     throw later ? toNodeFsError(error, 'mkdir', at) : error;
+  }
+  const fast = fastMirrorOf(syncMirror());
+  if (fast !== null && isPlainPath(given)) {
+    const resolved = resolvePath(given);
+    if (given === resolved) {
+      try {
+        return fast.mkdirpFastSync(resolved, mode) ?? undefined;
+      } catch (error) {
+        if (error instanceof VfsError) {
+          if (error.code !== 'ELINK') fail(error.code, error.path || given);
+        } else {
+          throw error;
+        }
+      }
+    }
   }
   const pending = [given];
   let first: string | undefined;
@@ -157,6 +173,19 @@ const codeOfNode = (error: unknown): unknown => (error as { code?: unknown } | n
 export function rmLater(p: string, opts?: RmOptions): void {
   rmOptionsOf(opts);
   const ps = pathToString(p);
+  if (opts?.recursive === true && !slashed(ps) && !climbs(ps) && !ps.endsWith('/.')) {
+    try {
+      syncMirror().rmSync(resolvePath(ps), { recursive: true, force: opts.force === true });
+      return;
+    } catch (error) {
+      if (!(error instanceof VfsError && (error.code === 'ELINK' || error.code === 'ENOTDIR'))) {
+        if (error instanceof VfsError) {
+          throw toNodeFsError(error, 'lstat', ps);
+        }
+        throw error;
+      }
+    }
+  }
   let dir = false;
   try {
     dir = lstatImpl(p, {})?.isDirectory() === true;

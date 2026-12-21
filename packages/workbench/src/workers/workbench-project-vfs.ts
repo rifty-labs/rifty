@@ -1,15 +1,10 @@
 import type { VfsMutationGuard, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
-import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   handleOwnerVfsCommitRequest,
   handleOwnerVfsDurabilityRequest,
 } from '../glue/owner-vfs-ipc.ts';
-import type {
-  HostCommitAck,
-  HostCommitRequest,
-  OwnerVfsDurabilityReceipt,
-} from '../glue/owner-vfs-protocol.ts';
+import type { HostCommitAck, OwnerVfsDurabilityReceipt } from '../glue/owner-vfs-protocol.ts';
 import { VfsCommitAppliedError, VfsCommitProtocolError } from '../glue/owner-vfs-protocol.ts';
 import {
   type PackageMutationExecutor,
@@ -23,6 +18,16 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
+import {
+  assertProjectPath,
+  assertProjectRoot,
+  awaitThenableAfter,
+  commitPaths,
+  createGuestPublishCoalescer,
+  errorFrom,
+  isThenable,
+  readError,
+} from './guest-publish-coalescer.ts';
 import {
   type OwnerVfsAppliedMutations,
   type OwnerVfsAppliedRevision,
@@ -47,6 +52,8 @@ export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
     treeRevision: number,
     intents: readonly VfsMutationIntent[],
   ) => Promise<void>;
+  /** Coalesce guest page publications during write bursts (0 = publish per mutation). */
+  readonly coalesceGuestPublishMs?: number;
   /** Delivery failure must end the owner lifetime; stale project state cannot continue. */
   readonly fatal: (error: Error) => void;
 }
@@ -85,53 +92,6 @@ export type WorkbenchRecoverableMutationResult<T> =
   | { readonly status: 'committed'; readonly value: T }
   | { readonly status: 'recoverable-failure'; readonly error: Error };
 
-function errorFrom(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
-function assertProjectRoot(options: WorkbenchProjectVfsOptions): string {
-  const root = options.projectRoot;
-  if (
-    typeof root !== 'string' ||
-    root === '/' ||
-    !isAbsolute(root) ||
-    root.includes('\0') ||
-    normalizePath(root) !== root ||
-    options.authority.statSyncOrNull(root)?.isDirectory !== true
-  ) {
-    throw new TypeError('Workbench Project VFS root must be an existing canonical directory');
-  }
-  if (options.durability !== 'durable' && options.durability !== 'ephemeral') {
-    throw new TypeError('Workbench Project VFS durability is invalid');
-  }
-  return root;
-}
-
-function assertProjectPath(projectRoot: string, path: string, allowRoot: boolean): void {
-  if (
-    typeof path !== 'string' ||
-    !isAbsolute(path) ||
-    path.includes('\0') ||
-    normalizePath(path) !== path ||
-    (path !== projectRoot && !path.startsWith(`${projectRoot}/`)) ||
-    (!allowRoot && path === projectRoot)
-  ) {
-    throw new TypeError('Project VFS path is outside the active project');
-  }
-}
-
-function commitPaths(request: HostCommitRequest): readonly string[] {
-  return request.kind === 'rename' ? [request.sourcePath, request.targetPath] : [request.path];
-}
-
-function readError(error: unknown): { readonly name: string; readonly message: string } {
-  const failure = errorFrom(error);
-  return {
-    name: failure.name.length > 0 ? failure.name : 'Error',
-    message: failure.message,
-  };
-}
-
 /** Active-project namespace gate over the lifetime owner VFS authorities. */
 export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
@@ -153,7 +113,15 @@ export function createWorkbenchProjectVfs(
   let barrierTail: Promise<void> = Promise.resolve();
   let fatalError: Error | null = null;
   let pump: Promise<void> | null = null;
+  let firstGuestRecordDone = false;
   const revisionListeners = new Set<RevisionListener>();
+  const guestPublish = createGuestPublishCoalescer(options.coalesceGuestPublishMs ?? 0, () => {
+    if (!accepting || fatalError !== null) return;
+    void withPublicationBarrier(
+      () => undefined,
+      () => cursor.peek().length > 0,
+    ).catch(() => {});
+  });
 
   const assertAccepting = (): void => {
     if (!accepting) throw new ClosedHandleError('Workbench Project VFS');
@@ -245,6 +213,7 @@ export function createWorkbenchProjectVfs(
 
   const publishSnapshot = (): void => {
     assertAccepting();
+    guestPublish.cancel();
     try {
       if (publishedRevision === null) emitInitialSnapshot();
       else rawPublishCurrent();
@@ -279,6 +248,7 @@ export function createWorkbenchProjectVfs(
     shouldPublish: () => boolean = () => true,
   ): Promise<T> => {
     assertAccepting();
+    guestPublish.cancel();
     barrierRequests += 1;
     if (barrierRequests === 1) {
       admissionGate = new Promise<void>((resolve) => {
@@ -423,8 +393,15 @@ export function createWorkbenchProjectVfs(
     } else {
       if (mutationKind !== null) {
         await recordAppliedMutation(mutationKind, priorTreeRevision, intents);
+        if (mutationKind === 'guest' && options.authority.treeRevision > priorTreeRevision) {
+          firstGuestRecordDone = true;
+        }
       }
-      await publishThroughCurrent(true, priorTreeRevision);
+      if (mutationKind === 'guest' && guestPublish.enabled) {
+        if (options.authority.treeRevision > priorTreeRevision) guestPublish.schedule();
+      } else {
+        await publishThroughCurrent(true, priorTreeRevision);
+      }
     }
     return scoped;
   };
@@ -472,6 +449,35 @@ export function createWorkbenchProjectVfs(
   };
 
   const mutationGuard: VfsMutationGuard = (intents, apply) => {
+    if (
+      guestPublish.enabled &&
+      fatalError === null &&
+      accepting &&
+      admissionGate === null &&
+      (options.recordMutation === undefined || firstGuestRecordDone) &&
+      options.packageMutations.trySyncGuardedMutation !== undefined
+    ) {
+      const prior = options.authority.treeRevision;
+      publicationAdmissions += 1;
+      try {
+        const fast = options.packageMutations.trySyncGuardedMutation(intents, () => apply());
+        if (fast.ran) {
+          const raw = fast.value;
+          if (!isThenable(raw)) {
+            if (options.authority.treeRevision > prior) guestPublish.schedule();
+            return raw;
+          }
+          return awaitThenableAfter(raw, () => {
+            if (options.authority.treeRevision > prior) guestPublish.schedule();
+          });
+        }
+      } catch (error) {
+        if (options.authority.treeRevision > prior) guestPublish.schedule();
+        throw error;
+      } finally {
+        finishPublicationAdmission();
+      }
+    }
     return admitMutation(intents, 'guest', async (preflight) => {
       try {
         return { kind: 'publish-success', value: await apply(preflight) };
@@ -570,6 +576,10 @@ export function createWorkbenchProjectVfs(
           throw error;
         }
         try {
+          if (guestPublish.isScheduled()) {
+            await guestPublish.waitForFlush();
+            continue;
+          }
           await withPublicationBarrier(
             () => undefined,
             () => cursor.peek().length > 0,
@@ -665,50 +675,46 @@ export function createWorkbenchProjectVfs(
     frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-file' }>,
   ): void => {
     assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
     try {
-      result = {
+      options.emit({
         type: 'workbench:project-vfs-read-file-result',
         requestId: frame.requestId,
         ok: true,
         ownerEpoch: options.authority.ownerEpoch,
         treeRevision: options.authority.treeRevision,
         entry: atomicFile(reads, frame.path),
-      };
+      });
     } catch (error) {
-      result = {
+      options.emit({
         type: 'workbench:project-vfs-read-file-result',
         requestId: frame.requestId,
         ok: false,
         error: readError(error),
-      };
+      });
     }
-    options.emit(result);
   };
 
   const readDirectory = (
     frame: Extract<PageProjectVfsFrame, { readonly type: 'workbench:project-vfs-read-directory' }>,
   ): void => {
     assertProjectPath(projectRoot, frame.path, true);
-    let result: OwnerProjectVfsFrame;
     try {
-      result = {
+      options.emit({
         type: 'workbench:project-vfs-read-directory-result',
         requestId: frame.requestId,
         ok: true,
         ownerEpoch: options.authority.ownerEpoch,
         treeRevision: options.authority.treeRevision,
         entries: Object.freeze(atomicDirectory(reads, frame.path)),
-      };
+      });
     } catch (error) {
-      result = {
+      options.emit({
         type: 'workbench:project-vfs-read-directory-result',
         requestId: frame.requestId,
         ok: false,
         error: readError(error),
-      };
+      });
     }
-    options.emit(result);
   };
 
   return Object.freeze({
@@ -769,6 +775,7 @@ export function createWorkbenchProjectVfs(
     close() {
       if (closePromise !== null) return closePromise;
       accepting = false;
+      guestPublish.cancel();
       revisionListeners.clear();
       const admitted = [...pending, awaitPublicationIdle()];
       closePromise = Promise.allSettled(admitted).then(async (results) => {
@@ -781,9 +788,8 @@ export function createWorkbenchProjectVfs(
           if (!failures.includes(failure)) failures.push(failure);
         }
         if (failures.length === 1) throw failures[0];
-        if (failures.length > 1) {
+        if (failures.length > 1)
           throw new AggregateError(failures, 'Workbench Project VFS close failed');
-        }
       });
       return closePromise;
     },

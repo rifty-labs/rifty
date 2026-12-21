@@ -550,6 +550,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               appliedMutations,
               packageMutations: packageState.mutations,
               durability: storage.durability,
+              coalesceGuestPublishMs: 120,
               emit: (frame) => input.emit({ type: 'vfs', frame }),
               ...(input.recordMutation === undefined
                 ? {}

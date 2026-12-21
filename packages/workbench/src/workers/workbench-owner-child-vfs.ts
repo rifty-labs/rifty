@@ -44,6 +44,14 @@ interface ActiveChildVfsProject {
   readonly vfs: Pick<WorkbenchProjectVfs, 'mutationGuard'>;
 }
 
+function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
 /** One child-write gate: package transition, apply, project publication, reply. */
 export function createWorkbenchOwnerChildVfsMutationGuard(options: {
   readonly activeProject: () => ActiveChildVfsProject | null;
@@ -53,35 +61,45 @@ export function createWorkbenchOwnerChildVfsMutationGuard(options: {
     if (admitted === null) {
       throw new Error('ClosedHandleError: no active Workbench project owns child VFS writes');
     }
-    const projectIntents = intents
-      .map((intent) => projectIntent(guestPrivateRoot(admitted.root), intent))
-      .filter((intent): intent is VfsMutationIntent => intent !== null);
-    return (async () => {
-      let result: Awaited<ReturnType<typeof apply>>;
-      try {
-        result =
-          projectIntents.length === 0
-            ? await apply()
-            : await admitted.vfs.mutationGuard(projectIntents, apply);
-      } catch (error) {
-        const current = options.activeProject();
-        if (current?.root !== admitted.root || current.vfs !== admitted.vfs) {
-          throw new AggregateError(
-            [
-              error,
-              new Error('ClosedHandleError: Workbench project changed during child VFS write'),
-            ],
-            'Workbench child VFS mutation and project identity check failed',
-          );
-        }
-        throw error;
-      }
+    const privateRoot = guestPrivateRoot(admitted.root);
+    const projectIntents: VfsMutationIntent[] = [];
+    for (const intent of intents) {
+      const mapped = projectIntent(privateRoot, intent);
+      if (mapped !== null) projectIntents.push(mapped);
+    }
+    const assertSameProject = (): void => {
       const current = options.activeProject();
       if (current?.root !== admitted.root || current.vfs !== admitted.vfs) {
         throw new Error('ClosedHandleError: Workbench project changed during child VFS write');
       }
-      return result;
-    })();
+    };
+    const wrapError = (error: unknown): never => {
+      const current = options.activeProject();
+      if (current?.root !== admitted.root || current.vfs !== admitted.vfs) {
+        throw new AggregateError(
+          [error, new Error('ClosedHandleError: Workbench project changed during child VFS write')],
+          'Workbench child VFS mutation and project identity check failed',
+        );
+      }
+      throw error;
+    };
+    try {
+      const raw =
+        projectIntents.length === 0 ? apply() : admitted.vfs.mutationGuard(projectIntents, apply);
+      if (!isThenable(raw)) {
+        assertSameProject();
+        return raw;
+      }
+      return raw.then(
+        (result) => {
+          assertSameProject();
+          return result;
+        },
+        (error) => wrapError(error),
+      );
+    } catch (error) {
+      return wrapError(error);
+    }
   };
 }
 

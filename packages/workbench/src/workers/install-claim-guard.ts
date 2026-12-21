@@ -1,6 +1,6 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { isInstallStampPath } from '../glue/install-stamp.ts';
+import { INSTALL_STAMP_BASENAME, isInstallStampPath } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { contains } from './guest-layout.ts';
 
@@ -37,7 +37,10 @@ export function canonicalClaimGuardPath(path: string): string {
 
 /** Shared claim ingress policy; no revision, journal, or dependency-byte tracking. */
 export class InstallClaimGuard {
-  constructor(private readonly fs: FsSync) {}
+  constructor(
+    private readonly fs: FsSync,
+    private readonly stampPaths?: ReadonlySet<string>,
+  ) {}
 
   #pending: ((path: string) => boolean) | undefined;
 
@@ -105,6 +108,17 @@ export class InstallClaimGuard {
 
   firstInSubtree(root: string): string | null {
     if (isInstallStampPath(root)) return root;
+    if (this.stampPaths !== undefined) {
+      if (this.stampPaths.size === 0) return null;
+      const prefix = root === '/' ? '/' : `${root}/`;
+      let first: string | null = null;
+      for (const path of this.stampPaths) {
+        if ((path === root || path.startsWith(prefix)) && (first === null || path < first)) {
+          first = path;
+        }
+      }
+      return first;
+    }
     if (!lstatOrNull(this.fs, root)?.isDirectory) return null;
     for (const child of this.children(root)) {
       const found = this.firstInSubtree(joinPath(root, child.name));
@@ -116,6 +130,26 @@ export class InstallClaimGuard {
   firstInTransfer(source: string, target: string): string | null {
     if (isInstallStampPath(source)) return source;
     if (isInstallStampPath(target)) return target;
+    if (this.stampPaths !== undefined) {
+      if (!this.fs.lstatSync(source).isDirectory) return null;
+      if (this.stampPaths.size > 0) {
+        const prefix = source === '/' ? '/' : `${source}/`;
+        let first: string | null = null;
+        for (const path of this.stampPaths) {
+          if ((path === source || path.startsWith(prefix)) && (first === null || path < first)) {
+            first = path;
+          }
+        }
+        if (first !== null) return first;
+      }
+      if (target === '/node_modules' || target.endsWith('/node_modules')) {
+        const candidate = joinPath(source, INSTALL_STAMP_BASENAME);
+        if (lstatOrNull(this.fs, candidate) !== null) {
+          return joinPath(target, INSTALL_STAMP_BASENAME);
+        }
+      }
+      return null;
+    }
     if (!this.fs.lstatSync(source).isDirectory) return null;
     for (const child of this.children(source)) {
       const found = this.firstInTransfer(

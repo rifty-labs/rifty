@@ -39,7 +39,12 @@ export const FS_METHODS = {
   chmod: 'fs.chmod',
   retainOwner: 'fs.retainOwner',
   lutimes: 'fs.lutimes',
+  open: 'fs.open',
+  mkdirp: 'fs.mkdirp',
+  batch: 'fs.batch',
 } as const;
+
+export * from './fs-rpc-batch.ts';
 
 export type FsStatShape = import('@riftydev/vfs').FsStat;
 

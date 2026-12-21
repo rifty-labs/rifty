@@ -47,6 +47,10 @@ export function followingOwnerAuthority(
       authority.admitHostCommit(request, execute, publish),
     withPathPreflight: authority.withPathPreflight,
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
+    get installStampPaths() {
+      return authority.installStampPaths;
+    },
+    isLinkFreePath: (path, follow) => authority.isLinkFreePath?.(path, follow) ?? false,
     flush: (options) => authority.flush(options),
     fence: async () => authority.fence?.(),
   } satisfies OwnerVfsAuthority);

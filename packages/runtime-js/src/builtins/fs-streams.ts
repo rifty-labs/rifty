@@ -39,7 +39,12 @@ import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { validatedPath } from './fs-arguments.ts';
 import { toNodeFsError } from './fs-errors.ts';
-import { type ParsedOpenFlags, openPreflight, parseOpenFlags } from './fs-fd-sync.ts';
+import {
+  type ParsedOpenFlags,
+  openAndResolve,
+  openPreflight,
+  parseOpenFlags,
+} from './fs-fd-sync.ts';
 import { resolvePath } from './fs-path.ts';
 import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -593,17 +598,18 @@ class FileWriteStream extends EventEmitter {
     // 'error' (probed v24; see destroy()).
     this.openTurn = true;
     try {
-      // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
-      openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
-      const np = resolvePath(this.path);
-      this.np = np;
+      // open(2) as openSync: 1-RPC fast path when link-free, falling back on links.
+      const real = openAndResolve(
+        this.path,
+        this.flags,
+        masked(parseFileMode(this.mode, 'mode', 0o666)),
+      );
+      this.np = real;
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
       for (const write of buffered) this.recordWrite(write.buf);
-      // The open binds the file a link names then: a link re-pointed later does not move it.
-      this.np = syncMirror().realpathSync(np);
       this.bufferedLength = 0;
       this.emit('open', 0);
       this.emit('ready');

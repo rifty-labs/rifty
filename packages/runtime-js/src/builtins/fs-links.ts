@@ -9,7 +9,8 @@ import { Buffer } from './buffer.ts';
 import { getOptions, validatedPath } from './fs-arguments.ts';
 import { cbOf, deliver } from './fs-callback.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { ioTurn, rejected } from './fs-io-turn.ts';
+import { batchedSymlink } from './fs-io-batch-ops.ts';
+import { rejected } from './fs-io-turn.ts';
 import { type PathLike, asked, linked, resolvePath, slashed } from './fs-path.ts';
 import { type BigIntStats, type StatOptions, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -113,7 +114,7 @@ export function symlink(target: unknown, path: unknown, type: unknown, cb?: unkn
   const [t, p] = symlinkArgs(target, path, typeof type === 'function' ? undefined : type);
   deliver(
     done,
-    ioTurn(() => makeLink(t, p)),
+    batchedSymlink(t, p, () => makeLink(t, p)),
     true,
   );
 }
@@ -125,7 +126,7 @@ export function promiseSymlink(target: unknown, path: unknown, type?: unknown): 
   } catch (error) {
     return rejected(error);
   }
-  return ioTurn(() => makeLink(...args));
+  return batchedSymlink(args[0], args[1], () => makeLink(...args));
 }
 
 /**

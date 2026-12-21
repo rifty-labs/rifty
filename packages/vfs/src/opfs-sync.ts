@@ -24,8 +24,9 @@ import {
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
-import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
+import type { ReplicaImage, ReplicaPersistence } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
+import { captureReplicaBatchRecords, collectSubtreePaths } from './opfs-sync-helpers.ts';
 import {
   type FlushOptions,
   PERSIST_REPORT_SAMPLE,
@@ -77,6 +78,8 @@ export class OpfsFsSync implements FsSync {
   private readonly content = new Map<string, Uint8Array>();
   /** A content view's backing with room (ADR-0576 §2), while the view was never handed out. */
   private readonly roomOf = new WeakMap<Uint8Array, Uint8Array>();
+  /** Buffers shared across paths via COW `copyFileSync`; `readFileBytesSync` clones them before handing out. */
+  private readonly sharedBuffers = new WeakSet<Uint8Array>();
   /**
    * ADR-0358 bounded per-path parallel drain: lane scheduler (same-path
    * order, ancestor gating, structural subtree fences, per-lane watchdog) +
@@ -119,6 +122,7 @@ export class OpfsFsSync implements FsSync {
       readonly ioReportTimeoutMs?: number;
       readonly replica?: ReplicaPersistence;
       readonly initialImage?: readonly ReplicaImage[];
+      readonly coalesceMs?: number;
     } = {},
   ) {
     if (!OpfsFsSync.isSupported()) {
@@ -154,6 +158,7 @@ export class OpfsFsSync implements FsSync {
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
+      options.coalesceMs,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
@@ -432,7 +437,7 @@ export class OpfsFsSync implements FsSync {
   readFileBytesSync(path: string): Uint8Array {
     const bytes = this.fileContent(path);
     this.roomOf.delete(bytes);
-    return bytes;
+    return this.sharedBuffers.has(bytes) ? new Uint8Array(bytes) : bytes;
   }
 
   /** ADR-0576: a copy of the authoritative cache's range; the disk lags it until write-through drains. */
@@ -528,18 +533,29 @@ export class OpfsFsSync implements FsSync {
   }
 
   /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
-  private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
+  private stampContent(
+    normalized: string,
+    bytes: Uint8Array,
+    mode?: number,
+    copyMeta?: { readonly mode: number; readonly atime: number; readonly mtime: number },
+  ): void {
     this.content.set(normalized, bytes);
     const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
-    const now = Date.now();
+    const now = copyMeta?.mtime ?? Date.now();
     const previousMtime = previousTimes?.mtime ?? 0;
-    const mtime = now <= previousMtime ? previousMtime + 1 : now;
-    this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
+    const mtime = copyMeta ? copyMeta.mtime : now <= previousMtime ? previousMtime + 1 : now;
+    this.times.set(normalized, {
+      atime: copyMeta ? copyMeta.atime : (previousTimes?.atime ?? now),
+      mtime,
+    });
     const previous = this.index.get(normalized);
     const metadata = previous?.metadata ?? createStatMetadata(now);
     metadata.ctime = now;
-    const kept = previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS;
+    const kept =
+      copyMeta !== undefined
+        ? copyMeta.mode & PERMISSION_BITS
+        : (previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS);
     this.index.set(normalized, { kind: 'file', size: bytes.byteLength, mode: kept, metadata });
     if (!wasKnown) {
       this.attachChild(normalized); // attachChild invalidates the parent cache
@@ -579,66 +595,34 @@ export class OpfsFsSync implements FsSync {
   }
 
   private enqueuePending(
-    operation: { readonly paths: readonly string[]; readonly op: PersistFailure['op'] },
+    operation: {
+      readonly paths: readonly string[];
+      readonly op: PersistFailure['op'];
+      readonly renamePair?: { readonly from: string; readonly to: string };
+    },
     task: (operation: PersistOperation) => Promise<void>,
   ): void {
-    // ADR-0358: bounded per-path parallel lanes replace the ADR-0187 global
-    // FIFO. Same-path order, ancestor-chain gating and rm/rename subtree
-    // fences live in the scheduler; "durable stamp implies durable tree" is
-    // delivered by the install stamp's explicit full {@link fence} plus the
-    // persist-failure ledger gate. A ready op still starts SYNCHRONOUSLY so
-    // it captures its already-defensively-copied bytes before the caller can
-    // reuse a buffer.
-    this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
+    this.scheduler.enqueue(
+      operation.op,
+      operation.paths,
+      this.replica ? undefined : task,
+      operation.renamePair,
+    );
   }
 
-  /** Capture final batch state before any async native work; no queued byte mirror. */
+  /** Zero-copy COW image capture: relinquishes `roomOf` so future range writes copy-on-write. */
   private replicaImage(path: string): ReplicaImage {
     const entry = this.index.get(path);
     if (!entry) throw new VfsError('EIO', path, 'Replica image lost an indexed path');
     const times = this.times.get(path) ?? { atime: 0, mtime: 0 };
-    return entryImage(path, entry, times, () => new Uint8Array(this.readCachedContent(path, path)));
-  }
-
-  private captureReplicaRecords(operations: readonly PersistOperation[]): readonly ReplicaRecord[] {
-    const touched = new Set(operations.flatMap((operation) => operation.paths));
-    const removed = new Set<string>();
-    for (const operation of operations) {
-      for (const path of operation.paths) {
-        if (operation.op === 'rm' || operation.op === 'rename' || !this.index.has(path))
-          removed.add(path);
-      }
-    }
-    const roots = new Set<string>();
-    for (const path of [...removed].sort((a, b) => a.length - b.length)) {
-      let parent = path;
-      let covered = false;
-      for (;;) {
-        if (roots.has(parent)) {
-          covered = true;
-          break;
-        }
-        if (parent === '/') break;
-        parent = dirnameNormalized(parent);
-      }
-      if (!covered) roots.add(path);
-    }
-    const current = new Set<string>();
-    for (const path of touched) {
-      if (!this.index.has(path)) continue;
-      let parent = path;
-      for (;;) {
-        current.add(parent);
-        if (parent === '/') break;
-        parent = dirnameNormalized(parent);
-      }
-    }
-    return [
-      ...[...roots].map((path) => ({ kind: 'delete' as const, path })),
-      ...[...current]
-        .sort((a, b) => a.length - b.length || a.localeCompare(b))
-        .map((path) => this.replicaImage(path)),
-    ];
+    return entryImage(path, entry, times, () => {
+      const bytes = this.readCachedContent(path, path);
+      this.roomOf.delete(bytes);
+      this.sharedBuffers.add(bytes);
+      return bytes.buffer instanceof ArrayBuffer
+        ? (bytes as Uint8Array<ArrayBuffer>)
+        : new Uint8Array(bytes);
+    });
   }
 
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
@@ -646,10 +630,31 @@ export class OpfsFsSync implements FsSync {
     const last = operations.at(-1);
     if (!replica || !last) throw new Error('Invalid replica batch');
     try {
-      const records = this.captureReplicaRecords(operations);
+      if (
+        replica.commitRenames !== undefined &&
+        operations.every((op) => op.op === 'rename' && op.renamePair !== undefined)
+      ) {
+        const pairs = operations.map(
+          (op) => op.renamePair as { readonly from: string; readonly to: string },
+        );
+        await replica.commitRenames(pairs);
+        for (const op of operations) {
+          const from = op.renamePair?.from;
+          for (const path of op.paths) {
+            if (path === from) continue;
+            this.ledger.heal(path, last.sequence, this.index.get(path)?.kind === 'dir');
+            this.ledger.healAncestors(path, last.sequence);
+          }
+          if (from) this.ledger.clearUnder(from, last.sequence);
+        }
+        return;
+      }
+      const records = captureReplicaBatchRecords(operations, this.index, (path) =>
+        this.replicaImage(path),
+      );
       const result = await replica.commit(operations, records, () =>
         [...this.index.keys()]
-          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+          .sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))
           .map((path) => this.replicaImage(path)),
       );
       if (result.base) {
@@ -978,14 +983,13 @@ export class OpfsFsSync implements FsSync {
     }
     if (parentEntry.kind === 'link') throw linkAt(parent);
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
-    const bytes = new Uint8Array(this.readCachedContent(s, src));
-    // writeFileSync updates content/index/attachChild + enqueues OPFS write-through.
-    this.writeFileSync(d, bytes);
-    // Node's copyFile keeps the source's mode (per-file layout: memory-only, as times).
-    (this.index.get(d) as IndexEntry).mode = srcEntry.mode;
-    // A copy is a new file → dst mtime = now (ADR-0090; OPFS mtime via side-table).
+    assertNotCrswapReserved(d);
+    const srcBytes = this.readCachedContent(s, src);
+    // Shared COW buffer: relinquish `roomOf` and mark shared so external reads/range writes never alias.
+    this.roomOf.delete(srcBytes);
+    this.sharedBuffers.add(srcBytes);
     const now = Date.now();
-    this.utimes(d, now, now);
+    this.stampContent(d, srcBytes, undefined, { mode: srcEntry.mode, atime: now, mtime: now });
   }
 
   cpSync(src: string, dst: string, options: { recursive?: boolean } = {}): void {
@@ -1056,14 +1060,8 @@ export class OpfsFsSync implements FsSync {
       this.detachChild(d);
       this.removeSubtree(d);
     }
-    // Snapshot the src subtree paths BEFORE mutating, then re-key index /
-    // content / times across each — preserving the entry objects so the
-    // `times` mtime survives (the ADR-0090 win). Open handles point at the
-    // OLD on-disk file (which the async persist removes), so close+drop them;
-    // a fresh handle opens lazily on next access.
-    const moved = [...this.index.keys()]
-      .filter((p) => p === s || p.startsWith(`${s}/`))
-      .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
+    // O(|subtree|) traversal via directory children (never scans the whole VFS index).
+    const moved = collectSubtreePaths(this.index, s);
     this.detachChild(s);
     const dirCreates = new Set<string>();
     // A link moves only in the replica (the per-file tree has none): its new path is imaged.
@@ -1110,12 +1108,13 @@ export class OpfsFsSync implements FsSync {
       }
     }
     this.attachChild(d);
-    this.persistRenameAsync(s, dirCreates, fileMoves, linkMoves);
+    this.persistRenameAsync(s, d, dirCreates, fileMoves, linkMoves);
   }
 
   /** Per-file rename effect; replica mode captures final images at admission. */
   private persistRenameAsync(
     srcRoot: string,
+    dstRoot: string,
     dirCreates: ReadonlySet<string>,
     fileMoves: ReadonlyArray<{
       readonly oldPath: string;
@@ -1130,6 +1129,7 @@ export class OpfsFsSync implements FsSync {
       {
         paths: [...new Set(moved)],
         op: 'rename',
+        renamePair: { from: srcRoot, to: dstRoot },
       },
       async (operation) => {
         try {

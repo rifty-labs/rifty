@@ -459,7 +459,10 @@ export function createWorkbenchProjectRuntime(
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
     prepareShell: options.npm?.prepare,
-    beforeExit: options.publicationBarrier,
+    beforeExit: async () => {
+      await options.publicationBarrier();
+      await options.authority.flush();
+    },
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),
     onDevConfig: () =>

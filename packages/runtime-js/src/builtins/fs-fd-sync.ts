@@ -8,7 +8,8 @@ import { NotImplementedError, unpooledFromString } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
-import { fsError, withSyscall } from './fs-errors.ts';
+import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
+import { fastMirrorOf, isPlainPath, packOpenFlags } from './fs-fast-mirror.ts';
 import { type FdRecord, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
 import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
 import {
@@ -297,11 +298,7 @@ export function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: numb
   return bytes.byteLength;
 }
 
-export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
-  const parsed = parseOpenFlags(flags);
-  openPreflight(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
-  // The fd names what it opened: links on the way resolved now, as the kernel binds the inode.
-  const real = withSyscall('open', p, () => syncMirror().realpathSync(resolvePath(p)));
+export function allocateFd(real: string, parsed: ParsedOpenFlags): number {
   const fd = nextFd++;
   fdTable.set(fd, {
     path: real,
@@ -311,6 +308,32 @@ export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | st
     position: 0,
   });
   return fd;
+}
+
+/** 1-RPC fast open for plain link-free paths; falls back to full openPreflight + realpathSync on ELINK. */
+export function openAndResolve(p: PathLike, parsed: ParsedOpenFlags, mode = masked(0o666)): string {
+  const ps = pathToString(p);
+  if (parsed.create && parsed.directory) throw fsError('EINVAL', ps, 'open');
+  const fast = fastMirrorOf(syncMirror());
+  if (fast !== null && isPlainPath(ps)) {
+    try {
+      return fast.openFastSync(resolvePath(ps), packOpenFlags(parsed), mode).real;
+    } catch (error) {
+      if (error instanceof VfsError) {
+        if (error.code !== 'ELINK') throw toNodeFsError(error, 'open', ps);
+      } else {
+        throw error;
+      }
+    }
+  }
+  openPreflight(p, parsed, mode);
+  return withSyscall('open', p, () => syncMirror().realpathSync(resolvePath(p)));
+}
+
+export function openSync(p: PathLike, flags: OpenFlags = 'r', mode?: number | string): number {
+  const parsed = parseOpenFlags(flags);
+  const real = openAndResolve(p, parsed, masked(parseFileMode(mode, 'mode', 0o666)));
+  return allocateFd(real, parsed);
 }
 
 export function closeSync(fd: number): void {

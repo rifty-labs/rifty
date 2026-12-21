@@ -58,6 +58,7 @@ import {
   readFileOf,
   writeFile as writeFileOf,
 } from './fs-filehandle.ts';
+import * as batched from './fs-io-batch-ops.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
   lstatImpl,
@@ -159,18 +160,6 @@ function encodeData(data: Uint8Array | string, enc: Encoding | null, native: boo
   const own = new Uint8Array((data as ArrayLike<number>).length >>> 0);
   own.set(data as ArrayLike<number>);
   return own;
-}
-
-function randomMkdtempSuffix(): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const bytes = new Uint8Array(6);
-  const webCrypto = globalThis.crypto;
-  if (webCrypto?.getRandomValues) {
-    webCrypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
 /** Node's `options.encoding === 'utf8' || … === 'utf-8'` (option absent: utf8). */
@@ -427,7 +416,7 @@ export function mkdtempSync(
 ): string {
   const prefixText = pathToString(prefix);
   for (let attempt = 0; attempt < 128; attempt++) {
-    const candidate = `${prefixText}${randomMkdtempSuffix()}`;
+    const candidate = `${prefixText}${batched.randomMkdtempSuffix()}`;
     try {
       mkdirSync(resolvePath(candidate), { mode: 0o700 });
       return candidate;
@@ -468,7 +457,7 @@ export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown)
   validatedFd(fd);
   deliver(
     done,
-    ioTurn(() => futimesAt(fd, times)),
+    batched.batchedFutimes(fd, times, () => futimesAt(fd, times)),
     true,
   );
 }
@@ -496,17 +485,21 @@ const op = {
     );
   },
   writeFile: (r: ReturnType<typeof at.writeFile>) => {
+    const fast = batched.batchedWriteFile(r, () =>
+      writeFileSync(r.path as string, r.bytes as Uint8Array, { flag: r.flag, mode: r.mode }),
+    );
+    if (fast !== null) return fast;
     const checks = writeChecks(r, () => closeSync(openSync(r.path as string, r.flag, r.mode)));
     return ioTurn(() => {
       const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
       const data = checks.again(bytes);
-      // A caller's fd: Node's `writeAll` writes once even zero bytes (a read-only fd: `EBADF`).
       if (typeof r.path === 'number' && data.byteLength === 0) writeSync(r.path, data);
       else writeFileSync(r.path as string, data, { flag: r.flag, mode: r.mode });
     }, checks);
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
-  mkdir: (r: ReturnType<typeof at.mkdir>) => () => mkdirSync(r.path, r, true),
+  mkdir: (r: ReturnType<typeof at.mkdir>) =>
+    batched.batchedMkdir(r.path, r.recursive === true, r.mode, () => mkdirSync(r.path, r, true)),
   rm: (r: ReturnType<typeof at.rm>) => () => rmLater(r.path, r),
   rmdir: rmdirLater,
   stat: (r: ReturnType<typeof at.stat>) => () => {
@@ -548,12 +541,10 @@ export const promises = {
   mkdir: promised((path: unknown, options?: unknown) => op.mkdir(at.mkdir(path, options, true))),
   rm: promised((path: unknown, options?: unknown) => op.rm(at.rm(path, options))),
   rmdir: promised((path: unknown, options?: unknown) => op.rmdir(at.rmdir(path, options, true))),
-  unlink: promised((path: unknown) =>
-    (
-      (p) => () =>
-        unlinkSync(p)
-    )(validatedPath(path)),
-  ),
+  unlink: promised((path: unknown) => {
+    const p = validatedPath(path);
+    return batched.batchedUnlink(p, () => unlinkSync(p));
+  }),
   stat: promised((path: unknown, options?: unknown) =>
     op.stat(at.stat(path, options, true, false)),
   ),
@@ -575,16 +566,18 @@ export const promises = {
   ),
   access: promised(members.accessProbe),
   copyFile: promised((src: unknown, dest: unknown, mode?: unknown) =>
-    (
-      (s, d) => () =>
-        copyFileSync(s, d, (mode ?? 0) as number)
-    )(validatedPath(src, 'src'), validatedPath(dest, 'dest')),
+    batched.batchedCopyFile(
+      validatedPath(src, 'src'),
+      validatedPath(dest, 'dest'),
+      (mode ?? 0) as number,
+      () =>
+        copyFileSync(validatedPath(src, 'src'), validatedPath(dest, 'dest'), (mode ?? 0) as number),
+    ),
   ),
   rename: promised((from: unknown, to: unknown) =>
-    (
-      (s, d) => () =>
-        renameSync(s, d)
-    )(validatedPath(from, 'oldPath'), validatedPath(to, 'newPath')),
+    batched.batchedRename(validatedPath(from, 'oldPath'), validatedPath(to, 'newPath'), () =>
+      renameSync(validatedPath(from, 'oldPath'), validatedPath(to, 'newPath')),
+    ),
   ),
   cp: promised((src: unknown, dest: unknown, options?: unknown) =>
     op.cp(at.cp(src, dest, options)),
@@ -632,10 +625,15 @@ export function readFile(p: unknown, options: unknown, cb?: unknown): void {
 }
 
 export function open(p: PathLike, ...rest: unknown[]): void {
-  // Node's open: the callback is the last argument.
   const done = cbOf(rest[rest.length - 1]);
   const [flags, mode] = rest.slice(0, -1);
-  deliver(done, inTurn(openSync)(p, (flags ?? 'r') as OpenFlags, mode as number | undefined));
+  const ps = typeof p === 'object' && p !== null ? pathToString(p) : (p as string);
+  deliver(
+    done,
+    batched.batchedOpen(ps, (flags ?? 'r') as OpenFlags, mode as number | undefined, () =>
+      openSync(ps, (flags ?? 'r') as OpenFlags, mode as number | undefined),
+    ),
+  );
 }
 
 export function close(fd: number, cb?: unknown): void {
@@ -713,7 +711,7 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
 export function write(fd: number, data: Uint8Array | string, ...args: unknown[]): void {
   validatedFd(fd);
   let [offset, length, position, callback] = args;
-  let run: () => number;
+  let turn: Promise<number>;
   if (typeof data !== 'string') {
     callback = callback || position || length || offset;
     if (typeof offset === 'object')
@@ -727,7 +725,7 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
     const pos = writePositionOf(position);
     checkedSliceBounds(data, at, len);
     const bytes = heldAtCall(data, at, len, 'fs.write');
-    run = () => writeSync(fd, bytes(), 0, len, pos);
+    turn = batched.batchedFdWrite(fd, bytes, len, pos, () => writeSync(fd, bytes(), 0, len, pos));
   } else {
     if (typeof position !== 'function') {
       if (typeof offset === 'function') [position, offset] = [offset, null];
@@ -737,10 +735,10 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
     callback = position;
     const pos = writePositionOf(offset);
     const encoding = (typeof length === 'string' ? length : 'utf8') as Encoding;
-    run = () => writeSync(fd, data, pos, encoding);
+    turn = ioTurn(() => writeSync(fd, data, pos, encoding));
   }
   const done = cbOf(callback) as WriteCallback;
-  ioTurn(run).then(
+  turn.then(
     (bytesWritten) => runNodeCallback(done, null, bytesWritten, data),
     (e) => runNodeCallback(done, e as NodeJS.ErrnoException),
   );
@@ -792,8 +790,7 @@ export function readdir(p: unknown, options: unknown, cb?: unknown): void {
 
 export function mkdir(p: unknown, options: unknown, cb?: unknown): void {
   const r = at.mkdir(p, typeof options === 'function' ? undefined : options, false);
-  // `recursive`: the first directory made (or `undefined`) is the callback's value.
-  deliver(cbOf(typeof options === 'function' ? options : cb), ioTurn(op.mkdir(r)), !r.recursive);
+  deliver(cbOf(typeof options === 'function' ? options : cb), op.mkdir(r), !r.recursive);
 }
 
 export function stat(p: unknown, options: unknown, cb?: unknown): void {
@@ -809,11 +806,10 @@ export function lstat(p: unknown, options: unknown, cb?: unknown): void {
 }
 
 export function unlink(p: unknown, cb: unknown): void {
-  const done = cbOf(cb);
-  const path = validatedPath(p);
+  const [done, path] = [cbOf(cb), validatedPath(p)];
   deliver(
     done,
-    ioTurn(() => unlinkSync(path)),
+    batched.batchedUnlink(path, () => unlinkSync(path)),
     true,
   );
 }
@@ -857,11 +853,10 @@ export function access(p: unknown, mode: unknown, cb?: unknown): void {
 
 export function copyFile(src: unknown, dst: unknown, mode: unknown, cb?: unknown): void {
   const [m, done] = typeof mode === 'function' ? [0, mode] : [mode, cb];
-  const s = validatedPath(src, 'src');
-  const d = validatedPath(dst, 'dest');
+  const [s, d, mm] = [validatedPath(src, 'src'), validatedPath(dst, 'dest'), (m ?? 0) as number];
   deliver(
     cbOf(done),
-    ioTurn(() => copyFileSync(s, d, (m ?? 0) as number)),
+    batched.batchedCopyFile(s, d, mm, () => copyFileSync(s, d, mm)),
     true,
   );
 }

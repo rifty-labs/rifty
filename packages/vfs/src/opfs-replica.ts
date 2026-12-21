@@ -1,16 +1,21 @@
 import { VfsError } from './errors.ts';
 import { type OpfsErrorContext, mapOpfsError } from './opfs-errors.ts';
-import { OpfsReplicaStore } from './opfs-replica-store.ts';
-import type { ReplicaAdmissionEvent } from './opfs-replica-types.ts';
-import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
+import type { OpfsLayoutIssue, ReplicaAdmissionEvent } from './opfs-replica-types.ts';
+import { OpfsReplicaWalStore } from './opfs-replica-wal.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { chunkedFileStream } from './opfs.ts';
 import { normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
 
+interface ReadableReplicaStore {
+  readFile(path: string): Promise<Uint8Array<ArrayBuffer>>;
+  stat(path: string): Promise<VfsStat>;
+  readdir(path: string): Promise<readonly VfsDirent[]>;
+}
+
 class ReplicaVfs implements Vfs {
   constructor(
-    private readonly store: OpfsReplicaStore,
+    private readonly store: ReadableReplicaStore,
     private readonly sync: () => OpfsFsSync,
   ) {}
 
@@ -110,7 +115,7 @@ export async function createReplicaPair(
   readonly fsSync: OpfsFsSync;
   readonly layoutIssue?: OpfsLayoutIssue;
 }> {
-  const { store, images } = await OpfsReplicaStore.open(
+  const { store, images } = await OpfsReplicaWalStore.open(
     root,
     options.ioReportTimeoutMs,
     options.onAdmission,
@@ -118,7 +123,12 @@ export async function createReplicaPair(
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {
-    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage: images });
+    fsSync = new OpfsFsSync(root, vfs, {
+      ...options,
+      replica: store,
+      initialImage: images,
+      coalesceMs: 150,
+    });
   } catch (error) {
     store.closeAfter(Promise.resolve());
     throw error;

@@ -32,6 +32,10 @@ export interface ReplicaPersistence {
     records: readonly ReplicaRecord[],
     capture: () => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }>;
+  /** O(1) rename-only batch fast path (Prototype Replica v2 WAL). */
+  commitRenames?(
+    renames: readonly { readonly from: string; readonly to: string }[],
+  ): Promise<{ readonly base: boolean }>;
   closeAfter(settled: Promise<void>): void;
 }
 

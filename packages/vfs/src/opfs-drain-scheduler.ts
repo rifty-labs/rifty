@@ -48,6 +48,7 @@ export interface PersistOperation {
   readonly paths: readonly string[];
   readonly op: PersistOperationKind;
   readonly sequence: number;
+  readonly renamePair?: { readonly from: string; readonly to: string };
 }
 
 /** One REAL progress snapshot of an observed flush watermark (ADR-0359). */
@@ -241,14 +242,65 @@ export class OpfsDrainScheduler {
   private readonly progressObservers = new Set<WatermarkProgressObserver>();
   private readonly hooks: DrainSchedulerHooks;
   private batchScheduled = false;
+  private coalesceTimer: { clear(): void } | null = null;
+  private coalesceFirstAt = 0;
+  private flushImmediate = false;
   readonly dirHandles = new DrainDirHandleCache();
 
   constructor(
     hooks: DrainSchedulerHooks,
     readonly reportTimeoutMs = PERSIST_OPERATION_REPORT_TIMEOUT_MS,
     private readonly batch?: (operations: readonly PersistOperation[]) => Promise<void>,
+    private readonly coalesceMs = 0,
   ) {
     this.hooks = hooks;
+  }
+
+  private scheduleBatchAdmit(): void {
+    if (this.activeCount > 0 || this.ready.length === 0) return;
+    if (this.coalesceMs <= 0 || this.flushImmediate) {
+      if (this.coalesceTimer) {
+        this.coalesceTimer.clear();
+        this.coalesceTimer = null;
+      }
+      this.coalesceFirstAt = 0;
+      if (!this.batchScheduled) {
+        this.batchScheduled = true;
+        queueMicrotask(() => {
+          this.batchScheduled = false;
+          this.admit();
+        });
+      }
+      return;
+    }
+    const now = performance.now();
+    if (this.coalesceFirstAt === 0) this.coalesceFirstAt = now;
+    if (this.ready.length >= 4096 || now - this.coalesceFirstAt >= 1500) {
+      if (this.coalesceTimer) {
+        this.coalesceTimer.clear();
+        this.coalesceTimer = null;
+      }
+      this.coalesceFirstAt = 0;
+      this.admit();
+      return;
+    }
+    if (this.coalesceTimer) this.coalesceTimer.clear();
+    this.coalesceTimer = armTimer(() => {
+      this.coalesceTimer = null;
+      this.coalesceFirstAt = 0;
+      this.admit();
+    }, this.coalesceMs);
+  }
+
+  private flushCoalesced(): void {
+    if (!this.batch) return;
+    if (this.coalesceTimer) {
+      this.coalesceTimer.clear();
+      this.coalesceTimer = null;
+    }
+    this.coalesceFirstAt = 0;
+    this.flushImmediate = true;
+    if (this.activeCount === 0 && this.ready.length > 0) this.admit();
   }
 
   /** Enqueues one persist op. A ready op with a free lane starts
@@ -258,6 +310,7 @@ export class OpfsDrainScheduler {
     kind: PersistOperationKind,
     paths: readonly string[],
     run?: (operation: PersistOperation) => Promise<void>,
+    renamePair?: { readonly from: string; readonly to: string },
   ): void {
     if ((this.batch === undefined) === (run === undefined))
       throw new Error('OPFS drain requires exactly one execution mode');
@@ -268,7 +321,12 @@ export class OpfsDrainScheduler {
     // observe; extra fresh resolutions are always admissible).
     if (structural && !this.batch) this.dirHandles.clear();
     this.sequence += 1;
-    const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
+    const operation: PersistOperation = {
+      paths: [...paths],
+      op: kind,
+      sequence: this.sequence,
+      ...(renamePair ? { renamePair } : {}),
+    };
     let settleOp!: ScheduledOp['settleOp'];
     const settled = new Promise<Awaited<ScheduledOp['settled']>>((resolve) => {
       settleOp = resolve;
@@ -294,13 +352,7 @@ export class OpfsDrainScheduler {
       for (const path of operation.paths) this.registry.set(path, op);
       this.ready.push(op);
       this.reportCapacityStarved();
-      if (!this.batchScheduled && this.activeCount === 0) {
-        this.batchScheduled = true;
-        queueMicrotask(() => {
-          this.batchScheduled = false;
-          this.admit();
-        });
-      }
+      this.scheduleBatchAdmit();
       return;
     }
     const deps = this.collectDependencies(op);
@@ -341,6 +393,7 @@ export class OpfsDrainScheduler {
   /** Bounded reporting barrier over every op enqueued so far — the flush()
    * contract (never rejects; timed-out lanes release reporting only). */
   reportingBarrier(): Promise<void> {
+    this.flushCoalesced();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
     return Promise.allSettled(barriers).then(() => undefined);
@@ -364,6 +417,7 @@ export class OpfsDrainScheduler {
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
   settledBarrier(): Promise<void> {
+    this.flushCoalesced();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
     return Promise.all(barriers).then(() => undefined);
@@ -373,6 +427,7 @@ export class OpfsDrainScheduler {
   async afterMutations(apply: () => void): Promise<void> {
     const before = this.sequence;
     apply();
+    this.flushCoalesced();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
     const results = await Promise.all(admitted.map((op) => op.settled));
     for (const result of results) if (!result.ok) throw result.error;
@@ -516,8 +571,13 @@ export class OpfsDrainScheduler {
     }
     // Drain idle — the dir-handle cache dies with its drain (ADR-0358).
     if (this.pending.size === 0 && !this.batch) this.dirHandles.clear();
+    if (this.pending.size === 0) this.flushImmediate = false;
     this.notifyProgress(ops, succeeded);
-    this.admit();
+    if (this.batch && this.coalesceMs > 0 && !this.flushImmediate) {
+      this.scheduleBatchAdmit();
+    } else {
+      this.admit();
+    }
   }
 
   /** One synchronous snapshot per settle that advances an observer: watermark

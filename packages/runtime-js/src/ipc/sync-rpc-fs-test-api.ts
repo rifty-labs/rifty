@@ -1,4 +1,11 @@
-import { FS_METHODS, decodeFsWriteRangeRequest } from './fs-rpc-protocol.ts';
+import {
+  FS_METHODS,
+  decodeFsBatchRequest,
+  decodeFsMkdirpRequest,
+  decodeFsOpenRequest,
+  decodeFsWriteChunkRequest,
+  decodeFsWriteRangeRequest,
+} from './fs-rpc-protocol.ts';
 import {
   type SyncBinaryCall,
   type SyncCall,
@@ -26,6 +33,10 @@ export function fsTestSyncApi(call: SyncCall): FsTestSyncApi {
         });
       }
       if (method === FS_METHODS.writeRange) return call(method, decodeFsWriteRangeRequest(payload));
+      if (method === FS_METHODS.writeChunk) return call(method, decodeFsWriteChunkRequest(payload));
+      if (method === FS_METHODS.open) return call(method, decodeFsOpenRequest(payload));
+      if (method === FS_METHODS.mkdirp) return call(method, decodeFsMkdirpRequest(payload));
+      if (method === FS_METHODS.batch) return call(method, decodeFsBatchRequest(payload));
       return call(method, {
         path: new TextDecoder('utf-8', { fatal: true }).decode(payload),
       });

@@ -11,6 +11,7 @@
  */
 import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
+import { tryFastRename } from './links-fast.ts';
 import { type AskedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
@@ -483,6 +484,7 @@ export class LinkResolvingFsSync implements FsSync {
    * directory (`ENOTDIR`).
    */
   rename(from: AskedPath, to: AskedPath): void {
+    if (tryFastRename(this.store, from, to)) return;
     // Keep the walked parents: a destination spelled under the source can land beside it.
     const src = this.canonical(from.entry, false);
     const dst = this.canonical(to.entry, false);

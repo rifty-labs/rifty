@@ -6,7 +6,7 @@
  */
 import { VfsError } from '@riftydev/vfs/internal';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { asked, followedPath, linked, resolvePath } from './fs-path.ts';
+import { asked, followedPath, linked, resolvePath, slashed } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 
 const EXCL = 1;
@@ -19,16 +19,21 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
   const store = syncMirror();
   const at = <T>(op: () => T): T => withSyscall('copyfile', src, op, dst);
   const srcAbs = at(() => resolvePath(src));
-  // Source is opened before COPYFILE_EXCL checks the destination: a missing
-  // source reports ENOENT/copyfile even when dst already exists (or is empty).
-  const from = at(() => store.statSync(followedPath(src)));
   const dest = at(() => asked(dst));
   const excl = (mode & EXCL) !== 0;
   if ((mode & FICLONE_FORCE) === 0) {
-    // ADR-0090: native VFS copy (single regular file; dst mtime=now), opened as vfs `create`.
+    // Non-exclusive plain copy: store.copyFileSync validates src first (1 RPC instead of 2).
+    if (!excl && !dest.slashed && !slashed(src)) {
+      at(() => linked().create(dest, (path) => store.copyFileSync(srcAbs, path), false));
+      return;
+    }
+    // Source is opened before COPYFILE_EXCL checks the destination: a missing
+    // source reports ENOENT/copyfile even when dst already exists (or is empty).
+    at(() => store.statSync(followedPath(src)));
     at(() => linked().create(dest, (path) => store.copyFileSync(srcAbs, path), excl));
     return;
   }
+  const from = at(() => store.statSync(followedPath(src)));
   const cloned = at(() =>
     linked().create(
       dest,

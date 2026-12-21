@@ -40,6 +40,11 @@ export interface PackageMutationExecutor {
     mutate: (preflight?: VfsPathPreflight) => Promise<T>,
     preflight?: PackageEditPreflight<T>,
   ): Promise<T>;
+  /** Synchronous fast path when FIFO is idle and intents have zero stamp/package impact. */
+  trySyncGuardedMutation?<T>(
+    intents: readonly VfsMutationIntent[],
+    mutate: () => T,
+  ): { readonly ran: true; readonly value: T } | { readonly ran: false };
   reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
   packageJsonEdit<T>(
     target: PackageMutationTarget,
@@ -99,6 +104,37 @@ export function createPackageMutationExecutor(
   };
 
   return {
+    trySyncGuardedMutation: <T>(intents: readonly VfsMutationIntent[], mutate: () => T) => {
+      if (!options.packages.isIdle?.()) return { ran: false as const };
+      const stamps = options.fs.installStampPaths;
+      if (stamps === undefined || stamps.size > 0 || !options.fs.isLinkFreePath) {
+        return { ran: false as const };
+      }
+      for (const intent of intents) {
+        if (intent.kind === 'replace' || intent.kind === 'replace-contents') {
+          return { ran: false as const };
+        }
+      }
+      assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
+      for (const intent of intents) {
+        const follow = FOLLOWS_FINAL.has(intent.kind);
+        if ('path' in intent) {
+          if (!options.fs.isLinkFreePath(intent.path, follow)) return { ran: false as const };
+        } else if (
+          !options.fs.isLinkFreePath(intent.sourcePath, follow) ||
+          !options.fs.isLinkFreePath(intent.targetPath, follow)
+        ) {
+          return { ran: false as const };
+        }
+      }
+      const projects = options.packages.knownProjects?.() ?? [];
+      for (const project of projects) {
+        if (classifyVfsMutationIntentsPackageImpact(intents, project.root) !== 'none') {
+          return { ran: false as const };
+        }
+      }
+      return { ran: true as const, value: mutate() };
+    },
     guardedMutation: <T>(
       intents: PackageMutationIntents,
       mutate: (preflight?: VfsPathPreflight) => Promise<T>,
@@ -288,6 +324,17 @@ function addPathDerivedStampRoots(path: string, roots: Set<string>): void {
 
 function scanStampRoots(fs: FsSync, path: string, roots: Set<string>): void {
   const normalized = normalizePath(path);
+  const stampPaths = (fs as Partial<OwnerVfsAuthority>).installStampPaths;
+  if (stampPaths !== undefined) {
+    if (stampPaths.size === 0) return;
+    const prefix = normalized === '/' ? '/' : `${normalized}/`;
+    for (const stamp of stampPaths) {
+      if (stamp === normalized || stamp.startsWith(prefix)) {
+        roots.add(dirname(dirname(stamp)));
+      }
+    }
+    return;
+  }
   // The entry itself: a link (to a package dir, say) is never walked into (ADR-0596).
   const stat = lstatOrNull(fs, normalized);
   if (!stat || stat.isSymbolicLink === true) return;

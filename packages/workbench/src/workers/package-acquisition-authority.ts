@@ -149,6 +149,10 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     return [...this.#knownProjects.values()];
   }
 
+  isIdle(): boolean {
+    return !this.#draining && this.#queue.length === 0;
+  }
+
   #rememberProject(project: PackageAcquisitionProject): void {
     const root = normalizeSchedulingRoot(project.root);
     this.#knownProjects.set(root, Object.freeze({ ...project, root }));

@@ -12,12 +12,19 @@ import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import type { FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
 import { guardVfsMutations } from '@riftydev/vfs/internal';
 import { linkStore, retainOwner } from '@riftydev/vfs/internal';
+import { executeFastMkdirp, executeFastOpen, executeFsBatch } from './fs-handlers-batch.ts';
 import {
   FS_METHODS,
   type FsStatShape,
+  OPEN_FLAG_CREATE,
+  OPEN_FLAG_TRUNC,
   base64ToBytes,
+  decodeFsBatchRequest,
+  decodeFsMkdirpRequest,
+  decodeFsOpenRequest,
   decodeFsPathRequest,
   decodeFsReadRangeRequest,
+  decodeFsWriteChunkRequest,
   decodeFsWriteRangeRequest,
 } from './fs-rpc-protocol.ts';
 import { readFileHeadReplyOf } from './sync-rpc-fs.ts';
@@ -109,25 +116,28 @@ export function installRuntimeJsFsHandlers(
     { decodeBinaryRequest: decodeFsReadRangeRequest },
   );
 
-  // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
-  // TODO(backlog: perf/fs-rpc-chunk-perf) — base64 inflation
-  dispatcher.register(FS_METHODS.writeChunk, (p): null | Promise<null> => {
-    const r = obj(p);
-    const path = str(r, 'path');
-    const incoming = base64ToBytes(str(r, 'b64'));
-    const truncate = r.truncate === true;
-    const mode = modeOf(r);
-    return applyMutation(mutationGuard, { kind: 'write', path }, () => {
-      const vfs = getVfs();
-      if (truncate) {
-        vfs.writeFileSync(path, incoming, mode);
-      } else if (vfs.existsSync(path)) {
-        vfs.writeFileRangeSync(path, incoming, null);
-      } else {
-        vfs.writeFileSync(path, incoming, mode);
-      }
-    });
-  });
+  // Write: accepts binary payload (fast path) or legacy base64 JSON.
+  dispatcher.register(
+    FS_METHODS.writeChunk,
+    (p): null | Promise<null> => {
+      const r = obj(p);
+      const path = str(r, 'path');
+      const incoming = r.data instanceof Uint8Array ? r.data : base64ToBytes(str(r, 'b64'));
+      const truncate = r.truncate === true;
+      const mode = modeOf(r);
+      return applyMutation(mutationGuard, { kind: 'write', path }, () => {
+        const vfs = getVfs();
+        if (truncate) {
+          vfs.writeFileSync(path, incoming, mode);
+        } else if (vfs.existsSync(path)) {
+          vfs.writeFileRangeSync(path, incoming, null);
+        } else {
+          vfs.writeFileSync(path, incoming, mode);
+        }
+      });
+    },
+    { decodeBinaryRequest: decodeFsWriteChunkRequest },
+  );
 
   // ADR-0576 §2: one positional store call per exchange; replies the offset after the bytes.
   dispatcher.register(
@@ -242,4 +252,46 @@ export function installRuntimeJsFsHandlers(
       getVfs().lutimesSync(path, atimeMs, mtimeMs);
     });
   });
+
+  dispatcher.register(
+    FS_METHODS.open,
+    (p) => {
+      const req = p as ReturnType<typeof decodeFsOpenRequest>;
+      const mutates = (req.flags & (OPEN_FLAG_CREATE | OPEN_FLAG_TRUNC)) !== 0;
+      return mutates
+        ? guardVfsMutations(mutationGuard, [{ kind: 'write', path: req.path }], () =>
+            executeFastOpen(getVfs(), req),
+          )
+        : executeFastOpen(getVfs(), req);
+    },
+    { decodeBinaryRequest: decodeFsOpenRequest },
+  );
+
+  dispatcher.register(
+    FS_METHODS.mkdirp,
+    (p): string | null | Promise<string | null> => {
+      const req = p as ReturnType<typeof decodeFsMkdirpRequest>;
+      // Fast read-only probe: already-existing dir skips mutationGuard completely.
+      const vfs = getVfs();
+      try {
+        const st = vfs.lstatSync(req.path);
+        if (st.isSymbolicLink !== true && st.isDirectory) return null;
+      } catch {
+        // Missing or link: run under mutationGuard.
+      }
+      return guardVfsMutations(mutationGuard, [{ kind: 'mkdir', path: req.path }], () => {
+        return executeFastMkdirp(getVfs(), req).first;
+      });
+    },
+    { decodeBinaryRequest: decodeFsMkdirpRequest },
+  );
+
+  dispatcher.register(
+    FS_METHODS.batch,
+    (p, caller) => {
+      const { ops } = p as ReturnType<typeof decodeFsBatchRequest>;
+      return executeFsBatch(getVfs, mutationGuard, ops, caller?.detached);
+    },
+    { decodeBinaryRequest: decodeFsBatchRequest },
+  );
 }

@@ -15,11 +15,16 @@ import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
   FS_METHODS,
   FS_RPC_CHUNK,
+  type FsBatchItemReply,
+  type FsBatchOp,
   type FsStatShape,
-  bytesToBase64,
   decodeReadFileHead,
+  encodeFsBatchRequest,
+  encodeFsMkdirpRequest,
+  encodeFsOpenRequest,
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
+  encodeFsWriteChunkRequest,
   encodeFsWriteRangeRequest,
   encodeReadFileHead,
 } from './fs-rpc-protocol.ts';
@@ -204,23 +209,48 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     if (data.length === 0) {
-      this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true, mode });
+      this.callFsBinary(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest(path, data, 0, true, mode),
+      );
       return;
     }
     let offset = 0;
     let first = true;
     while (offset < data.length) {
       const slice = data.subarray(offset, offset + FS_RPC_CHUNK);
-      this.callFs(FS_METHODS.writeChunk, {
-        path,
-        b64: bytesToBase64(slice),
-        offset,
-        truncate: first,
-        mode: first ? mode : undefined,
-      });
+      this.callFsBinary(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest(path, slice, offset, first, first ? mode : undefined),
+      );
       offset += slice.length;
       first = false;
     }
+  }
+
+  /** Compound 1-RPC link-free open (preflight + create/truncate + realpath); throws ELINK to fall back. */
+  openFastSync(
+    path: string,
+    flags: number,
+    mode: number,
+  ): { readonly real: string; readonly existed: boolean } {
+    return this.callFsBinary(FS_METHODS.open, encodeFsOpenRequest(path, flags, mode)) as {
+      readonly real: string;
+      readonly existed: boolean;
+    };
+  }
+
+  /** Compound 1-RPC link-free mkdir -p returning first created directory or null; throws ELINK to fall back. */
+  mkdirpFastSync(path: string, mode: number): string | null {
+    return this.callFsBinary(FS_METHODS.mkdirp, encodeFsMkdirpRequest(path, mode)) as string | null;
+  }
+
+  /** Batched multi-op binary RPC for concurrent async fs writes in one event-loop turn. */
+  execBatchSync(ops: readonly FsBatchOp[]): readonly FsBatchItemReply[] {
+    return this.callFsBinary(
+      FS_METHODS.batch,
+      encodeFsBatchRequest(ops),
+    ) as readonly FsBatchItemReply[];
   }
 
   /**
