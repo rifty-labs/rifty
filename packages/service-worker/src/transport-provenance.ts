@@ -8,7 +8,7 @@ import {
   SW_PING,
   SW_PONG,
   SW_ROUTING_VERSION,
-  getSwTransportErrorToken,
+  getSwTransportErrorRecord,
   recordSwTransportErrorToken,
 } from './protocol.ts';
 
@@ -21,9 +21,11 @@ export interface SwTokenContainer {
 }
 
 export interface VerifyPreviewUpstreamOptions {
-  /** Controlling SW container; when supplied, ambiguous 502/503 markers trigger one on-demand SW_PING refresh. */
+  /** Controlling SW container; when supplied, verifies controller identity/provenance and refreshes on ambiguous 502/503 markers. */
   readonly container?: SwTokenContainer | null;
-  /** Expected SW preview prefix when refreshing via SW_PING; omitted accepts any valid prefix. */
+  /** Controller observed BEFORE `fetch()` started; if `container.controller` changed mid-fetch, rejects (`false`) so the caller re-probes. */
+  readonly controllerBefore?: SwTokenController | null;
+  /** Expected SW preview prefix when verifying/refreshing via SW_PING; omitted accepts any valid prefix. */
   readonly previewPrefix?: string;
   /** Bound for the on-demand SW_PING refresh (ms). Default 2_000. */
   readonly timeoutMs?: number;
@@ -34,20 +36,20 @@ const DEFAULT_REFRESH_TIMEOUT_MS = 2_000;
 
 /**
  * Classify a preview probe response as real upstream vs rifty transport error,
- * refreshing the controlling SW's per-SW-instance nonce on demand when a
- * 502/503 carries an unrecognized `x-rifty-preview-error` marker (handles SW
- * idle-thread termination/restart under the same `controller` identity and
- * mid-session `controllerchange`) without extra pings on the happy path.
- * Any uncertain refresh outcome (missing/changed controller, stale SW, timeout,
- * abort) returns `false` so readiness never invents LIVE.
+ * verifying controller identity (before/after fetch) and refreshing the
+ * controlling SW's per-SW-instance nonce on demand when the controller is
+ * unverified or a 502/503 carries an unrecognized `x-rifty-preview-error`
+ * marker (handles SW idle-thread restarts, double-rotation mid-probe, and
+ * mid-session `controllerchange`) with zero extra pings on the proven happy path.
+ * Any aborted, rotated, or uncertain outcome returns `false` so readiness never
+ * invents LIVE.
  */
 export async function verifyPreviewUpstreamResponse(
   response: Pick<Response, 'status' | 'headers'>,
   options?: VerifyPreviewUpstreamOptions,
 ): Promise<boolean> {
+  if (options?.signal?.aborted) return false;
   if (!(response.status >= 100)) return false;
-  if (response.status !== 502 && response.status !== 503) return true;
-  const marker = response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER);
   if (options === undefined || options.container === undefined) {
     return isPreviewUpstreamResponse(response);
   }
@@ -55,29 +57,53 @@ export async function verifyPreviewUpstreamResponse(
   if (container === null) return false;
   const controller = container.controller;
   if (controller === null) return false;
-
-  const cached = getSwTransportErrorToken(controller);
-  if (cached !== undefined && cached !== '') {
-    if (marker === null || marker === '') return true;
-    if (marker === cached) return false;
-    // Non-empty marker !== cached token: either the SW thread restarted under
-    // the same controller (new per-instance token) or a guest spoofed the header.
+  if (options.controllerBefore !== undefined && controller !== options.controllerBefore) {
+    return false;
   }
 
-  const freshToken = await refreshSwTransportErrorToken(container, controller, options);
-  if (freshToken === null) return false;
-  recordSwTransportErrorToken(controller, freshToken);
-  return isPreviewUpstreamResponse(response, freshToken);
+  const cached = getSwTransportErrorRecord(controller);
+  const cachedToken = cached?.token;
+  const prefixMatches =
+    options.previewPrefix === undefined || cached?.previewPrefix === options.previewPrefix;
+  const proven = cachedToken !== undefined && cachedToken !== '' && prefixMatches;
+
+  if (!proven) {
+    const refreshed = await refreshSwTransportErrorToken(container, controller, options);
+    if (refreshed === null) return false;
+    recordSwTransportErrorToken(controller, refreshed.token, refreshed.previewPrefix);
+    return isPreviewUpstreamResponse(response, refreshed.token);
+  }
+
+  if (response.status !== 502 && response.status !== 503) return true;
+  const marker = response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER);
+  if (marker === null || marker === '') return true;
+  if (marker === cachedToken) return false;
+
+  // Non-empty marker !== cached token: either the SW thread restarted under the
+  // same controller (possibly rotating more than once) or a guest spoofed the header.
+  const refreshed = await refreshSwTransportErrorToken(container, controller, options);
+  if (refreshed === null) return false;
+  recordSwTransportErrorToken(controller, refreshed.token, refreshed.previewPrefix);
+  // If an SW instance rotation actually occurred, never classify this ambiguous
+  // 502/503 as upstream (guards against double rotation A -> B(response) -> C(ping));
+  // warmup/readiness re-probes cleanly against the freshly cached token.
+  if (refreshed.token !== cachedToken) return false;
+  return isPreviewUpstreamResponse(response, refreshed.token);
+}
+
+interface RefreshedSwToken {
+  readonly token: string;
+  readonly previewPrefix: string;
 }
 
 function refreshSwTransportErrorToken(
   container: SwTokenContainer,
   controller: SwTokenController,
   options: VerifyPreviewUpstreamOptions,
-): Promise<string | null> {
+): Promise<RefreshedSwToken | null> {
   if (options.signal?.aborted) return Promise.resolve(null);
   const timeoutMs = options.timeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS;
-  return new Promise<string | null>((resolve) => {
+  return new Promise<RefreshedSwToken | null>((resolve) => {
     let settled = false;
     let channel: MessageChannel;
     try {
@@ -87,14 +113,14 @@ function refreshSwTransportErrorToken(
       return;
     }
 
-    const finish = (token: string | null): void => {
+    const finish = (result: RefreshedSwToken | null): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', onAbort);
       channel.port1.removeEventListener('message', onMessage);
       channel.port1.close();
-      resolve(token);
+      resolve(result);
     };
     const onAbort = (): void => finish(null);
     const onMessage = (event: MessageEvent<unknown>): void => {
@@ -109,7 +135,7 @@ function refreshSwTransportErrorToken(
         finish(null);
         return;
       }
-      finish(extractValidPongToken(event.data, options.previewPrefix));
+      finish(extractValidPong(event.data, options.previewPrefix));
     };
 
     const timer = setTimeout(() => finish(null), timeoutMs);
@@ -132,7 +158,7 @@ function refreshSwTransportErrorToken(
   });
 }
 
-function extractValidPongToken(value: unknown, expectedPreviewPrefix?: string): string | null {
+function extractValidPong(value: unknown, expectedPreviewPrefix?: string): RefreshedSwToken | null {
   if (value === null || typeof value !== 'object') return null;
   const frame = value as Readonly<Record<string, unknown>>;
   if (
@@ -143,12 +169,14 @@ function extractValidPongToken(value: unknown, expectedPreviewPrefix?: string): 
   ) {
     return null;
   }
-  if (expectedPreviewPrefix !== undefined) {
-    const actualPrefix =
-      frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix;
-    if (actualPrefix !== expectedPreviewPrefix) return null;
+  const actualPrefix =
+    frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix;
+  if (typeof actualPrefix !== 'string') return null;
+  if (expectedPreviewPrefix !== undefined && actualPrefix !== expectedPreviewPrefix) {
+    return null;
   }
-  return typeof frame.transportErrorToken === 'string' && frame.transportErrorToken.length > 0
-    ? frame.transportErrorToken
-    : null;
+  if (typeof frame.transportErrorToken !== 'string' || frame.transportErrorToken.length === 0) {
+    return null;
+  }
+  return { token: frame.transportErrorToken, previewPrefix: actualPrefix };
 }

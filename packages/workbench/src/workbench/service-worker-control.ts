@@ -118,7 +118,7 @@ export function proveRiftyServiceWorkerControl(
         }
         const transportErrorToken = matchPongToken(event.data, previewPrefix);
         if (currentController !== controller || transportErrorToken === null) return;
-        recordSwTransportErrorToken(controller, transportErrorToken);
+        recordSwTransportErrorToken(controller, transportErrorToken, previewPrefix);
         finish();
       };
       activeAttempt = { controller, port: channel.port1, onMessage };
@@ -188,10 +188,12 @@ export async function probeControlledPreview(
   url: string,
   signal: AbortSignal,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {
+  const controllerBefore = deps.serviceWorker.controller;
   const res = await deps.fetch(url, { cache: 'no-store', signal });
   await res.body?.cancel().catch(() => {});
   const ok = await verifyPreviewUpstreamResponse(res, {
     container: deps.serviceWorker,
+    controllerBefore,
     previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
     signal,
   });

@@ -530,6 +530,9 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
   expect(observed.revokedFetch.transportError).toBe(observed.swToken);
   expect(observed.revokedWarmup.phase).toBe('unreachable');
   expect(observed.revokedWarmup.completed503).toBeGreaterThanOrEqual(2);
+  expect(observed.revokedWarmup.observed503Markers.length).toBe(
+    observed.revokedWarmup.completed503,
+  );
   expect(observed.revokedWarmup.observed503Markers.every((m) => m === observed.swToken)).toBe(true);
   expect(observed.revokedWarmup.href).toBe('about:blank');
 });

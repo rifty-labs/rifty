@@ -93,7 +93,7 @@ describe('exported constants', () => {
     expect(isPreviewUpstreamResponse(new Response('oops', { status: 500 }), token)).toBe(true);
     expect(isPreviewUpstreamResponse(new Response('real 502', { status: 502 }), token)).toBe(true);
     expect(isPreviewUpstreamResponse(new Response('real 503', { status: 503 }), token)).toBe(true);
-    // Guest-spoofed x-rifty-preview-error headers on any status cannot forge the per-activation SW token.
+    // Guest-spoofed x-rifty-preview-error headers on any status cannot forge the per-SW-instance token.
     for (const status of [200, 403, 502, 503] as const) {
       expect(
         isPreviewUpstreamResponse(

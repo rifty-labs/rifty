@@ -181,22 +181,41 @@ export function createTransportErrorToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function provenTransportErrorTokens(): WeakMap<object, string> {
-  const key = Symbol.for('rifty.service-worker.proven-transport-error-tokens.v1');
-  const host = globalThis as { [key: symbol]: WeakMap<object, string> | undefined };
+interface ProvenSwTokenEntry {
+  readonly token: string;
+  readonly previewPrefix?: string;
+}
+
+function provenTransportErrorTokens(): WeakMap<object, ProvenSwTokenEntry> {
+  const key = Symbol.for('rifty.service-worker.proven-transport-error-tokens.v2');
+  const host = globalThis as { [key: symbol]: WeakMap<object, ProvenSwTokenEntry> | undefined };
   host[key] ??= new WeakMap();
   return host[key];
 }
 
-/** Record the proven per-SW-instance transport-error nonce for an active SW controller. */
-export function recordSwTransportErrorToken(controller: object, token: string): void {
-  provenTransportErrorTokens().set(controller, token);
+/** Record the proven per-SW-instance transport-error nonce (and optional previewPrefix) for an active SW controller. */
+export function recordSwTransportErrorToken(
+  controller: object,
+  token: string,
+  previewPrefix?: string,
+): void {
+  provenTransportErrorTokens().set(
+    controller,
+    previewPrefix === undefined ? { token } : { token, previewPrefix },
+  );
 }
 
 /** Read the proven per-SW-instance transport-error nonce for an active SW controller. */
 export function getSwTransportErrorToken(
   controller: object | null | undefined,
 ): string | undefined {
+  return controller ? provenTransportErrorTokens().get(controller)?.token : undefined;
+}
+
+/** Read the proven per-SW-instance nonce and previewPrefix for an active SW controller. */
+export function getSwTransportErrorRecord(
+  controller: object | null | undefined,
+): ProvenSwTokenEntry | undefined {
   return controller ? provenTransportErrorTokens().get(controller) : undefined;
 }
 

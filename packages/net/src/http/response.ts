@@ -49,6 +49,7 @@ export class ServerResponse extends EventEmitter {
   statusMessage: string | undefined = undefined;
 
   private readonly _headers: Record<string, HeaderValue> = {};
+  private _hasProgressiveHeaders = false;
   private _headersSent = false;
   private _responseFlushed = false;
   private _explicitlyFlushed = false;
@@ -165,6 +166,7 @@ export class ServerResponse extends EventEmitter {
 
   setHeader(name: string, value: string | string[] | number): this {
     if (this._headersSent) throw headersSentError();
+    this._hasProgressiveHeaders = true;
     this._headers[name.toLowerCase()] = value;
     return this;
   }
@@ -206,6 +208,7 @@ export class ServerResponse extends EventEmitter {
    */
   appendHeader(name: string, value: string | string[] | number): this {
     if (this._headersSent) throw headersSentError();
+    this._hasProgressiveHeaders = true;
     const key = name.toLowerCase();
     const existing = this._headers[key];
     if (existing === undefined) {
@@ -254,8 +257,10 @@ export class ServerResponse extends EventEmitter {
     if (this._headersSent) {
       throw headersSentError('write');
     }
-    if (typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 999) {
-      throw Object.assign(new RangeError(`Invalid status code: ${String(status)}`), {
+    const originalStatus = status;
+    const coercedStatus = (status as unknown as number) | 0;
+    if (coercedStatus < 100 || coercedStatus > 999) {
+      throw Object.assign(new RangeError(`Invalid status code: ${String(originalStatus)}`), {
         code: 'ERR_HTTP_INVALID_STATUS_CODE',
       });
     }
@@ -273,63 +278,69 @@ export class ServerResponse extends EventEmitter {
             ? statusMessage
             : undefined;
     }
-    const resolvedMessage =
-      reason !== undefined ? reason : this.statusMessage || STATUS_CODES[status] || 'unknown';
-    if (INVALID_STATUS_MSG_RE.test(resolvedMessage)) {
+    this.statusCode = coercedStatus;
+    if (reason !== undefined) {
+      this.statusMessage = reason;
+    } else if (!this.statusMessage) {
+      this.statusMessage = STATUS_CODES[coercedStatus] || 'unknown';
+    }
+    if (INVALID_STATUS_MSG_RE.test(this.statusMessage)) {
       throw Object.assign(new TypeError('Invalid character in statusMessage'), {
         code: 'ERR_INVALID_CHAR',
       });
     }
-    const extraEntries = parseWriteHeadHeaders(headerArg);
-    const hasProgressive = Object.keys(this._headers).length > 0;
-    if (hasProgressive && extraEntries.length > 0) {
-      const seen = new Set<string>();
-      for (const [key, value] of extraEntries) {
-        const lower = key.toLowerCase();
-        if (!seen.has(lower)) {
-          seen.add(lower);
-          this._headers[lower] = value;
+    let wireHeaders: Headers;
+    if (this._hasProgressiveHeaders) {
+      const parsed = parseProgressiveWriteHeadHeaders(headerArg);
+      if (parsed.kind === 'array') {
+        const seen = new Set<string>();
+        for (const [key, value] of parsed.entries) {
+          const lower = key.toLowerCase();
+          if (!seen.has(lower)) {
+            seen.add(lower);
+            delete this._headers[lower];
+            this._headers[lower] = value;
+          } else {
+            const current = this._headers[lower]!;
+            const merged: Array<string | number> = Array.isArray(current)
+              ? [...current]
+              : [current];
+            if (Array.isArray(value)) merged.push(...value);
+            else merged.push(value);
+            this._headers[lower] = merged;
+          }
+        }
+      } else {
+        for (const [key, value] of parsed.entries) {
+          this._headers[key.toLowerCase()] = value;
+        }
+      }
+      wireHeaders = this.#buildHeaders();
+    } else {
+      const directEntries = parseDirectWriteHeadHeaders(headerArg);
+      wireHeaders = new Headers();
+      for (const [key, value] of directEntries) {
+        if (Array.isArray(value)) {
+          for (const item of value) wireHeaders.append(key, String(item));
         } else {
-          const current = this._headers[lower]!;
-          const merged: Array<string | number> = Array.isArray(current) ? [...current] : [current];
-          if (Array.isArray(value)) merged.push(...value);
-          else merged.push(value);
-          this._headers[lower] = merged;
+          wireHeaders.append(key, String(value));
         }
       }
     }
-    const wireHeaders = hasProgressive ? this.#buildHeaders() : this.#buildHeaders(extraEntries);
-    this.statusCode = status;
-    this.statusMessage = resolvedMessage;
-    this._committedHead = { status, statusText: resolvedMessage, headers: wireHeaders };
+    this._committedHead = {
+      status: coercedStatus,
+      statusText: this.statusMessage,
+      headers: wireHeaders,
+    };
     this._headersSent = true;
     return this;
   }
 
-  #buildHeaders(extraEntries?: ReadonlyArray<readonly [string, HeaderValue]>): Headers {
+  #buildHeaders(): Headers {
     const headers = new Headers();
     for (const [k, v] of Object.entries(this._headers)) {
       if (Array.isArray(v)) for (const item of v) headers.append(k, String(item));
       else headers.set(k, String(v));
-    }
-    if (extraEntries && extraEntries.length > 0) {
-      const seen = new Set<string>();
-      for (const [key, value] of extraEntries) {
-        const lower = key.toLowerCase();
-        if (!seen.has(lower)) {
-          seen.add(lower);
-          if (Array.isArray(value)) {
-            headers.delete(key);
-            for (const item of value) headers.append(key, String(item));
-          } else {
-            headers.set(key, String(value));
-          }
-        } else if (Array.isArray(value)) {
-          for (const item of value) headers.append(key, String(item));
-        } else {
-          headers.append(key, String(value));
-        }
-      }
     }
     return headers;
   }
@@ -612,15 +623,48 @@ function canceled(): Error {
   return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
 }
 
-function parseWriteHeadHeaders(
+function parseProgressiveWriteHeadHeaders(headerArg: OutgoingHttpHeaders | null | undefined): {
+  readonly kind: 'array' | 'object';
+  readonly entries: Array<readonly [string, HeaderValue]>;
+} {
+  const entries: Array<readonly [string, HeaderValue]> = [];
+  if (headerArg === undefined || headerArg === null) return { kind: 'object', entries };
+  if (Array.isArray(headerArg)) {
+    if (headerArg.length % 2 !== 0) {
+      throw Object.assign(
+        new TypeError(`The argument 'headers' is invalid. Received ${JSON.stringify(headerArg)}`),
+        { code: 'ERR_INVALID_ARG_VALUE' },
+      );
+    }
+    for (let i = 0; i < headerArg.length; i += 2) {
+      const rawKey = (headerArg as ReadonlyArray<unknown>)[i];
+      if (typeof rawKey !== 'string') {
+        throw invalidArgType('name', 'string', rawKey);
+      }
+      entries.push(
+        validateHeaderEntry(rawKey, (headerArg as ReadonlyArray<HeaderValue | undefined>)[i + 1]),
+      );
+    }
+    return { kind: 'array', entries };
+  }
+  if (typeof headerArg === 'object') {
+    for (const [key, value] of Object.entries(headerArg)) {
+      if (key === '') continue;
+      entries.push(validateHeaderEntry(key, value));
+    }
+  }
+  return { kind: 'object', entries };
+}
+
+function parseDirectWriteHeadHeaders(
   headerArg: OutgoingHttpHeaders | null | undefined,
 ): Array<readonly [string, HeaderValue]> {
   const entries: Array<readonly [string, HeaderValue]> = [];
   if (headerArg === undefined || headerArg === null) return entries;
   if (Array.isArray(headerArg)) {
     if (headerArg.length > 0 && Array.isArray(headerArg[0])) {
-      for (const item of headerArg as ReadonlyArray<readonly [string, HeaderValue | undefined]>) {
-        entries.push(validateHeaderEntry(String(item[0]), item[1]));
+      for (const item of headerArg as ReadonlyArray<readonly [unknown, HeaderValue | undefined]>) {
+        entries.push(validateHeaderEntry(item[0], item[1]));
       }
       return entries;
     }
@@ -630,9 +674,13 @@ function parseWriteHeadHeaders(
         { code: 'ERR_INVALID_ARG_VALUE' },
       );
     }
-    const flat = headerArg as ReadonlyArray<string | number>;
-    for (let i = 0; i < flat.length; i += 2) {
-      entries.push(validateHeaderEntry(String(flat[i]), flat[i + 1]));
+    for (let i = 0; i < headerArg.length; i += 2) {
+      entries.push(
+        validateHeaderEntry(
+          (headerArg as ReadonlyArray<unknown>)[i],
+          (headerArg as ReadonlyArray<HeaderValue | undefined>)[i + 1],
+        ),
+      );
     }
     return entries;
   }
@@ -645,17 +693,36 @@ function parseWriteHeadHeaders(
 }
 
 function validateHeaderEntry(
-  key: string,
+  key: unknown,
   value: HeaderValue | undefined,
 ): readonly [string, HeaderValue] {
-  if (!HTTP_TOKEN_RE.test(key)) {
-    throw Object.assign(new TypeError(`Header name must be a valid HTTP token ["${key}"]`), {
-      code: 'ERR_INVALID_HTTP_TOKEN',
-    });
+  if (typeof key !== 'string' || !HTTP_TOKEN_RE.test(key)) {
+    throw Object.assign(
+      new TypeError(`Header name must be a valid HTTP token ["${String(key)}"]`),
+      { code: 'ERR_INVALID_HTTP_TOKEN' },
+    );
   }
   if (value === undefined) {
     throw Object.assign(new TypeError(`Invalid value "undefined" for header "${key}"`), {
       code: 'ERR_HTTP_INVALID_HEADER_VALUE',
+    });
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (item === undefined) {
+        throw Object.assign(new TypeError(`Invalid value "undefined" for header "${key}"`), {
+          code: 'ERR_HTTP_INVALID_HEADER_VALUE',
+        });
+      }
+      if (INVALID_STATUS_MSG_RE.test(String(item))) {
+        throw Object.assign(new TypeError(`Invalid character in header content ["${key}"]`), {
+          code: 'ERR_INVALID_CHAR',
+        });
+      }
+    }
+  } else if (INVALID_STATUS_MSG_RE.test(String(value))) {
+    throw Object.assign(new TypeError(`Invalid character in header content ["${key}"]`), {
+      code: 'ERR_INVALID_CHAR',
     });
   }
   return [key, value];

@@ -73,10 +73,13 @@ export function runPreviewFrameWarmup(
       // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the active SW's nonce.
       probe: async (signal) => {
         try {
+          const controllerBefore = host.serviceWorker?.controller ?? null;
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
           return await verifyPreviewUpstreamResponse(res, {
-            ...(host.serviceWorker === undefined ? {} : { container: host.serviceWorker }),
+            ...(host.serviceWorker === undefined
+              ? {}
+              : { container: host.serviceWorker, controllerBefore }),
             signal,
           });
         } catch {

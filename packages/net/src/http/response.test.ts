@@ -492,17 +492,41 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(noProg.getHeader('x-only')).toBeUndefined();
     expect(noProg.getHeaders()).toEqual({});
 
-    // Validation runs before headersSent = true, leaving response recoverable.
+    // Status coercion matches Node 24 (`'403'` and `403.7` -> 403 Forbidden).
+    for (const coerced of ['403' as unknown as number, 403.7]) {
+      const r = new ServerResponse();
+      r.writeHead(coerced, { 'x-c': '1' });
+      r.end('ok');
+      const resp = await r.toResponse();
+      expect(resp.status).toBe(403);
+      expect(resp.statusText).toBe('Forbidden');
+    }
+
+    // setHeader + removeHeader still retains progressive header store mode.
+    const removedProg = new ServerResponse();
+    removedProg.setHeader('x', '1');
+    removedProg.removeHeader('x');
+    removedProg.writeHead(200, { y: 2 });
+    expect(removedProg.getHeaders()).toEqual({ y: 2 });
+
+    // Validation runs before headersSent = true and before mutating _headers.
+    // Note: like Node 24, an invalid statusMessage persists on `res.statusMessage` until cleared.
     const invalid = new ServerResponse();
+    invalid.setHeader('x', '1');
     expect(codeOf(() => invalid.writeHead(99))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
     expect(codeOf(() => invalid.writeHead(1000))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
     expect(codeOf(() => invalid.writeHead(200, 'Bad\r\nReason'))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => invalid.writeHead(200, { 'x-ok': '1' }))).toBe('ERR_INVALID_CHAR');
+    invalid.statusMessage = undefined;
     expect(codeOf(() => invalid.writeHead(200, { 'bad name': '1' }))).toBe(
       'ERR_INVALID_HTTP_TOKEN',
     );
     expect(codeOf(() => invalid.writeHead(200, { 'x-u': undefined }))).toBe(
       'ERR_HTTP_INVALID_HEADER_VALUE',
     );
+    expect(codeOf(() => invalid.writeHead(200, { x: 'a\nb' }))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => invalid.writeHead(200, { x: 'a\x01b' }))).toBe('ERR_INVALID_CHAR');
+    expect(invalid.getHeader('x')).toBe('1');
     expect(invalid.headersSent).toBe(false);
     invalid.writeHead(200, { 'x-ok': '1' });
     invalid.end('recovered');

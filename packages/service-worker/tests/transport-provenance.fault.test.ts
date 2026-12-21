@@ -154,4 +154,104 @@ describe('[fault: provenance-lie] verifyPreviewUpstreamResponse SW token refresh
       }),
     ).toBe(false);
   });
+
+  it('rejects controller replacement mid-fetch (controllerBefore !== controller) without accepting controller A 503', async () => {
+    const controllerA = new FakeController();
+    const controllerB = new FakeController();
+    recordSwTransportErrorToken(controllerA, 'token-a');
+    recordSwTransportErrorToken(controllerB, 'token-b');
+    const container: SwTokenContainer = { controller: controllerB };
+
+    const synthetic503FromA = new Response('No client to serve preview port 5173', {
+      status: 503,
+      headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'token-a' },
+    });
+    expect(
+      await verifyPreviewUpstreamResponse(synthetic503FromA, {
+        container,
+        controllerBefore: controllerA,
+      }),
+    ).toBe(false);
+    expect(controllerB.pings).toBe(0);
+  });
+
+  it('rejects double SW rotation mid-probe (token A -> B on response -> C on ping) and refreshes cache to C', async () => {
+    const controller = new FakeController();
+    const container: SwTokenContainer = { controller };
+    recordSwTransportErrorToken(controller, 'token-a');
+    // SW rotated A -> B (stamped on this 503) and rotated again B -> C before SW_PING lands.
+    controller.responder = (port) => port.postMessage(makePong('token-c'));
+
+    const intermediate503 = new Response('No client to serve preview port 5173', {
+      status: 503,
+      headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'token-b' },
+    });
+    expect(
+      await verifyPreviewUpstreamResponse(intermediate503, {
+        container,
+        controllerBefore: controller,
+      }),
+    ).toBe(false);
+    expect(controller.pings).toBe(1);
+    expect(getSwTransportErrorToken(controller)).toBe('token-c');
+  });
+
+  it('rejects aborted 403/503 and requires controller proof + matching prefix even on 200/403', async () => {
+    const controller = new FakeController();
+    const container: SwTokenContainer = { controller };
+    recordSwTransportErrorToken(controller, 'token-1', '/preview/');
+
+    // Aborted signal fails BEFORE fast paths (zero pings).
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(
+      await verifyPreviewUpstreamResponse(new Response('blocked', { status: 403 }), {
+        container,
+        controllerBefore: controller,
+        signal: aborted.signal,
+      }),
+    ).toBe(false);
+    expect(
+      await verifyPreviewUpstreamResponse(new Response('guest 503', { status: 503 }), {
+        container,
+        controllerBefore: controller,
+        signal: aborted.signal,
+      }),
+    ).toBe(false);
+    expect(controller.pings).toBe(0);
+
+    // Unverified controller on 200/403 triggers SW_PING; stale/wrong-prefix SW rejects!
+    const wrongPrefix = new FakeController();
+    wrongPrefix.responder = (port) =>
+      port.postMessage(makePong('token-other', { previewPrefix: '/other/' }));
+    expect(
+      await verifyPreviewUpstreamResponse(new Response('ok', { status: 200 }), {
+        container: { controller: wrongPrefix },
+        controllerBefore: wrongPrefix,
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(false);
+    expect(wrongPrefix.pings).toBe(1);
+
+    // Valid v8 controller matching prefix proves on demand and accepts 403 (0 extra pings afterwards).
+    const freshV8 = new FakeController();
+    freshV8.responder = (port) =>
+      port.postMessage(makePong('token-v8', { previewPrefix: '/preview/' }));
+    expect(
+      await verifyPreviewUpstreamResponse(new Response('blocked', { status: 403 }), {
+        container: { controller: freshV8 },
+        controllerBefore: freshV8,
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(true);
+    expect(freshV8.pings).toBe(1);
+    expect(
+      await verifyPreviewUpstreamResponse(new Response('blocked', { status: 403 }), {
+        container: { controller: freshV8 },
+        controllerBefore: freshV8,
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(true);
+    expect(freshV8.pings).toBe(1);
+  });
 });

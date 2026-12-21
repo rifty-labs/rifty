@@ -4,7 +4,7 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 
 ## Items
 
-1. ~~`service-worker/preview-blocked-host-hang`~~ — **implementation done — I1 premise rewording pending user decision** (`t3/preview-blocked-host-hang`, I1) —
+1. `service-worker/preview-blocked-host-hang` — **implementation done — I1 premise rewording pending user decision** (`t3/preview-blocked-host-hang`, I1) —
    Hop trace on `a68b13edd` against real Node + Vite 7.3.6 (no `allowedHosts`):
    `HttpServer` → `serveCrossRealmPreview` → `bridgeCrossRealmPreview` → `routePreview`
    already relays Vite's `403` promptly without hanging (the July 2026 PR #112 stall
@@ -28,8 +28,9 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
    `packages/rifty/src/sandbox-service-worker.ts` / `preview-bridge.ts`) + `SW_ROUTING_VERSION = '8'`
    per-SW-instance random `transportErrorToken` on `SW_PONG` (refreshed on demand across
    SW idle restarts via `verifyPreviewUpstreamResponse`, omitted for untrusted ADR-0160
-   preview document clients, unforgeable by upstream HTTP responses) stamped ONLY on
-   rifty-synthesized `502`/`503` responses in `route-preview.ts` (ADR-0265 §Correction).
+   preview document clients, defense-in-depth against accidental/upstream-HTTP header
+   collisions) stamped ONLY on rifty-synthesized `502`/`503` responses in `route-preview.ts`
+   (ADR-0265 §Correction).
    **Slice 2 handoff:** `route-preview.ts` (`channel.port1.onmessage`, lines 122–191)
    remains the single unbounded reply-await when no reply arrives (worker kill, page
    close, lost frame). Transport-error provenance is currently scoped to iframe
@@ -47,7 +48,7 @@ Live plan: index, not store. Frontier = open children with `epic:` backlinks.
 
 ## Open questions
 
-(none — all three slices are specifiable)
+- I1 premise rewording pending user decision (`goal.md:22,37` — `synthesizePreviewUrl` uses `localhost:<port>`, which Vite allows naturally without `allowedHosts`).
 
 ## Out of scope
 
