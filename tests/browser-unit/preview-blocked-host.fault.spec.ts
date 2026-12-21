@@ -19,7 +19,7 @@
  *  3. Natural (zero-injection) cross-realm loopback `http.request` with
  *     `Host: blocked.example:<port>` -> 403 verbatim parity with Node oracle.
  *  4. Revoked preview after close -> SW 503 stamped with the SW's proven
- *     per-activation nonce, so warmup keeps polling (`probes > 1`) and stays
+ *     per-SW-instance nonce, so warmup keeps polling (`probes > 1`) and stays
  *     `unreachable` without navigating to the 503.
  *
  * Test 2 (zero BroadcastChannel patching): a guest Node HTTP server answering
@@ -583,7 +583,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
       statusText: 'Service Unavailable',
       headers: {
         'content-type': 'text/plain; charset=utf-8',
-        // Guest-spoofed header value must NOT fool the proven per-activation SW nonce.
+        // Guest-spoofed header value must NOT fool the proven per-SW-instance nonce.
         'x-rifty-preview-error': 'bridge',
       },
       body: 'upstream-503-guest-maintenance',

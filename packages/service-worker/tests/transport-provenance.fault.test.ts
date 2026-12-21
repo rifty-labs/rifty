@@ -254,4 +254,63 @@ describe('[fault: provenance-lie] verifyPreviewUpstreamResponse SW token refresh
     ).toBe(true);
     expect(freshV8.pings).toBe(1);
   });
+
+  it('rejects marked 503 on unproven controller (cached===undefined, marker B, PONG C) and caches C for next probe', async () => {
+    const controller = new FakeController();
+    const container: SwTokenContainer = { controller };
+    // Controller was unproven before fetch; SW rotated from B (response marker) -> C (PONG).
+    controller.responder = (port) =>
+      port.postMessage(makePong('token-c', { previewPrefix: '/preview/' }));
+
+    const marked503FromB = new Response('No client to serve preview port 5173', {
+      status: 503,
+      headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'token-b' },
+    });
+    expect(
+      await verifyPreviewUpstreamResponse(marked503FromB, {
+        container,
+        controllerBefore: controller,
+        cachedTokenBefore: undefined,
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(false);
+    expect(controller.pings).toBe(1);
+    expect(getSwTransportErrorToken(controller)).toBe('token-c');
+
+    // Genuine guest-spoofed 503 succeeds cleanly on the very next probe against the cached token C.
+    const guestSpoofed503 = new Response('guest maintenance', {
+      status: 503,
+      headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+    });
+    expect(
+      await verifyPreviewUpstreamResponse(guestSpoofed503, {
+        container,
+        controllerBefore: controller,
+        cachedTokenBefore: 'token-c',
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(true);
+    expect(controller.pings).toBe(2);
+  });
+
+  it('rejects marked 503 when a concurrent probe rotated cache to C before response B is classified', async () => {
+    const controller = new FakeController();
+    const container: SwTokenContainer = { controller };
+    // Probe 1 saw token-a before fetch; concurrent Probe 2 already rotated cache to token-c.
+    recordSwTransportErrorToken(controller, 'token-c', '/preview/');
+
+    const marked503FromB = new Response('No client to serve preview port 5173', {
+      status: 503,
+      headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'token-b' },
+    });
+    expect(
+      await verifyPreviewUpstreamResponse(marked503FromB, {
+        container,
+        controllerBefore: controller,
+        cachedTokenBefore: 'token-a',
+        previewPrefix: '/preview/',
+      }),
+    ).toBe(false);
+    expect(controller.pings).toBe(0);
+  });
 });

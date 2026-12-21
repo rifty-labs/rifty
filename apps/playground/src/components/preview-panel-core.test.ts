@@ -146,7 +146,7 @@ describe('preview-panel-core', () => {
         });
       },
     };
-    recordSwTransportErrorToken(controller, token);
+    recordSwTransportErrorToken(controller, token, '/preview/');
     const serviceWorker: SwTokenContainer = { controller };
     for (const resp of [
       () =>
@@ -197,7 +197,7 @@ describe('preview-panel-core', () => {
         });
       },
     };
-    recordSwTransportErrorToken(controller, activeToken);
+    recordSwTransportErrorToken(controller, activeToken, '/preview/');
     const serviceWorker: SwTokenContainer = { controller };
 
     for (const resp of [
@@ -234,6 +234,66 @@ describe('preview-panel-core', () => {
         }),
       ).resolves.toBe('unreachable');
       expect(probes).toBeGreaterThan(1);
+      expect(frames.at(-1)?.srcWrites).toEqual([]);
+    }
+  });
+
+  it('[fault: provenance-lie] rejects controllers advertising a wrong previewPrefix (both cached and refreshed)', async () => {
+    // 1. Cached controller with wrong prefix `/other/` triggers refresh which also advertises `/other/` -> unreachable.
+    const cachedWrong = {
+      pings: 0,
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        this.pings += 1;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/other/',
+          transportErrorToken: 'token-other-1',
+        });
+      },
+    };
+    recordSwTransportErrorToken(cachedWrong, 'token-other-1', '/other/');
+
+    // 2. Uncached controller whose refresh PONG advertises `/other/` -> unreachable.
+    const refreshedWrong = {
+      pings: 0,
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        this.pings += 1;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          previewPrefix: '/other/',
+          transportErrorToken: 'token-other-2',
+        });
+      },
+    };
+
+    for (const controller of [cachedWrong, refreshedWrong]) {
+      let probes = 0;
+      const { host, frames } = makeHost({
+        serviceWorker: { controller },
+        fetchImpl: async () => {
+          probes += 1;
+          return new Response('ok', { status: 200 });
+        },
+      });
+      await expect(
+        runPreviewFrameWarmup('/preview/5173/', host, {
+          warmupTimeoutMs: 80,
+          warmupIntervalMs: 15,
+          probeTimeoutMs: 50,
+          commitTimeoutMs: 50,
+          commitIntervalMs: 15,
+        }),
+      ).resolves.toBe('unreachable');
+      expect(probes).toBeGreaterThan(1);
+      expect(controller.pings).toBeGreaterThan(1);
       expect(frames.at(-1)?.srcWrites).toEqual([]);
     }
   });

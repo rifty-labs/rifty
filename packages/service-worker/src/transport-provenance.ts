@@ -25,6 +25,8 @@ export interface VerifyPreviewUpstreamOptions {
   readonly container?: SwTokenContainer | null;
   /** Controller observed BEFORE `fetch()` started; if `container.controller` changed mid-fetch, rejects (`false`) so the caller re-probes. */
   readonly controllerBefore?: SwTokenController | null;
+  /** Cached per-SW-instance token observed BEFORE `fetch()` started; guards against unproven-controller and concurrent-probe rotation races. */
+  readonly cachedTokenBefore?: string;
   /** Expected SW preview prefix when verifying/refreshing via SW_PING; omitted accepts any valid prefix. */
   readonly previewPrefix?: string;
   /** Bound for the on-demand SW_PING refresh (ms). Default 2_000. */
@@ -39,10 +41,10 @@ const DEFAULT_REFRESH_TIMEOUT_MS = 2_000;
  * verifying controller identity (before/after fetch) and refreshing the
  * controlling SW's per-SW-instance nonce on demand when the controller is
  * unverified or a 502/503 carries an unrecognized `x-rifty-preview-error`
- * marker (handles SW idle-thread restarts, double-rotation mid-probe, and
- * mid-session `controllerchange`) with zero extra pings on the proven happy path.
- * Any aborted, rotated, or uncertain outcome returns `false` so readiness never
- * invents LIVE.
+ * marker (handles SW idle-thread restarts, double-rotation mid-probe,
+ * concurrent-probe cache updates, and mid-session `controllerchange`) with
+ * zero extra pings on the proven happy path. Any aborted, rotated, or
+ * uncertain outcome returns `false` so readiness never invents LIVE.
  */
 export async function verifyPreviewUpstreamResponse(
   response: Pick<Response, 'status' | 'headers'>,
@@ -63,20 +65,35 @@ export async function verifyPreviewUpstreamResponse(
 
   const cached = getSwTransportErrorRecord(controller);
   const cachedToken = cached?.token;
+  const hasCachedTokenBefore = 'cachedTokenBefore' in options;
+  const tokenBefore = hasCachedTokenBefore ? options.cachedTokenBefore : cachedToken;
   const prefixMatches =
     options.previewPrefix === undefined || cached?.previewPrefix === options.previewPrefix;
   const proven = cachedToken !== undefined && cachedToken !== '' && prefixMatches;
+
+  const isTransportStatus = response.status === 502 || response.status === 503;
+  const marker = isTransportStatus ? response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) : null;
+  const hasMarker = marker !== null && marker !== '';
 
   if (!proven) {
     const refreshed = await refreshSwTransportErrorToken(container, controller, options);
     if (refreshed === null) return false;
     recordSwTransportErrorToken(controller, refreshed.token, refreshed.previewPrefix);
-    return isPreviewUpstreamResponse(response, refreshed.token);
+    if (!isTransportStatus || !hasMarker) return true;
+    // Controller was unproven before fetch (missing cache or prefix mismatch): a marked
+    // 502/503 may belong to an earlier SW instance before this refresh -> re-probe against
+    // the freshly cached token so a genuine guest-spoofed 503 succeeds on the next probe.
+    return false;
   }
 
-  if (response.status !== 502 && response.status !== 503) return true;
-  const marker = response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER);
-  if (marker === null || marker === '') return true;
+  if (!isTransportStatus || !hasMarker) return true;
+
+  // A concurrent probe proved or rotated the cache while this fetch was in flight ->
+  // re-probe cleanly instead of comparing a possibly-stale marked 502/503 against the new cache.
+  if (hasCachedTokenBefore && (tokenBefore === undefined || cachedToken !== tokenBefore)) {
+    return false;
+  }
+
   if (marker === cachedToken) return false;
 
   // Non-empty marker !== cached token: either the SW thread restarted under the

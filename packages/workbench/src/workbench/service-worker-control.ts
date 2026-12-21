@@ -4,6 +4,7 @@ import {
   SW_PING,
   SW_PONG,
   SW_ROUTING_VERSION,
+  getSwTransportErrorToken,
   recordSwTransportErrorToken,
   verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
@@ -189,11 +190,13 @@ export async function probeControlledPreview(
   signal: AbortSignal,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {
   const controllerBefore = deps.serviceWorker.controller;
+  const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
   const res = await deps.fetch(url, { cache: 'no-store', signal });
   await res.body?.cancel().catch(() => {});
   const ok = await verifyPreviewUpstreamResponse(res, {
     container: deps.serviceWorker,
     controllerBefore,
+    cachedTokenBefore,
     previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
     signal,
   });

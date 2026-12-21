@@ -509,8 +509,9 @@ describe('ServerResponse — statusMessage Node parity', () => {
     removedProg.writeHead(200, { y: 2 });
     expect(removedProg.getHeaders()).toEqual({ y: 2 });
 
-    // Validation runs before headersSent = true and before mutating _headers.
-    // Note: like Node 24, an invalid statusMessage persists on `res.statusMessage` until cleared.
+    // Validation runs before headersSent = true (matching Node 24's exact incremental mutation
+    // and error precedence: progressive headers apply one-by-one before statusMessage validation;
+    // invalid statusMessage persists until cleared and also rejects implicit flush cleanly).
     const invalid = new ServerResponse();
     invalid.setHeader('x', '1');
     expect(codeOf(() => invalid.writeHead(99))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
@@ -518,18 +519,41 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(codeOf(() => invalid.writeHead(200, 'Bad\r\nReason'))).toBe('ERR_INVALID_CHAR');
     expect(codeOf(() => invalid.writeHead(200, { 'x-ok': '1' }))).toBe('ERR_INVALID_CHAR');
     invalid.statusMessage = undefined;
-    expect(codeOf(() => invalid.writeHead(200, { 'bad name': '1' }))).toBe(
+    expect(codeOf(() => invalid.writeHead(403, 'bad\nreason', { 'bad name': '2' }))).toBe(
       'ERR_INVALID_HTTP_TOKEN',
     );
+    invalid.statusMessage = undefined;
     expect(codeOf(() => invalid.writeHead(200, { 'x-u': undefined }))).toBe(
       'ERR_HTTP_INVALID_HEADER_VALUE',
     );
-    expect(codeOf(() => invalid.writeHead(200, { x: 'a\nb' }))).toBe('ERR_INVALID_CHAR');
-    expect(codeOf(() => invalid.writeHead(200, { x: 'a\x01b' }))).toBe('ERR_INVALID_CHAR');
-    expect(invalid.getHeader('x')).toBe('1');
+    expect(codeOf(() => invalid.writeHead(200, { y: 2, x: 'a\nb' }))).toBe('ERR_INVALID_CHAR');
+    expect(invalid.getHeaders()).toEqual({ x: '1', 'x-ok': '1', y: 2 });
+    expect(codeOf(() => invalid.writeHead(200, ['x', 'a\x01b']))).toBe('ERR_INVALID_CHAR');
+    expect(invalid.getHeader('x')).toBeUndefined();
     expect(invalid.headersSent).toBe(false);
-    invalid.writeHead(200, { 'x-ok': '1' });
+    invalid.writeHead(200, ['', 'skip', 'z', '1']);
+    expect(invalid.getHeaders()).toEqual({ 'x-ok': '1', y: 2, z: '1' });
     invalid.end('recovered');
-    expect((await invalid.toResponse()).headers.get('x-ok')).toBe('1');
+    expect((await invalid.toResponse()).headers.get('z')).toBe('1');
+
+    // Progressive mode allows `undefined` inside array header values (Node's setHeader behavior).
+    const progArrUndef = new ServerResponse();
+    progArrUndef.setHeader('a', '0');
+    progArrUndef.writeHead(200, { q: ['a', undefined] as unknown as string[] });
+    progArrUndef.end();
+    expect((await progArrUndef.toResponse()).headers.get('q')).toBe('a, undefined');
+
+    // Implicit flush recovery after invalid statusMessage leaves headersSent=false and delivers on retry.
+    const implicitRecover = new ServerResponse();
+    expect(codeOf(() => implicitRecover.writeHead(403, 'bad\nreason'))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => implicitRecover.end('x'))).toBe('ERR_INVALID_CHAR');
+    expect(implicitRecover.headersSent).toBe(false);
+    expect(implicitRecover.writableEnded).toBe(false);
+    implicitRecover.statusMessage = 'Forbidden';
+    implicitRecover.end('recovered-body');
+    const recoveredResp = await implicitRecover.toResponse();
+    expect(recoveredResp.status).toBe(403);
+    expect(recoveredResp.statusText).toBe('Forbidden');
+    expect(await recoveredResp.text()).toBe('recovered-body');
   });
 });

@@ -6,7 +6,12 @@
  * component keeps only the DOM/signal bindings (iframe ref, keyed remount,
  * phase signal) and passes them in as a PreviewFrameHost.
  */
-import { type SwTokenContainer, verifyPreviewUpstreamResponse } from '@riftydev/service-worker';
+import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix } from '@riftydev/io';
+import {
+  type SwTokenContainer,
+  getSwTransportErrorToken,
+  verifyPreviewUpstreamResponse,
+} from '@riftydev/service-worker';
 import {
   type PreviewWarmupConfig,
   type PreviewWarmupResult,
@@ -59,6 +64,19 @@ export interface PreviewFrameHost {
   readonly isAlive: () => boolean;
   /** Controlling SW container used to verify/refresh the per-SW-instance nonce on ambiguous 502/503 markers. */
   readonly serviceWorker?: SwTokenContainer | null;
+  /** Expected preview pathname prefix (defaults to prefix parsed from `url`, else `/preview/`). */
+  readonly previewPrefix?: string;
+}
+
+function previewPrefixFromUrl(url: string): string {
+  try {
+    const pathname = new URL(url, 'http://localhost').pathname;
+    const match = /^(.*?\/)\d+(?:\/.*)?$/.exec(pathname);
+    if (match?.[1]) return normalizePreviewPrefix(match[1]);
+  } catch {
+    // Fall back to default preview prefix.
+  }
+  return DEFAULT_PREVIEW_PREFIX;
 }
 
 /** One warm-up run: probe the route, then navigate a FRESH frame and confirm
@@ -68,18 +86,25 @@ export function runPreviewFrameWarmup(
   host: PreviewFrameHost,
   cfg: PreviewWarmupConfig = PREVIEW_WARMUP_CONFIG,
 ): Promise<PreviewWarmupResult> {
+  const expectedPrefix = host.previewPrefix ?? previewPrefixFromUrl(url);
   return runPreviewWarmup(
     {
       // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the active SW's nonce.
       probe: async (signal) => {
         try {
           const controllerBefore = host.serviceWorker?.controller ?? null;
+          const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
           return await verifyPreviewUpstreamResponse(res, {
             ...(host.serviceWorker === undefined
               ? {}
-              : { container: host.serviceWorker, controllerBefore }),
+              : {
+                  container: host.serviceWorker,
+                  controllerBefore,
+                  cachedTokenBefore,
+                  previewPrefix: expectedPrefix,
+                }),
             signal,
           });
         } catch {

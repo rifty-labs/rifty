@@ -6,12 +6,14 @@ import type { ParityCase } from '../../src/types.ts';
  *  - overloads: (status, undefined|null|false, headers), (status, objA, objB) -> objB,
  *    flat array headers, nested [[k, v], ...] pair arrays (direct vs progressive),
  *  - progressive header store semantics: setHeader+removeHeader+writeHead, case-insensitive
- *    object replacement (`{ X: 'a', x: 'b' }`), empty key skip in progressive vs throw in direct,
+ *    object replacement (`{ X: 'a', x: 'b' }`), empty key skip in progressive object & array vs
+ *    throw in direct, `{ q: ['a', undefined] }` allowed in progressive vs throw in direct,
  *    flat-array delete+set key order,
- *  - validation before headersSent = true and before mutating _headers (ERR_HTTP_INVALID_STATUS_CODE,
- *    ERR_INVALID_CHAR on statusMessage + header values `\x01`/`\n`, non-reset statusMessage error,
- *    ERR_INVALID_HTTP_TOKEN, ERR_HTTP_INVALID_HEADER_VALUE, odd array ERR_INVALID_ARG_VALUE,
- *    non-string progressive array key ERR_INVALID_ARG_TYPE),
+ *  - exact Node 24 incremental validation & error precedence before headersSent = true
+ *    (ERR_HTTP_INVALID_STATUS_CODE, progressive header errors before statusMessage check,
+ *    partial mutation on `{ y: 2, x: 'bad\nvalue' }` and `['x', 'bad\nvalue']`,
+ *    implicit-flush recovery after `writeHead(403, 'bad\nreason')`, ERR_INVALID_HTTP_TOKEN,
+ *    ERR_HTTP_INVALID_HEADER_VALUE, ERR_INVALID_CHAR, ERR_INVALID_ARG_VALUE, ERR_INVALID_ARG_TYPE),
  *  - immediate commit (headersSent = true, post-writeHead status/statusMessage mutations ignored,
  *    second writeHead throws ERR_HTTP_HEADERS_SENT),
  *  - sync writeHead+flushHeaders+destroy (delivers 200 head + body ECONNRESET) vs
@@ -24,8 +26,9 @@ const c: ParityCase = {
     'coerce:200|OK|200|OK',
     'overloads:undef-ok|null-ok|false-ok|second|1, 2|9',
     'progressive:2, 3|{"x-a":["2","3"],"z":42}|none:true|{}',
-    'prog-edges:rm={"y":2}|case={"a":"0","x":"b"}|order=["y","x"]|nested=ERR_INVALID_ARG_TYPE:ERR_INVALID_ARG_VALUE|direct-empty=ERR_INVALID_HTTP_TOKEN|direct-case=a, b',
-    'validate:ERR_HTTP_INVALID_STATUS_CODE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_HTTP_TOKEN|ERR_HTTP_INVALID_HEADER_VALUE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_ARG_TYPE|ERR_INVALID_ARG_VALUE|x=1|false',
+    'prog-edges:rm={"y":2}|case={"a":"0","x":"b"}|arr-empty={"a":"0","z":"1"}|arr-undef=a, undefined|{"a":"0","q":["a",null]}|order=["y","x"]|nested=ERR_INVALID_ARG_TYPE:ERR_INVALID_ARG_VALUE|direct-empty=ERR_INVALID_HTTP_TOKEN|direct-case=a, b',
+    'validate:ERR_HTTP_INVALID_STATUS_CODE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_HTTP_TOKEN|ERR_HTTP_INVALID_HEADER_VALUE|ERR_INVALID_CHAR|ERR_INVALID_CHAR|ERR_INVALID_ARG_TYPE|ERR_INVALID_ARG_VALUE|{"x-ok":"1","y":2}|false',
+    'precedence:prog=ERR_INVALID_HTTP_TOKEN|direct=ERR_INVALID_CHAR|implicit=403|Forbidden|ERR_INVALID_CHAR:ERR_INVALID_CHAR:y',
     'commit:403||ERR_HTTP_HEADERS_SENT',
     'destroy:flush=200:ECONNRESET|noflush=req:ECONNRESET',
   ].join('\n'),
@@ -104,6 +107,16 @@ const c: ParityCase = {
           res.writeHead(200, { '': 'skip', X: 'a', x: 'b' });
           res.end(JSON.stringify(res.getHeaders()));
           break;
+        case '/prog-arr-empty':
+          res.setHeader('a', '0');
+          res.writeHead(200, ['', 'v', 'z', '1']);
+          res.end(JSON.stringify(res.getHeaders()));
+          break;
+        case '/prog-arr-undef':
+          res.setHeader('a', '0');
+          res.writeHead(200, { q: ['a', undefined] });
+          res.end(JSON.stringify(res.getHeaders()));
+          break;
         case '/prog-order':
           res.setHeader('x', '1');
           res.setHeader('y', '2');
@@ -135,20 +148,47 @@ const c: ParityCase = {
           const run = (fn) => { try { fn(); codes.push('OK'); } catch (e) { codes.push(e.code); } };
           run(() => res.writeHead(99));
           run(() => res.writeHead(200, 'Bad\\r\\nReason'));
-          // Non-reset statusMessage stays invalid on next writeHead until cleared.
+          // Non-reset statusMessage stays invalid on next writeHead until cleared (x-ok already merged).
           run(() => res.writeHead(200, { 'x-ok': '1' }));
           res.statusMessage = undefined;
           run(() => res.writeHead(200, { 'bad name': '1' }));
           run(() => res.writeHead(200, { 'x-u': undefined }));
-          run(() => res.writeHead(200, { x: 'a\\nb' }));
-          run(() => res.writeHead(200, { x: 'a\\x01b' }));
+          // Progressive object sets y:2 before failing on x:'a\\nb'; flat array deletes x before failing.
+          run(() => res.writeHead(200, { y: 2, x: 'a\\nb' }));
+          run(() => res.writeHead(200, ['x', 'a\\x01b']));
           run(() => res.writeHead(200, [123, 'val']));
           run(() => res.writeHead(200, ['only-key']));
-          const xAfter = res.getHeader('x');
+          const headersAfter = JSON.stringify(res.getHeaders());
           const sent = res.headersSent;
           res.statusCode = 200;
           res.statusMessage = undefined;
-          res.end(codes.join('|') + '|x=' + String(xAfter) + '|' + String(sent));
+          res.end(codes.join('|') + '|' + headersAfter + '|' + String(sent));
+          break;
+        }
+        case '/prec-prog': {
+          res.setHeader('a', '0');
+          let code = 'OK';
+          try { res.writeHead(403, 'bad\\nreason', { 'bad name': '2' }); } catch (e) { code = e.code; }
+          res.statusCode = 200;
+          res.statusMessage = undefined;
+          res.end(code);
+          break;
+        }
+        case '/prec-direct': {
+          let code = 'OK';
+          try { res.writeHead(403, 'bad\\nreason', { 'bad name': '2' }); } catch (e) { code = e.code; }
+          res.statusCode = 200;
+          res.statusMessage = undefined;
+          res.end(code);
+          break;
+        }
+        case '/implicit-recover': {
+          let c1 = 'OK';
+          let c2 = 'OK';
+          try { res.writeHead(403, 'bad\\nreason'); } catch (e) { c1 = e.code; }
+          try { res.end('x'); } catch (e) { c2 = e.code; }
+          res.statusMessage = 'Forbidden';
+          res.end(c1 + ':' + c2 + ':y');
           break;
         }
         case '/commit': {
@@ -195,6 +235,8 @@ const c: ParityCase = {
 
       const prm = await req(port, '/prog-rm');
       const pcase = await req(port, '/prog-case');
+      const parrEmpty = await req(port, '/prog-arr-empty');
+      const parrUndef = await req(port, '/prog-arr-undef');
       const porder = await req(port, '/prog-order');
       const pnested = await req(port, '/prog-nested');
       const dempty = await req(port, '/direct-empty');
@@ -202,6 +244,8 @@ const c: ParityCase = {
       console.log('prog-edges:' + [
         'rm=' + prm.body,
         'case=' + pcase.body,
+        'arr-empty=' + parrEmpty.body,
+        'arr-undef=' + parrUndef.headers.q + '|' + parrUndef.body,
         'order=' + porder.body,
         'nested=' + pnested.body,
         'direct-empty=' + dempty.body,
@@ -210,6 +254,15 @@ const c: ParityCase = {
 
       const val = await req(port, '/validate');
       console.log('validate:' + val.body);
+
+      const pprog = await req(port, '/prec-prog');
+      const pdirect = await req(port, '/prec-direct');
+      const imp = await req(port, '/implicit-recover');
+      console.log('precedence:' + [
+        'prog=' + pprog.body,
+        'direct=' + pdirect.body,
+        'implicit=' + [imp.status, imp.msg, imp.body].join('|'),
+      ].join('|'));
 
       const commit = await req(port, '/commit');
       console.log('commit:' + [commit.status, commit.msg, commit.body].join('|'));
