@@ -297,9 +297,9 @@ async function runRejectingSourceCase(page: Page, api: StreamingApi, kind: Rejec
           Promise.resolve = (() => {
             throw new Error('guest Promise.resolve');
           }) as typeof Promise.resolve;
-          Promise.prototype.then = function () {
+          Promise.prototype.then = (() => {
             throw new Error('guest then');
-          } as typeof then;
+          }) as typeof then;
         }
         let operation: Promise<unknown>;
         try {
