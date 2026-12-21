@@ -1,0 +1,1 @@
+- Tests: the real-npm side of `sh-script-files.spec.ts` and `local-npx.spec.ts` runs with npm's update notifier off — its notice (a registry answer) reddened a browser probe once npm 12 was published (#957).

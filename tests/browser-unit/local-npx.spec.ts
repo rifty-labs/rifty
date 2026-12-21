@@ -40,8 +40,11 @@ for (const nested of [false, true]) {
       const args = nested
         ? ['--no-install', 'acorn', '../src/a b.js', '--ecma2020', '--compact']
         : ['--no-install', 'acorn', '--help'];
+      // npm's update notice (a registry answer, skipped only under `CI`) is no output of the bin
+      const env = { ...process.env, npm_config_update_notifier: 'false' };
       const oracle = execFileSync('npx', args, {
         cwd: nested ? join(root, 'nested') : root,
+        env,
         encoding: 'utf8',
         timeout: 30_000,
       });
@@ -121,6 +124,7 @@ for (const nested of [false, true]) {
           ],
           {
             cwd: root,
+            env,
             encoding: 'utf8',
             timeout: 30_000,
           },
