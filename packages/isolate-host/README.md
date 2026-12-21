@@ -456,8 +456,10 @@ await sandbox.destroy();
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
   your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
-  synchronous: your event loop waits for it — the four libraries: the row `registerTemplate`, first
-  (below); a template of 12 000 levels (one file under a chain, a tar without directory entries)
+  synchronous: your event loop waits for it — the four libraries: about 5 s (2026-12-21, i5-13600KF; watched daily by
+  `scripts/measure-edges.mjs`), most of it the guest loader's analysis of each template `.js` / `.cjs`, run once
+  here so that no `exec` runs it again (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate
+  it); a template of 12 000 levels (one file under a chain, a tar without directory entries)
   about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
   with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each

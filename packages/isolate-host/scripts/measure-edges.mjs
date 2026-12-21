@@ -15,7 +15,9 @@
  * - zlib: seconds a sandbox `exec` takes for 500 concurrent `gzip` one-shots (README §Cost; no thread
  *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
  * - register: the longest event-loop gap while `registerTemplate` decodes a template of 12 000 levels
- *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes.
+ *   (README §Sandbox template, Intake; one synchronous decode), the most of 3 processes; and the
+ *   four libraries' artifact (`tests/template-artifact.ts`, made once through `tsx`): its decode
+ *   includes the loader's analysis of each template module (ADR-0572 Corrections 2026-12-21).
  * - room / lost: an unhandled rejection's report a young GC takes (compat «Unhandled rejection whose
  *   promise the GC collects»): the most a program allocates after its rejection, in its turn, and keeps
  *   it (MiB, 256 KiB steps, sandbox `exec`, default limit); the reports lost by seven ordinary crash
@@ -31,7 +33,9 @@
  * run's numbers. Linux only (/proc).
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API (zlib: §Cost) states; change both together. */
@@ -43,6 +47,7 @@ const STATED = {
   s: 500,
   zlib500: 0.5,
   register: 3,
+  registerLibraries: 5,
   room: 8,
   lost: 0,
   over: 15,
@@ -60,6 +65,7 @@ const TOLERANCE = {
   s: 100,
   zlib: 2,
   register: 3,
+  registerLibraries: 5,
   room: 1,
   lost: 3,
   over: 12,
@@ -69,6 +75,14 @@ const TOLERANCE = {
 };
 const RUNS = 20;
 const MiB = 2 ** 20;
+
+// Under tsx (the artifact's helpers are TypeScript importing workspace sources): the four libraries' artifact to a file.
+if (process.argv[2] === 'library-artifact') {
+  const { closeRegistry, libraryArtifact } = await import('../tests/template-artifact.ts');
+  writeFileSync(process.argv[3], (await libraryArtifact()).archive);
+  await closeRegistry();
+  process.exit(0);
+}
 
 const { runCode, createSandbox, registerTemplate } = await import('../dist/index.js');
 
@@ -202,7 +216,9 @@ if (process.argv[2] === 's') {
 // A process of its own: a registered template is kept for the process's life (this one: 276 MiB).
 if (process.argv[2] === 'register') {
   const { smallArtifact } = await import('../tests/small-template.ts');
-  const artifact = smallArtifact({ [`${'d/'.repeat(12_000)}f`]: 'x' });
+  const artifact = process.argv[3]
+    ? readFileSync(process.argv[3])
+    : smallArtifact({ [`${'d/'.repeat(12_000)}f`]: 'x' });
   let last = performance.now();
   let gap = 0;
   const tick = setInterval(() => {
@@ -303,13 +319,20 @@ const over = JSON.parse(
   execFileSync(process.execPath, [fileURLToPath(import.meta.url), 's'], { encoding: 'utf8' }),
 );
 
-const register = Array.from({ length: 3 }, () =>
+const registerGap = (...args) =>
   JSON.parse(
-    execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'register'], {
+    execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'register', ...args], {
       encoding: 'utf8',
     }),
-  ),
+  );
+const register = Array.from({ length: 3 }, () => registerGap());
+const libraries = join(mkdtempSync(join(tmpdir(), 'measure-edges-')), 'libraries.tar.gz');
+execFileSync(
+  fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url)),
+  [fileURLToPath(import.meta.url), 'library-artifact', libraries],
+  { stdio: 'inherit' },
 );
+const registerLibraries = Array.from({ length: 3 }, () => registerGap(libraries));
 
 /** Median ms of 20 warm comparisons of two equal `Buffer`s of `bytes` in one `runCode` guest. */
 async function deepEqualMs(bytes) {
@@ -382,6 +405,13 @@ const rows = [
     Math.max(...register),
     TOLERANCE.register,
     register.map((x) => x.toFixed(2)).join(', '),
+  ],
+  [
+    '`registerTemplate`, the four libraries: longest event-loop gap, s (most of 3)',
+    STATED.registerLibraries,
+    Math.max(...registerLibraries),
+    TOLERANCE.registerLibraries,
+    registerLibraries.map((x) => x.toFixed(2)).join(', '),
   ],
   [
     'room: MiB a program allocates after its unhandled rejection and keeps the report',
