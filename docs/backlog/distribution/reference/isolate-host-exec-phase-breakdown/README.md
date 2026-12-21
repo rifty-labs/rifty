@@ -156,7 +156,7 @@ Product code untouched; nothing of it is patched on disk.
 Upper bounds overlap (B and C both drop `detect`; D drops what C keeps). SharedArrayBuffer for the pack (zero copy)
 is out: the guest could write the shared template.
 
-**A, paired** (`pair.mjs`, light, one hold, builds alternating): see §A/B below.
+**A, paired** (`pair.mjs`, light, one hold, builds alternating): docx require −45…−51 ms (e2e −10…−15 %), other rows unchanged within noise (§A/B).
 
 **D feasibility** (`code-cache-feasibility.mjs`, n 5, load ~15, unlocked — an indication): a module compiled by the
 worker with V8's cache from inside a sync callback the guest makes (re-entrant `compileScriptSync` works): docx
@@ -172,7 +172,28 @@ context from the snapshot 15.7 ms vs fresh + context + cached compile + boot 33.
 
 ## A/B: the built fix (A)
 
-_pending_
+`pair.mjs --level light --rounds 5 --cycles 8 --max-load 20`: A = `a68b13edd` (`guest.js` `c78b82ac…`), B = this
+branch's `cjs.ts` (`4929202e…`), the rest of `dist/` identical. Blocks alternate ABBA, 16 consumer processes in one
+hold of `/tmp/rifty-heavy.lock`, load1 3.9–11.7, n 39 / 40 warm calls per build per row. Raw:
+`runs/pair-fixA.txt`, `runs/pair-fixA.json.gz`. Medians, ms:
+
+| row | e2e A | e2e B | B − A | require A → B | acornFn A → B |
+|---|---:|---:|---:|---:|---:|
+| empty | 118 | 118 | −0.1 | — | — |
+| require pdf-lib | 404 | 395 | −9.1 | 285 → 277 | 125 → 117 |
+| require exceljs | 877 | 863 | −13.9 | 760 → 748 | 302 → 292 |
+| **require docx** | 355 | 302 | **−52.9** | **237 → 186** | **77 → 28** |
+| require pptxgenjs | 342 | 346 | +3.9 | 218 → 223 | 80 → 81 |
+| pdf | 433 | 421 | −11.4 | 289 → 280 | 129 → 122 |
+| xlsx | 905 | 933 | +27 | 731 → 749 | 281 → 286 |
+| **docx** | 387 | 347 | **−39.9** | **225 → 180** | **73 → 25** |
+| pptx | 397 | 398 | +0.6 | 209 → 210 | 77 → 75 |
+
+docx: the second parse is gone (`acornFn` keeps only the routing walk, 28 ms), and `acornImport` is unchanged (106 → 105),
+as expected: require −45…−51 ms, which is −15 % e2e on the require row and −10 % on the document row. The other rows
+should not change. They move by −14…+27 ms with mixed signs, which is noise at this n: pdf-lib's and exceljs's few
+files that hold `import` are small, and pptxgenjs's `import()` edits the text. A first pair without the load gate (load
+31.8 at the first block, n 29 / 30) gave the same picture: docx −43 / −2 e2e, require 243 → 200, `acornFn` 77 → 30.
 
 ## Not verified
 

@@ -3,7 +3,8 @@
 // `--rounds` rounds of every row), so both see the same machine. A build dir holds `dist/` (built)
 // with `node_modules` and `tests` linked to packages/isolate-host's.
 //   node pair.mjs --a DIR --b DIR --artifact template.tar.gz [--level light] [--rounds 5]
-//                 [--cycles 6] [--rows a,b] [--out DIR]
+//                 [--cycles 6] [--rows a,b] [--max-load 20] [--out DIR]
+//   node pair.mjs --from DIR      the table again from a pair's raw output (no run)
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
@@ -23,17 +24,36 @@ const rounds = Number(arg('--rounds', 5));
 const cycles = Number(arg('--cycles', 6));
 const rowNames = arg('--rows', ROWS.map((r) => r.name).join(',')).split(',');
 const artifact = arg('--artifact');
-const out = arg('--out', join(tmpdir(), `exec-phase-pair-${Date.now()}`));
+const maxLoad = Number(arg('--max-load', 20));
+const from = arg('--from');
+const out = from ?? arg('--out', join(tmpdir(), `exec-phase-pair-${Date.now()}`));
 mkdirSync(out, { recursive: true });
 
+const waitLoad = () => {
+  const t0 = Date.now();
+  while (loadavg()[0] > maxLoad) {
+    if (Date.now() - t0 > 15 * 60_000)
+      throw new Error(`load ${loadavg()[0]} > ${maxLoad} for 15 min`);
+    spawnSync('sleep', ['10']);
+  }
+  return loadavg()[0];
+};
+
 const runs = { A: [], B: [] };
-const loads = [];
-for (let c = 0; c < cycles; c++) {
+const prior = from && JSON.parse(readFileSync(join(from, 'pair.json'), 'utf8'));
+const loads = prior ? prior.loads : [];
+const pairCycles = prior ? prior.cycles : cycles;
+for (let c = 0; c < pairCycles; c++) {
   for (const k of c % 2 === 0 ? ['A', 'B'] : ['B', 'A']) {
     const dir = join(out, `${k}-${c}`);
+    if (prior) {
+      runs[k].push(JSON.parse(readFileSync(join(dir, 'execs.json'), 'utf8')));
+      continue;
+    }
     mkdirSync(dir, { recursive: true });
-    loads.push(loadavg()[0]);
-    process.stderr.write(`${k} cycle ${c + 1}/${cycles}, load ${loadavg()[0].toFixed(1)}\n`);
+    const load = waitLoad();
+    loads.push(load);
+    process.stderr.write(`${k} cycle ${c + 1}/${cycles}, load ${load.toFixed(1)}\n`);
     const r = spawnSync(
       process.execPath,
       [
@@ -59,7 +79,7 @@ for (let c = 0; c < cycles; c++) {
     runs[k].push(JSON.parse(readFileSync(join(dir, 'execs.json'), 'utf8')));
   }
 }
-const result = { level, rounds, cycles, builds, loads, rows: {} };
+const result = prior ? { ...prior, rows: {} } : { level, rounds, cycles, builds, loads, rows: {} };
 for (const name of rowNames) {
   const row = {};
   const lib = ROWS.find((r) => r.name === name).lib;
@@ -74,7 +94,7 @@ for (const name of rowNames) {
       e2e: stats(items.map((i) => i.e2e)),
       run: stats(items.map((i) => i.phases['g.total'])),
       runCpu: stats(items.map((i) => i.isolateCpu.run)),
-      ...(lib && level !== 'shim'
+      ...(lib && result.level !== 'shim'
         ? {
             require: stats(items.map(total)).median,
             acornImport: cat('acornImport'),
