@@ -60,7 +60,7 @@ export async function routePreview(
   timeoutMs: number,
   clientId: string | null,
   binding: PreviewOwnerBinding,
-  transportErrorToken = 'sw',
+  transportErrorToken: string,
 ): Promise<Response> {
   const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
@@ -147,7 +147,7 @@ export async function routePreview(
         return;
       }
       const headers = new Headers(data.headers);
-      // Authoritative transport provenance: stamp the per-activation SW nonce ONLY
+      // Authoritative transport provenance: stamp the per-SW-instance nonce ONLY
       // when rifty's internal bridge/registry/SW synthesized a 502/503 frame.
       // Real upstream guest headers are left untouched.
       if (data.transportError !== undefined) {

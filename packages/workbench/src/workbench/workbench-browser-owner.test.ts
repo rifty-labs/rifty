@@ -2700,8 +2700,11 @@ it('PR323 scopes drain progress to the exact pending open and excludes a retired
   await raw.closed;
 });
 
-it('[fault: false-fallback] preview readiness resolves on real upstream 403 and rejects rifty transport 503', async () => {
-  const probeOutcome = async (probeResponse: Response) => {
+it('[fault: false-fallback] preview readiness resolves on real upstream 403/spoofed-503 and rejects SW 503 including idle-restart rotation', async () => {
+  const probeOutcome = async (
+    probeResponse: Response,
+    options?: { readonly rotatedSwToken?: string },
+  ) => {
     const worker = new FakeOwnerWorker();
     const serviceWorker = new ControlledServiceWorkerContainer();
     const deps = {
@@ -2765,7 +2768,11 @@ it('[fault: false-fallback] preview readiness resolves on real upstream 403 and 
       },
     });
     await settleMicrotasks();
-    serviceWorker.pong(0);
+    serviceWorker.pong(0, 'test-sw-token');
+    if (options?.rotatedSwToken !== undefined) {
+      await vi.waitFor(() => expect(serviceWorker.controller.replyPorts.length).toBeGreaterThan(1));
+      serviceWorker.pong(1, options.rotatedSwToken);
+    }
     const outcome = await run.ready.then(
       (handle) => ({ ok: true as const, handle }),
       (error: unknown) => ({
@@ -2802,10 +2809,24 @@ it('[fault: false-fallback] preview readiness resolves on real upstream 403 and 
     status: 503,
     headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
   });
-  await expect(probeOutcome(spoofedGuest503)).resolves.toEqual({
-    ok: true,
-    handle: { port: 5173, url: '/preview/5173/' },
+  await expect(probeOutcome(spoofedGuest503, { rotatedSwToken: 'test-sw-token' })).resolves.toEqual(
+    {
+      ok: true,
+      handle: { port: 5173, url: '/preview/5173/' },
+    },
+  );
+
+  // SW idle-thread restart rotated token under the same controller -> refresh SW_PING discovers new token -> rejects 503.
+  const rotatedSw503 = new Response('No client to serve preview port 5173', {
+    status: 503,
+    headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'rotated-sw-token' },
   });
+  await expect(probeOutcome(rotatedSw503, { rotatedSwToken: 'rotated-sw-token' })).resolves.toEqual(
+    {
+      ok: false,
+      message: 'Preview readiness routed proof failed with HTTP 503',
+    },
+  );
 
   const transport503 = new Response('No client to serve preview port 5173', {
     status: 503,

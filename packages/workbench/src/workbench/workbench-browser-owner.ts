@@ -869,7 +869,7 @@ export function startBrowserWorkspaceOwner(
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
         probe: (url, signal) =>
-          probeControlledPreview(dependencies.fetch, url, signal, dependencies.serviceWorker),
+          probeControlledPreview(dependencies, deployment.previewPrefix, url, signal),
       });
 
     const closeOwner = async (): Promise<void> => {

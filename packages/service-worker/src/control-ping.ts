@@ -11,6 +11,7 @@ export function createControlPingHandler(
   warn: (message: string) => void = (message) => console.warn(message),
   previewPrefix?: string,
   transportErrorToken?: string,
+  isUntrustedClient?: (clientId: string) => boolean,
 ): (event: ExtendableMessageEvent) => void {
   const mismatchWarned = new Set<string>();
   return (event): void => {
@@ -41,13 +42,21 @@ export function createControlPingHandler(
       }
       return;
     }
+    const exposeToken =
+      transportErrorToken !== undefined &&
+      !(
+        source &&
+        'id' in source &&
+        typeof source.id === 'string' &&
+        isUntrustedClient?.(source.id)
+      );
     const pong: SwPongFrame = {
       type: SW_PONG,
       frameVersion: SW_FRAME_VERSION,
       routingVersion: SW_ROUTING_VERSION,
       from: 'service-worker',
       ...(previewPrefix === undefined ? {} : { previewPrefix }),
-      ...(transportErrorToken === undefined ? {} : { transportErrorToken }),
+      ...(exposeToken ? { transportErrorToken } : {}),
     };
     const replyPort = event.ports[0];
     if (replyPort === undefined) {

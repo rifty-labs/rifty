@@ -339,13 +339,21 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
           document.body.append(frame);
           let wake: (() => void) | null = null;
           let probes = 0;
+          let completed503 = 0;
+          const observed503Markers: string[] = [];
           try {
             const phase = await runPreviewFrameWarmup(
               url,
               {
-                fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => {
+                fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
                   probes += 1;
-                  return fetch(input, init);
+                  const res = await fetch(input, init);
+                  if (res.status === 503) {
+                    completed503 += 1;
+                    const marker = res.headers.get('x-rifty-preview-error');
+                    if (marker) observed503Markers.push(marker);
+                  }
+                  return res;
                 },
                 currentFrame: () => frame,
                 remountFrame: () => {
@@ -361,8 +369,7 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
                   }),
                 fireWake: () => wake?.(),
                 isAlive: () => true,
-                transportErrorToken: () =>
-                  getSwTransportErrorToken(navigator.serviceWorker.controller),
+                serviceWorker: navigator.serviceWorker,
               },
               {
                 warmupTimeoutMs,
@@ -375,6 +382,8 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
             return {
               phase,
               probes,
+              completed503,
+              observed503Markers,
               href: frame?.contentWindow?.location.href ?? null,
               heading: frame?.contentDocument?.querySelector('h1')?.textContent ?? null,
               text: frame?.contentDocument?.body?.textContent ?? null,
@@ -422,11 +431,11 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
         ).exited;
         await term.close();
 
-        // 4. Negative control: after close, SW 503 carries the proven SW activation nonce
-        //    and warmup keeps polling (`probes > 1`) without navigating to the 503.
+        // 4. Negative control: after close, SW 503 carries the proven SW instance nonce
+        //    and warmup receives >= 2 completed 503s (not aborted timeouts) without navigating.
         await project.close();
         const revokedFetch = await fetchTimed(preview.url);
-        const revokedWarmup = await runWarmupIntoIframe(preview.url, 1_500, 500);
+        const revokedWarmup = await runWarmupIntoIframe(preview.url, 7_500, 4_000);
 
         return {
           previewUrl: preview.url,
@@ -516,11 +525,12 @@ test('[fault: false-fallback] real Vite without allowedHosts relays 403 Blocked 
     rawBytes: Array.from(oracle.blocked.rawBytes),
   });
 
-  // Revoked SW 503 carries the proven SW activation nonce and keeps warmup polling to unreachable.
+  // Revoked SW 503 carries the proven SW instance nonce and keeps warmup polling to unreachable.
   expect(observed.revokedFetch.status).toBe(503);
   expect(observed.revokedFetch.transportError).toBe(observed.swToken);
   expect(observed.revokedWarmup.phase).toBe('unreachable');
-  expect(observed.revokedWarmup.probes).toBeGreaterThan(1);
+  expect(observed.revokedWarmup.completed503).toBeGreaterThanOrEqual(2);
+  expect(observed.revokedWarmup.observed503Markers.every((m) => m === observed.swToken)).toBe(true);
   expect(observed.revokedWarmup.href).toBe('about:blank');
 });
 
@@ -580,15 +590,12 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
   const workspacePath = process.cwd().replaceAll('\\', '/');
   try {
     const results = await page.evaluate(
-      async ({ fixtureUrl, previewPanelCoreUrl, swPkgUrl, cases }) => {
+      async ({ fixtureUrl, previewPanelCoreUrl, cases }) => {
         const fixture = await import(/* @vite-ignore */ fixtureUrl);
         const { runPreviewFrameWarmup } = (await import(
           /* @vite-ignore */ previewPanelCoreUrl
         )) as {
           runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
-        };
-        const { getSwTransportErrorToken } = (await import(/* @vite-ignore */ swPkgUrl)) as {
-          getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
         };
 
         const out: Array<{
@@ -655,8 +662,7 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
                     }),
                   fireWake: () => wake?.(),
                   isAlive: () => true,
-                  transportErrorToken: () =>
-                    getSwTransportErrorToken(navigator.serviceWorker.controller),
+                  serviceWorker: navigator.serviceWorker,
                 },
                 {
                   warmupTimeoutMs: 5_000,
@@ -685,7 +691,6 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
       {
         fixtureUrl: sealedWorkbenchFixtureUrl,
         previewPanelCoreUrl: `/@fs${workspacePath}/apps/playground/src/components/preview-panel-core.ts`,
-        swPkgUrl: `/@fs${workspacePath}/packages/service-worker/src/index.ts`,
         cases,
       },
     );
@@ -710,6 +715,150 @@ test('[fault: false-fallback] natural (zero-injection) guest HTTP 404, 500, and 
         expect(nav!.headers['x-rifty-preview-error']).toBeUndefined();
       }
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('[fault: provenance-lie] Chromium SW idle-thread restart rotates token under same controller and revoked 503 stays unreachable', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+
+  const workspacePath = process.cwd().replaceAll('\\', '/');
+  const swPkgUrl = `/@fs${workspacePath}/packages/service-worker/src/index.ts`;
+  const previewPanelCoreUrl = `/@fs${workspacePath}/apps/playground/src/components/preview-panel-core.ts`;
+  const port = 4429;
+
+  try {
+    // 1. Boot a quick node-server preview so the SW is proven and its initial token is cached.
+    const before = await page.evaluate(
+      async ({ fixtureUrl, swPkgUrl, port }) => {
+        const fixture = await import(/* @vite-ignore */ fixtureUrl);
+        const { getSwTransportErrorToken } = (await import(/* @vite-ignore */ swPkgUrl)) as {
+          getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
+        };
+        await fixture.openSealedWorkbenchFixture({
+          workspaceId: 'bu-sw-restart-token-rotation',
+          plan: {
+            kind: 'node-server',
+            id: 'scratch',
+            starterId: 'bu-sw-restart-token-rotation',
+            templateId: 'browser-unit:sw-restart-token-rotation',
+            files: {
+              '/package.json': JSON.stringify({ name: 'sw-restart-guest', type: 'module' }),
+              '/server.js': [
+                "import { createServer } from 'node:http';",
+                `createServer((_req, res) => res.end('ok')).listen(${String(port)});`,
+              ].join('\n'),
+            },
+            firstMaterialization: { kind: 'install' },
+            entryPath: '/server.js',
+            port,
+          },
+        });
+        const handle = await fixture.currentProject().run().ready;
+        const tokenBefore = getSwTransportErrorToken(navigator.serviceWorker.controller);
+        (window as unknown as { __riftyCtrlBefore?: ServiceWorker | null }).__riftyCtrlBefore =
+          navigator.serviceWorker.controller;
+        await fixture.closeSealedWorkbenchFixture();
+        return { url: handle.url, tokenBefore };
+      },
+      { fixtureUrl: sealedWorkbenchFixtureUrl, swPkgUrl, port },
+    );
+    expect(typeof before.tokenBefore).toBe('string');
+    expect(before.tokenBefore!.length).toBeGreaterThan(8);
+
+    // 2. Stop the live SW thread via Chromium CDP (same controller identity, re-evaluates sw.js on next fetch).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.stopAllWorkers');
+    await cdp.detach();
+
+    // 3. Probe the revoked preview URL: restarted SW stamps a fresh token !== tokenBefore;
+    //    verifyPreviewUpstreamResponse refreshes via SW_PING and keeps warmup unreachable.
+    const after = await page.evaluate(
+      async ({ previewPanelCoreUrl, swPkgUrl, url }) => {
+        const { runPreviewFrameWarmup } = (await import(
+          /* @vite-ignore */ previewPanelCoreUrl
+        )) as {
+          runPreviewFrameWarmup(url: string, host: unknown, cfg?: unknown): Promise<string>;
+        };
+        const { getSwTransportErrorToken } = (await import(/* @vite-ignore */ swPkgUrl)) as {
+          getSwTransportErrorToken(controller: object | null | undefined): string | undefined;
+        };
+        const ctrlBefore = (window as unknown as { __riftyCtrlBefore?: ServiceWorker | null })
+          .__riftyCtrlBefore;
+        const sameController = navigator.serviceWorker.controller === ctrlBefore;
+        const cachedBeforeProbe = getSwTransportErrorToken(navigator.serviceWorker.controller);
+
+        let frame: HTMLIFrameElement | undefined = document.createElement('iframe');
+        document.body.append(frame);
+        let wake: (() => void) | null = null;
+        let completed503 = 0;
+        const observedMarkers: string[] = [];
+        try {
+          const phase = await runPreviewFrameWarmup(
+            url,
+            {
+              fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+                const res = await fetch(input, init);
+                if (res.status === 503) {
+                  completed503 += 1;
+                  const marker = res.headers.get('x-rifty-preview-error');
+                  if (marker) observedMarkers.push(marker);
+                }
+                return res;
+              },
+              currentFrame: () => frame,
+              remountFrame: () => {
+                frame?.remove();
+                frame = document.createElement('iframe');
+                document.body.append(frame);
+              },
+              committed: () => (frame?.contentWindow?.location.href ?? 'about:blank').includes(url),
+              armWake: () =>
+                new Promise<void>((resolve) => {
+                  wake = resolve;
+                }),
+              fireWake: () => wake?.(),
+              isAlive: () => true,
+              serviceWorker: navigator.serviceWorker,
+            },
+            {
+              warmupTimeoutMs: 7_500,
+              warmupIntervalMs: 60,
+              probeTimeoutMs: 4_000,
+              commitTimeoutMs: 4_000,
+              commitIntervalMs: 50,
+            },
+          );
+          const cachedAfterProbe = getSwTransportErrorToken(navigator.serviceWorker.controller);
+          return {
+            sameController,
+            cachedBeforeProbe,
+            cachedAfterProbe,
+            phase,
+            completed503,
+            observedMarkers,
+            href: frame?.contentWindow?.location.href ?? null,
+          };
+        } finally {
+          frame?.remove();
+        }
+      },
+      { previewPanelCoreUrl, swPkgUrl, url: before.url },
+    );
+
+    expect(after.sameController).toBe(true);
+    expect(after.cachedBeforeProbe).toBe(before.tokenBefore);
+    expect(after.completed503).toBeGreaterThanOrEqual(2);
+    expect(after.observedMarkers.length).toBeGreaterThanOrEqual(2);
+    expect(after.observedMarkers[0]).not.toBe(before.tokenBefore);
+    expect(after.cachedAfterProbe).toBe(after.observedMarkers[0]);
+    expect(after.phase).toBe('unreachable');
+    expect(after.href).toBe('about:blank');
   } finally {
     await closeOwner(page);
   }

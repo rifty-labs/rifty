@@ -77,7 +77,7 @@ export const SW_FRAME_VERSION = '1';
  * {@link SW_FRAME_VERSION}.
  */
 // '7': one configurable preview pathname across producers/consumers (ADR-0409).
-// '8': per-SW-activation transportErrorToken on SW_PONG + out-of-band SerializedResponse.transportError provenance.
+// '8': per-SW-instance transportErrorToken on SW_PONG (refreshed across SW idle restarts) + out-of-band SerializedResponse.transportError provenance.
 export const SW_ROUTING_VERSION = '8';
 
 export const SW_PING = '__rifty_sw_ping__';
@@ -108,7 +108,7 @@ export interface SwPongFrame {
   from: 'service-worker';
   /** Captured SW configuration; omitted means /preview/ (ADR-0409). */
   previewPrefix?: string;
-  /** Per-SW-activation random nonce stamped on rifty-synthesized 502/503 responses. */
+  /** Per-SW-instance random nonce stamped on rifty-synthesized 502/503 responses (omitted for untrusted preview document clients). */
   transportErrorToken?: string;
 }
 
@@ -171,7 +171,7 @@ export interface SerializedResponse {
   transportError?: PreviewTransportErrorSource;
 }
 
-/** Generate a fresh per-SW-activation random nonce for preview transport-error provenance. */
+/** Generate a fresh per-SW-instance random nonce for preview transport-error provenance. */
 export function createTransportErrorToken(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
@@ -188,12 +188,12 @@ function provenTransportErrorTokens(): WeakMap<object, string> {
   return host[key];
 }
 
-/** Record the proven per-SW-activation transport-error nonce for an active SW controller. */
+/** Record the proven per-SW-instance transport-error nonce for an active SW controller. */
 export function recordSwTransportErrorToken(controller: object, token: string): void {
   provenTransportErrorTokens().set(controller, token);
 }
 
-/** Read the proven per-SW-activation transport-error nonce for an active SW controller. */
+/** Read the proven per-SW-instance transport-error nonce for an active SW controller. */
 export function getSwTransportErrorToken(
   controller: object | null | undefined,
 ): string | undefined {

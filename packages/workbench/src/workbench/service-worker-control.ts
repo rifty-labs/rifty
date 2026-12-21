@@ -1,11 +1,11 @@
-import { DEFAULT_PREVIEW_PREFIX, isPreviewUpstreamResponse } from '@riftydev/io';
+import { DEFAULT_PREVIEW_PREFIX } from '@riftydev/io';
 import {
   SW_FRAME_VERSION,
   SW_PING,
   SW_PONG,
   SW_ROUTING_VERSION,
-  getSwTransportErrorToken,
   recordSwTransportErrorToken,
+  verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
 
 export interface ServiceWorkerControlWorker {
@@ -180,15 +180,22 @@ function matchPongToken(value: unknown, previewPrefix: string): string | null {
 }
 
 export async function probeControlledPreview(
-  fetchImpl: (url: string, init: RequestInit) => Promise<Response>,
+  deps: {
+    readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
+    readonly serviceWorker: ServiceWorkerControlContainer;
+  },
+  previewPrefix: string | undefined,
   url: string,
   signal: AbortSignal,
-  serviceWorker: ServiceWorkerControlContainer,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {
-  const res = await fetchImpl(url, { cache: 'no-store', signal });
+  const res = await deps.fetch(url, { cache: 'no-store', signal });
   await res.body?.cancel().catch(() => {});
-  const token = getSwTransportErrorToken(serviceWorker.controller);
-  return { ok: isPreviewUpstreamResponse(res, token), status: res.status };
+  const ok = await verifyPreviewUpstreamResponse(res, {
+    container: deps.serviceWorker,
+    previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
+    signal,
+  });
+  return { ok, status: res.status };
 }
 
 function toError(value: unknown): Error {

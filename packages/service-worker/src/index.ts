@@ -55,6 +55,12 @@ export {
   getSwTransportErrorToken,
   recordSwTransportErrorToken,
 } from './protocol.ts';
+export {
+  verifyPreviewUpstreamResponse,
+  type SwTokenContainer,
+  type SwTokenController,
+  type VerifyPreviewUpstreamOptions,
+} from './transport-provenance.ts';
 export type {
   SwPingFrame,
   SwPongFrame,

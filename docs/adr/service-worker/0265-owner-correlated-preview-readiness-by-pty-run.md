@@ -46,7 +46,9 @@ second readiness generation or page-side guess would split that authority.
 ## Correction (2026-12)
 
 Routed HTTP proof accepts any real upstream HTTP response from the running guest
-server (`isPreviewUpstreamResponse(response, swToken)`, including `403`/`404`/
-`500`/`502`/`503`) rather than requiring `response.ok` (`2xx`). Only `status < 100`
-and rifty-synthesized `502`/`503` responses carrying the active SW's proven
-per-activation `transportErrorToken` fail routed HTTP proof.
+server (`verifyPreviewUpstreamResponse` / `isPreviewUpstreamResponse`, including
+`403`/`404`/`500`/`502`/`503`) rather than requiring `response.ok` (`2xx`). Only
+`!(status >= 100)`, unverified/unresponsive SW refresh outcomes, and
+rifty-synthesized `502`/`503` responses carrying the active SW's proven
+per-SW-instance `transportErrorToken` (refreshed via `SW_PING` across SW idle
+restarts) fail routed HTTP proof.

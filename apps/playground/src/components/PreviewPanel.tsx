@@ -26,7 +26,6 @@
  * re-transforms on the next fetch but pushes nothing, and non-editor file changes
  * aren't watched — so seeing an edit needs a manual Reload here.
  */
-import { getSwTransportErrorToken } from '@riftydev/service-worker';
 import {
   type Accessor,
   For,
@@ -90,8 +89,6 @@ export function PreviewPanel(props: {
   onNotify?: (message: string, tone: 'error' | 'success') => void;
   /** Live previews published by the owner registry (ADR-0278). */
   ports?: Accessor<readonly PreviewPanelEntry[]>;
-  /** Optional override for the proven SW transport-error nonce (defaults to active controller's proven token). */
-  transportErrorToken?: () => string | undefined;
   onPreviewChange?: (target: PreviewPanelTarget | undefined) => void;
 }) {
   const [port, setPort] = createSignal(props.initialPort ?? 3000);
@@ -205,9 +202,7 @@ export function PreviewPanel(props: {
         }),
       fireWake: () => wakeWarmup?.(),
       isAlive: () => alive,
-      transportErrorToken: () =>
-        props.transportErrorToken?.() ??
-        getSwTransportErrorToken(globalThis.navigator?.serviceWorker?.controller),
+      serviceWorker: globalThis.navigator?.serviceWorker ?? null,
     }).then((result) => {
       if (result !== 'cancelled') setPhase(result);
     });

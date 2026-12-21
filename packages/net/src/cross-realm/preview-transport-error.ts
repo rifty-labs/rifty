@@ -1,13 +1,20 @@
 import type { PreviewTransportErrorSource } from '@riftydev/io';
 
-const previewTransportErrors = new WeakMap<Response, PreviewTransportErrorSource>();
+function previewTransportErrors(): WeakMap<Response, PreviewTransportErrorSource> {
+  const key = Symbol.for('rifty.net.preview-transport-errors.v1');
+  const host = globalThis as {
+    [key: symbol]: WeakMap<Response, PreviewTransportErrorSource> | undefined;
+  };
+  host[key] ??= new WeakMap();
+  return host[key];
+}
 
 /** Tag a rifty-synthesized transport Response out-of-band without mutating HTTP headers. */
 export function markPreviewTransportError(
   response: Response,
   source: PreviewTransportErrorSource,
 ): Response {
-  previewTransportErrors.set(response, source);
+  previewTransportErrors().set(response, source);
   return response;
 }
 
@@ -15,7 +22,7 @@ export function markPreviewTransportError(
 export function getPreviewTransportError(
   response: Response,
 ): PreviewTransportErrorSource | undefined {
-  return previewTransportErrors.get(response);
+  return previewTransportErrors().get(response);
 }
 
 /** Build a plain-text preview transport response, tagging provenance out-of-band when supplied. */

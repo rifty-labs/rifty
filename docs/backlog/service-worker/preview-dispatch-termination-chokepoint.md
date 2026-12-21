@@ -4,7 +4,7 @@ status: ready
 title: Preview dispatch termination chokepoint — settle on every terminal event
 created: 2026-07-05
 why: the SW reply-await is unbounded and hop deaths (worker kill, channel close, socket destroy) can park a request forever; parity-first error UX needs ONE place that turns «no response will ever come» into a diagnosable reply
-user_story: As a developer, I want any preview or loopback request whose upstream died to settle with a diagnosable error promptly, but today `route-preview.ts:126` awaits the reply forever and mid-request worker-death semantics are untested
+user_story: As a developer, I want any preview or loopback request whose upstream died to settle with a diagnosable error promptly, but today `route-preview.ts:122` awaits the reply forever and mid-request worker-death semantics are untested
 epic: fault-honest-sw-preview
 blocked_by: []
 code: [packages/service-worker/src/route-preview.ts, packages/net/src/cross-realm/preview-port.ts, packages/net/src/registry.ts]
@@ -12,7 +12,7 @@ code: [packages/service-worker/src/route-preview.ts, packages/net/src/cross-real
 
 ## Context
 
-Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:126-195`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker (note: `dispatchCrossRealmLoopback` currently still has synthetic 502/503 branches at `preview-port.ts:940,981,987` that this slice replaces with Node-shaped socket errors). Some terminal events are already honest (owner-departed 503, bridge-disposed 502, request no page bridge took 503 — ADR-0271 §Correction) — pin them; the rest park. Slice 1 hop evidence confirmed `route-preview.ts`'s `channel.port1.onmessage` await is the unbounded seam when no reply arrives, and established out-of-band `transportError` provenance + SW v8 per-activation nonce (`x-rifty-preview-error: <token>`) on rifty-synthesized 502/503s vs real upstream responses.
+Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:122-191`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker (note: `dispatchCrossRealmLoopback` currently still has synthetic 502/503 branches at `preview-port.ts:944,985,991` that this slice replaces with Node-shaped socket errors). Some terminal events are already honest (owner-departed 503, bridge-disposed 502, request no page bridge took 503 — ADR-0271 §Correction) — pin them; the rest park. Slice 1 hop evidence confirmed `route-preview.ts`'s `channel.port1.onmessage` await is the unbounded seam when no reply arrives, and established out-of-band `transportError` provenance + SW v8 per-SW-instance nonce (`x-rifty-preview-error: <token>`, refreshed across SW idle restarts) on rifty-synthesized 502/503s vs real upstream responses.
 
 ## Acceptance
 

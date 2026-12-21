@@ -1,4 +1,12 @@
 import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
+import {
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+  type SwTokenContainer,
+  recordSwTransportErrorToken,
+} from '@riftydev/service-worker';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type PreviewFrameHost,
@@ -126,6 +134,20 @@ describe('preview-panel-core', () => {
 
   it('[fault: false-fallback] navigates the iframe immediately on real upstream 403 and guest-spoofed 503', async () => {
     const token = 'proven-sw-nonce';
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          transportErrorToken: token,
+        });
+      },
+    };
+    recordSwTransportErrorToken(controller, token);
+    const serviceWorker: SwTokenContainer = { controller };
     for (const resp of [
       () =>
         new Response('Blocked request. This host ("evil.example") is not allowed.', {
@@ -141,7 +163,7 @@ describe('preview-panel-core', () => {
     ]) {
       let probes = 0;
       const { host, frames } = makeHost({
-        transportErrorToken: () => token,
+        serviceWorker,
         fetchImpl: async () => {
           probes += 1;
           return resp();
@@ -161,19 +183,42 @@ describe('preview-panel-core', () => {
     }
   });
 
-  it('keeps polling and ends unreachable on rifty-synthesized SW/bridge 503/502 or status 0', async () => {
-    const token = 'proven-sw-nonce';
+  it('[fault: provenance-lie] keeps polling to unreachable on SW 503, SW idle-restart token rotation, and status 0', async () => {
+    let activeToken = 'proven-sw-nonce-1';
+    const controller = {
+      postMessage(message: unknown, transfer: Transferable[]) {
+        if ((message as { type?: string })?.type !== SW_PING) return;
+        (transfer[0] as MessagePort | undefined)?.postMessage({
+          type: SW_PONG,
+          from: 'service-worker',
+          frameVersion: SW_FRAME_VERSION,
+          routingVersion: SW_ROUTING_VERSION,
+          transportErrorToken: activeToken,
+        });
+      },
+    };
+    recordSwTransportErrorToken(controller, activeToken);
+    const serviceWorker: SwTokenContainer = { controller };
+
     for (const resp of [
       () =>
         new Response('No client to serve preview port 5174', {
           status: 503,
-          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: token },
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'proven-sw-nonce-1' },
         }),
+      () => {
+        // Simulate SW idle-thread restart rotating the token under the exact same controller.
+        activeToken = 'proven-sw-nonce-2';
+        return new Response('No client to serve preview port 5174', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'proven-sw-nonce-2' },
+        });
+      },
       () => Response.error(),
     ]) {
       let probes = 0;
       const { host, frames } = makeHost({
-        transportErrorToken: () => token,
+        serviceWorker,
         fetchImpl: async () => {
           probes += 1;
           return resp();
@@ -181,7 +226,7 @@ describe('preview-panel-core', () => {
       });
       await expect(
         runPreviewFrameWarmup('/preview/5174/', host, {
-          warmupTimeoutMs: 60,
+          warmupTimeoutMs: 80,
           warmupIntervalMs: 15,
           probeTimeoutMs: 50,
           commitTimeoutMs: 50,

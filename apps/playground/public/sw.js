@@ -1,7 +1,7 @@
 // Generated from packages/service-worker/src/sw.ts — do not edit. Source of truth: ADR 0016.
 "use strict";
 (() => {
-  // packages/service-worker/src/protocol.ts
+  // ../../packages/service-worker/src/protocol.ts
   var SW_FRAME_VERSION = "1";
   var SW_ROUTING_VERSION = "8";
   var SW_PING = "__rifty_sw_ping__";
@@ -19,8 +19,8 @@
   }
   var SW_ERROR_PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH";
 
-  // packages/service-worker/src/control-ping.ts
-  function createControlPingHandler(warn = (message) => console.warn(message), previewPrefix2, transportErrorToken2) {
+  // ../../packages/service-worker/src/control-ping.ts
+  function createControlPingHandler(warn = (message) => console.warn(message), previewPrefix2, transportErrorToken2, isUntrustedClient) {
     const mismatchWarned = /* @__PURE__ */ new Set();
     return (event) => {
       const data = event.data;
@@ -45,13 +45,14 @@
         }
         return;
       }
+      const exposeToken = transportErrorToken2 !== void 0 && !(source && "id" in source && typeof source.id === "string" && isUntrustedClient?.(source.id));
       const pong = {
         type: SW_PONG,
         frameVersion: SW_FRAME_VERSION,
         routingVersion: SW_ROUTING_VERSION,
         from: "service-worker",
         ...previewPrefix2 === void 0 ? {} : { previewPrefix: previewPrefix2 },
-        ...transportErrorToken2 === void 0 ? {} : { transportErrorToken: transportErrorToken2 }
+        ...exposeToken ? { transportErrorToken: transportErrorToken2 } : {}
       };
       const replyPort = event.ports[0];
       if (replyPort === void 0) {
@@ -66,7 +67,7 @@
     };
   }
 
-  // packages/io/src/preview-protocol.ts
+  // ../../packages/io/src/preview-protocol.ts
   var DEFAULT_PREVIEW_PREFIX = "/preview/";
   var PREVIEW_TRANSPORT_ERROR_HEADER = "x-rifty-preview-error";
   var PREVIEW_PREFIX_RE = /^\/preview\/(\d+)(\/.*)?$/;
@@ -97,7 +98,7 @@
     return { port, rest };
   }
 
-  // packages/service-worker/src/owner-resolver.ts
+  // ../../packages/service-worker/src/owner-resolver.ts
   var fallbackWarned = /* @__PURE__ */ new WeakSet();
   var FirstWindowOwnerResolver = class {
     async resolveOwner(scope, _request, clientId) {
@@ -120,7 +121,7 @@
     }
   };
 
-  // packages/service-worker/src/ready-clients.ts
+  // ../../packages/service-worker/src/ready-clients.ts
   var defaultLogger = {
     warn(msg) {
       console.warn(msg);
@@ -262,7 +263,7 @@
     };
   }
 
-  // packages/service-worker/src/owner-binding-window.ts
+  // ../../packages/service-worker/src/owner-binding-window.ts
   var FirstWindowOwnerBinding = class {
     #resolver;
     #logger;
@@ -370,7 +371,7 @@
     }
   };
 
-  // packages/service-worker/src/owner-binding-worker.ts
+  // ../../packages/service-worker/src/owner-binding-worker.ts
   var defaultLogger2 = {
     warn(msg) {
       console.warn(msg);
@@ -574,7 +575,7 @@
     }
   };
 
-  // packages/service-worker/src/owner-binding-port-aware.ts
+  // ../../packages/service-worker/src/owner-binding-port-aware.ts
   var PortAwareOwnerBinding = class {
     #window;
     #worker;
@@ -658,7 +659,7 @@
     }
   };
 
-  // packages/service-worker/src/route-preview.ts
+  // ../../packages/service-worker/src/route-preview.ts
   function previewErrorResponse(body, status, transportErrorToken2) {
     const headers = new Headers();
     headers.set("Cross-Origin-Resource-Policy", "cross-origin");
@@ -666,7 +667,7 @@
     headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, transportErrorToken2);
     return new Response(body, { status, headers });
   }
-  async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding, transportErrorToken2 = "sw") {
+  async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding, transportErrorToken2) {
     const client = await binding.resolveOwner(scope, request, clientId, match.port);
     if (!client) {
       return previewErrorResponse(
@@ -771,7 +772,7 @@
     });
   }
 
-  // packages/service-worker/src/preview-bridge.ts
+  // ../../packages/service-worker/src/preview-bridge.ts
   var MAX_PREVIEW_FRAME_CONTEXTS = 256;
   function matchPreviewUrl(pathname, previewPrefix2) {
     const parsed = parsePreviewPath(pathname, previewPrefix2);
@@ -915,15 +916,14 @@
       teardown() {
         scope.removeEventListener("fetch", fetchHandler);
         subscription.teardown();
+      },
+      isPreviewDocumentClient(clientId) {
+        return previewDocumentClients.has(clientId);
       }
     };
   }
-  function installPreviewInterceptor(scope, previewPrefix2, transportErrorToken2) {
-    const handle = createPreviewInterceptor(scope, { previewPrefix: previewPrefix2, transportErrorToken: transportErrorToken2 });
-    return () => handle.teardown();
-  }
 
-  // packages/service-worker/src/preview-configuration.ts
+  // ../../packages/service-worker/src/preview-configuration.ts
   var PREVIEW_PREFIX_QUERY = "__rifty_preview_prefix";
   function configuredPrefixFields(url) {
     return new URL(url).search.slice(1).split("&").filter((field) => {
@@ -951,7 +951,7 @@
     return normalizePreviewPrefix(decoded);
   }
 
-  // packages/service-worker/src/sync-fs-bridge.ts
+  // ../../packages/service-worker/src/sync-fs-bridge.ts
   var OPEN = "rifty-sync-fs-open/v1";
   var REQUEST = "rifty-sync-fs-request/v1";
   var PATH = "__rifty_sync_fs/";
@@ -1023,7 +1023,7 @@
     });
   }
 
-  // packages/service-worker/src/sw.ts
+  // ../../packages/service-worker/src/sw.ts
   var previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
   var transportErrorToken = createTransportErrorToken();
   self.addEventListener("install", (event) => {
@@ -1032,10 +1032,15 @@
   self.addEventListener("activate", (event) => {
     event.waitUntil(self.clients.claim());
   });
+  var preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
   self.addEventListener(
     "message",
-    createControlPingHandler(void 0, previewPrefix, transportErrorToken)
+    createControlPingHandler(
+      void 0,
+      previewPrefix,
+      transportErrorToken,
+      preview.isPreviewDocumentClient
+    )
   );
-  installPreviewInterceptor(self, previewPrefix, transportErrorToken);
   installSyncFsInterceptor(self);
 })();

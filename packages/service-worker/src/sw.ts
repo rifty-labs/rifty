@@ -7,13 +7,14 @@
  */
 
 import { createControlPingHandler } from './control-ping.ts';
-import { installPreviewInterceptor } from './preview-bridge.ts';
+import { createPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
 import { createTransportErrorToken } from './protocol.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
 const previewPrefix = previewPrefixFromServiceWorkerUrl(self.location.href);
+// Per-SW-instance nonce (regenerated on SW idle-thread restart; page probes refresh via SW_PING on mismatch).
 const transportErrorToken = createTransportErrorToken();
 
 self.addEventListener('install', (event: ExtendableEvent) => {
@@ -24,10 +25,15 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
   event.waitUntil(self.clients.claim());
 });
 
+const preview = createPreviewInterceptor(self, { previewPrefix, transportErrorToken });
 self.addEventListener(
   'message',
-  createControlPingHandler(undefined, previewPrefix, transportErrorToken),
+  createControlPingHandler(
+    undefined,
+    previewPrefix,
+    transportErrorToken,
+    preview.isPreviewDocumentClient,
+  ),
 );
 
-installPreviewInterceptor(self, previewPrefix, transportErrorToken);
 installSyncFsInterceptor(self);

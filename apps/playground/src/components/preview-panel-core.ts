@@ -6,7 +6,7 @@
  * component keeps only the DOM/signal bindings (iframe ref, keyed remount,
  * phase signal) and passes them in as a PreviewFrameHost.
  */
-import { isPreviewUpstreamResponse } from '@riftydev/io';
+import { type SwTokenContainer, verifyPreviewUpstreamResponse } from '@riftydev/service-worker';
 import {
   type PreviewWarmupConfig,
   type PreviewWarmupResult,
@@ -57,8 +57,8 @@ export interface PreviewFrameHost {
   readonly armWake: () => Promise<void>;
   readonly fireWake: () => void;
   readonly isAlive: () => boolean;
-  /** Per-SW-activation nonce proven in SW_PONG; used to distinguish SW/bridge 502/503s from guest responses. */
-  readonly transportErrorToken?: () => string | undefined;
+  /** Controlling SW container used to verify/refresh the per-SW-instance nonce on ambiguous 502/503 markers. */
+  readonly serviceWorker?: SwTokenContainer | null;
 }
 
 /** One warm-up run: probe the route, then navigate a FRESH frame and confirm
@@ -70,12 +70,15 @@ export function runPreviewFrameWarmup(
 ): Promise<PreviewWarmupResult> {
   return runPreviewWarmup(
     {
-      // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the proven SW nonce.
+      // Assumes preview URLs are SW-controlled so only rifty-synthesized 502/503s carry the active SW's nonce.
       probe: async (signal) => {
         try {
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
-          return isPreviewUpstreamResponse(res, host.transportErrorToken?.());
+          return await verifyPreviewUpstreamResponse(res, {
+            ...(host.serviceWorker === undefined ? {} : { container: host.serviceWorker }),
+            signal,
+          });
         } catch {
           return false; // server/SW not ready, or probe aborted — keep polling
         }

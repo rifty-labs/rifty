@@ -66,6 +66,18 @@ describe('exported constants', () => {
     const token = 'sw-activation-nonce-1234';
     expect(isPreviewUpstreamResponse(Response.error(), token)).toBe(false);
     expect(isPreviewUpstreamResponse({ status: 0, headers: new Headers() }, token)).toBe(false);
+    expect(isPreviewUpstreamResponse({ status: Number.NaN, headers: new Headers() }, token)).toBe(
+      false,
+    );
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('sw error', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'some-token' },
+        }),
+        '',
+      ),
+    ).toBe(false);
     expect(isPreviewUpstreamResponse(new Response('ok', { status: 200 }), token)).toBe(true);
     expect(
       isPreviewUpstreamResponse(

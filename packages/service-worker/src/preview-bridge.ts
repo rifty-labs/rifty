@@ -196,7 +196,7 @@ export const DEFAULT_READY_TIMEOUT_MS = 3_000;
 export interface MessageHandlerHooks {
   /** Static SW's captured pathname prefix. Omitted means /preview/ (ADR-0409). */
   previewPrefix?: string;
-  /** Per-SW-activation nonce stamped on rifty-synthesized 502/503 responses. */
+  /** Per-SW-instance nonce stamped on rifty-synthesized 502/503 responses. */
   transportErrorToken?: string;
   /** Override the ready-handshake timeout. Defaults to `DEFAULT_READY_TIMEOUT_MS`. */
   timeoutMs?: number;
@@ -226,6 +226,8 @@ export interface MessageHandlerHooks {
 export interface PreviewInterceptor {
   /** Removes the fetch and message listeners. */
   teardown(): void;
+  /** True when `clientId` was served a `/preview/<port>/` document (ADR-0160 untrusted guest). */
+  isPreviewDocumentClient(clientId: string): boolean;
 }
 
 /**
@@ -368,6 +370,9 @@ export function createPreviewInterceptor(
     teardown(): void {
       scope.removeEventListener('fetch', fetchHandler);
       subscription.teardown();
+    },
+    isPreviewDocumentClient(clientId: string): boolean {
+      return previewDocumentClients.has(clientId);
     },
   };
 }

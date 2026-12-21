@@ -1,4 +1,3 @@
-import { bridgeCrossRealmPreview, registerPort, unregisterPort } from '@riftydev/net';
 import {
   type RuntimeController,
   type RuntimeFs,
@@ -17,12 +16,7 @@ import {
   captureRuntimeStartupOptions,
   spawnToolchainRuntime,
 } from '@riftydev/runtime-js/internal';
-import {
-  type SerializedRequest,
-  type SerializedResponse,
-  type SyncFsBridge,
-  setupPreviewBridge,
-} from '@riftydev/service-worker';
+import type { SyncFsBridge } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
 import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
@@ -37,6 +31,7 @@ import {
   PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
+  mountToolchainPreview,
   previewCapability,
   previewRefusal,
 } from './sandbox-service-worker.ts';
@@ -390,33 +385,6 @@ async function bootSandbox(
 
 function previewUrl(port: number): string {
   return `${PREVIEW_BASE}${port}/`;
-}
-
-function mountToolchainPreview(port: number, ownerToken: string): () => void {
-  const bridge = bridgeCrossRealmPreview(port);
-  registerPort(port, bridge);
-  const tearSw = setupPreviewBridge(
-    async (request: SerializedRequest): Promise<SerializedResponse> => {
-      const response = await bridge.dispatchStruct({
-        url: request.url,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ?? null,
-      });
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers),
-        body: response.body,
-      };
-    },
-    { ownerToken, ports: [port] },
-  );
-  return (): void => {
-    tearSw();
-    unregisterPort(port);
-    bridge.dispose();
-  };
 }
 
 function logToolchainStartup(

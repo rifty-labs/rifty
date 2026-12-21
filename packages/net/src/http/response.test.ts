@@ -446,5 +446,66 @@ describe('ServerResponse — statusMessage Node parity', () => {
     await expect(flushedResp.body!.getReader().read()).rejects.toMatchObject({
       code: 'ECONNRESET',
     });
+
+    // Synchronous writeHead + flushHeaders + destroy BEFORE toResponse() (as in HttpServer dispatch)
+    // still preserves the flushed 200 head and surfaces ECONNRESET on the body stream.
+    const syncFlushedThenDestroyed = new ServerResponse();
+    syncFlushedThenDestroyed.writeHead(200);
+    syncFlushedThenDestroyed.flushHeaders();
+    syncFlushedThenDestroyed.destroy();
+    const syncFlushedResp = await syncFlushedThenDestroyed.toResponse();
+    expect(syncFlushedResp.status).toBe(200);
+    await expect(syncFlushedResp.body!.getReader().read()).rejects.toMatchObject({
+      code: 'ECONNRESET',
+    });
+
+    // Overload edges: (status, objA, objB) -> objB; (status, false, objA) -> objA; nested [[k, v], ...].
+    const twoObj = new ServerResponse();
+    twoObj.writeHead(200, { 'x-t': 'first' }, { 'x-t': 'second' });
+    twoObj.end();
+    expect((await twoObj.toResponse()).headers.get('x-t')).toBe('second');
+
+    const falseObj = new ServerResponse();
+    falseObj.writeHead(200, false, { 'x-t': 'after-false' });
+    falseObj.end();
+    expect((await falseObj.toResponse()).headers.get('x-t')).toBe('after-false');
+
+    const nested = new ServerResponse();
+    nested.writeHead(200, [
+      ['x-p', '1'],
+      ['x-p', '2'],
+      ['x-q', 9],
+    ]);
+    nested.end();
+    const nestedResp = await nested.toResponse();
+    expect(nestedResp.headers.get('x-p')).toBe('1, 2');
+    expect(nestedResp.headers.get('x-q')).toBe('9');
+
+    // Progressive getHeader/getHeaders merge only when setHeader ran beforehand (matching Node 24).
+    const prog = new ServerResponse();
+    prog.setHeader('x-a', '1');
+    prog.writeHead(200, ['x-a', '2', 'x-a', '3', 'z', 42]);
+    expect(prog.getHeaders()).toEqual({ 'x-a': ['2', '3'], z: 42 });
+
+    const noProg = new ServerResponse();
+    noProg.writeHead(200, { 'x-only': '1' });
+    expect(noProg.getHeader('x-only')).toBeUndefined();
+    expect(noProg.getHeaders()).toEqual({});
+
+    // Validation runs before headersSent = true, leaving response recoverable.
+    const invalid = new ServerResponse();
+    expect(codeOf(() => invalid.writeHead(99))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(codeOf(() => invalid.writeHead(1000))).toBe('ERR_HTTP_INVALID_STATUS_CODE');
+    expect(codeOf(() => invalid.writeHead(200, 'Bad\r\nReason'))).toBe('ERR_INVALID_CHAR');
+    expect(codeOf(() => invalid.writeHead(200, { 'bad name': '1' }))).toBe(
+      'ERR_INVALID_HTTP_TOKEN',
+    );
+    expect(codeOf(() => invalid.writeHead(200, { 'x-u': undefined }))).toBe(
+      'ERR_HTTP_INVALID_HEADER_VALUE',
+    );
+    expect(invalid.headersSent).toBe(false);
+    invalid.writeHead(200, { 'x-ok': '1' });
+    invalid.end('recovered');
+    expect((await invalid.toResponse()).headers.get('x-ok')).toBe('1');
   });
 });
