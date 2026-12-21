@@ -189,11 +189,9 @@ not found in JPEG` both sides, PDF equal.
   Node `function`, guest `TypeError: process.getBuiltinModule is not a function`. Compat
   `isolate-host.md` row "`process.getBuiltinModule`" ❌; owner `runtime-js/process-get-builtin-module`,
   then `@napi-rs/canvas` itself (native, not a goal; `distribution/isolate-host-pdf-text-extraction`).
-- **D5** `xlsx-browser` — `NotImplementedError: isolate-host.crypto.subtle` at `require`
-  (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Repro: `typeof crypto.subtle.digest` —
-  Node `function`, guest the same `NotImplementedError`. Compat `isolate-host.md` ceiling row
-  (`crypto.subtle` ❌); owner `distribution/isolate-guest-crypto-subtle` (filed 2026-12-09: no item
-  owned it). Weight low: Node users take exceljs's main entry (`= Node`).
+- **D5** `xlsx-browser` — was `NotImplementedError: isolate-host.crypto.subtle` at `require`
+  (`exceljs.min.js:22`, bundled crypto-browserify pbkdf2). Fixed by ADR-0625 (`crypto-subtle.test.ts`
+  proves `xlsx-browser.cjs` writes the xlsx as in Node).
 
 ### Costs (2026-12-09, under load 11–20)
 

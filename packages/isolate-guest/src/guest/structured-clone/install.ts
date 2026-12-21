@@ -103,6 +103,7 @@ export interface NodeModules {
   readonly fileHandleProto: object;
   readonly encoding: unknown;
   readonly validators: unknown;
+  readonly cryptoKeys: unknown;
   readonly streamsReadable: () => unknown;
 }
 
@@ -316,6 +317,7 @@ export function installStructuredClone(
     'internal/buffer': { markAsUntransferable, isMarkedAsUntransferable },
     'internal/encoding': modules.encoding,
     'internal/validators': modules.validators,
+    'internal/crypto/keys': modules.cryptoKeys,
     'internal/worker/io': { markAsUncloneable },
     'internal/util': {
       customInspectSymbol,

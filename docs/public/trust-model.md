@@ -38,7 +38,7 @@ control over browser-local workers, not hostile-code containment.
 If a product needs to execute arbitrary hostile code, put a real containment boundary outside the
 browser runtime.
 
-## Isolate host (Node, ADR-0557, ADR-0563, ADR-0591)
+## Isolate host (Node, ADR-0557, ADR-0563, ADR-0591, ADR-0625)
 
 `@riftydev/isolate-host` is a server-side host: a Node service calls `runCode(code)` or runs files in a
 `createSandbox()` sandbox. Each call
@@ -57,7 +57,12 @@ calls share a worker process — except a run given host functions, alone on its
   process — guest memory isolated-vm does not count (wasm, resizable buffers, ICU, timers)
   included — is that call's own. rifty's own wasm engines are such memory: `node:zlib`'s (ADR-0573)
   and the guest `URL` parser's (ADR-0590; a huge input ends as Node's answer or `termination:
-  'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). The worker's shared resources and their bounds: ADR-0563 §7.
+  'memory'`, an allocation its wasm memory cannot serve ends the call as `'memory'`). WebCrypto
+  (`crypto.subtle`, ADR-0625) runs over Node's `webcrypto.subtle` inside each call's
+  `createHostBridge` with per-call opaque `CryptoKey` handles (never shared across calls or
+  sandboxes, cleared on `close()`), bounded to 64 in-flight ops, 32 MiB encoded/in-flight/output
+  bytes, 4096 live keys, and depth 32; a worker with unsettled host OpenSSL work left after a run
+  ends retires after the 1 s stuck grace. The worker's shared resources and their bounds: ADR-0563 §7.
 - **Not protected: an isolate escape.** A V8 or isolated-vm bug can give the guest code execution
   as the worker's OS user, in a process that hosts other calls' guests, now and later: their
   code, data and output are reachable. Escaped code can read the consumer's `/proc/<ppid>/environ`,

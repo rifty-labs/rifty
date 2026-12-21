@@ -210,6 +210,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   let flushScheduled = false;
   let sentTruncated = false;
   let closeBridge = (): void => {};
+  let pendingSubtle = (): number => 0;
   const flush = (): void => {
     flushScheduled = false;
     if (state.reported) return;
@@ -237,6 +238,9 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   let nextHostCall = 1;
   const guestSettle: { ref?: ivm.Reference<(id: number, ok: boolean, value: unknown) => void> } =
     {};
+  const guestSubtleSettle: {
+    ref?: ivm.Reference<(id: number, ok: boolean, bytes: Uint8Array) => void>;
+  } = {};
   const isolate = new ivm.Isolate({
     memoryLimit: request.memoryLimitMb,
     // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
@@ -326,6 +330,10 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.reported = true;
       closeBridge();
+      // An abandoned slow OpenSSL job (PBKDF2, huge RSA keygen) may still hold a libuv thread:
+      // retire the worker if it does not finish within the stuck grace.
+      if (pendingSubtle() > 0)
+        setTimeout(() => pendingSubtle() > 0 && retire(), STUCK_GRACE_MS).unref();
       // Retire first (call 0, order-free): no call is placed here once this slot frees, however the
       // bytes are split — except on the settle path below, where `retire` may follow `gone`.
       // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
@@ -393,6 +401,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
       fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      subtleSettle: (opId, ok, bytes) =>
+        guestSubtleSettle.ref?.apply(undefined, [opId, ok, bytes], { arguments: { copy: true } }),
       // Its own memory outside the heap (ADR-0590): a certain culprit, as its heap limit is.
       exhausted: () => {
         if (state.stateWork === undefined) state.report(KIND.memory, new Uint8Array(0));
@@ -420,6 +430,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       },
     });
     closeBridge = bridge.close;
+    pendingSubtle = bridge.pendingSubtle;
     if (state.reported) closeBridge();
     const names = Object.keys(bridge.functions);
     for (const [name, fn] of Object.entries(bridge.functions)) {
@@ -447,6 +458,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     await script.run(context);
     const guest = await jail.get('__riftyGuest', { reference: true });
     guestFire.ref = await guest.get('fire', { reference: true });
+    guestSubtleSettle.ref = await guest.get('subtleSettle', { reference: true });
     if (functions.length > 0) guestSettle.ref = await guest.get('settle', { reference: true });
     rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;

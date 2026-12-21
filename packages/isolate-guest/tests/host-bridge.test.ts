@@ -19,6 +19,9 @@ interface Functions {
   random(n: unknown): Uint8Array;
   exhausted(): void;
   call(index: unknown, bytes: unknown): number;
+  subtleStart(op: unknown, argsBytes: unknown): number;
+  subtleRelease(keyId: unknown): void;
+  subtleSupports(argsBytes: unknown): Uint8Array;
 }
 interface Export {
   createHostBridge(hooks: {
@@ -26,9 +29,11 @@ interface Export {
     fire(id: number): unknown;
     exhausted?(): void;
     call?(index: number, bytes: Uint8Array): number;
+    subtleSettle?(id: number, ok: boolean, bytes: Uint8Array): unknown;
   }): {
     functions: Functions;
     timeOrigin: number;
+    pendingSubtle(): number;
     close(): void;
   };
   exitStatus(value: unknown): number;
@@ -82,6 +87,11 @@ const VALID: Readonly<Record<string, (v: unknown) => boolean>> = {
   'random(n)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65536,
   'call(index)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2 ** 31 - 1,
   'call(bytes)': (v) => v instanceof Uint8Array,
+  'subtleStart(op)': () => false,
+  'subtleStart(bytes)': () => false,
+  'subtleRelease(keyId)': (v) =>
+    Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 2 ** 31 - 1,
+  'subtleSupports(bytes)': () => false,
 };
 
 /** Live host timers of this process. */
@@ -101,6 +111,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         fire: () => {},
         exhausted: () => void exhausted++,
         call: () => 1,
+        subtleSettle: () => {},
       });
       // Nothing guest-callable beyond the contract.
       expect(Object.keys(functions).sort()).toEqual([
@@ -108,10 +119,14 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         'exhausted',
         'now',
         'random',
+        'subtleRelease',
+        'subtleStart',
+        'subtleSupports',
         'timerClear',
         'timerStart',
         'write',
       ]);
+      const emptyArgs = Uint8Array.of(14, 0, 0, 0, 0);
       const calls: [string, (g: unknown) => unknown][] = [
         ['write(fd)', (g) => functions.write(g, Uint8Array.of(120))],
         ['write(bytes)', (g) => functions.write(1, g)],
@@ -122,6 +137,10 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         ['random(n)', (g) => functions.random(g)],
         ['call(index)', (g) => functions.call(g, Uint8Array.of(0))],
         ['call(bytes)', (g) => functions.call(0, g)],
+        ['subtleStart(op)', (g) => functions.subtleStart(g, emptyArgs)],
+        ['subtleStart(bytes)', (g) => functions.subtleStart('digest', g)],
+        ['subtleRelease(keyId)', (g) => functions.subtleRelease(g)],
+        ['subtleSupports(bytes)', (g) => functions.subtleSupports(g)],
       ];
       const bad: string[] = [];
       for (const g of GARBAGE) {
@@ -489,4 +508,36 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
     expect(fired).toBe(3);
     close();
   });
+
+  carrier(
+    'subtleStart refuses malformed bytes, unknown key handles, and drops late settles after close()',
+    async () => {
+      const { createHostBridge } = await load();
+      const settled: number[] = [];
+      const { functions, close, pendingSubtle } = createHostBridge({
+        write: () => {},
+        fire: () => {},
+        subtleSettle: (id) => {
+          settled.push(id);
+        },
+      });
+      // Truncated / malformed wire bytes are refused guest-safely.
+      expect(() => functions.subtleStart('digest', Uint8Array.of(255))).toThrow(
+        /^isolate-host bridge: subtleStart: /,
+      );
+      // Forged key handle ref (array of 1 element: TAG_KEY_REF=12, id=99) is refused.
+      const forgedKeyRef = Uint8Array.of(14, 1, 0, 0, 0, 12, 99, 0, 0, 0);
+      expect(() => functions.subtleStart('exportKey', forgedKeyRef)).toThrow(
+        /^isolate-host bridge: subtleStart: unknown key handle 99$/,
+      );
+      // Starting an op and closing immediately drops the late completion.
+      const validEmptyArgs = Uint8Array.of(14, 0, 0, 0, 0);
+      const id = functions.subtleStart('digest', validEmptyArgs);
+      expect(id).toBeGreaterThan(0);
+      close();
+      expect(functions.subtleStart('digest', validEmptyArgs)).toBe(0);
+      while (pendingSubtle() > 0) await new Promise<void>((r) => setImmediate(r));
+      expect(settled).toEqual([]);
+    },
+  );
 });
