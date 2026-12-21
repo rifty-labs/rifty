@@ -17,6 +17,7 @@ import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
 import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
+import { endedReason } from './process-ended-reason.ts';
 import type {
   ProcessHandle,
   ProcessIO,
@@ -73,9 +74,6 @@ export interface SpawnOptions {
 /** Root cwd for processes that have no parent. */
 export const DEFAULT_CWD = '/workspace';
 
-// One reason for every same-realm end. The default one is made on the child's own exit stack, and
-// its stack keeps that child's process for as long as the parent holds the handle.
-const ENDED = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
 const PROCESS_RESERVE_RPC = 'process.reserve';
 const PROCESS_COMMIT_RPC = 'process.commit';
 const PROCESS_ABORT_RPC = 'process.abort';
@@ -269,7 +267,7 @@ export class ProcessManager {
         errors.push(error);
       }
       try {
-        abortController.abort(ENDED);
+        abortController.abort(endedReason());
       } catch (error) {
         errors.push(error);
       }
@@ -313,7 +311,7 @@ export class ProcessManager {
         errors.push(failure);
       }
       try {
-        abortController.abort(ENDED);
+        abortController.abort(endedReason());
       } catch (failure) {
         errors.push(failure);
       }
