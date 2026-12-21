@@ -15,9 +15,9 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > `Response`, `Headers`, `FormData`, `fetch` each a §2 stand-in (shapes by §6's generator from Node's
 > globals: `fetchGlobals`, `fetchGlobalsFunctions`), assigned as `nodeFetch` assigns Node's, over the
 > host's own: no host value shows through, the host's attributes (Node's) stay. `typeof`, `in`,
-> `name`, `length` read as Node's; a call, `new`, a `prototype` or static read throws
-> `NotImplementedError` (`Response.json`, `Request.prototype`): `Not implemented: fetch (Node's fetch
-> is not in this sandbox: add the 'fetch' capability)`. A global whose call gives a promise in Node,
+> `name`, `length` read as Node's; a call or `new` (a static function's too, `Response.json`) and a
+> read of `prototype` or a non-function static throw `NotImplementedError`: `Not implemented:
+> Request.prototype (Node's fetch is not in this sandbox: add the 'fetch' capability)`. A global whose call gives a promise in Node,
 > a failure as its rejection (the generator's `PROMISE_GLOBALS`: `fetch`, a plain function, so its
 > shape cannot tell; flag 16), rejects by name at call and `new` and never throws, as #953's async
 > function: `fetch(u).catch(fallback)` runs its fallback, a dropped one ends the program as an

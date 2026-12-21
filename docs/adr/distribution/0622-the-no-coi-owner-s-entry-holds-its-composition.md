@@ -133,7 +133,7 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   Every realm keeps (`builtins/fetch-globals.ts`): the host's fetch at `HOST_FETCH` (io `fetchHost`:
   snapshot asset, twin registry, QuickJS; twin delivery uses the boot's captured `host.fetch`), Node's
   web stream globals, the Blob keepalive, the streaming-Wasm ceilings (independent of the classes:
-  they throw by name whatever `fetch` is). io's `host-fetch.ts` is rifty's resource I/O, not a guest
+  they reject by name whatever `fetch` is, a rejecting source's reason first: ADR-0541 2026-12-21). io's `host-fetch.ts` is rifty's resource I/O, not a guest
   value. Net is built on Node's fetch classes, client and server: its `node:http` egress
   (`NODE_NETWORK_FETCH`, unset without fetch, falls back to `globalThis.fetch`), the registry route,
   `IncomingMessage`/`ServerResponse` and the preview port construct `Request`/`Headers`/`Response`.

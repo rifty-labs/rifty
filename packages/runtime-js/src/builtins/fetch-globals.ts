@@ -43,7 +43,11 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
 
 const WEBASSEMBLY_STREAMING_APIS = ['compileStreaming', 'instantiateStreaming'] as const;
 
-/** Preserve effective property + name/length/own descriptors; close the realm loudly. */
+/**
+ * Preserve effective property + name/length/own descriptors; close the realm loudly. The source
+ * first, as Node awaits it: its rejection is the call's (nothing left unhandled); once it settles,
+ * the ceiling's.
+ */
 export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebAssembly']): void {
   if (namespace === undefined) return;
 
@@ -52,8 +56,10 @@ export function installWebAssemblyStreamingCeilings(namespace: FetchTarget['WebA
     if (typeof original !== 'function') continue;
     const feature = `WebAssembly.${name}`;
     const ceiling = runtimeProxy(original, {
-      apply() {
-        return Promise.reject(new NotImplementedError(feature));
+      apply(_target, _this, args: unknown[]) {
+        return Promise.resolve(args[0]).then(() => {
+          throw new NotImplementedError(feature);
+        });
       },
     });
     const descriptor = findPropertyDescriptor(namespace, name);
