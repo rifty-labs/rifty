@@ -1,0 +1,1 @@
+- Defer the twin catalogue until a matching entry and preserve existing installer shims by exact source.

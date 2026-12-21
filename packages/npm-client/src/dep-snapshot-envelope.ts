@@ -1,6 +1,8 @@
 /**
  * The dependency snapshot envelope (ADR-0387, ADR-0547): a POSIX ustar + PAX tar holding
  * `payload/{package.json,package-lock.json,node_modules/}` and `rifty/{manifest.json,replay-cache/}`.
+ * Each entry carries its header permission bits; a symbolic link (typeflag 2, `node_modules` only)
+ * its target (ADR-0596).
  * One reader for every consumer of `produceDependencySnapshot`'s artifact: `@riftydev/workbench`
  * (restore) and `@riftydev/isolate-host` (sandbox template).
  */
@@ -11,7 +13,12 @@ const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export interface DepSnapshotTarEntry {
   readonly path: string;
   readonly directory: boolean;
+  /** Empty for a directory or a link. */
   readonly bytes: Uint8Array;
+  /** Permission bits from the header mode field (writers before links wrote 0o644 / 0o755). */
+  readonly mode: number;
+  /** A symbolic link's target, verbatim (header linkname or PAX `linkpath`); absent = not a link. */
+  readonly link?: string;
   /** The entry's mtime in ms: PAX `mtime` when present (NaN if not a number), else the header's. */
   readonly mtimeMs: number;
 }
@@ -32,15 +39,37 @@ function safePath(path: string, directory: boolean): string {
   return canonical;
 }
 
+/** Bytes up to the first NUL; ASCII without a decoder call (20k entries × 4 fields per snapshot). */
 function textField(header: Uint8Array, start: number, length: number): string {
-  const bytes = header.subarray(start, start + length);
-  const end = bytes.indexOf(0);
-  if (end !== -1 && bytes.subarray(end).some((byte) => byte !== 0))
-    failDepSnapshotTar('invalid header text');
-  return dec.decode(end === -1 ? bytes : bytes.subarray(0, end));
+  const limit = start + length;
+  let end = start;
+  let ascii = true;
+  for (; end < limit && header[end] !== 0; end++) if ((header[end] as number) > 0x7f) ascii = false;
+  for (let index = end + 1; index < limit; index++)
+    if (header[index] !== 0) failDepSnapshotTar('invalid header text');
+  const bytes = header.subarray(start, end);
+  return ascii ? String.fromCharCode.apply(null, bytes as unknown as number[]) : dec.decode(bytes);
 }
 
+/** `[ \0]*[0-7]+[ \0]*`, read byte by byte; anything else takes the decoder's path to its error. */
 function octalField(header: Uint8Array, start: number, length: number): number {
+  const limit = start + length;
+  let index = start;
+  while (index < limit && (header[index] === 32 || header[index] === 0)) index++;
+  const digits = index;
+  let value = 0;
+  for (
+    ;
+    index < limit && (header[index] as number) >= 48 && (header[index] as number) <= 55;
+    index++
+  )
+    value = value * 8 + (header[index] as number) - 48;
+  const end = index;
+  while (index < limit && (header[index] === 32 || header[index] === 0)) index++;
+  return end > digits && index === limit ? value : decodedOctalField(header, start, length);
+}
+
+function decodedOctalField(header: Uint8Array, start: number, length: number): number {
   const text = dec.decode(header.subarray(start, start + length));
   if (!/^[ \0]*[0-7]+[ \0]*$/.test(text)) failDepSnapshotTar('invalid octal header field');
   const value = Number.parseInt(text.replace(/^[ \0]+|[ \0]+$/g, ''), 8);
@@ -49,7 +78,15 @@ function octalField(header: Uint8Array, start: number, length: number): number {
 }
 
 export function depSnapshotTarChecksum(header: Uint8Array): number {
-  return header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
+  let sum = 0;
+  for (let index = 0; index < header.length; index++)
+    sum += index >= 148 && index < 156 ? 32 : (header[index] as number);
+  return sum;
+}
+
+function zeros(bytes: Uint8Array, start: number, end: number): boolean {
+  for (let index = start; index < end; index++) if (bytes[index] !== 0) return false;
+  return true;
 }
 
 function paxFields(bytes: Uint8Array): Map<string, string> {
@@ -80,9 +117,18 @@ function paxFields(bytes: Uint8Array): Map<string, string> {
       equals <= 0 ||
       fields.has(key) ||
       (!xattr &&
-        !['path', 'size', 'uid', 'gid', 'uname', 'gname', 'mtime', 'atime', 'ctime'].includes(
-          key,
-        )) ||
+        ![
+          'path',
+          'linkpath',
+          'size',
+          'uid',
+          'gid',
+          'uname',
+          'gname',
+          'mtime',
+          'atime',
+          'ctime',
+        ].includes(key)) ||
       value.includes('\0')
     ) {
       failDepSnapshotTar(`unsupported or duplicate PAX field "${key}"`);
@@ -99,10 +145,10 @@ function paxFields(bytes: Uint8Array): Map<string, string> {
   return fields;
 }
 
-export function validateDepSnapshotEntries(
-  entries: readonly Pick<TarEntry, 'path' | 'directory'>[],
-): void {
-  const byPath = new Map<string, Pick<TarEntry, 'path' | 'directory'>>();
+type Validated = Pick<TarEntry, 'path' | 'directory' | 'link'>;
+
+export function validateDepSnapshotEntries(entries: readonly Validated[]): void {
+  const byPath = new Map<string, Validated>();
   for (const entry of entries) {
     if (safePath(entry.path, entry.directory) !== entry.path)
       failDepSnapshotTar('noncanonical entry path');
@@ -112,11 +158,13 @@ export function validateDepSnapshotEntries(
       ? ['payload', 'payload/node_modules', 'rifty', 'rifty/replay-cache'].includes(entry.path) ||
         entry.path.startsWith('payload/node_modules/') ||
         entry.path.startsWith('rifty/replay-cache/')
-      : ['payload/package.json', 'payload/package-lock.json', 'rifty/manifest.json'].includes(
-          entry.path,
-        ) ||
-        entry.path.startsWith('payload/node_modules/') ||
-        entry.path.startsWith('rifty/replay-cache/');
+      : entry.link !== undefined
+        ? entry.path.startsWith('payload/node_modules/')
+        : ['payload/package.json', 'payload/package-lock.json', 'rifty/manifest.json'].includes(
+            entry.path,
+          ) ||
+          entry.path.startsWith('payload/node_modules/') ||
+          entry.path.startsWith('rifty/replay-cache/');
     if (!allowed) failDepSnapshotTar(`unsupported envelope entry "${entry.path}"`);
   }
   for (const entry of entries) {
@@ -139,12 +187,8 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
   let pax: Map<string, string> | undefined;
   for (let offset = 0; offset + BLOCK <= bytes.length; ) {
     const header = bytes.subarray(offset, offset + BLOCK);
-    if (header.every((byte) => byte === 0)) {
-      if (
-        pax ||
-        offset + BLOCK * 2 > bytes.length ||
-        bytes.subarray(offset).some((byte) => byte !== 0)
-      ) {
+    if (zeros(header, 0, BLOCK)) {
+      if (pax || offset + BLOCK * 2 > bytes.length || !zeros(bytes, offset, bytes.length)) {
         failDepSnapshotTar('invalid end-of-archive blocks');
       }
       validateDepSnapshotEntries(entries);
@@ -155,18 +199,15 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
     if (textField(header, 257, 6) !== 'ustar' || textField(header, 263, 2) !== '00') {
       failDepSnapshotTar('unsupported tar header');
     }
-    for (const [start, length] of [
-      [100, 8],
-      [108, 8],
-      [116, 8],
-      [136, 12],
-    ] as const) {
-      octalField(header, start, length);
-    }
+    const mode = octalField(header, 100, 8);
+    octalField(header, 108, 8);
+    octalField(header, 116, 8);
+    const mtime = octalField(header, 136, 12);
     const type = header[156];
-    if (type !== 0 && type !== 48 && type !== 53 && type !== 120)
+    if (type !== 0 && type !== 48 && type !== 50 && type !== 53 && type !== 120)
       failDepSnapshotTar(`unsupported entry type ${type}`);
-    if (textField(header, 157, 100) !== '') failDepSnapshotTar('unexpected link target');
+    const linkname = textField(header, 157, 100);
+    if (type !== 50 && linkname !== '') failDepSnapshotTar('unexpected link target');
     const prefix = textField(header, 345, 155);
     const name = textField(header, 0, 100);
     const directory = type === 53;
@@ -178,13 +219,16 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
     const next = dataStart + Math.ceil(size / BLOCK) * BLOCK;
     if (!Number.isSafeInteger(next) || next > bytes.length)
       failDepSnapshotTar('truncated entry body');
-    if (bytes.subarray(dataStart + size, next).some((byte) => byte !== 0))
-      failDepSnapshotTar('nonzero entry padding');
+    if (!zeros(bytes, dataStart + size, next)) failDepSnapshotTar('nonzero entry padding');
     const content = bytes.subarray(dataStart, dataStart + size);
     if (type === 120) {
       pax = paxFields(content);
     } else {
-      if (directory && size !== 0) failDepSnapshotTar('directory carries file bytes');
+      if ((directory || type === 50) && size !== 0)
+        failDepSnapshotTar('directory or link carries file bytes');
+      const link = type === 50 ? (pax?.get('linkpath') ?? linkname) : undefined;
+      if (link === '') failDepSnapshotTar('empty link target');
+      if (type !== 50 && pax?.has('linkpath')) failDepSnapshotTar('unexpected link target');
       // Read, not validated: Workbench ignores times and admits any PAX mtime (a signed one
       // for a file before 1970); a consumer that keeps times checks `mtimeMs` itself.
       const paxMtime = pax?.get('mtime');
@@ -192,7 +236,9 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
         path: safePath(pax?.get('path') ?? headerPath, directory),
         directory,
         bytes: content,
-        mtimeMs: (paxMtime === undefined ? octalField(header, 136, 12) : Number(paxMtime)) * 1000,
+        mode: mode & 0o7777,
+        ...(link === undefined ? {} : { link }),
+        mtimeMs: (paxMtime === undefined ? mtime : Number(paxMtime)) * 1000,
       });
       pax = undefined;
     }

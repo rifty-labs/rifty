@@ -1,7 +1,7 @@
-import { isNodeBuiltinSpecifier } from '@riftydev/io';
+import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
-import { ensureRuntimeJsBuiltinsRegistered, isBuiltinSpecifier } from '../builtins/index.ts';
+import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { linkView } from '@riftydev/vfs/internal';
 import {
   URLConstructor,
   fileURLToPathPosix,
@@ -10,46 +10,40 @@ import {
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
+  type ModuleKind,
+  type ModuleRoute,
+  type ResolvedModule,
+  readResolvedModule,
+} from './resolved-module-read.ts';
+import {
   type FileDirResolutionOrder,
   IMPORT_RESOLUTION,
   TSCONFIG_RESOLUTION,
   activeConditions,
-  detectJavaScriptKind,
   resolutionOrder,
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
+import type { TwinSubstitution } from './twin-substitution.ts';
 
+const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const utf8 = new TextDecoder('utf-8');
-const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 
 function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
-export type ModuleKind = 'cjs' | 'esm' | 'json' | 'builtin' | 'text';
-
-// Non-JS assets imported as TEXT (ADR-0067): `import s from "./f.txt"` binds the
-// default to raw file contents (esbuild/Bun text-loader behaviour). Only matched
-// on explicit-extension imports — Node never resolves these, so it's additive,
-// not a parity regression. opencode imports `.txt`/`.sql`/`.md`/`.prompt`.
-const TEXT_EXTENSIONS = ['.txt', '.sql', '.md', '.prompt'] as const;
-
-export interface ResolvedModule {
-  readonly id: string;
-  readonly kind: ModuleKind;
-  readonly source: string;
-  /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
-  readonly packageRoot: string | null;
-}
+export type { ModuleKind, ResolvedModule };
 
 export interface ResolveOptions {
   /** The file (or directory) doing the import. Used for relative paths and node_modules walk. */
   readonly fromFile: string;
   /** ESM (true) or CJS (false) mode — selects conditions and legacy suffix fallback. */
   readonly esm: boolean;
+  /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
+  readonly main?: boolean;
 }
 
 /**
@@ -76,6 +70,8 @@ export interface ResolverOptions {
    * Explicit {@link paths} win when both are supplied; no preload required there.
    */
   readonly autoDiscoverTsconfigPaths?: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 // Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
@@ -92,8 +88,14 @@ function isDeclarationFile(path: string): boolean {
   return DECLARATION_FILE.test(path);
 }
 
+export type ResolvedPath =
+  | { readonly kind: 'builtin'; readonly id: string }
+  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean };
+
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
+  resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
+  readResolved(filePath: string): ResolvedModule;
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -101,12 +103,15 @@ export interface Resolver {
    * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
    */
   clearCaches(): void;
+  /** The twin hook's replacement for a resolved CommonJS main, if any. */
+  mainSource?(id: string, dir: string | null): string | undefined;
 }
 
 /** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
 type PkgCache = Map<string, PackageJson>;
 
-export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}): Resolver {
+export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}): Resolver {
+  const vfs = linkView(store);
   const explicitPaths = resolverOpts.paths;
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
   const tsconfig =
@@ -122,109 +127,139 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
   // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
   const resolveCache = new Map<string, string>();
+  let canonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
+  const twinHook = resolverOpts.twinSubstitution?.(vfs);
+  const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
+  const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route);
+    if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
+    return resolved;
+  };
+  // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
+  const fileTarget = (p: string, esm: boolean): ResolvedPath => {
+    // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
+    const id = esm ? undefined : canonicalPathCache[p];
+    return { kind: 'file', path: id ?? p, canonical: id !== undefined };
+  };
+  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+    if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
+      const prefixed = specifier.startsWith('node:');
+      const name = prefixed ? specifier.slice(5) : specifier;
+      // `node:` names Node's builtins only, never an embedder's own module (`rifty:host`).
+      if (!(prefixed ? isNodeBuiltinSpecifier(specifier) : isBuiltinSpecifier(name))) {
+        throw new ModuleLoadError(
+          'MODULE_NOT_FOUND',
+          specifier,
+          `Built-in '${specifier}' is not implemented`,
+          opts.fromFile,
+        );
+      }
+      return { kind: 'builtin', id: `node:${name}` };
+    }
+
+    const fromFileStat =
+      specifier === opts.fromFile && isAbsolute(specifier)
+        ? null
+        : vfs.statSyncOrNull(opts.fromFile);
+    const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
+    // URL dispatch is ESM-only. CJS sends every string through its ordinary
+    // alias/path/package pipeline; URL-looking names may resolve as filenames.
+    if (opts.esm && hasURLScheme(specifier, 'data')) {
+      throw new ModuleLoadError(
+        'UNSUPPORTED_PROTOCOL',
+        specifier,
+        `Protocol in '${specifier}' is not supported in M2.`,
+        opts.fromFile,
+      );
+    }
+    if (opts.esm && hasURLScheme(specifier, 'file')) {
+      const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
+      const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
+      if (resolved === null) {
+        throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+      }
+      return fileTarget(resolved, opts.esm);
+    }
+
+    if (specifier.startsWith('#')) {
+      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm);
+      if (filePath === null) {
+        throw new ModuleLoadError(
+          'MODULE_NOT_FOUND',
+          specifier,
+          `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
+          opts.fromFile,
+        );
+      }
+      return fileTarget(filePath, opts.esm);
+    }
+
+    // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
+    // only when a pattern matches — so real `@scope/pkg` packages are untouched.
+    // A pattern match that resolves no file skips `baseUrl` (matching TypeScript),
+    // then falls through to the bare node_modules walk.
+    if (!isRelativeSpecifier(specifier) && !isAbsolute(specifier)) {
+      const tsconfigResolution = resolutionFor(fromDir);
+      if (tsconfigResolution !== undefined) {
+        const aliased: PathAliasResolution =
+          tsconfigResolution.paths !== undefined
+            ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
+            : { status: 'no-match' };
+        if (aliased.status === 'resolved') return fileTarget(aliased.path, opts.esm);
+        if (
+          aliased.status === 'no-match' &&
+          tsconfigResolution.baseUrl !== undefined &&
+          tsconfig?.shouldPrependTsconfigBaseUrl(specifier)
+        ) {
+          const baseUrlResolved = resolveAsFileOrDir(
+            vfs,
+            pkgCache,
+            joinPath(tsconfigResolution.baseUrl, specifier),
+            TSCONFIG_RESOLUTION,
+          );
+          if (baseUrlResolved !== null) return fileTarget(baseUrlResolved, opts.esm);
+        }
+      }
+    }
+
+    // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
+    // the full node_modules walk; cached CJS requires can then hit `require.cache`
+    // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
+    // a miss leaves the memo untouched so a later-created file resolves, and
+    // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
+    const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
+    const cached = resolveCache.get(resolveKey);
+    if (cached !== undefined) return fileTarget(cached, opts.esm);
+
+    const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
+    if (filePath === null) {
+      throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+    }
+    resolveCache.set(resolveKey, filePath);
+    return fileTarget(filePath, opts.esm);
+  };
   return {
     clearCaches() {
       pkgCache.clear();
       resolveCache.clear();
+      canonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
+      twinHook?.clearCaches?.();
     },
+    ...(twinHook?.mainSource && {
+      mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
+    }),
+    resolvePath,
+    readResolved: finish,
     resolve(specifier, opts) {
-      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
-      const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
-
-      ensureRuntimeJsBuiltinsRegistered();
-      if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
-        const prefixed = specifier.startsWith('node:');
-        const name = prefixed ? specifier.slice(5) : specifier;
-        // `node:` names Node's builtins only, never an embedder's own module (`rifty:host`).
-        if (!(prefixed ? isNodeBuiltinSpecifier(specifier) : isBuiltinSpecifier(name))) {
-          throw new ModuleLoadError(
-            'MODULE_NOT_FOUND',
-            specifier,
-            `Built-in '${specifier}' is not implemented`,
-            opts.fromFile,
-          );
-        }
-        return { id: `node:${name}`, kind: 'builtin', source: '', packageRoot: null };
+      const target = resolvePath(specifier, opts);
+      if (target.kind === 'builtin') {
+        return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      // URL dispatch is ESM-only. CJS sends every string through its ordinary
-      // alias/path/package pipeline; URL-looking names may resolve as filenames.
-      if (opts.esm && hasURLScheme(specifier, 'data')) {
-        throw new ModuleLoadError(
-          'UNSUPPORTED_PROTOCOL',
-          specifier,
-          `Protocol in '${specifier}' is not supported in M2.`,
-          opts.fromFile,
-        );
-      }
-      if (opts.esm && hasURLScheme(specifier, 'file')) {
-        const filePath = fileUrlToVfsPath(specifier, opts.fromFile);
-        const resolved = resolveAsFileOrDir(vfs, pkgCache, filePath, IMPORT_RESOLUTION);
-        if (resolved === null) {
-          throw moduleNotFound(specifier, opts.fromFile, opts.esm);
-        }
-        return readResolved(vfs, pkgCache, resolved);
-      }
-
-      if (specifier.startsWith('#')) {
-        const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm);
-        if (filePath === null) {
-          throw new ModuleLoadError(
-            'MODULE_NOT_FOUND',
-            specifier,
-            `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
-            opts.fromFile,
-          );
-        }
-        return readResolved(vfs, pkgCache, filePath);
-      }
-
-      // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
-      // only when a pattern matches — so real `@scope/pkg` packages are untouched.
-      // A pattern match that resolves no file skips `baseUrl` (matching TypeScript),
-      // then falls through to the bare node_modules walk.
-      if (!isRelativeSpecifier(specifier) && !isAbsolute(specifier)) {
-        const tsconfigResolution = resolutionFor(fromDir);
-        if (tsconfigResolution !== undefined) {
-          const aliased: PathAliasResolution =
-            tsconfigResolution.paths !== undefined
-              ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
-              : { status: 'no-match' };
-          if (aliased.status === 'resolved') return readResolved(vfs, pkgCache, aliased.path);
-          if (
-            aliased.status === 'no-match' &&
-            tsconfigResolution.baseUrl !== undefined &&
-            tsconfig?.shouldPrependTsconfigBaseUrl(specifier)
-          ) {
-            const baseUrlResolved = resolveAsFileOrDir(
-              vfs,
-              pkgCache,
-              joinPath(tsconfigResolution.baseUrl, specifier),
-              TSCONFIG_RESOLUTION,
-            );
-            if (baseUrlResolved !== null) return readResolved(vfs, pkgCache, baseUrlResolved);
-          }
-        }
-      }
-
-      // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-      // the full node_modules walk; `readResolved` still re-reads source fresh.
-      // Only SUCCESSFUL (non-null) resolutions are cached — a miss leaves the
-      // memo untouched so a later-created file resolves, and the
-      // ERR_PACKAGE_PATH_NOT_EXPORTED throw propagates before any `set` is reached.
-      const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-      const cached = resolveCache.get(resolveKey);
-      if (cached !== undefined) return readResolved(vfs, pkgCache, cached);
-
-      const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
-      if (filePath === null) {
-        throw moduleNotFound(specifier, opts.fromFile, opts.esm);
-      }
-      resolveCache.set(resolveKey, filePath);
-      return readResolved(vfs, pkgCache, filePath);
+      return finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
     },
   };
 
@@ -443,7 +478,7 @@ function matchAliasPattern(paths: PathAliases, specifier: string): AliasMatch | 
   return { targets, star: bestStar };
 }
 
-function resolveAsFileOrDir(
+export function resolveAsFileOrDir(
   vfs: FsSync,
   pkgCache: PkgCache,
   base: string,
@@ -849,13 +884,7 @@ function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null
   return null;
 }
 
-/**
- * Find the nearest `package.json` for a resolved file (used to decide ESM vs CJS
- * via the `type` field). Walks up from the file's directory, stopping before a
- * `node_modules` boundary. Parse failure on a present-but-malformed package.json
- * falls back to `{}` (uncached) so a broken manifest classifies as a CJS scope
- * rather than failing the whole resolve.
- */
+// Nearest manifest up to node_modules. Malformed JSON is an uncached CJS boundary.
 export function findPackageScope(
   vfs: FsSync,
   pkgCache: PkgCache,
@@ -874,55 +903,4 @@ export function findPackageScope(
     if (parent === dir) return null;
     dir = parent;
   }
-}
-
-function readResolved(vfs: FsSync, pkgCache: PkgCache, filePath: string): ResolvedModule {
-  // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
-  // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
-  const kept = utf8KeepingBom.decode(vfs.readFileBytesSync(filePath));
-  const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
-  const withoutShebang = (text: string) =>
-    text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21
-      ? text.replace(/^#![^\n]*/, '')
-      : text;
-  const compiledSource = withoutShebang(raw);
-  // One scope walk: its `type` feeds detectKind, no re-parse of package.json (perf #4).
-  const scope = findPackageScope(vfs, pkgCache, filePath);
-  const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
-  // Node strips a leading `#!` shebang before compiling a JS module (CJS
-  // `Module._compile` + the ESM loader). Match it for the compiled kinds so a
-  // shebang'd entry — `node <script>`, a child_process spawn, or a
-  // `node_modules/.bin/<name>` launcher shim (ADR-0137) — never reaches
-  // `new Function`/`new AsyncFunction` (which throw on `#!`). Drop only the
-  // `#!` line's text, keep its newline so line numbers + source-map offsets
-  // past line 1 are unchanged. json/text are not compiled — leave them verbatim.
-  const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
-  return {
-    id: filePath,
-    kind,
-    source,
-    packageRoot: scope ? scope.dir : null,
-  };
-}
-
-function detectKind(filePath: string, scopeType: string | undefined, source: string): ModuleKind {
-  if (safeEndsWith(filePath, '.json')) return 'json';
-  for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
-    if (safeEndsWith(filePath, TEXT_EXTENSIONS[index] as string)) return 'text';
-  }
-  if (safeEndsWith(filePath, '.mjs')) return 'esm';
-  if (safeEndsWith(filePath, '.cjs')) return 'cjs';
-  if (
-    safeEndsWith(filePath, '.js') ||
-    safeEndsWith(filePath, '.ts') ||
-    safeEndsWith(filePath, '.tsx') ||
-    safeEndsWith(filePath, '.jsx')
-  ) {
-    // `.ts`/`.tsx`/`.jsx` mirror the `.js` branch (ADR-0053): ESM under a `type:module`
-    // scope, else CJS — as a TS-aware Node loader classifies by package scope.
-    // `scopeType` is the SAME findPackageScope result readResolved computed.
-    return detectJavaScriptKind(scopeType, source, safeEndsWith(filePath, '.js'));
-  }
-  // Unknown extension — assume CJS, matches Node's default for `.js` in non-module packages.
-  return 'cjs';
 }

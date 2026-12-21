@@ -1,8 +1,15 @@
+export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
+export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,
 } from './worker-fs-composition.ts';
-export { installNoCoiChildFsOwner, NO_COI_CHILD_NAME } from '../ipc/no-coi-child-transport.ts';
+export {
+  assertProjectCommand,
+  installNoCoiChildFsOwner,
+  noCoiNpmImageUrl,
+  NO_COI_CHILD_NAME,
+} from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
 // Node's error text pieces, for host-side Node-shaped modules (isolate guest, ADR-0557 §6).
@@ -10,8 +17,9 @@ export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 // Node's default `Error.prepareStackTrace` in a realm the host creates (ADR-0581).
 export { installRealmStackHook } from './error-stack-hook.ts';
 export { inspect } from '../repl/inspect.ts';
-export { ZLIB_CODES, ZLIB_CONSTANTS } from '../builtins/zlib-constants.ts';
 export { format } from '../builtins/util.ts';
+export { openCommandHttp } from '../builtins/fetch/network.ts';
+export { openCommandStdio } from './command-stdio.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
@@ -28,10 +36,11 @@ export {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
+export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
-export { createRuntimeFs } from '../host-fs.ts';
+export { createRuntimeFs, splitSignal, untilAborted } from '../host-fs.ts';
 export {
   projectPath,
   validateProjectOptions,
@@ -49,7 +58,7 @@ export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
-export { captureNodeProcessGlobals } from './node-process-globals.ts';
+export { captureNodeProcessGlobals, captureNodeProcessIdentity } from './node-process-globals.ts';
 export {
   claimSandboxToolchainResidentTransition,
   releaseSandboxToolchainResidentTransition,
@@ -71,6 +80,7 @@ export type {
   ToolchainApplySnapshotRequest,
   ToolchainRequest,
   ToolchainRecoveryFile,
+  ToolchainRecoveryLink,
   ToolchainResult,
   ToolchainResultValue,
   ToolchainRunBinRequest,
@@ -87,9 +97,51 @@ export type {
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
 export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
+  executeFileHandleDefaultTransfer,
+  isFileHandleBrand,
+  isUnmodifiedIdleOpenFileHandle,
+} from '../builtins/fs-filehandle.ts';
+export {
   installWebAssemblyHold,
   maskSource,
+  unmaskSource,
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
+export { endExecSyncInput } from '../ipc/recursive-runner.ts';
+export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
+export {
+  installInputStream,
+  makeStdinReader,
+  startTtyMode,
+} from '../builtins/process-stdin-reader.ts';
+// For realms that list their builtins (`../builtins/groups`): the public entries register them all.
+export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export { createModuleLoader } from '../module-loader/loader.ts';
+export {
+  installChildCommandExecutor,
+  lookupChildCommand,
+} from '../builtins/child_process-commands.ts';
+export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
+export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
+export {
+  FS_METHODS,
+  decodeFsWriteRangeRequest,
+  encodeFsWriteRangeRequest,
+} from '../ipc/fs-rpc-protocol.ts';
+export {
+  type ReadFileHeadSource,
+  SyncRpcFsSync,
+  installRemoteSyncFs,
+  readFileHeadReplyOf,
+} from '../ipc/sync-rpc-fs.ts';
+export {
+  awaitDrain,
+  drainProgramEntry,
+  releaseNodeEvalDrainOwnership,
+} from './event-loop-keepalive.ts';
+export { classifyNodeInvocation } from '../node-cli-invocation.ts';
+export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';
+export type { SerializedRuntimeError } from '../protocol.ts';
+export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';

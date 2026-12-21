@@ -43,6 +43,9 @@ all loud:
   line; `runtime-js/browser-host-realm-uncaught-fatal-report`). Carrier rows
   `throw-from-timer`, `fatal-with-queued-*`, `rethrow-after-import`,
   `listener-rethrows-from-later-timer` pin the SDK's stderr '' and `exitCode` null.
+  #828: the same crash and replacement after a throw in a `zlib.gzip` callback.
+  The next command catches the throw, completes another deflate and retains its worker
+  (`tests/no-coi/no-coi-process-exit-status.spec.ts`, live Node v24.16.0).
 - `node -e` fatal rejection or throw: the eval lifecycle rejects the drain
   with its projected error (not an exit signal) → `failed`, empty stderr,
   replaced. Node: stderr + 1.
@@ -83,6 +86,16 @@ gone. Sibling in-process owners without a natural `exit()`: the Node-hosted
 execSync substitutes (`packages/runtime-js/src/ipc/in-process-node-entry-runner.ts`,
 parity `run-in-rifty.ts` `runChildSync`) read `exitCode` and emit no `'exit'`,
 so an `'exit'` listener's `exitCode`/`exit(n)` is ignored there.
+
+2026-12-17 — On the next invocation-lifetime change, decide when the reused
+Worker should clear `runBin`'s terminal state. Unlike project commands,
+`runInstalledBin` in `no-coi-owner-core.ts` resets it on entry only.
+In Chromium 148 on 06b788dc1, run a bin setting `process.exitCode = 0`,
+then apply a gzip snapshot in that Worker. After all 3,436 bytes arrived,
+`process._exiting` was still true and one submitted I/O operation remained pending.
+Host decompression now bypasses guest scheduling
+(`tests/no-coi/no-coi-snapshot-application.spec.ts`). Any change to the
+reset point must keep the exited guest's callbacks from running.
 
 ## Options or Next
 

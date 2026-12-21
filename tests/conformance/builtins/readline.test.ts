@@ -1,23 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EventEmitter } from '../../../packages/runtime-js/src/builtins/events.ts';
-import { readline } from '../../../packages/runtime-js/src/builtins/null-net-stubs.ts';
+import { loadBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 
-/**
- * Readline split: terminal cursor helpers are real ANSI writers (Prettier uses
- * them for progress-line cleanup), while interactive readline remains a loud
- * browser capability ceiling.
- */
-function expectFeatureThrow(fn: () => unknown, feature: string): void {
-  try {
-    fn();
-    throw new Error(`expected ${feature} to throw NotImplementedError`);
-  } catch (err) {
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).name).toBe('NotImplementedError');
-    expect((err as Error & { feature?: string }).feature).toBe(feature);
-    expect((err as Error).message).toContain(feature);
-  }
-}
+/** node:readline = Node 24.16.0 lib generated from source; oracle: parity `readline/*`. */
+const readline = loadBuiltin('node:readline') as unknown as typeof import('node:readline');
 
 function capture(): { stream: { write(chunk: string): boolean }; out: () => string } {
   let out = '';
@@ -48,7 +34,7 @@ function input(): EventEmitter & {
   return stream;
 }
 
-describe('node:readline cursor helpers + interactive ceiling', () => {
+describe('node:readline (generated from Node lib)', () => {
   it('imports without throwing and exposes expected methods', () => {
     expect(readline).toBeDefined();
     expect(typeof readline.createInterface).toBe('function');
@@ -140,7 +126,12 @@ describe('node:readline cursor helpers + interactive ceiling', () => {
     expect(out()).toBe('\x1b[0J');
   });
 
-  it('emitKeypressEvents throws NotImplementedError', () => {
-    expectFeatureThrow(() => readline.emitKeypressEvents(), 'readline.emitKeypressEvents');
+  it('emitKeypressEvents decodes key bytes into keypress events', () => {
+    const source = input();
+    const keys: string[] = [];
+    readline.emitKeypressEvents(source);
+    source.on('keypress', (_s, key) => keys.push((key as { name: string }).name));
+    source.emit('data', 'a\x1b[A\r');
+    expect(keys).toEqual(['a', 'up', 'return']);
   });
 });

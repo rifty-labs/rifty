@@ -25,6 +25,8 @@ export const GENERIC_RUNTIME_ADAPTER_MODULES = Object.freeze([
   'packages/npm-client/src/linker.ts',
   'packages/npm-client/src/internal/shadow/admission.ts',
   'packages/npm-client/src/internal/shadow/planner.ts',
+  'packages/npm-client/src/internal/shadow/registry-projection.ts',
+  'packages/npm-client/src/internal/shadow/runtime-tier.ts',
   'packages/workbench/src/workers/package-acquisition-authority.ts',
   'packages/workbench/src/workers/owner-package-state.ts',
   'packages/workbench/src/workers/owner-child-admission.ts',
@@ -55,6 +57,8 @@ export const SASS_FORBIDDEN_SURFACE = Object.freeze({
     'packages/npm-client/src/internal/shadow/substitution.ts',
     'packages/npm-client/src/linker.ts',
     'packages/npm-client/src/internal/shadow/planner.ts',
+    'packages/npm-client/src/internal/shadow/registry-projection.ts',
+    'packages/npm-client/src/internal/shadow/runtime-tier.ts',
   ]),
   vfs: Object.freeze(['packages/vfs/src']),
   kernelRuntime: Object.freeze([

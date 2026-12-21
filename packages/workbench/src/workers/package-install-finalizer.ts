@@ -1,8 +1,9 @@
 import {
   type InstalledFilePreparation,
+  type InstalledFilesReader,
   planToolchainInstallFiles,
 } from '@riftydev/shadow-registry/runtime/common';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import type { GenericPackageInstallFinalizerOptions } from './package-install-generic-finalizer.ts';
 
 export { finalizerPackagesFromLockfile } from './package-install-generic-finalizer.ts';
@@ -10,9 +11,10 @@ export { finalizerPackagesFromLockfile } from './package-install-generic-finaliz
 export type PackageInstallFinalizerOptions = GenericPackageInstallFinalizerOptions;
 
 /** The same installed-file recipe governs publication, restoration and source admission. */
-export function planPackageInstallFiles(
-  options: PackageInstallFinalizerOptions,
-): readonly InstalledFilePreparation[] {
+export function planPackageInstallFiles(options: {
+  readonly root: string;
+  readonly fs?: InstalledFilesReader;
+}): readonly InstalledFilePreparation[] {
   const fs = options.fs ?? syncMirror();
   return planToolchainInstallFiles({ root: options.root, fs });
 }

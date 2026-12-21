@@ -101,6 +101,17 @@ describe('pty-client', () => {
     await expect(ready).resolves.toBeUndefined();
   });
 
+  it('preserves a leading BOM in each display frame', async () => {
+    const { client, sent } = harness();
+    const chunks: string[] = [];
+    const { frame, promise } = startRun(client, sent, 's1', (chunk) => chunks.push(chunk));
+    deliverChunk(client, 's1', frame.rid, '\uFEFFhi');
+    deliverChunk(client, 's1', frame.rid, '\uFEFFx');
+    deliverExit(client, frame);
+    await expect(promise).resolves.toBe(0);
+    expect(chunks).toEqual(['\uFEFFhi', '\uFEFFx']);
+  });
+
   it('exec streams chunks to onChunk then resolves exitCode', async () => {
     const { client, sent } = harness();
     const chunks: string[] = [];

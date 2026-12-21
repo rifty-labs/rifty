@@ -36,7 +36,8 @@ afterEach(() => {
 });
 
 async function run(files: Record<string, string>, command: string): Promise<Outcome> {
-  const code = `import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+  const code = `import '@riftydev/runtime-js';
+import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { runNoCoiProjectCommand } from ${JSON.stringify(`${here}no-coi-project-command.ts`)};
 void (async () => {
@@ -92,6 +93,42 @@ describe(
   'a later in-place node after the realm retired, in the same command',
   { timeout: 10_000 },
   () => {
+    it('keeps the program status when process.arch cannot be restored', async () => {
+      const out = await run(
+        {
+          '/project/a.cjs': `Object.defineProperty(process, 'arch', { value: 'locked', configurable: false });
+          console.log(require('os').arch()); process.exitCode = 9;`,
+        },
+        'node a.cjs',
+      );
+      expect(out).toMatchObject({
+        status: 'exited',
+        exitCode: 9,
+        stdout: 'locked\n',
+        requiresTermination: true,
+        retire: true,
+      });
+    });
+
+    it('names process when a locked arch prevents the next node in the same command', async () => {
+      const out = await run(
+        {
+          '/project/a.cjs':
+            "Object.defineProperty(process, 'arch', { value: 'locked', configurable: false }); console.log('a');",
+          '/project/b.cjs': B,
+        },
+        'node a.cjs && node b.cjs',
+      );
+      expect(out).toMatchObject({
+        exitCode: 1,
+        stdout: 'a\n',
+        requiresTermination: true,
+        retire: true,
+      });
+      expect(out.stderr).toContain('no-coi.nodeAfterRetiredRealm');
+      expect(out.stderr).toContain('process.arch changed and made read-only and non-configurable');
+    });
+
     it('only attributes or extensibility lost (Object.freeze(Error)): it runs, as on main', async () => {
       const out = await run(
         { '/project/a.cjs': "Object.freeze(Error);\nconsole.log('a');\n", '/project/b.cjs': B },

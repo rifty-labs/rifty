@@ -9,7 +9,7 @@
  * which then resets it — PR #586). Such a dependency is handed to `createStreamCore`.
  */
 import { loadBuiltin, primordials } from '@riftydev/io';
-import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
+import { coreBindings, createNodeStreamCore, createNodeZlib } from '@riftydev/io/streams/node';
 import { type ScheduleWork, createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
 import { notImplemented } from './loud.ts';
 import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
@@ -68,7 +68,10 @@ export let isReadable: unknown;
 export let isWritable: unknown;
 export let isErrored: unknown;
 export let isDisturbed: unknown;
-let load: ((id: string) => unknown) | undefined;
+export let bindChildPipeCallback: () => never;
+export let pipeTask: () => never;
+export let rootStreamTick: (fn: (...args: unknown[]) => void, ...args: unknown[]) => void;
+let loadZlibHere: (() => Record<string, unknown>) | undefined;
 
 /** An async zlib write's turns: `work` in an immediate, `completion` in an I/O completion turn. */
 export interface ZlibTurns {
@@ -82,7 +85,7 @@ export interface ZlibTurns {
  * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). Brotli and
  * zstd: no engine — their handles are named gaps, after Node's option validation.
  */
-function zlibBinding(turns: ZlibTurns): unknown {
+function zlibBinding(turns: ZlibTurns): object {
   const gap = (stream: string) =>
     class {
       constructor() {
@@ -101,9 +104,8 @@ function zlibBinding(turns: ZlibTurns): unknown {
   };
 }
 
-/** `require('zlib')`: Node's `lib/zlib.js` from the core, evaluated at the first require. */
-export const loadZlib = (): Record<string, unknown> =>
-  (load as (id: string) => Record<string, unknown>)('zlib');
+/** `require('zlib')`: Node's `lib/zlib.js` on the core, evaluated at the first require. */
+export const loadZlib = (): Record<string, unknown> => (loadZlibHere as () => never)();
 
 /**
  * `eventTarget`: this realm's own `internal/event_target` (ADR-0579), where `bindings.ts` has symbols
@@ -116,8 +118,6 @@ export function createStreamCore(
   filePromises: object,
 ): Module {
   const { internalBinding, bind } = coreBindings();
-  const internalBindingHere = (id: string): unknown =>
-    id === 'zlib' ? zlibBinding(zlibTurns) : internalBinding(id);
   const fs = loadBuiltin('fs') as object;
   const streamsFs = fsForStreams(fs);
   const bindHere = (id: string): unknown => {
@@ -132,12 +132,19 @@ export function createStreamCore(
       here[classes[i] as string] = live(classes[i] as string);
     return here;
   };
-  const core = createNodeStreamCore(
-    internalBindingHere,
-    bindHere,
-    loadBuiltin('process') as object,
-  );
-  load = core;
+  const owner = loadBuiltin('process') as { nextTick: typeof rootStreamTick };
+  rootStreamTick = (fn, ...args) => owner.nextTick(fn, ...args);
+  const core = createNodeStreamCore(internalBinding, bindHere, owner);
+  loadZlibHere = () =>
+    createNodeZlib({ load: core, process: owner }, zlibBinding(zlibTurns), primordials);
+  // Host binding only. This realm refuses child processes (ADR-0557 §6).
+  bindChildPipeCallback = () => {
+    throw notImplemented(
+      'isolate-host.child_process.ChildProcess',
+      'no child processes in the rifty isolate host, ADR-0557',
+    );
+  };
+  pipeTask = bindChildPipeCallback;
   Stream = core('stream');
   ({
     Readable,

@@ -1,0 +1,1 @@
+- Faster file-heavy Workbench commands such as npm installs. The owner sends inspected page updates without walking each message for guest clone marks.

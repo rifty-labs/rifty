@@ -1,5 +1,5 @@
 import type { FsSync } from '@riftydev/vfs';
-import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type * as TsTypes from 'typescript';
 import { ModuleLoadError } from './errors.ts';
 import ts from './generated/typescript-browser.js';

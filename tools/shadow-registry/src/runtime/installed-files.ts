@@ -1,4 +1,5 @@
-import { type FsSync, normalizePath, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import {
   type EmnapiCorePatchFormat,
   applyEmnapiCoreOrphanedReferencePatch,
@@ -9,6 +10,9 @@ export interface PackageInstallOptions {
   readonly root: string;
   readonly fs?: FsSync;
 }
+
+/** All that planning touches: it reads, never writes. */
+export type InstalledFilesReader = Pick<FsSync, 'existsSync' | 'readFileBytesSync'>;
 
 export interface InstalledFilePreparation {
   readonly path: string;
@@ -48,9 +52,10 @@ const emnapiCoreFiles = [
 ] as const satisfies readonly (readonly [string, EmnapiCorePatchFormat])[];
 
 /** Read-only transformations; publication and source validation share this authority. */
-export function planToolchainInstallFiles(
-  options: PackageInstallOptions,
-): readonly InstalledFilePreparation[] {
+export function planToolchainInstallFiles(options: {
+  readonly root: string;
+  readonly fs?: InstalledFilesReader;
+}): readonly InstalledFilePreparation[] {
   const fs = options.fs ?? syncMirror();
   const changes: InstalledFilePreparation[] = [];
   const lockfilePath = normalizePath(`${options.root}/package-lock.json`);

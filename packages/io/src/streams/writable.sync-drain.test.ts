@@ -1,3 +1,4 @@
+// Legacy core until deletion. Node reports ERR_STREAM_WRITE_AFTER_END for the next write.
 /**
  * Perf-guard #25 (perf audit 2026-06-05): the `Writable` sync-drain loop
  * (`drainBuffer`) processes synchronously-completing chunks in one tick instead

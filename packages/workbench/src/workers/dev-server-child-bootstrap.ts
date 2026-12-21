@@ -11,16 +11,20 @@
  * Env is read from readKernelProcessSpec() (the installProcessGlobals clobber-safe
  * source), never globalThis.process.env.
  */
+import { registerBuiltins } from '@riftydev/io';
 import { getKernelDispatcher, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
-import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
+import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js/internal';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteFiles } from '../glue/sqlite-files.ts';
+import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
@@ -31,19 +35,14 @@ import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts'
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import {
   type KernelIpc,
-  installBundleLocalBuffer,
+  assertSingleRuntimeRealm,
   installRuntimeGlobals,
 } from './worker-runtime-globals.ts';
 
 async function bootstrapDevServerChild(): Promise<void> {
-  registerNetBuiltins();
-  registerSqliteBuiltin();
-
-  // Realign globalThis.Buffer with THIS bundle's `require('buffer')` (the one
-  // express builds chunks with) — else etag reads the kernel-worker-entry bundle's
-  // copy installed by the pre-entry hook and `Buffer.isBuffer` is false in a
-  // production build (res.json → etag throw). See installBundleLocalBuffer.
-  installBundleLocalBuffer();
+  assertSingleRuntimeRealm();
+  // The rest came with this realm's kernel worker entry.
+  registerBuiltins([netBuiltins, sqliteBuiltins]);
 
   const c = readDevServerChildConfig();
   const env = { ...(readKernelProcessSpec()?.env ?? globalThis.process.env) };
@@ -68,24 +67,28 @@ async function bootstrapDevServerChild(): Promise<void> {
     );
   }
   const ownerRemoteFs = installRemoteSyncFs(syncApi.call, syncApi.callBinary);
-  const remoteFs =
+  const layout =
     c.remoteFsRoot === undefined || c.publicRoot === undefined
-      ? ownerRemoteFs
-      : new ProjectTerminalFsSync(ownerRemoteFs, createGuestLayout(c.publicRoot, c.remoteFsRoot));
+      ? undefined
+      : createGuestLayout(c.publicRoot, c.remoteFsRoot);
+  const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
   setSyncMirror(remoteFs);
+  installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
   await prepareNodeEntryRuntime({
     bin: false,
     root: c.cfg.root,
     args: [],
     entryPath: c.cfg.entryPath,
     runtimeBindings: c.runtimeBindings ?? [],
-    fs: remoteFs,
+    // The realm's view: links followed in the guest namespace (ADR-0596).
+    fs: syncMirror(),
   });
   // A node-server child may spawn nested workers whose `fs.*` sync-RPC calls
   // land on THIS realm's dispatcher. The child has no OPFS of its own
   // (single-writer is the owner), so register the fs handlers backed by our own
   // remote view: the child becomes a fs RELAY that forwards a nested worker's
   // `fs.statOrNull`/reads to the owner store.
+  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
 
   setProcessCwd(c.cfg.root);

@@ -1027,6 +1027,36 @@ describe('Playground catalog baseline provenance', () => {
     await h.owner.close();
   });
 
+  it('keeps flat twin directories across Scratch save and reset, then deletes them with the project', async () => {
+    const h = await harness();
+    await h.catalog.createScratch({ definition: definition('scratch') });
+    const container = '/.rifty/workbench/v2/projects';
+    const twins = ['.twin+scope+@rollup+wasm-node@4.63.1', '.twin+scope+@rollup+wasm-node@4.63.2'];
+    const files = twins.flatMap((name) => [
+      `${name}/.rifty-twin-ready.json`,
+      `${name}/package/dist/wasm-node/bindings_wasm_bg.wasm`,
+    ]);
+    for (const name of twins)
+      h.authority.mkdirSync(`${container}/scratch/${name}/package/dist/wasm-node`, {
+        recursive: true,
+      });
+    for (const file of files)
+      h.authority.writeFileSync(`${container}/scratch/${file}`, encoder.encode(file));
+    const id = 'project-a';
+    await h.catalog.saveScratch({ id, name: 'Project A', definition: definition(id) });
+    expect(h.fs.existsSync(`${container}/scratch`)).toBe(false);
+    const check = () => {
+      for (const file of files)
+        expect(h.fs.readFileBytesSync(`${container}/${id}/${file}`)).toEqual(encoder.encode(file));
+    };
+    check();
+    await h.catalog.reset({ target: { kind: 'project', id }, definition: definition(id) });
+    check();
+    await h.catalog.delete(id);
+    expect(h.fs.existsSync(`${container}/${id}`)).toBe(false);
+    await h.owner.close();
+  });
+
   it('allows only Reset to replace a Scratch or project baseline and re-seeds the whole tree', async () => {
     const h = await harness();
     await h.catalog.createScratch({ definition: definition('scratch') });

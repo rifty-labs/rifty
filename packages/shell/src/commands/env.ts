@@ -6,18 +6,16 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
   envMissMessage,
-  isProgramDir,
   lacksInterpreter,
-  pathDirectories,
-  pathKind,
   programDirName,
-  runFile,
 } from '../executable-file.ts';
+import { reach, spellings } from '../program-dirs.ts';
+import { type FileExecutor, runFile } from '../sh-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export interface EnvPrograms {
@@ -26,11 +24,9 @@ export interface EnvPrograms {
   /** This shell's program commands (`echo`, `ls` …): found in a program directory on `PATH`. */
   readonly shell: (name: string) => ShellCommand | undefined;
   readonly fileSystem: () => FsSync;
-  readonly execBin?: (
-    path: string,
-    args: string[],
-    ctx: CommandContext,
-  ) => Promise<ShellCommandResult>;
+  readonly execBin?: FileExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args). */
+  readonly execSh?: FileExecutor;
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
@@ -46,44 +42,40 @@ async function execvp(
 ): Promise<ShellCommandResult> {
   programs.assertCommand?.(name, args);
   const fs = programs.fileSystem();
-  const run = (path: string): Promise<ShellCommandResult> => {
+  const run = (path: string, spelled: string): Promise<ShellCommandResult> => {
     if (programs.execBin) {
       const node = programs.host('node') ?? programs.shell('node');
-      return runFile(fs, programs.execBin, node, name, path, args, ctx);
+      const { execBin, execSh } = programs;
+      const file = { path, spelled };
+      return runFile(fs, execBin, execSh, node, name, file, args, ctx, !programs.shell('npx'));
     }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
+  // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (file: string): ShellCommand | undefined =>
-    programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
+    programs.host(file) ??
+    (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);
+  if (PROGRAM_FILE_BUILTINS.has(name)) {
+    // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
+    throw new NotImplementedError(
+      'shell.builtin',
+      `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
+    );
+  }
+  // In PATH order (a name with `/`: as is), each candidate walked as execve walks it.
   let denied = false;
-  if (name.includes('/')) {
-    const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));
-    const found = pathKind(fs, path);
-    if (found === 'file') return run(path);
-    denied = found === 'other';
-    const own = denied ? undefined : (programs.host(path) ?? program(programDirName(path) ?? ''));
-    if (own) return own(args, ctx);
-  } else if (name !== '') {
-    if (PROGRAM_FILE_BUILTINS.has(name)) {
-      // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
-      throw new NotImplementedError(
-        'shell.builtin',
-        `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
-      );
-    }
-    const own = program(name);
-    for (const dir of pathDirectories(ctx.env.PATH ?? DEFAULT_PATH, ctx.cwd)) {
-      const path = joinPath(dir, name);
-      const found = pathKind(fs, path);
-      if (found === 'file') {
-        if (!lacksInterpreter(fs, path)) return run(path);
-      } else if (found === 'other') {
-        // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
-        denied = true;
-      } else if (own && isProgramDir(dir, name)) {
-        return own(args, ctx);
-      }
+  for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
+    const reached = reach(fs, ctx.cwd, spelled);
+    if (reached.kind === 'file') {
+      if (name.includes('/') || !lacksInterpreter(fs, reached.path))
+        return run(reached.path, spelled);
+    } else if (reached.kind !== 'missing') {
+      // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
+      denied = true;
+    } else if (reached.path) {
+      const own = programs.host(reached.path) ?? program(programDirName(reached.path) ?? '');
+      if (own) return own(args, { ...ctx, argv0: name });
     }
   }
   ctx.stderr.write(envMissMessage(name, denied, 'env'));

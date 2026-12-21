@@ -5,7 +5,7 @@ import {
   type VfsMutationGuard,
   type VfsMutationIntent,
 } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { createMemoryFs, linkStore } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
 import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
@@ -222,7 +222,9 @@ describe('project terminal namespace', () => {
     );
     expect(assertPortablePaths).toHaveBeenCalledWith([`${ROOT}/src/out.js`]);
     expect(owner.cwd).toBe(`${ROOT}/src`);
-    expect(owner.fileSystem).toBe(fsSync);
+    // Owner paths through the owner namespace's link view (ADR-0596).
+    expect(owner.fileSystem).toBeDefined();
+    expect(linkStore(owner.fileSystem as FsSync)).toBe(fsSync);
     expect(owner.mutationGuard).toBe(guard);
   });
 
@@ -294,6 +296,30 @@ describe('project terminal namespace', () => {
       expect(fsSync.statSync(ROOT).isDirectory).toBe(true);
     },
   );
+
+  it('rejects the mount itself in a resolved contents batch before admitting any target', async () => {
+    const fsSync = seededProject();
+    const batches: string[][] = [];
+    const namespace = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', ROOT),
+      fileSystem: fsSync,
+      mutationGuard: (_, apply) =>
+        apply(async (paths) => {
+          batches.push([...paths]);
+        }),
+    });
+    const result = namespace.mutationGuard?.(
+      [{ kind: 'replace-contents', path: '/home/project' }],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check(['/home/project/keep.txt', '/home/project']);
+        fsSync.writeFileSync(`${ROOT}/keep.txt`, bytes('changed'));
+      },
+    );
+    await expect(result).rejects.toMatchObject({ code: 'EPERM', path: '/home/project' });
+    expect(batches).toEqual([]);
+    expect(text(fsSync.readFileBytesSync(`${ROOT}/keep.txt`))).toBe('project bytes');
+  });
 
   const guardedRootIntents: readonly [string, readonly VfsMutationIntent[], string][] = [
     ['write', [{ kind: 'write', path: '/' }], 'EISDIR'],
@@ -397,4 +423,115 @@ describe('virtual ancestor metadata', () => {
     expect(fs.statSyncOrNull('/')).toMatchObject({ isDirectory: true, nlink: before.nlink });
     expect(fs.existsSync('/')).toBe(true);
   });
+
+  it('lists a mount point in the shape of a stored directory entry', () => {
+    const fsSync = seededProject();
+    fsSync.mkdirSync(`${ROOT}/feature`, { recursive: true });
+    const entries = createProjectTerminalNamespace({
+      layout: LAYOUT,
+      fileSystem: fsSync,
+    }).fileSystem.readdirSync('/');
+    const dir = { isFile: false, isDirectory: true, isSymbolicLink: false };
+    expect(entries.find((entry) => entry.name === 'feature')).toEqual({ name: 'feature', ...dir });
+    expect(entries.find((entry) => entry.name === 'tmp')).toEqual({ name: 'tmp', ...dir });
+  });
+});
+
+it.each(['/', '/home'])(
+  'admits contents under a project covering other mounts at %s',
+  async (root) => {
+    const namespace = createProjectTerminalNamespace({
+      layout: createGuestLayout(root, ROOT),
+      fileSystem: seededProject(),
+      mutationGuard: async (intents, apply) => {
+        expect(intents).toEqual([{ kind: 'replace-contents', path: ROOT }]);
+        return apply(async (paths) => {
+          expect(paths).toEqual([`${ROOT}/keep.txt`]);
+        });
+      },
+    });
+    await namespace.mutationGuard?.([{ kind: 'replace-contents', path: root }], async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([root === '/' ? '/keep.txt' : '/home/keep.txt']);
+    });
+  },
+);
+
+it('translates late owner failures before Git can format them', async () => {
+  const namespace = createProjectTerminalNamespace({
+    layout: createGuestLayout('/home/project', ROOT),
+    fileSystem: seededProject(),
+    mutationGuard: async (_, apply) =>
+      apply(async () => {
+        throw new Error(`failed at ${ROOT}/keep.txt`);
+      }),
+  });
+  const message = await namespace.mutationGuard?.(
+    [{ kind: 'replace-contents', path: '/home/project' }],
+    async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      return check(['/home/project/keep.txt']).catch((error: Error) => error.message);
+    },
+  );
+  expect(message).toBe('failed at /home/project/keep.txt');
+});
+
+it('names the reserved .rifty target', () => {
+  const ns = createProjectTerminalNamespace({
+    layout: createGuestLayout('/home/project', ROOT),
+    fileSystem: seededProject(),
+    assertPortablePaths: () => {},
+  });
+  expect(() => ns.assertPortablePaths?.(['/home/project/.rifty/hidden'])).toThrow(
+    '/home/project/.rifty/hidden',
+  );
+});
+
+it.each(['file', 'link'])(
+  'plans a leaf under a %s being replaced without walking through it',
+  async (kind) => {
+    const fs = seededProject();
+    if (kind === 'file') fs.writeFileSync(`${ROOT}/blocked`, bytes('obstruction'));
+    else fs.symlinkSync('node_modules', `${ROOT}/blocked`);
+    const ns = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', ROOT),
+      fileSystem: fs,
+      mutationGuard: async (_, apply) =>
+        apply(async (paths) => {
+          expect(paths).toEqual([`${ROOT}/blocked`, `${ROOT}/blocked/a`]);
+        }),
+    });
+    await ns.mutationGuard?.(
+      [{ kind: 'replace-contents', path: '/home/project' }],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check(['/home/project/blocked', '/home/project/blocked/a']);
+      },
+    );
+  },
+);
+
+it('rejects an alias to a read-only twin before submitting any worktree targets', async () => {
+  const fs = seededProject();
+  const twin = '/cache/package';
+  fs.mkdirSync(twin, { recursive: true });
+  const layout = createGuestLayout('/home/project', ROOT);
+  const ns = createProjectTerminalNamespace({
+    layout: {
+      ...layout,
+      mounts: [{ area: 'twin', guest: '/.rifty/twins/pkg', owner: twin }, ...layout.mounts],
+    },
+    fileSystem: fs,
+    mutationGuard: async (_, apply) =>
+      apply(async () => {
+        throw new Error('unexpected admission');
+      }),
+  });
+  ns.fileSystem.symlinkSync('/.rifty/twins/pkg', '/home/project/lib');
+  await expect(
+    ns.mutationGuard?.([{ kind: 'replace-contents', path: '/home/project' }], async (check) => {
+      if (!check) throw new Error('missing preflight');
+      await check(['/home/project/first', '/home/project/lib/x']);
+    }),
+  ).rejects.toMatchObject({ code: 'EROFS', path: '/.rifty/twins/pkg/x' });
 });

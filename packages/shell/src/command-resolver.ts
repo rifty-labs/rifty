@@ -8,29 +8,31 @@
  * `/bin/sh` (dash): its builtins win; every other registered command is a
  * program file in each program dir, found in `PATH` order beside VFS files.
  * Every lookup reads the current filesystem — installs and cwd changes are
- * visible immediately.
+ * visible immediately. A path or `PATH` candidate is walked as execve walks it
+ * (`reach`: a link followed where it stands, `..` after it physical); the file
+ * is handed on by the pathname as written (`entry/name`), as dash execs a PATH
+ * hit; the executable bit is carried, not enforced (ADR-0596).
  */
 
-import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   CORE_COMMAND_NAMES,
   DASH_BUILTIN_NAMES,
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
-import {
-  isProgramDir,
-  lacksInterpreter,
-  pathDirectories,
-  pathKind,
-  programDirName,
-} from './executable-file.ts';
+import { lacksInterpreter, pathDirectories, programDirName } from './executable-file.ts';
+import { reach, spellings } from './program-dirs.ts';
 import type { ShellCommand } from './types.ts';
 
 export type CommandResolution =
   | { readonly kind: 'registered'; readonly command: ShellCommand }
   | {
       readonly kind: 'file';
+      /** Where execve reached it: what opens. */
       readonly path: string;
+      /** The pathname as written (`entry/name` on `PATH`): what the program sees. */
+      readonly spelled: string;
       readonly source: 'direct' | 'path' | 'bin';
     }
   | {
@@ -98,27 +100,17 @@ export class CommandResolver {
   ): CommandResolution {
     const builtin = DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
     if (builtin) return { kind: 'registered', command: builtin };
-    if (name.includes('/')) {
-      const direct = this.resolveDirect(name, cwd);
-      if (direct.kind !== 'miss' || direct.reason !== 'missing-path') return direct;
-      const path = normalizePath(isAbsolute(name) ? name : joinPath(cwd, name));
-      const exact = this.registered.get(path);
-      if (exact) return { kind: 'registered', command: exact };
-      const program = this.program(programDirName(path) ?? '');
-      return program ? { kind: 'registered', command: program } : direct;
-    }
-    if (name === '') return { kind: 'miss', reason: 'bare' };
-    const program = this.program(name);
+    if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
-    for (const dir of pathDirectories(env.PATH ?? '', cwd)) {
-      const candidate = joinPath(dir, name);
-      const found = pathKind(fs, candidate);
-      if (found === 'file') {
-        if (!lacksInterpreter(fs, candidate))
-          return { kind: 'file', path: candidate, source: 'path' };
-      } else if (found === 'absent' && program && isProgramDir(dir, name)) {
+    for (const spelled of spellings(name, env.PATH ?? '')) {
+      const reached = reach(fs, cwd, spelled);
+      if (reached.kind === 'file') {
+        if (!lacksInterpreter(fs, reached.path))
+          return { kind: 'file', path: reached.path, spelled, source: 'path' };
+      } else if (reached.kind === 'missing' && reached.path) {
         // A directory there is execve's EACCES: it shadows the program, the search goes on.
-        return { kind: 'registered', command: program };
+        const program = this.program(programDirName(reached.path) ?? '');
+        if (program) return { kind: 'registered', command: program };
       }
     }
     return { kind: 'miss', reason: 'bare' };
@@ -131,11 +123,12 @@ export class CommandResolver {
     env: Readonly<Record<string, string>>,
   ): CommandResolution | null {
     const path = env.PATH;
-    if (name === '' || path === undefined) return null;
+    if (path === undefined) return null;
     const fs = this.fileSystem();
-    for (const dir of pathDirectories(path, cwd)) {
-      const candidate = joinPath(dir, name);
-      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'path' };
+    for (const spelled of spellings(name, path)) {
+      const reached = reach(fs, cwd, spelled);
+      if (reached.kind === 'file')
+        return { kind: 'file', path: reached.path, spelled, source: 'path' };
     }
     return null;
   }
@@ -147,43 +140,51 @@ export class CommandResolver {
     let dir = normalizePath(cwd);
     for (;;) {
       const candidate = joinPath(dir, 'node_modules', '.bin', name);
-      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'bin' };
+      if (regularFile(fs, candidate))
+        return { kind: 'file', path: candidate, spelled: candidate, source: 'bin' };
       if (dir === '/') return { kind: 'miss', reason: 'bare' };
       dir = parentPath(dir);
     }
   }
 
-  names(cwd: string): readonly string[] {
+  names(cwd: string, path?: string): readonly string[] {
     const names = new Set(this.registered.keys());
     const fs = this.fileSystem();
-    let dir = normalizePath(cwd);
-    for (;;) {
-      const binDir = joinPath(dir, 'node_modules', '.bin');
+    const discover = (binDir: string) => {
       try {
         for (const entry of fs.readdirSync(binDir)) {
-          if (entry.isFile) names.add(entry.name);
+          const file =
+            entry.isFile ||
+            (entry.isSymbolicLink === true &&
+              fs.statSyncOrNull(joinPath(binDir, entry.name))?.isFile === true);
+          if (file) names.add(entry.name);
         }
       } catch (error) {
         const code = errorCode(error);
         if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
       }
+    };
+    if (path !== undefined) for (const dir of pathDirectories(path, cwd)) discover(dir);
+    let dir = normalizePath(cwd);
+    for (;;) {
+      discover(joinPath(dir, 'node_modules', '.bin'));
       if (dir === '/') return [...names].sort();
       dir = parentPath(dir);
     }
   }
 
+  /** A name with `/`, walked as execve walks it; an absent program dir's program is this machine's. */
   private resolveDirect(name: string, cwd: string): CommandResolution {
-    const path = normalizePath(isAbsolute(name) ? name : joinPath(cwd, name));
-    try {
-      const stat = this.fileSystem().statSync(path);
-      if (stat.isFile) return { kind: 'file', path, source: 'direct' };
-      if (stat.isDirectory) return { kind: 'miss', reason: 'directory' };
-      throw new Error(`Unsupported VFS entry type: ${path}`);
-    } catch (error) {
-      const code = errorCode(error);
-      if (code === 'ENOENT') return { kind: 'miss', reason: 'missing-path' };
-      if (code === 'ENOTDIR') return { kind: 'miss', reason: 'not-directory' };
-      throw error;
-    }
+    const reached = reach(this.fileSystem(), cwd, name);
+    if (reached.kind === 'file')
+      return { kind: 'file', path: reached.path, spelled: name, source: 'direct' };
+    if (reached.kind === 'dir') return { kind: 'miss', reason: 'directory' };
+    if (reached.kind !== 'missing') throw new Error(`Unsupported VFS entry type: ${reached.path}`);
+    if (reached.code === 'ENOTDIR') return { kind: 'miss', reason: 'not-directory' };
+    const { path } = reached;
+    const program = path && (this.registered.get(path) ?? this.program(programDirName(path) ?? ''));
+    return program
+      ? { kind: 'registered', command: program }
+      : { kind: 'miss', reason: 'missing-path' };
   }
 }

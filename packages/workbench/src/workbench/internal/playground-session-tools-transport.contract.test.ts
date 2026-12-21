@@ -12,6 +12,7 @@ import {
   createBrowserPlaygroundSessionTools,
   inspectOwnerPlaygroundSessionToolsFrame,
   inspectPagePlaygroundSessionToolsFrame,
+  inspectPlaygroundScmSnapshot,
   operationalHealthForScmSnapshot,
 } from './playground-session-tools-transport.ts';
 
@@ -75,6 +76,7 @@ function pageFrames(): readonly PagePlaygroundSessionToolsFrame[] {
       requestId: '2',
       operation: { type: 'scm:diff', change: snapshot.changes[0]! },
     },
+    { type: 'workbench:playground-session-tools-draining' },
     ...(['stage', 'unstage', 'discard'] as const).map(
       (operation, index): PagePlaygroundSessionToolsFrame => ({
         type: 'workbench:playground-session-tools-request',
@@ -275,6 +277,89 @@ describe('exact session-tools transport frames', () => {
     }
   });
 
+  // Count intermediate frozen records that never reach a listener.
+  it('makes only one frozen copy per SCM row and history entry per inspection', () => {
+    const input = structuredClone(snapshot);
+    const freeze = vi.spyOn(Object, 'freeze');
+    let owned: ReturnType<typeof inspectPlaygroundScmSnapshot>;
+    try {
+      owned = inspectPlaygroundScmSnapshot(input);
+      const copies = freeze.mock.calls.map(([value]) => value);
+      expect(copies.filter((v) => typeof v === 'object' && v !== null && 'path' in v)).toEqual(
+        owned.changes,
+      );
+      expect(copies.filter((v) => typeof v === 'object' && v !== null && 'oid' in v)).toEqual(
+        owned.history,
+      );
+    } finally {
+      freeze.mockRestore();
+    }
+    expect(owned).toEqual(snapshot);
+    expect(owned.changes[0]).not.toBe(input.changes[0]);
+    expect(owned.history[0]?.parents).not.toBe(input.history[0]?.parents);
+    expectDeepFrozen(owned);
+  });
+
+  it('never trusts frozen, proxied or previously inspected inputs', () => {
+    const source = Object.freeze({
+      ...snapshot,
+      changes: [{ ...snapshot.changes[0]!, path: SOURCE }],
+    });
+    const inspected = inspectPlaygroundScmSnapshot(source);
+    source.changes[0]!.path = '/.rifty/private';
+    expect(inspected.changes[0]?.path).toBe(SOURCE);
+    expect(() => inspectPlaygroundScmSnapshot(source)).toThrow(TypeError);
+    expect(inspectPlaygroundScmSnapshot(new Proxy(inspected, {}))).not.toBe(inspected);
+    expect(() =>
+      inspectPlaygroundScmSnapshot(
+        Object.freeze({
+          ...inspected,
+          changes: Object.freeze([Object.freeze({ ...source.changes[0] })]),
+        }),
+      ),
+    ).toThrow(TypeError);
+  });
+
+  it('rejects malformed changes, history and parents without reading array accessors', () => {
+    const get = vi.fn(() => snapshot.changes[0]);
+    const accessor = Object.defineProperty([], '0', { enumerable: true, get });
+    for (const changes of [
+      accessor,
+      new Array(1),
+      Object.assign([...snapshot.changes], { extra: true }),
+      Object.assign([...snapshot.changes], { [Symbol('extra')]: true }),
+      new Uint8Array(1),
+      [{ ...snapshot.changes[0], code: 'xx' }],
+      [{ path: SOURCE, rawStatusMatrixCode: '120' }],
+    ]) {
+      expect(() => inspectPlaygroundScmSnapshot({ ...snapshot, changes })).toThrow(TypeError);
+    }
+    expect(get).not.toHaveBeenCalled();
+    const entry = snapshot.history[0]!;
+    for (const history of [
+      [{ ...entry, parents: [1] }],
+      [{ ...entry, author: { ...identity, timestamp: Number.POSITIVE_INFINITY } }],
+      [{ ...entry, parents: Object.setPrototypeOf([], null) }],
+    ]) {
+      expect(() => inspectPlaygroundScmSnapshot({ ...snapshot, history })).toThrow(TypeError);
+    }
+  });
+
+  it('owns the arrays even when the sender controls map', () => {
+    const row = { ...snapshot.changes[0]!, path: SOURCE };
+    const changes = new Proxy([row], {
+      get(target, key, receiver) {
+        if (key === 'map') return () => receiver;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const owned = inspectPlaygroundScmSnapshot({ ...snapshot, changes });
+    expect(owned.changes).not.toBe(changes);
+    expectDeepFrozen(owned);
+    row.path = '/elsewhere';
+    expect(owned).toEqual(snapshot);
+  });
+
   // Fault class: unbounded-work. Byte payload validation is O(1) metadata plus
   // the required byte copy; it never allocates one string key per byte.
   it('copies large SCM byte views without enumerating their indexed keys', () => {
@@ -356,6 +441,24 @@ describe('exact session-tools transport frames', () => {
     ).toThrow(TypeError);
   });
 
+  it('keeps the existing TS code fixes array read', () => {
+    const errorCodes = Object.defineProperty([], '0', { enumerable: true, get: () => 2322 });
+    const frame = inspectPagePlaygroundSessionToolsFrame({
+      type: 'workbench:playground-session-tools-ts-request',
+      message: {
+        type: 'rifty:ts-lsp',
+        request: {
+          id: 1,
+          type: 'ts:getCodeFixes',
+          path: OWNER_SOURCE,
+          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+          errorCodes,
+        },
+      },
+    });
+    expect(frame).toMatchObject({ message: { request: { errorCodes: [2322] } } });
+  });
+
   it('rejects unsupported or inexact official TS protocol siblings', () => {
     const base = pageFrames().at(-1)! as Extract<
       PagePlaygroundSessionToolsFrame,
@@ -408,6 +511,7 @@ function documentsController() {
 }
 
 interface RouteHarness {
+  readonly drains: number[];
   readonly sent: PagePlaygroundSessionToolsFrame[];
   readonly send: (frame: PagePlaygroundSessionToolsFrame) => boolean;
   readonly subscribe: (listener: (frame: unknown) => void) => () => void;
@@ -416,12 +520,15 @@ interface RouteHarness {
 }
 
 function routeHarness(): RouteHarness {
+  const drains: number[] = [];
   const sent: PagePlaygroundSessionToolsFrame[] = [];
   const listeners = new Set<(frame: unknown) => void>();
   return {
     sent,
+    drains,
     send(frame) {
-      sent.push(structuredClone(frame));
+      if (frame.type === 'workbench:playground-session-tools-draining') drains.push(sent.length);
+      else sent.push(structuredClone(frame));
       return true;
     },
     subscribe(listener) {
@@ -906,6 +1013,7 @@ describe('browser session-tools lifecycle and proxies', () => {
     await vi.waitFor(() => expect(route.sent).toHaveLength(1));
     const close = lifecycle.close();
     expect(lifecycle.close()).toBe(close);
+    expect(route.drains).toEqual([1]);
     await expect(lifecycle.tools.scm.refresh()).rejects.toBeInstanceOf(ClosedHandleError);
     expect(() => lifecycle.tools.previews.snapshot()).toThrow(ClosedHandleError);
     expect(route.sent).toHaveLength(1);

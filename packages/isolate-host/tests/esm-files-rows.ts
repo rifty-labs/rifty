@@ -8,6 +8,10 @@
 import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import {
+  TLA_DECLARATION_END_ENTRY,
+  TLA_DECLARATION_END_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
+import {
   MODULE_REGISTER_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
@@ -88,6 +92,9 @@ const BEFORE_EXIT_OWNER =
   'backlog runtime-js/process-before-exit-event; compat process.md "`\'beforeExit\'` event"';
 const DIVERGENCE_OWNER =
   'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"';
+
+const UNKNOWN_FOO =
+  'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".foo" for /workspace/cli.foo';
 
 export const ESM_ROWS: readonly EsmRow[] = [
   {
@@ -466,6 +473,12 @@ console.log(a, box.n)
     compare: 'all',
   },
   ...corpusRows,
+  {
+    name: 'a top-level await ending where an export declaration ends (generated forms)',
+    files: { ...TLA_DECLARATION_END_FILES, 'main.mjs': TLA_DECLARATION_END_ENTRY },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
   {
     name: 'a write to an import at the top level: Node ends the run with TypeError',
     files: {
@@ -978,7 +991,7 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.mjs',
     compare: 'all',
     pin: {
-      owner: 'compat modules.md "`node:module` helpers" (module.register)',
+      owner: 'compat modules.md "`node:module` (`Module`)" (module.register)',
       node: { stdout: 'registered\n', stderr: '', exitCode: 0 },
       guest: {
         stdout: 'NotImplementedError Not implemented: module.register\n',
@@ -1184,6 +1197,256 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
         stderr:
           "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
         exitCode: 13,
+      },
+    },
+  },
+  // Entries without a known extension (Node 24 `run_main.js`: the ES module loader under
+  // `"type": "module"`, else the CommonJS loader with syntax detection). `import`/`require` of such
+  // files: parity `modules/extensionless-file-format`.
+  {
+    name: 'extensionless entry with a shebang in a "type": "module" package',
+    files: {
+      'package.json': '{"type":"module"}',
+      'bin/cli':
+        '#!/usr/bin/env node\nimport p from "node:path";\nconsole.log(p.basename(import.meta.filename), typeof require);\n',
+    },
+    entry: 'bin/cli',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless entry without module syntax in a "type": "module" package',
+    files: {
+      'package.json': '{"type":"module"}',
+      cli: 'console.log(typeof require, typeof module);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'one extensionless file by import and by require in a "type": "module" package: two instances',
+    files: {
+      'package.json': '{"type":"module"}',
+      x: 'console.log("x ran", typeof require);\nif (typeof module === "object") module.exports = { cjs: 1 };\n',
+      y: 'console.log("y ran", typeof require);\nif (typeof module === "object") module.exports = { cjs: 1 };\n',
+      'main.cjs': `const show = (v) => Object.prototype.toString.call(v) + ' ' + JSON.stringify(Object.keys(v));
+(async () => {
+  const a = await import('./x'), b = require('./x'), c = await import('./x'), d = require('./x');
+  console.log(show(a), show(b), a === c, b === d, a === b);
+  const e = require('./y'), f = await import('./y'), g = require('./y'), h = await import('./y');
+  console.log(show(e), show(f), e === g, f === h);
+})();
+`,
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'import after require(esm) of a file import reads otherwise: the ES module require made',
+    files: {
+      'c/package.json': '{"type":"commonjs"}',
+      'c/a': 'globalThis.a = (globalThis.a || 0) + 1;\nexport const k = globalThis.a;\n',
+      'c/b': 'globalThis.b = (globalThis.b || 0) + 1;\nexport const k = globalThis.b;\n',
+      'dep.mjs': "export { k } from './c/b';\n",
+      'x.foo': 'export const k = "foo";\n',
+      'w.wasm': 'export const k = "wasm";\n',
+      'main.cjs': `(async () => {
+  const r1 = require('./c/a'), i1 = await import('./c/a'), r2 = require('./c/a');
+  console.log(globalThis.a, r1 === r2, i1 === r1, Object.keys(i1));
+  require('./c/b');
+  const d = await import('./dep.mjs');
+  console.log(globalThis.b, d.k);
+  const f = require('./x.foo'), w = require('./w.wasm');
+  console.log((await import('./x.foo')) === f, (await import('./w.wasm')) === w);
+})();
+`,
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'import after a refused require(esm), after a .js hook required the file, after module.kind is written',
+    files: {
+      'c/package.json': '{"type":"commonjs"}',
+      'c/t': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 1;\n',
+      't.foo': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 2;\n',
+      't.wasm': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 3;\n',
+      'c/h': 'await 0;\n',
+      'k.cjs': "module.exports = { tag: () => { module.kind = 'esm'; } };\n",
+      'main.cjs': `(async () => {
+  for (const p of ['./c/t', './t.foo', './t.wasm']) {
+    try { require(p); } catch (e) { console.log(e.code); }
+    try { console.log((await import(p)).k, globalThis.t); } catch (e) { console.log('import', e.code || e.name); }
+  }
+  const original = require.extensions['.js'];
+  require.extensions['.js'] = (m) => { m.exports = { hooked: true }; };
+  const r = require('./c/h');
+  const i = await import('./c/h');
+  require.extensions['.js'] = original;
+  console.log(JSON.stringify(r), i.default === r);
+  const a = await import('./k.cjs');
+  a.default.tag();
+  const b = await import('./k.cjs');
+  console.log(a === b, typeof b.default);
+})();
+`,
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'import of loaded CommonJS and JSON after guest code deletes WeakMap.prototype.has / .get',
+    files: {
+      'x.cjs': 'module.exports = 42;\n',
+      'x.json': '{"a":1}\n',
+      'main.mjs': `import * as c from './x.cjs';
+import j from './x.json' with { type: 'json' };
+for (const key of ['has', 'get']) {
+  const original = WeakMap.prototype[key];
+  delete WeakMap.prototype[key];
+  const out = [key];
+  for (const load of [() => import('./x.cjs').then((m) => m === c), () => import('./x.json', { with: { type: 'json' } }).then((m) => m.default === j)]) {
+    try { out.push(String(await load())); } catch (e) { out.push(e.code || e.message); }
+  }
+  WeakMap.prototype[key] = original;
+  console.log(out.join(' '));
+}
+`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless entries in a typeless package: ESM syntax detected, else CommonJS',
+    files: {
+      'package.json': '{}',
+      esm: '#!/usr/bin/env node\nimport p from "node:path";\nconsole.log(p.sep, typeof require);\nawait import("./cjs");\n',
+      cjs: 'console.log(typeof require, require.main === module);\n',
+    },
+    entry: 'esm',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless CommonJS entry in a typeless package is the main module',
+    files: { cli: 'console.log(typeof require, require.main === module, module.id);\n' },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless CommonJS entry in a "type": "commonjs" package',
+    files: {
+      'package.json': '{"type":"commonjs"}',
+      cli: 'console.log(typeof require, require.main === module);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'unknown-extension entry in a "type": "module" package: ERR_UNKNOWN_FILE_EXTENSION',
+    files: { 'package.json': '{"type":"module"}', 'cli.foo': 'console.log("ran");\n' },
+    entry: 'cli.foo',
+    compare: 'fatal',
+    pin: {
+      owner:
+        "ADR-0571 P1: every frame of Node's report is node:internal, the props opener lands on the head line",
+      node: { stdout: '', exitCode: 1, errorLine: UNKNOWN_FOO },
+      guest: { stdout: '', exitCode: 1, errorLine: `${UNKNOWN_FOO} {` },
+    },
+  },
+  {
+    name: 'unknown-extension CommonJS entry in a typeless package runs',
+    files: { 'cli.foo': 'console.log(typeof require, require.main === module);\n' },
+    entry: 'cli.foo',
+    compare: 'all',
+  },
+  {
+    name: 'unknown-extension entry with ESM syntax in a typeless package: ERR_UNKNOWN_FILE_EXTENSION',
+    files: { 'cli.foo': 'import "node:path";\nconsole.log("ran");\n' },
+    entry: 'cli.foo',
+    compare: 'fatal',
+    pin: {
+      owner:
+        "ADR-0571 P1: every frame of Node's report is node:internal, the props opener lands on the head line",
+      node: { stdout: '', exitCode: 1, errorLine: UNKNOWN_FOO },
+      guest: { stdout: '', exitCode: 1, errorLine: `${UNKNOWN_FOO} {` },
+    },
+  },
+  {
+    name: 'extensionless WebAssembly entry in a typeless package compiles as CommonJS',
+    files: { cli: '\0asm\x01\0\0\0' },
+    entry: 'cli',
+    compare: 'fatal',
+    pin: {
+      owner: 'backlog runtime-js/module-compile-error-node-syntax-error',
+      node: { stdout: '', exitCode: 1, errorLine: 'SyntaxError: Invalid or unexpected token' },
+      guest: {
+        stdout: '',
+        exitCode: 1,
+        errorLine:
+          'ModuleLoadError: Failed to compile CJS module /workspace/cli: Invalid or unexpected token {',
+      },
+    },
+  },
+  {
+    name: 'extensionless WebAssembly entry in a "type": "module" package',
+    files: { 'package.json': '{"type":"module"}', cli: '\0asm\x01\0\0\0' },
+    entry: 'cli',
+    compare: 'all',
+    pin: {
+      owner: 'compat modules.md "WebAssembly module imports" (module-loader.wasm-import)',
+      node: {
+        stdout: '',
+        stderr:
+          '(node:<pid>) ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n',
+        exitCode: 0,
+      },
+      guest: {
+        stdout: '',
+        stderr:
+          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
+      },
+    },
+  },
+  {
+    name: 'a .wasm entry in a typeless package (Node: the ES module loader)',
+    files: { 'cli.wasm': '\0asm\x01\0\0\0' },
+    entry: 'cli.wasm',
+    compare: 'all',
+    pin: {
+      owner: 'compat modules.md "WebAssembly module imports" (module-loader.wasm-import)',
+      node: {
+        stdout: '',
+        stderr:
+          '(node:<pid>) ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n',
+        exitCode: 0,
+      },
+      guest: {
+        stdout: '',
+        stderr:
+          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli.wasm; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
+      },
+    },
+  },
+  {
+    name: 'extensionless ESM-syntax entry in a "type": "commonjs" package',
+    files: {
+      'package.json': '{"type":"commonjs"}',
+      cli: 'import p from "node:path";\nconsole.log("ran", p.sep);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+    pin: {
+      owner:
+        'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"',
+      // Node: the CommonJS loader detects ESM, the ES module loader then reads the scope's
+      // "commonjs" and returns the main's own, still empty, CommonJS record: nothing runs.
+      node: { stdout: '', stderr: '', exitCode: 0 },
+      guest: {
+        stdout: '',
+        stderr:
+          "Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
       },
     },
   },

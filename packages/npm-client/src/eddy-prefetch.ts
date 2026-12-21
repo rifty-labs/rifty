@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { createHostResponse, fetchHost } from '@riftydev/io';
 /**
  * Out-of-band eddy bundle prefetch: start the (GET-by-hash or POST) bundle
  * fetch BEFORE `install()` runs — e.g. at playground owner boot — so the
@@ -113,9 +113,12 @@ export function startEddyPrefetch(opts: StartEddyPrefetchOptions): EddyPrefetchH
     take(requestKey: string): Promise<Response> | null {
       if (taken || requestKey !== key) return null;
       taken = true;
-      return buffered.then(
-        (r) =>
-          new Response(r.bytes, { status: r.status, statusText: r.statusText, headers: r.headers }),
+      return buffered.then((r) =>
+        createHostResponse(r.bytes, {
+          status: r.status,
+          statusText: r.statusText,
+          headers: r.headers,
+        }),
       );
     },
   };

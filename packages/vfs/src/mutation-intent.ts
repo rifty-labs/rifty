@@ -1,7 +1,7 @@
 /** Path-only vocabulary shared by VFS mutation producers and policy guards. */
 export type VfsMutationIntent =
   | {
-      readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes';
+      readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes' | 'symlink' | 'chmod';
       readonly path: string;
     }
   | {
@@ -10,15 +10,24 @@ export type VfsMutationIntent =
       readonly path: string;
     }
   | {
+      /** Only entries below this directory may change. Admit their paths before writing. */
+      readonly kind: 'replace-contents';
+      /** Relative metadata subtrees needed to resolve the plan (pull fetch). */
+      readonly prepare?: readonly string[];
+      readonly path: string;
+    }
+  | {
       readonly kind: 'rename' | 'copy';
       readonly sourcePath: string;
       readonly targetPath: string;
     };
 
+export type VfsPathPreflight = (paths: readonly string[]) => Promise<void>;
+
 /** Host policy may delay a whole logical mutation batch, but not replace it. */
 export type VfsMutationGuard = <T>(
   intents: readonly VfsMutationIntent[],
-  apply: () => T | Promise<T>,
+  apply: (preflight?: VfsPathPreflight) => T | Promise<T>,
 ) => T | Promise<T>;
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -40,7 +49,7 @@ function intentLabel(intents: readonly VfsMutationIntent[]): string {
 export function guardVfsMutations<T>(
   guard: VfsMutationGuard | undefined,
   intents: readonly VfsMutationIntent[],
-  apply: () => T | Promise<T>,
+  apply: (preflight?: VfsPathPreflight) => T | Promise<T>,
 ): T | Promise<T> {
   if (intents.length === 0) {
     throw new Error('VfsMutationGuard: mutation batch must not be empty');
@@ -54,7 +63,7 @@ export function guardVfsMutations<T>(
   let applicationStarted = false;
   let applicationThrew = false;
   let applicationError: unknown;
-  const guardedApply = (): T | Promise<T> => {
+  const guardedApply = (preflight?: VfsPathPreflight): T | Promise<T> => {
     if (state === 'applied') {
       throw new Error(`VfsMutationGuard: apply called more than once for ${label}`);
     }
@@ -64,7 +73,7 @@ export function guardVfsMutations<T>(
     state = 'applied';
     applicationStarted = true;
     try {
-      application = apply();
+      application = apply(preflight);
       return application;
     } catch (error) {
       applicationThrew = true;

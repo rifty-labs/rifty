@@ -5,6 +5,7 @@ export {
   globalProcessManager,
   readRootProcessSnapshot,
 } from './process-manager.ts';
+export type { WorkerInputSource } from './worker-stdin.ts';
 export { type IpcFrame, decodeIpcFrame } from './process-control-frame.ts';
 export type {
   ProcessHandle,
@@ -15,6 +16,8 @@ export type {
   SpawnOptions,
   WorkerProcessHandle,
 } from './process-manager.ts';
+export type { TtyModeListener } from './process-handle.ts';
+export type { TtyMode } from './process-control-frame.ts';
 export {
   observeProcessTerminalOutcome,
   type ProcessTerminalEventSource,
@@ -55,14 +58,11 @@ export {
   getKernelDrainHook,
   setKernelDrainHook,
   setKernelFatalStatusHook,
-} from './worker-entry.ts';
+} from './kernel-hooks.ts';
 
 // ADR-0011 phase 2 — kernel.spawnWorker allocator + host-side URL setter.
-export {
-  getKernelWorkerUrl,
-  setKernelWorkerUrl,
-  spawnKernelWorker,
-} from './spawn-worker.ts';
+export { getKernelWorkerUrl } from './kernel-worker.ts';
+export { setKernelWorkerUrl, spawnKernelWorker } from './spawn-worker.ts';
 export type {
   SpawnWorkerIdentity,
   SpawnWorkerResult,
@@ -88,14 +88,13 @@ export {
   SYNC_RPC_PROTOCOL_VERSION,
   SyncRpcProtocolMismatchError,
 } from './ipc/sync-rpc.ts';
-export {
-  SyncRpcDispatcher,
-  type SyncRpcCallerContext,
-  type SyncRpcDispatcherOptions,
-  type SyncRpcHandler,
-  type SyncRpcBinaryRequestDecoder,
-  type SyncRpcRegistrationOptions,
-} from './ipc/sync-dispatch.ts';
+export { SyncRpcDispatcher, type SyncRpcDispatcherOptions } from './ipc/sync-dispatch.ts';
+export type {
+  SyncRpcBinaryRequestDecoder,
+  SyncRpcCallerContext,
+  SyncRpcHandler,
+  SyncRpcRegistrationOptions,
+} from './ipc/sync-handlers.ts';
 export { SyncRpcClient, type SyncRpcClientOptions } from './ipc/sync-client.ts';
 // ADR-0019/P1 follow-up — typed publish/read for the cross-realm globals
 // the kernel installs inside a spawned Worker. Higher layers (runtime-js)

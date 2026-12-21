@@ -66,21 +66,41 @@ const SPEC = {
     sideEffects: false,
     // Node's stream core, for the guest bundle's build (ADR-0575 §7).
     dropExports: ['./streams/node'],
+    // Node's lib/zlib.js on a core, for the zlib group only: no entry the core's importers load
+    // holds it, so it never shares their files (ADR-0616).
+    addExports: { './internal/zlib': './src/streams/zlib.ts' },
+    // Private split point. Preview-only consumers can discard the stream core.
+    privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],
   },
   '@riftydev/vfs': {
     dir: 'packages/vfs',
     sideEffects: false,
+    addExports: {
+      // The SDK page's eager graph: it must not name an entry that links the backends.
+      './internal/pure': './src/pure.ts',
+      // OPFS storage, handed to `initializeBackend` by the realm's starter: `./internal` holds none of it.
+      './internal/opfs': './src/opfs-storage.ts',
+    },
     keywords: ['vfs', 'opfs', 'filesystem'],
   },
   '@riftydev/kernel': {
     dir: 'packages/kernel',
+    addExports: { './internal': './src/internal/index.ts' },
     sideEffects: ['./dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
+    assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
+    extraFiles: ['vendor'],
     sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
+    addExports: {
+      // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/internal/builtins/*`).
+      './internal/builtins': './src/builtins.ts',
+      './internal/sqlite-builtins': './src/sqlite/builtins.ts',
+    },
     keywords: ['http', 'net', 'websocket', 'sqlite'],
   },
   '@riftydev/git': { dir: 'packages/git', sideEffects: false, keywords: ['git', 'vcs'] },
@@ -89,7 +109,7 @@ const SPEC = {
     noticesLink: true, // bundles third-party code: dist/THIRD_PARTY_NOTICES.md
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
-    // The zlib engine, for the isolate guest bundle's build (ADR-0573 unit 3).
+    // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
     dropExports: ['./zlib-engine'],
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
     // dispatcher (calls spawnWorker) registers the 'execSync' handler here so
@@ -100,6 +120,23 @@ const SPEC = {
       // Repo-only composition seam shared by SDK + Workbench. The packed
       // consumer suite proves its JS and declaration graph; root stays closed.
       './internal': './src/internal/index.ts',
+      // Repo-only too: the builtin groups a worker entry lists, and the boot it then calls. One
+      // subpath each, so what a list leaves out is out of the entry's graph, not up to tree shaking.
+      './internal/builtins/base': './src/builtins/groups/base.ts',
+      './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
+      './internal/builtins/vm': './src/builtins/groups/vm.ts',
+      './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
+      './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
+      './internal/builtins/zlib': './src/builtins/groups/zlib.ts',
+      './internal/runtime-worker': './src/runtime-worker.ts',
+      // The boot without what runs a program: an owner that loads that later (no-COI, ADR-0620).
+      './internal/runtime-worker-boot': './src/runtime-worker-boot.ts',
+      // Workbench loads the hook without importing the rest of the loader or changing isolate boot.
+      './internal/twin-substitution': './src/module-loader/twin-substitution.ts',
+      // What a kernel worker sets up before its program, apart from the module loader `./internal` has.
+      './internal/worker-realm': './src/worker-realm.ts',
+      // Over `node-entry.ts`: the published runNodeEntry has every builtin registered.
+      './builtins/node-entry': './src/builtins/node-entry-public.ts',
       './ipc/exec-sync-handler': './src/ipc/exec-sync-handler.ts',
       // The real node:child_process surface (execSync/spawn/exec/fork). Exposed
       // so a kernel-spawned guest entry (kind:'url', no module loader) can call
@@ -128,7 +165,8 @@ const SPEC = {
   '@riftydev/npm-client': {
     dir: 'packages/npm-client',
     sideEffects: false,
-    addExports: { './internal': './src/internal/index.ts' },
+    // `./installed`: snapshot apply and a saved open without the installer.
+    addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },
     keywords: ['npm', 'semver', 'install'],
   },
   '@riftydev/shell': { dir: 'packages/shell', sideEffects: false, keywords: ['shell', 'bash'] },
@@ -219,6 +257,7 @@ const SPEC = {
     addExports: {
       './runtime': './src/runtime/index.ts',
       './runtime/common': './src/runtime/common.ts',
+      './runtime/twin-triggers': './src/runtime/twin-triggers.ts',
       './internal': './src/internal/index.ts',
     },
     keywords: ['npm-overrides'],
@@ -367,7 +406,7 @@ for (const [name, spec] of Object.entries(SPEC)) {
   const { entries } = buildExportsAndEntries(orig, spec);
   const next = rebuildPkg(orig, name, spec);
   const tsupPath = join(ROOT, spec.dir, 'tsup.config.ts');
-  const nextTsup = tsupConfig(entries, spec);
+  const nextTsup = tsupConfig({ ...entries, ...spec.privateEntries }, spec);
   if (checkOnly) {
     if (JSON.stringify(orig) !== JSON.stringify(next)) drift.push(pkgPath);
     if ((await readFile(tsupPath, 'utf8')) !== nextTsup) drift.push(tsupPath);

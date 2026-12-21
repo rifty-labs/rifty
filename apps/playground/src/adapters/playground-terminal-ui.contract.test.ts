@@ -26,6 +26,7 @@ function terminalHarness() {
     ready: Promise.resolve(),
     exitCode: runExitCode.promise,
     exited: runExit.promise,
+    unread: new Promise<Uint8Array>(() => {}),
     stop: vi.fn(async () => ({ code: null, signal: 'SIGINT' }) as ProcessExit),
     close: vi.fn(async () => ({ code: 0, signal: null }) as ProcessExit),
   } satisfies ProjectTerminalRun;
@@ -217,10 +218,10 @@ describe('Playground semantic terminal UI adapter', () => {
     const ui = createPlaygroundTerminalUi(session);
     const opened = ui.createSession('Terminal 1');
 
-    const line = ui.runLine(opened.id, 'node cli.mjs', { cols: 92, rows: 31 });
+    const line = ui.runLine(opened.id, 'node cli.mjs', { cols: 92, rows: 31, stdinIsTTY: true });
     await Promise.resolve();
     expect(interactive.terminal.resize).toHaveBeenCalledWith(92, 31);
-    expect(interactive.terminal.run).toHaveBeenCalledWith('node cli.mjs');
+    expect(interactive.terminal.run).toHaveBeenCalledWith('node cli.mjs', { stdinIsTTY: true });
     interactive.terminal.complete.mockResolvedValueOnce({
       start: 0,
       end: 2,
@@ -252,6 +253,7 @@ describe('Playground semantic terminal UI adapter', () => {
     const run = {
       ready: Promise.resolve(),
       exited: exactExit.promise,
+      unread: new Promise<Uint8Array>(() => {}),
       exitCode: exitCode.promise,
       stop: vi.fn(async () => ({ code: null, signal: 'SIGTERM' }) as ProcessExit),
       close: vi.fn(async () => ({ code: null, signal: 'SIGTERM' }) as ProcessExit),
@@ -304,6 +306,7 @@ describe('Playground semantic terminal UI adapter', () => {
       ready: ready.promise,
       exitCode: exited.promise.then(() => 1),
       exited: exited.promise,
+      unread: new Promise<Uint8Array>(() => {}),
       stop: vi.fn(async () => ({ code: null, signal: 'SIGINT' }) as ProcessExit),
       close: vi.fn(async () => ({ code: 1, signal: null }) as ProcessExit),
     } satisfies ProjectTerminalRun;
@@ -412,6 +415,42 @@ describe('Playground semantic terminal UI adapter', () => {
     await expect(close).rejects.toBe(failure);
     expect(ui.sessions().map(({ id }) => id)).not.toContain(closing.id);
     expect(ui.activeSessionId()).toBe(fallback.id);
+    await ui.dispose();
+  });
+
+  it('closing a busy tab hangs its run up through ProjectTerminal.close, as a terminal window', async () => {
+    const primary = terminalHarness();
+    const busy = terminalHarness();
+    const session = {
+      files: {},
+      documents: {},
+      run: vi.fn(() => ({
+        terminal: primary.terminal,
+        ready: new Promise<void>(() => {}),
+        exited: new Promise<ProcessExit>(() => {}),
+        unread: new Promise<Uint8Array>(() => {}),
+        stop: primary.run.stop,
+        close: primary.run.close,
+      })),
+      terminals: { open: vi.fn(() => busy.terminal) },
+      close: vi.fn(),
+    } as unknown as ProjectSession<unknown>;
+    const ui = createPlaygroundTerminalUi(session);
+    const project = ui.startProject('Project');
+    const shell = ui.createSession('Shell');
+    void ui.runLine(shell.id, 'cat').catch(() => {});
+    await vi.waitFor(() => expect(busy.terminal.run).toHaveBeenCalled());
+
+    await ui.closeSession(shell.id);
+    expect(ui.projectTabId()).toBe(project.id);
+    await ui.closeSession(project.id);
+    expect(ui.isOpen(project.id)).toBe(false);
+    expect(busy.terminal.close).toHaveBeenCalledOnce();
+    expect(primary.terminal.close).toHaveBeenCalledOnce();
+    expect(ui.sessions()).toEqual([]);
+    // The project tab's close already stopped it: no second stop of a hung-up run.
+    await expect(ui.stopProject()).resolves.toBeUndefined();
+    expect(primary.run.stop).not.toHaveBeenCalled();
     await ui.dispose();
   });
 

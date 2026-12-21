@@ -16,17 +16,17 @@ import {
   registryUrl,
 } from '../../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
 import { produceDependencySnapshot } from '../glue/dep-snapshot-producer.ts';
-import { decodeDepSnapshotTar } from '../glue/dep-snapshot-tar.ts';
 import {
   type DepSnapshot,
   buildDepSnapshot,
-  parseDepSnapshot,
+  parseDepSnapshotTar,
   prepareDepSnapshotForRuntimeTier,
   serializeDepSnapshot,
   serializeDepSnapshotTar,
 } from '../glue/dep-snapshot.ts';
 import { readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
@@ -79,9 +79,7 @@ beforeAll(async () => {
     registryUrl,
     templateId: 'saved-ms',
   });
-  const rawPayload = parseDepSnapshot(
-    JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
-  );
+  const rawPayload = parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)));
   vite = fixture(await prepareDepSnapshotForRuntimeTier(rawPayload, 'coi'), 'tar', 'prepared-vite');
   ms = await bakeSavedSnapshotFixture();
 }, 90_000);
@@ -169,7 +167,7 @@ function expectPayload(fs: FsSync, root: string, payload: DepSnapshot): void {
     expect(
       Buffer.compare(
         fs.readFileBytesSync(`${root}/node_modules/${file.path}`),
-        Buffer.from(file.content, 'base64'),
+        workspaceArchiveFileBytes(file),
       ),
       file.path,
     ).toBe(0);
@@ -409,9 +407,7 @@ describe('snapshot application preserves prepared source authority', () => {
             const bytes = h.authority.readFileBytesSync(
               `${opened.projectRoot}/node_modules/${path}`,
             );
-            expect(Buffer.compare(bytes, Buffer.from(original.content, 'base64')), path).not.toBe(
-              0,
-            );
+            expect(Buffer.compare(bytes, workspaceArchiveFileBytes(original)), path).not.toBe(0);
           }
         }
         const beforeFinalizer = treeDigest(h.authority);

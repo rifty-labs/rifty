@@ -18,6 +18,18 @@
    Waits for pickup on the user's word (2026-11-23, user: «ок» to the
    manager's recommendation to keep it in the map; order of work, not scope).
    → I2 I3
+3. **extensionless entries by package scope** — delivered (PR "extensionless files take
+   Node's format per route", 2026-12-20): an extensionless or unknown-extension file is
+   classified by Node 24.16.0's route rules (`import` / `require` / `node <file>`) in
+   `resolved-module-read.ts`; rows: carrier `entry-extensionless-module-scope` (no-COI, COI),
+   isolate `esm-files-rows.ts` (16 rows, 6 pinned), parity
+   `modules/extensionless-file-format`, `modules/extensionless-two-routes`, browser `extensionless-esm-bin.spec.ts`. Stays open:
+   the pinned rows' owners — wasm ESM integration (compat modules.md "WebAssembly module
+   imports"), the CJS syntax-error shape (`runtime-js/module-compile-error-node-syntax-error`),
+   the `"type": "commonjs"` ESM-entry quirk
+   (`runtime-js/esm-loader-node-divergences`); TypeScript 7's native `tsc` (incompatible-packages.md).
+   → I1 I4
+
 ## Open questions
 
 - Settled (goal amend 2026-11-23, user: «ок, не выглядит серьезным, если не

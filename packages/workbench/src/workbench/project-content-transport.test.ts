@@ -93,6 +93,113 @@ function commitFrame(sent: readonly PageProjectVfsFrame[]) {
 }
 
 describe('ProjectContentTransport', () => {
+  it.each(['snapshot', 'file-update'] as const)(
+    'rejects a reserved path in a %s state even without a Files subscriber',
+    async (type) => {
+      const h = harness();
+      h.acceptSnapshot();
+      const { files } = await h.transport.ready;
+      const { root, ownerEpoch, treeRevision } = snapshot(2);
+      const entries = [
+        {
+          path: `${root}/.rifty`,
+          kind: 'file' as const,
+          size: 0,
+          content: new Uint8Array(),
+          version: 'v2',
+        },
+      ];
+      const body = { root, ownerEpoch, treeRevision, entries };
+      expect(() =>
+        h.transport.accept({
+          type: 'workbench:project-vfs-state',
+          fromTreeRevision: 1,
+          mutations: [],
+          frame:
+            type === 'snapshot' ? { ...body, type, nodeModulesPresent: false } : { ...body, type },
+        }),
+      ).toThrow(VfsCommitProtocolError);
+      await expect(files.readFile('/src/main.ts')).rejects.toBeInstanceOf(
+        ProjectFileOperationError,
+      );
+    },
+  );
+
+  // Corrupt input must end this mirror lifetime before any partial state is observable.
+  it.each([
+    'missing ancestor',
+    'foreign branch',
+    'directory as leaf',
+    'over directory',
+    'skipped revision',
+    'structural fact',
+    'foreign epoch',
+    'foreign root',
+    'wrong baseline',
+    'reused version',
+    'absent parent',
+    'omitted small file',
+  ] as const)('rejects a malformed file update (%s) and disconnects', async (fault) => {
+    const h = harness();
+    h.acceptSnapshot();
+    const { files } = await h.transport.ready;
+    const seen: number[] = [];
+    files.subscribe((s) => seen.push(s.entries.length));
+    const { entries } = snapshot(2, 'changed');
+    const [dir, file] = entries;
+    if (!dir || !file) throw new Error('missing fixture entries');
+    const changed = () => {
+      switch (fault) {
+        case 'missing ancestor':
+          return [file];
+        case 'foreign branch':
+          return [dir, { ...file, path: `${ROOT}/elsewhere/a` }];
+        case 'directory as leaf':
+          return [dir];
+        case 'over directory':
+          return [{ ...file, path: dir.path }];
+        case 'reused version':
+          return [dir, { ...file, version: 'file-v1' }];
+        case 'absent parent':
+          return [
+            { ...dir, path: `${ROOT}/missing` },
+            { ...file, path: `${ROOT}/missing/a` },
+          ];
+        case 'omitted small file':
+          return [
+            dir,
+            {
+              kind: 'file' as const,
+              path: file.path,
+              version: 'v2',
+              size: 7,
+              contentOmitted: 'size-cap' as const,
+            },
+          ];
+        default:
+          return entries;
+      }
+    };
+    expect(() =>
+      h.transport.accept({
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision: fault === 'wrong baseline' ? 0 : 1,
+        mutations:
+          fault === 'structural fact' ? [{ kind: 'reset', treeRevision: 2, rootPath: ROOT }] : [],
+        frame: {
+          type: 'file-update',
+          root: fault === 'foreign root' ? '/other' : ROOT,
+          ownerEpoch: fault === 'foreign epoch' ? 'other' : OWNER,
+          treeRevision: fault === 'skipped revision' ? 3 : fault === 'wrong baseline' ? 1 : 2,
+          entries: changed(),
+        },
+      }),
+    ).toThrow(VfsCommitProtocolError);
+    expect(seen).toEqual([2, 0]);
+    await expect(files.readFile('/src/main.ts')).rejects.toBeInstanceOf(ProjectFileOperationError);
+    expect(h.sent).toEqual([{ type: 'workbench:project-vfs-snapshot-request' }]);
+  });
+
   // MessagePort slow-peer row: elapsed local time cannot prove the live owner
   // failed. The original request stays singular and its exact late snapshot wins.
   it('keeps a slow live initial snapshot pending without replay until its exact reply', async () => {
@@ -551,5 +658,58 @@ describe('ProjectContentTransport', () => {
     await expect(content.files.readFile('/src/main.ts')).rejects.toBeInstanceOf(
       ProjectFileOperationError,
     );
+  });
+});
+
+describe('corrupt directory version updates', () => {
+  const dir = { path: `${ROOT}/src`, kind: 'dir' as const, size: 0, version: 'dir-v2' };
+  const nested = { ...dir, path: `${dir.path}/nested` };
+  it.each([
+    ['empty', []],
+    ['missing parent', [nested]],
+    ['absent child', [dir, nested]],
+    ['duplicate', [dir, dir]],
+    ['excluded', [dir, { ...dir, path: `${dir.path}/dist` }]],
+    ['file', snapshot(2).entries],
+    ['unchanged', [{ ...dir, version: 'dir-v1' }]],
+    ['wrong kind', [dir, { ...dir, path: `${dir.path}/main.ts` }]],
+    ['stale revision', [dir]],
+    ['wrong baseline', [dir]],
+    ['reset', [dir]],
+    ['visible removal', [dir]],
+    ['missing rename target ancestor', [dir]],
+  ] as const)('disconnects before reflecting a partial change for %s', async (fault, entries) => {
+    const h = harness();
+    h.acceptSnapshot();
+    const { files } = await h.transport.ready;
+    const seen: number[] = [];
+    files.subscribe((snapshot) => seen.push(snapshot.entries.length));
+    const mutations: ProjectVfsAppliedMutation[] = [];
+    if (fault === 'reset') mutations.push({ kind: 'reset', treeRevision: 2, rootPath: ROOT });
+    if (fault === 'visible removal')
+      mutations.push({ kind: 'remove', treeRevision: 2, path: dir.path, recursive: true });
+    if (fault === 'missing rename target ancestor')
+      mutations.push({
+        kind: 'rename',
+        treeRevision: 2,
+        sourcePath: `${dir.path}/dist/a`,
+        targetPath: `${nested.path}/dist/b`,
+      });
+    expect(() =>
+      h.transport.accept({
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision: fault === 'wrong baseline' ? 0 : 1,
+        mutations,
+        frame: {
+          type: 'dir-versions',
+          root: ROOT,
+          ownerEpoch: OWNER,
+          treeRevision: fault === 'stale revision' ? 1 : 2,
+          entries,
+        },
+      }),
+    ).toThrow(VfsCommitProtocolError);
+    expect(seen).toEqual([2, 0]);
+    await expect(files.readFile('/src/main.ts')).rejects.toBeInstanceOf(ProjectFileOperationError);
   });
 });

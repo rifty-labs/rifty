@@ -8,7 +8,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
-import { joinPath, normalizePath } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import type { PinnedPackage } from './installer-walk.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';

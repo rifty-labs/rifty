@@ -20,18 +20,200 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 | case | host | source | Node | rifty |
 |---|---|---|---|---|
-| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | `exit 3` | `exit 0`: the stdin listener does not hold the child |
-| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, then `__process.exit` reaches the parent as an uncaught exception |
+| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | No reader, no `end`, exit 0. With a `data` listener, `end` and exit 3. | Now matches Node (`child_process/same-realm-child-stream-owner`). |
+| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, the child exit no longer throws into the parent (#803) |
 | `exec` of a failing child | in-process | probe | `code=2 killed=false` | `code=null killed=null` |
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
 | `spawn('node', …)`: a reader of `child.stdout` finishing (`'end'`, the pipeline callback, a readline `'close'`) | SDK (no-COI child) | 8b | before `'close'` of the child | fixed by PR #729: `'close'` after each pipe's `'end'` and close on every route (parity `child_process/child-stdio-end`); 8b rows `setEncoding`, readline, missing cwd/command equal Node on both browser hosts (pins moved) |
+| `spawn('no-such-command')` called from a `setImmediate` callback; `'end'`/`'close'` of each pipe logged | in-process | probe (2 of 2 runs per side, 2026-12-10, PR sh-shared-stdin-order) | `error ENOENT stdin:close stdout:end stderr:end stderr:close close:-2 stdout:close` (called from main script, a timer or a tick: `stdin:close` last) | `stdin:close` last whatever the caller's phase |
 | `spawn('kill', ['-USR2', String(process.pid)])` | Workbench, SDK | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal |
+
+In-process, Node 24.16.0 vs main `650a7269c` and PR #803
+(`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
+listener and terminates it. Node invokes the listener.
+
+On main and PR #803, a parent's `child.disconnect()` emits inside the call.
+A listener throw reaches the caller. Node queues the event. Revisit delivery
+when the browser stream-core switch (`stream-core-node-sources`) gives each
+child its own nextTick queue. Two sends then immediate exit, parent disconnects
+on the first message (`child_process-exit-hook.test.ts`, `returned false`
+records `connected` after the call).
+
+| Host | Events |
+|---|---|
+| Node 24.16.0 | `one, returned false, two, disconnect, exit` |
+| main `650a7269c` | `disconnect, exit, one, returned false, two` |
+| PR #803 | `one, disconnect, returned false, two, exit` |
+
+PR #803 checks whether Node would admit the tick. Call
+`disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
+and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
+The tick refused during exit never emits `disconnect`. PR #803 stops after
+`cancel`. Main emits `disconnect` inside the hook and also misses the error.
+
+A fork can already have a kernel outcome when its parent aborts from
+`spawn` or `disconnect`. In the Node 24.16.0 probe the leaf runs
+`process.exit(0)` or `process.disconnect()`, respectively. Node, main and
+PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
+runs. The same-realm child kept exit 0 on main and PR #803.
+
+PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
+
+Other root listener differences on main `650a7269c` and PR #803, in-process.
+
+- Abort a fork with no error listener or a throwing one inside an exit hook.
+  The host can receive `ABORT_ERR` or the listener error, even if the hook
+  throws and the parent survives. Node refuses the error-reporting tick.
+- A fast non-fork spawn can report a listener throw late. Node reports a
+  `spawn` throw before `exit`. Main can swallow it. PR #803 can emit `exit`
+  before the host sees it.
+
+The browser stream-core switch (`stream-core-node-sources`) owns the stdin
+reader check. The same-realm stdin emitter delivers EOF even without a reader.
+A reentrant `end()` during child entry can also deliver EOF twice. Check the
+writing side at that switch too. A root's queued `child.stdin.write` callback
+can run after `process.exit()`, and `child.stdin` can emit `close` after
+`process.reallyExit()` (main `650a7269c` and PR #803).
+
+An in-process root exits on its fork's ready message and disconnects in its
+exit listener. A leaf waiting on `setImmediate` to finish can remain live
+(three refs on main `650a7269c` and PR #803). `runImmediateTurn` checks the
+exiting root before the child's callback can run.
+
+PR #803, in-process, Node 24.16.0 and main `650a7269c`. From a root
+`exec('echo ok', {timeout:60000})`, queue `process.exit(7)` in a microtask
+from the child's `exit` listener. Both rifty trees can keep the collector
+deadline until it fires, with or without an abort signal. The microtask also
+exposes the internal exit signal to the host. Node exits 7 and leaves no
+parent process. The nested collector cases in
+`tests/conformance/builtins/child-process-owner-retire.test.ts` cover retirement
+during exit and before close. Generic microtask ownership remains open.
 
 Rows on the browser hosts only where a command other than `node` takes this route. Fault:
 `provenance-lie` (a wrong exit code is success-shaped).
 
 Dedup: `same-realm-child-async-throw-ownership` (throws), `same-realm-child-process-object-shape`
 (members), `child-stdin-destroy-no-eof` (stdin destroy); `'spawn'` is emitted since PR #729.
+
+2026-12-12, in-process probes on `92efd5ea6` and `121a39b6d` against Node v24.16.0.
+After a Promise turn a child starts a grandchild that prints whether its `ppid`
+matches the child's pid after 15 ms. Nested `spawn` prints true on all three.
+With `execFile` or `util.promisify(execFile)` Node prints true. Both rifty builds
+exit 0 with empty stdout, or print false if a 40 ms child timer holds them open.
+The child neither owns the grandchild's lifetime nor supplies its parent pid.
+
+A CJS dependency loaded through `module.createRequire` schedules
+`setTimeout(() => process.stdout.write(process.arch), 15)`. Node prints its CPU.
+Both builds close the child with exit 0 and empty stdout. The free timer bypasses
+the child's tracked timers. On `121a39b6d` both `globalThis.setTimeout` and
+`require('timers').setTimeout` keep the child alive and print `wasm32`.
+
+### Sequential file reads after await
+
+2026-12-16, Node v24.16.0. In-process parity runner with `stdin: []`, spawn
+`node child.cjs` with a file `f` containing `x`. Collect stdout until close.
+
+```js
+(async () => {
+  const { readFile } = require('fs/promises')
+  for (let i = 0; i < 3; i++) process.stdout.write(await readFile('f', 'utf8'))
+  process.stdout.write('done')
+})()
+```
+
+Node printed `xxxdone`. Main `650a7269c` printed nothing in five runs.
+On `23edf2d7d` four runs printed `x` and one printed `xx`. All returned 0
+with empty stderr. The child can close successfully before printing all three results.
+Putting `return` before the async call kept both rifty builds alive for
+`xxxdone` in five runs each. Node printed the same output with either form.
+
+### Child ownership after await
+
+2026-12-17, in-process same-realm spawn. Node 24.16.0 prints
+`hello-worldhello-world`. The child closes with code 0 and empty stdout
+on main `f254b874a`, with only `hello-world` on `331eb8fa7`. The second
+fetch starts after the first body resolves, outside the synchronous
+`inProcess` binding. Prepend `await Promise.resolve()` inside the async
+function and both rifty builds print nothing.
+
+From the repo root, compare stdout at close. The server stays available
+to requests that outlive the child.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
+import './packages/runtime-js/src/builtins/index.ts'
+import { spawn } from './packages/runtime-js/src/builtins/child_process.ts'
+import { writeFileSync } from './packages/runtime-js/src/builtins/fs.ts'
+import { installNodeFetch } from './packages/runtime-js/src/builtins/fetch/install.ts'
+const server = createServer((_, res) => {
+  res.write('hello-')
+  setTimeout(() => res.end('world'), 50)
+})
+await new Promise(r => server.listen(0, '127.0.0.1', r))
+const url = 'http://127.0.0.1:' + server.address().port
+const source = `(async () => {
+  for (let i = 0; i < 2; i++)
+    process.stdout.write(await (await fetch('${url}')).text())
+})()`
+console.log('Node', (await promisify(execFile)(process.execPath, ['-e', source])).stdout)
+installNodeFetch()
+writeFileSync('/child.cjs', source)
+const child = spawn('node', ['/child.cjs'])
+let output = ''
+child.stdout.on('data', chunk => output += chunk)
+child.stdin.end()
+console.log('rifty', await new Promise(r => child.once('close', r)), JSON.stringify(output))
+server.unref()
+JS
+```
+
+On both builds, after `await Promise.resolve()`, a file-backed 16 MiB
+Blob stream and a chain of 100 callback `fs.readFile` calls on a one-byte
+file can also lose their final output. Each left one root ref at child
+close. Global and `node:timers` callback timeouts (30 ms) still printed.
+`node:timers/promises` lost output even with a synchronous start.
+
+Explicit exit is separate. With the same server, start `r.text()` in
+the fetch reaction, chain a request to `/late` on success and schedule
+`setTimeout(() => process.exit(7), 0)`. Keep a 1 s fallback timer at
+entry. Both builds exit 7 and still send `/late`. Node exits 7 without
+the second request.
+
+On `88acf6b21`, checking the child’s end signal suppresses the late body callback. Headers
+can still arrive after exit. Delay the entire reply 100 ms and run
+`fetch(url).then(() => fetch(url + '/late'))` with a 20 ms exit 7 timer.
+The server still saw `/late` in-process, never on Node 24.16.0.
+
+A same-realm child’s `globalThis` inherits the parent realm’s objects. Sharing streams this way is outside the process contract. After exit a retained Blob stream can pin its child and a fetch body read may never finish.
+
+### Backpressure during pipeTo
+
+2026-12-17, same in-process spawn probe as above. Set `Connection: close`,
+write `'x'.repeat(131072)`, then `res.end('world')` after 350 ms.
+Replace `source` with the following.
+
+```js
+const source = `fetch('${url}/').then(async r => {
+  console.log('headers')
+  let n = 0
+  await r.body.pipeTo(new WritableStream({
+    write(chunk) {
+      const first = n === 0
+      n += chunk.byteLength
+      if (first) return new Promise(done => setTimeout(done, 70).unref())
+    }
+  }))
+  console.log(n)
+})`
+```
+
+Node 24.16.0 printed `headers` and `131077`. Main `f254b874a` printed
+nothing. `88acf6b21` printed only `headers`. All exited 0. While the
+sink waits on the unref’ed timer, a full queue can stop host pulls
+even though the pipeline still needs the tail.
 
 ## Next
 

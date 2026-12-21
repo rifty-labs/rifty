@@ -10,8 +10,15 @@ export const GATING_LANES = /** @type {const} */ ([
   [/^static-queue$/, 'static'], // a candidate's static stage (ADR-0323 correction 2026-12-07)
   [/^build$/, 'build'], // playground-dist for e2e-deploy: no test job
   [/^unit-and-conformance\b/, 'node'],
-  [/^(?:e2e-chromium|e2e-deploy|browser-unit-chromium|no-coi-chromium)\b/, 'browser'],
+  [
+    /^(?:e2e-chromium|e2e-deploy|browser-unit-chromium|no-coi-chromium|browser-floor-chromium)\b/,
+    'browser',
+  ],
   [/^CI gate$/, 'gate'],
+  [/^CI probe gate$/, 'gate'], // a browser probe's verdict (`workflow_dispatch`: no gating run)
+  // a gate its run's cancel reached before it started: GitHub lists it under the unevaluated
+  // text of its `name:` expression (run 50524738331)
+  [/^github\.event_name == 'workflow_dispatch' && 'CI probe gate' \|\| 'CI gate'$/, 'gate'],
 ]);
 
 export const GATE_JOB = 'CI gate';

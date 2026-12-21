@@ -52,6 +52,22 @@ Node loads all 72): the 19 unprefixed ones fail `MODULE_NOT_FOUND` `Cannot find 
 `Built-in 'node:<name>' is not implemented`. The registry is shared, so every host by source (browser
 hosts not run). Declared in compat `isolate-host.md`.
 
+2026-12-17 — With `node:sqlite` registered, bare `require('sqlite')` silently shadows an installed
+`sqlite` package (`packages/net/src/sqlite/register-builtins.ts` registers `'sqlite'` and
+`packages/io/src/builtin-registry.ts` accepts both spellings). Owner: runtime-js; trigger: next
+builtin resolution change. Existing on `main`. Repro from repo root on Node v24.16.0 (Node outputs
+`false true function`, rifty outputs `true false function`):
+```sh
+node --import tsx --input-type=module <<'JS'
+import { runCase } from './tools/node-parity-runner/src/run-case.ts';
+console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modules/sqlite/index.js':'module.exports = "package"'}},code:`console.log(require('node:module').isBuiltin('sqlite'),require('sqlite') === 'package',typeof require('node:sqlite').DatabaseSync)`}));
+process.exit(0);
+JS
+```
+2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
+`node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
+group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.
+
 2026-11-17 — consumer evidence for `getBuiltinModule`: pdfjs-dist@6.5.438
 legacy and pdf-parse@2.4.5 (depends on `pdfjs-dist: 5.4.296`, `npm view
 pdf-parse@2.4.5 dependencies`) print on stderr

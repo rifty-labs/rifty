@@ -11,6 +11,7 @@ import {
   type TerminalLineHighlighter,
   type TerminalRawInput,
   type TerminalRewriteRule,
+  type TerminalTypeahead,
   applyAutocompleteItem,
   createAutocompleteState,
   makeTerminalHtmlExport,
@@ -32,6 +33,8 @@ import { terminalMirrorText } from './terminal-mirror-text.ts';
 export interface TerminalDims {
   readonly cols: number;
   readonly rows: number;
+  /** The typed line's: input the prompt left for its run, and the run's unread input back. */
+  readonly typeahead?: TerminalTypeahead;
 }
 
 interface PaletteItem {
@@ -349,13 +352,14 @@ export function TerminalPanel(props: {
     if (!container) return;
     term = new RiftyTerminal({
       banner: terminalWelcomeBanner,
-      onInput: (line) => {
+      onInput: (line, typeahead) => {
         lastSubmittedLine = line;
         stderrTail = '';
         setQuickFix(null);
         setAutocomplete(null);
         setHistoryOpen(false);
-        return props.onLine(line, { cols: term?.cols ?? 80, rows: term?.rows ?? 24 });
+        const dims = { cols: term?.cols ?? 80, rows: term?.rows ?? 24 };
+        return props.onLine(line, typeahead ? { ...dims, typeahead } : dims);
       },
       completer: props.completer ? menuCompleter : undefined,
       highlighter: props.highlighter,
@@ -698,7 +702,7 @@ export function TerminalPanel(props: {
       </Show>
       <Show when={busyNotice()}>
         <output class="rf-terminal-busy" data-testid="terminal-busy-notice">
-          Running command owns stdin · Ctrl+C interrupts
+          Running command owns stdin · Ctrl+C interrupts (a raw-mode program reads it as a key)
         </output>
       </Show>
       <Show when={quickFix()}>

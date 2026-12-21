@@ -44,6 +44,10 @@ longer re-pin. No ADR is superseded.
 - 2026-10-20 — file-stdout imports refresh that same 10,022,664-byte worker to SHA-256 `03b5b25a62685f215f32e2173a028bb04ec1d1e0a7ae4ee16e17dfd23f085725`; packed toolchain surface and exact retirement gate pass.
 ## Corrections
 
+- 2026-12-17 — ADR-0612 adds one binary pin for the npm 11.21.3 image. Only its exact
+  Workbench asset path, compressed size and SHA-256 pass the gzip and 2 MB checks.
+  Mismatched pinned binaries fail even when truncated below the size ceiling.
+
 - 2026-11-24 — TypeScript worker pin stops following runtime edits (user «ок»,
   manager thread cf2ae711). Cost since 2026-11-21: 48 re-pin commits on 26 PRs;
   of 27 conflicted main merges 11 hit the gate file (4 only it), 5 this ADR; 5
@@ -133,3 +137,5 @@ longer re-pin. No ADR is superseded.
 - 2026-11-24 — PR #440 isolate `require` as Node `--no-require-module`, on top of #439 (runtime-js `declareNoEsmLoader`, `ERR_REQUIRE_ESM`, `process.features.require_module` getter, `import()` of an ES module rejects with the declared gap): 10022716 bytes, SHA-256 `3556c3cde751f727e88a242ca40c366cd2e568873beee1684cc84192f734fe49`. Exact pin only; ceilings and negative probes unchanged.
 - 2026-11-24 — legacy `node:url`/`querystring` port on top of #440 (runtime-js generated Node v24.16.0 `lib/url.js`/`lib/querystring.js`, ADR-0574, review rounds 1–2 included; only shared-chunk content changes): 10022716 bytes, SHA-256 `f1cc5b33b7b5b82a5d53aadc6d7650cdff48f5b255a85d9520ef325c161da2c0`. Exact pin only; ceilings and negative probes unchanged.
 - 2026-11-25 — PR #445 third-party notices: every Workbench asset ends with one constant footer line (`/*! For third-party licenses see dist/THIRD_PARTY_NOTICES.md of this npm package */`, 84 bytes with its newline). Worker body pin 10022118 bytes, SHA-256 `99d9acb6968693aa0698b9c81e572a79be82b4f45d6f75b08385caf3a28027a6`; compiler chunk renamed `chunk-YYL3CQII.js`, 4893502 bytes, SHA-256 `34024e353c789124ea33f3d8e791fdc43c8a86cbc24398e7c58380ffb63ec793`. Both +84 bytes, the footer only; ceilings and negative probes unchanged.
+- 2026-12-09 — PR #733 links and modes (ADR-0596; ts-language-service host FS RPC carries link entries and the mount realm, `reserved` validated): worker body 10023318 bytes (+1200), SHA-256 `cec45c04fb17a09109f320dd4c1a14ce64caa6041f803ff8b2a3c9d72d883903`. Exact pin only; ceilings and negative probes unchanged.
+- 2026-12-16 — ADR-0573 browser zlib. Workbench assets may inline the canonical base64 of the 63202-byte module, SHA-256 `f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6`. Adjacent and modified modules still fail.

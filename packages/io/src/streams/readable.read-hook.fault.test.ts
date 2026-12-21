@@ -1,3 +1,4 @@
+// Legacy core until deletion. Node acquires web readers differently, has no legacy pull latch and accepts signals.
 import { describe, expect, it } from 'vitest';
 import { Buffer } from '../buffer.ts';
 import { NotImplementedError } from '../errors.ts';

@@ -22,11 +22,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { asyncVfs } from '@riftydev/vfs';
+import { shellCommandExitCode } from '@riftydev/io';
+import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
-import { shellCommandExitCode } from '../src/shell.ts';
 import { makeCtx } from './_ctx.ts';
 
 /**
@@ -242,7 +242,7 @@ async function otherTipSha(): Promise<string> {
   const { makeGit, vfsToGitFs } = await import('@riftydev/git');
   const vfs = asyncVfs();
   if (!vfs) throw new Error('no async vfs');
-  const g = makeGit({ fs: vfsToGitFs(vfs), dir: REPO });
+  const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: REPO });
   return g.resolveRef('other');
 }
 

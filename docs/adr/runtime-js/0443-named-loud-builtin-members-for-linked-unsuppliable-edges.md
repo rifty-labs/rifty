@@ -8,6 +8,16 @@ Date: 2026-09-23
 > on a compat page reaches first with a bare `TypeError`: it ships with
 > Node's shape (real data or a named throw). The rest of ADR-0443 stands.
 
+> Correction 2026-12-19 (ADR-0621): a whole module an entry leaves out (its absence group listed)
+> links Node 24.16's generated export names and throws a named `NotImplementedError` on every use,
+> naming the capability to add — §2's "no loader-synthesized exports" and the rejected
+> "throwing export for any missing builtin name" no longer cover it. Members of a composed module:
+> unchanged.
+
+> Correction 2026-12-20 (ADR-0623): every Node 24.16 name a shipped builtin's object lacks links
+> and reads `undefined` (the object unchanged); a loud member here stays per observed edge. A name
+> neither Node nor the object has still fails at link.
+
 ## Context
 
 ADR-0348 §2 takes builtin ESM names from the runtime object's enumerable keys

@@ -1,0 +1,1 @@
+- The guest's `node:zlib` runs Node's `lib/zlib.js` through `createNodeZlib` over its stream core: behavior unchanged.

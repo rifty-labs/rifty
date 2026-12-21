@@ -1,0 +1,117 @@
+import { decompressHost, fetchHost } from '@riftydev/io';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, dirname } from '@riftydev/vfs/internal';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
+import { sha256Identity } from '../glue/dep-snapshot.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
+export { assertFreshSandbox } from './install-claim-guard.ts';
+
+const decodedSize = 12_473_222;
+const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
+const label = 'npm 11.21.3 image';
+
+export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
+  try {
+    const compressed = await fetchAssetBytesBounded(url, {
+      label,
+      signal,
+      maxBytes: 4 * 1024 * 1024,
+      fetchImpl: (path, init) =>
+        fetchHost(path, {
+          ...init,
+          mode: 'same-origin',
+          redirect: 'error',
+        }),
+    });
+    const bytes = await drainByteStreamBounded(decompressHost(compressed, 'gzip'), {
+      label,
+      maxBytes: decodedSize,
+    });
+    if ((await sha256Identity(bytes)) !== digest) throw new Error('digest mismatch');
+    signal.throwIfAborted();
+    // Only the build-pinned index reaches the parser. Memory nodes reference slices of one buffer.
+    const end = bytes.indexOf(10);
+    const rows: [string, number, string | number][] = JSON.parse(
+      new TextDecoder().decode(bytes.subarray(0, end)),
+    );
+    const fs = new MemoryFsSync();
+    let at = end + 1;
+    for (const [guest, mode, value] of rows) {
+      const path = base + guest;
+      fs.mkdirSync(dirname(path), { recursive: true });
+      if (typeof value === 'string') fs.symlinkSync(value, path);
+      else {
+        fs.writeFileSync(path, bytes.subarray(at, at + value), mode);
+        at += value;
+      }
+    }
+    return fs;
+  } catch (error) {
+    throw new Error(`${label}: ${signal.aborted ? 'aborted' : String(error)}`, { cause: error });
+  }
+}
+
+// Below the link view: ELINK retries through the same policy at the physical target.
+export function npmMount(store: FsSync, image: FsSync, base = '') {
+  const bin = `${base}/usr/local/bin`;
+  const modules = `${base}/usr/local/lib/node_modules`;
+  const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
+  // Missing ancestors belong to the image until a guest writes a global sibling.
+  const parents = new Set([
+    base || '/',
+    `${base}/usr`,
+    `${base}/usr/local`,
+    bin,
+    `${base}/usr/local/lib`,
+    modules,
+  ]);
+  for (const path of parents) {
+    const prior = lstatOrNull(store, path);
+    if (prior && !prior.isDirectory) throw new Error(`${label}: not a directory: ${path}`);
+  }
+  for (const path of roots) {
+    if (lstatOrNull(store, path)) throw new Error(`${label}: path already exists: ${path}`);
+  }
+  const owns = (path: string) => roots.some((root) => path === root || path.startsWith(`${root}/`));
+  const virtual = (path: string) => parents.has(path) && !store.existsSync(path);
+  return {
+    virtual,
+    source: (path: string) => (owns(path) || virtual(path) ? image : store),
+    readdir(path: string) {
+      if (!parents.has(path) || virtual(path)) return this.source(path).readdirSync(path);
+      const entries = new Map(image.readdirSync(path).map((entry) => [entry.name, entry]));
+      for (const entry of store.readdirSync(path)) entries.set(entry.name, entry);
+      return [...entries.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    },
+    // Both stores name the destination on a missing parent. Only that miss precedes
+    // creation: source, claim and backend refusals must leave the prefix virtual.
+    create(path: string, apply: () => void) {
+      try {
+        apply();
+      } catch (error) {
+        if (!(error instanceof VfsError && error.code === 'ENOENT' && error.path === path))
+          throw error;
+        const dir = parents.has(path) ? path : dirname(path);
+        if (!virtual(dir)) throw error;
+        store.mkdirSync(dir, { recursive: true });
+        apply();
+      }
+    },
+    protect(path: string, destructive: boolean) {
+      if (owns(path) || (destructive && parents.has(path)))
+        throw new VfsError('EROFS', path, `EROFS: read-only ${label}: ${path}`);
+    },
+    copy(from: string, to: string, follow: boolean) {
+      if (!owns(from)) return false;
+      const stat = image.lstatSync(from);
+      if (!follow && stat.isSymbolicLink) {
+        const prior = lstatOrNull(store, to);
+        if (prior?.isDirectory) throw new VfsError('EISDIR', to);
+        if (prior) store.rmSync(to, {});
+        store.symlinkSync(image.readlinkSync(from), to);
+      } else store.writeFileSync(to, new Uint8Array(image.readFileBytesSync(from)), stat.mode);
+      return true;
+    },
+  };
+}

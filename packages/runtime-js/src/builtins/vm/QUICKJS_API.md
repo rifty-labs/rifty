@@ -16,6 +16,7 @@ const ctx = QuickJS.newContext();                                 // QuickJSCont
 ```
 - `newQuickJSWASMModuleFromVariant(variantOrPromise)` is the WORKING ctor (NOT `newQuickJSWASMModule`, which needs a pre-built sync variant arg).
 - Variant is passed DIRECTLY (the default export). Do not call it.
+- `quickjs-engine.ts` does the factory's three steps itself over static imports (`/emscripten-module`, `/ffi`, `new QuickJSWASMModule(module, ffi)`, `module.type = 'sync'`): the factory `import()`s each part. Recheck on an upstream bump.
 - `QuickJS.newContext(opts?)` makes a runtime+context pair; disposing the context disposes the runtime. For per-call resource limits use `newRuntime(opts).newContext()`.
 - `.wasm` resolved automatically from node_modules in Node; browser wasm-URL = LATER task.
 

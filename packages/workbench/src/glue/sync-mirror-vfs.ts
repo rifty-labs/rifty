@@ -8,7 +8,7 @@
  * `fs.readFileSync` sees them.
  */
 import type { Vfs, VfsDirent, VfsStat } from '@riftydev/vfs';
-import { normalizePath, syncMirror } from '@riftydev/vfs';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { assertReadWindow } from '@riftydev/vfs/internal';
 
 const enc = new TextEncoder();
@@ -51,6 +51,9 @@ export class SyncMirrorVfs implements Vfs {
   }
   async utimes(path: string, atimeMs: number, mtimeMs: number): Promise<void> {
     syncMirror().utimes(normalizePath(path), atimeMs, mtimeMs);
+  }
+  async chmod(path: string, mode: number): Promise<void> {
+    syncMirror().chmodSync(normalizePath(path), mode);
   }
   async openReadable(
     path: string,

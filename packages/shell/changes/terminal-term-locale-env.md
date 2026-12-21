@@ -1,0 +1,1 @@
+- A `sh -c` line's Shell (`shName`) reads an unset `PATH` as dash's default, not exported, as a `/bin/sh` Shell does: a built-in `npm run` script after `env -u PATH`.

@@ -53,6 +53,10 @@ const dependencyPolicyOptions = {
   tsPreCompilationDeps: 'specify',
 };
 
+/** Loading one registers builtins no list names: runtime-js's public entries, net's `register-builtins`. */
+const REGISTERING_ENTRY =
+  '(?:^|/)runtime-js/src/(?:index|worker-entry|builtins/(?:index|node-entry-public)|module-loader/index|ipc/install-process)\\.ts$|(?:^|/)net/src/(?:sqlite/)?register-builtins\\.ts$';
+
 const runtimeTopologyRules = [
   {
     name: 'no-circular',
@@ -61,10 +65,29 @@ const runtimeTopologyRules = [
     from: {},
     to: { circular: true },
   },
+  {
+    name: 'worker-entry-lists-its-builtins',
+    severity: 'error',
+    comment:
+      'ADR-0616: a worker carries the builtin groups its entry lists; code the entries share takes `/internal` and `/internal/*`, which register nothing',
+    from: {
+      path: '(?:^|/)(?:(?:runtime-js|shell|workbench)/src|playground/src/workers)/',
+      // The playground's generic worker is the public `./worker`.
+      pathNot: [
+        REGISTERING_ENTRY,
+        '.test-helper.ts$',
+        '/playground/src/workers/worker-entry\\.ts$',
+      ],
+    },
+    to: { path: REGISTERING_ENTRY },
+  },
 ];
 
 const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
 /** Its one importer until 8c-b: the isolate guest's selection module. */
+const HOST_STREAMS = '(?:^|/)io/src/streams/host\\.ts$';
+/** Node's lib/zlib.js on a core (`@riftydev/io/internal/zlib`, ADR-0616): the zlib group's way in. */
+const ZLIB_STREAMS = '(?:^|/)io/src/streams/zlib\\.ts$';
 const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
 const NODE_STREAM_CORE_WIRING_IMPORTER = '(?:^|/)isolate-guest/src/guest/entry\\.ts$';
 const NODE_STREAM_CORE_WIRING_RULE = 'node-stream-core-selection-has-one-importer';
@@ -80,6 +103,24 @@ const NODE_STREAM_CORE_SUBPATH = '@riftydev/io/streams/node';
 const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
 const dependencyPolicyRules = [
+  {
+    name: 'vfs-values-from-internal',
+    severity: 'error',
+    comment:
+      "ADR-0622 row 6: `@riftydev/vfs`'s `.` re-exports the OPFS backend; a value from it puts OPFS in a no-OPFS realm's graph (a dev server requests it, a split moves it). Take values from `/internal`, types from `.`",
+    from: {
+      path: PRODUCTION,
+      pathNot: [
+        TEST,
+        '/_test-fixtures/|test-helper\\.ts$',
+        // The SDK's public and default-VFS surfaces, agent, isolate guest: no no-COI realm loads them.
+        '(?:^|/)(?:rifty|agent|isolate-guest|playground)/src/',
+        // COI owner storage: OPFS is its storage.
+        '(?:^|/)workbench/src/workers/(?:owner-storage|workbench-storage-layout)\\.ts$',
+      ],
+    },
+    to: { path: '(?:^|/)vfs/src/index\\.ts$', dependencyTypesNot: ['type-only', 'type-import'] },
+  },
   {
     name: 'registry-data-does-not-load-runtime',
     severity: 'error',
@@ -113,7 +154,7 @@ const dependencyPolicyRules = [
     severity: 'error',
     comment:
       'ADR-0575 §7 unit 8c-i: the generated Node stream core and its bindings reach one product module, the isolate guest’s selection, and its bundle alone — else their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c-b (runtime-js/stream-core-node-sources) wires the other hosts and removes this rule',
-    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING] },
+    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING, HOST_STREAMS, ZLIB_STREAMS] },
     to: { path: NODE_STREAM_CORE },
   },
   {
@@ -141,13 +182,14 @@ const dependencyPolicyRules = [
     to: { path: TOOL },
   },
   {
-    name: 'zlib-engine-reaches-the-isolate-guest-only',
+    name: 'zlib-engine-host-bindings-only',
     severity: 'error',
     comment:
-      'ADR-0573 unit 3, isolate half: the zlib engine + handle reach the isolate guest’s stream core selection (node-streams.ts) and URL engine (node-url/ada.ts, ADR-0590), and its bundle alone — else their tests; the browser hosts keep their CompressionStream zlib until the streams goal reaches them (zlib-node-lib-port, browser half), which removes this rule',
+      'ADR-0573: only the browser zlib builtin and isolate stream and URL bindings reach the engine',
     from: {
       pathNot: [
         '(?:^|/)runtime-js/src/zlib-engine/',
+        '(?:^|/)runtime-js/src/builtins/zlib\\.ts$',
         '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$',
         // ADR-0590: the URL engine inflates ada.wasm with zlib.wasm's module.
         '(?:^|/)isolate-guest/src/guest/node-url/ada\\.ts$',
@@ -269,7 +311,13 @@ function nodeStreamCoreLiteralImporters(paths) {
     }
     if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel) || test.test(`/${rel}`))
       return;
-    if (core.test(rel) || wiring.test(rel)) return;
+    if (
+      core.test(rel) ||
+      wiring.test(rel) ||
+      new RegExp(HOST_STREAMS).test(rel) ||
+      new RegExp(ZLIB_STREAMS).test(rel)
+    )
+      return;
     const from = path.posix.dirname(rel);
     const scan = (n) => {
       if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n)) {

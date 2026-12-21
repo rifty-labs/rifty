@@ -56,9 +56,10 @@ export function createSandboxAgentHost(options: SandboxAgentHostOptions): AgentH
       return decodeText(await project.fs.readFile(path));
     },
     async list(path) {
+      // RuntimeFs has no readlink: a link is listed without its target.
       return (await project.fs.readdir(path)).map((entry) => ({
         path: `${path === '/' ? '' : path}/${entry.name}`,
-        kind: entry.isDirectory ? ('dir' as const) : ('file' as const),
+        kind: entry.isSymbolicLink ? 'link' : entry.isDirectory ? 'dir' : 'file',
       }));
     },
     async change(path, transform) {
@@ -106,7 +107,7 @@ export function createSandboxAgentHost(options: SandboxAgentHostOptions): AgentH
         files,
         shell,
         notes: [
-          'no-COI commands mode: each invocation starts at the project root with fresh cwd/env in one shared JS realm: globals, builtin-module patches and state (e.g. diagnostics_channel subscribers), intrinsics and process properties an earlier command left persist; the __rifty and __riftyImport globals are visible. Files use ordinary read/transform/write, without CAS or rollback. The host owns build/preview mode changes.',
+          'no-COI commands mode: each invocation starts at the project root with fresh cwd/env in a shared JS realm. Each node restores own process properties. Locked changes can replace the Worker after the command flushes. Configurable globals, builtin patches, intrinsics and nested state can persist. The __rifty and __riftyImport globals are visible. Files use ordinary read/transform/write, without CAS or rollback. The host owns build/preview mode changes.',
           options.sandbox.toolchain.registryConnected
             ? 'npm install uses the configured registry, subject to project policy; unsupported dependency specs and lifecycle scripts fail loudly.'
             : 'No registry is connected: npm install fails with registry-missing. Existing installed dependencies remain usable.',

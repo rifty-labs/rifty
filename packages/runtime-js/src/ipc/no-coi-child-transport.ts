@@ -7,18 +7,34 @@ import {
   encodeBinaryRequest,
   encodeReply,
   encodeRequest,
-  getKernelDispatcher,
 } from '@riftydev/kernel';
-import { syncMirror } from '@riftydev/vfs';
+import { getKernelHandlers } from '@riftydev/kernel/internal';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 export interface NoCoiChildTransport {
   readonly endpoint: string;
+  readonly httpRegistry?: string;
+  readonly npmImageUrl?: string;
+  readonly allowedCommands?: readonly string[];
   readonly workerUrl: string;
 }
 let transport: NoCoiChildTransport | null = null;
+let ownerImageUrl: string | undefined;
+export function noCoiNpmImageUrl(): string | undefined {
+  return transport?.npmImageUrl ?? ownerImageUrl;
+}
+let ownerCommands: (() => readonly string[] | undefined) | undefined;
+export function assertProjectCommand(
+  name: string,
+  allowed = transport?.allowedCommands ?? ownerCommands?.(),
+): void {
+  if (allowed && !allowed.includes(name))
+    throw Object.assign(new Error(`Command is prohibited: ${name}`), { code: 'EACCES' });
+}
+
 const callers = new Map<string, { callerPid: number }>();
 
 export function openNoCoiChildRoute(inherited: boolean): {
@@ -35,7 +51,7 @@ export function openNoCoiChildRoute(inherited: boolean): {
   endpoint.searchParams.set('caller', token);
   callers.set(token, context);
   return {
-    transport: { ...base, endpoint: endpoint.href },
+    transport: { ...base, endpoint: endpoint.href, allowedCommands: ownerCommands?.() },
     context,
     close: () => {
       callers.delete(token);
@@ -51,13 +67,28 @@ export function noCoiChildTransport(): NoCoiChildTransport {
   if (transport === null)
     throw new NotImplementedError(
       'child_process.spawn.service-worker',
-      'no-COI Node children require a controlling rifty Service Worker',
+      'no-COI Node children require a rifty Service Worker that intercepts the child Worker',
     );
   return transport;
 }
 
 /** The owner serves its current policy-wrapped FS, never a snapshot. */
-export function installNoCoiChildFsOwner(target: EventTarget): void {
+export function installNoCoiChildFsOwner(
+  target: EventTarget,
+  installRegistry: (config: string | undefined) => void,
+  commands?: () => readonly string[] | undefined,
+): void {
+  ownerCommands = commands;
+  let registry: string | undefined;
+  const configure = (event: Event) => {
+    const frame = (event as MessageEvent).data;
+    if (!event.isTrusted || frame?.type !== 'no-coi-http-registry') return;
+    target.removeEventListener('message', configure);
+    ownerImageUrl = frame.npmImageUrl;
+    registry = frame.config;
+    installRegistry(registry);
+  };
+  target.addEventListener('message', configure);
   target.addEventListener('message', ((event: MessageEvent) => {
     if (event.data?.type !== 'no-coi-child-fs-connect') return;
     const port = event.ports[0];
@@ -67,9 +98,14 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
       typeof event.data.workerUrl !== 'string'
     )
       throw new TypeError('invalid no-COI child bridge');
-    setNoCoiChildTransport({ endpoint: event.data.endpoint, workerUrl: event.data.workerUrl });
-    const dispatcher = getKernelDispatcher();
-    installRuntimeJsFsHandlers(dispatcher, syncMirror);
+    setNoCoiChildTransport({
+      endpoint: event.data.endpoint,
+      workerUrl: event.data.workerUrl,
+      ...(ownerImageUrl ? { npmImageUrl: ownerImageUrl } : {}),
+      ...(registry ? { httpRegistry: registry } : {}),
+    });
+    const handlers = getKernelHandlers();
+    installRuntimeJsFsHandlers(handlers, syncMirror);
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;
@@ -79,7 +115,7 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
         const caller = callers.get(request.data.caller);
         if (caller === undefined) throw new Error('child filesystem route is no longer live');
         const decoded = decodeRequest(request.data.bytes);
-        const value = await dispatcher.dispatch(decoded, caller);
+        const value = await handlers.dispatch(decoded, caller);
         reply.postMessage(
           value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
         );
@@ -95,12 +131,21 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
+  // `globalThis.`: see `openNoCoiChildRoute`.
+  const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const exchange = (bytes: Uint8Array): unknown => {
     const xhr = new NativeXHR();
     xhr.open('POST', endpoint, false);
     xhr.responseType = 'arraybuffer';
     xhr.timeout = 35_000;
     xhr.send(bytes as Uint8Array<ArrayBuffer>);
+    // A marking SW (service-worker `sync-fs-bridge.ts`) sets it on every answer; without it a host
+    // server, proxy or page fallback answered: SW gone, Worker outside its scope, engine not intercepting.
+    if (marked && xhr.getResponseHeader('Rifty-Sync-Fs') === null)
+      throw new NotImplementedError(
+        'child_process.spawn.service-worker',
+        `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,
+      );
     if (xhr.status !== 200)
       throw new Error(
         `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,

@@ -1,5 +1,11 @@
+import { primordials } from '@riftydev/io';
 import { parse as acornParse } from 'acorn';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
+
+const { ObjectPrototypeIsPrototypeOf, StringPrototypeSlice } = primordials;
+const FunctionConstructor = Function;
+const evalErrorPrototype = EvalError.prototype;
+const CJS_WRAPPER_PARAMS = 'exports,require,module,__filename,__dirname';
 
 export interface FileDirResolutionOrder {
   readonly extensions: readonly string[];
@@ -81,26 +87,39 @@ export function detectJavaScriptKind(
 ): 'cjs' | 'esm' {
   if (scopeType === 'module') return 'esm';
   if (scopeType === 'commonjs' || !syntaxDetection) return 'cjs';
-  return !parsesAsCommonJs(source) && parsesAsEsm(source) ? 'esm' : 'cjs';
+  return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
+}
+
+function stripLeadingHashbang(source: string): string {
+  if (source.length < 2 || source[0] !== '#' || source[1] !== '!') return source;
+  for (let i = 2; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029') {
+      return StringPrototypeSlice(source, i);
+    }
+  }
+  return '';
 }
 
 function parsesAsCommonJs(source: string): boolean {
+  const body = stripLeadingHashbang(source);
   try {
-    // Parse the real wrapper: top-level return stays valid while lexical
-    // collisions with Node's injected bindings make the CJS parse fail.
-    acornParse(`(function (exports, require, module, __filename, __dirname) {\n${source}\n});`, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-    });
+    // Compile only. A tagged template keeps equal-length edits out of V8's eval cache.
+    // A fresh line ends comments and a declaration cannot complete a dangling if or label.
+    new FunctionConstructor(CJS_WRAPPER_PARAMS, `${body}\nconst {} = String.raw\`\`;`);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (!ObjectPrototypeIsPrototypeOf(evalErrorPrototype, error)) return false;
+    // String compilation disabled by the host. Preserve the wrapper's lexical bindings.
+    return parsesWithAcorn(`(function (${CJS_WRAPPER_PARAMS}) {\n${body}\n});`, 'script');
   }
 }
 
-function parsesAsEsm(source: string): boolean {
+function parsesWithAcorn(source: string, sourceType: 'script' | 'module'): boolean {
+  // Acorn reads allowHashBang directly, including inherited options.
+  const options = { __proto__: null, ecmaVersion: 'latest', sourceType } as const;
   try {
-    acornParse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    acornParse(source, options);
     return true;
   } catch {
     return false;

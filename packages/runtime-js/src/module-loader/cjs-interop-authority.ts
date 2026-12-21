@@ -1,9 +1,15 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
-import { cjsNamespaceFor, primeCjsNamespace } from './interop.ts';
+import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
+
+// Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
+const NODE_NAMES: Record<string, readonly string[] | undefined> = Object.create(null);
+for (const [name, names] of Object.entries(nodeBuiltinExports)) {
+  NODE_NAMES[`node:${name}`] = names.split(' ');
+}
 
 type CjsImportJob =
   | { readonly kind: 'module'; readonly promise: Promise<NamespaceBox> }
@@ -27,17 +33,26 @@ export interface CjsInteropAuthority {
   loadSyncForImport(resolved: ResolvedModule, execute: () => void): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   invalidate(id?: string): void;
+  /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
+  syncBuiltinExports(): void;
 }
+
+/** Node 24.16.0's builtins requirable only as `node:<name>`. */
+const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
 
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
   readonly registry: ModuleRegistry;
+  /** The CommonJS record `import` reads for an id (default: the registry's). */
+  readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
+  const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
   const importJobs = new Map<string, CjsImportJob>();
   const primedNamespaces = new Map<string, Record<string, unknown>>();
+  const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
     { readonly source: string; readonly result: CjsStaticExports }
@@ -68,6 +83,10 @@ export function createCjsInteropAuthority(options: {
     node.names.add('default');
     if (resolved.kind === 'builtin') {
       for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
+      // ADR-0623: every name Node exports links; one the object lacks reads what its property
+      // reads (`undefined`), so presence checks on the object see what they saw before.
+      const node24 = NODE_NAMES[resolved.id];
+      for (let i = 0; node24 && i < node24.length; i++) node.names.add(node24[i] as string);
       return node;
     }
     if (resolved.kind === 'json') {
@@ -124,6 +143,7 @@ export function createCjsInteropAuthority(options: {
     }
     if (cached) registry.invalidate(id);
     const record = registry.getOrCreate(id, 'builtin');
+    builtinIds.add(id);
     record.exports = outer;
     record.state = 'loaded';
     return record;
@@ -143,7 +163,7 @@ export function createCjsInteropAuthority(options: {
 
   function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
     execute();
-    const record = registry.get(resolved.id);
+    const record = cjsRecord(resolved.id);
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
@@ -154,7 +174,7 @@ export function createCjsInteropAuthority(options: {
     const cachedJob = importJobs.get(resolved.id);
     if (cachedJob) return cachedJob.promise;
 
-    const captured = registry.get(resolved.id);
+    const captured = cjsRecord(resolved.id);
     const capturedPrimedNamespace = primedNamespaces.get(resolved.id);
     let resolveJob!: (box: NamespaceBox) => void;
     let rejectJob!: (error: unknown) => void;
@@ -227,7 +247,7 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge requested a non-ESM namespace: ${resolved.id}`);
     }
-    const record = registry.get(resolved.id);
+    const record = cjsRecord(resolved.id);
     if (record?.state === 'loaded' && record.kind !== 'esm') {
       return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
     }
@@ -246,6 +266,14 @@ export function createCjsInteropAuthority(options: {
     importCjs,
     loadSyncForImport,
     primeSyncImport,
+    syncBuiltinExports() {
+      for (const id of builtinIds) {
+        // Node: only builtins requirable without `node:` (never an embedder's own module).
+        if (SCHEME_ONLY.has(id) || id.slice(5).includes(':')) continue;
+        const namespace = registry.get(id)?.cjsNamespace;
+        if (namespace !== undefined) syncBuiltinNamespace(namespace);
+      }
+    },
     invalidate(id) {
       if (id === undefined) {
         importJobs.clear();

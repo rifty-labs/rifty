@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, enc, readAllStdin, resolve, strerror } from './_shared.ts';
+import { bareName, commandFileSystem, enc, readAllStdin, readPath, strerror } from './_shared.ts';
 
 interface Opts {
   numberAll: boolean; // -n
@@ -189,7 +189,7 @@ export const cat: ShellCommand = async (args, ctx) => {
         if (stdinBytes === null) stdinBytes = await readAllStdin(ctx);
         bytes = stdinBytes;
       } else {
-        bytes = fs.readFileBytesSync(resolve(ctx.cwd, f));
+        bytes = fs.readFileBytesSync(readPath(ctx.cwd, f));
       }
       if (
         !opts.numberAll &&
@@ -208,7 +208,7 @@ export const cat: ShellCommand = async (args, ctx) => {
       }
     } catch (e) {
       if (e instanceof VfsError) {
-        ctx.stderr.write(`cat: ${f}: ${strerror(e)}\n`);
+        ctx.stderr.write(`cat: ${bareName(f)}: ${strerror(e)}\n`);
         exit = 1;
         continue;
       }

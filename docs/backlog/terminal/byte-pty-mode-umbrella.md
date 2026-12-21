@@ -35,12 +35,14 @@ This umbrella is about fidelity, not visual polish and not claiming POSIX PTY in
 the browser. The goal is a browser-honest byte/TTY contract for reachable Node
 programs; unsupported OS PTY semantics must remain explicit gaps.
 
+ADR-0619 landed options 1 and 2 (raw mode with literal ETX, cooked line
+discipline with `^D` EOF) for programs whose stdin is the terminal.
+
 Existing tracked pieces:
 
-- `terminal/raw-stdin-deferred-items` — `tty.setRawMode`/`isRaw`, literal ETX
-  raw mode, and foreground/process-group ownership.
-- `terminal/ctrl-d-eof-line-discipline` — Ctrl+D as EOF on an empty line instead
-  of unconditional forward-delete.
+- `terminal/raw-stdin-deferred-items` — job control, SIGQUIT, flow control, termios.
+- `terminal/catchable-sigint-in-terminal` — a guest SIGINT handler runs on `^C`.
+- `terminal/ctrl-d-eof-line-discipline` — `^D` at the prompt's line editor.
 - `kernel/binary-stdio-messageport-backpressure` — raw-byte stdio with
   backpressure over process MessagePorts.
 - `docs/public/compat/process.md` — flowing stdin is ⚠️; unsupported pull/raw

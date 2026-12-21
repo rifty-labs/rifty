@@ -4853,15 +4853,11 @@
   },
   "poison:crashInTimer/arrayIterator [e]": {
     "observed": {
-      "termination": "timeout"
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
     },
-    "main": "same"
-  },
-  "poison:crashInTimer/arrayIterator [file]": {
-    "observed": {
-      "termination": "timeout"
-    },
-    "main": "same"
+    "main": "differs"
   },
   "poison:crashInTimer/push [e]": {
     "observed": {
@@ -4891,9 +4887,11 @@
   },
   "poison:rejection/arrayIterator [e]": {
     "observed": {
-      "termination": "timeout"
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
     },
-    "main": "same"
+    "main": "differs"
   },
   "poison:rejection/arrayIterator [file]": {
     "observed": {

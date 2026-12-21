@@ -5,7 +5,7 @@ import type {
   TsResponse,
   TsResponseMessage,
 } from '@riftydev/ts-language-service/protocol';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import {
   ClosedHandleError,
   type SerializedWorkbenchOwnerError,
@@ -13,14 +13,12 @@ import {
   deserializeWorkbenchOwnerError,
 } from '../errors.ts';
 import type {
+  PlaygroundPreviewRegistry,
   PlaygroundScm,
   PlaygroundScmBlob,
   PlaygroundScmChange,
   PlaygroundScmDiff,
   PlaygroundScmSnapshot,
-} from '../playground.ts';
-import type {
-  PlaygroundPreviewRegistry,
   PlaygroundSessionTools,
   PlaygroundTypeScript,
 } from '../playground.ts';
@@ -34,6 +32,7 @@ import {
 import { createPlaygroundTypeScriptAdapter } from './playground-typescript.ts';
 import { createTsLanguageServiceClient } from './typescript-relay-client.ts';
 
+const PAGE_DRAIN = 'workbench:playground-session-tools-draining' as const;
 const PAGE_REQUEST = 'workbench:playground-session-tools-request' as const;
 const PAGE_TS_REQUEST = 'workbench:playground-session-tools-ts-request' as const;
 const OWNER_RESPONSE = 'workbench:playground-session-tools-response' as const;
@@ -84,6 +83,7 @@ export type PlaygroundSessionToolsOperationalHealth =
     };
 
 export type PagePlaygroundSessionToolsFrame =
+  | { readonly type: typeof PAGE_DRAIN }
   | {
       readonly type: typeof PAGE_REQUEST;
       readonly requestId: string;
@@ -233,7 +233,7 @@ function plainRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function field(record: Record<string, unknown>, key: string, label: string): unknown {
+function field(record: object, key: string, label: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   if (descriptor === undefined || !('value' in descriptor)) throw invalid(label);
   return descriptor.value;
@@ -264,6 +264,21 @@ function nonEmptyString(record: Record<string, unknown>, key: string, label: str
 function safeInteger(value: unknown, label: string): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) throw invalid(label);
   return value as number;
+}
+
+function arrayKeys(value: readonly unknown[], label: string): string[] {
+  if (Object.getPrototypeOf(value) !== Array.prototype) throw invalid(label);
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== value.length + 1 || keys.pop() !== 'length') throw invalid(label);
+  if (keys.some((key, index) => key !== String(index))) throw invalid(label);
+  return keys as string[];
+}
+
+// Map our own keys so the sender cannot supply the copy via map or Symbol.species.
+function cloneArray<T>(value: unknown, label: string, clone: (item: unknown) => T): readonly T[] {
+  if (!Array.isArray(value)) throw invalid(label);
+  const keys = arrayKeys(value, label);
+  return Object.freeze(keys.map((key) => clone(field(value, key, label))));
 }
 
 function clonePlainData(value: unknown, label: string, ancestors = new Set<object>()): unknown {
@@ -299,15 +314,7 @@ function clonePlainData(value: unknown, label: string, ancestors = new Set<objec
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      if (Object.getPrototypeOf(value) !== Array.prototype) throw invalid(label);
-      const keys = Reflect.ownKeys(value);
-      if (
-        keys.length !== value.length + 1 ||
-        keys.at(-1) !== 'length' ||
-        keys.slice(0, -1).some((key, index) => key !== String(index))
-      ) {
-        throw invalid(label);
-      }
+      arrayKeys(value, label);
       const copied = value.map((item, index) =>
         clonePlainData(item, `${label}[${String(index)}]`, ancestors),
       );
@@ -342,11 +349,10 @@ function cloneExactRecord(
 }
 
 function cloneStringArray(value: unknown, label: string): readonly string[] {
-  const cloned = clonePlainData(value, label);
-  if (!Array.isArray(cloned) || cloned.some((item) => typeof item !== 'string')) {
-    throw invalid(label);
-  }
-  return cloned as readonly string[];
+  return cloneArray(value, label, (item) => {
+    if (typeof item !== 'string') throw invalid(label);
+    return item;
+  });
 }
 
 function cloneTsRequest(value: unknown): TsRequest {
@@ -522,19 +528,15 @@ function cloneScmChange(value: unknown): PlaygroundScmChange {
 
 export function inspectPlaygroundScmSnapshot(value: unknown): PlaygroundScmSnapshot {
   const record = plainRecord(value, 'SCM snapshot');
-  const expected = Object.hasOwn(record, 'branch')
-    ? ['branch', 'history', 'changes']
-    : ['history', 'changes'];
+  const hasBranch = Object.hasOwn(record, 'branch');
+  const expected = hasBranch ? ['branch', 'history', 'changes'] : ['history', 'changes'];
   exact(record, expected, 'SCM snapshot');
-  const history = clonePlainData(field(record, 'history', 'SCM history'), 'SCM history');
-  const changes = clonePlainData(field(record, 'changes', 'SCM changes'), 'SCM changes');
-  if (!Array.isArray(history) || !Array.isArray(changes)) throw invalid('SCM snapshot');
+  const history = field(record, 'history', 'SCM history');
+  const changes = field(record, 'changes', 'SCM changes');
   return Object.freeze({
-    ...(Object.hasOwn(record, 'branch')
-      ? { branch: nonEmptyString(record, 'branch', 'SCM branch') }
-      : {}),
-    history: Object.freeze(history.map(cloneLogEntry)),
-    changes: Object.freeze(changes.map(cloneScmChange)),
+    ...(hasBranch ? { branch: nonEmptyString(record, 'branch', 'SCM branch') } : {}),
+    history: cloneArray(history, 'SCM history', cloneLogEntry),
+    changes: cloneArray(changes, 'SCM changes', cloneScmChange),
   });
 }
 
@@ -725,6 +727,10 @@ export function inspectPagePlaygroundSessionToolsFrame(
 ): PagePlaygroundSessionToolsFrame {
   const record = plainRecord(value, 'page session tools frame');
   const type = stringField(record, 'type', 'page session tools frame type');
+  if (type === PAGE_DRAIN) {
+    exact(record, ['type'], 'page session tools frame');
+    return Object.freeze({ type });
+  }
   if (type === PAGE_REQUEST) {
     exact(record, ['type', 'requestId', 'operation'], 'page session tools frame');
     return Object.freeze({
@@ -1149,14 +1155,15 @@ export function createBrowserPlaygroundSessionTools(
     accepting = false;
     closePromise = (async () => {
       const failures: unknown[] = [];
-      await Promise.allSettled([...admitted]);
-      if (tsInitialized) {
-        try {
-          await tsClient.disposeLanguageService();
-        } catch (error) {
-          failures.push(error);
-        }
+      // A pending tool or TS disposal can itself be waiting behind a queued guest.
+      try {
+        if (admitted.size || tsInitialized) emit({ type: PAGE_DRAIN });
+      } catch (error) {
+        failures.push(error);
       }
+      await Promise.allSettled(admitted);
+      if (tsInitialized)
+        await tsClient.disposeLanguageService().catch((error) => failures.push(error));
       try {
         resultType(await request({ type: 'close' }), 'closed');
       } catch (error) {

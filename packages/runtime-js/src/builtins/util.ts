@@ -3,13 +3,24 @@
  * inspector; `format` shims the printf-style %s/%d/%j specifiers.
  */
 import { admitTick } from '@riftydev/io';
+import {
+  bindDebugProcess,
+  debug,
+  debuglog,
+  format,
+  formatWithOptions,
+  utilInvalidArgType as invalidArgType,
+} from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
+import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
+// Binds `tty-colors.ts`'s `process` before `styleText` reads it.
+import './process-public.ts';
+import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
@@ -23,169 +34,9 @@ function activeProcess(): NodeProcess {
   return proc instanceof NodeProcess ? proc : riftyProcess;
 }
 
-export function format(fmt: unknown, ...args: unknown[]): string {
-  return formatWithInspectOptions(undefined, fmt, args);
-}
-
-export function formatWithOptions(inspectOptions: InspectOptions, ...args: unknown[]): string {
-  if (inspectOptions === null || typeof inspectOptions !== 'object') {
-    throw invalidArgType('inspectOptions', 'object', inspectOptions);
-  }
-  if (args.length === 0) return '';
-  const [fmt, ...formatArgs] = args;
-  return formatWithInspectOptions(inspectOptions, fmt, formatArgs);
-}
-
-function formatWithInspectOptions(
-  inspectOptions: InspectOptions | undefined,
-  fmt: unknown,
-  args: unknown[],
-): string {
-  if (typeof fmt !== 'string') {
-    return [fmt, ...args]
-      .map((a) => (typeof a === 'string' ? a : inspectImpl(a, inspectOptions)))
-      .join(' ');
-  }
-  let i = 0;
-  let result = '';
-  let cursor = 0;
-  while (cursor < fmt.length) {
-    const idx = fmt.indexOf('%', cursor);
-    if (idx === -1 || idx === fmt.length - 1) {
-      result += fmt.slice(cursor);
-      break;
-    }
-    result += fmt.slice(cursor, idx);
-    const spec = fmt[idx + 1];
-    if (spec === '%') {
-      result += '%';
-      cursor = idx + 2;
-      continue;
-    }
-    if (i >= args.length) {
-      result += `%${spec}`;
-      cursor = idx + 2;
-      continue;
-    }
-    const arg = args[i++];
-    switch (spec) {
-      case 's':
-        // Node's `formatWithOptionsInternal` `%s`.
-        if (typeof arg === 'number') result += objectIsPrimordial(arg, -0) ? '-0' : `${arg}`;
-        else if (typeof arg === 'bigint') result += `${arg}n`;
-        else if (typeof arg !== 'object' || arg === null || !hasBuiltInToString(arg))
-          result += StringPrimordial(arg);
-        else result += inspectImpl(arg, { ...inspectOptions, depth: 0 });
-        break;
-      case 'd':
-      case 'i':
-        result += Number(arg).toString();
-        break;
-      case 'f':
-        result += Number(arg).toString();
-        break;
-      case 'j':
-        try {
-          result += JSON.stringify(arg);
-        } catch {
-          result += '[Circular]';
-        }
-        break;
-      case 'o':
-        result += inspectImpl(arg, { ...inspectOptions, depth: 4 });
-        break;
-      case 'O':
-        result += inspectImpl(arg, inspectOptions);
-        break;
-      case 'c':
-        // CSS directive: outside a browser console Node CONSUMES the arg (already
-        // taken via `args[i++]`) and emits nothing. Was falling through to
-        // `default`, which kept the literal `%c` AND un-consumed the arg.
-        break;
-      default:
-        result += `%${spec}`;
-        i--; // unknown spec consumed no arg
-    }
-    cursor = idx + 2;
-  }
-  // Trailing args get space-appended, like console.log.
-  while (i < args.length) {
-    const a = args[i++];
-    result += ` ${typeof a === 'string' ? a : inspectImpl(a, inspectOptions)}`;
-  }
-  return result;
-}
-
-/**
- * Node v24.16.0 `builtInObjects`: the `globalThis` names matching `/^[A-Z][a-zA-Z0-9]+$/`
- * when `lib/internal/util/inspect.js` loads — not `Buffer`, `URL`, `Float16Array`,
- * `SharedArrayBuffer`, … (live-Node list, parity `util/format-percent-s`).
- */
-const NODE_BUILTIN_OBJECTS: ReadonlySet<string> = new Set(
-  (
-    'Object Function Array Number Infinity NaN Boolean String Symbol Date Promise RegExp Error ' +
-    'AggregateError EvalError RangeError ReferenceError SyntaxError TypeError URIError JSON Math ' +
-    'Intl ArrayBuffer Atomics Uint8Array Int8Array Uint16Array Int16Array Uint32Array Int32Array ' +
-    'BigUint64Array BigInt64Array Uint8ClampedArray Float32Array Float64Array DataView Map BigInt ' +
-    'Set Iterator WeakMap WeakSet Proxy Reflect FinalizationRegistry WeakRef'
-  ).split(' '),
-);
-const toPrimitivePrimordial: typeof Symbol.toPrimitive = Symbol.toPrimitive;
-const setHasPrimordial = Set.prototype.has;
-const objectIsPrimordial = Object.is;
-const StringPrimordial = String;
-const hasOwnPropertyPrimordial = Object.prototype.hasOwnProperty;
-const getPrototypeOfPrimordial = Object.getPrototypeOf;
-const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
-type HasOwn = (o: unknown, key: PropertyKey) => boolean;
-const reflectApplyPrimordial = Reflect.apply;
-const hasOwn: HasOwn = (o, key) => reflectApplyPrimordial(hasOwnPropertyPrimordial, o, [key]);
-const returnFalse: HasOwn = () => false;
-
-/**
- * Node's `hasBuiltInToString`: does the `toString`/`Symbol.toPrimitive` `%s` would call come
- * from a built-in prototype? Node first unwraps a Proxy without running its traps; rifty cannot
- * reach a Proxy's target (`internal/proxy-identity.ts` keeps identity only), so here its traps
- * run (`backlog/runtime-js/format-inspect-proxy-traps`).
- */
-function hasBuiltInToString(value: object): boolean {
-  const v = value as { toString?: unknown; [toPrimitivePrimordial]?: unknown };
-  let hasOwnToString = hasOwn;
-  let hasOwnToPrimitive = hasOwn;
-  if (typeof v.toString !== 'function') {
-    if (typeof v[toPrimitivePrimordial] !== 'function') return true;
-    if (hasOwn(value, toPrimitivePrimordial)) return false;
-    hasOwnToString = returnFalse;
-  } else if (hasOwn(value, 'toString')) {
-    return false;
-  } else if (typeof v[toPrimitivePrimordial] !== 'function') {
-    hasOwnToPrimitive = returnFalse;
-  } else if (hasOwn(value, toPrimitivePrimordial)) {
-    return false;
-  }
-  // The prototype owning that `toString`/`Symbol.toPrimitive`. Deviation: a walk ending in null
-  // counts as built-in (inspect), where Node throws. Node unwraps a top-level Proxy value and
-  // reaches null only through a Proxy inside the chain; rifty reaches it on ordinary values Node
-  // inspects (vm membrane arrays, a top-level Proxy's `getPrototypeOf` trap). Price: a chain
-  // Proxy over a null-prototype object prints where Node throws (both pinned:
-  // `backlog/runtime-js/format-inspect-proxy-traps`).
-  let pointer: object | null = value;
-  do {
-    pointer = getPrototypeOfPrimordial(pointer) as object | null;
-    if (pointer === null) return true;
-  } while (
-    !hasOwnToString(pointer, 'toString') &&
-    !hasOwnToPrimitive(pointer, toPrimitivePrimordial)
-  );
-  const descriptor = getOwnPropertyDescriptorPrimordial(pointer, 'constructor');
-  return (
-    descriptor !== undefined &&
-    typeof descriptor.value === 'function' &&
-    reflectApplyPrimordial(setHasPrimordial, NODE_BUILTIN_OBJECTS, [
-      (descriptor.value as { name: unknown }).name,
-    ]) === true
-  );
-}
+bindDebugProcess(activeProcess);
+export { debug, debuglog, format, formatWithOptions };
+export type { DebugLogFunction } from '@riftydev/io/internal';
 
 const STYLE_CODES = {
   none: null,
@@ -249,30 +100,9 @@ const STYLE_CODES = {
 
 type StyleName = keyof typeof STYLE_CODES;
 
-interface StyleTextStream {
-  readonly isTTY?: boolean;
-  getColorDepth?: () => number;
-  hasColors?: () => boolean;
-}
-
 interface StyleTextOptions {
-  readonly validateStream?: boolean | 0 | null;
-  readonly stream?: StyleTextStream;
-}
-
-function invalidArgType(name: string, expected: string, value: unknown): TypeError {
-  const received =
-    value === null
-      ? 'null'
-      : typeof value === 'object'
-        ? `an instance of ${value.constructor?.name ?? 'Object'}`
-        : `type ${typeof value}${typeof value === 'number' ? ` (${value})` : ''}`;
-  return Object.assign(
-    new TypeError(`The "${name}" argument must be of type ${expected}. Received ${received}`),
-    {
-      code: 'ERR_INVALID_ARG_TYPE',
-    },
-  );
+  readonly validateStream?: unknown;
+  readonly stream?: unknown;
 }
 
 function invalidStyle(format: unknown): TypeError {
@@ -304,71 +134,18 @@ function normalizeStyles(format: unknown): StyleName[] {
   return styles;
 }
 
-function normalizeStyleTextOptions(options: unknown): StyleTextOptions {
-  if (options === undefined) return {};
-  if (options === null || typeof options !== 'object') {
-    throw invalidArgType('options', 'object', options);
+/** Node's `options?.stream ?? process.stdout` (read once), a Node or web stream. */
+function styleTextStream(options: unknown): unknown {
+  const stream = (options as StyleTextOptions | undefined)?.stream ?? activeProcess().stdout;
+  if (!isReadableStream(stream) && !isWritableStream(stream) && !isNodeStream(stream)) {
+    const expected = ['ReadableStream', 'WritableStream', 'Stream'];
+    const message = invalidArgTypeMessage('stream', expected, stream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
   }
-  const candidate = options as { validateStream?: unknown; stream?: unknown };
-  if (
-    candidate.validateStream !== undefined &&
-    candidate.validateStream !== null &&
-    typeof candidate.validateStream !== 'boolean' &&
-    candidate.validateStream !== 0 &&
-    !(typeof candidate.validateStream === 'number' && Number.isNaN(candidate.validateStream))
-  ) {
-    const received =
-      typeof candidate.validateStream === 'number'
-        ? `number (${candidate.validateStream})`
-        : `type ${typeof candidate.validateStream}`;
-    const err = new TypeError(
-      `The "options.validateStream" property must be of type boolean. Received ${received}`,
-    );
-    throw Object.assign(err, { code: 'ERR_INVALID_ARG_TYPE' });
-  }
-  if (
-    candidate.stream !== undefined &&
-    !styleTextStreamValidationDisabled(candidate.validateStream) &&
-    !isValidStyleTextStream(candidate.stream)
-  ) {
-    throw invalidArgType(
-      'stream',
-      'an instance of ReadableStream, WritableStream, or Stream',
-      candidate.stream,
-    );
-  }
-  return candidate as StyleTextOptions;
+  return stream;
 }
 
-function styleTextStreamValidationDisabled(validateStream: unknown): boolean {
-  return (
-    validateStream === false ||
-    validateStream === 0 ||
-    (typeof validateStream === 'number' && Number.isNaN(validateStream))
-  );
-}
-
-function isValidStyleTextStream(stream: unknown): boolean {
-  const proc = activeProcess();
-  return stream === proc.stdout || stream === proc.stderr;
-}
-
-function shouldApplyStyle(options: StyleTextOptions): boolean {
-  if (styleTextStreamValidationDisabled(options.validateStream)) {
-    return true;
-  }
-  const stream: StyleTextStream = options.stream ?? activeProcess().stdout;
-  if (typeof stream.hasColors === 'function') return stream.hasColors();
-  if (typeof stream.getColorDepth === 'function') return stream.getColorDepth() > 1;
-  return stream.isTTY === true;
-}
-
-export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
-  if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
-  const styles = normalizeStyles(format);
-  const opts = normalizeStyleTextOptions(options);
-  if (styles.length === 0 || !shouldApplyStyle(opts)) return text;
-
+function wrapStyles(styles: readonly StyleName[], text: string): string {
   let open = '';
   let close = '';
   for (const style of styles) {
@@ -379,6 +156,66 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
     close = `\x1B[${end}m${close}`;
   }
   return `${open}${text}${close}`;
+}
+
+type StreamLike = Record<string, unknown> | null | undefined;
+
+// Node's `internal/streams/utils` predicates, read for read.
+function isNodeStream(stream: unknown): unknown {
+  const s = stream as StreamLike;
+  return (
+    s &&
+    (s._readableState ||
+      s._writableState ||
+      (typeof s.write === 'function' && typeof s.on === 'function') ||
+      (typeof s.pipe === 'function' && typeof s.on === 'function'))
+  );
+}
+
+function isReadableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
+    typeof s.pipeThrough === 'function' &&
+    typeof s.getReader === 'function' &&
+    typeof s.cancel === 'function'
+  );
+}
+
+function isWritableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
+    typeof s.getWriter === 'function' &&
+    typeof s.abort === 'function'
+  );
+}
+
+export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
+  const validateStream = (options as StyleTextOptions | null | undefined)?.validateStream ?? true;
+  // Node's fast path: no stream, one known format, before any other check.
+  if (!validateStream && typeof format === 'string' && typeof text === 'string') {
+    if (format === 'none') return text;
+    if (Object.hasOwn(STYLE_CODES, format)) return wrapStyles([format as StyleName], text);
+  }
+  if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
+  if (
+    options !== undefined &&
+    (options === null || Array.isArray(options) || typeof options !== 'object')
+  ) {
+    throw invalidArgType('options', 'object', options);
+  }
+  if (typeof validateStream !== 'boolean') {
+    const message = invalidArgTypeMessage('options.validateStream', 'boolean', validateStream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+  // Node's order: the stream, `shouldColorize` (its warning), then the format.
+  const apply = !validateStream || shouldColorize(styleTextStream(options));
+  const styles = normalizeStyles(format);
+  if (styles.length === 0 || !apply) return text;
+  return wrapStyles(styles, text);
 }
 
 const VT_CONTROL_PATTERN = [
@@ -509,87 +346,6 @@ export function parseEnv(input: unknown): Record<string, string> {
 export function isDeepStrictEqual(val1: unknown, val2: unknown, skipPrototype?: unknown): boolean {
   return nodeIsDeepStrictEqual(val1, val2, skipPrototype);
 }
-
-/**
- * A `util.debuglog` debug function: callable with printf-style args, carrying a
- * lazily-resolved `enabled` reflecting whether `NODE_DEBUG` selected the
- * section. Disabled = no-op; enabled writes `SECTION PID: <formatted>\n` to
- * stderr (matching Node).
- */
-export interface DebugLogFunction {
-  (...args: unknown[]): void;
-  readonly enabled: boolean;
-}
-
-/**
- * Resolve `NODE_DEBUG` against a section name. The value is a comma/space
- * separated list of section globs (`*` = any run of chars), matched
- * case-insensitively — mirrors Node's `lib/internal/util/debuglog.js`.
- */
-function debuglogEnabledFor(section: string): boolean {
-  const raw = activeProcess().env.NODE_DEBUG;
-  if (!raw) return false;
-  const target = section.toUpperCase();
-  for (const token of raw.split(/[ ,]+/)) {
-    if (token.length === 0) continue;
-    // Glob to RegExp; only `*` is special in Node.
-    const pattern = token
-      .toUpperCase()
-      .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*/g, '.*');
-    if (new RegExp(`^${pattern}$`).test(target)) return true;
-  }
-  return false;
-}
-
-/**
- * `util.debuglog(section[, callback])` — lazily-initialised, env-gated debug
- * logger. Faithful to Node:
- * - returns a callable with an `enabled` getter (resolved against `NODE_DEBUG`
- *   on first read, then memoised),
- * - the optional `callback` fires once on the FIRST call (not at creation),
- *   receiving the resolved debug function,
- * - disabled = no-op; enabled writes
- *   `SECTION PID: <util.format(...args)>\n` to `process.stderr`.
- */
-export function debuglog(
-  section: string,
-  callback?: (fn: DebugLogFunction) => void,
-): DebugLogFunction {
-  const upper = section.toUpperCase();
-  let enabled: boolean | undefined;
-  let initialized = false;
-
-  const resolveEnabled = (): boolean => {
-    if (enabled === undefined) enabled = debuglogEnabledFor(section);
-    return enabled;
-  };
-
-  const logger = ((...args: unknown[]): void => {
-    if (!initialized) {
-      initialized = true;
-      const on = resolveEnabled();
-      if (typeof callback === 'function') callback(logger);
-      if (!on) return;
-    } else if (!resolveEnabled()) {
-      return;
-    }
-    const [fmt, ...rest] = args;
-    const proc = activeProcess();
-    proc.stderr.write(`${upper} ${proc.pid}: ${format(fmt, ...rest)}\n`);
-  }) as DebugLogFunction;
-
-  Object.defineProperty(logger, 'enabled', {
-    enumerable: true,
-    configurable: true,
-    get: resolveEnabled,
-  });
-
-  return logger;
-}
-
-/** `util.debug` is an alias of `util.debuglog`. */
-export const debug = debuglog;
 
 const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
 

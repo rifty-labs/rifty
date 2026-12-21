@@ -117,7 +117,8 @@ async function collidingBundle(): Promise<string> {
   });
   const text = (built.outputFiles[0] as { text: string }).text;
   const unrenamed = names.filter((n) => !new RegExp(`\\b${n}\\d+\\b`).test(text));
-  if (names.length < 30 || unrenamed.length > 0)
+  // Count declarations exactly. The primordials namespace replaces the former destructured locals.
+  if (names.length !== 24 || unrenamed.length > 0)
     throw new Error(`--collide: ${names.length} names, not renamed: ${unrenamed.join()}`);
   writeFileSync(out, text);
   return out;
@@ -125,7 +126,9 @@ async function collidingBundle(): Promise<string> {
 const real = await (collide
   ? import(pathToFileURL(await collidingBundle()).href)
   : bindingsAt < 0
-    ? load('packages/io/src/streams/node/bindings.ts')
+    ? // Runtime bootstrap now creates the root core. Evaluate fresh bindings under
+      // the missing globals so this probe still tests the first capture.
+      import(`${pathToFileURL(join(repo, 'packages/io/src/streams/node/bindings.ts')).href}?probe`)
     : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
 /** The message `coreBindings()` throws while `name` is absent from the realm (N6, review round 5). */
@@ -141,28 +144,6 @@ const withoutGlobal = (name: string): string => {
     defineProperty(globalThis, name, d);
   }
 };
-/** As `withoutGlobal`, of a member of a rifty module the bindings re-bind. */
-const withoutMember = (id: string, key: string): string => {
-  const mod = loadBuiltin(id) as object;
-  const d = getOwnPropertyDescriptor(mod, key) as PropertyDescriptor;
-  deleteProperty(mod, key);
-  try {
-    real.coreBindings();
-    return 'created';
-  } catch (e) {
-    return (e as Error).message;
-  } finally {
-    defineProperty(mod, key, d);
-  }
-};
-const absentMembers = [
-  'util.inspect',
-  'util.format',
-  'util.debuglog',
-  'util/types.isPromise',
-  'util/types.isNativeError',
-  'buffer.Buffer',
-].map((m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const);
 {
   // `Buffer[Symbol.species]` deleted is `%TypedArray%`'s: absent here is an own `undefined`.
   const B = (loadBuiltin('buffer') as Record<string, object>).Buffer as object;
@@ -176,11 +157,37 @@ const absentMembers = [
   }
   if (d === undefined) deleteProperty(B, Symbol.species);
   else defineProperty(B, Symbol.species, d);
-  absentMembers.push(['buffer.Buffer[Symbol.species]', message]);
+  if (
+    message !==
+    'node-streams: this realm has no buffer.Buffer[Symbol.species] when the core is created'
+  )
+    throw new Error(message);
 }
 const absences = (real.HOST_GLOBALS as readonly string[]).map(
   (n) => [n, withoutGlobal(n)] as const,
 );
+// Deleting a public alias cannot remove the source binding. Exercise all
+// six deletions together on first capture, before the cache can hide one.
+const absentMembers = [
+  'util.inspect',
+  'util.format',
+  'util.debuglog',
+  'util/types.isPromise',
+  'util/types.isNativeError',
+  'buffer.Buffer',
+];
+const hidden = absentMembers.map((m) => {
+  const [id, key] = m.split('.') as [string, string];
+  const receiver = loadBuiltin(id) as object;
+  const descriptor = getOwnPropertyDescriptor(receiver, key)!;
+  deleteProperty(receiver, key);
+  return { receiver, key, descriptor };
+});
+try {
+  real.coreBindings();
+} finally {
+  for (const { receiver, key, descriptor } of hidden) defineProperty(receiver, key, descriptor);
+}
 // This io copy's one primordials object: what the bindings hand the core.
 const { primordials: GENERATED } = await load('packages/io/src/primordials/node-primordials.ts');
 const {
@@ -228,7 +235,8 @@ export interface Probe {
   /** rifty's named gap: calling (or constructing) throws `NotImplementedError(feature)`. */
   readonly gap?: readonly ['call' | 'new', string];
   readonly symbol?: true;
-  readonly data?: 'value' | 'table' | 'state';
+  /** `failures`: the rows of a table adapters.js:94 reads (`Z_NEED_DICT` and the negatives). */
+  readonly data?: 'value' | 'table' | 'failures' | 'state';
 }
 
 // --- guest patch: delegating markers --------------------------------------------------------
@@ -576,7 +584,8 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'bind(internal/webstreams/readablestream).isReadableStream': { brand: true },
   'bind(internal/webstreams/writablestream).WritableStream': { host: 'WritableStream' },
   'bind(internal/webstreams/writablestream).isWritableStream': { brand: true },
-  'internalBinding(constants).zlib': { data: 'table' },
+  // The core reads only its failure codes; the whole table comes with zlib (`streams/zlib.ts`).
+  'internalBinding(constants).zlib': { data: 'failures' },
   'internalBinding(stream_wrap).WriteWrap': { gap: ['new', 'stream_wrap.WriteWrap'] },
   'internalBinding(stream_wrap).ShutdownWrap': { gap: ['new', 'stream_wrap.ShutdownWrap'] },
   'internalBinding(stream_wrap).kReadBytesOrError': { data: 'value' },
@@ -663,7 +672,7 @@ const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
 differ('coreBindings()', 'second call', secondCall, 'the same');
-for (const [n, message] of [...absentMembers, ...absences])
+for (const [n, message] of absences)
   differ(
     `without ${n}`,
     'core bindings',
@@ -871,6 +880,12 @@ async function observe(key: string, p: Probe, v: unknown, side: Side, all: Map<s
   if (p.data === 'value') o.data = show(v);
   if (p.data === 'table')
     o.data = JSON.stringify(Object.entries(v as Mod).map(([k, x]) => [k, String(x)]));
+  if (p.data === 'failures')
+    o.data = JSON.stringify(
+      Object.entries(v as Record<string, number>)
+        .filter(([k, x]) => k === 'Z_NEED_DICT' || x < 0)
+        .map(([k, x]) => [k, String(x)]),
+    );
   if (p.data === 'state')
     o.data = `${Object.prototype.toString.call(v)} ${(v as Int32Array).length}`;
   return o;

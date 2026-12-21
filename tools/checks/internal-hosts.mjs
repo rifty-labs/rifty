@@ -76,6 +76,17 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
 }
 
 /**
+ * Label chars as `[a-z0-9-]` with `iu` matches them: ASCII letters either case, digits, `-`, and
+ * the two code points Unicode simple case folding maps onto ASCII letters — U+017F (ſ → s) and
+ * U+212A (Kelvin → k). A file is latin1 (none above U+00FF); an issue text may hold them.
+ */
+const LABEL = new Uint8Array(128);
+for (const c of 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-')
+  LABEL[c.charCodeAt(0)] = 1;
+const isLabel = (/** @type {number} */ c) =>
+  c < 128 ? LABEL[c] === 1 : c === 0x17f || c === 0x212a;
+
+/**
  * The scan over one text, for bytes that leave the repo another way (a public issue the CI
  * posts): digest → [count, first line].
  * @param {{ length: number, sha256: string }[]} [denied]
@@ -83,33 +94,50 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
  */
 export function textScanner(denied = DENIED) {
   const digests = new Set(denied.map((row) => row.sha256));
-  // A token of a denied length, not glued to other label chars. A JSON escape (`\n`, `\t`, …) or
-  // a CSI `ESC[<digits;>letter` (ESC raw or `\u001b`) counts as a separator: recorded terminal output.
-  const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
-    new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
-    new RegExp(
-      String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
-      'giu',
-    ),
-  ]);
+  const lengths = [...new Set(denied.map((row) => row.length))];
+  // A JSON escape (`\n`, `\t`, …) or a CSI `ESC[<digits;>letter` (ESC raw or `\u001b`) counts as
+  // a separator: recorded terminal output. The plain token — a maximal run of label chars of a
+  // denied length — is found by one char loop (the lookbehind regex cost ~18 s of a ~28 s check).
+  const escaped = lengths.map(
+    (n) =>
+      new RegExp(
+        String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
+        'giu',
+      ),
+  );
   /** token → its digest if denied, else null; each distinct token hashed once per scanner */
   const seen = new Map();
   return (text) => {
     /** @type {Map<string, [number, number]>} */
     const hits = new Map();
-    for (const token of tokens)
-      for (const match of text.matchAll(token)) {
-        const lower = (match[1] ?? '').toLowerCase();
-        let hit = seen.get(lower);
-        if (hit === undefined) {
-          hit = digests.has(digest(lower)) ? digest(lower) : null;
-          seen.set(lower, hit);
-        }
-        if (!hit) continue;
-        const entry = hits.get(hit) ?? [0, text.slice(0, match.index).split('\n').length];
-        entry[0] += 1;
-        hits.set(hit, entry);
+    const note = (/** @type {string} */ token, /** @type {number} */ index) => {
+      const lower = token.toLowerCase();
+      let hit = seen.get(lower);
+      if (hit === undefined) {
+        hit = digests.has(digest(lower)) ? digest(lower) : null;
+        seen.set(lower, hit);
       }
+      if (!hit) return;
+      const entry = hits.get(hit) ?? [0, text.slice(0, index).split('\n').length];
+      entry[0] += 1;
+      hits.set(hit, entry);
+    };
+    /** run starts by denied length, in text order */
+    const runs = new Map(lengths.map((n) => [n, /** @type {number[]} */ ([])]));
+    let start = -1;
+    for (let i = 0; i <= text.length; i++) {
+      if (i < text.length && isLabel(text.charCodeAt(i))) {
+        if (start < 0) start = i;
+      } else if (start >= 0) {
+        runs.get(i - start)?.push(start);
+        start = -1;
+      }
+    }
+    // per length: plain tokens, then escaped ones — the order (and first line) the regexes gave
+    for (const [k, n] of lengths.entries()) {
+      for (const at of runs.get(n) ?? []) note(text.slice(at, at + n), at);
+      for (const match of text.matchAll(escaped[k])) note(match[1] ?? '', match.index);
+    }
     return hits;
   };
 }

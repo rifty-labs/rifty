@@ -36,7 +36,7 @@ Hard consumer contract follow-ups:
 
 Runtime/project fidelity follow-ups:
 
-- `runtime-js/zlib-web-compression-subset` — remaining `node:zlib` follow-ups
+- `runtime-js/zlib-brotli-zstd` — remaining `node:zlib` follow-ups
   after the first honest one-shot subset (ADR-0159).
 - `runtime-js/platform-arch-adoption-friction` — ADR-0026 reconsideration gate.
 - `runtime-js/vm-unwired-seams` — expose explicit `disposeContext` (defined and

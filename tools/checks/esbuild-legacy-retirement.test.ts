@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { buildNpmImage, npmAsset } from '../publishing/npm-image.mjs';
 import {
   ALLOWED_COORDINATION_SOURCES,
   ALLOWED_SHADOW_PRODUCTION_SOURCES,
@@ -196,13 +197,30 @@ describe('esbuild carrier retirement', () => {
     ).toEqual([expect.stringContaining('2 MB carrier ceiling')]);
   });
 
+  it('admits only the exact published npm image at its own asset path', () => {
+    const bytes = buildNpmImage();
+    expect(assetViolations(npmAsset, bytes)).toEqual([]);
+    const changed = Buffer.from(bytes);
+    changed[100] = (changed[100] ?? 0) ^ 1;
+    for (const violations of [
+      assetViolations(npmAsset, changed),
+      assetViolations(`renamed-${npmAsset}`, bytes),
+    ]) {
+      expect(violations).toContainEqual(expect.stringContaining('2 MB carrier ceiling'));
+      expect(violations).toContainEqual(expect.stringContaining('gzip payload'));
+    }
+    expect(assetViolations(npmAsset, Buffer.from('truncated'))).toContainEqual(
+      expect.stringContaining('binary asset fingerprint'),
+    );
+  });
+
   it('admits only exact copied QuickJS and SQLite binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
-      ['sql-wasm.wasm', '../../packages/net/node_modules/sql.js/dist/sql-wasm.wasm'],
+      ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);
@@ -234,6 +252,7 @@ describe('esbuild carrier retirement', () => {
       Buffer.from(`export default ${JSON.stringify(gzipSync(wasm).toString('base64'))};`),
     ]) {
       expect(assetViolations('typescript-worker.js', bytes).length).toBeGreaterThan(0);
+      expect(assetViolations(npmAsset, bytes).length).toBeGreaterThan(0);
     }
     expect(assetViolations('typescript-worker.js', Buffer.alloc(2_000_001, 'x'))).toContainEqual(
       expect.stringContaining('2 MB carrier ceiling'),
@@ -256,6 +275,24 @@ describe('esbuild carrier retirement', () => {
     expect(assetViolations('lexer.js', Buffer.from(allowed + unknown))).toContainEqual(
       expect.stringContaining('inline WebAssembly base64 prefix'),
     );
+  });
+
+  it('admits only the pinned zlib module in a Workbench asset', () => {
+    const source = readFileSync(
+      new URL('../../packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js', import.meta.url),
+      'utf8',
+    );
+    const literal = source.match(/AGFzbQ[A-Za-z0-9+/]*={0,2}/u)?.[0];
+    if (!literal) throw new Error('missing zlib wasm');
+    expect(assetViolations('engine.js', Buffer.from(source))).toEqual([]);
+    for (const bad of [
+      source.replace(literal, `${literal.slice(0, 10)}X${literal.slice(11)}`),
+      `${source}"AGFzbQEAAAA="`,
+    ]) {
+      expect(assetViolations('engine.js', Buffer.from(bad))).toContainEqual(
+        expect.stringContaining('inline WebAssembly base64 prefix'),
+      );
+    }
   });
 
   it('keeps the deletion inventory finite', () => {
@@ -316,8 +353,9 @@ describe('esbuild carrier retirement', () => {
       'packages/workbench/src/glue/vfs-snapshot-port.ts',
       'packages/workbench/src/workbench/service-worker-control.ts',
       'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js',
-      'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-owner-core.ts',
       'packages/workbench/src/glue/brotli-in-turns.ts',
+      'packages/workbench/src/workers/owner-page-ipc.ts',
     ]);
   });
 

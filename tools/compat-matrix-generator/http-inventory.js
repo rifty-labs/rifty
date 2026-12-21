@@ -7,8 +7,28 @@ export const httpMatrix = {
     ['`http.createServer`', '✅', 'Request handler, `listen(port)`, registered port dispatch'],
     [
       "`server.on('upgrade')` WebSocket",
-      '✅',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin.',
+      '⚠️',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`).',
+    ],
+    [
+      'WebSocket bridge flow control',
+      '⚠️',
+      'A paused reader buffers frames until resume. It cannot slow the sender. Unread bytes can exceed the high-water mark. See `net/ws-bridge-flow-control`.',
+    ],
+    [
+      'WebSocket closing handshake and half-close',
+      '⚠️',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+    ],
+    [
+      'Framed net.Server disconnection',
+      '⚠️',
+      'Destroying the request does not notify the framed server. If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
+    ],
+    [
+      'Raw HTTP request and response socket writes',
+      '❌',
+      '`http.socket.write` and `http.socket.end` throw `NotImplementedError`. Write to the message instead. See `net/http-objects-stream-lifecycle`.',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
@@ -34,17 +54,22 @@ export const httpMatrix = {
       '⚠️',
       'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
     ],
+    [
+      '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
+      '❌',
+      "Absent: `typeof` is `undefined`, a call is `TypeError: server.unref is not a function` (Node: returns the server). @pnpm/wasm 12.30.1's lock registry calls `unref()` in its listen callback. `backlog/net/server-ref-unref`",
+    ],
     ['Missing port dispatch', '✅', 'Returns 502 through registry dispatch'],
     ['`http.get` loopback', '✅', 'Client request to own registered port'],
     [
       '`ClientRequest` members',
       '⚠️',
-      "Node's: header members (`setHeader`…`setHeaders`, `getRawHeaderNames`, validation codes, `ERR_HTTP_HEADERS_SENT`), raw array headers, `Host`, `auth`/URL credentials → `Authorization`, `signal`, `timeout`, `setTimeout`, `method`/`path`/`host`/`protocol`, `headersSent`, `destroyed`/`aborted`, `shouldKeepAlive`, `'socket'` before `'finish'`, `write`/`end` argument forms, `write` returning `false` once 64 KiB of body are queued (an empty write too) and `'drain'` after (Node's high-water mark, parity `http/client-write-backpressure`), `clearTimeout`, `agent` `false`/nullish and `ERR_INVALID_ARG_TYPE` for a non-Agent value (parity `http/client-request-agent-option`), `end(cb)` after `end()`, one `'error'` on a failed connection, an abort before the connection gives no `'finish'` (parity `http/client-request-*`, `http/client-abort-while-connecting`); teardown — `'abort'`, `'error'`, `'timeout'`, `'close'` and the response's and socket's events — in Node's order for destroy, `destroy(err)`, `abort()`, a signal, a timeout, the server closing, the response's own destroy and `pipeline` at every stage, with and without `'error'` listeners, kept alive or not (Node's `_http_client.js` transcribed; generated parity matrix `http/client-teardown-matrix`, its declared cells in `client-teardown-matrix.declared.ts`). Under the default agent an idle request with no `timeout` of its own (`0` is one) gets `'timeout'` after 5000 ms (Node 24's `globalAgent`, parity `http/client-timeout-zero-agent`; the `http.globalAgent` object itself is not exported, backlog `net/http-module-export-list`). Differs: `reusedSocket` always `false` (the transport's connection reuse is not observable; Node `true` on a reused keep-alive socket), and a request on a pooled connection still connects: written a loop turn after `'socket'`, so `end(cb)` a tick after `'socket'` waits for `'finish'` (Node: `ERR_STREAM_ALREADY_FINISHED`; backlog `net/http-client-socket-reuse`); `flushHeaders()` sends the request at once — a bodied method's body streams after it, a GET/HEAD/DELETE/OPTIONS/TRACE/CONNECT goes without one, and a `write` after such a flushed bodyless request emits `NotImplementedError('http.ClientRequest.write')`; a failed connection's request emits `'finish'` before its `'error'` (Node: none); `setNoDelay(false)`/`setSocketKeepAlive(false)` throw `NotImplementedError` (the transport holds no-delay and keep-alive on), `setSocketKeepAlive(true, delay)` does not apply `delay`; `lookup`/`family`/`localAddress` options are not applied (backlog `net/http-client-socket-options`); an Agent-like `agent` (`addRequest`: a proxy agent, `tunnel`) throws `NotImplementedError('http.request.agent')`; Node members not delivered are listed in parity `http/client-member-names` (backlog `net/http-client-members`, `net/http-objects-stream-lifecycle`); `write`/`end` callbacks and `'finish'` come after a `process.nextTick` queued in the same turn (Node: before it, backlog `runtime-js/next-tick-order-as-node`); the 64 KiB count leaves out the request head and chunked framing Node counts, and a write calls back once queued, before the transport takes it (Node: after the socket wrote it, after `'drain'` — a big write whose callback ends the request emits no `'drain'`; backlog `net/http-client-write-accounting`)",
+      "Node's: header members (`setHeader`…`setHeaders`, `getRawHeaderNames`, validation codes, `ERR_HTTP_HEADERS_SENT`), raw array headers, `Host`, `auth`/URL credentials → `Authorization`, `signal`, `timeout`, `setTimeout`, `method`/`path`/`host`/`protocol` (Node's checks: `ERR_INVALID_ARG_TYPE` host, `ERR_UNESCAPED_CHARACTERS` path; a path not in origin-form is `NotImplementedError('http.request.path')`), `headersSent`, `destroyed`/`aborted`, `shouldKeepAlive`, `'socket'` before `'finish'`, `write`/`end` argument forms, `write` returning `false` once 64 KiB of body are queued (an empty write too) and `'drain'` after (Node's high-water mark, parity `http/client-write-backpressure`), `clearTimeout`, `agent` `false`/nullish and `ERR_INVALID_ARG_TYPE` for a non-Agent value (parity `http/client-request-agent-option`), `end(cb)` after `end()`, one `'error'` on a failed connection, an abort before the connection gives no `'finish'` (parity `http/client-request-*`, `http/client-abort-while-connecting`); teardown — `'abort'`, `'error'`, `'timeout'`, `'close'` and the response's and socket's events — in Node's order for destroy, `destroy(err)`, `abort()`, a signal, a timeout, the server closing, the response's own destroy and `pipeline` at every stage, with and without `'error'` listeners, kept alive or not (Node's `_http_client.js` transcribed; generated parity matrix `http/client-teardown-matrix`, its declared cells in `client-teardown-matrix.declared.ts`). Under the default agent an idle request with no `timeout` of its own (`0` is one) gets `'timeout'` after 5000 ms (Node 24's `globalAgent`, parity `http/client-timeout-zero-agent`). Differs: `reusedSocket` always `false` (the transport's connection reuse is not observable; Node `true` on a reused keep-alive socket), and a request on a pooled connection still connects: written a loop turn after `'socket'`, so `end(cb)` a tick after `'socket'` waits for `'finish'` (Node: `ERR_STREAM_ALREADY_FINISHED`; backlog `net/http-client-socket-reuse`); `flushHeaders()` sends the request at once — a bodied method's body streams after it, a GET/HEAD/DELETE/OPTIONS/TRACE/CONNECT goes without one, and a `write` after such a flushed bodyless request emits `NotImplementedError('http.ClientRequest.write')`; a failed connection's request emits `'finish'` before its `'error'` (Node: none); `setNoDelay(false)`/`setSocketKeepAlive(false)` throw `NotImplementedError` (the transport holds no-delay and keep-alive on), `setSocketKeepAlive(true, delay)` does not apply `delay`; the connection options Node's `net.connect`/`tls.connect` read are classified as on an agent (row `http.Agent` / `https.Agent`), a `createConnection` option without an agent: row `http.request({ createConnection })`; a request through an `http.Agent`/`https.Agent` (row `http.Agent` / `https.Agent`); Node members not delivered are listed in parity `http/client-member-names` (backlog `net/http-client-members`, `net/http-objects-stream-lifecycle`); `write`/`end` callbacks and `'finish'` come after a `process.nextTick` queued in the same turn (Node: before it, backlog `runtime-js/next-tick-order-as-node`); the 64 KiB count leaves out the request head and chunked framing Node counts, and a write calls back once queued, before the transport takes it (Node: after the socket wrote it, after `'drain'` — a big write whose callback ends the request emits no `'drain'`; backlog `net/http-client-write-accounting`)",
     ],
     [
       'Client socket (`req.socket` / `res.socket`)',
       '⚠️',
-      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); `connecting` is always `false` and no `'connect'` comes; `finished(socket)` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`). No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`; not a `net.Socket` stream (backlog `net/net-socket-not-a-duplex`)",
+      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); only direct local `net.connect` reports `connecting` until connected, only registered same-realm HTTP ports emit `'connect'`. No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`",
     ],
     [
       'Client `IncomingMessage`',
@@ -59,12 +84,12 @@ export const httpMatrix = {
     [
       'Redirects over the host `fetch`',
       '❌',
-      "A guest request to the outside follows a `3xx` (the host `fetch`'s default): the guest gets the target's response, never the `3xx` Node returns, so a client's own redirect handling does not run. Backlog `net/http-client-egress-follows-redirects`",
+      "An unmapped request to the outside follows a `3xx` (the host `fetch`'s default): the guest gets the target's response, never the `3xx` Node returns, so a client's own redirect handling does not run. Backlog `net/http-client-egress-follows-redirects`",
     ],
     [
       'Request headers the host `fetch` changes',
       '⚠️',
-      "A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): the guest's headers are passed to it unfiltered, and the host decides. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request",
+      "A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): on unmapped requests the host decides which headers pass. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request",
     ],
     [
       'Cross-realm `http.request` loopback',
@@ -96,7 +121,7 @@ export const httpMatrix = {
     [
       '`IncomingMessage.socket` attachment surface',
       '⚠️',
-      'EventEmitter listeners plus active `readable`/`writable`/`destroyed` shape (parity-pinned); addresses are virtual loopback values and `destroy()` is a loud gap because no per-request TCP transport exists',
+      'Duplex stream with virtual loopback addresses. `destroy()` is a loud gap because no per-request TCP transport exists',
     ],
     [
       'Response header introspection',
@@ -117,27 +142,102 @@ export const httpMatrix = {
     [
       '`https.request` / `https.get` client',
       '✅',
-      'Client `request`/`get` over a normal `https:` URL route through the browser-validated `fetch` (reuses the `node:http` external-`https` path); POST body, `drain` backpressure, 3-arg merge, 204/304 null-body; `globalAgent` is a readable config object (ADR-0181)',
+      "Client `request`/`get` over a normal `https:` URL route through the browser-validated `fetch` (reuses the `node:http` external-`https` path); POST body, `drain` backpressure, 3-arg merge, 204/304 null-body; `globalAgent` is an `https.Agent` (Node 24's: keep-alive, 5000 ms), assignable and mutable in place: a request takes the current one and runs it (ADR-0600); an `https.Agent` carries the request (ADR-0600); `http.request` of an `https:` URL is Node's `ERR_INVALID_PROTOCOL`",
     ],
     [
       '`https` TLS server / socket surface',
       '❌',
-      '`createServer`, `new Agent()`, TLS/socket options (`cert`/`key`/`ca`/`rejectUnauthorized:false`/custom `agent`), and loopback `https:` throw `NotImplementedError` — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181)',
+      "`createServer` throws `NotImplementedError`; TLS/socket options `tls.connect` reads in Node (`cert`/`key`/`ca`/`rejectUnauthorized:false`/`minVersion`/…, on the request or its `https.Agent`; row `http.Agent` / `https.Agent`) and a TLS connection to a loopback host (`node:https.loopback`; also an `https.Agent` on an `http:` request, Node speaks TLS there) are the request's `'error'` `NotImplementedError`, where Node connects — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181, ADR-0600)",
     ],
     [
-      '`http.Agent`',
+      '`http.Agent` / `https.Agent`',
+      '⚠️',
+      "Node's, transcribed from v24.16.0 `_http_agent.js`/`https.js` (ADR-0600): called with or without `new`, subclassed, options and their validation, `getName`, `addRequest`, `createSocket`, the queue under `maxSockets`/`maxTotalSockets`, `'free'`, `destroy()`, the agent's `timeout`, `defaultPort`, the keylog listener (late registration with active sockets throws TypeError in both, wording differs). Queue entries leave when claimed. After a replacement fails Node retains the destroyed entry, rifty drops it. Live waiters still need a socket release. A request resolves its agent as Node (`agent`, `_defaultAgent`, the current `http.globalAgent`/`https.globalAgent`, both assignable; `false` → a fresh one of the default's kind) and runs its methods by dispatch, a subclass's too; the base `createConnection` hands it the request's own transport exchange (got `agent: {http, https}`, axios `httpAgent`/`httpsAgent`, node-fetch `agent`; acceptance `http/agent-clients`). There, the options Node would connect with are classified per key by Node's own predicate for whether it is set (`connect-options.ts`, each entry citing its Node line; parity `http/connect-options-keys`, generated `http/connect-boundary-matrix`: every key × absent/`undefined`/`null`/`false`/`0`/`''`/default/valid/invalid × agent, request, mutated global agent): JS argument checks throw synchronously. Native handle, trust store and OpenSSL parsing (PEM, ciphers, engines) are outside the transport. Unsupported options refuse by name even where native Node would reject the payload; the request's own host/port (a string port too) ride; a value Node does not act on (its predicate unset, the lookup keys for an IP-literal host, `minDHSize: 1024`, `servername` = the host, or `''` for an IP host) has no effect; any other set value is the connect's `NotImplementedError`, Node's default values of `highWaterMark`/`lookup`/`autoSelectFamilyAttemptTimeout`/`minVersion`/`maxVersion`/`ecdhCurve` included — `http.Agent.<key>` (an agent's option, or the agent sends the request to another host/port), `http.request.<key>` (the request's own: `socketPath`, `localAddress`, a `lookup` for a hostname, …), `node:https[.Agent].<key>` (TLS). Differs (declared cells of generated parity `http/agent-matrix`, `agent-matrix.declared.ts`): no pool — `freeSockets` stays empty, `totalSocketCount` counts exchanges in flight, `reusedSocket` `false`, `keepSocketAlive`/`reuseSocket` never called, a fresh `createSocket` per Node reuse; `agent.destroy()` at an egress `'response'` breaks a short body off (`ECONNRESET`; Node had read it); the TLS session cache (`_getSession`/`_cacheSession`/`_evictSession`) is absent; a queued request's socket comes outside its `AsyncLocalStorage` store (no `QueuedRequest` scope, backlog `runtime-js/async-local-storage-await-context`); except for a standalone createConnection factory, the built-in `http.globalAgent`/`https.globalAgent` are real instances (Node 24's: keep-alive, 5000 ms), guest loaders own their modules and agent assignments. With `NODE_USE_ENV_PROXY=1`, any initial HTTP(S) proxy loads the HTTP agent at startup, otherwise it reads proxy settings on module load. HTTPS loads separately. Guest `NODE_TLS_REJECT_UNAUTHORIZED=0` refuses by name unless the TLS options override it. The page owns its trust store (`NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` do not configure it). HTTP connect callbacks and listeners share one event on a registered same-realm port. Fetch and the sibling broker report no connect event. An assigned socket still works, including delayed assignment. Without assignment a callback passed to the base fails with `http.Agent.createConnection`, but a wrapper waiting on `socket.once('connect', …)` can hang (backlog `net/http-agent-connect-intent`). Refused with `NotImplementedError`: a `proxyEnv` agent whose env, parsed as Node parses it (`internal/http.js`), gives this request a proxy (`http.Agent.proxyEnv`; no applicable proxy, `NO_PROXY` match, a scheme Node ignores → direct; an invalid proxy URL → Node's `ERR_PROXY_INVALID_CONFIG` at construction); a rewritten `req.path` in absolute form (`http.request.path`; an origin-form path is sent); a foreign or previously used socket via `req.onSocket` (`http.ClientRequest.onSocket`); the base `createConnection` outside a request (`http.Agent.createConnection`, `https.Agent.createConnection`)",
+    ],
+    [
+      'Local `net.connect(options)` / `net.createConnection(options)`',
+      '⚠️',
+      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
+    ],
+    [
+      '`http.request({ createConnection })` without an agent',
+      '⚠️',
+      'Node calls the factory once and accepts its callback or returned socket. So does rifty. Pass on the options (a spread or `Object.assign` works) for external requests, including real ws. Changing that port fails with `http.Agent.port`. Positional arguments and fresh options can reach a registered local HTTP server. External sockets created in those forms cannot be assigned to a ClientRequest. With an agent the option is ignored. See `http/agent-matrix`.',
+    ],
+    [
+      'Agent-owned HTTP(S) connections',
+      '⚠️',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. Raw writes throw. No fetch `connect` or `secureConnect` event. Standalone connects outside the configured registry refuse. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+    ],
+    [
+      'Agent DNS on fetch',
+      '⚠️',
+      'IP literals skip lookup. A wrapper must call built-in `dns.lookup` for the same host synchronously, as npm does. Fetch resolves the name and does not expose the address. A wrapper that delegates synchronously is accepted even if its callback filters addresses. The callback result is ignored and the filter is not applied. Do not rely on it here. A lookup that throws keeps its error. Other resolvers (e.g. cacheable-lookup returning a cached address or delegating later) fail at connect with `http.Agent.lookup`. No handshake event or npm connection timer on fetch. npm’s response timeout still applies. See `net/http-agent-connect-intent`.',
+    ],
+    [
+      'TLS observations and overrides on fetch',
       '❌',
-      "Present with Node's shape (subclassable, parity-pinned); `new Agent()` throws `NotImplementedError('node:http.Agent')` — no socket pool to manage (ADR-0464)",
+      'Browser verifies TLS. `rejectUnauthorized: true`, absent trust material and matching `servername` work. Disabling verification, own `ca`, `cert`, `key` or another server name refuse by option. `authorized`, `getPeerCertificate()` and `getCipher()` throw `tls.TLSSocket.<member>`.',
+    ],
+    [
+      'HTTP, HTTPS and SOCKS proxy agents',
+      '❌',
+      'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write`, `net.connect`, `tls.connect` or `net.Socket.connect`).',
+    ],
+    [
+      'Registry `net.connect` / `net.createConnection` / `tls.connect`',
+      '⚠️',
+      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of framing and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
+    ],
+    [
+      'Registry socket observations',
+      '⚠️',
+      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No net.Socket or tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. A throw in a flowing `data` listener can become a socket error (backlog `net/http-objects-stream-lifecycle`).',
+    ],
+    [
+      'Retained registry `tls.connect`',
+      '⚠️',
+      'A retained TLS module can read another loader’s `NODE_TLS_REJECT_UNAUTHORIZED` and miss a named refusal. Fetch still verifies certificates (backlog `net/registry-tls-loader-env`).',
+    ],
+    [
+      'Other registry socket protocols',
+      '❌',
+      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect, chunk extensions and trailers refuse by name.',
+    ],
+    [
+      'Public registry mapping',
+      '⚠️',
+      'Host opts in with `registryOrigin` beside `registryUrl`. Exact origin only. Other origins go direct under CORS. A Chromium fetch failure names the origin and cause. Playground uses its configured registry route because preflight with npm and pacote headers fails at the public registry. Chromium supplies Host, Connection, Content-Length, Accept-Encoding and User-Agent. Only GET, HEAD and POST under `/-/npm/v1/security/` (audit) are allowed. Audit uploads buffer in memory until end. An unterminated body never sends. Decoded responses omit encoded length and coding.',
+    ],
+    [
+      'Mapped registry credentials and publishing',
+      '❌',
+      'No browser credentials or referrer. Final Authorization (including URL userinfo or auth), Proxy-Authorization, Cookie or npm-otp refuses before dispatch with `http.registry.credentials`. Other methods and non-audit POSTs (including login and publish) fail with the same error naming method and path before sending the body. See `net/mapped-registry-credentials`.',
+    ],
+    [
+      'Mapped registry redirects',
+      '❌',
+      'A redirect fails with `http.registry.redirect` naming the requested URL. Chromium hides the destination.',
+    ],
+    [
+      '`ServerResponse.write` and response flow',
+      '⚠️',
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
     ],
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      "Hand-written `EventEmitter`s: a server `res` gets no `'close'` when the client aborts and has no `destroy()` (`TypeError`), a GET `req` nobody reads never ends, `addAbortSignal` on `res` throws `TypeError` and on `req.socket` `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b). `pipeline(res, …)` whose next stage fails at once on a body the response already holds aborts the request (Node: the response ends first and the request stays); `pipeline(res, …)` calls back at the first error or at the end, Node once every stream closed (matrix `pipeline` axis; rifty's hand-written `pipeline`, backlog `runtime-js/stream-core-node-sources`)",
+      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain. A server request socket cannot tear down its shared transport. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',
       '⚠️',
-      'A source piped into an unread response or request stops after 8 chunks of 16 KiB here; in Node after however much the kernel socket buffers take (168–350 of 1000 seen on Linux). Every byte still arrives in order — program `g-http` (unit 8b)',
+      'In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order.',
+    ],
+    [
+      '`net.Socket`',
+      '⚠️',
+      'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
@@ -148,7 +248,19 @@ export const httpMatrix = {
     '`tests/conformance/builtins/https.test.ts`',
     '`packages/net/src/https.test.ts`',
     '`packages/net/src/http/agent.test.ts`',
+    '`packages/net/src/http/direct-connect.test.ts`',
+    '`packages/net/src/http/registry-socket.fault.test.ts`',
+    '`tests/integration/registry-socket.fault.test.ts`',
+    '`tests/integration/registry-socket-tls.fault.test.ts`',
+    '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
+    '`tests/no-coi/npm-direct.spec.ts`',
+    '`tests/browser-unit/npm-registry.spec.ts`',
+    '`tests/no-coi/npm-registry.spec.ts`',
+    '`tests/e2e-prod/npm-registry.spec.ts`',
     '`tools/node-parity-runner/cases/http/*.case.ts`',
+    '`tools/node-parity-runner/cases/http/agent-matrix.test.ts`',
+    '`tools/node-parity-runner/cases/http/agent-lookup.test.ts`',
+    '`tools/node-parity-runner/cases/http/agent-clients.test.ts`',
     '`tools/node-parity-runner/cases/http2/surface.case.ts`',
     '`packages/net/src/http/client.test.ts`',
     '`packages/net/src/http/server.test.ts`',
@@ -165,6 +277,6 @@ export const httpMatrix = {
     'Networking is browser-local: servers bind a rifty port registry and preview dispatch, not native sockets.',
     'Raw TCP connect APIs throw directed `NotImplementedError`s; external WebSocket egress is supported through the browser WebSocket primitive, not TCP.',
     'Preview delivery needs true `ReadableStream` transfer for unbounded bodies. Buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) rather than silently buffering forever.',
-    '`node:https` client `request`/`get` egress runs over the browser-validated `fetch`; TLS server/socket controls (`createServer`/`Agent`/cert material/`rejectUnauthorized:false`) and loopback `https:` remain out of reach and throw.',
+    '`node:https` client `request`/`get` egress runs over the browser-validated `fetch`; TLS server/socket controls (`createServer`/cert material/`rejectUnauthorized:false`) and loopback `https:` remain out of reach and throw.',
   ],
 };

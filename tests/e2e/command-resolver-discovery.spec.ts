@@ -320,9 +320,10 @@ test('foreground stdin receives Tab without issuing shell completion', async ({
     await runTerminalLineSettled(page, 'mkdir -p scripts');
     // A direct-run file names its interpreter, as on Linux (no `#!`: a shell script to execve).
     await runTerminalLineSettled(page, "echo '#!/usr/bin/env node' > scripts/tab-stdin.mjs");
+    // A key reaches a program unbuffered only in raw mode, as on a Linux PTY (ADR-0619).
     await runTerminalLineSettled(
       page,
-      `echo 'const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' >> scripts/tab-stdin.mjs`,
+      `echo 'process.stdin.setRawMode?.(true); const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' >> scripts/tab-stdin.mjs`,
     );
 
     const command = './scripts/tab-stdin.mjs';
@@ -334,9 +335,12 @@ test('foreground stdin receives Tab without issuing shell completion', async ({
     await page.keyboard.press('Tab');
 
     await expect(activeTab).toHaveAttribute('data-running', 'false', { timeout: 15_000 });
-    const buffer = await terminalBuffer(page);
-    expect.soft(buffer).toContain('BUSY_TAB_BYTE:9');
-    expect.soft(buffer).not.toContain('BUSY_TAB_TIMEOUT');
+    // The terminal mirror can refresh after the tab stops running.
+    await expect
+      .configure({ soft: true })
+      .poll(() => terminalBuffer(page))
+      .toMatch(/^BUSY_TAB_BYTE:9$/mu);
+    expect.soft(await terminalBuffer(page)).not.toContain('BUSY_TAB_TIMEOUT');
     expect.soft(await terminalHistoryExitCode(page, command)).toBe(0);
     expect.soft(await completionPhysicalRequestCount(page)).toBe(0);
   } finally {

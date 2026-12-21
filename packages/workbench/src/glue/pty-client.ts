@@ -1,6 +1,5 @@
 /** Page-side client for the owner-resident PTY shell (ADR-0146). */
-import { shellCommandExitCode } from '@riftydev/shell';
-import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
+import type { ShellCompletionResult } from '@riftydev/shell';
 import {
   type AckDeadline,
   type PendingPromise,
@@ -15,8 +14,10 @@ import type {
   PtyPreview,
   PtyStream,
 } from './pty-protocol.ts';
+import { type PtyRunResult, StdinNotTakenError, ptyRunResult } from './pty-run-result.ts';
+export type { PtyRunResult } from './pty-run-result.ts';
 
-const dec = new TextDecoder();
+const dec = new TextDecoder('utf-8', { ignoreBOM: true });
 const DEFAULT_ACK_TIMEOUT_MS = 60_000;
 let ridCounter = 0;
 
@@ -28,6 +29,9 @@ export interface ExecOptions {
   readonly cols: number;
   readonly rows: number;
   readonly isTTY: boolean;
+  readonly stdinIsTTY?: true;
+  /** stdinIsTTY: input typed before the run that the prompt left (ADR-0619 typeahead). */
+  readonly typedAhead?: Uint8Array;
   readonly onChunk: (chunk: string, stream: PtyStream) => void;
   /** Owner-admitted `rid`; lets the caller route controls to the live run. */
   readonly onStart?: (rid: string) => void;
@@ -37,12 +41,6 @@ export interface ExecOptions {
 export interface PtySessionSnapshot {
   readonly cwd: string;
   readonly env: Record<string, string>;
-}
-
-/** Both shell status and physical final-command provenance carried by pty:exit. */
-export interface PtyRunResult {
-  readonly exitCode: number;
-  readonly exit: ProcessExit;
 }
 
 type DeferredVoid = PendingPromise<void>;
@@ -435,18 +433,6 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
     return value;
   }
 
-  function ptyRunResult(frame: Extract<OwnerToPageFrame, { type: 'pty:exit' }>): PtyRunResult {
-    if (frame.error !== undefined) throw new Error(frame.error);
-    if (!Number.isSafeInteger(frame.code) || frame.code < 0) {
-      throw new TypeError(
-        `pty:exit shell status must be a non-negative safe integer; received ${frame.code}`,
-      );
-    }
-    // Validate physical exit without deriving independent shell status (ADR-0257).
-    shellCommandExitCode(frame.exit);
-    return { exitCode: frame.code, exit: frame.exit };
-  }
-
   function startExec(sid: string, line: string, opts: ExecOptions): Promise<PtyRunResult> {
     if (disconnected) {
       return Promise.reject(
@@ -504,6 +490,8 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           cols,
           rows,
           isTTY: opts.isTTY,
+          ...(opts.stdinIsTTY === true ? { stdinIsTTY: true } : {}),
+          ...(opts.typedAhead?.length ? { typedAhead: opts.typedAhead } : {}),
         });
       } catch (error) {
         runs.delete(rid);
@@ -858,9 +846,10 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             runs.delete(frame.rid);
             disarmDeadline(run);
             if (s.activeRid === frame.rid) s.activeRid = null;
-            const error = new Error(`ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`);
+            const message = `ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`;
+            const error = new Error(message);
             run.stdinEnded = true;
-            rejectStdin(run, error);
+            rejectStdin(run, new StdinNotTakenError(message));
             rejectResizes(frame.sid, frame.rid, error);
             try {
               const result = ptyRunResult(frame);

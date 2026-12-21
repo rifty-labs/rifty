@@ -9,23 +9,24 @@ import {
   globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
-import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
 import {
   type NodeEntryLaunch,
   type NodeEntryRuntimeBinding,
   buildNodeEntryWorkerEntry,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
+import { NODE_PROCESS_IDENTITY, endExecSyncInput } from '@riftydev/runtime-js/internal';
 import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { CommandContext, ProcessExit } from '@riftydev/shell';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import {
+  type ForegroundChildHandle,
   type ForegroundListeningControl,
-  type ForegroundWritable,
   runForegroundChild,
 } from '../glue/run-foreground-child.ts';
 import { type GuestRoots, guestRootsLayout, resolveGuestPath } from './guest-layout.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -39,20 +40,31 @@ interface NodeReadable {
 interface OwnerExecSyncChild extends ProcessTerminalEventSource {
   readonly stdout: NodeReadable;
   readonly stderr: NodeReadable;
+  readonly inputError?: () => Error | null;
   /** Synchronous kernel teardown; returning certifies the worker is physically gone. */
   terminate(): void;
 }
 
-type OwnerExecSyncSpawn = (spec: SpawnWorkerSpec, parentPid: number) => OwnerExecSyncChild;
+type OwnerExecSyncSpawn = (
+  spec: SpawnWorkerSpec & Pick<Parameters<OwnerExecSyncRunner>[0], 'input'>,
+  parentPid: number,
+) => OwnerExecSyncChild;
 
-const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = (spec, parentPid) => {
+const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentPid) => {
+  // The FIFO wait can outlive the caller. The kernel rejects a terminating parent,
+  // but a retired PID is already absent from its table. PID 1 is the owner itself.
+  if (parentPid !== 1 && globalProcessManager.get(parentPid) === null) {
+    throw new Error(`execSync: parent PID ${parentPid} has exited`);
+  }
   const handle = globalProcessManager.spawnWorker('node', spec, parentPid, {
     cwd: spec.cwd,
   });
   if (handle.kind !== 'worker') {
     throw new Error('owner execSync runner expected a Worker process handle');
   }
+  const inputError = endExecSyncInput(handle, input);
   return {
+    ...(inputError && { inputError }),
     stdout: handle.stdout(),
     stderr: handle.stderr(),
     on(event, listener) {
@@ -87,11 +99,15 @@ export function createOwnerExecSyncRunner(
 ): OwnerExecSyncRunner {
   return async (spec, context) => {
     const guestRoots = getActiveGuestRoots();
-    const entry = resolveGuestPath(guestRootsLayout(guestRoots), spec.entryPath);
+    const entry = resolveGuestPath(
+      guestRootsLayout(guestRoots, nodeWorkerRuntimeEnv),
+      spec.entryPath,
+    );
     if (entry.kind !== 'mount') throw new TypeError('execSync entry is outside the guest mounts');
     const reservation = await reserveAdmission(entry.owner);
     let child: OwnerExecSyncChild;
     try {
+      admitOwnerChild(reservation);
       const projectedBindings = projectOwnerChildRuntimeBindings(
         reservation.snapshot.runtimeBindings,
         guestRoots,
@@ -107,6 +123,7 @@ export function createOwnerExecSyncRunner(
             runtimeBindings: projectedBindings,
           }),
           argv: spec.argv,
+          ...(spec.input === undefined ? {} : { input: spec.input }),
           stdinMode: 'pull',
           env: { ...spec.env },
           cwd: spec.cwd,
@@ -143,6 +160,11 @@ export function createOwnerExecSyncRunner(
         rejectResult(
           outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error)),
         );
+        return;
+      }
+      const failure = child.inputError?.();
+      if (failure) {
+        rejectResult(failure);
         return;
       }
       queueMicrotask(() => {
@@ -205,13 +227,14 @@ export function buildNodeChildSpawnSpec(
   guestRoots?: GuestRoots,
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
   stdoutIsFile?: boolean,
+  stdinIsTTY = false,
 ): SpawnWorkerSpec {
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, guestRoots);
   const common = {
     remoteFs: true,
     ...(guestRoots ?? {}),
     ...(previewScope === undefined ? {} : { previewScope }),
-    terminal: childTerminalBootstrap({ isTTY: tty, cols, rows, stdoutIsFile }),
+    terminal: childTerminalBootstrap({ isTTY: tty, stdinIsTTY, cols, rows, stdoutIsFile }),
     runtimeBindings: projectedBindings,
   } as const;
   const launch: NodeEntryLaunch =
@@ -249,10 +272,11 @@ export interface NodeChildHandle {
   readonly kind: string;
   stdout(): NodeReadable;
   stderr(): NodeReadable;
-  stdin(): ForegroundWritable;
+  attachStdin: ForegroundChildHandle['attachStdin'];
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   send(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
@@ -298,6 +322,7 @@ export function createOwnerChildNodeExecutor(
     const reservation = await reserveAdmission(typeof execution === 'string' ? execution : ctx.cwd);
     let handle: NodeChildHandle;
     try {
+      admitOwnerChild(reservation, ctx.signal);
       handle = spawn(
         buildNodeChildSpawnSpec(
           execution,
@@ -313,10 +338,13 @@ export function createOwnerChildNodeExecutor(
           hooks.guestRoots,
           reservation.snapshot.runtimeBindings,
           ctx.stdoutIsFile,
+          ctx.terminalInput !== undefined,
         ),
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);
+      if (ctx.signal?.aborted && error === ctx.signal.reason)
+        return { code: null, signal: 'SIGTERM' };
       throw error;
     }
     const physicalExit = observeOwnerChildExit(handle);

@@ -1,0 +1,6 @@
+{
+  "devDependencies": { "typescript": "6.0.3" },
+  "name": "ts6-bin",
+  "private": true,
+  "version": "1.0.0"
+}

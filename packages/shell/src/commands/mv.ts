@@ -1,7 +1,17 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, basename, guardVfsMutations, joinPath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, isAbsolute } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, resolve, strerror } from './_shared.ts';
+import {
+  commandFileSystem,
+  guardOperands,
+  lstatOrNull,
+  operandVfsError,
+  runEachItem,
+  sameEntry,
+  strerror,
+  transferOperands,
+} from './_shared.ts';
 
 interface Opts {
   noClobber: boolean; // -n
@@ -39,14 +49,17 @@ function parse(args: string[]): { opts: Opts; operands: string[] } {
 }
 
 /** Source mtimes onto the copy, children before their directory (a child write restamps it). */
-function copyMtimes(fs: FsSync, src: string, dst: string): void {
-  const stat = fs.statSync(src);
+/** GNU mv keeps both times of every moved node; a link's own (never followed). */
+function copyTimes(fs: FsSync, src: string, dst: string): void {
+  const stat = fs.lstatSync(src);
   if (stat.isDirectory) {
     for (const entry of fs.readdirSync(src))
-      copyMtimes(fs, `${src}/${entry.name}`, `${dst}/${entry.name}`);
+      copyTimes(fs, `${src}/${entry.name}`, `${dst}/${entry.name}`);
   }
-  // FsSync exposes no atime; GNU keeps both, the copy carries mtime for both.
-  if (stat.mtime !== undefined) fs.utimes(dst, stat.mtime, stat.mtime);
+  if (stat.mtime === undefined) return;
+  const atime = stat.atime ?? stat.mtime;
+  if (stat.isSymbolicLink) fs.lutimesSync(dst, atime, stat.mtime);
+  else fs.utimes(dst, atime, stat.mtime);
 }
 
 /**
@@ -60,7 +73,7 @@ function moveAcrossMounts(
   ctx: Parameters<ShellCommand>[1],
 ): boolean {
   const target = fs.statSyncOrNull(dstAbs);
-  if (target?.isDirectory && fs.statSync(srcAbs).isDirectory) {
+  if (target?.isDirectory && fs.lstatSync(srcAbs).isDirectory) {
     if (fs.readdirSync(dstAbs).length > 0) {
       ctx.stderr.write(
         `mv: inter-device move failed: '${srcAbs}' to '${dstAbs}'; unable to remove target: Directory not empty\n`,
@@ -69,13 +82,40 @@ function moveAcrossMounts(
     }
     fs.rmSync(dstAbs, { recursive: true });
   }
+  // The store's tree copy keeps links as links and modes verbatim, as mv does.
   fs.cpSync(srcAbs, dstAbs, { recursive: true });
-  copyMtimes(fs, srcAbs, dstAbs);
+  copyTimes(fs, srcAbs, dstAbs);
   fs.rmSync(srcAbs, { recursive: true });
   return true;
 }
 
-/** One src→dst move honoring -n/-v. Returns 0 on success/skip, 1 on VfsError. */
+/**
+ * The destination `''` (coreutils 9.4, probed): its checks read it as `.`, an existing directory —
+ * a non-directory can't overwrite it, a directory's rename onto it is `EBUSY`. Names as typed.
+ */
+function moveToNothing(
+  source: string,
+  srcAbs: string,
+  opts: Opts,
+  ctx: Parameters<ShellCommand>[1],
+): number {
+  let message: string;
+  try {
+    const st = commandFileSystem(ctx).lstatSync(srcAbs);
+    message = opts.noClobber
+      ? "not replacing ''"
+      : st.isDirectory
+        ? `cannot move '${source}' to '': Device or resource busy`
+        : "cannot overwrite directory '' with non-directory";
+  } catch (e) {
+    if (!(e instanceof VfsError)) throw e;
+    message = `cannot stat '${srcAbs}': ${strerror(e)}`;
+  }
+  ctx.stderr.write(`mv: ${message}\n`);
+  return 1;
+}
+
+/** One src→dst move honoring -v. Returns 0 on success, 1 on VfsError. */
 function move(
   srcAbs: string,
   dstAbs: string,
@@ -83,7 +123,6 @@ function move(
   ctx: Parameters<ShellCommand>[1],
 ): number {
   const fs = commandFileSystem(ctx);
-  if (opts.noClobber && fs.existsSync(dstAbs)) return 0; // skip silently (GNU -n)
   try {
     try {
       fs.renameSync(srcAbs, dstAbs);
@@ -125,30 +164,89 @@ export const mv: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  // Guarded by `operands.length < 2` above; assert through noUncheckedIndexedAccess.
-  const dst = operands[operands.length - 1] as string;
-  const sources = operands.slice(0, -1);
-  const dstAbs = resolve(ctx.cwd, dst);
-  const dstIsDir = fs.existsSync(dstAbs) && fs.statSync(dstAbs).isDirectory;
-
-  if (sources.length > 1 && !dstIsDir) {
-    ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
+  const moves = transferOperands(fs, ctx.cwd, operands, 'mv');
+  if (!moves) {
+    ctx.stderr.write(`mv: target '${operands.at(-1)}' is not a directory\n`);
     return 1;
   }
-  const moves = sources.map((source) => {
-    const sourcePath = resolve(ctx.cwd, source);
-    const targetPath = dstIsDir ? joinPath(dstAbs, basename(sourcePath)) : dstAbs;
-    return { sourcePath, targetPath };
-  });
-  return await guardVfsMutations(
-    ctx.mutationGuard,
-    moves.map(({ sourcePath, targetPath }) => ({ kind: 'rename', sourcePath, targetPath })),
-    () => {
-      let exit = 0;
-      for (const { sourcePath, targetPath } of moves) {
-        if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
+
+  const containsCwd = (dir: string) => moves.base === dir || moves.base.startsWith(`${dir}/`);
+  const planOne = (item: ReturnType<typeof moves.item>) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'move' as const, intent: null };
+    }
+    const srcStat = lstatOrNull(fs, sourcePath);
+    if (srcStat === null) return { kind: 'move' as const, intent: null };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
+    }
+    const slashedLink = srcStat.isSymbolicLink && source.endsWith('/');
+    if (slashedLink) {
+      // stat follows the slashed link, but rename cannot move the link as a directory.
+      try {
+        fs.statSync(`${sourcePath}/.`);
+      } catch (error) {
+        if (!(error instanceof VfsError)) throw error;
+        return {
+          kind: 'error' as const,
+          message: `mv: cannot stat '${source}': ${strerror(error)}\n`,
+        };
       }
-      return exit;
+    } else if (sameEntry(fs, sourcePath, targetPath, srcStat, dstStat, 'mv')) {
+      return {
+        kind: 'error' as const,
+        message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    if (slashedLink || item.name === '.' || item.name === '..') {
+      const reason = slashedLink ? 'Not a directory' : 'Device or resource busy';
+      const message =
+        dstStat && !dstStat.isDirectory
+          ? `mv: cannot overwrite non-directory '${targetDisplay}' with directory '${source}'\n`
+          : `mv: cannot move '${source}' to '${targetDisplay}': ${reason}\n`;
+      return { kind: 'error' as const, message };
+    }
+    return {
+      kind: 'move' as const,
+      movesCwd:
+        srcStat.isDirectory &&
+        moves.sources.length > 1 &&
+        (containsCwd(targetPath) || containsCwd(fs.canonical(sourcePath, false))),
+      intent: { kind: 'rename' as const, sourcePath, targetPath },
+    };
+  };
+
+  // No directory handle survives a move. Never guess a new base for relative operands.
+  let movedCwd = false;
+  return runEachItem(
+    moves.sources,
+    (operand) => {
+      if (movedCwd && !isAbsolute(operand)) {
+        ctx.stderr.write(`mv: '${operand}': Not implemented: shell.mv.moved-cwd\n`);
+        return 1;
+      }
+      const item = moves.item(operand);
+      const pre = planOne(item);
+      const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
+      return guardOperands(ctx.mutationGuard, intents, () => {
+        const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          return 1;
+        }
+        const { source, sourcePath, targetPath } = item;
+        if (sourcePath instanceof VfsError) {
+          ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
+          return 1;
+        }
+        if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
+        const status = move(sourcePath, targetPath, opts, ctx);
+        if (status === 0 && entry.movesCwd) movedCwd = true;
+        return status;
+      });
     },
+    operandVfsError('mv', ctx.stderr),
   );
 };

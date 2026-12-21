@@ -47,3 +47,37 @@ export function createProxiedRegistryClient(
     fetch: proxiedRegistryFetch({ proxyPrefix, fetcher: options.fetcher }),
   });
 }
+
+// Only the configured public registry may supply twin bytes. Never forward credentials.
+export function twinRegistry(origin: string, base: string, fetcher: Fetcher = fetchHost) {
+  return new RegistryClient({
+    baseUrl: origin,
+    maxRetries: 0,
+    stallTimeoutMs: 30_000,
+    fetch: (url, init) => {
+      const target = new URL(url);
+      if (target.origin !== origin || target.username || target.password || target.hash)
+        throw Error('invalid twin registry URL');
+      const proxy = new URL(base);
+      proxy.pathname = proxy.pathname.replace(/\/$/, '') + target.pathname;
+      proxy.search = target.search;
+      return fetcher(proxy.href, {
+        ...init,
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        headers: {
+          accept: target.pathname.endsWith('.tgz')
+            ? 'application/octet-stream'
+            : 'application/vnd.npm.install-v1+json',
+        },
+      }).then((response) => {
+        if (response.status === 404) {
+          void response.body?.cancel().catch(() => {});
+          throw Error('missing-twin');
+        }
+        return response;
+      });
+    },
+  });
+}

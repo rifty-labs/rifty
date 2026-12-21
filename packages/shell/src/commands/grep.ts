@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { osc8FileLink } from './_osc8.ts';
 import {
@@ -7,6 +7,7 @@ import {
   dec,
   escapeRegExp,
   readAllStdin,
+  readPath,
   resolve,
   strerror,
 } from './_shared.ts';
@@ -14,6 +15,7 @@ import { walk } from './_walk.ts';
 
 interface Opts {
   recursive: boolean; // -r / -R
+  dereference: boolean; // -R: follow every link (-r follows only command-line ones)
   lineNo: boolean; // -n
   ignoreCase: boolean; // -i
   invert: boolean; // -v
@@ -26,6 +28,7 @@ interface Opts {
 function parse(args: string[]): { opts: Opts; pattern: string | undefined; files: string[] } {
   const opts: Opts = {
     recursive: false,
+    dereference: false,
     lineNo: false,
     ignoreCase: false,
     invert: false,
@@ -49,8 +52,11 @@ function parse(args: string[]): { opts: Opts; pattern: string | undefined; files
     for (const ch of arg.slice(1)) {
       switch (ch) {
         case 'r':
+          opts.recursive = true;
+          break;
         case 'R':
           opts.recursive = true;
+          opts.dereference = true;
           break;
         case 'n':
           opts.lineNo = true;
@@ -90,6 +96,10 @@ function parse(args: string[]): { opts: Opts; pattern: string | undefined; files
 interface Target {
   read: string;
   show: string;
+  /** `-R`: a directory link back into its own branch — a warning, not read. */
+  loop?: true;
+  /** An operand naming nothing (`''`): reported in its turn. */
+  missing?: VfsError;
 }
 
 /**
@@ -191,17 +201,23 @@ export const grep: ShellCommand = async (args, ctx) => {
   if (opts.recursive) {
     const roots = files.length > 0 ? files : ['.'];
     for (const root of roots) {
-      const resolved = resolve(ctx.cwd, root);
       try {
+        const resolved = resolve(ctx.cwd, root);
+        const asked = readPath(ctx.cwd, root);
         const fs = commandFileSystem(ctx);
         // A file arg (not a dir) is grepped directly; only dirs are walked.
-        if (fs.statSync(resolved).isDirectory) {
-          for (const entry of walk(resolved, {}, fs)) {
+        if (fs.statSync(asked).isDirectory) {
+          // GNU grep 3.11: -r skips links met in the tree; -R follows them.
+          for (const entry of walk(resolved, { follow: opts.dereference }, fs)) {
+            if (entry.isSymbolicLink && !opts.dereference) continue;
             const rel = entry.path.slice(resolved.length).replace(/^\/+/, '');
-            targets.push({ read: entry.path, show: joinAsGiven(root, rel) });
+            const show = joinAsGiven(root, rel);
+            targets.push(
+              entry.loop ? { read: entry.path, show, loop: true } : { read: entry.path, show },
+            );
           }
         } else {
-          targets.push({ read: resolved, show: root });
+          targets.push({ read: asked, show: root });
         }
       } catch (e) {
         if (e instanceof VfsError) {
@@ -218,7 +234,14 @@ export const grep: ShellCommand = async (args, ctx) => {
       ctx.stderr.write('grep: no input files (stdin mode not supported)\n');
       return 2;
     }
-    for (const f of files) targets.push({ read: resolve(ctx.cwd, f), show: f });
+    for (const f of files) {
+      try {
+        targets.push({ read: readPath(ctx.cwd, f), show: f });
+      } catch (e) {
+        if (!(e instanceof VfsError)) throw e;
+        targets.push({ read: '', show: f, missing: e });
+      }
+    }
   }
 
   // Filename prefix when: >1 target, or -r, or explicit -H.
@@ -226,7 +249,12 @@ export const grep: ShellCommand = async (args, ctx) => {
 
   let anyMatch = false;
   for (const t of targets) {
+    if (t.loop) {
+      ctx.stderr.write(`grep: ${t.show}: warning: recursive directory loop\n`);
+      continue;
+    }
     try {
+      if (t.missing) throw t.missing;
       const { count, lines } = grepFile(t, re, opts, showName, ctx);
       if (count > 0) anyMatch = true;
       if (opts.filesWithMatch) {

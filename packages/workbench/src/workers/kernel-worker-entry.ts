@@ -1,4 +1,3 @@
-import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
 // ADR-0011 phase 2 + ADR-0039 — entry module for `new Worker(url, { type: 'module' })`
 // invocations dispatched by `globalProcessManager.spawnWorker(...)`.
 //
@@ -8,8 +7,8 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 //      Before ADR-0039 the kernel installed a Node-shape `process` shim itself;
 //      the Node-API now lives in runtime-js and must be wired BEFORE the kernel
 //      runs the user entry. Per ADR-0157 `installNodeRuntime` installs ONE
-//      spec-seeded mutable `process` AND, gated to Node workers (`isNode = no
-//      __RIFTY_WASI_WASM_URL`), the rich extras (`Buffer` + nextTick-ordering
+//      spec-seeded mutable `process` AND, gated to Node workers,
+//      the rich extras (`Buffer` + nextTick-ordering
 //      Promise patch) — so every Node child gets a faithful process by
 //      construction, no later swap. It returns only the runtime-selected async
 //      readiness the kernel must await before guest entry (ADR-0351).
@@ -30,15 +29,40 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 // worker gets timers + the drain/unhandledrejection trap + the fetch and host-async
 // keepalive, regardless of Node-vs-WASI),
 // NOT inside the pre-entry hook.
+import { registerBuiltins } from '@riftydev/io';
+import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
+import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
+import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import {
   installEventLoopKeepalive,
   installFetchKeepalive,
   installHostAsyncKeepalive,
-} from '@riftydev/runtime-js';
-import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
-import { installNodeRuntime } from '@riftydev/runtime-js/install-process';
+  installNodeRuntime,
+} from '@riftydev/runtime-js/internal/worker-realm';
+import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
+import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 
-setKernelPreEntryHook(installNodeRuntime);
+// Every child realm starts here. The owner, node and dev-server entries it then loads add net and sqlite.
+registerBuiltins([
+  baseBuiltins,
+  childProcessBuiltins,
+  workerThreadsBuiltins,
+  vmBuiltins,
+  wasiBuiltins,
+  zlibBuiltins,
+]);
+
+setKernelPreEntryHook((spec) => {
+  const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;
+  if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
+  const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
+  return installNodeRuntime(spec, devServer ? 'node' : undefined);
+});
 
 installTimerGlobals();
 installEventLoopKeepalive();

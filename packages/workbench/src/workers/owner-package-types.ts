@@ -55,6 +55,7 @@ export interface FirstMaterializationOwnerPackageConfig extends OwnerPackageConf
 }
 
 export interface OwnerPackageStateOptions {
+  readonly captureChildAdmission?: () => () => void;
   readonly initial?: OwnerPackageConfig;
   readonly primeInitialPrefetch?: boolean;
   readonly vfs: Vfs;
@@ -75,6 +76,7 @@ export interface OwnerPackageStateOptions {
 
 export interface OwnerPackageState {
   readonly mutations: PackageMutationExecutor;
+  prepareNpmImage(signal: AbortSignal, mount: () => Promise<void>): Promise<void>;
   /** Register, activate, and install/reuse one exact project through one FIFO admission. */
   activateAndEnsure(
     config: FirstMaterializationOwnerPackageConfig,
@@ -101,4 +103,7 @@ export interface OwnerChildPackageAdmission {
   readonly runtimeBindings: readonly Readonly<{ adapterId: string; packagePath: string }>[];
 }
 
-export type OwnerChildPackageReservation = PackageFifoReservation<OwnerChildPackageAdmission>;
+export interface OwnerChildPackageReservation
+  extends PackageFifoReservation<OwnerChildPackageAdmission> {
+  readonly assertProjectOpen?: () => void;
+}

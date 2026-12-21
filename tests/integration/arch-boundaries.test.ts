@@ -409,13 +409,13 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
     expect(await ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
   });
 
-  it('flags a builtin module importing the zlib engine or handle (ADR-0573, until the browser half)', async () => {
+  it('flags a builtin other than zlib importing the engine (ADR-0573)', async () => {
     const root = fixture({
-      'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
+      'runtime-js/src/builtins/other.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-host-bindings-only');
   });
 
   it('flags an isolate guest module other than node-streams.ts importing the zlib engine', async () => {
@@ -424,18 +424,67 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
         "import '../../../runtime-js/src/zlib-engine/engine';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-host-bindings-only');
   });
 
-  it('allows the isolate guest stream core selection and the engine modules to import the engine', async () => {
+  it('allows both host bindings and the engine modules to import the engine', async () => {
     const root = fixture({
+      'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/index';\nexport const a = 1;\n",
       'isolate-guest/src/guest/node-streams.ts':
         "import '../../../runtime-js/src/zlib-engine/index';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/index.ts': "import './handle';\nexport const i = 1;\n",
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).not.toContain('zlib-engine-host-bindings-only');
+  });
+
+  it('flags worker code importing an entry that registers builtins by itself', async () => {
+    const root = fixture({
+      'workbench/src/workers/entry.ts':
+        "import '../../../runtime-js/src/module-loader/index';\nimport '../../../net/src/register-builtins';\nexport const a = 1;\n",
+      'runtime-js/src/module-loader/index.ts': "import '../builtins/index';\nexport const b = 1;\n",
+      'runtime-js/src/module-loader/loader.ts':
+        "import '../builtins/index';\nexport const c = 1;\n",
+      'runtime-js/src/builtins/index.ts': 'export const d = 1;\n',
+      'net/src/register-builtins.ts': 'export const e = 1;\n',
+    });
+    const flagged = (await runArch([root])).summary.violations
+      .filter((v) => v.rule.name === 'worker-entry-lists-its-builtins')
+      .map((v) => `${v.from.slice(root.length + 1)} → ${v.to.slice(root.length + 1)}`);
+    expect(flagged.sort()).toEqual([
+      'runtime-js/src/module-loader/loader.ts → runtime-js/src/builtins/index.ts',
+      'workbench/src/workers/entry.ts → net/src/register-builtins.ts',
+      'workbench/src/workers/entry.ts → runtime-js/src/module-loader/index.ts',
+    ]);
+  });
+
+  it("flags a value from @riftydev/vfs's root, which re-exports OPFS (ADR-0622 row 6)", async () => {
+    const root = fixture({
+      'shell/src/value.ts':
+        "import { VfsError } from '../../vfs/src/index';\nexport { VfsError };\n",
+      'shell/src/mixed.ts':
+        "import { type FsSync, dirname } from '../../vfs/src/index';\nexport const f = (s: FsSync) => [s, dirname];\n",
+      'shell/src/types.ts':
+        "import type { FsSync } from '../../vfs/src/index';\nexport type T = FsSync | import('../../vfs/src/index').FsSync;\n",
+      'shell/src/internal.ts':
+        "import { VfsError } from '../../vfs/src/internal/index';\nexport { VfsError };\n",
+      'workbench/src/workers/owner-storage.ts':
+        "import { OpfsPreloadError } from '../../../vfs/src/index';\nexport { OpfsPreloadError };\n",
+      'vfs/src/index.ts':
+        "export { VfsError, dirname } from './internal/index';\nexport type FsSync = 1;\n",
+      'vfs/src/internal/index.ts': 'export class VfsError {}\nexport const dirname = 1;\n',
+      // `/internal` itself handing out a root value is the same leak.
+      'vfs/src/internal/leak.ts': "export { dirname } from '../index';\n",
+    });
+    const flagged = (await runArch([root])).summary.violations
+      .filter((v) => v.rule.name === 'vfs-values-from-internal')
+      .map((v) => v.from.slice(root.length + 1));
+    expect(flagged.sort()).toEqual([
+      'shell/src/mixed.ts',
+      'shell/src/value.ts',
+      'vfs/src/internal/leak.ts',
+    ]);
   });
 
   it('resolves cross-package subpath exports (madge blindspot regression)', async () => {

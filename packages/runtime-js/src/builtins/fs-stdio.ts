@@ -5,7 +5,12 @@ import { Stats } from './fs-stats.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 
-import { PROCESS_FDS, type ProcessFdSources, type StdinFdSource } from './stdio-fd-source.ts';
+import {
+  PROCESS_FDS,
+  type ProcessFdSources,
+  type StdinFdSource,
+  terminalInputWriter,
+} from './stdio-fd-source.ts';
 
 function descriptors(): ProcessFdSources {
   const source = (publicNodeProcess() as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
@@ -57,7 +62,14 @@ export function readStdin(
   });
 }
 export function writeStdio(fd: number, bytes: Uint8Array, position: number | null = null): number {
-  const source = fd === 1 ? descriptors().stdout : descriptors().stderr;
+  const source =
+    fd === 0
+      ? stdin().closed
+        ? null
+        : terminalInputWriter(publicNodeProcess())
+      : fd === 1
+        ? descriptors().stdout
+        : descriptors().stderr;
   if (!source || source.closed) throw fsError('EBADF', undefined, 'write');
   if (position !== null) throw fsError('ESPIPE', undefined, 'write');
   source.write(bytes);

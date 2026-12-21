@@ -11,10 +11,9 @@
  * Scope through T8: marshal guest completion values back to the host — primitives
  * directly, OBJECT/ARRAY/FUNCTION through the {@link Membrane} (cross-realm
  * wrappers, identity-cached) — AND reconcile the contextObject around every run.
- * Each run is bracketed by `membrane.reseedContext` (host→guest, BEFORE — picks up
- * between-run host mutations) and `membrane.sweepContext` (guest→host, AFTER —
- * deep write-back + new globals). Sync run semantics make this observationally
- * equivalent to a live contextObject (ADR-0142, T8). A guest throw is marshalled
+ * Reseed top-level bindings before the run and sweep guest writes afterwards.
+ * Cached objects have refresh limits (backlog runtime-js/vm-quickjs-stale-host-fields).
+ * A guest throw is marshalled
  * to a host THROWABLE — a cross-realm error mirror (`instanceof` FALSE,
  * `.constructor.name`/`.name`/`.message`/`.stack` faithful) or the raw primitive
  * for a non-Error throw (T11, via {@link Membrane#wrapGuestError}).
@@ -38,16 +37,31 @@
  * abort (the disposal-stress guard is T18).
  */
 
-import type { QuickJSContext } from 'quickjs-emscripten-core';
+import loadEmscriptenModule from '@jitl/quickjs-wasmfile-release-sync/emscripten-module';
+import { QuickJSFFI } from '@jitl/quickjs-wasmfile-release-sync/ffi';
+import { type QuickJSContext, QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { ContextLifetime } from './context-lifetime.ts';
+import type { MembraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
-import { getQuickJsModuleSync } from './quickjs-loader.ts';
-import {
-  type CompiledScript,
-  type ContextObject,
-  type VmEngine,
-  getContextCodeGeneration,
-} from './types.ts';
+import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
+
+/**
+ * Upstream's `newQuickJSWASMModuleFromVariant` over static imports: its own `import()`s would be
+ * one more request in sequence after this chunk. Upstream finds the WASM itself when no location
+ * is given (native Node).
+ */
+export async function instantiateQuickjs(
+  wasmLocation: string | undefined,
+  wasmBinary: ArrayBuffer | undefined,
+): Promise<QuickJSWASMModule> {
+  const module = await loadEmscriptenModule(
+    wasmLocation === undefined
+      ? undefined
+      : { locateFile: () => wasmLocation, ...(wasmBinary === undefined ? {} : { wasmBinary }) },
+  );
+  module.type = 'sync';
+  return new QuickJSWASMModule(module, new QuickJSFFI(module));
+}
 
 /** Per-context QuickJS runtime+membrane pair, created lazily and reused across runs. */
 interface GuestRuntime {
@@ -60,6 +74,8 @@ interface GuestRuntime {
 // context is torn down via the membrane's ContextLifetime controller (T9) once it
 // is pending AND no wrapper-backed handle is live (never an eager abort).
 const guestRuntimes = new WeakMap<ContextObject, GuestRuntime>();
+
+const contextCodeGeneration = new WeakMap<ContextObject, ContextCodeGeneration>();
 
 // Marks the membrane's lifetime controller pending-dispose when the host GC's the
 // ContextObject (Node has no vm-context teardown — the realm lives until GC). The
@@ -85,7 +101,7 @@ function evalInfrastructure(qctx: QuickJSContext, source: string, feature: strin
 }
 
 function applyCodeGenerationPolicy(qctx: QuickJSContext, context: ContextObject): void {
-  const policy = getContextCodeGeneration(context);
+  const policy = contextCodeGeneration.get(context);
   if (!policy || (policy.strings && policy.wasm)) return;
   evalInfrastructure(
     qctx,
@@ -228,11 +244,15 @@ function applyCodeGenerationPolicy(qctx: QuickJSContext, context: ContextObject)
   );
 }
 
-function getOrCreateGuestRuntime(context: ContextObject): GuestRuntime {
+function getOrCreateGuestRuntime(
+  context: ContextObject,
+  quickjs: QuickJSWASMModule,
+  host: MembraneHost,
+): GuestRuntime {
   let rt = guestRuntimes.get(context);
   if (!rt) {
-    const qctx = getQuickJsModuleSync().newContext();
-    const membrane = new Membrane(qctx);
+    const qctx = quickjs.newContext();
+    const membrane = new Membrane(qctx, host);
     applyCodeGenerationPolicy(qctx, context);
     rt = { qctx, membrane };
     guestRuntimes.set(context, rt);
@@ -300,24 +320,29 @@ function evalToHost(rt: GuestRuntime, context: ContextObject, source: string): u
   }
 }
 
-export const quickjsEngine: VmEngine = {
+export const createQuickjsEngine = (quickjs: QuickJSWASMModule, host: MembraneHost): VmEngine => ({
   name: 'quickjs',
-  initContext(context) {
+  initContext(context, codeGeneration) {
+    if (codeGeneration) contextCodeGeneration.set(context, codeGeneration);
     // Create the persistent guest context+membrane eagerly so contextify cost is
     // paid at createContext time, not on first run. Idempotent via the WeakMap.
     // Seeding is deferred to the per-run `reseedContext` (T8) so reads always
     // reflect the CURRENT host state, not a stale create-time snapshot.
-    getOrCreateGuestRuntime(context);
+    getOrCreateGuestRuntime(context, quickjs, host);
   },
   runInContext(code, context, filename) {
-    return evalToHost(getOrCreateGuestRuntime(context), context, withSourceURL(code, filename));
+    return evalToHost(
+      getOrCreateGuestRuntime(context, quickjs, host),
+      context,
+      withSourceURL(code, filename),
+    );
   },
   compile(code, filename) {
     return { code, filename };
   },
   runCompiled(script: CompiledScript, context) {
     return evalToHost(
-      getOrCreateGuestRuntime(context),
+      getOrCreateGuestRuntime(context, quickjs, host),
       context,
       withSourceURL(script.code, script.filename),
     );
@@ -338,4 +363,4 @@ export const quickjsEngine: VmEngine = {
       rt.membrane.lifetime.markPending();
     }
   },
-};
+});

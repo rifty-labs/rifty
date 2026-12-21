@@ -1,6 +1,6 @@
 /** Type contracts shared by the owner-child bin executor and preview hooks. */
 import type { CommandContext } from '@riftydev/shell';
-import type { ForegroundListeningControl, ForegroundWritable } from './run-foreground-child.ts';
+import type { ForegroundChildHandle, ForegroundListeningControl } from './run-foreground-child.ts';
 
 /** Read-side of a worker stdio stream (subset of `@riftydev/io` `Readable`). */
 export interface BinReadable {
@@ -16,10 +16,11 @@ export interface BinReadable {
 export interface BinWorkerHandle {
   stdout(): BinReadable;
   stderr(): BinReadable;
-  stdin(): ForegroundWritable;
+  attachStdin: ForegroundChildHandle['attachStdin'];
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   send?(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
@@ -33,6 +34,8 @@ export interface BinSpawnRequest {
   readonly env: Record<string, string>;
   readonly cwd: string;
   readonly isTTY: boolean;
+  /** fd 0 is the run's terminal (ADR-0619). */
+  readonly stdinIsTTY?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cols?: number;
   readonly rows?: number;
@@ -40,6 +43,8 @@ export interface BinSpawnRequest {
   readonly previewScope?: string;
   /** Host-only project roots behind the child process's guest namespace (ADR-0531). */
   readonly guestRoots?: { readonly remoteFsRoot: string; readonly publicRoot: string };
+  /** `shimPath` is a sh file with this `$0`: the child runs it first (ADR-0618). */
+  readonly sh?: string;
 }
 
 export interface BinExecutorDeps {

@@ -17,12 +17,14 @@ import {
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { preparePackageBinSpawnRequest } from '@riftydev/shadow-registry/runtime/common';
 import type { BinExecutor } from '@riftydev/shell';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { BinExecutorDeps, BinSpawnRequest, BinWorkerHandle } from '../glue/bin-executor.ts';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import { runForegroundChild } from '../glue/run-foreground-child.ts';
 import { isBinShimPath } from './bin-entry-path.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -37,7 +39,7 @@ export function buildChildSpawnSpec(
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, req.guestRoots);
   const entry = buildNodeEntryWorkerEntry(nodeEntryUrl, nodeWorkerRuntimeEnv, {
     kind: 'program',
-    bin: isBinShimPath(req.shimPath),
+    ...(req.sh === undefined ? { bin: isBinShimPath(req.shimPath) } : { sh: req.sh, bin: false }),
     remoteFs: true,
     ...(req.guestRoots ?? {}),
     nodeServe: true,
@@ -73,15 +75,22 @@ export function createOwnerChildBinExecutor(
   reserveAdmission: ReserveOwnerChildAdmission,
   hooks: Pick<BinExecutorDeps, 'onStart' | 'onSpawn' | 'onMessage' | 'onListening' | 'onExit'> = {},
   enrichRequest?: OwnerChildBinRequestEnricher,
-): BinExecutor {
-  return async (binPath, args, ctx) => {
+): BinExecutor & { readonly sh: BinExecutor } {
+  const start = async (
+    binPath: string,
+    args: string[],
+    ctx: Parameters<BinExecutor>[2],
+    sh?: string,
+  ): ReturnType<BinExecutor> => {
     const req = prepareOwnerChildBinSpawnRequest(
       {
         shimPath: binPath,
+        ...(sh === undefined ? {} : { sh }),
         args,
         env: ctx.env,
         cwd: ctx.cwd,
         isTTY: ctx.isTTY === true,
+        ...(ctx.terminalInput ? { stdinIsTTY: true } : {}),
         ...(ctx.stdoutIsFile === undefined ? {} : { stdoutIsFile: ctx.stdoutIsFile }),
         cols: ctx.cols,
         rows: ctx.rows,
@@ -91,6 +100,7 @@ export function createOwnerChildBinExecutor(
     const reservation = await reserveAdmission(req.shimPath);
     let handle: BinWorkerHandle;
     try {
+      admitOwnerChild(reservation, ctx.signal);
       hooks.onStart?.(req, ctx);
       const spawned = globalProcessManager.spawnWorker(
         req.shimPath,
@@ -108,6 +118,8 @@ export function createOwnerChildBinExecutor(
       handle = spawned;
     } catch (error) {
       reservation.abortBeforeSpawn(error);
+      if (ctx.signal?.aborted && error === ctx.signal.reason)
+        return { code: null, signal: 'SIGTERM' };
       throw error;
     }
     const physicalExit = observeOwnerChildExit(handle);
@@ -133,4 +145,11 @@ export function createOwnerChildBinExecutor(
     }
     return running;
   };
+  return Object.assign(
+    (path: string, args: string[], ctx: Parameters<BinExecutor>[2]) => start(path, args, ctx),
+    {
+      sh: (zero: string, args: string[], ctx: Parameters<BinExecutor>[2]) =>
+        start(isAbsolute(zero) ? zero : normalizePath(joinPath(ctx.cwd, zero)), args, ctx, zero),
+    },
+  );
 }

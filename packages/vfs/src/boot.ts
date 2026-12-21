@@ -1,90 +1,62 @@
 /**
- * Runtime backend selection for the VFS layer (ADR-0013).
+ * Runtime backend selection for the VFS layer (ADR-0013 via ADR-0072).
  *
  * Browser Worker realms with sync-access-handle capability prefer OPFS for
  * persistence; everything else (Node, main windows, unsupported browsers)
- * uses memory.
+ * uses memory. OPFS is a value the realm's starter hands in (`opfs-storage.ts`):
+ * this module imports none of it, so a realm started without it runs in memory.
  *
  * Realm-aware: even when OPFS is available on the main thread,
  * `OpfsFsSync` (sync side) only works inside a Worker — so wiring the
  * sync surface to OPFS must happen from the Worker that will call
- * `fs.readFileSync`, the same realm where `initBackend()` runs.
+ * `fs.readFileSync`, the same realm where `initializeBackend()` runs.
  */
 
 import type { OpfsLayoutIssue, ReplicaAdmissionEvent } from './opfs-replica-types.ts';
-import { OpfsFsSync } from './opfs-sync.ts';
-import { acquireOpfsRoot } from './opfs.ts';
-import { installMemoryFs, installOpfsFs } from './sync-mirror.ts';
+import type { OpfsStorage } from './opfs-storage.ts';
+import { type VfsStorageOptions, captureVfsStorageOptions } from './storage-options.ts';
+import { installMemoryFs } from './sync-mirror.ts';
 
-export interface VfsStorageOptions {
-  readonly namespace?: string;
-  readonly persistence?: 'required' | 'preferred' | 'ephemeral';
-}
+/** Why a realm whose starter left OPFS out is in memory, or refuses a storage request. */
+const OPFS_LEFT_OUT = "OPFS storage is not in this sandbox: add the 'opfs' capability";
 
-/** One literal native component; omission keeps the historical origin root. */
-export function validateStorageNamespace(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (
-    typeof value !== 'string' ||
-    value.trim().length === 0 ||
-    /[\0/\\]/.test(value) ||
-    value === '.' ||
-    value === '..'
-  )
-    throw new TypeError('storage.namespace must be one non-empty literal OPFS directory component');
-  return value;
-}
-
-export function captureVfsStorageOptions(value: unknown): VfsStorageOptions | undefined {
-  if (value === undefined) return undefined;
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Object.getPrototypeOf(value) !== Object.prototype
-  )
-    throw new TypeError('storage must be a plain object');
-  const fields = Object.getOwnPropertyDescriptors(value);
-  if (
-    Reflect.ownKeys(fields).some((key) => key !== 'namespace' && key !== 'persistence') ||
-    Object.values(fields).some((field) => !('value' in field))
-  )
-    throw new TypeError('storage has unsupported fields');
-  const namespace = validateStorageNamespace(fields.namespace?.value);
-  const persistence: unknown =
-    fields.persistence?.value === undefined ? 'preferred' : fields.persistence.value;
-  if (persistence !== 'required' && persistence !== 'preferred' && persistence !== 'ephemeral')
-    throw new TypeError('storage.persistence must be required, preferred or ephemeral');
-  return Object.freeze({ persistence, ...(namespace === undefined ? {} : { namespace }) });
-}
-
-/**
- * Returns `'opfs'` when this realm can host the paired sync OPFS backend,
- * otherwise `'memory'`. Pure — touches no global state.
- */
-export function detectVfsBackend(): 'opfs' | 'memory' {
-  return OpfsFsSync.isSupported() ? 'opfs' : 'memory';
+/** A storage request no backend of this realm can meet. */
+function storageCapabilityError(message: string): Error {
+  return Object.assign(new Error(message), {
+    name: 'StorageCapabilityError',
+    code: 'ERR_STORAGE_CAPABILITY',
+  });
 }
 
 /**
  * Wires the active backend in one call; both `syncMirror()` and
  * `asyncVfs()` then point at the selected (OPFS- or memory-paired) backend.
+ * `opfs` is the realm's OPFS storage, or `undefined` when its starter left it out: then any
+ * storage request but `ephemeral` throws `StorageCapabilityError` naming the `opfs` capability, and
+ * no request at all runs in memory with that text as `reason`.
  */
 export async function initializeBackend(
+  opfs: OpfsStorage | undefined,
   options?: VfsStorageOptions,
   onAdmission?: (event: ReplicaAdmissionEvent) => void,
-): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue }> {
+): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue; reason?: string }> {
   const storage = captureVfsStorageOptions(options);
   if (storage?.persistence === 'ephemeral') {
     installMemoryFs();
     return { backend: 'memory' };
   }
-  const choice = detectVfsBackend();
+  if (opfs === undefined) {
+    if (storage !== undefined) throw storageCapabilityError(OPFS_LEFT_OUT);
+    installMemoryFs();
+    return { backend: 'memory', reason: OPFS_LEFT_OUT };
+  }
+  const choice = opfs.isSupported() ? 'opfs' : 'memory';
   let layoutIssue: OpfsLayoutIssue | undefined;
   if (choice === 'opfs') {
     const namespace = storage?.namespace;
     let root: FileSystemDirectoryHandle;
     try {
-      const origin = await acquireOpfsRoot();
+      const origin = await opfs.acquireRoot();
       root =
         namespace === undefined
           ? origin
@@ -100,31 +72,20 @@ export async function initializeBackend(
         },
       );
     }
-    if (storage === undefined) await installOpfsFs(root);
-    else ({ layoutIssue } = await installOpfsFs(root, { layout: 'replica', onAdmission }));
+    if (storage === undefined) await opfs.install(root);
+    else ({ layoutIssue } = await opfs.install(root, { layout: 'replica', onAdmission }));
   } else {
     if (storage !== undefined) {
       const missingWritable =
         typeof FileSystemFileHandle !== 'undefined' &&
         typeof FileSystemFileHandle.prototype.createWritable !== 'function';
-      throw Object.assign(
-        new Error(
-          missingWritable
-            ? 'OPFS is unavailable: FileSystemFileHandle.createWritable is required'
-            : 'OPFS is unavailable in this realm',
-        ),
-        {
-          name: 'StorageCapabilityError',
-          code: 'ERR_STORAGE_CAPABILITY',
-        },
+      throw storageCapabilityError(
+        missingWritable
+          ? 'OPFS is unavailable: FileSystemFileHandle.createWritable is required'
+          : 'OPFS is unavailable in this realm',
       );
     }
     installMemoryFs();
   }
   return { backend: choice, ...(layoutIssue === undefined ? {} : { layoutIssue }) };
-}
-
-/** Stable public backend result; internal boot composition also retains diagnosis. */
-export async function initBackend(options?: VfsStorageOptions): Promise<'opfs' | 'memory'> {
-  return (await initializeBackend(options)).backend;
 }

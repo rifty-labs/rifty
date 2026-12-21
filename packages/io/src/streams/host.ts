@@ -1,0 +1,224 @@
+/** Root bindings for host-side kernel and net consumers. The isolate selects its own module. */
+import { readBuiltinUncached } from '../builtin-registry.ts';
+import { NotImplementedError } from '../errors.ts';
+import { captureHostStreams } from '../host-fetch.ts';
+import { primordials } from '../primordials/node-primordials.ts';
+import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
+import type * as standalone from './index.ts';
+// Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only what composes zlib loads.
+import { coreBindings } from './node/bindings.ts';
+import createNodeStreamCore from './node/generated/node-streams.js';
+import { createWebStreams } from './node/web.ts';
+import type { NodeZlibCore } from './zlib.ts';
+
+export type {
+  ReadableOptions,
+  ReadableFromWebOptions,
+  AsyncHelperOptions,
+  WritableOptions,
+  WritableFromWebOptions,
+  WriteChunk,
+  DuplexOptions,
+  DuplexFromWebOptions,
+  TransformOptions,
+} from './index.ts';
+export { bindChildPipeCallback, pipeTask } from './child-pipe-callback.ts';
+
+export type Readable = standalone.Readable;
+export type Writable = standalone.Writable;
+export type Duplex = standalone.Duplex;
+export type Transform = standalone.Transform;
+export type PassThrough = standalone.PassThrough;
+export type Stream = standalone.Stream;
+type Namespace = Record<string, unknown>;
+type Core = typeof standalone.default &
+  Namespace & { promises: Namespace & { pipeline: typeof standalone.pipelinePromise } };
+
+let web: ReturnType<typeof createWebStreams> | undefined;
+export function browserWebStreams(transfer: object) {
+  web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
+  captureHostStreams(web('internal/webstreams/readablestream'), rootCore.stream.isDisturbed);
+  const classes = web('stream/web');
+  for (const name of primordials.ObjectKeys(classes)) {
+    const ctor = classes[name] as { prototype: object };
+    preserveName(ctor, name);
+    // Node snapshots the class name into the tag during module evaluation.
+    if (primordials.ObjectGetOwnPropertyDescriptor(ctor.prototype, Symbol.toStringTag))
+      primordials.ObjectDefineProperty(ctor.prototype, Symbol.toStringTag, { value: name });
+  }
+  return web;
+}
+
+interface Files {
+  fs: object;
+  filePromises: object;
+  fileURLToPath(url: URL | string): string;
+}
+
+// Node exposes these names even when a bundler has renamed the bindings.
+// Set them once per core so a guest's subsequent redefinition survives.
+function preserveName(ctor: unknown, value: string): void {
+  primordials.ObjectDefineProperty(ctor as object, 'name', {
+    __proto__: null,
+    value,
+  } as PropertyDescriptor);
+}
+
+export function createHostStreams(
+  process: object | undefined,
+  files: () => Files,
+  invoke?: (run: () => void) => void,
+) {
+  const bindings = coreBindings();
+  const bind = (id: string) => {
+    if (web && id.startsWith('internal/webstreams/')) return web(id);
+    if (id === 'url') return { fileURLToPath: files().fileURLToPath };
+    if (id === 'fs') return files().fs;
+    if (id === 'internal/fs/promises') return files().filePromises;
+    if (id === 'internal/process/task_queues' && invoke) {
+      const tasks = bindings.bind(id) as { queueMicrotask: typeof queueMicrotask };
+      return { queueMicrotask: (run: () => void) => tasks.queueMicrotask(() => invoke(run)) };
+    }
+    return bindings.bind(id);
+  };
+  const coreProcess = streamProcess(process as HostProcess | undefined);
+  const load = createNodeStreamCore(bindings.internalBinding, bind, coreProcess);
+  const stream = load('stream') as Core;
+  preserveName(stream.Stream, 'Stream');
+  preserveName(stream.Readable, 'Readable');
+  preserveName(stream.Writable, 'Writable');
+  preserveName(stream.Duplex, 'Duplex');
+  preserveName(stream.Transform, 'Transform');
+  preserveName(stream.PassThrough, 'PassThrough');
+  preserveName((stream.Readable as unknown as Namespace).ReadableState, 'ReadableState');
+  preserveName((stream.Writable as unknown as Namespace).WritableState, 'WritableState');
+
+  let classes: Namespace | undefined;
+  return {
+    stream,
+    load,
+    childWebStreams(getZlib: () => object) {
+      if (!web) return;
+      const classes = web.compression(load, getZlib);
+      for (const name of primordials.ObjectKeys(classes)) preserveName(classes[name], name);
+      return { ...web('stream/web'), ...classes };
+    },
+    // What `createNodeZlib` runs Node's lib/zlib.js on, anew per call: the SDK reuses the root core
+    // across commands, and only the process registry may cache a zlib module.
+    zlibCore: { load, process: coreProcess } as NodeZlibCore,
+    get classes() {
+      if (!classes) {
+        classes = load('internal/fs/streams') as Namespace;
+        preserveName(classes.ReadStream, 'ReadStream');
+        preserveName(classes.WriteStream, 'WriteStream');
+      }
+      return classes;
+    },
+  };
+}
+// Builtin registration follows class evaluation. The process can be re-seeded
+// by the host. Node reads stdio and nextTick when it actually uses them.
+interface HostProcess {
+  platform: string;
+  stdout: unknown;
+  stderr: unknown;
+  noDeprecation?: boolean;
+  nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void;
+  emitWarning(...args: unknown[]): void;
+}
+let activeProcess: HostProcess | undefined;
+let rootFiles: Files | undefined;
+export function bindRootStreams(process: object, files: Files) {
+  activeProcess = process as HostProcess;
+  rootFiles = files;
+  return rootCore;
+}
+
+// A synchronous child can finish before its parent's first resume. If a
+// data listener throws, resume_ unwinds with the tail still in the buffer.
+// Deliver that tail on another parent turn, including the pending EOF.
+function parentTick(pipe: Readable, run: () => void) {
+  queuePipeTask(pipe, enqueueMicrotask, () => {
+    const before = pipe.readableLength;
+    try {
+      run();
+    } catch (error) {
+      if (pipe.readableLength < before && pipe._readableState.flowing && !pipe.destroyed) {
+        parentTick(pipe, () => {
+          while (pipe._readableState.flowing && pipe.read() !== null) {}
+        });
+      }
+      throw error;
+    }
+  });
+}
+
+const enqueueMicrotask = globalThis.queueMicrotask;
+export function rootStreamTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
+  if (activeProcess) return activeProcess.nextTick(fn, ...args);
+  enqueueMicrotask(() => fn(...args));
+}
+
+function streamProcess(child?: HostProcess) {
+  return {
+    platform: child?.platform ?? 'linux',
+    // pipe() leaves the calling process’s stdio open, including from a root HTTP or zlib stream.
+    get stdout() {
+      return (child ?? readBuiltinUncached('process') ?? activeProcess)?.stdout;
+    },
+    get stderr() {
+      return (child ?? readBuiltinUncached('process') ?? activeProcess)?.stderr;
+    },
+    get noDeprecation() {
+      return (child ?? activeProcess)?.noDeprecation;
+    },
+    nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
+      // The generated readable schedules its work with (stream, state)
+      // or (state, stream). The transport owns the callback's lifetime.
+      const pipe = isChildPipe(args[0] as object)
+        ? args[0]
+        : isChildPipe(args[1] as object)
+          ? args[1]
+          : null;
+      if (pipe) return parentTick(pipe as Readable, () => fn(...args));
+      if (child) return child.nextTick(fn, ...args);
+      rootStreamTick(fn, ...args);
+    },
+    emitWarning(...args: unknown[]) {
+      const owner = child ?? activeProcess;
+      if (!owner) throw new NotImplementedError('process.emitWarning');
+      return owner.emitWarning(...args);
+    },
+  };
+}
+
+const rootCore = /* @__PURE__ */ createHostStreams(undefined, () => {
+  if (!rootFiles) throw new NotImplementedError('fs.streams');
+  return rootFiles;
+});
+export const Readable = rootCore.stream.Readable;
+export const Writable = rootCore.stream.Writable;
+export const Duplex = rootCore.stream.Duplex;
+export const Transform = rootCore.stream.Transform;
+export const PassThrough = rootCore.stream.PassThrough;
+export const Stream = rootCore.stream.Stream;
+// Only the public ESM helpers have callback-free overloads.
+function optionalCallback<T extends (...args: never[]) => unknown>(fn: T, key: string) {
+  return new Proxy(fn, {
+    apply(target, self, args) {
+      const call = typeof args.at(-1) === 'function' ? target : rootCore.stream.promises[key];
+      return Reflect.apply(call as T, self, args);
+    },
+  });
+}
+export const pipeline = /* @__PURE__ */ optionalCallback(rootCore.stream.pipeline, 'pipeline');
+export const finished = /* @__PURE__ */ optionalCallback(rootCore.stream.finished, 'finished');
+export const compose = rootCore.stream.compose;
+export const addAbortSignal = rootCore.stream.addAbortSignal;
+export const getDefaultHighWaterMark = rootCore.stream.getDefaultHighWaterMark;
+export const setDefaultHighWaterMark = rootCore.stream.setDefaultHighWaterMark;
+export const isReadable = rootCore.stream.isReadable;
+export const isWritable = rootCore.stream.isWritable;
+export const isErrored = rootCore.stream.isErrored;
+export const isDisturbed = rootCore.stream.isDisturbed;
+export const pipelinePromise = rootCore.stream.promises.pipeline;

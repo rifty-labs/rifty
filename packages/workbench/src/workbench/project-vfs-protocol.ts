@@ -18,7 +18,15 @@ import type {
   PathVersion,
   TreeRevision,
 } from '../glue/owner-vfs-protocol.ts';
-import type { VfsSnapshotFrame } from '../glue/vfs-snapshot-port.ts';
+import {
+  SNAPSHOT_EXCLUDE_DIRS,
+  SNAPSHOT_MAX_CONTENT_BYTES,
+  type VfsDirVersionsUpdate,
+  type VfsFileUpdate,
+  type VfsSnapshotEntry,
+  type VfsSnapshotFrame,
+  excludedPathAncestors,
+} from './project-vfs-contract.ts';
 
 export interface ProjectVfsSnapshotRequest {
   readonly type: 'workbench:project-vfs-snapshot-request';
@@ -64,7 +72,7 @@ export interface ProjectVfsStateMessage {
   readonly type: 'workbench:project-vfs-state';
   readonly fromTreeRevision: TreeRevision;
   readonly mutations: readonly ProjectVfsAppliedMutation[];
-  readonly frame: VfsSnapshotFrame;
+  readonly frame: VfsSnapshotFrame | VfsFileUpdate | VfsDirVersionsUpdate;
 }
 
 export interface ProjectVfsFatalMessage {
@@ -76,9 +84,11 @@ type FileEntry = Extract<OwnerVfsSnapshotEntry, { readonly kind: 'file' }>;
 
 export interface ProjectVfsDirectoryEntry {
   readonly path: string;
-  readonly kind: 'file' | 'dir';
+  readonly kind: 'file' | 'dir' | 'link';
   readonly size: number;
   readonly version: PathVersion;
+  /** Present exactly on a link: its target, verbatim (ADR-0596). */
+  readonly target?: string;
 }
 
 interface ProjectVfsReadFailure {
@@ -387,14 +397,94 @@ function inspectSnapshot(value: unknown): VfsSnapshotFrame {
   return snapshot as unknown as VfsSnapshotFrame;
 }
 
+function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
+  exact(
+    body,
+    ['type', 'root', 'ownerEpoch', 'treeRevision', 'entries'],
+    'owner project VFS file update',
+  );
+  inspectRevision(body);
+  if (body.treeRevision !== from + 1 || !Array.isArray(body.entries) || body.entries.length === 0) {
+    throw invalid('owner project VFS file update');
+  }
+  let parent = absolutePath(body.root, 'owner project VFS update root');
+  for (const [index, value] of body.entries.entries()) {
+    const entry = inspectSnapshotEntry(value);
+    if (entry.path.slice(0, entry.path.lastIndexOf('/')) !== parent) {
+      throw invalid('owner project VFS file update chain');
+    }
+    if (index === body.entries.length - 1) {
+      const inline = entry.size <= SNAPSHOT_MAX_CONTENT_BYTES;
+      if (entry.kind !== 'file' || inline !== (entry.content !== undefined)) {
+        throw invalid('owner project VFS file update leaf');
+      }
+    } else if (
+      entry.kind !== 'dir' ||
+      SNAPSHOT_EXCLUDE_DIRS.includes(entry.path.slice(parent.length + 1))
+    ) {
+      throw invalid('owner project VFS file update ancestor');
+    }
+    parent = entry.path;
+  }
+}
+
+function inspectDirVersionsUpdate(body: Record<string, unknown>, from: number) {
+  exact(
+    body,
+    ['type', 'root', 'ownerEpoch', 'treeRevision', 'entries'],
+    'owner project VFS dir versions',
+  );
+  inspectRevision(body);
+  const treeRevision = body.treeRevision as number;
+  if (treeRevision <= from || !Array.isArray(body.entries) || body.entries.length === 0) {
+    throw invalid('owner project VFS dir versions');
+  }
+  const root = absolutePath(body.root, 'owner project VFS dir versions root');
+  const seen = new Set<string>();
+  for (const value of body.entries) {
+    const entry = inspectSnapshotEntry(value);
+    const slash = entry.path.lastIndexOf('/');
+    const parent = entry.path.slice(0, slash);
+    const name = entry.path.slice(slash + 1);
+    if (
+      entry.kind !== 'dir' ||
+      seen.has(entry.path) ||
+      SNAPSHOT_EXCLUDE_DIRS.includes(name) ||
+      (parent !== root && !seen.has(parent))
+    ) {
+      throw invalid('owner project VFS dir versions entry');
+    }
+    seen.add(entry.path);
+  }
+  return {
+    treeRevision,
+    checkEndpoint(path: string) {
+      const ancestors = excludedPathAncestors(root, path);
+      if (ancestors === null || ancestors.some((dir) => !seen.has(dir))) {
+        throw invalid('owner project VFS dir versions mutation path');
+      }
+    },
+  };
+}
+
 function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
   exact(frame, ['type', 'fromTreeRevision', 'mutations', 'frame'], 'owner project VFS state');
   const fromTreeRevision = nonNegativeInteger(
     frame.fromTreeRevision,
     'owner project VFS state prior revision',
   );
-  const snapshot = inspectSnapshot(frame.frame);
-  if (snapshot.treeRevision < fromTreeRevision) throw invalid('owner project VFS state revision');
+  const body = record(frame.frame, 'owner project VFS state body');
+  if (body.type === 'file-update') {
+    if (!Array.isArray(frame.mutations) || frame.mutations.length !== 0) {
+      throw invalid('owner project VFS file update mutations');
+    }
+    inspectFileUpdate(body, fromTreeRevision);
+    return frame as unknown as ProjectVfsStateMessage;
+  }
+  const dirs =
+    body.type === 'dir-versions' ? inspectDirVersionsUpdate(body, fromTreeRevision) : null;
+  const targetRevision = dirs?.treeRevision ?? inspectSnapshot(body).treeRevision;
+  if (targetRevision < fromTreeRevision) throw invalid('owner project VFS state revision');
   if (!Array.isArray(frame.mutations)) throw invalid('owner project VFS state mutations');
 
   let priorRevision = fromTreeRevision;
@@ -407,33 +497,45 @@ function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
     if (
       treeRevision <= fromTreeRevision ||
       treeRevision < priorRevision ||
-      treeRevision > snapshot.treeRevision
+      treeRevision > targetRevision
     ) {
       throw invalid('owner project VFS applied mutation revision');
     }
     priorRevision = treeRevision;
     switch (mutation.kind) {
-      case 'rename':
+      case 'rename': {
         exact(
           mutation,
           ['kind', 'treeRevision', 'sourcePath', 'targetPath'],
           'owner project VFS rename mutation',
         );
-        absolutePath(mutation.sourcePath, 'owner project VFS rename mutation source');
-        absolutePath(mutation.targetPath, 'owner project VFS rename mutation target');
+        const sourcePath = absolutePath(
+          mutation.sourcePath,
+          'owner project VFS rename mutation source',
+        );
+        const targetPath = absolutePath(
+          mutation.targetPath,
+          'owner project VFS rename mutation target',
+        );
+        dirs?.checkEndpoint(sourcePath);
+        dirs?.checkEndpoint(targetPath);
         break;
-      case 'remove':
+      }
+      case 'remove': {
         exact(
           mutation,
           ['kind', 'treeRevision', 'path', 'recursive'],
           'owner project VFS remove mutation',
         );
-        absolutePath(mutation.path, 'owner project VFS remove mutation path');
+        const path = absolutePath(mutation.path, 'owner project VFS remove mutation path');
         if (typeof mutation.recursive !== 'boolean') {
           throw invalid('owner project VFS remove mutation recursive');
         }
+        dirs?.checkEndpoint(path);
         break;
+      }
       case 'reset':
+        if (dirs) throw invalid('owner project VFS dir versions reset mutation');
         exact(mutation, ['kind', 'treeRevision', 'rootPath'], 'owner project VFS reset mutation');
         absolutePath(mutation.rootPath, 'owner project VFS reset mutation root');
         break;
@@ -450,7 +552,7 @@ function inspectFatal(frame: Record<string, unknown>): ProjectVfsFatalMessage {
   return frame as unknown as ProjectVfsFatalMessage;
 }
 
-function inspectSnapshotEntry(value: unknown): void {
+function inspectSnapshotEntry(value: unknown): VfsSnapshotEntry {
   const entry = record(value, 'owner project VFS snapshot entry');
   if (entry.kind === 'dir') {
     exact(entry, ['path', 'kind', 'size', 'version'], 'owner project VFS snapshot directory');
@@ -472,10 +574,13 @@ function inspectSnapshotEntry(value: unknown): void {
     } else if (entry.contentOmitted !== 'size-cap') {
       throw invalid('owner project VFS snapshot omission');
     }
+  } else if (entry.kind === 'link') {
+    inspectLinkEntry(entry, 'owner project VFS snapshot link');
   } else {
     throw invalid('owner project VFS snapshot entry kind');
   }
   inspectCommonEntry(entry);
+  return entry as unknown as VfsSnapshotEntry;
 }
 
 function inspectOwnerSnapshotEntry(value: unknown): OwnerVfsSnapshotEntry {
@@ -487,11 +592,21 @@ function inspectOwnerSnapshotEntry(value: unknown): OwnerVfsSnapshotEntry {
     exact(entry, ['path', 'kind', 'size', 'content', 'version'], 'owner project VFS owner file');
     const content = bytes(entry.content, 'owner project VFS owner file content');
     if (content.byteLength !== entry.size) throw invalid('owner project VFS owner file size');
+  } else if (entry.kind === 'link') {
+    inspectLinkEntry(entry, 'owner project VFS owner link');
   } else {
     throw invalid('owner project VFS owner entry kind');
   }
   inspectCommonEntry(entry);
   return entry as unknown as OwnerVfsSnapshotEntry;
+}
+
+/** A link entry: its verbatim target and that target's UTF-8 size (ADR-0596). */
+function inspectLinkEntry(entry: Record<string, unknown>, label: string): void {
+  exact(entry, ['path', 'kind', 'size', 'version', 'target'], label);
+  const target = nonEmptyString(entry.target, `${label} target`);
+  if (target.includes('\0')) throw invalid(`${label} target`);
+  if (new TextEncoder().encode(target).byteLength !== entry.size) throw invalid(`${label} size`);
 }
 
 function inspectCommonEntry(entry: Record<string, unknown>): void {
@@ -537,8 +652,9 @@ function inspectReadDirectoryResult(frame: Record<string, unknown>): ProjectVfsR
     if (!Array.isArray(frame.entries)) throw invalid('owner project VFS directory entries');
     for (const value of frame.entries) {
       const entry = record(value, 'owner project VFS directory entry');
-      exact(entry, ['path', 'kind', 'size', 'version'], 'owner project VFS directory entry');
-      if (entry.kind !== 'file' && entry.kind !== 'dir') {
+      if (entry.kind === 'link') inspectLinkEntry(entry, 'owner project VFS directory link');
+      else exact(entry, ['path', 'kind', 'size', 'version'], 'owner project VFS directory entry');
+      if (entry.kind !== 'file' && entry.kind !== 'dir' && entry.kind !== 'link') {
         throw invalid('owner project VFS directory entry kind');
       }
       if (entry.kind === 'dir' && entry.size !== 0) {

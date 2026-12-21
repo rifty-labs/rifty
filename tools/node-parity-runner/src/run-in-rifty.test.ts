@@ -1,5 +1,5 @@
 import { BroadcastChannel, Worker } from 'node:worker_threads';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   KERNEL_SYNC_CALL_KEY,
   getKernelWorkerUrl,
@@ -14,6 +14,7 @@ import {
 } from '../../../packages/runtime-js/src/builtins/process.ts';
 import { asyncVfs, syncMirror } from '../../../packages/vfs/src/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
+import evalCase from '../cases/process/eval-exit-lifecycle.case.ts';
 import workerEnvCase from '../cases/worker_threads/env-semantics.case.ts';
 import {
   NODE_CLI_EVAL_TRANSIENT_DECODER_BYTES,
@@ -88,6 +89,15 @@ const PHYSICAL_STDIO_ORDER_OUTPUT = `${JSON.stringify({
   signal: null,
 })}\n`;
 
+function expectNoWorkerStart(): void {
+  const started = vi.fn();
+  process.on('worker', started);
+  onTestFinished(() => {
+    process.off('worker', started);
+    expect(started).not.toHaveBeenCalled();
+  });
+}
+
 describe('runInRifty', () => {
   it(
     'accepts the configured atomic node-entry bootstrap in physical Worker mode',
@@ -122,7 +132,7 @@ describe('runInRifty', () => {
   it(
     // Production publishes it in every kernel Worker (kernel worker-entry.ts, no-coi-child-worker.ts):
     // a program's own child_process lookup and `/bin/sh` read through it (parity nested-command).
-    'publishes the kernel sync API in a program physical Worker, as production',
+    'publishes the kernel sync API and output seal in a program physical Worker, as production',
     async () => {
       const stdout = await runInRifty({
         kind: 'child-worker',
@@ -130,8 +140,11 @@ describe('runInRifty', () => {
         cwd: '/project',
         setup: {
           files: {
-            'project/sync-api-probe.cjs':
-              "process.stdout.write('sync-api:' + Object.hasOwn(globalThis, '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall') + '\\n');\n",
+            'project/sync-api-probe.cjs': `const spec = globalThis.__riftyProcessSpec__;
+              process.stdout.write('sync-api:' + Object.hasOwn(globalThis, '__riftyKernelSyncCall') + ':' + Object.hasOwn(globalThis, '__riftyKernelSyncBinaryCall') + '\\n');
+              spec.sealOutput();
+              try { spec.stdio.stdout.write(new Uint8Array([65])); }
+              catch (error) { if (error.code !== 'ERR_STREAM_WRITE_AFTER_END') throw error; }`,
           },
         },
         code: `
@@ -141,18 +154,54 @@ describe('runInRifty', () => {
           });
           let stdout = '';
           child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-          child.once('close', () => console.log(stdout.trim()));
+          child.once('close', code => console.log(stdout.trim(), code));
         `,
       });
 
-      expect(stdout).toBe('sync-api:true:true\n');
+      expect(stdout).toBe('sync-api:true:true 0\n');
     },
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
 
-  // physical: ≤ 3.8 s on EPYC 7763 (CI 2026-12-05/07, two scans: 30, 13 jobs), margin 2.6×: three
-  // disposable Worker boots (runInDisposableWorker), each checking its options inside the Worker.
+  it(
+    'completes microtask-throw-prints-before-error in a physical eval Worker',
+    async () => {
+      const stdout = await runInRifty({
+        kind: 'node-cli-eval',
+        code: '',
+        expectedPhysicalWorkers: 1,
+        nodeCliEval: {
+          sequential: [
+            {
+              label: 'microtask-throw-prints-before-error',
+              nodeArgv: ['-p', "queueMicrotask(()=>{throw new Error('microtask later')});42"],
+            },
+          ],
+          concurrent: [],
+        },
+      });
+
+      const results = JSON.parse(stdout) as Array<{
+        label: string;
+        stdout: string;
+        stderr: string;
+        code: number | null;
+        signal: string | null;
+      }>;
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        label: 'microtask-throw-prints-before-error',
+        stdout: '42\n',
+        code: 1,
+        signal: null,
+      });
+      expect(results[0]?.stderr).toContain('Error: microtask later');
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
+
   it('rejects every eval-only probe outside an eval physical child', async () => {
+    expectNoWorkerStart();
     await expect(
       runInRifty(workerEnvCase, {
         nodeCliEvalVfsProbe: {
@@ -167,9 +216,27 @@ describe('runInRifty', () => {
     await expect(
       runInRifty(workerEnvCase, { nodeCliEvalBootstrapFault: 'wrong-protocol' }),
     ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalBootstrapFault requires kind node-cli-eval');
-  }, 10_000);
+    await expect(
+      runInRifty(workerEnvCase, { nodeCliEvalPreEntryFault: 'quickjs-readiness-rejection' }),
+    ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
+  });
+
+  it('rejects mismatched preview and stdio options before Worker startup', async () => {
+    expectNoWorkerStart();
+    await expect(runInRifty(evalCase, { nodeCliEvalPreviewProbe: {} })).rejects.toThrow(
+      'RunInRiftyOptions.nodeCliEvalPreviewProbe must cover every node-cli-eval invocation',
+    );
+    const options = { physicalStdioDeliveryFault: 'stderr-before-two-stdout' } as const;
+    await expect(runInRifty({ kind: 'tty-resize', code: '' }, options)).rejects.toThrow(
+      'RunInRiftyOptions.physicalStdioDeliveryFault requires a physical Worker case',
+    );
+    await expect(runInRifty(workerEnvCase, options)).rejects.toThrow(
+      'RunInRiftyOptions.physicalStdioDeliveryFault requires exactly one physical Worker',
+    );
+  });
 
   it('rejects a global VFS carrier phase spanning multiple eval children', async () => {
+    expectNoWorkerStart();
     const invocation = (label: string) => ({
       label,
       nodeArgv: ['-e', ''],

@@ -129,9 +129,6 @@ export const STEPS: readonly Step[] = [
     inputs: { 'corrupt.zz': 'inputs' },
   },
 ];
-/** The map's verdict for every case: green after unit 3; one still red there is unit 4's measured wall. */
-export const GREEN_BY = 'expected green after unit 3 (runtime-js/zlib-node-lib-port)';
-
 const program = (name: string): Uint8Array => readFileSync(join(PROGRAMS, name));
 
 /** The step's workspace without its inputs: programs, closures, `package.json`, an empty `out/`. */
@@ -262,3 +259,14 @@ export const pinOf = (o: Observed, masks: readonly Mask[] = []): Pin => ({
   stderr: masked(o.stderr, masks),
   output: o.output,
 });
+
+// Fatal-report wrappers differ across hosts (ADR-0445). Compare the exception and exit.
+export const callbackThrow = "require('zlib').gzip('hello', () => { throw Error('cb-boom'); })";
+export const callbackFile = 'callback.cjs';
+export const callbackFiles = new Map([[callbackFile, Buffer.from(callbackThrow)]]);
+export function callbackOracle() {
+  const { stderr, exitCode, stdout } = inNode(callbackFiles, callbackFile, 'none');
+  const diagnostic = /^Error: cb-boom$/m.exec(stderr)?.[0];
+  if (exitCode !== 1 || !diagnostic) throw new Error(`Unexpected Node exit ${exitCode}: ${stderr}`);
+  return { diagnostic, exitCode, stdout };
+}

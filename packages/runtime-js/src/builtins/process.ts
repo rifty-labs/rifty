@@ -21,7 +21,7 @@ import {
   hasSpawnedWorker,
   markRealmExiting,
 } from '@riftydev/kernel';
-import { NotImplementedError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs/internal';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,
@@ -37,7 +37,6 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './loud-members.ts';
 import {
   type NodeEntryLaunch,
@@ -47,10 +46,12 @@ import {
 } from './node-entry-runtime-config.ts';
 import {
   attachNodeProcessBootstrapIdentity,
+  readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
@@ -62,9 +63,9 @@ import {
   isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
-import { type NodeStdin, makeStdinReader } from './process-stdin-reader.ts';
+import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
   applyTtyShape,
@@ -74,6 +75,7 @@ import {
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
+import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
 const NODE_PROCESS_TERMINAL_BOOTSTRAP = Symbol.for(
@@ -88,7 +90,8 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
+const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
+  [];
 // Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
 // 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
 let drainHead = 0;
@@ -137,10 +140,8 @@ function drainNextTicks(): void {
       // Node calls a tick callback plainly: its frame has no receiver name.
       reflectApply(item.fn, undefined, item.args);
     } catch (err) {
-      // Surface on the ACTIVE realm process (the one user code attached handlers
-      // to): the seeded NodeProcess in a kernel child, else the REPL singleton.
-      const active = (globalThis as { process?: unknown }).process;
-      const target = active instanceof NodeProcess ? active : riftyProcess;
+      // Guest code can replace globalThis.process, but not the installed lifecycle.
+      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
       // ADR-0445: the process is terminating — later ticks never run. An exit()
@@ -164,11 +165,24 @@ function ensureDrainScheduled(): void {
   }
 }
 
-function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
+}
+
+export function enqueueTick(
+  fn: (...args: unknown[]) => void,
+  args: unknown[],
+  owner?: { _exiting?: boolean },
+  invoke?: (run: () => void) => void,
+): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (isActiveProcessNodeExiting()) return;
-  nextTickQueue.push({ fn, args });
+  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  nextTickQueue.push(
+    invoke
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
+      : { owner, fn, args },
+  );
   ensureDrainScheduled();
 }
 
@@ -184,26 +198,7 @@ function chdir(dir: string): void {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   }
-  const target = normalizePath(isAbsolute(dir) ? dir : joinPath(currentCwd, dir));
-  let stat: { isDirectory: boolean };
-  try {
-    stat = syncMirror().statSync(target);
-  } catch (err) {
-    throw Object.assign(new Error(`ENOENT: no such file or directory, chdir '${dir}'`), {
-      code: 'ENOENT',
-      syscall: 'chdir',
-      path: target,
-      cause: err,
-    });
-  }
-  if (!stat.isDirectory) {
-    throw Object.assign(new Error(`ENOTDIR: not a directory, chdir '${dir}'`), {
-      code: 'ENOTDIR',
-      syscall: 'chdir',
-      path: target,
-    });
-  }
-  currentCwd = target;
+  currentCwd = chdirTarget(dir, currentCwd);
 }
 
 const monotonicNow = performance.now.bind(performance);
@@ -255,6 +250,7 @@ interface ProcessTerminalBootstrap {
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
+  readonly rawModeRefused?: boolean;
 }
 
 function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessTerminalBootstrap {
@@ -287,6 +283,7 @@ export { resetNodeProcessExit } from './process-lifecycle-events.ts';
  * `process instanceof require('events')` keeps working.
  */
 export class NodeProcess extends EventEmitter {
+  declare _exiting: boolean;
   declare emitWarning: EmitWarning;
   pid: number;
   ppid: number;
@@ -327,19 +324,26 @@ export class NodeProcess extends EventEmitter {
       // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
       // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
       const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
+      const request = (): void => {
+        this.#requestSelfExit(signal.exitCode, explicit);
+      };
+      // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
+      // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
       const evalLifecycleOwned = beginNodeEvalExplicitExit(
         signal,
         () => {
-          this.#requestSelfExit(signal.exitCode);
+          request();
           return signal;
         },
-        park !== null,
+        explicit && this.#awaitTermination !== null,
       );
-      if (!evalLifecycleOwned && this.#ipcPort !== null) this.#requestSelfExit(signal.exitCode);
+      if (!evalLifecycleOwned && this.#ipcPort !== null) request();
       // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    sealsExplicitExit: () => this.#sealOutput !== null,
+    explicitExitSent: () => this.#selfExitRequested === 'explicit',
     // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
     exitingChanged: (exiting) => {
       if (this.#awaitTermination !== null) markRealmExiting(exiting);
@@ -382,8 +386,9 @@ export class NodeProcess extends EventEmitter {
   #ipcPort: MessagePort | null = null;
   #ipcDisconnected = false;
   #controlClosed = false;
-  #selfExitRequested = false;
+  #selfExitRequested: 'explicit' | 'other' | null = null;
   #awaitTermination: (() => never) | null = null;
+  #sealOutput: (() => void) | null = null;
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -415,7 +420,7 @@ export class NodeProcess extends EventEmitter {
     attachNodeProcessExit(this, this.#exit);
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
-    defineNodeProcessBrand(this);
+    defineNodeProcessIdentity(this);
     Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
       value: (terminal: unknown): void => this.#applyTerminalBootstrap(terminal),
       enumerable: false,
@@ -474,6 +479,7 @@ export class NodeProcess extends EventEmitter {
       this.env = { ...spec.env };
       currentCwd = spec.cwd;
       this.#awaitTermination = spec.awaitTermination ?? null;
+      this.#sealOutput = spec.sealOutput ?? null;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
@@ -502,6 +508,7 @@ export class NodeProcess extends EventEmitter {
         });
         this.on('removeListener', this.#ipcReleaseHook);
       }
+      markTty(this, terminal, (frame) => this.#postControl(frame));
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -532,7 +539,7 @@ export class NodeProcess extends EventEmitter {
         'only process.kill(process.pid, "SIGUSR2") is implemented',
       );
     }
-    return this.#requestSelfSignal(signal);
+    return this.#postControl({ kind: 'control:self-signal', signal });
   };
 
   /** Host bridge: deliver terminal/process stdin into this realm's process. */
@@ -670,16 +677,17 @@ export class NodeProcess extends EventEmitter {
       throw new NotImplementedError('process.signal', `signal ${signal} is not implemented`);
     }
     if (this.listenerCount(signal) === 0) {
-      this.#requestSelfSignal(signal);
+      this.#postControl({ kind: 'control:self-signal', signal });
       return;
     }
     this.emit(signal);
   }
 
-  #requestSelfSignal(signal: string): boolean {
+  /** A closed or failing control channel drops the frame (and closes): `false`. */
+  #postControl(frame: IpcFrame): boolean {
     if (this.#controlClosed || this.#ipcPort === null) return false;
     try {
-      this.#ipcPort.postMessage({ kind: 'control:self-signal', signal } satisfies IpcFrame);
+      this.#ipcPort.postMessage(frame);
       return true;
     } catch {
       this.#closeControl();
@@ -687,7 +695,7 @@ export class NodeProcess extends EventEmitter {
     }
   }
 
-  #requestSelfExit(code: number): void {
+  #requestSelfExit(code: number, explicit = false): void {
     if (this.#controlClosed || this.#ipcPort === null) {
       throw new Error('process exit requires an active control port');
     }
@@ -695,11 +703,12 @@ export class NodeProcess extends EventEmitter {
     if (this.#selfExitRequested) return;
     try {
       this.#ipcPort.postMessage({ kind: 'control:self-exit', code } satisfies IpcFrame);
-      this.#selfExitRequested = true;
+      this.#selfExitRequested = explicit && this.#sealOutput ? 'explicit' : 'other';
     } catch (error) {
       this.#closeControl();
       throw error;
     }
+    if (explicit) this.#sealOutput?.();
   }
 
   #receiveControlFrame(value: unknown): IpcFrame | null {
@@ -749,6 +758,7 @@ export class NodeProcess extends EventEmitter {
       throw new RangeError(`TTY resize must use positive integer cells; received ${cols}x${rows}`);
     }
     this.#latestTtyControlSize = { cols, rows };
+    setTtyScreen(this, cols, rows);
     let changed = false;
     for (const stream of this.#stdoutIsFile ? [this.stderr] : [this.stdout, this.stderr]) {
       if (!stream.isTTY || (stream.columns === cols && stream.rows === rows)) continue;
@@ -763,7 +773,8 @@ export class NodeProcess extends EventEmitter {
   #applyTerminalBootstrap(terminal: unknown): void {
     const snapshot = snapshotNodeEntryTerminalBootstrap(terminal, 'process terminal bootstrap');
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
-    this.stdin.isTTY = snapshot.stdinIsTTY;
+    shapeStdinTty(this.stdin, snapshot.stdinIsTTY);
+    markTty(this, { ...snapshot, ...size });
     if (snapshot.stdoutIsFile && !this.#stdoutIsFile) installLazyFileStdout(this);
     this.#stdoutIsFile = snapshot.stdoutIsFile === true;
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);

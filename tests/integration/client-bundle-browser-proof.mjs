@@ -103,7 +103,10 @@ export async function provePackedCompilerLoading(root, report) {
     );
     assert(!row.stderr.some((line) => line.includes('preload failed')), row.stderr.join(''));
     for (const path of row.requests.filter((path) => path.endsWith('.js'))) {
-      assert(artifact.eager.includes(path), `Unaccounted boot JS: ${path}`);
+      assert(
+        artifact.eager.includes(path) || startedBeside(artifact, path),
+        `Unaccounted boot JS: ${path}`,
+      );
     }
   }
   await withClientServer(root, async (browser, base) => {
@@ -204,7 +207,13 @@ export async function provePackedCompilerLoading(root, report) {
   return boot;
 }
 
-/** Readiness-joined import() is boot traffic too; Chromium is its authority. */
+/** What runs a program: asked for beside opening, before ready, never awaited by it (ADR-0620). */
+const startedBeside = (artifact, path) => artifact.runner?.eager.includes(path) === true;
+
+/**
+ * Readiness-joined import() is boot traffic too; Chromium is its authority. The runner is not:
+ * the start set is what ready waits for.
+ */
 export async function accountPackedBootRequests(root, report, boot) {
   for (const observation of boot.rows) {
     const artifact = report.rows.find((row) => row.name === observation.name);
@@ -212,7 +221,7 @@ export async function accountPackedBootRequests(root, report, boot) {
       await readFile(resolve(root, 'measure', artifact.name, 'metafile.json'), 'utf8'),
     );
     for (const path of observation.requests.filter((path) => path.endsWith('.js'))) {
-      if (artifact.eager.includes(path)) continue;
+      if (artifact.eager.includes(path) || startedBeside(artifact, path)) continue;
       const absolute = resolve(root, `.${path}`);
       const output = Object.entries(meta.outputs).find(
         ([name]) => resolve(root, name) === absolute,

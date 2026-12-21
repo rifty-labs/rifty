@@ -1,0 +1,1 @@
+- README §One namespace across tabs: host recipe to hand a `storage.namespace` between tabs over a `BroadcastChannel` (owner answers busy, or flushes and disposes; the asker's `createSandbox` waits for the writer guard), with measured release timings; run as is by the no-COI lane.

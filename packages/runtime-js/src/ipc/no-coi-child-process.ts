@@ -1,12 +1,19 @@
-import { EventEmitter, Readable, Writable, retireEventEmitterListeners } from '@riftydev/io';
+import {
+  EventEmitter,
+  type Readable,
+  type Writable,
+  inheritedPageHeapSizeLimit,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import { bindPortAsWritable, createChildOutput } from '@riftydev/kernel/internal';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
   snapshotChildEnvironment,
 } from '../builtins/child_process-worker.ts';
 import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts';
-import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
+import { resolveVmEngineName } from '../builtins/vm/engine-name.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { NO_COI_CHILD_NAME, openNoCoiChildRoute } from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';
@@ -55,23 +62,9 @@ export function spawnNoCoiChild(
   inbound.on('send', (payload) => control.port1.postMessage({ kind: 'ipc:message', payload }));
   inbound.on('disconnect-request', () => control.port1.postMessage({ kind: 'ipc:disconnect' }));
   inbound.on('signal', (signal) => control.port1.postMessage({ kind: 'control:signal', signal }));
-  const stdout = new Readable({ read() {} });
-  const stderr = new Readable({ read() {} });
-  const stdin = new Writable({
-    write(chunk, _encoding, callback) {
-      try {
-        // Its own bytes: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
-        input.port1.postMessage(chunk instanceof Uint8Array ? new Uint8Array(chunk) : chunk);
-        callback();
-      } catch (error) {
-        callback(error instanceof Error ? error : new Error(String(error)));
-      }
-    },
-    final(callback) {
-      input.port1.postMessage({ kind: 'stdin:eof' });
-      callback();
-    },
-  });
+  const stdout = createChildOutput();
+  const stderr = createChildOutput();
+  const stdin = bindPortAsWritable(input.port1);
   const handle: ProcessHandle = (() => {
     try {
       return globalProcessManager.spawn(
@@ -140,6 +133,7 @@ export function spawnNoCoiChild(
               worker.postMessage(
                 {
                   type: 'no-coi-child-init',
+                  pageHeapSizeLimit: inheritedPageHeapSizeLimit(),
                   transport,
                   pid: handle.pid,
                   ppid: parent.pid,

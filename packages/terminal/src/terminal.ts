@@ -13,11 +13,19 @@ import {
   type ITheme,
   Terminal,
 } from '@xterm/xterm';
+import {
+  type LineSegment,
+  cellWidth,
+  lineSegments,
+  nextSegment,
+  previousSegment,
+} from './cell-width.ts';
 import { classifyClipboardKey } from './clipboard-keys.ts';
 import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
+import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
 import type { TerminalStream } from './types.ts';
 
 import {
@@ -101,9 +109,13 @@ export interface TerminalRewriteRule {
 
 export type TerminalInputResult = number | undefined;
 
+/** `typeahead`: an interactive line's, for a host whose run reads this terminal. */
 export type TerminalInputHandler =
-  | ((line: string) => TerminalInputResult | Promise<TerminalInputResult>)
-  | ((line: string) => void);
+  | ((
+      line: string,
+      typeahead?: TerminalTypeahead,
+    ) => TerminalInputResult | Promise<TerminalInputResult>)
+  | ((line: string, typeahead?: TerminalTypeahead) => void);
 
 export interface TerminalCompletionItem {
   readonly value: string;
@@ -176,109 +188,6 @@ interface MutableCommandBlock {
   exitCode?: number;
   readonly startMarker: IMarker;
   endMarker?: IMarker;
-}
-
-interface LineSegment {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-  readonly cells: number;
-}
-
-function codePointSize(value: string, offset: number): number {
-  const code = value.codePointAt(offset);
-  return code != null && code > 0xffff ? 2 : 1;
-}
-
-function isCombiningMark(code: number): boolean {
-  return (
-    (code >= 0x0300 && code <= 0x036f) ||
-    (code >= 0x1ab0 && code <= 0x1aff) ||
-    (code >= 0x1dc0 && code <= 0x1dff) ||
-    (code >= 0x20d0 && code <= 0x20ff) ||
-    (code >= 0xfe20 && code <= 0xfe2f)
-  );
-}
-
-function isVariationSelector(code: number): boolean {
-  return (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef);
-}
-
-function isWideCodePoint(code: number): boolean {
-  return (
-    code >= 0x1100 &&
-    (code <= 0x115f ||
-      code === 0x2329 ||
-      code === 0x232a ||
-      (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
-      (code >= 0xac00 && code <= 0xd7a3) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe10 && code <= 0xfe19) ||
-      (code >= 0xfe30 && code <= 0xfe6f) ||
-      (code >= 0xff00 && code <= 0xff60) ||
-      (code >= 0xffe0 && code <= 0xffe6) ||
-      (code >= 0x1f000 && code <= 0x1faff) ||
-      (code >= 0x20000 && code <= 0x3fffd))
-  );
-}
-
-function segmentCellWidth(text: string): number {
-  let cells = 0;
-  for (let i = 0; i < text.length; i += codePointSize(text, i)) {
-    const code = text.codePointAt(i) ?? 0;
-    if (code === 0x200d || isCombiningMark(code) || isVariationSelector(code)) continue;
-    if (code === 0x09 || code === 0x0a) {
-      cells += 1;
-      continue;
-    }
-    cells += isWideCodePoint(code) ? 2 : 1;
-  }
-  return Math.max(cells, text.length > 0 ? 1 : 0);
-}
-
-function lineSegments(value: string): LineSegment[] {
-  const segments: LineSegment[] = [];
-  for (let i = 0; i < value.length; ) {
-    const start = i;
-    i += codePointSize(value, i);
-    while (i < value.length) {
-      const code = value.codePointAt(i) ?? 0;
-      if (isCombiningMark(code) || isVariationSelector(code)) {
-        i += codePointSize(value, i);
-        continue;
-      }
-      if (code === 0x200d && i + codePointSize(value, i) < value.length) {
-        i += codePointSize(value, i);
-        i += codePointSize(value, i);
-        continue;
-      }
-      break;
-    }
-    const text = value.slice(start, i);
-    segments.push({ start, end: i, text, cells: segmentCellWidth(text) });
-  }
-  return segments;
-}
-
-function previousSegment(value: string, offset: number): LineSegment | null {
-  let prev: LineSegment | null = null;
-  for (const segment of lineSegments(value)) {
-    if (segment.end > offset) break;
-    prev = segment;
-  }
-  return prev;
-}
-
-function nextSegment(value: string, offset: number): LineSegment | null {
-  for (const segment of lineSegments(value)) {
-    if (segment.end <= offset) continue;
-    return segment;
-  }
-  return null;
-}
-
-function cellWidth(value: string): number {
-  return lineSegments(value).reduce((sum, segment) => sum + segment.cells, 0);
 }
 
 function cursorLeft(cells: number): string {
@@ -436,7 +345,12 @@ export interface RiftyTerminalOptions {
    * REPL-only mode with no child process to kill.
    */
   onSignal?(signal: 'SIGINT'): void;
-  /** Raw stdin bytes received while a foreground command is running. */
+  /**
+   * Raw stdin bytes received while a foreground command is running. For a
+   * typed line's run Ctrl+C is one of them: the host's line discipline owns
+   * echo and signals (ADR-0619). An {@link RiftyTerminal.executeLine} run gets
+   * Ctrl+C as `onSignal`.
+   */
   onRawInput?(data: TerminalRawInput): void;
   /** Called after xterm changes its character-cell grid (fit or explicit resize). */
   onResize?(cols: number, rows: number): void;
@@ -545,7 +459,13 @@ export class RiftyTerminal {
   private resizeObserver: ResizeObserver | null = null;
   private promptActive = false;
   private busy = false;
+  /** The busy run is a typed line's: its host reads this terminal (ADR-0619). */
+  private busyReadsTerminal = false;
   private disposed = false;
+  private readonly typeahead = new TypeaheadQueue(
+    (key) => this.handleKey(key),
+    () => !this.busy && !this.disposed,
+  );
   /** Tracks whether the cursor is at column 0 (last output ended in a line
    *  break) so {@link writePrompt} re-draws bash-style — no blank row when the
    *  command's own output already ended the line. Mirrors the write queue
@@ -701,9 +621,10 @@ export class RiftyTerminal {
     this.restoreSnapshot(snapshot);
   }
 
+  /** An outside submission is no typed key: handed keys not replayed yet stay the prompt's. */
   async submitLine(line?: string): Promise<void> {
     if (line != null) this.replaceLine(line);
-    await this.handleEnter();
+    await this.executeBuffer(this.opts.onInput, true, false);
   }
 
   /** Present an externally owned command through the ordinary echo/input/busy lifetime. */
@@ -1028,12 +949,17 @@ export class RiftyTerminal {
    * not invoke this directly — let xterm route user input here.
    */
   async handleInput(data: string): Promise<void> {
+    if (this.busy || !this.typeahead.queueLive(data)) await this.handleKey(data);
+  }
+
+  private async handleKey(data: string): Promise<void> {
     const event = classifyKey(data);
 
-    // Ctrl+C runs even when `busy` — SIGINT must interrupt a running
-    // command. Other keys are dropped while awaiting `onInput`, matching
-    // line-mode TTY behaviour (no overlapping commands).
-    if (event.kind === 'ctrl-c') {
+    // At the prompt, or while a run that does not read this terminal is busy,
+    // Ctrl+C is the terminal's SIGINT. A typed line's run reads the terminal:
+    // there it is a key, which the host's line discipline turns into SIGINT
+    // (cooked) or delivers as `\x03` (raw), ADR-0619.
+    if (event.kind === 'ctrl-c' && !(this.busy && this.busyReadsTerminal && this.opts.onRawInput)) {
       this.handleCtrlC();
       return;
     }
@@ -1063,7 +989,7 @@ export class RiftyTerminal {
   private async dispatch(event: KeyEvent): Promise<void> {
     switch (event.kind) {
       case 'enter':
-        await this.handleEnter();
+        await this.executeBuffer(this.opts.onInput);
         return;
       case 'backspace':
         this.handleBackspace();
@@ -1412,13 +1338,10 @@ export class RiftyTerminal {
     return true;
   }
 
-  private async handleEnter(): Promise<void> {
-    await this.executeBuffer(this.opts.onInput);
-  }
-
   private async executeBuffer(
     execute: TerminalInputHandler,
     interactive = true,
+    typed = true,
   ): Promise<TerminalInputResult> {
     this.applyRewriteAtCursor();
     if (this.opts.inputValidator?.(this.buffer, this.cursorPos) === 'incomplete') {
@@ -1445,9 +1368,19 @@ export class RiftyTerminal {
       this.history.push(line);
       this.historyIdx = this.history.length;
     }
+    let handed: Uint8Array | undefined;
+    const typeahead: TerminalTypeahead | undefined = interactive
+      ? {
+          ahead: typed ? this.typeahead.takeRest() : new Uint8Array(0),
+          hand: (unread) => {
+            handed = unread;
+          },
+        }
+      : undefined;
     this.busy = true;
+    this.busyReadsTerminal = interactive;
     try {
-      const exitCode = await execute(line);
+      const exitCode = await execute(line, typeahead);
       this.finishCommandBlock(block, typeof exitCode === 'number' ? exitCode : undefined);
       return typeof exitCode === 'number' ? exitCode : undefined;
     } catch (error) {
@@ -1455,7 +1388,10 @@ export class RiftyTerminal {
       throw error;
     } finally {
       this.busy = false;
-      if (!this.disposed) this.writePrompt();
+      if (!this.disposed) {
+        this.writePrompt();
+        void this.typeahead.feed(handed);
+      }
     }
   }
 
@@ -1630,7 +1566,7 @@ export class RiftyTerminal {
       this.promptActive = true;
     }
     // When busy, the host's signal handler exits the running command; the
-    // busy=false transition in handleEnter redraws the prompt once
+    // busy=false transition in executeBuffer redraws the prompt once
     // `onInput` resolves.
   }
 
@@ -1928,7 +1864,7 @@ export class RiftyTerminal {
       case 'arrow-right':
       case 'end':
         this.reverseSearch = null;
-        await (event.kind === 'enter' ? this.handleEnter() : Promise.resolve());
+        await (event.kind === 'enter' ? this.executeBuffer(this.opts.onInput) : Promise.resolve());
         return;
       case 'reverse-search':
         this.updateReverseSearch(true);

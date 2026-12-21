@@ -11,14 +11,19 @@ on:
     types: [checks_requested]
   push:
     branches: [main]
+  # Browser probe (ADR-0588 correction 2026-12-19): `gh workflow run ci.yml --ref <branch>` runs
+  # build + the browser lanes on that head. Its verdict is the job `CI probe gate`: a run with
+  # no `CI gate`, so it neither admits to the queue nor blocks it.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's unfinished run. push/merge_group get a
+# A new push to a PR cancels that PR's unfinished run; a new probe of a branch cancels that
+# branch's unfinished probe (17 runners for a head no one reads). push/merge_group get a
 # per-run group: never cancelled, never queued behind another run.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +42,9 @@ jobs:
   # `build` runs beside the static stage; only e2e-deploy, which serves its
   # playground-dist, waits on it. A non-green build reds `CI gate` and withholds
   # e2e-deploy; the other heavy lanes never read its output (correction 2026-12-06b).
+  # Process-only diff (skills, process docs, backlog, ADRs, fragments): the static job runs the
+  # lanes that read those files (`pr:check --process`), build and every heavy lane skip
+  # (correction 2026-12-16).
   # One Node everywhere: 24.16.0, the exact executable node-cli eval oracle.
   # Root postinstall honors PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD; otherwise in CI it
   # downloads chromium only and a failed download fails the install.
@@ -52,6 +60,8 @@ jobs:
       # push only: id of the green `merge_group` run at this SHA (ci-change-scope.mjs queueProof);
       # empty = the full gate (also when change-scope dies: the lanes fail open)
       proof: ${{ steps.classify.outputs.proof }}
+      # 'true': every changed path a process file (ci-change-scope.mjs processOnly) — build skips
+      process: ${{ steps.classify.outputs.process }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,17 +82,30 @@ jobs:
   # same steps (the `static-steps` anchor, one definition) beside the lanes, and this job skips;
   # `CI gate` requires the one its event runs (correction 2026-12-07).
   lint-and-typecheck:
-    if: github.event_name != 'merge_group'
+    # a probe runs no static stage: its head's PR run has it
+    if: github.event_name != 'merge_group' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    outputs:
+      process: ${{ steps.scope.outputs.process }} # `CI gate` requires change-scope's class
     steps: &static-steps
       - uses: actions/checkout@v4
         with:
           # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
           # of base pins/modules — a blob HEAD lacks is fetched on demand), check:compat-drift
-          # (worktree vs index), internal-hosts/lockfile-registry (ls-files). Commits + trees
-          # suffice: blob:none, as the run lane.
+          # (worktree vs index), internal-hosts/lockfile-registry (ls-files), the scope step
+          # (base...head). Commits + trees suffice: blob:none, as the run lane.
           fetch-depth: 0
           filter: blob:none
+      # Process-only diff (ci-change-scope.mjs `processOnly`) → `pr:check --process`: the lanes
+      # that read process files. Classified here, not behind change-scope: product runs wait for
+      # nothing more. A push is never process-only; a failed classification is the full stage.
+      - id: scope
+        if: github.event_name != 'push'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
@@ -92,14 +115,21 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       # One lane list for this job, `build` and the local gate: STAGES in tools/checks/pr-check.mjs.
-      - run: pnpm pr:check --stage static
+      - run: pnpm pr:check ${{ steps.scope.outputs.process == 'true' && '--process' || '--stage static' }}
 
   static-queue:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
+    outputs:
+      process: ${{ steps.scope.outputs.process }}
     steps: *static-steps
 
   build:
+    needs: change-scope
+    # Process-only diff: no build lane reads a process file (pr-check.mjs PROCESS_BLIND). Off the
+    # critical path (node lanes wait on static, deploy finishes before the browser lanes): the wait
+    # costs no run. A dead change-scope (no output) runs it: fail open.
+    if: ${{ !cancelled() && needs.change-scope.outputs.process != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4 # shallow: no step reads history
@@ -135,7 +165,8 @@ jobs:
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
     # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Node lane: every PR run (draft or ready) and the queue's candidate; a push the queue
-    # proved (`proof`) skips it (ADR-0588).
+    # proved (`proof`) skips it (ADR-0588). A probe (`workflow_dispatch`) has no static stage
+    # and this condition takes its `skipped` as a go only on merge_group: no node lane there.
     if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
@@ -212,7 +243,7 @@ jobs:
     # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -314,7 +345,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
@@ -419,7 +450,7 @@ jobs:
     # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -476,7 +507,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
@@ -522,8 +553,50 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  browser-floor-chromium:
+    needs: [change-scope, lint-and-typecheck]
+    # Real Chromium 108 worker-realm ES2022 floor lane (ADR-0469; manager decision on PR #767).
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: floor-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright-floor-1.28.1
+          key: ${{ runner.os }}-${{ env.ImageOS }}-playwright-1.28.1-chromium
+      - if: steps.floor-cache.outputs.cache-hit != 'true'
+        run: node tools/floor-lane/ensure-chromium108.mjs
+      - run: node tools/ci/run-shard.mjs browser-floor 1/1 pnpm test:browser-floor
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-browser-floor
+          path: test-results
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ids-browser-floor-1
+          path: test-ids/*.json
+          if-no-files-found: warn
+          retention-days: 1
+          overwrite: true
+
   ci-gate:
-    name: CI gate
+    # A probe's verdict carries another name: a second `CI gate` check on the PR's head would
+    # stand in for the PR run's (the ruleset's required check, ci:report I4). A gate that never
+    # starts (cancelled run) is listed under this expression's raw text: `tools/ci/src/lanes.mjs`.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}
     # !cancelled() is false only for a cancelled run (superseded push): the gate
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —
     # a skipped required check would count as passed). A failed or individually
@@ -541,6 +614,7 @@ jobs:
       - e2e-deploy
       - browser-unit-chromium
       - no-coi-chromium
+      - browser-floor-chromium
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -566,7 +640,10 @@ jobs:
           DEPLOY_RESULT: ${{ needs.e2e-deploy.result }}
           BROWSER_UNIT_RESULT: ${{ needs.browser-unit-chromium.result }}
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
+          BROWSER_FLOOR_RESULT: ${{ needs.browser-floor-chromium.result }}
           EVENT: ${{ github.event_name }}
           PROOF: ${{ needs.change-scope.outputs.proof }}
+          PROCESS: ${{ needs.change-scope.outputs.process }}
+          STATIC_PROCESS: ${{ needs.lint-and-typecheck.outputs.process || needs.static-queue.outputs.process }}
           TEST_IDS_DIR: test-ids
         run: node tools/checks/ci-gate.mjs

@@ -10,6 +10,29 @@ code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, pa
 
 ## Context
 
+**Warm CommonJS require** (PR #869, reproduced on base `cbd0b7bcc`).
+With `dep.cjs` containing `module.exports = 42;`, run `node main.cjs`:
+
+```js
+const first = require('./dep.cjs');
+const iterator = Array.prototype[Symbol.iterator];
+let second;
+try {
+  Array.prototype[Symbol.iterator] = () => { throw Error('guest iterator'); };
+  second = require('./dep.cjs');
+} finally {
+  Array.prototype[Symbol.iterator] = iterator;
+}
+console.log(first, second);
+```
+
+Node v24.16.0 prints `42 42`. Rifty's parity runner (same code, `patchesSharedRealm: true`,
+`dep.cjs` in `setup.files`) throws `Error: guest iterator` on the second require.
+Before the cache lookup, the caller stat reaches `MemoryFsSync.statSyncOrNull` →
+`normalizeAbsolute` → `packages/vfs/src/path.ts:19` (`normalizePath` iterates the split path).
+
+COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural exit of a direct guest leaf, as on explicit exit before #825.
+
 **A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
 stream-core differential's `p1`): `globalThis.queueMicrotask = () => {}` after load → rifty's
 `process.nextTick` schedules its drain with the live global (`builtins/process.ts`
@@ -78,8 +101,8 @@ output, exit 0). `console.ts`'s own maps and argument pass read captures too. Le
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
 (`distribution/reference/isolate-host-exit-differential.md`, `poison:*`). Left: the fatal report's text (a replaced
-`Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw,
-or — the array iterator inside a timer — the run times out; `main` the same), the emitter (`exit()` under a replaced
+`Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw),
+the emitter (`exit()` under a replaced
 `Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
@@ -112,8 +135,9 @@ captured); `Function.prototype.bind = function () { throw new Error('b') }; cons
 `process.stdout.write`, `1`/exit 0 and a timer's `2`/exit 0 as Node — corpus rows
 `bind-thrower-then-log`, `bind-thrower-then-timer`; through `console.log` Node prints nothing,
 its console dropping the line with `bind` replaced, while rifty's prints `1`); `setTimeout((a) => { process.stdout.write(String(a) + '\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}`
-→ prints `undefined`, Node `arg` (the runtime timer wrapper spreads its
-arguments). The isolate host's own tail keeps only the captures that hold
+→ printed `undefined`, Node `arg`. PR #830: timer dispatch uses captured `Reflect.apply` and prints `arg`.
+The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node.
+That row and `poison:rejection/arrayIterator` in `-e` now exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
 shared with the browser realms. Parts of
 runtime-js already capture primordials (`reflectApplyPrimordial` in
@@ -275,6 +299,50 @@ assign to read only property 'name'` instead of being built. Fixed for
 vfs `errors.ts` (`VfsError`, its `NotImplementedError`), runtime-wasi
 `syscalls/shared.ts` (`WasiExit`), kernel `ipc/sab-ring.ts`, `ipc/sync-rpc.ts`.
 
+**Descriptor literals with a prototype** (PR #940 review rounds 2–3, 2026-12-19, Node v24.16.0; the
+keepalive row above is the same class). A descriptor or options literal built after guest code
+inherits the guest's `Object.prototype`: an own `value` beside an inherited `get`/`set` (or the
+reverse) makes `defineProperty` throw `TypeError: Invalid property descriptor`, an inherited
+`writable`/`enumerable`/`configurable` changes the attributes. Node's lib conventionally passes
+`{ __proto__: null, … }`, not everywhere: streams' `makeBitMapDescriptor` does not, so `node -e` with
+`Object.prototype.value` set fails in Node itself at `internal/streams/readable` (a file run with
+streams not yet loaded does not). Three sites, each reproduced against live Node (file runs) and
+fixed in #940 with a null prototype (io `absent-builtins.test.ts`):
+- io `absent-builtins.ts` outer accessor, made at a guest's first `require`: `Object.prototype.value`
+  set (tested; `.writable` the same by reading) → the `require` of any absent module threw
+  `TypeError` (Node loads the module);
+- the same file, an heir's write (`Object.create(https).request = 1`): `Object.prototype.get` set →
+  `TypeError` (Node defines the heir's property);
+- io `errors.ts` `NotImplementedError`'s `name`: `Object.prototype.get` or `.set` set → every throw
+  of io's `NotImplementedError` became that `TypeError`, its `feature` and hint lost (vfs's own class
+  assigns `name`, unaffected by this pollution).
+
+Candidates (rough, multi-line; load-time sites are safe and included):
+`rg -U --pcre2 -g '!*.test.ts' -g '!**/generated/**' 'define(?:Own)?Propert(?:y|ies)\w*\s*\([^;]*?,\s*\{(?![^}]*__proto__)' packages/io/src packages/runtime-js/src packages/isolate-guest/src`
+→ 180 matches in 84 files at `4c6de1d47` (22 already `__proto__: null`); largest clusters (72) in `module-loader/esm-*`,
+`builtins/process*.ts`, `vm/membrane.ts`, `fs-members.ts`, isolate `entry.ts`/`web-shim.ts`.
+Design option, not decided (class-kill rather than another point fix: the class came back on a new
+path in #940's third round): a static check beside `check:primordials-only` that, over guest-reachable
+io/runtime-js/isolate-guest source, refuses a descriptor object literal without `__proto__: null`:
+the third argument of `defineProperty`/`Reflect.defineProperty`, each value of the property map of
+`defineProperties`/`Object.create` (the map's own prototype does not matter), with an allowlist for
+load-time captures. Open: what "guest-reachable" is
+for a lint (a file list, as `primordials-only`, or every prod file), and whether a sweep of the
+existing sites rides the check's PR.
+
+**Module format classification and the import path** (PR #971, 2026-12-20, Node v24.16.0; rifty
+`createModuleLoader`). #971's own new reads take captured primordials (`hasEsmJob`,
+`isRefusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
+JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on main `7e50610dc`:
+- re-import of a loaded ES module with `WeakMap.prototype.get` deleted: `esmJobs.get is not a
+  function` (`esm-job-state.ts` `currentJob`); Node re-imports (`true`). Main the same;
+- `ModuleRegistry.get`/`set` (a `Map` behind every import and require), `defaultRequiredEsm.add`,
+  and `vfs/src/path.ts` / `layered-fs-sync.ts` string methods: with `String.prototype.slice` deleted
+  every import fails `p.slice is not a function` on main and head;
+- `resolved-module-read.ts` `kept.charCodeAt`, `text.replace` (BOM, shebang) at every read.
+Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
+fails (`exportNames.has is not a function`).
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
@@ -314,6 +382,19 @@ equal Node run from a timer; `TextEncoder.prototype.encode`, `%TypedArray%.proto
 promise is pending, rifty's loader also reads live intrinsics: `String.prototype.slice/indexOf/charCodeAt`,
 `RegExp.prototype.exec`, `Object.create` (acorn, the CJS lexer), `Map.prototype.get/set`, `Set.prototype.add` (module registry,
 static names), `Promise.prototype.then/finally` (`runNodeEntry`).
+
+ESM job preparation (2026-12-17, #891 review). With `m.mjs` containing `export default 42;`,
+`node entry.mjs` (v24.16.0) prints `42`. Shared-realm `createModuleLoader` over MemoryFsSync
+at both `791a4661d` and `3f772e3bd` throws `prepared getter` in `esm-job.ts:gatherDependencies`.
+`createEsmJob` leaves `prepared` inherited. Entry source:
+
+```js
+Object.defineProperty(Object.prototype, 'prepared', {
+  configurable: true, get() { throw Error('prepared getter'); }
+});
+try { console.log((await import('./m.mjs')).default); }
+finally { delete Object.prototype.prepared; }
+```
 
 Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 15 rows differ, each loud: the three of io's `Buffer`, and rifty's
 `fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`, `Promise.prototype.then`,

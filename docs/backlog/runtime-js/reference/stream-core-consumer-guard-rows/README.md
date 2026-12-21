@@ -26,7 +26,7 @@ added C17–C27. Hosts: IP in-process (parity runner), ISO isolate guest, WB Wor
 | C8 | `IncomingMessage`, `IncomingMessageFromFetch` | `net/http/request.ts:229,272` | IP, WB, SDK |
 | C9 | `ServerResponse` (`EventEmitter`, Promise `write`) | `net/http/response.ts:40,259` | IP, WB, SDK |
 | C10 | `ClientRequest` (plain `EventEmitter` object) | `net/http/server.ts:297,622-660` | IP, WB, SDK |
-| C11 | `req.socket`/client `res.socket` `PortRegistrySocket` | `net/http/request.ts:90,280` | IP, WB, SDK |
+| C11 | `req.socket`/`res.socket` (`PortRegistrySocket`/`ClientSocket`, Duplex) | `net/http/request.ts:90,280` | IP, WB, SDK |
 | C12 | upgrade sockets: server `WebSocketUpgradeSocket`, client `WebSocketClientSocket` | `net/http/upgrade-socket.ts:49,59-61,383` | IP, WB, SDK |
 | C13 | `process.stdout`/`stderr` | `process-stdio-writer.ts:18` | all |
 | C14 | `process.stdin` (loud `pipe`/`read`/iterator) | `process-stdin-reader.ts:28` | all |
@@ -41,7 +41,7 @@ added C17–C27. Hosts: IP in-process (parity runner), ISO isolate guest, WB Wor
 | C23 | request-body pump reads `readableLength`/`readableHighWaterMark`/`readableEnded`/`'readable'` | `net/http/request.ts:190-226` | IP, WB, SDK |
 | C24 | `crypto.createHash`/`createHmac`: plain classes, Node's are `Transform`s | `crypto.ts:13,50` | IP, WB, SDK |
 | C25 | WHATWG streams (`Response.body`, `Blob.stream()`, `stream/web`: the host's globals) under `pipeline`/`finished`/`fromWeb`/`toWeb` | `stream-web.ts:1-40` | IP, WB, SDK (Chromium's there); ISO loud (`web-shim.ts:399-427`) |
-| C26 | `net.Server` connection socket `HttpFramedSocket` (`EventEmitter`), driven by an in-program `http.get` to its port | `net/net.ts:36,99,160-205` | IP, WB, SDK |
+| C26 | `net.Server` connection socket `HttpFramedSocket` (`Duplex`), driven by an in-program `http.get` to its port | `net/net.ts:36,99,160-205` | IP, WB, SDK |
 | C27 | `net.Socket` constructible (`HttpFramedSocket`) | `net/net.ts:99` | IP, WB, SDK |
 | C28 | a Node `Readable` as a Fetch body (`Response`, `Request`; Fetch asks `stream.isDisturbed`) | `runtime-js/builtins/fetch/platform.ts:6` | IP, WB, SDK; ISO loud |
 
@@ -106,8 +106,8 @@ Node's pins are per stdin configuration (`CONSUMER_NODE`, `CONSUMER_NODE_STDIN_I
 In-process (IP): `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` — stdout only, under the
 runner's default bounds (a 1 s post-entry drain cap for in-realm kinds): pinned there are `g-gzip`,
 `g-process-stdio`, `g-process-stderr-pipeline`, `g-class-chain`, `g-http-upgrade`, `g-http-abort`,
-`g-web-streams`, `g-worker-stdio`, `g-child-release` (one outcome in 50 of 50 runs each). Not pinned, with the reason
-beside the skip: `g-child-stdio`, `g-http`, `g-net-server` — slow because rifty waits out its own
+`g-web-streams`, `g-worker-stdio`, `g-child-release` (one outcome in 50 of 50 runs each). `g-net-server` runs since the framed reply fix. Not pinned, with the reason
+beside the skip: `g-child-stdio`, `g-http` — slow because rifty waits out its own
 TIMEOUT rows (10 s / 3 s for events Node delivers at once: product gaps with owners, not a runner
 limit; an in-realm case that needs more than the 1 s cap has no declared bound,
 `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process. C1's same-realm `node` child has in-process

@@ -8,11 +8,18 @@
  * execution) without a Worker realm; the Worker transport is COI/e2e-only.
  */
 
+import type { KernelProcessSpec } from '@riftydev/kernel';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
-import { beginNodeEvalUnhandled, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import {
+  beginNodeEvalUnhandled,
+  handleRealmUncaughtError,
+  resetKeepalive,
+} from '../internal/event-loop-keepalive.ts';
+import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { createRequire } from './module.ts';
 import { parseBinLauncherTarget, runNodeEntry } from './node-entry.ts';
+import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 
 const g = globalThis as Record<string, unknown>;
 const originalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'process');
@@ -20,6 +27,7 @@ const originalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'p
 afterEach(() => {
   resetSyncMirror();
   resetKeepalive();
+  setActiveNodeProcessBootstrap(null);
   if (originalProcessDescriptor === undefined) Reflect.deleteProperty(globalThis, 'process');
   else Object.defineProperty(globalThis, 'process', originalProcessDescriptor);
 });
@@ -51,6 +59,77 @@ describe('runNodeEntry', () => {
     await new Promise((r) => setTimeout(r, 0)); // settle the shim's dynamic import
 
     expect(g.__cli).toBe(1);
+  });
+
+  // Node 24, `.bin/x -> ../x/cli.js` run as `node_modules/.bin/x a b`:
+  // {"file":"/node_modules/x/cli.js","lib":"lib","argv1":"/node_modules/.bin/x","args":["a","b"]}
+  it('runs a .bin link as npm writes it: the bin, main through its real path (ADR-0596)', async () => {
+    const vfs = new MemoryFsSync();
+    setSyncMirror(vfs);
+    vfs.loadFixture({
+      '/proj/node_modules/x/cli.js':
+        '#!/usr/bin/env node\nglobalThis.__linkBin = { file: __filename, lib: require("./lib/v.js") };\n',
+      '/proj/node_modules/x/lib/v.js': 'module.exports = "lib";\n',
+    });
+    vfs.mkdirSync('/proj/node_modules/.bin', { recursive: true });
+    vfs.symlinkSync('../x/cli.js', '/proj/node_modules/.bin/x');
+
+    await runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/x', cwd: '/proj', bin: true });
+
+    expect(g.__linkBin).toEqual({ file: '/proj/node_modules/x/cli.js', lib: 'lib' });
+  });
+
+  it('reads a launcher shim through a linked directory (store answers ELINK)', async () => {
+    const vfs = new MemoryFsSync();
+    setSyncMirror(vfs);
+    vfs.loadFixture({
+      '/real/node_modules/.bin/cli': "#!/usr/bin/env node\nimport('../widget/cli.js');\n",
+      '/real/node_modules/widget/cli.js': 'globalThis.__viaDirLink = 1;\n',
+    });
+    vfs.mkdirSync('/proj', { recursive: true });
+    vfs.symlinkSync('../real/node_modules', '/proj/node_modules');
+    g.__viaDirLink = 0;
+
+    await runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/cli', cwd: '/proj', bin: true });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(g.__viaDirLink).toBe(1);
+  });
+
+  it('refuses by name a .bin link to a non-node program (Linux would exec /bin/sh)', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/proj/node_modules/x/s.sh': '#!/bin/sh\necho sh-ran\n' });
+    vfs.mkdirSync('/proj/node_modules/.bin', { recursive: true });
+    vfs.symlinkSync('../x/s.sh', '/proj/node_modules/.bin/s');
+
+    await expect(
+      runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/s', cwd: '/proj', bin: true }),
+    ).rejects.toThrow(/runtime-js\.bin-launcher.*non-node program.*#!\/bin\/sh/);
+  });
+
+  // Declared (compat shell.md ⚠️, backlog shell/sh-executor-dash-differences «a regular node file in
+  // `.bin`»): Linux runs a regular `#!…node` file in `.bin` as node (live Node 24 below); the
+  // Workbench hands it here as a launcher and it is refused by name.
+  it('declared: refuses a regular node file in .bin that Node runs', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const text = '#!/usr/bin/env node\nconsole.log("pk ran")\n';
+    const dir = mkdtempSync(`${tmpdir()}/rifty-bin-`);
+    try {
+      mkdirSync(`${dir}/node_modules/.bin`, { recursive: true });
+      writeFileSync(`${dir}/node_modules/.bin/pk`, text, { mode: 0o755 });
+      const path = `${process.execPath.replace(/\/node$/, '')}:/usr/bin:/bin`;
+      const live = spawnSync('pk', [], { cwd: dir, env: { PATH: `node_modules/.bin:${path}` } });
+      expect(String(live.stdout)).toBe('pk ran\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/proj/node_modules/.bin/pk': text });
+    await expect(
+      runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/pk', cwd: '/proj', bin: true }),
+    ).rejects.toThrow(/runtime-js\.bin-launcher.*unrecognized node_modules\/\.bin launcher shim/);
   });
 
   it('runs a .bin launcher whose target is ESM', async () => {
@@ -313,6 +392,67 @@ describe('runNodeEntry', () => {
     expect(stderr).toHaveLength(1);
     expect(stderr[0]).toContain('Error: stdout failed');
     expect(exits).toEqual([1]);
+  });
+
+  it('direct eval fatal posts control:self-exit even with sealOutput and a competing queued exit', async () => {
+    const ipc = new MessageChannel();
+    const frames: unknown[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    let seals = 0;
+    let flushed: (() => void) | undefined;
+    ipc.port2.onmessage = (event) => {
+      if (event.data === 'flush') flushed?.();
+      else frames.push(event.data);
+    };
+    ipc.port2.start();
+    const flush = () =>
+      new Promise<void>((resolve) => {
+        flushed = resolve;
+        ipc.port1.postMessage('flush');
+      });
+    const spec: KernelProcessSpec = {
+      pid: 2,
+      ppid: 1,
+      argv: ['node', '-p', '42'],
+      env: {},
+      cwd: '/work',
+      stdio: {
+        stdout: { write: (bytes: Uint8Array) => stdout.push(new TextDecoder().decode(bytes)) },
+        stderr: { write: (bytes: Uint8Array) => stderr.push(new TextDecoder().decode(bytes)) },
+        stdin: new MessageChannel().port1,
+        ipc: ipc.port1,
+      },
+      sealOutput: () => {
+        seals++;
+      },
+    };
+    const proc = installNodeProcessShim(spec);
+    let competing: Promise<void> | undefined;
+    proc.once('exit', () => {
+      competing = Promise.resolve().then(() => {
+        expect(() => proc.exit(0)).toThrow();
+      });
+    });
+
+    await runNodeEntry({
+      kind: 'eval',
+      vfs: new MemoryFsSync(),
+      cwd: '/work',
+      source: '42',
+      print: true,
+      explicitCommonJs: false,
+    });
+    expect(handleRealmUncaughtError(new Error('microtask later'))).toBe(true);
+    await competing;
+    await Promise.resolve();
+    await Promise.resolve();
+    await flush();
+
+    expect(stdout).toEqual(['42\n']);
+    expect(stderr.join('')).toContain('Error: microtask later');
+    expect(seals).toBe(0);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 1 }]);
   });
 
   it('does not treat a plain script exported Promise as a process-lifecycle handle', async () => {

@@ -3,7 +3,7 @@ import {
   type WorkerEntryDescriptor,
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
@@ -15,6 +15,10 @@ export interface NodeEntryTerminalBootstrap {
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
+  /** No owner applies this process's terminal mode (a spawnSync child): raw mode throws. */
+  readonly rawModeRefused?: boolean;
+  /** A sh file's process (ADR-0618): no mode until `exec` makes it node (`startTtyMode`). */
+  readonly startAtExec?: boolean;
 }
 
 export interface NodeEntryRuntimeBinding {
@@ -24,6 +28,8 @@ export interface NodeEntryRuntimeBinding {
 
 export interface NodeEntryProgramLaunch {
   readonly kind: 'program';
+  /** A sh file's `$0` (ADR-0618): the Worker runs it first; its `exec` names the program. */
+  readonly sh?: string;
   readonly bin: boolean;
   readonly remoteFs: boolean;
   /** Public Node fork lane and its `serialization` (ADR-0448). Omitted and
@@ -296,6 +302,8 @@ const TERMINAL_FIELDS = [
   'stderrIsTTY',
   'cols',
   'rows',
+  'rawModeRefused',
+  'startAtExec',
 ] as const;
 
 /** Package-internal exact-own snapshot shared by entry and late process bootstraps. */
@@ -311,6 +319,8 @@ export function snapshotNodeEntryTerminalBootstrap(
   const stderrIsTTY = requiredOwnField(record, 'stderrIsTTY', owner);
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
+  const rawModeRefused = optionalOwnField(record, 'rawModeRefused');
+  const startAtExec = optionalOwnField(record, 'startAtExec');
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
@@ -320,6 +330,12 @@ export function snapshotNodeEntryTerminalBootstrap(
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),
+    ...(rawModeRefused === undefined
+      ? {}
+      : { rawModeRefused: booleanValue(rawModeRefused, 'rawModeRefused', owner) }),
+    ...(startAtExec === undefined
+      ? {}
+      : { startAtExec: booleanValue(startAtExec, 'startAtExec', owner) }),
   });
 }
 
@@ -331,6 +347,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       record,
       [
         'kind',
+        'sh',
         'bin',
         'remoteFs',
         'remoteFsRoot',
@@ -357,8 +374,13 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const terminal = optionalOwnField(record, 'terminal');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const sh = optionalOwnField(record, 'sh');
+    if (sh !== undefined && (typeof sh !== 'string' || sh === '')) {
+      throw new TypeError('node-entry bootstrap launch.sh must be a non-empty string');
+    }
     return Object.freeze({
       kind: 'program',
+      ...(sh === undefined ? {} : { sh }),
       bin,
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),

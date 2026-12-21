@@ -1,36 +1,28 @@
-/**
- * Single-segment glob matching (ADR-0091 part 2). Scope: ONE path segment —
- * `*` (any run incl. empty, never `/`), `?` (one non-`/` char), `[…]` char
- * class with ranges and `[!…]`/`[^…]` negation. NO `**`, NO braces, NO
- * multi-segment globbing. The dispatcher handles dir-prefix splitting and
- * dotfile rules; this module only answers "does this segment match this name".
- */
-
+/** One path segment. A backslash quotes the next character, including in a bracket expression. */
 import { escapeRegExp } from './_shared.ts';
 
-/** Metacharacters that, unescaped, make a string a glob pattern. */
-const GLOB_META = new Set(['*', '?', '[']);
-
 /**
- * `true` iff `s` contains an unescaped `*`, `?`, or `[`. A backslash escapes the
- * next char (so `\*` is a literal star and not a glob trigger).
+ * `true` iff `pattern` contains an unquoted, unescaped `*`, `?`, or complete `[…]`.
+ * Quoted characters are literal; an unquoted `\` escapes the next character.
  */
-export function hasGlobMeta(s: string): boolean {
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i]!;
+export function hasGlobMeta(pattern: string): boolean {
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]!;
     if (c === '\\') {
-      i++; // skip the escaped char
+      i++; // unquoted backslash escapes the next char
       continue;
     }
-    if (GLOB_META.has(c)) return true;
+    if (c === '*' || c === '?') return true;
+    if (c === '[' && findClassEnd(pattern, i) !== -1) return true;
   }
   return false;
 }
 
 /**
  * Translate ONE glob segment into an anchored RegExp source. `*` -> `[^/]*`,
- * `?` -> `[^/]`, `[…]` -> a char class (`!`/`^` negate). An unterminated `[`
- * is treated as a literal `[`. A backslash escapes the next char literally.
+ * `?` -> `[^/]`, `[…]` -> a char class (`!`/`^` negate when unquoted). An
+ * unterminated `[` is literal. Quoted characters are always literal; an
+ * unquoted `\` escapes the next char literally.
  */
 function segmentToRegExpSource(pattern: string): string {
   let src = '';
@@ -39,14 +31,12 @@ function segmentToRegExpSource(pattern: string): string {
   while (i < n) {
     const c = pattern[i]!;
     if (c === '\\') {
-      const next = pattern[i + 1];
-      if (next === undefined) {
-        src += '\\\\'; // trailing backslash → literal backslash
-        i++;
-      } else {
-        src += escapeRegExp(next);
-        i += 2;
-      }
+      const nextCp = pattern.codePointAt(i + 1);
+      // A dangling pattern escape (from an unquoted expansion) matches nothing.
+      if (nextCp === undefined) return '(?!)';
+      const next = String.fromCodePoint(nextCp);
+      src += escapeRegExp(next);
+      i += 1 + next.length;
       continue;
     }
     if (c === '*') {
@@ -62,12 +52,11 @@ function segmentToRegExpSource(pattern: string): string {
     if (c === '[') {
       const close = findClassEnd(pattern, i);
       if (close === -1) {
-        // Unterminated class — treat the `[` literally (bash behaviour).
         src += '\\[';
         i++;
         continue;
       }
-      src += classToRegExp(pattern.slice(i + 1, close));
+      src += classToRegExp(pattern, i + 1, close);
       i = close + 1;
       continue;
     }
@@ -78,40 +67,53 @@ function segmentToRegExpSource(pattern: string): string {
 }
 
 /**
- * Index of the `]` closing the class opened at `open` (`pattern[open] === '['`),
- * or -1 if none. A `]` as the FIRST class char is a literal member, not a close
- * (POSIX), as is a `]` right after a leading `!`/`^`.
+ * Index of the unquoted `]` closing the class opened at `open` (`pattern[open] === '['`),
+ * or -1 if none. A leading unquoted `]` (or right after unquoted `!`/`^`) is a literal member.
  */
 function findClassEnd(pattern: string, open: number): number {
   let i = open + 1;
-  if (pattern[i] === '!' || pattern[i] === '^') i++;
-  if (pattern[i] === ']') i++; // leading ] is a member
+  if (i < pattern.length && (pattern[i] === '!' || pattern[i] === '^')) {
+    i++;
+  }
+  if (i < pattern.length && pattern[i] === ']') {
+    i++; // leading unquoted ] is a member
+  }
   for (; i < pattern.length; i++) {
+    if (pattern[i] === '\\') {
+      i++;
+      continue;
+    }
     if (pattern[i] === ']') return i;
   }
   return -1;
 }
 
-/** Build a RegExp char-class source from the inside of a glob `[…]` (no brackets). */
-function classToRegExp(body: string): string {
+/** Build a RegExp char-class source from `pattern.slice(start, end)` honoring per-char quoting. */
+function classToRegExp(pattern: string, start: number, end: number): string {
+  let i = start;
   let negate = false;
-  let rest = body;
-  if (rest.startsWith('!') || rest.startsWith('^')) {
+  if (i < end && (pattern[i] === '!' || pattern[i] === '^')) {
     negate = true;
-    rest = rest.slice(1);
+    i++;
   }
+  const nextChar = (): string => {
+    if (pattern[i] === '\\' && i + 1 < end) {
+      i++;
+    }
+    const ch = String.fromCodePoint(pattern.codePointAt(i)!);
+    i += ch.length;
+    return ch;
+  };
   let inner = '';
-  let i = 0;
-  while (i < rest.length) {
-    const c = rest[i]!;
-    // Range a-z: keep as-is when both ends present and not a trailing dash.
-    if (rest[i + 1] === '-' && i + 2 < rest.length) {
-      inner += `${escapeClassChar(c)}-${escapeClassChar(rest[i + 2]!)}`;
-      i += 3;
+  while (i < end) {
+    const first = nextChar();
+    // Range a-z: only when `-` is unquoted and followed by an end char.
+    if (i + 1 < end && pattern[i] === '-') {
+      i++; // consume '-'
+      inner += `${escapeClassChar(first)}-${escapeClassChar(nextChar())}`;
       continue;
     }
-    inner += escapeClassChar(c);
-    i++;
+    inner += escapeClassChar(first);
   }
   // Exclude `/` from a negated class so `[^a]` never matches a path separator.
   return negate ? `[^/${inner}]` : `[${inner}]`;
@@ -127,5 +129,5 @@ function escapeClassChar(c: string): string {
  * name must match. `/` never matches `*`/`?`/`[…]` (single-segment scope).
  */
 export function matchSegment(pattern: string, name: string): boolean {
-  return new RegExp(segmentToRegExpSource(pattern)).test(name);
+  return new RegExp(segmentToRegExpSource(pattern), 'u').test(name);
 }

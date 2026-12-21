@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   type WorkerSpawnSpec,
   getKernelWorkerUrl,
   globalProcessManager,
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
+import { WorkerInput } from '@riftydev/kernel/internal';
 import { finalizeWorkerEntry } from '@riftydev/kernel/worker-entry';
 import {
   type InstallOptions,
@@ -19,6 +25,7 @@ import {
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { npmSource } from '../../../../tools/publishing/npm-image.mjs';
 import type { InstallFn } from '../glue/npm-shell-command.ts';
 import type { OwnerToPageFrame } from '../glue/pty-protocol.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -36,6 +43,13 @@ import {
   type PlaygroundPackageMutationKind as OwnerPackageMutationKind,
   createPlaygroundNpmObserver,
 } from './playground-package-mutations.ts';
+import {
+  NPM_SCRIPT_ENV,
+  NPM_SCRIPT_ENV_PACKAGE,
+  NPM_SCRIPT_ENV_RIFTY,
+  npmScriptEnvOracle,
+  npmScriptEnvTable,
+} from './test-fixtures/npm-script-env-table.ts';
 import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
 import {
   type WorkbenchProjectRuntime,
@@ -525,37 +539,7 @@ function boundaryWorker(): BoundaryWorker {
   let capturedSpec: Parameters<typeof globalProcessManager.spawnWorker>[1] | null = null;
   let killedWith: string | null = null;
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const stdinListeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const writer = {
-    write(_chunk: unknown, callback?: (error?: Error | null) => void) {
-      callback?.();
-      return true;
-    },
-    end() {
-      queueMicrotask(() => {
-        for (const listener of stdinListeners.get('finish') ?? []) listener();
-      });
-      return writer;
-    },
-    once(event: string, listener: (...args: unknown[]) => void) {
-      const wrapped = (...args: unknown[]): void => {
-        writer.removeListener(event, wrapped);
-        listener(...args);
-      };
-      const current = stdinListeners.get(event) ?? [];
-      current.push(wrapped);
-      stdinListeners.set(event, current);
-      return writer;
-    },
-    removeListener(event: string, listener: (...args: unknown[]) => void) {
-      const current = stdinListeners.get(event) ?? [];
-      stdinListeners.set(
-        event,
-        current.filter((candidate) => candidate !== listener),
-      );
-      return writer;
-    },
-  };
+  const input = new WorkerInput(() => {});
   const control = new MessageChannel();
   const rawHandle = {
     kind: 'worker' as const,
@@ -568,7 +552,7 @@ function boundaryWorker(): BoundaryWorker {
     ports: { ipc: control.port1 },
     stdout: () => ({ on: () => undefined }),
     stderr: () => ({ on: () => undefined }),
-    stdin: () => writer,
+    attachStdin: (...args: Parameters<WorkerInput['attach']>) => input.attach(...args),
     on(event: string, listener: (...args: unknown[]) => void) {
       const current = listeners.get(event) ?? [];
       current.push(listener);
@@ -654,6 +638,7 @@ async function harness(
   reservationEvidence?: {
     readonly events: string[];
     readonly paths?: string[];
+    readonly onQueued?: () => void;
     runtimeBindings?: unknown;
   },
   packageAcquisition?: {
@@ -714,7 +699,9 @@ async function harness(
           ...packageState,
           reserveChildAdmission: async (root) => {
             reservationEvidence.paths?.push(root);
-            const reservation = await packageState.reserveChildAdmission(root);
+            const pending = packageState.reserveChildAdmission(root);
+            reservationEvidence.onQueued?.();
+            const reservation = await pending;
             reservationEvidence.runtimeBindings = reservation.snapshot.runtimeBindings;
             return Object.freeze({
               ...reservation,
@@ -1038,6 +1025,82 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     await h.runtime.close();
   });
 
+  it("gives a terminal session TERM, COLORTERM and LANG; the user's value wins and persists (ADR-0624)", async () => {
+    const h = await harness();
+    const exit = async (sid: string, rid: string, line: string) => {
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid,
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      const frame = h.frames.find((f) => f.type === 'pty:exit' && f.rid === rid);
+      const output = h.frames
+        .filter(
+          (f): f is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+            f.type === 'pty:chunk' && f.rid === rid,
+        )
+        .map((f) => new TextDecoder().decode(f.data))
+        .join('');
+      return { output, env: frame?.type === 'pty:exit' ? frame.env : undefined };
+    };
+    const vars = 'echo "$TERM|$COLORTERM|$LANG"';
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'term', env: {} });
+    // Unchanged defaults stay out of the reported (persisted) state.
+    expect(await exit('term', 't1', vars)).toEqual({
+      output: 'xterm-256color|truecolor|en_US.UTF-8\n',
+      env: {},
+    });
+    // A per-command value and `env -u` leave the session's.
+    expect((await exit('term', 't2', 'LANG=C env')).output).toContain('\nLANG=C\n');
+    expect((await exit('term', 't3', 'env -u TERM env')).output).not.toMatch(/^TERM=/mu);
+    expect(await exit('term', 't4', 'TERM=dumb')).toEqual({ output: '', env: { TERM: 'dumb' } });
+    expect(await exit('term', 't5', vars)).toEqual({
+      output: 'dumb|truecolor|en_US.UTF-8\n',
+      env: { TERM: 'dumb' },
+    });
+    // A reopened session (seeded with what was persisted) keeps the user's value.
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'term-reopened', env: { TERM: 'dumb' } });
+    expect(await exit('term-reopened', 't6', vars)).toEqual({
+      output: 'dumb|truecolor|en_US.UTF-8\n',
+      env: { TERM: 'dumb' },
+    });
+    // An emptied value is the user's too.
+    expect((await exit('term-reopened', 't7', 'LANG=')).env).toEqual({ TERM: 'dumb', LANG: '' });
+    // The built-in npm's script line sees what npm's does (no-coi-project-command.test.ts too).
+    h.authority.writeFileSync(
+      `${ROOT}/package.json`,
+      new TextEncoder().encode(NPM_SCRIPT_ENV_PACKAGE),
+    );
+    h.runtime.handlePtyFrame({
+      type: 'pty:open',
+      sid: 'npm-env',
+      env: { HOME: '/home/elsewhere' },
+    });
+    const session = Object.fromEntries(
+      (await exit('npm-env', 'e0', 'env')).output
+        .trim()
+        .split('\n')
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+    );
+    let line = 0;
+    const table = await npmScriptEnvTable(
+      async (text) => (await exit('npm-env', `e${++line}`, text)).output,
+      session,
+      RIFTY_ACCOUNT.homedir,
+    );
+    expect(table).toEqual(NPM_SCRIPT_ENV_RIFTY);
+    await h.runtime.close();
+  });
+
+  it('reads the npm script env table from the npm Node 24.16.0 bundles', async () => {
+    const tarball = fileURLToPath(new URL(`../../../../${npmSource}`, import.meta.url));
+    expect(await npmScriptEnvOracle(tarball)).toEqual(NPM_SCRIPT_ENV);
+  });
+
   it('surfaces an unresolved nodemon launcher without a direct-node or dev-server fallback', async () => {
     const worker = boundaryWorker();
     const h = await harness(undefined, missingNodemonNodeServerPackageConfig);
@@ -1085,6 +1148,31 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     await h.runtime.close();
   });
 
+  // The direct node-server `npm run dev` is a script line too: npm's env (npmScriptEnv).
+  it('gives the node-server npm dev child the env npm gives a script', async () => {
+    const worker = boundaryWorker();
+    const h = await harness(undefined, nodeServerPackageConfig);
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'dev-env' });
+    const running = Promise.resolve(
+      h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'dev-env',
+        rid: 'dev-env-run',
+        line: 'env -u HOME -u TERM npm run dev',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      }),
+    );
+    await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
+    expect(worker.command()).toBe('dev-server');
+    expect(worker.spec()?.env).toMatchObject({ HOME: RIFTY_ACCOUNT.homedir });
+    expect(worker.spec()?.env).not.toHaveProperty('TERM');
+    worker.emitExit(0);
+    await running;
+    await h.runtime.close();
+  });
+
   it('runs node-server npm dev in its dedicated entry-scoped child with PTY provenance', async () => {
     const worker = boundaryWorker();
     const h = await harness(undefined, nodeServerPackageConfig);
@@ -1108,6 +1196,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         cols: 101,
         rows: 41,
         isTTY: true,
+        stdinIsTTY: true, // the typed line: the gap below is not the opt-out
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
@@ -1138,6 +1227,9 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
             remoteFsRoot: ROOT,
             previewScope: expect.any(String),
             terminal: {
+              // Gap, not Node: Node's `npm run dev` child reads the PTY (isTTY true);
+              // the owner dev-server child has no terminal stdin yet
+              // (backlog terminal/dev-server-terminal-stdin).
               stdinIsTTY: false,
               stdoutIsTTY: true,
               stderrIsTTY: true,
@@ -2337,6 +2429,48 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 });
 
 describe('Workbench project runtime', () => {
+  it.each([
+    ['vite --port 5173', packageConfig],
+    ['npm run dev', nodeServerPackageConfig],
+  ] as const)(
+    'stopping %s at child admission releases the slot without starting a Worker',
+    async (line, config) => {
+      const workers = installRealKernelWorkerBoundary();
+      const queued = deferred<void>();
+      const h = await harness(undefined, config, undefined, undefined, {
+        events: [],
+        onQueued: () => queued.resolve(),
+      });
+      const sid = 'queued';
+      const rid = 'stopped';
+      h.runtime.handlePtyFrame({ type: 'pty:open', sid });
+      const running = h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid,
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await queued.promise;
+      h.runtime.handlePtyFrame({ type: 'pty:signal', sid, rid, signal: 'SIGINT' });
+      await running;
+      expect(workers).toHaveLength(0);
+      expect(h.frames).toContainEqual(
+        expect.objectContaining({
+          type: 'pty:exit',
+          rid,
+          code: 130,
+          exit: { code: null, signal: 'SIGTERM' },
+        }),
+      );
+      const next = await h.packageState.reserveChildAdmission(ROOT);
+      next.commit();
+      await h.runtime.close();
+    },
+  );
+
   it('uses project-rooted Shells and actor-minted preview provenance despite forged guest env', async () => {
     const worker = boundaryWorker();
     const reservationEvidence: {
@@ -2539,6 +2673,41 @@ describe('Workbench project runtime', () => {
         code: 0,
         cwd: ROOT,
       }),
+    );
+    await h.runtime.close();
+  });
+
+  // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.
+  it("ends npm init -y's test script at its exit 1 in the built-in npm", async () => {
+    const h = await harness();
+    h.authority.writeFileSync(
+      `${ROOT}/package.json`,
+      new TextEncoder().encode(
+        '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1; echo no"}}\n',
+      ),
+    );
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-npm-test' });
+    await h.runtime.handlePtyFrame({
+      type: 'pty:exec',
+      sid: 'terminal-npm-test',
+      rid: 'run-npm-test',
+      line: 'npm test',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    const output = h.frames
+      .filter(
+        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+          frame.type === 'pty:chunk' && frame.rid === 'run-npm-test',
+      )
+      .map((frame) => new TextDecoder().decode(frame.data))
+      .join('');
+    expect(output).toBe(
+      '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+    );
+    expect(h.frames).toContainEqual(
+      expect.objectContaining({ type: 'pty:exit', rid: 'run-npm-test', code: 1 }),
     );
     await h.runtime.close();
   });
@@ -2864,5 +3033,90 @@ describe('Workbench project runtime', () => {
         send: () => {},
       }),
     ).toThrow(/project root/i);
+  });
+});
+
+// A typed node file whose `#!` line gives node options (#938): the shell hands the host's `node`
+// `[...options, spelled]`; the host keeps its named gaps. Declared (live Node runs the file):
+// tests/integration/shell-argv-as-written.test.ts N1/M5 typed, compat shell.md ⚠️.
+describe('typed node file with node options in its #! line', () => {
+  it.each([
+    ['lnk', '../app.cjs', 1, '../app.cjs: Not implemented: workbench.node.preload-context\n'],
+    ['', './nw', 9, 'node: bad option: --no-warnings\n'],
+  ] as const)('from /%s: %s → the host gap', async (dir, line, code, stderr) => {
+    const h = await harness(undefined, nodeCliPackageConfig);
+    const put = (path: string, text: string) =>
+      h.authority.writeFileSync(`${ROOT}/${path}`, new TextEncoder().encode(text), 0o755);
+    h.authority.mkdirSync(`${ROOT}/real/dir`, { recursive: true });
+    h.authority.symlinkSync('real/dir', `${ROOT}/lnk`);
+    put('real/app.cjs', '#!/usr/bin/env -S node -C prod\nconsole.log(process.argv[1])\n');
+    put('app.cjs', 'console.log("ROOT app.cjs")\n');
+    put('nw', '#!/usr/bin/env -S node --no-warnings\nconsole.log(process.argv[1])\n');
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 's', cwd: `${ROOT}/${dir}` });
+    await h.runtime.handlePtyFrame({
+      type: 'pty:exec',
+      sid: 's',
+      rid: 'r',
+      line,
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    const text = (stream: 'stdout' | 'stderr') =>
+      h.frames
+        .filter(
+          (f): f is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+            f.type === 'pty:chunk' && f.stream === stream,
+        )
+        .map((f) => new TextDecoder().decode(f.data))
+        .join('');
+    expect([text('stdout'), text('stderr')]).toEqual(['', stderr]);
+    expect(h.frames).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r', code }));
+    await h.runtime.close();
+  });
+});
+
+// K1 (#938): a node file named `-v` found on an empty PATH entry. Linux execs node with `-v` as
+// written, which node takes for its option; the Workbench starts the file. Declared: compat
+// shell.md ⚠️, backlog shell/sh-executor-dash-differences.
+describe('typed node file named -v', () => {
+  it('typed `-v` on PATH `:…`: the host starts the file (live: node prints its version)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-k1-'));
+    try {
+      writeFileSync(join(dir, '-v'), '#!/usr/bin/env node\nconsole.log("FILE -v")\n');
+      chmodSync(join(dir, '-v'), 0o755);
+      const live = spawnSync('/bin/sh', ['-c', '"-v"'], {
+        cwd: dir,
+        env: { PATH: `:${dirname(process.execPath)}:/usr/bin:/bin` },
+        encoding: 'utf8',
+      });
+      expect(live.stdout).toBe(`${process.version}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const worker = boundaryWorker();
+    const h = await harness(undefined, nodeCliPackageConfig);
+    h.authority.writeFileSync(
+      `${ROOT}/-v`,
+      new TextEncoder().encode('#!/usr/bin/env node\nconsole.log("FILE -v")\n'),
+      0o755,
+    );
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'k1', env: { PATH: ':/usr/bin:/bin' } });
+    const running = Promise.resolve(
+      h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'k1',
+        rid: 'k1',
+        line: '-v',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      }),
+    );
+    await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['/-v', ['rifty', '/-v']]);
+    worker.emitExit(0);
+    await running;
+    await h.runtime.close();
   });
 });

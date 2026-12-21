@@ -6,13 +6,13 @@ created: 2026-09-11
 why: Every settled no-COI command copies the whole Worker VFS to the host although OPFS recovery never reads those bytes; measured ~1 s per command on a 79 MB installed tree
 user_story: As an embedder driving an agent loop over a large installed project, I want command completion cost independent of node_modules size, but today each completion transfers and copies the full tree.
 sources: [docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/backlog/distribution/reference/pr-331-implementation-evidence.md, docs/backlog/distribution/reference/pr-384-no-coi-resource-prototype-evidence.md, docs/backlog/runtime-js/reference/no-coi-recovery-copy-evidence.md]
-code: [packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/runtime-js/src/host.ts, packages/runtime-js/src/host-fs-recovery.ts, packages/runtime-js/src/internal/toolchain-input.ts, packages/rifty/src/sandbox.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/runtime-js/src/host.ts, packages/runtime-js/src/host-fs-recovery.ts, packages/runtime-js/src/internal/toolchain-input.ts, packages/rifty/src/sandbox.ts]
 ---
 
 ## Context
 
 After each settled command the Worker walks the VFS, copies every file and posts
-it as `activationState` (no-coi-toolchain-owner.ts `snapshotFiles`); the host
+it as `activationState` (no-coi-owner-core.ts `snapshotFiles`); the host
 copies again in `validateActivationState` and retains one image; acknowledged
 `fs`/`projectFs` mutations patch it (`host-fs-recovery.ts`). `restoreActivation`
 reads the bytes only for memory backend or backend mismatch; same-OPFS restart

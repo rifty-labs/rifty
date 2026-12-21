@@ -11,13 +11,136 @@ type Bag = Record<string, unknown>;
 
 function build(): Readonly<Bag> {
   const p: Bag = {};
-  // The one rifty addition (declared, ADR-0580 portability): an engine without `Symbol.dispose`
-  // (Chromium < 125; the ADR-0469 floor is 108) gets Node v20's own rule for it
-  // (`lib/internal/util.js` at v20.19.0: `SymbolDispose = Symbol.dispose ?? SymbolFor('nodejs.dispose')`),
-  // seeded only where Node's file finds no `Symbol.dispose` to copy: nothing it builds is replaced.
-  if ((Symbol as { dispose?: symbol }).dispose === undefined)
-    p.SymbolDispose = Symbol.for('nodejs.dispose');
+  // Declared floor reads (ADR-0580 portability, ADR-0469 Chromium 108 floor): read what a program
+  // in this realm reads (`Symbol.dispose`, `Symbol.asyncDispose`, `Promise.withResolvers`),
+  // regardless of descriptor shape or prototype owner; seed Node v20's symbol rule / ES2022
+  // `Promise` wrapper only when the read gives `undefined`. Native own data properties of the
+  // right type are left to `nodePrimordials` so native engines keep exact keys, order, and
+  // descriptors.
+  const seedFloorPrimordial = (
+    host: object,
+    key: string,
+    primordialKey: string,
+    expectedType: 'symbol' | 'function',
+    raw: unknown,
+    fallback: () => unknown,
+  ): void => {
+    const matches = (v: unknown) =>
+      expectedType === 'symbol' ? typeof v === 'symbol' : typeof v === 'function';
+    const desc = Object.getOwnPropertyDescriptor(host, key);
+    if (desc && !('get' in desc) && matches(desc.value)) return;
+    if (raw === undefined) {
+      Object.defineProperty(p, primordialKey, {
+        value: fallback(),
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      });
+    } else if (matches(raw)) {
+      const value =
+        expectedType === 'function'
+          ? Function.prototype.bind.call(raw as (...args: unknown[]) => unknown, host)
+          : raw;
+      Object.defineProperty(p, primordialKey, {
+        value,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      });
+    }
+  };
+  const NativePromise = Promise;
+  seedFloorPrimordial(
+    Symbol,
+    'dispose',
+    'SymbolDispose',
+    'symbol',
+    (Symbol as { dispose?: unknown }).dispose,
+    () => Symbol.for('nodejs.dispose'),
+  );
+  seedFloorPrimordial(
+    Symbol,
+    'asyncDispose',
+    'SymbolAsyncDispose',
+    'symbol',
+    (Symbol as { asyncDispose?: unknown }).asyncDispose,
+    () => Symbol.for('nodejs.asyncDispose'),
+  );
+  seedFloorPrimordial(
+    NativePromise,
+    'withResolvers',
+    'PromiseWithResolvers',
+    'function',
+    (Promise as { withResolvers?: unknown }).withResolvers,
+    () => {
+      const withResolvers = <T>() => {
+        let resolve!: (value: T | PromiseLike<T>) => void;
+        let reject!: (reason?: unknown) => void;
+        const promise = new NativePromise<T>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { promise, resolve, reject };
+      };
+      return withResolvers;
+    },
+  );
+  // ES2023 `toSorted` (Chromium 110; Node's readline completer sorts with it): the spec's copy
+  // (`LengthOfArrayLike`, holes read as `undefined`, defined not set) sorted by the native `sort`.
+  // Intrinsics captured here, before guest code.
+  const nativeSort = Array.prototype.sort;
+  const { apply } = Reflect;
+  const { defineProperty } = Object;
+  const { floor, min } = Math;
+  const [NativeArray, NativeObject, NativeTypeError, NativeRangeError] = [
+    Array,
+    Object,
+    TypeError,
+    RangeError,
+  ];
+  seedFloorPrimordial(
+    Array.prototype,
+    'toSorted',
+    'ArrayPrototypeToSorted',
+    'function',
+    undefined, // `Array.prototype` owns it: absent as an own data property means absent
+    () =>
+      function toSorted(self: unknown, comparefn?: unknown): unknown[] {
+        if (comparefn !== undefined && typeof comparefn !== 'function')
+          throw new NativeTypeError(
+            'The comparison function must be either a function or undefined',
+          );
+        if (self === null || self === undefined)
+          throw new NativeTypeError('Array.prototype.toSorted called on null or undefined');
+        const o = NativeObject(self) as ArrayLike<unknown>;
+        const n = +(o.length as unknown as number); // ToNumber: a Symbol or BigInt throws
+        const len = n > 0 ? min(floor(n), 2 ** 53 - 1) : 0; // ToLength (NaN → 0)
+        if (len > 2 ** 32 - 1) throw new NativeRangeError('Invalid array length');
+        const copy = new NativeArray<unknown>(len);
+        for (let i = 0; i < len; i++)
+          defineProperty(copy, i, {
+            __proto__: null,
+            value: o[i],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          } as PropertyDescriptor);
+        return apply(nativeSort, copy, [comparefn]) as unknown[];
+      },
+  );
   nodePrimordials(undefined, p);
+  if (typeof p.SymbolDispose !== 'symbol')
+    throw new TypeError(
+      `node-primordials: expected symbol for SymbolDispose, got ${typeof p.SymbolDispose}`,
+    );
+  if (typeof p.SymbolAsyncDispose !== 'symbol')
+    throw new TypeError(
+      `node-primordials: expected symbol for SymbolAsyncDispose, got ${typeof p.SymbolAsyncDispose}`,
+    );
+  if (typeof p.PromiseWithResolvers !== 'function')
+    throw new TypeError(
+      `node-primordials: expected function for PromiseWithResolvers, got ${typeof p.PromiseWithResolvers}`,
+    );
   return p;
 }
 
@@ -63,6 +186,11 @@ export interface Primordials {
   ) => unknown;
   readonly Promise: PromiseConstructor;
   readonly PromisePrototypeThen: Uncurried<unknown, [onFulfilled: (value: unknown) => void]>;
+  readonly PromiseWithResolvers: <T = unknown>() => {
+    promise: Promise<T>;
+    resolve: (value: T | PromiseLike<T>) => void;
+    reject: (reason?: unknown) => void;
+  };
   readonly RangeError: RangeErrorConstructor;
   readonly ReflectConstruct: (
     target: new (...args: never[]) => unknown,
@@ -75,11 +203,14 @@ export interface Primordials {
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;
+  readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeTrim: Uncurried<string, []>;
   readonly Symbol: SymbolConstructor;
+  readonly SymbolAsyncDispose: symbol;
+  readonly SymbolDispose: symbol;
   readonly SymbolHasInstance: symbol;
   readonly TypeError: TypeErrorConstructor;
 }

@@ -541,15 +541,15 @@ describe('owner-child-node-executor', () => {
       reserveEmptyAdmission,
       spawn,
     );
-    const stdout: string[] = [];
-    const ctx = makeCtx({ stdout: { write: (s: string) => stdout.push(s) } });
+    // The executor forwards bytes. Only the shell display decodes them (ADR-0198).
+    const ctx = makeCtx();
     const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening, onExit });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     fake.out(new TextEncoder().encode('hi\n'));
     fake.emit('control:listening', { pid: 41, ports: [3000] });
     fake.emit('exit', 0, null);
     expect(await p).toEqual({ code: 0, signal: null });
-    expect(stdout.join('')).toBe('hi\n');
+    expect(ctx.stdout.write).toHaveBeenCalledExactlyOnceWith(new TextEncoder().encode('hi\n'));
     expect(onListening).toHaveBeenCalledWith('s1', 41, [3000], undefined);
     expect(onExit).toHaveBeenCalledWith('s1');
   });
@@ -595,8 +595,7 @@ describe('owner-child-node-executor', () => {
       reserveEmptyAdmission,
       spawn,
     );
-    const stdout: string[] = [];
-    const ctx = makeCtx({ stdout: { write: (s: string) => stdout.push(s) }, signal: ac.signal });
+    const ctx = makeCtx({ signal: ac.signal });
     const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening: () => {}, onExit: () => {} });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     ac.abort();
@@ -604,7 +603,9 @@ describe('owner-child-node-executor', () => {
     fake.out(new TextEncoder().encode('shutting down\n'));
     fake.emit('exit', null, 'SIGTERM');
     expect(await p).toEqual({ code: null, signal: 'SIGTERM' });
-    expect(stdout.join('')).toBe('shutting down\n');
+    expect(ctx.stdout.write).toHaveBeenCalledExactlyOnceWith(
+      new TextEncoder().encode('shutting down\n'),
+    );
   });
 
   it('drops output that arrives after the run has settled', async () => {
@@ -617,8 +618,7 @@ describe('owner-child-node-executor', () => {
       reserveEmptyAdmission,
       spawn,
     );
-    const stdout: string[] = [];
-    const ctx = makeCtx({ stdout: { write: (s: string) => stdout.push(s) }, signal: ac.signal });
+    const ctx = makeCtx({ signal: ac.signal });
     const p = exec('/w/server.js', [], ctx, { sid: 's1', onListening: () => {}, onExit: () => {} });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
     ac.abort();
@@ -627,15 +627,17 @@ describe('owner-child-node-executor', () => {
 
     fake.out(new TextEncoder().encode('after the run\n'));
 
-    expect(stdout.join('')).toBe('');
+    expect(ctx.stdout.write).not.toHaveBeenCalled();
   });
 
-  it('a pre-aborted signal still resolves + removes (exit listener registered before abort)', async () => {
+  it('an abort during spawn still resolves + removes (exit listener registered before kill)', async () => {
     const fake = fakeHandle();
     const onExit = vi.fn();
     const ac = new AbortController();
-    ac.abort();
-    const spawn = vi.fn(() => fake.h);
+    const spawn = vi.fn(() => {
+      ac.abort();
+      return fake.h;
+    });
     const exec = createOwnerChildNodeExecutor(
       'URL',
       NODE_WORKER_RUNTIME_ENV,

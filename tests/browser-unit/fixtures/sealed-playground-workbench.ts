@@ -23,6 +23,10 @@ export interface SealedWorkbenchBootOptions {
   readonly hiddenEmptyBoot?: boolean;
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
   readonly snapshotOnly?: boolean;
+  readonly registryOrigin?: string;
+  readonly npmImageUrl?: string;
+  readonly registryUrl?: string;
+  readonly workerAssets?: HostAssets;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;
@@ -31,7 +35,7 @@ export interface SealedWorkbenchBootOptions {
   readonly publicProjectRoot?: string;
 }
 
-interface HostAssets {
+export interface HostAssets {
   readonly workers: {
     readonly owner: string;
     readonly kernel: string;
@@ -239,7 +243,10 @@ export async function openSealedWorkbenchFixture(
   options: SealedWorkbenchBootOptions,
 ): Promise<void> {
   if (active !== null) await closeSealedWorkbenchFixture();
-  const [assets, plan] = await Promise.all([hostAssets(), projectPlan(options)]);
+  const [assets, plan] = await Promise.all([
+    options.workerAssets ?? hostAssets(),
+    projectPlan(options),
+  ]);
   const ownerWorkerUrl = new URL(assets.workers.owner, location.href);
   const ownerWorkerBaseUrl = new URL('.', ownerWorkerUrl);
   const ownerWorkerReference = ownerWorkerUrl.href.slice(ownerWorkerBaseUrl.href.length);
@@ -251,6 +258,7 @@ export async function openSealedWorkbenchFixture(
   let project: ProjectSession<unknown> | null = null;
   try {
     workbench = await openPlaygroundWorkbench({
+      npmImageUrl: options.npmImageUrl,
       deployment: {
         workers: { ...assets.workers, owner: ownerWorkerReference },
         serviceWorker: { url: '/sw.js', scope: '/' },
@@ -262,7 +270,10 @@ export async function openSealedWorkbenchFixture(
       },
       packageAcquisition: options.snapshotOnly
         ? { mode: 'snapshot-only' }
-        : { registryUrl: '/npm-registry' },
+        : {
+            registryUrl: options.registryUrl ?? '/npm-registry',
+            ...(options.registryOrigin ? { registryOrigin: options.registryOrigin } : {}),
+          },
       storage: {
         persistence: options.persistence ?? 'ephemeral',
         ...(options.namespace === undefined ? {} : { namespace: options.namespace }),
@@ -461,6 +472,58 @@ export async function executeProjectLineOutcome(line: string): Promise<{
     if (lineInFlight === flight) lineInFlight = null;
     detach();
   }
+}
+
+/** A key typed, or the terminal resized, once the output since the last step shows `after`. */
+export type TerminalStep =
+  | { readonly after: string; readonly key: string }
+  | { readonly after: string; readonly resize: readonly [cols: number, rows: number] };
+
+/**
+ * Takes each step once the output since the previous one shows its `after` (parity
+ * `tty-keys` driver): causal, never timed. `out` is the terminal transcript, echo included.
+ */
+export async function executeProjectLineKeys(
+  line: string,
+  steps: readonly TerminalStep[],
+): Promise<{ readonly exit: ProcessExit; readonly out: string }> {
+  const fixture = requireActive();
+  const terminal = fixture.terminal ?? fixture.project.terminals.open();
+  fixture.terminal = terminal;
+  let out = '';
+  let cursor = 0;
+  let sent = 0;
+  const writes: Promise<void>[] = [];
+  const detach = terminal.attach((chunk) => {
+    out += chunk;
+    for (let step = steps[sent]; step !== undefined; step = steps[sent]) {
+      const at = out.indexOf(step.after, cursor);
+      if (at === -1) break;
+      cursor = at + step.after.length;
+      sent++;
+      writes.push(
+        'key' in step ? terminal.write(step.key) : terminal.resize(step.resize[0], step.resize[1]),
+      );
+    }
+  });
+  try {
+    // A line typed in the tab: its stdin is the terminal (ADR-0619 opt-in).
+    const run = terminal.run(line, { stdinIsTTY: true });
+    const exit = await run.exited;
+    await run.close();
+    await Promise.all(writes);
+    return Object.freeze({ exit, out });
+  } finally {
+    detach();
+  }
+}
+
+/** Resizes the idle Workbench terminal (no run on it). */
+export async function resizeProjectTerminal(cols: number, rows: number): Promise<void> {
+  const fixture = requireActive();
+  const terminal = fixture.terminal ?? fixture.project.terminals.open();
+  fixture.terminal = terminal;
+  await terminal.resize(cols, rows);
 }
 
 export async function executeProjectLineUntil(

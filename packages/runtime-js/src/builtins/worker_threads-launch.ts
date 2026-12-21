@@ -7,8 +7,10 @@ import { NotImplementedError } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
 import { invalidArgType } from '../internal/node-received.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
-import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
-import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
+import {
+  getConfiguredNodeEntryWorkerUrl,
+  readNodeEntryBootstrapIfPresent,
+} from './node-entry-runtime-config.ts';
 
 export interface WorkerLaunchOptions {
   readonly execArgv?: unknown;
@@ -42,7 +44,9 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     );
   }
   const kernelBacked =
-    isSabIpcSupported() && getKernelWorkerUrl() !== null && getNodeEntryWorkerUrl() !== null;
+    isSabIpcSupported() &&
+    getKernelWorkerUrl() !== null &&
+    getConfiguredNodeEntryWorkerUrl() !== null;
   if (!kernelBacked && execArgv.length > 0) {
     throw new NotImplementedError(
       'worker_threads.Worker.execArgv.same-realm',

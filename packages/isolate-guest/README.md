@@ -41,9 +41,11 @@ const ivmVersion = JSON.parse(
   readFileSync(new URL(import.meta.resolve('isolated-vm/package.json')), 'utf8'),
 ).version;
 if (Number(ivmVersion.split('.')[0]) < 7) throw new Error(`isolated-vm ${ivmVersion}: need >= 7`);
-// Before the first isolate: V8's wasm code GC can deadlock an isolated-vm 7.0.2 process
+// Before the first isolate: these V8 background jobs can deadlock an isolated-vm 7.0.2 process
 // (§isolated-vm versions and other embedders).
 setFlagsFromString('--no-wasm-code-gc');
+setFlagsFromString('--no-concurrent-sparkplug');
+setFlagsFromString('--wasm-num-compilation-tasks=0');
 
 const bundle = readFileSync(
   new URL(import.meta.resolve('@riftydev/isolate-guest/guest.js')),
@@ -260,11 +262,15 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
 
 - **Kept:** every path from `/`, file bytes, empty directories, any name of
   up to 16 383 code units without NUL (lone surrogates included), `mtime`,
-  `atime`, `ctime`, `birthtime` within the Date range. **Renewed:** `ino`, as after a copy. rifty's FS has no
-  symlinks, hard links, modes or owners, so there is nothing of them to keep.
+  `atime`, `ctime`, `birthtime` within the Date range, the permission bits
+  (`mode & 0o7777`) of each file and directory, the root's too, and each
+  symlink as a symlink: its target verbatim, never followed (a dangling or
+  looping one too). **Renewed:** `ino`, as after a copy. rifty's FS has no
+  hard links or owners, so there is nothing of them to keep.
 - **Format:** versioned and template-bound; a later rifty reads every
   version released before it, an older one refuses a newer version
-  (`ERR_FS_SNAPSHOT_VERSION`). Restore requires the template it was made
+  (`ERR_FS_SNAPSHOT_VERSION`). Written: v2 (modes and links, ADR-0596). A v1
+  blob restores with mode 0o644 for each file and 0o755 for each directory. Restore requires the template it was made
   with (`ERR_FS_SNAPSHOT_TEMPLATE`). The same tree gives the same bytes.
 - **Restore** checks every byte before it writes anything, then replaces the
   whole FS. A refused blob (`ERR_FS_SNAPSHOT_CORRUPT` — truncated, a flipped
@@ -275,7 +281,8 @@ await guest.restore.apply(undefined, [new Uint8Array(bytes), options], { argumen
   then refuse with the same code; dispose the isolate.
 - **Snapshot** refuses a tree the format cannot carry
   (`ERR_FS_SNAPSHOT_UNREPRESENTABLE`: a name over 16 383 code units or with
-  NUL, a time not finite or outside the Date range): it never writes what
+  NUL, a time not finite or outside the Date range, a link target empty or
+  with NUL): it never writes what
   restore would refuse. A sandbox run whose guest created such a state cannot
   save it. V8 hashes strings over 16 383 units by length alone, so longer
   names would make directory maps quadratic.
@@ -366,13 +373,16 @@ task: measured 2026-12-09 through rifty's host without its young generation, a c
 with it, every time past about 8 MiB. Guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
-Every guest compiles WebAssembly. With V8's wasm code GC on, a background compile thread
-posts a task to every isolate of the process while holding the wasm engine's lock;
-isolated-vm 7.0.2's task runner can make that thread the last owner of a disposed isolate,
-whose teardown takes the same lock: the process deadlocks, its isolates never answer again.
-Hence `setFlagsFromString('--no-wasm-code-gc')` in the example, before any isolate
-(rifty's host does the same). Cost: Liftoff code replaced by optimized code stays until its
-module is freed; how much memory that is has not been measured yet
+A V8 background thread that posts a task to an isolate you dispose at that moment can
+become its last owner through isolated-vm 7.0.2's task runner, and tears it down inside its
+own job. That teardown waits for the job: the process deadlocks, its isolates never answer
+again (https://github.com/laverdet/isolated-vm/issues/595; 7.0.3 has the same code). Captured
+from three jobs: wasm code GC, an async `WebAssembly.compile`/`instantiate` still decoding,
+concurrent Sparkplug. Hence the three flags in the example, before any isolate (rifty's host
+sets the same). Other background jobs that allocate (Maglev, TurboFan) could do it by V8's
+source; none was captured. Cost: Liftoff code replaced by optimized code stays until its
+module is freed (not measured yet); a module compiled asynchronously is decoded on its
+isolate's own thread
 (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor

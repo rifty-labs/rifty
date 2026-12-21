@@ -155,7 +155,7 @@ function controllableNodeSpawn() {
     ports: { ipc: control.port1 },
     stdout: () => ({ on: () => {} }),
     stderr: () => ({ on: () => {} }),
-    stdin: () => {
+    attachStdin: () => {
       throw new Error('unexpected stdin access');
     },
     on: (event: string, listener: (...args: unknown[]) => void) => {

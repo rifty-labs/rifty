@@ -1,4 +1,5 @@
 import { type Page, expect } from '@playwright/test';
+import type { HostAssets } from './fixtures/sealed-playground-workbench.ts';
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
 export const sealedWorkbenchFixtureUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/sealed-playground-workbench.ts`;
@@ -13,6 +14,10 @@ export interface BootOwnerOptions {
   readonly hiddenEmptyBoot?: boolean;
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
   readonly snapshotOnly?: boolean;
+  readonly registryOrigin?: string;
+  readonly npmImageUrl?: string;
+  readonly registryUrl?: string;
+  readonly workerAssets?: HostAssets;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;
@@ -93,6 +98,38 @@ export function execLine(page: Page, line: string): Promise<OwnerExecResult> {
       return fixture.executeProjectLine(command);
     },
     { fixtureUrl: sealedWorkbenchFixtureUrl, command: line },
+  );
+}
+
+/** `line` on the Workbench terminal; each step (a key, a resize) once the output since the last one shows its `after`. */
+export function execLineKeys(
+  page: Page,
+  line: string,
+  steps: readonly (
+    | { readonly after: string; readonly key: string }
+    | { readonly after: string; readonly resize: readonly [cols: number, rows: number] }
+  )[],
+): Promise<{
+  readonly exit: { readonly code: number | null; readonly signal: string | null };
+  readonly out: string;
+}> {
+  return page.evaluate(
+    async ({ fixtureUrl, command, steps }) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      return fixture.executeProjectLineKeys(command, steps);
+    },
+    { fixtureUrl: sealedWorkbenchFixtureUrl, command: line, steps },
+  );
+}
+
+/** Resizes the idle Workbench terminal. */
+export function resizeTerminal(page: Page, cols: number, rows: number): Promise<void> {
+  return page.evaluate(
+    async ({ fixtureUrl, cols, rows }) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      await fixture.resizeProjectTerminal(cols, rows);
+    },
+    { fixtureUrl: sealedWorkbenchFixtureUrl, cols, rows },
   );
 }
 

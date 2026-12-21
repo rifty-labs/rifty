@@ -52,8 +52,8 @@ test('host-async Node carriers hold the loop until they settle, as in Node', asy
   }
 });
 
-// ADR-0529 §3: uncounted work settles with no host task (deterministic, not by size).
-test('uncounted Node-surface work settles with no host task', async ({ page }) => {
+// ADR-0529 §3, ADR-0573. Pool speed varies. Compare whether the host got a turn.
+test('zlib yields as in Node and uncounted bodies settle with no host task', async ({ page }) => {
   test.setTimeout(120_000);
   await gotoHarness(page);
   await bootOwner(page, {
@@ -67,9 +67,14 @@ test('uncounted Node-surface work settles with no host task', async ({ page }) =
     await writeOwnerFile(page, '/scratch/uncounted.cjs', uncountedHostTaskCase);
     const run = await runOwnerCommand(page, 'node uncounted.cjs', 60_000);
     expect(run.timedOut, run.out).toBe(false);
-    expect(rows(run.out), run.out).toEqual([
-      'HA|ticks:zlib-gzip=0',
-      'HA|ticks:zlib-gzip-stream=0',
+    const node = await runNodeOracle(uncountedHostTaskCase);
+    expect(node.code, node.stderr).toBe(0);
+    const yielded = (output: string) =>
+      rows(output)
+        .slice(0, 2)
+        .map((line) => line.replace(/=(\d+)$/u, (_, count) => `=${Number(count) > 0}`));
+    expect(yielded(run.out), run.out).toEqual(yielded(node.stdout));
+    expect(rows(run.out).slice(2), run.out).toEqual([
       'HA|ticks:response-string-body=0',
       'HA|ticks:response-bytes-body=0',
       'HA|ticks:request-string-body=0',

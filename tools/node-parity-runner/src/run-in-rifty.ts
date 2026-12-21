@@ -24,6 +24,7 @@ import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
+import { netAbsent, registerBuiltins } from '../../../packages/io/src/index.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerProcessHandle,
@@ -81,8 +82,12 @@ import {
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
+import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
+import { rootedFiles, writeSetupLinks } from './setup-links.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
+import { ttyKeysTranscript } from './tty-keys-transcript.ts';
+import { attachRiftyTtyKeys, installTtyResizeGlobal, isTtyCase } from './tty-keys.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,
@@ -413,9 +418,7 @@ function expectedPhysicalWorkerCount(testCase: ParityCase): number {
 }
 
 function isSeededProcessCase(testCase: ParityCase): boolean {
-  return (
-    testCase.stdin !== undefined || isPhysicalWorkerCase(testCase) || testCase.kind === 'tty-resize'
-  );
+  return testCase.stdin !== undefined || isPhysicalWorkerCase(testCase) || isTtyCase(testCase);
 }
 
 function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' } {
@@ -429,7 +432,7 @@ function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' 
 /** One isolated worker-style process for stdin/TTY cases; owns every port/global it installs. */
 function installSeededProcessMode(
   cwd: string,
-  tty: boolean,
+  tty: false | { readonly keys?: readonly string[]; readonly interrupt?: true },
   createMessageChannel: () => MessageChannel,
   stdinTimeoutMs: number,
 ): SeededProcessMode {
@@ -463,6 +466,7 @@ function installSeededProcessMode(
   let acknowledgeFeed: (() => void) | undefined;
   let feedStarted = false;
   let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
+  let keys: ReturnType<typeof attachRiftyTtyKeys> | undefined;
 
   try {
     stdout = ownChannel();
@@ -487,15 +491,24 @@ function installSeededProcessMode(
       cwd,
       stdio: {
         stdout: {
-          write: (bytes) => stdout.port1.postMessage(tapStdout(bytes)),
+          write: (bytes) => {
+            if (keys?.killed()) return;
+            stdout.port1.postMessage(tapStdout(bytes));
+            keys?.noteProgramOutput(bytes);
+          },
         },
         stderr: {
-          write: (bytes) => stderr.port1.postMessage(bytes),
+          write: (bytes) => {
+            if (!keys?.killed()) stderr.port1.postMessage(bytes);
+          },
         },
         stdin: stdin.port1,
         ipc: ipc.port1,
       },
     });
+    if (tty && tty.keys !== undefined)
+      keys = attachRiftyTtyKeys(tty.keys, { stdin, ipc, stdout }, tty.interrupt);
+    cleanups.defer(() => keys?.dispose());
     if (tty) {
       applyNodeProcessTerminalBootstrap(seeded, {
         stdinIsTTY: true,
@@ -527,36 +540,7 @@ function installSeededProcessMode(
       enumerable: priorProcess?.enumerable ?? false,
       configurable: true,
     });
-    if (tty) {
-      const ttyProcess = seeded;
-      let ttyCols = 80;
-      let ttyRows = 24;
-      const postTtyResize = (cols: number, rows: number): void => {
-        ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols, rows });
-      };
-      Object.defineProperty(globalThis, '__riftyTtyResize', {
-        value: (cols: number, rows: number): void => {
-          const colsChanged = cols !== ttyCols;
-          const rowsChanged = rows !== ttyRows;
-          if (!colsChanged && !rowsChanged) return;
-          if (colsChanged && rowsChanged) {
-            ttyProcess.once('SIGWINCH', () => {
-              ttyRows = rows;
-              postTtyResize(cols, rows);
-            });
-            ttyCols = cols;
-            postTtyResize(cols, ttyRows);
-            return;
-          }
-          if (colsChanged) ttyCols = cols;
-          else ttyRows = rows;
-          postTtyResize(ttyCols, ttyRows);
-        },
-        writable: true,
-        enumerable: false,
-        configurable: true,
-      });
-    }
+    if (tty) installTtyResizeGlobal(seeded, ipc.port2);
     refreshRuntimeJsProcessBuiltin();
   } catch (error) {
     failure = error;
@@ -614,6 +598,7 @@ function installSeededProcessMode(
     },
     async drainStdio(): Promise<void> {
       await Promise.all([stdoutCapture.drain(), stderrCapture.drain()]);
+      keys?.assertClean();
     },
     outputText(stream): string {
       return (stream === 'stdout' ? stdoutCapture : stderrCapture).text();
@@ -727,22 +712,28 @@ const PHYSICAL_STDIO_DELIVERY_ACK = Object.freeze({
   kind: 'rifty:parity-stdio-delivery-ack',
 });
 
-function nodeCliEvalPreviewExpectations(
+function validateEvalProbes(
   testCase: ParityCase,
   probe: NodeCliEvalPreviewProbe | undefined,
-): NodeCliEvalPreviewProbe | undefined {
-  if (probe === undefined) return undefined;
+  fault: NodeCliEvalVfsFault | undefined,
+): void {
+  if (probe === undefined && fault === undefined) return;
   const invocations = nodeCliEvalInvocations(testCase);
   const labels = [...invocations.sequential, ...invocations.concurrent].map(({ label }) => label);
   if (
-    Object.keys(probe).length !== labels.length ||
-    labels.some((label) => !Object.hasOwn(probe, label))
+    probe !== undefined &&
+    (Object.keys(probe).length !== labels.length ||
+      labels.some((label) => !Object.hasOwn(probe, label)))
   ) {
     throw new TypeError(
       'RunInRiftyOptions.nodeCliEvalPreviewProbe must cover every node-cli-eval invocation',
     );
   }
-  return probe;
+  if (fault !== undefined && labels.length !== 1) {
+    throw new TypeError(
+      'RunInRiftyOptions.nodeCliEvalVfsProbe.fault requires exactly one node-cli-eval invocation',
+    );
+  }
 }
 
 async function installPhysicalWorkerMode(
@@ -872,6 +863,7 @@ async function installPhysicalWorkerMode(
           // reads, readdir, and module resolution. Program/worker siblings retain
           // their existing local fixture carrier.
           files: testCase.kind === 'node-cli-eval' ? {} : (testCase.setup?.files ?? {}),
+          links: testCase.kind === 'node-cli-eval' ? {} : (testCase.setup?.links ?? {}),
           nodeCliEvalVfsAudit: testCase.kind === 'node-cli-eval',
           ...(workerVfsFault === undefined ? {} : { nodeCliEvalVfsFault: workerVfsFault }),
           ...(nodeCliEvalPreEntryFault === undefined ? {} : { nodeCliEvalPreEntryFault }),
@@ -1539,14 +1531,7 @@ async function installExecSyncMode(): Promise<() => void> {
   }
 }
 
-/** Worker-entry seam. Public callers use {@link runInRifty}. */
-export async function runInRiftyInCurrentRealm(
-  testCase: ParityCase,
-  options: RunInRiftyOptions = {},
-  onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
-  kernelWorkerUrl?: string,
-): Promise<string> {
-  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
+function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): void {
   for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
     if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
@@ -1571,10 +1556,17 @@ export async function runInRiftyInCurrentRealm(
       'RunInRiftyOptions.createMessageChannel is refused on a physical Worker case',
     );
   }
-  const previewExpectations = nodeCliEvalPreviewExpectations(
-    testCase,
-    options.nodeCliEvalPreviewProbe,
-  );
+  validateEvalProbes(testCase, options.nodeCliEvalPreviewProbe, options.nodeCliEvalVfsProbe?.fault);
+}
+
+/** Worker-entry seam. Public callers use {@link runInRifty}. */
+export async function runInRiftyInCurrentRealm(
+  testCase: ParityCase,
+  options: RunInRiftyOptions = {},
+  onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
+  kernelWorkerUrl?: string,
+): Promise<string> {
+  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
   const feedTimeoutMs = timeoutMs(
     options.stdinTimeoutMs ?? DEFAULT_STDIN_TIMEOUT_MS,
     'RunInRiftyOptions.stdinTimeoutMs',
@@ -1609,17 +1601,13 @@ export async function runInRiftyInCurrentRealm(
   // in user code see the case's files instead of bleeding from other cases.
   // Setup files are exposed at '/' so cases can use either bare names (with
   // resolvePath using cwd='/') or absolute paths.
-  const fsFiles: Record<string, string> = {};
-  if (testCase.setup?.files) {
-    for (const [rel, content] of Object.entries(testCase.setup.files)) {
-      fsFiles[`/${rel}`] = content;
-    }
-  }
+  const fsFiles = rootedFiles(testCase.setup?.files);
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
-  const fsMirror = evalFsObserver ?? new MemoryFsSync();
+  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore);
   fsMirror.loadFixture(fsFiles);
+  writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before
   // spawning, so a cwd with no setup files inside it must exist here too
   // (self-proof: cases/fs/empty-cwd-materialized).
@@ -1649,6 +1637,10 @@ export async function runInRiftyInCurrentRealm(
     setProcessCwd(cwd);
     refreshRuntimeJsProcessBuiltin();
 
+    // The HTTP factory binds each guest's agents at loader construction.
+    if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
+    if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
+
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
     const loader =
@@ -1659,13 +1651,6 @@ export async function runInRiftyInCurrentRealm(
             transformSource: buildTsTransform(),
           })
         : createModuleLoader(vfs, { cwd: '/work' });
-
-    // Opt-in net mode: register `node:http` and inject the request driver so the
-    // case can drive its own server through the port registry (no OS socket).
-    if (testCase.kind === 'http') {
-      const teardownHttp = await installHttpMode();
-      cleanups.defer(teardownHttp);
-    }
 
     // Opt-in sqlite mode: register `node:sqlite` and bring up the sql.js engine so
     // the synchronous `DatabaseSync` constructor in the case `code` resolves and
@@ -1702,11 +1687,6 @@ export async function runInRiftyInCurrentRealm(
       if (options.nodeCliEvalVfsProbe?.fault !== undefined) {
         const plan = nodeCliEvalInvocations(testCase);
         const invocations = [...plan.sequential, ...plan.concurrent];
-        if (invocations.length !== 1) {
-          throw new TypeError(
-            'RunInRiftyOptions.nodeCliEvalVfsProbe.fault requires exactly one node-cli-eval invocation',
-          );
-        }
         const invocation = invocations[0];
         if (invocation === undefined) {
           throw new Error('node-cli-eval VFS carrier invocation disappeared');
@@ -1782,7 +1762,7 @@ export async function runInRiftyInCurrentRealm(
         runRiftyNodeCliEvalInvocation(
           invocation,
           cwd,
-          previewExpectations?.[invocation.label],
+          options.nodeCliEvalPreviewProbe?.[invocation.label],
           options.nodeCliEvalBootstrapFault,
         ),
       );
@@ -1822,7 +1802,10 @@ export async function runInRiftyInCurrentRealm(
     const seededProcess = isSeededProcessCase(testCase)
       ? installSeededProcessMode(
           cwd,
-          testCase.kind === 'tty-resize',
+          isTtyCase(testCase) && {
+            keys: testCase.kind === 'tty-keys' ? (testCase.ttyKeys ?? []) : undefined,
+            ...(testCase.ttyInterrupt ? { interrupt: testCase.ttyInterrupt } : {}),
+          },
           createMessageChannel,
           feedTimeoutMs,
         )
@@ -1912,7 +1895,8 @@ export async function runInRiftyInCurrentRealm(
       }
     }
     physicalWorkerMode?.assertExpected();
-    const stdout = seededProcess?.outputText('stdout') ?? captured.join('');
+    const output = seededProcess?.outputText('stdout') ?? captured.join('');
+    const stdout = testCase.kind === 'tty-keys' ? ttyKeysTranscript(output) : output;
     return withStderr(testCase, stdout, seededProcess?.outputText('stderr'));
   } catch (error) {
     failure = error;
@@ -1943,21 +1927,24 @@ async function runInDisposableWorker(
   nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault,
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
+  opfsStore?: true,
 ): Promise<string> {
   const kernelWorkerUrl = isPhysicalWorkerCase(testCase)
     ? (await kernelWorkerBundle()).href
     : undefined;
+  const { nodeDeclared: _nodeDeclared, ...workerCase } = testCase;
   return new Promise<string>((resolve, reject) => {
     const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
       workerData: {
         kernelWorkerUrl,
-        testCase,
+        testCase: workerCase,
         stdinTimeoutMs,
         nodeCliEvalVfsProbe,
         nodeCliEvalPreviewProbe,
         nodeCliEvalBootstrapFault,
         nodeCliEvalPreEntryFault,
         physicalStdioDeliveryFault,
+        opfsStore,
       },
     });
     let settling = false;
@@ -2037,7 +2024,11 @@ export async function runInRifty(
     options.caseTimeoutMs ?? DEFAULT_CASE_TIMEOUT_MS,
     'RunInRiftyOptions.caseTimeoutMs',
   );
-  if (isSeededProcessCase(testCase) && options.createMessageChannel === undefined) {
+  validateRunOptions(testCase, options);
+  if (
+    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm || testCase.composedWithoutNet) &&
+    options.createMessageChannel === undefined
+  ) {
     return runInDisposableWorker(
       testCase,
       stdinTimeoutMs,
@@ -2047,6 +2038,7 @@ export async function runInRifty(
       options.nodeCliEvalBootstrapFault,
       options.nodeCliEvalPreEntryFault,
       options.physicalStdioDeliveryFault,
+      options.opfsStore,
     );
   }
   return runInRiftyInCurrentRealm(testCase, options);

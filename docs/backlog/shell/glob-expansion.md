@@ -1,15 +1,20 @@
 ---
 area: shell
 status: draft
-title: Shell glob expansion (`*`, `?`, `[abc]`)
+title: Shell multi-segment glob (`a/*/b`), globstar (`**`), and brace expansion (`{a,b}`)
 created: 2026-06-08
-why: not parsed — wildcards pass through literally, no pathname expansion
-user_story: As a developer at the rifty shell prompt, I want `rm *.log` or `ls src/*.ts` to expand against my VFS dir, but today `*`/`?`/`[abc]` reach the command as literal chars — tokenizer deliberately skips pathname expansion.
-sources: []
+why: "single-segment globs (`*`, `?`, `[abc]`, absolute root `/*`, trailing-slash directory-only `*/`, per-character quote/escape provenance) are implemented in `packages/shell/src/glob-expand.ts` and `packages/shell/src/tokenize.ts` (ADR-0091), but multi-segment globs, `**`, and `{a,b}` still pass through literally"
+sources: [docs/public/compat/shell.md, packages/shell/tests/glob.test.ts, packages/shell/tests/glob-pathname-declared.test.ts]
+code: [packages/shell/src/glob-expand.ts, packages/shell/src/commands/_glob.ts]
 ---
 ## Context
-m10-tooling ❌. tokenize.ts deliberately does NOT expand `*` / `?` / `[abc]` — listed in the tokenizer's "Deliberately NOT supported" header. Wildcards reach the command as literal argument characters; no VFS directory matching.
-## Options / Next
-Deferred (no verified call-site need). Next when needed: post-tokenize pass that, for any unquoted token containing glob metachars, lists the cwd dir via FsSync and matches (POSIX: no match → literal token unchanged, `nullglob` off). Quote-awareness already tracked by tokenizer (only unquoted segments glob). A real matcher is small enough to hand-write (`*`/`?`/`[…]`) — avoid pulling minimatch (new dep).
-## Reversibility
-REVERSIBLE if hand-written matcher stays zero-dep. Pulling a glob lib (minimatch) → IRREVERSIBLE (new dep, needs ADR). Default to in-package matcher; record here.
+Refreshed 2026-12-11 after `glob-absolute-root` and per-character quote provenance landed (single-segment pathname expansion — including root-anchored `/*`, `/?`, `/[a-z]*`, `$UNSET/*`, `//*`, `/./*`, `/../*`, trailing-slash directory-only `*/`, `/*/` following symlinks to directories, and per-character quoting/escaping across `'…'`, `"…"`, `\`, `~`, `$VAR` — lives in `packages/shell/src/glob-expand.ts`, `packages/shell/src/commands/_glob.ts`, and `packages/shell/src/tokenize.ts`, verified against GNU bash 5.2 / coreutils 9.4 in `packages/shell/tests/glob-pathname-declared.test.ts`).
+
+Remaining gaps:
+- Command position bypasses expansion. With a file named `echo`, `e* hi` runs `echo hi` in bash. Rifty looks up `e*` literally.
+- Field splitting belongs to `shell/word-splitting`. Command position also retains an empty unquoted expansion (`$UNSET printf hi`), and assignment values skip tilde expansion (`X=~`).
+- Completion still treats quoted assignment names as assignments (e.g. `'X'=1 ec` offers `echo`), unlike execution.
+- Multi-segment globbing (unquoted metacharacters in a non-final path segment, e.g. `*/*`, `/*/*`, `/t/*/*`, `*/g`, `src/*/index.ts`) — currently passed through literally without half-expanding.
+- Globstar `**` and brace expansion `{a,b}` (documented deferrals in `docs/public/compat/shell.md`).
+- Bracket-expression defects (`[z-a]`, `[[:alpha:]]`) — owned by `docs/backlog/shell/glob-char-class-defects.md`.
+- Redirect target globs (`> /t/f*o`, `> /t/f*`, `< /t/f*`) — owned by `docs/backlog/shell/redirect-target-glob-and-quote-handling.md`.

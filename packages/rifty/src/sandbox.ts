@@ -21,11 +21,10 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type SyncFsBridge,
-  connectSyncFsBridge,
-  registerServiceWorker,
   setupPreviewBridge,
 } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
+import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import {
@@ -33,6 +32,14 @@ import {
   type SandboxProjectOptions,
   createSandboxProject,
 } from './sandbox-project.ts';
+import { sandboxRegistry } from './sandbox-registry.ts';
+import {
+  PREVIEW_BASE,
+  bootServiceWorker,
+  connectChildBridge,
+  previewCapability,
+  previewRefusal,
+} from './sandbox-service-worker.ts';
 
 /** Which VFS backend booted. */
 export type VfsBackend = 'opfs' | 'memory';
@@ -46,7 +53,7 @@ export interface VfsBootInfo {
 interface CreateSandboxCommonOptions {
   /**
    * Service-worker script URL used for preview/HMR routing. Default `/sw.js`.
-   * Must be same-origin and registrable at a scope covering the preview routes.
+   * Must be same-origin and registrable at `serviceWorkerScope` (default `/`).
    */
   readonly serviceWorkerUrl?: string;
   /** Skip service-worker registration (eval-only / headless use). Default false. */
@@ -72,8 +79,20 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
   readonly startupTimeoutMs?: number;
   /** Explicit admission for the shared-memory-free tier. */
   readonly requireCrossOriginIsolation: false;
+  /**
+   * SW registration scope; default `/`. May exclude the page (ADR-0539 amendment):
+   * children then need `toolchain.workerUrl` inside it; preview throws unless it
+   * holds both the page and `/preview/`.
+   */
+  readonly serviceWorkerScope?: string;
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
-  readonly toolchain: { readonly workerUrl: string | URL; readonly registryUrl?: string };
+  readonly toolchain: {
+    readonly workerUrl: string | URL;
+    readonly registryUrl?: string;
+    readonly registryOrigin?: string;
+    /** Provisional. Same-origin npm image for new project commands. */
+    readonly npmImageUrl?: string | URL;
+  };
 }
 
 export type SandboxOpening<T extends Sandbox> = Promise<T> & {
@@ -186,7 +205,7 @@ export interface ToolchainSandbox extends Sandbox {
 export interface SandboxDeps {
   readonly detect?: () => CapabilityCheck;
   readonly initVfs?: () => Promise<VfsBackend>;
-  readonly registerSw?: (url: string) => Promise<unknown>;
+  readonly registerSw?: (url: string, scope?: string) => Promise<unknown>;
   readonly spawn?: (opts: RuntimeOptions) => RuntimeController;
   readonly logger?: Pick<Console, 'warn' | 'error'>;
 }
@@ -244,6 +263,8 @@ export const COI_REQUIRED_MESSAGE =
  *
  * Boot order is load-bearing and matches the playground: COI must hold before
  * any SAB-backed IPC, and the VFS surface must exist before the first `fs.*`.
+ * Toolchain mode starts its Worker while the service worker registers, unless
+ * `workerUrl` is a `blob:`; the opening settles after both.
  * Degradations are non-fatal and surfaced on the result — VFS init failure
  * falls back to memory (`vfs.reason`), SW registration failure sets `swError`.
  *
@@ -303,6 +324,9 @@ async function bootSandbox(
   const detect = deps.detect ?? detectCapabilities;
   const capabilities = detect();
 
+  if (options.toolchain === undefined && 'serviceWorkerScope' in options) {
+    throw new TypeError('sandbox serviceWorkerScope requires toolchain mode');
+  }
   if (options.toolchain !== undefined && requireCrossOriginIsolation !== false) {
     throw new TypeError('sandbox toolchain mode requires requireCrossOriginIsolation: false');
   }
@@ -317,35 +341,30 @@ async function bootSandbox(
       startupTimeoutMs: options.startupTimeoutMs,
     });
     const workerUrl = String(options.toolchain.workerUrl);
-    const registryUrl = options.toolchain.registryUrl;
-    if (
-      registryUrl !== undefined &&
-      (typeof registryUrl !== 'string' ||
-        registryUrl.trim().length === 0 ||
-        registryUrl.includes('\0'))
-    )
-      throw new TypeError('toolchain.registryUrl must be a non-empty string without NUL');
-    const { swError } = await bootServiceWorker(options, deps, logger);
+    const registry = sandboxRegistry(options.toolchain);
+    // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
+    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
+    // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
+    if (workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
       {
         ...startup,
         workerUrl,
-        ...(registryUrl === undefined ? {} : { registryUrl }),
+        ...registry,
         vmEngine: startup.vmEngine ?? 'rewrite',
         capabilities,
-        childProcesses: !options.skipServiceWorker && swError === undefined,
-        ...(swError === undefined ? {} : { swError }),
+        serviceWorker,
       },
       logger,
       events,
-    );
+    ).finally(() => serviceWorker);
   }
 
   const vfs = await bootVfs(
     deps.initVfs ?? (async () => (await import('./default-vfs.ts')).initBackend()),
     logger,
   );
-  const { swError } = await bootServiceWorker(options, deps, logger);
+  const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
 
   const spawn = deps.spawn ?? spawnRuntime;
   const native = spawn({ workerUrl: String(options.workerUrl) });
@@ -370,7 +389,7 @@ async function bootSandbox(
 }
 
 function previewUrl(port: number): string {
-  return `/preview/${port}/`;
+  return `${PREVIEW_BASE}${port}/`;
 }
 
 function mountToolchainPreview(port: number, ownerToken: string): () => void {
@@ -411,12 +430,11 @@ function logToolchainStartup(
 
 async function bootToolchainSandbox(
   options: ToolchainRuntimeOptions & {
-    readonly workerUrl: string;
     readonly registryUrl?: string;
+    readonly registryOrigin?: string;
     readonly vmEngine: NonNullable<RuntimeOptions['vmEngine']>;
     readonly capabilities: CapabilityCheck;
-    readonly swError?: string;
-    readonly childProcesses: boolean;
+    readonly serviceWorker: ReturnType<typeof bootServiceWorker>;
   },
   logger: Pick<Console, 'warn' | 'error'>,
   events: ReturnType<typeof createSandboxEvents>,
@@ -432,12 +450,13 @@ async function bootToolchainSandbox(
   };
   const connectChildren = async (): Promise<void> => {
     closeChildBridge();
-    if (!options.childProcesses || typeof navigator === 'undefined' || !navigator.serviceWorker)
-      return;
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
     const channel = new MessageChannel();
     try {
-      childBridge = await connectSyncFsBridge((bytes, reply, caller) =>
-        channel.port1.postMessage({ bytes, caller }, [reply]),
+      childBridge = await connectChildBridge(
+        (bytes, reply, caller) => channel.port1.postMessage({ bytes, caller }, [reply]),
+        sw,
+        options.workerUrl,
       );
       childPort = channel.port1;
       current.connectChildProcesses(childBridge.endpoint, channel.port2);
@@ -449,12 +468,16 @@ async function bootToolchainSandbox(
     }
   };
   let vfs: VfsBootInfo;
+  let sw: Awaited<typeof options.serviceWorker>;
   const detachStartup = logToolchainStartup(current, logger);
   const detachOpening = current.on(events.emit);
   try {
     await current.toolchainReady;
-    if (options.childProcesses) await connectChildren();
+    sw = await options.serviceWorker;
+    if (sw.active) await connectChildren();
+    if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
+    current.installProgram();
   } catch (error) {
     current.dispose();
     throw error;
@@ -474,8 +497,6 @@ async function bootToolchainSandbox(
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
   let residentRequest = current.snapshotResidentRequest();
 
-  const emit = events.emit;
-
   const attachCurrent = (): void => {
     detachCurrent();
     detachCurrent = current.on((event) => {
@@ -484,7 +505,7 @@ async function bootToolchainSandbox(
         tearPreview?.();
         tearPreview = null;
       }
-      emit(event);
+      events.emit(event);
     });
   };
   attachCurrent();
@@ -515,10 +536,6 @@ async function bootToolchainSandbox(
     } finally {
       pendingWrites -= 1;
     }
-  }
-
-  function callbackFs(target: ToolchainRuntimeController): RuntimeFs {
-    return delegateSandboxFs(() => target.fs, trackedMutation);
   }
 
   const fs: RuntimeFs = delegateSandboxFs(() => {
@@ -575,10 +592,25 @@ async function bootToolchainSandbox(
     },
     async runBin(input) {
       assertOperable();
-      return await current.toolchain.runBin(input);
+      const target = current;
+      const ready = target.isReady();
+      try {
+        return await target.toolchain.runBin(input, async () => {
+          if (disposed || restarting || target !== current) return;
+          await replaceWorker({ stop: true }).catch((error) => {
+            current.dispose();
+            throw error;
+          });
+        });
+      } catch (error) {
+        if (ready && target === current && !target.isReady()) activation = null;
+        throw error;
+      }
     },
     async startBin(input) {
       assertOperable();
+      const refusal = previewRefusal(sw);
+      if (refusal !== null) throw refusal;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
       return mountResidentPreview(resident.port);
@@ -602,17 +634,13 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  async function restart(restartOptions: SandboxRestartOptions): Promise<SandboxRestartReport> {
-    return replaceWorker({ restart: restartOptions });
-  }
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
 
   async function replaceWorker(
     operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
-    if (restarting) {
-      throw restartBusyError();
-    }
+    if (restarting) throw restartBusyError();
     restarting = true;
     try {
       let relaunch: SandboxRestartOptions | null = null;
@@ -640,7 +668,7 @@ async function bootToolchainSandbox(
       tearPreview?.();
       tearPreview = null;
       detachCurrent();
-      emit({ type: 'exit', reason: 'reset' });
+      events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
       if (disposed) throw new Error('Sandbox was disposed during restart');
       current.dispose();
@@ -651,15 +679,17 @@ async function bootToolchainSandbox(
       const detachStartup = logToolchainStartup(current, logger);
       try {
         await current.toolchainReady;
-        if (options.childProcesses) await connectChildren();
+        if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
+        current.installProgram();
       } finally {
         detachStartup();
       }
       if (activation !== null) await current.restoreToolchainState(activation);
       // The restored controller owns recovery now, including writes from a failing callback.
       activation = null;
-      await relaunch?.beforeStart?.(callbackFs(current));
+      const restored = current;
+      await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {
@@ -684,6 +714,8 @@ async function bootToolchainSandbox(
       assertOperable();
       return createSandboxProject(projectOptions, {
         registryUrl: options.registryUrl,
+        npmImageUrl: options.npmImageUrl,
+        registryOrigin: options.registryOrigin,
         current() {
           assertOperable();
           return current;
@@ -726,7 +758,7 @@ async function bootToolchainSandbox(
                   feature: 'child_process.spawn.service-worker',
                 },
               }
-            : feature,
+            : previewCapability(sw, feature),
         ),
         options.vmEngine === 'quickjs'
           ? { feature: 'node:vm', status: 'working' as const }
@@ -738,30 +770,13 @@ async function bootToolchainSandbox(
             },
       ],
     }),
-    ...(options.swError === undefined ? {} : { swError: options.swError }),
+    ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart,
     stopResident() {
       return replaceWorker({ stop: true });
     },
     dispose: disposeSandbox,
   };
-}
-
-async function bootServiceWorker(
-  options: CreateSandboxOptions,
-  deps: SandboxDeps,
-  logger: Pick<Console, 'warn'>,
-): Promise<{ readonly swError?: string }> {
-  if (options.skipServiceWorker) return {};
-  const registerSw = deps.registerSw ?? ((url: string) => registerServiceWorker(url));
-  try {
-    await registerSw(options.serviceWorkerUrl ?? '/sw.js');
-    return {};
-  } catch (err) {
-    const swError = reasonOf(err);
-    logger.warn(`[rifty] service worker registration failed: ${swError}`);
-    return { swError };
-  }
 }
 
 /** Resolve the VFS backend, catching init failure and degrading to memory. Never throws. */
@@ -780,14 +795,4 @@ async function bootVfs(
 
 function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function freezeDeep<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(value))) {
-      if ('value' in descriptor) freezeDeep(descriptor.value);
-    }
-    Object.freeze(value);
-  }
-  return value;
 }

@@ -1,0 +1,1 @@
+- The terminal's typed line moves to a foreground `node`/`.bin` child only when it reads (typeahead for the next command, raw keys typed while paused in one read, short reads leave the rest of the line), instead of being pushed into its stdin pipe.

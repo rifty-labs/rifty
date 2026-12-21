@@ -131,6 +131,12 @@ export interface ToolchainRecoveryFile {
   readonly data: Uint8Array;
 }
 
+/** A symbolic link in a recovery image: its target as written (ADR-0596). */
+export interface ToolchainRecoveryLink {
+  readonly path: string;
+  readonly target: string;
+}
+
 export interface ToolchainActivationState {
   readonly cwd: string;
   readonly bindings: readonly ToolchainRuntimeBinding[];
@@ -138,6 +144,9 @@ export interface ToolchainActivationState {
   readonly files: readonly ToolchainRecoveryFile[];
   /** Additive recovery metadata; legacy snapshots derive parents from files. */
   readonly directories?: readonly string[];
+  /** Additive: links (never followed) and each mode other than 0o644 / 0o755. */
+  readonly links?: readonly ToolchainRecoveryLink[];
+  readonly modes?: Readonly<Record<string, number>>;
 }
 
 export interface ToolchainProjectOptions {
@@ -188,6 +197,12 @@ export type ToolchainRequest =
 
 export type ToolchainResultValue =
   | { readonly exitCode: number }
+  /** A finished run-bin with flushed bytes in a realm that cannot serve another request. */
+  | {
+      readonly exitCode: number;
+      readonly retire: true;
+      readonly activationState: ToolchainActivationState;
+    }
   | { readonly port: number }
   | { readonly activationState: ToolchainActivationState }
   | { readonly fsResult: FsResult }
@@ -202,9 +217,15 @@ export type ToolchainResult =
       readonly ok: true;
       readonly value?: ToolchainResultValue;
     }
-  | { readonly id: number; readonly ok: false; readonly error: SerializedRuntimeError };
+  | {
+      readonly id: number;
+      readonly ok: false;
+      readonly error: SerializedRuntimeError;
+      /** Failed run-bin with lost identity. No valid recovery image. */
+      readonly requiresTermination?: true;
+    };
 
-export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v7' as const;
+export const SANDBOX_TOOLCHAIN_PROTOCOL = 'rifty.sandbox-toolchain/v9' as const;
 
 /** `node:vm` sandbox engine (ADR-0142): the real-realm QuickJS engine (default
  * after the T17 cutover) or the opt-in hardened-rewrite engine. */
@@ -257,7 +278,9 @@ export type WorkerMessage =
 export type ToolchainHostMessage =
   | HostMessage
   | { readonly type: 'toolchain'; readonly request: ToolchainRequest }
-  | { readonly type: 'toolchain-command-stop'; readonly id: number };
+  | { readonly type: 'toolchain-command-stop'; readonly id: number }
+  /** After opening: install what runs a program; fail it if not landed within `withinMs` (ADR-0620). */
+  | { readonly type: 'toolchain-program'; readonly withinMs: number };
 
 export type ToolchainWorkerMessage =
   | WorkerMessage

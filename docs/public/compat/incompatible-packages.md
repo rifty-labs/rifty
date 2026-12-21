@@ -40,10 +40,87 @@ natives are rare.)
 | `better-sqlite3` | node-gyp native addon. | ❌ — use `sql.js` / `@sqlite.org/sqlite-wasm` via an `override` (D-005). |
 | `bcrypt` | Native addon. | ❌ the baked substitution resolves `bcryptjs@3.0.3` but fails the install: `npm install bcrypt` → `install failed: Installed package bcrypt has no top-level lock version` (the substitute is not placed at the requested name). Install `bcryptjs` directly. `backlog/npm-client/bcrypt-substitution-install` |
 | `fsevents` | macOS-only native; always an `optionalDependency`. | ⏭️ skipped with warning (non-fatal). |
-| `@esbuild/<platform>` | esbuild's native platform binaries. | ⏭️ substituted: COI installs the requested upstream `esbuild-wasm` version and delegates its stock Node API/bin. Verified 0.21.5/0.25.12/0.28.2; other versions ⚠️ not verified. No-COI uses upstream 0.28.0 through SW children; exact admission and the facade `esbuild.cli` gap remain. No preview1 alias. Vite 8 uses oxc/Rolldown. |
-| `lightningcss-<platform>` | lightningcss's native bindings. | ⏭️ substituted by upstream `lightningcss-wasm` (COI: the requested version; no-COI: exact 1.32.0), see [lightningcss.md](./lightningcss.md). COI runs only twins in the internals shim's proven range `^1.32.0`; outside it `NotImplementedError('shadow-registry.lightningcss@<version>')`. A lock pinning an older lightningcss: `npm install lightningcss` re-resolves the declared range; a range that does not reach 1.32.0: `npm install lightningcss@^1.32.0`. |
-| `@rollup/rollup-<platform>` | rollup's optional native binaries. | ⏭️ skipped. ⚠️ ceiling: rifty-patched bytes, `rollup ^4` only. The installer patches `rollup/dist/native.js` at install time to the real `@rollup/wasm-node` parser, co-installed in version lockstep (ADR-0188). Vite 8 parses via `rolldown/parseAst`, not rollup — no rollup shim in a Vite 8 tree. |
-| `@rolldown/binding-<platform>` | Rolldown's native platform bindings. | ⏭️ skipped for native platforms; `@rolldown/binding-wasm32-wasi` installs and is wired through `node:wasi` + kernel-backed `worker_threads`; full createServer/transform proof requires a SAB + kernel-worker browser harness. ⚠️ ceiling: proven in the Vite 8.0.16 closure (`@emnapi/core@1.10.0` backport, `@napi-rs/wasm-runtime@1.1.6` override) and the Vite 8.4.1 closure (binding 1.3.4, its runtime bundled; the product default since 2026-12-09). |
+| `@esbuild/<platform>` | esbuild's native platform binaries. | ⏭️ substituted: COI installs the requested upstream `esbuild-wasm` version and delegates its stock Node API/bin. Verified 0.21.5/0.25.12/0.28.2; other versions ⚠️ not verified. No-COI uses upstream 0.28.0 through SW children; exact admission and the facade `esbuild.cli` gap remain. No preview1 alias. Vite 8 uses oxc/Rolldown. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `esbuild` `>=0.21.5 <0.29.0` redirects `lib/main.js` and `bin/esbuild` to same-version `esbuild-wasm` on unmodified npm/pnpm trees (`require.resolve('esbuild')` returns the twin path; kernel-backed sync API throws `NotImplementedError('worker_threads.Worker.transferList.MessagePort')`; out-of-range/absent/drifted twins throw `NotImplementedError('twin-catalogue.esbuild@<ver>.{range,missing-twin,entry-drift}')`). |
+| `lightningcss-<platform>` | lightningcss's native bindings. | ⏭️ substituted by upstream `lightningcss-wasm` (COI: the requested version; no-COI: exact 1.32.0), see [lightningcss.md](./lightningcss.md). COI runs only twins in the internals shim's proven range `^1.32.0`; outside it `NotImplementedError('shadow-registry.lightningcss@<version>')`. A lock pinning an older lightningcss: `npm install lightningcss` re-resolves the declared range; a range that does not reach 1.32.0: `npm install lightningcss@^1.32.0`. Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `lightningcss` `^1.23.0` redirects `node/index.js` → `wasm-node.cjs` and `node/index.mjs` → `wasm-node.mjs` on same-version `lightningcss-wasm` (`require.resolve('lightningcss')` returns the twin path; inherits upstream `projectRoot` CSS-module hash ceiling; out-of-range/absent/drifted twins throw `NotImplementedError('twin-catalogue.lightningcss@<ver>.{range,missing-twin,entry-drift}')`). |
+| `@rollup/rollup-<platform>` | rollup's optional native binaries. | ⏭️ skipped. ⚠️ ceiling: rifty-patched bytes, `rollup ^4` only (install-time shadow shim patches `rollup/dist/native.js` to `@rollup/wasm-node`, ADR-0188). Load-time twin catalogue (`@riftydev/shadow-registry/twins`): ⚠️ `rollup` `^4.2.0` redirects only `dist/native.js` to same-version `@rollup/wasm-node/dist/native.js` on unmodified npm/pnpm trees (pure-JS rollup files load untouched from the original tree; `require.resolve('rollup/dist/native.js')` returns the twin path; `<=4.1.6` refused as `twin-catalogue.rollup@<ver>.range`). Vite 8 parses via `rolldown/parseAst`, not rollup — no rollup shim in a Vite 8 tree. |
+| `@rolldown/binding-<platform>` | Rolldown's native platform bindings. | ⏭️ skipped for native platforms; `@rolldown/binding-wasm32-wasi` installs automatically under `cpu=wasm32` (no load-time redirect/fallback hook needed) and runs through `node:wasi` + kernel-backed `worker_threads`. ⚠️ ceilings: requires `SharedArrayBuffer` (unavailable on no-COI, `backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) and reserves 1 GiB initial shared linear memory per COI process (`initial: 16384` pages); also proven in the Vite 8.0.16 (`@emnapi/core@1.10.0` backport, `@napi-rs/wasm-runtime@1.1.6` override) and Vite 8.4.1 closures. |
+| `@parcel/watcher` | Native filesystem watcher addon; `@parcel/watcher-wasm@2.6.0`/`2.5.6` fail on real Node 24 (`napi-wasm` `env.table`) and `2.5.1` hits `fs.watch.encoding:'buffer'` + extra `"update"` event. | ❌ no working wasm twin; excluded from load-time twin catalogue (`backlog/runtime-js/parcel-watcher-wasm-ceiling`). |
+| `typescript` `>=7` | `bin/tsc` execs a native Go binary from the optional `@typescript/typescript-<os>-<arch>` (no wasm or JS build); `process.platform`/`arch` are `rifty`/`wasm32`. | ❌ `npx tsc` exits 1 with TypeScript's own `Unable to resolve @typescript/typescript-rifty-wasm32. Either your platform is unsupported, …`. Use `typescript@6` (6.0.3 proven) or `@5`. No adaptation; kill condition: TypeScript ships a wasm or JS `tsc`. `tests/browser-unit/extensionless-esm-bin.spec.ts` |
+
+## Load-time twin substitution ceiling (disk-readers)
+
+⚠️ COI Workbench Node commands load same-version Rollup `^4.2.0` and
+Lightning CSS `^1.23.0` twins for original npm trees (ADR-0614). Set
+`packageAcquisition.registryOrigin` and `registryUrl`. First resolution
+fetches through that route and checks the twin's own SHA-512. Only requested
+packages mount read-only at `/.rifty/twins` in the requesting Worker.
+A public project root under `/.rifty` conflicts with this mount.
+Durable verified hits work offline. A cold miss names the package and
+version. Chromium coverage in `tests/browser-unit/npm-twins.spec.ts`
+includes Rollup 4.63.1/4.63.2 and Lightning CSS 1.32.0/1.33.0.
+
+⚠️ In the no-COI SDK set `toolchain.registryOrigin` and `toolchain.registryUrl`.
+The SDK finds versions in `node_modules/.package-lock.json` in the entry
+directory, working directory and their ancestors. Children request only the
+binding they load. In-place commands, linked bins and resident servers prepare
+all matching hints before startup. Even `node -e 1` can wait 30 seconds for a
+cold binding if the registry stalls. Unrelated launches reuse a failure until
+the lock or registry changes. Loading the binding reports the error and lets
+the next launch retry. See `backlog/distribution/nocoi-twin-delivery-and-w3`.
+The SDK reserves the `/.rifty-twins+` prefix
+for its read-only cache. Verified hits work offline with the same registry
+configuration. An ephemeral restart can lose a cache populated by a bin
+(`backlog/distribution/no-coi-bin-memory-restart`). A package outside those locks fails by name and version.
+Run `npm install` or start the program from the project directory.
+See `tests/no-coi/npm-twins.spec.ts`.
+
+⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
+`>=0.21.5 <0.29.0` (ADR-0614). A CommonJS `install.js` main checks the
+package CLI in a child. The SDK can discover it before npm writes the hidden
+lock. The CLI and `lib/main.js` load the exact-version `esbuild-wasm`.
+Through 0.28.2, edited installers, launchers and API files run as written.
+**Newer in-range releases use the twin without detecting edits** until
+fingerprinted. The API's persisted binary override still takes precedence.
+Imports of the installer and an explicit `ESBUILD_BINARY_PATH` keep upstream
+behavior. A missing twin fails installation by name and version.
+The original tree and public lock stay free of the twin. Run `npm ci` on
+the destination machine to restore its own native binaries.
+
+For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
+`ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,
+including child workers, need their own configuration. The originating
+loader's `require`, `import`, `require.resolve`, `import.meta.resolve` and
+`createRequire` use the real file's package manifest, including npm aliases
+and pnpm links. Only redirected files resolve to twin paths. For example,
+`require.resolve('rollup')` stays original and `rollup/dist/native.js` redirects.
+
+- ⚠️ `node_modules`, `package-lock.json` and `pnpm-lock.yaml` stay unchanged.
+  The project lock attests the installed packages. It supplies no integrity
+  pin for twins supplied separately. The hook checks name, version and target
+  file. The caller owns byte integrity. A wrong package or version gives
+  `missing-twin`, a missing entry in the matching twin gives `entry-drift`.
+- ⚠️ Supply a distinct immutable real root per twin package and version.
+  Node and rifty cache loaded modules by filename. Fully invalidate the
+  loader before repurposing a root.
+- ⚠️ Rollup's WASM binding parses synchronously inside `parseAsync` and
+  ignores its cancellation signal (checked at 4.64.5 and 4.70.1).
+- ⚠️ Direct disk readers and bundler resolvers see the native wrapper.
+  Vite starter builds matched Node hashes. The optimizeDeps probes compared lengths and markers.
+  Inlined wrappers can fail at execution. Keep native dependencies external
+  to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
+- ⚠️ pnpm's default `#!/bin/sh` launchers run in the COI Workbench (`pnpm run`, `pnpm exec`, the
+  `.bin` path, the bare name, `pnpm dlx`, `pnpx`). A bin whose `#!` carries node options
+  (`#!/usr/bin/env -S node --no-warnings`) gets `exec node --no-warnings …`, refused
+  (`child_process.sh.exec-node-option`). no-COI refuses them (`shell.script.host`); the
+  direct Node loader still refuses (`runtime-js.bin-launcher`, `backlog/shell/shell-script-support-surface`).
+- ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
+  the npm kernel Worker probe. Awaited builds matched Node on both layouts
+  (`backlog/runtime-js/vite8-unawaited-build-exits`).
+- ⚠️ Lightning CSS 1.33.0 WASM adds a default initializer in CJS and ESM.
+  Native Node exposes only named bindings. Use the named `transform` export.
+  Selecting `css.default || css` on the twin loses `.transform`.
+- ⚠️ esbuild's sync API was tested in kernel Workers. Same-realm execution
+  can block in `Atomics.wait` before an asynchronous worker can respond.
 
 ## Escape hatch
 

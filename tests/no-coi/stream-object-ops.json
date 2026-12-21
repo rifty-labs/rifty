@@ -1,0 +1,1042 @@
+{
+  "addAbortSignal child.stdin (no-coi-child-process)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal process.stderr (SDK)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal process.stdout (SDK)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "addAbortSignal stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "addAbortSignal stream/web.ReadableStream": {
+    "node": "same=true",
+    "today": "same=true",
+    "owner": "ADR-0613"
+  },
+  "addAbortSignal stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "addAbortSignal stream/web.WritableStream": {
+    "node": "same=true",
+    "today": "same=true",
+    "owner": "ADR-0613"
+  },
+  "compose child.stdin (no-coi-child-process)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose process.stderr (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose process.stdout (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "compose stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "compose stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "ADR-0613"
+  },
+  "compose stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "compose stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "ADR-0613"
+  },
+  "composeEnd child.stdin (no-coi-child-process)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd process.stderr (SDK)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd process.stdout (SDK)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "composeEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "owner": "ADR-0613"
+  },
+  "composeEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "ADR-0613"
+  },
+  "composeEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "composeFinished child.stdin (no-coi-child-process)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished process.stderr (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished process.stdout (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeFinished stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeFinished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeFinished stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeFinished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeInto child.stdin (no-coi-child-process)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto process.stderr (SDK)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto process.stdout (SDK)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "composeInto stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "composeInto stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "ADR-0613"
+  },
+  "composeInto stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "composeInto stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "ADR-0613"
+  },
+  "composeIntoEnd child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeIntoEnd stream/web.DecompressionStream": {
+    "node": "cb null [error Z_BUF_ERROR]",
+    "today": "cb null [error Z_BUF_ERROR]",
+    "owner": "ADR-0613"
+  },
+  "composeIntoEnd stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "ADR-0613"
+  },
+  "composeIntoEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeIntoEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "composeOutOf child.stdin (no-coi-child-process)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf process.stderr (SDK)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf process.stdout (SDK)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeOutOf stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeOutOf stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "ADR-0613"
+  },
+  "composeOutOf stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeOutOf stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "ADR-0613"
+  },
+  "composeRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "ADR-0613"
+  },
+  "composeRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "ADR-0613"
+  },
+  "composeWrite child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "composeWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "composeWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "ADR-0613"
+  },
+  "composeWrite stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "composeWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "finished child.stdin (no-coi-child-process)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished process.stderr (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished process.stdout (SDK)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finished stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "finished stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "finishedOnFinish child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finishedOnFinish stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finishedOnFinish stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "finishedOnFinish stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "finishedOnFinish stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "forAwait child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "forAwait stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "forAwait stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "ADR-0613"
+  },
+  "forAwait stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "forAwait stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "from child.stdin (no-coi-child-process)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from process.stderr (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from process.stdout (SDK)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "from stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "from stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "ADR-0613"
+  },
+  "from stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "from stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "ADR-0613"
+  },
+  "fromEnd child.stdin (no-coi-child-process)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd process.stderr (SDK)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd process.stdout (SDK)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "fromEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "owner": "ADR-0613"
+  },
+  "fromEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "ADR-0613"
+  },
+  "fromEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "fromEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "fromRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead process.stderr (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead process.stdout (SDK)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "fromRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "fromRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "ADR-0613"
+  },
+  "fromRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "fromRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "ADR-0613"
+  },
+  "pairRead child.stdin (no-coi-child-process)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead process.stderr (SDK)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead process.stdout (SDK)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pairRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pairRead stream/web.ReadableStream": {
+    "node": "ended \"ab\" [error ABORT_ERR]",
+    "today": "ended \"ab\" [error ABORT_ERR]",
+    "owner": "ADR-0613"
+  },
+  "pairRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pairRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "owner": "ADR-0613"
+  },
+  "pairWritable child.stdin (no-coi-child-process)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable process.stderr (SDK)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable process.stdout (SDK)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "pairWritable stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "pairWritable stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "ADR-0613"
+  },
+  "pairWritable stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "pairWritable stream/web.WritableStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "ADR-0613"
+  },
+  "pairWrite child.stdin (no-coi-child-process)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite process.stderr (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite process.stdout (SDK)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "pairWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "pairWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "ADR-0613"
+  },
+  "pairWrite stream/web.TransformStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "pairWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "ADR-0613"
+  },
+  "pipeFrom child.stdin (no-coi-child-process)": {
+    "node": "sink finished",
+    "today": "sink finished",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom process.stderr (SDK)": {
+    "node": "sink finished",
+    "today": "sink finished",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom process.stdout (SDK)": {
+    "node": "sink finished",
+    "today": "sink finished",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeFrom stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeFrom stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeFrom stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeFrom stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeInto child.stdin (no-coi-child-process)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto process.stderr (SDK)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto process.stdout (SDK)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeInto stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeInto stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeInto stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipeInto stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
+  },
+  "pipelineFrom child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pipelineFrom stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pipelineFrom stream/web.ReadableStream": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "ADR-0613"
+  },
+  "pipelineFrom stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pipelineFrom stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "ADR-0613"
+  },
+  "pipelineInto child.stdin (no-coi-child-process)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto process.stderr (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto process.stdout (SDK)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto stream/web.CompressionStream": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "ADR-0613"
+  },
+  "pipelineInto stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR",
+    "today": "cb Z_BUF_ERROR",
+    "owner": "ADR-0613"
+  },
+  "pipelineInto stream/web.ReadableStream": {
+    "node": "throws uncaught, unsettled [uncaught TypeError]",
+    "today": "throws uncaught, unsettled [uncaught TypeError]",
+    "owner": "ADR-0613"
+  },
+  "pipelineInto stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "ADR-0613"
+  },
+  "pipelineInto stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "ADR-0613"
+  },
+  "predicates child.stdin (no-coi-child-process)": {
+    "node": "false,true,false,false",
+    "today": "false,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates process.stderr (SDK)": {
+    "node": "false,true,false,false",
+    "today": "false,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates process.stdout (SDK)": {
+    "node": "false,true,false,false",
+    "today": "false,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates stream/web.CompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "ADR-0613"
+  },
+  "predicates stream/web.DecompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "ADR-0613"
+  },
+  "predicates stream/web.ReadableStream": {
+    "node": "true,,false,false",
+    "today": "true,,false,false",
+    "owner": "ADR-0613"
+  },
+  "predicates stream/web.TransformStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "ADR-0613"
+  },
+  "predicates stream/web.WritableStream": {
+    "node": ",true,false,false",
+    "today": ",true,false,false",
+    "owner": "ADR-0613"
+  },
+  "readableFrom child.stdin (no-coi-child-process)": {
+    "node": "ended \"\"",
+    "today": "ended \"\"",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom process.stderr (SDK)": {
+    "node": "ended \"\"",
+    "today": "ended \"\"",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom process.stdout (SDK)": {
+    "node": "ended \"\"",
+    "today": "ended \"\"",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableFrom stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableFrom stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "ADR-0613"
+  },
+  "readableFrom stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableFrom stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableToWeb child.stdin (no-coi-child-process)": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb process.stderr (SDK)": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb process.stdout (SDK)": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "readableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "writableToWeb child.stdin (no-coi-child-process)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb process.stderr (SDK)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb process.stdout (SDK)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "writableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "writableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "writableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  },
+  "writableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "ADR-0613"
+  }
+}

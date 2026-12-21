@@ -7,7 +7,13 @@
  * operands with single spaces, so a sorted-space-joined stdout is the contract.
  */
 
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import {
+  MemoryFsSync,
+  linkView,
+  mountedLinkRealm,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 
@@ -82,3 +88,21 @@ it('an unquoted glob does NOT match dotfiles unless the pattern leads with a dot
   const { stdout } = await sh.run('echo *.ts');
   expect(stdout).toBe('visible.ts\n');
 });
+
+it('sorts by UTF-8 bytes even when the VFS returns UTF-16 order', async () => {
+  seed({ '/😀': '', '/\uE000': '' });
+  expect((await new Shell().run('echo *')).stdout).toBe('\uE000 😀\n');
+});
+
+for (const pattern of ['link/*', '*/']) {
+  it(`propagates a namespace refusal when expanding ${pattern}`, async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/store', {});
+    fs.symlinkSync('/home', '/store/link');
+    const fileSystem = linkView(fs, {
+      realm: mountedLinkRealm([{ guest: '/home/project', owner: '/store' }]),
+    });
+    const sh = new Shell({ cwd: '/store', fileSystem });
+    await expect(sh.run(`echo ${pattern}`)).rejects.toThrow('vfs.links.realm-target-unbacked');
+  });
+}

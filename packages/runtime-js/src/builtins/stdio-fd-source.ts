@@ -1,5 +1,7 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
+import { NotImplementedError } from '@riftydev/io';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
+import { TTY_FDS } from './tty-classes.ts';
 
 export const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 export interface StdinFdSource {
@@ -26,19 +28,25 @@ export interface ProcessFdSources {
   readonly stderr?: OutputFdSource;
 }
 
-/** Capture descriptors before guest stream properties/methods can be replaced. */
-export function captureProcessStdio(process: {
+interface Stdio {
   stdin?: unknown;
   stdout: unknown;
   stderr: unknown;
-}): () => void {
+}
+
+/** Capture the host sources before guests can replace the stream properties. */
+export function captureProcessStdio(process: Stdio, streams = process): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
-  const input = process.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
-  const stdout = process.stdout as { [OUTPUT_FD]?: OutputFdSource };
-  const stderr = process.stderr as { [OUTPUT_FD]?: OutputFdSource };
+  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
+  const host =
+    streams !== process && streams.stdin === 'host'
+      ? (before?.value as ProcessFdSources)
+      : undefined;
+  const stdout = streams.stdout as { [OUTPUT_FD]?: OutputFdSource };
+  const stderr = streams.stderr as { [OUTPUT_FD]?: OutputFdSource };
   const sources: ProcessFdSources = {
-    stdin: input?.[STDIN_FD],
-    stdinIsTTY: input?.isTTY === true,
+    stdin: host ? host.stdin : input?.[STDIN_FD],
+    stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
     stdout: stdout[OUTPUT_FD],
     stderr: stderr[OUTPUT_FD],
   };
@@ -47,4 +55,19 @@ export function captureProcessStdio(process: {
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+/**
+ * fd 0 written. Node's TTY handle is read-write: the bytes reach the terminal, here
+ * through fd 1 or 2 when one is it. A pipe's fd 0 is read-only: null.
+ */
+export function terminalInputWriter(process: object): OutputFdSource | null {
+  const tty = (process as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS];
+  if (tty?.[0] !== true) return null;
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  const open = [tty[1] && fds?.stdout, tty[2] && fds?.stderr].find((fd) => fd && !fd.closed);
+  if (!open) {
+    throw new NotImplementedError('tty.ReadStream.write', 'neither fd 1 nor fd 2 is the terminal');
+  }
+  return open;
 }

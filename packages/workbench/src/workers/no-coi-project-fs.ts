@@ -1,11 +1,10 @@
-import {
-  type FlushOptions,
-  type FsSync,
-  type PersistFailureReport,
-  VfsError,
-  dirname,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
+import { reportHasFailure } from '../glue/install-stamp.ts';
+import type { npmMount } from './npm-image.ts';
+
+// One top-level owner namespace. In particular the receipt cannot have a guest-created parent link.
+export const TWIN_CACHE_PREFIX = '/.rifty-twins+';
 
 export interface NoCoiProjectFsPolicy {
   readonly root: string;
@@ -19,11 +18,14 @@ export interface NoCoiProjectFsInner extends FsSync {
 }
 
 export interface NoCoiProjectFs extends NoCoiProjectFsInner {
+  flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
   loadFixture(files: Readonly<Record<string, string>>): void;
 }
 
 export interface NoCoiProjectFsController {
   readonly fs: NoCoiProjectFs;
+  readonly imageMounted: boolean;
+  mount(image: ReturnType<typeof npmMount>): void;
   activate(policy: NoCoiProjectFsPolicy): () => void;
   effects(): 'no' | 'yes' | 'unknown';
   assertWritable(path: string): void;
@@ -40,14 +42,23 @@ function contains(root: string, path: string): boolean {
   return root === '/' || path === root || path.startsWith(`${root}/`);
 }
 
-/** One permanent FS identity: ordinary guest and adapter writes share the active policy. */
+/**
+ * One permanent FS identity: ordinary guest and adapter writes share the active policy. Over the
+ * realm's store (ADR-0596): a link is not followed here, so the realm's view hands each followed
+ * path to the policy (a write through a link into a readonly path is `EROFS`).
+ */
 export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFsController {
+  let image: ReturnType<typeof npmMount> | undefined;
+  const source = (path: string) => image?.source(absolute(path)) ?? inner;
   let active: readonly string[] | null = null;
   let applied: 'no' | 'yes' | 'unknown' = 'no';
 
   function writable(path: string, destructive = false): string {
     const normalized = absolute(path);
+    image?.protect(normalized, destructive);
     if (
+      normalized.startsWith(TWIN_CACHE_PREFIX) ||
+      (destructive && contains(normalized, TWIN_CACHE_PREFIX)) ||
       active?.some(
         (readonlyPath) =>
           contains(readonlyPath, normalized) || (destructive && contains(normalized, readonlyPath)),
@@ -58,31 +69,68 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     return normalized;
   }
 
-  function mutate(apply: () => void): void {
+  function mutate(apply: () => void, target?: string, from?: string): void {
     const recording = active !== null;
+    const prior = applied;
     if (recording) applied = 'unknown';
-    apply();
+    try {
+      if (image && target !== undefined && target !== from) image.create(target, apply);
+      else apply();
+    } catch (error) {
+      // A link met before any change: the realm's view retries at its target (ADR-0596).
+      if (recording && error instanceof VfsError && error.code === 'ELINK') applied = prior;
+      throw error;
+    }
     if (recording) applied = 'yes';
   }
 
+  function fileTarget(path: string): string {
+    const target = writable(path);
+    if (image?.virtual(target)) throw new VfsError('EISDIR', target);
+    return target;
+  }
+
+  // A metadata change may need a backing entry for the directory itself, never its parent.
+  function metadata(path: string, apply: (target: string) => void): void {
+    const target = writable(path);
+    mutate(() => apply(target), image?.virtual(target) ? target : undefined);
+  }
+
   const fs: NoCoiProjectFs = {
-    existsSync: (path) => inner.existsSync(absolute(path)),
-    readFileBytesSync: (path) => new Uint8Array(inner.readFileBytesSync(absolute(path))),
+    existsSync: (path) => source(path).existsSync(absolute(path)),
+    readFileBytesSync: (path) => new Uint8Array(source(path).readFileBytesSync(absolute(path))),
     readFileRangeSync: (path, position, length) =>
-      new Uint8Array(inner.readFileRangeSync(absolute(path), position, length)),
-    readdirSync: (path) => inner.readdirSync(absolute(path)).map((entry) => ({ ...entry })),
-    statSync: (path) => ({ ...inner.statSync(absolute(path)) }),
+      new Uint8Array(source(path).readFileRangeSync(absolute(path), position, length)),
+    readdirSync: (path) =>
+      (image?.readdir(absolute(path)) ?? inner.readdirSync(absolute(path))).map((entry) => ({
+        ...entry,
+      })),
+    statSync: (path) => ({ ...source(path).statSync(absolute(path)) }),
     statSyncOrNull(path) {
-      const stat = inner.statSyncOrNull(absolute(path));
+      const stat = source(path).statSyncOrNull(absolute(path));
       return stat === null ? null : { ...stat };
     },
-    writeFileSync(path, data) {
-      const target = writable(path);
+    lstatSync: (path) => ({ ...source(path).lstatSync(absolute(path)) }),
+    readlinkSync: (path) => source(path).readlinkSync(absolute(path)),
+    realpathSync: (path) => source(path).realpathSync(absolute(path)),
+    writeFileSync(path, data, mode) {
+      const target = fileTarget(path);
       const bytes = new Uint8Array(data);
-      mutate(() => inner.writeFileSync(target, bytes));
+      mutate(() => inner.writeFileSync(target, bytes, mode), target);
+    },
+    symlinkSync(linkTarget, path) {
+      const target = writable(path);
+      if (image?.virtual(target)) throw new VfsError('EEXIST', target);
+      mutate(() => inner.symlinkSync(linkTarget, target), target);
+    },
+    chmodSync(path, mode) {
+      metadata(path, (target) => inner.chmodSync(target, mode));
+    },
+    lutimesSync(path, atime, mtime) {
+      metadata(path, (target) => inner.lutimesSync(target, atime, mtime));
     },
     writeFileRangeSync(path, data, position) {
-      const target = writable(path);
+      const target = fileTarget(path);
       let end = 0;
       mutate(() => {
         end = inner.writeFileRangeSync(target, data, position);
@@ -92,34 +140,50 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     syncFile: (path) => inner.syncFile(absolute(path)),
     mkdirSync(path, options) {
       const target = writable(path);
-      mutate(() => inner.mkdirSync(target, options));
+      if (image?.virtual(target)) {
+        if (options.recursive) return;
+        throw new VfsError('EEXIST', target);
+      }
+      mutate(() => inner.mkdirSync(target, options), target);
     },
     rmSync(path, options) {
       const target = writable(path, true);
       mutate(() => inner.rmSync(target, options));
     },
     utimes(path, atime, mtime) {
-      const target = writable(path);
-      mutate(() => inner.utimes(target, atime, mtime));
+      metadata(path, (target) => inner.utimes(target, atime, mtime));
     },
     copyFileSync(source, target) {
       const from = absolute(source);
-      const to = writable(target);
-      mutate(() => inner.copyFileSync(from, to));
+      const to = fileTarget(target);
+      if (image?.virtual(from)) throw new VfsError('EISDIR', from);
+      mutate(
+        () => {
+          if (!image?.copy(from, to, true)) inner.copyFileSync(from, to);
+        },
+        to,
+        from,
+      );
     },
     cpSync(source, target, options) {
       const from = absolute(source);
       const to = writable(target, true);
-      mutate(() => inner.cpSync(from, to, options));
+      mutate(
+        () => {
+          if (!image?.copy(from, to, false)) inner.cpSync(from, to, options);
+        },
+        to,
+        from,
+      );
     },
     renameSync(source, target) {
       const from = writable(source, true);
       const to = writable(target, true);
-      mutate(() => inner.renameSync(from, to));
+      mutate(() => inner.renameSync(from, to), to, from);
     },
     loadFixture(files) {
       const entries = Object.entries(files).map(
-        ([path, content]) => [writable(path), content] as const,
+        ([path, content]) => [fileTarget(path), content] as const,
       );
       const loadFixture = inner.loadFixture;
       mutate(() => {
@@ -133,12 +197,24 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
         }
       });
     },
-    ...(inner.flush === undefined ? {} : { flush: inner.flush.bind(inner) }),
+    async flush(options) {
+      const report = await inner.flush?.(options);
+      // Only delivery judges private cache persistence. The guest gate queries the full ledger.
+      if (report?.total && !reportHasFailure(report, (path) => !path.startsWith(TWIN_CACHE_PREFIX)))
+        return { total: 0, failures: [] };
+      return report;
+    },
     ...(inner.fence === undefined ? {} : { fence: inner.fence.bind(inner) }),
   };
 
   return Object.freeze({
     fs,
+    get imageMounted() {
+      return image !== undefined;
+    },
+    mount(next: ReturnType<typeof npmMount>) {
+      image = next;
+    },
     activate(policy: NoCoiProjectFsPolicy): () => void {
       if (active !== null) throw new Error('project filesystem policy is already active');
       if (typeof policy !== 'object' || policy === null || absolute(policy.root) !== policy.root) {

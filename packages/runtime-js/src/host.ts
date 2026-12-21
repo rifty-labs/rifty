@@ -1,7 +1,7 @@
-import { type RuntimeFs, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
+import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
 import { applyRecoveryFsOperation } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
@@ -58,7 +58,8 @@ export interface RuntimeOptions {
   readonly vmEngine?: VmEngineName;
 }
 
-export type ToolchainRuntimeOptions = RuntimeOptions & RuntimeStartupOptions;
+export type ToolchainRuntimeOptions = RuntimeOptions &
+  RuntimeStartupOptions & { readonly httpRegistry?: string; readonly npmImageUrl?: string };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -100,7 +101,10 @@ export interface RuntimeToolchain {
   install(input: ToolchainInstallRequest): Promise<void>;
   open(input: ToolchainOpenRequest): Promise<void>;
   applySnapshot(input: ToolchainApplySnapshotRequest): Promise<void>;
-  runBin(input: ToolchainRunBinRequest): Promise<{ readonly exitCode: number }>;
+  runBin(
+    input: ToolchainRunBinRequest,
+    onRetire?: () => Promise<void>,
+  ): Promise<{ readonly exitCode: number }>;
   startBin(input: ToolchainStartBinRequest): Promise<{ readonly port: number }>;
 }
 
@@ -116,7 +120,10 @@ export interface RuntimeCommandCall {
 
 export interface ToolchainRuntimeController extends RuntimeController {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
-  projectFs(options: ToolchainProjectOptions): RuntimeFs;
+  /** After opening: install what runs a program as it lands; the startup deadline still binds it (ADR-0620). */
+  installProgram(): void;
+  /** `sendGate`: a caller's signal read only at the send (the SDK races the wait itself). */
+  projectFs(options: ToolchainProjectOptions, sendGate?: AbortSignal): RuntimeFs;
   command(input: ToolchainCommandInput, observer: RuntimeCommandObserver): RuntimeCommandCall;
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
@@ -174,6 +181,7 @@ function createRuntimeController(
   const startupTimeoutMs = startup.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;
+  let pageHeapSizeLimit: number | undefined;
   let childWorkerUrl = opts.workerUrl;
   let nextId = 1;
   let ready = false;
@@ -192,6 +200,7 @@ function createRuntimeController(
       })
     : null;
   let toolchainHandshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
 
@@ -236,6 +245,11 @@ function createRuntimeController(
 
   function send(message: ToolchainHostMessage): void {
     if (!worker) throw new Error('Runtime is not running');
+    // An eval queued before ready must carry its own snapshot.
+    if (!ready && message.type === 'eval' && pageHeapSizeLimit !== undefined) {
+      worker.postMessage({ ...message, pageHeapSizeLimit });
+      return;
+    }
     worker.postMessage(message);
   }
 
@@ -319,7 +333,9 @@ function createRuntimeController(
   });
 
   function start(): void {
+    if (toolchainMode) startedAt = performance.now();
     const name = runtimeWorkerName(startup);
+    pageHeapSizeLimit = pageHeapSizeLimitForWorker();
     if (toolchainMode) {
       const base =
         typeof document !== 'undefined'
@@ -355,6 +371,10 @@ function createRuntimeController(
           break;
         }
         case 'ready':
+          // Dynamic imports can miss earlier messages (ADR-0383). This precedes
+          // every request made through the ready controller on the same port.
+          if (pageHeapSizeLimit !== undefined)
+            peer.postMessage({ type: 'page-heap-limit', pageHeapSizeLimit });
           ready = true;
           if (opts.fixture) send({ type: 'load-fixture', files: opts.fixture });
           emit({ type: 'ready' });
@@ -369,6 +389,12 @@ function createRuntimeController(
             );
             break;
           }
+          if (opts.httpRegistry || opts.npmImageUrl)
+            peer.postMessage({
+              type: 'no-coi-http-registry',
+              config: opts.httpRegistry,
+              npmImageUrl: opts.npmImageUrl,
+            });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
           settleToolchainReady();
@@ -421,6 +447,7 @@ function createRuntimeController(
           const p = pendingRequests.get(msg.result.id);
           if (p?.kind === 'toolchain') {
             const needsTermination =
+              p.operation === 'command' &&
               msg.result.ok &&
               msg.result.value !== undefined &&
               'command' in msg.result.value &&
@@ -567,16 +594,41 @@ function createRuntimeController(
     install: (input) => activateToolchain('install', input),
     open: (input) => activateToolchain('open', input),
     applySnapshot: (input) => activateToolchain('apply-snapshot', input),
-    async runBin(input) {
+    async runBin(input, onRetire) {
       const validated = validateRunBinRequest(input);
       await toolchainReady;
       const result = await requestToolchain({ id: nextId++, op: 'run-bin', input: validated });
-      if (!result.ok) throw deserializeError(result.error);
-      const value = exactInput(result.value, ['exitCode'], 'toolchain run-bin response');
-      if (typeof value.exitCode !== 'number') {
-        throw new Error('Invalid toolchain run-bin response');
+      // The current reply has left pendingRequests. Settle every other call before recovery.
+      const discard = () => {
+        activationState = null;
+        terminateToolchainPeer(
+          workerTerminatedError('Toolchain Worker cannot restore process identity'),
+        );
+      };
+      if (!result.ok) {
+        if (result.requiresTermination === true) discard();
+        throw deserializeError(result.error);
       }
-      return { exitCode: value.exitCode };
+      const label = 'toolchain run-bin response';
+      let exitCode: number;
+      try {
+        const retired = result.value !== undefined && Object.hasOwn(result.value, 'retire');
+        const fields = retired ? ['exitCode', 'retire', 'activationState'] : ['exitCode'];
+        const value = exactInput(result.value, fields, label);
+        if (typeof value.exitCode !== 'number' || !Number.isInteger(value.exitCode))
+          throw new Error('Invalid toolchain run-bin response');
+        exitCode = value.exitCode;
+        if (!retired) return { exitCode };
+        if (value.retire !== true) throw new Error('Invalid toolchain run-bin retirement');
+        const state = validateActivationState(value.activationState, 'run-bin recovery state');
+        discard();
+        activationState = state;
+      } catch (error) {
+        discard();
+        throw error;
+      }
+      await onRetire?.();
+      return { exitCode };
     },
     async startBin(input) {
       const validated = validateStartBinRequest(input);
@@ -599,6 +651,11 @@ function createRuntimeController(
         port,
       ]);
     },
+    installProgram() {
+      // The deadline counts from the Worker's start, as the handshake's does.
+      const withinMs = Math.max(0, startupTimeoutMs - (performance.now() - startedAt));
+      worker?.postMessage({ type: 'toolchain-program', withinMs } satisfies ToolchainHostMessage);
+    },
     async reset() {
       throw new NotImplementedError(
         'sandbox.toolchain.restart',
@@ -607,12 +664,15 @@ function createRuntimeController(
     },
     toolchain,
     toolchainReady,
-    projectFs(options) {
+    projectFs(options, sendGate) {
       const project = validateProjectOptions(options);
-      return createRuntimeFs(async (operation) => {
+      return createRuntimeFs(async (operation, signal) => {
         const scoped = projectFsOperation(operation, project.root);
         const id = nextId++;
         await toolchainReady;
+        // Aborted while waiting: nothing is sent.
+        const gate = signal ?? sendGate;
+        if (gate?.aborted) throw abortedBy(gate);
         const result = await requestToolchain({
           id,
           op: 'project-fs',

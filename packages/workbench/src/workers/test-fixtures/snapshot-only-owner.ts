@@ -76,7 +76,7 @@ export async function openSnapshotOnlyOwner(
       env,
       fileSystem: composition.authority,
       mutationGuard: (intents, operation) =>
-        packages.mutations.guardedMutation(intents, async () => operation()),
+        packages.mutations.guardedMutation(intents, async (check) => operation(check)),
       assertPortablePaths: (paths) => composition.authority.assertPortablePaths(paths),
     });
     shell.registerCommand(

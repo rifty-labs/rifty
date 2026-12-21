@@ -5,6 +5,11 @@ Date: 2026-06-10
 
 > TL;DR: busy terminal input reaches foreground shell stdin and runtime-js `process.stdin`.
 
+> **Corrected (2026-12-19):** f03ac50a5 (visible terminals) unregistered `mouse-demo` and
+> emptied its Chromium e2e: the click path (Decision `mouse-demo` bullet, Consequences,
+> Acceptance «click reaches `mouse-demo` stdin») is unproven since
+> (`backlog/terminal/mouse-reporting-unproven`). Terminal stdin routing: ADR-0230, ADR-0619.
+
 ## Context
 
 Mouse reporting is xterm-side protocol plus foreground raw stdin. `RiftyTerminal`
@@ -47,6 +52,9 @@ found the same gap for runtime-js programs waiting on `process.stdin`.
   reads one stdin chunk, disables modes, and prints escaped bytes.
 - Defer `tty.setRawMode`, literal ETX raw mode, and richer terminal process-group
   ownership to future backlog.
+
+  > **Superseded in part (2026-12, ADR-0619):** busy Ctrl+C is a byte to the
+  > owner line discipline (SIGINT cooked, `\x03` raw); `setRawMode` is real.
 
 ## Consequences
 

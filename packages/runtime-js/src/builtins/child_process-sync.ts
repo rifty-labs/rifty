@@ -5,8 +5,10 @@
  * SAB-vs-loud-throw branch for synchronous child execution.
  */
 
-import { NotImplementedError, unpooledCopy } from '@riftydev/io';
+import { Buffer, NotImplementedError, unpooledCopy } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { bytesToBase64 } from '../ipc/fs-rpc-protocol.ts';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
 
 export interface ExecSyncOptions {
@@ -14,6 +16,8 @@ export interface ExecSyncOptions {
   readonly env?: Record<string, string | undefined>;
   readonly encoding?: string;
   readonly maxBuffer?: number;
+  readonly input?: string | ArrayBufferView | null;
+  readonly stdio?: string | readonly unknown[];
 }
 
 /** Resolve Node's omitted cwd/env defaults without sharing mutable parent state. */
@@ -27,6 +31,33 @@ export function resolveExecSyncOptions(
     cwd: opts?.cwd ?? parentCwd,
     env: snapshotProcessEnv(opts?.env ?? parentEnv),
   };
+}
+
+/** Node validates input even when fd 0 will not consume it. */
+function stdinOptions({ stdio, input, encoding }: ExecSyncOptions) {
+  const fd: unknown = typeof stdio === 'string' ? stdio : stdio?.[0];
+  let bytes: Uint8Array | undefined;
+  if (typeof input === 'string') {
+    if (input) bytes = Buffer.from(input, encoding as BufferEncoding);
+  } else if (ArrayBuffer.isView(input)) {
+    bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  } else if (input) {
+    throw Object.assign(
+      new TypeError(
+        invalidArgTypeMessage(
+          'options.stdio[0]',
+          ['Buffer', 'TypedArray', 'DataView', 'string'],
+          input,
+        ),
+      ),
+      { code: 'ERR_INVALID_ARG_TYPE' },
+    );
+  }
+  if (fd === 'ignore') return {};
+  if (fd != null && fd !== 'pipe' && !(typeof fd === 'number' && fd < 0)) {
+    return { stdinBase64: null };
+  }
+  return bytes ? { stdinBase64: bytesToBase64(bytes) } : {};
 }
 
 /**
@@ -53,9 +84,10 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
   const api = readKernelSyncApi();
   if (api !== null && isSabIpcSupported() && getKernelWorkerUrl() !== null) {
     const parent = requireNodeProcessContext('execSync');
+    const options = resolveExecSyncOptions(opts, parent.env, parent.cwd);
     const stdout = api.call('execSync', {
       cmd,
-      opts: resolveExecSyncOptions(opts, parent.env, parent.cwd),
+      opts: { cwd: options.cwd, env: options.env, ...stdinOptions(options) },
     });
     // ADR-0084 #23: the kernel returns the child's stdout as raw bytes over a
     // binary frame (Node returns a Buffer by default). No re-encode — the old
@@ -68,7 +100,7 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
     // Node's spawnSync: any `encoding` but `'buffer'` decodes stdout.
     // Node's spawnSync output is native: never the pool.
     const out = unpooledCopy(stdout);
-    const encoding = opts?.encoding;
+    const encoding = options.encoding;
     return encoding && encoding !== 'buffer' ? out.toString(encoding as BufferEncoding) : out;
   }
   throw new NotImplementedError(

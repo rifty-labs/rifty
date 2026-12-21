@@ -4,14 +4,17 @@ import {
   listPorts,
   onRegistryChange,
 } from '@riftydev/net';
-import { createNetBuiltinOverrides } from '@riftydev/net/register-builtins';
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
 import {
   resetNodeProcessExit,
   riftyProcess,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { createModuleLoaderWithBuiltinOverrides } from '@riftydev/runtime-js/internal';
+import {
+  type RunNodeEntryOptions,
+  createModuleLoaderWithBuiltinOverrides,
+  runNodeEntry,
+} from '@riftydev/runtime-js/internal';
 import type { FsSync } from '@riftydev/vfs';
 
 export interface ResidentNodeEntryInput {
@@ -19,6 +22,7 @@ export interface ResidentNodeEntryInput {
   readonly cwd: string;
   readonly entryPath: string;
   readonly args: readonly string[];
+  readonly twinSubstitution?: NonNullable<RunNodeEntryOptions['twinSubstitution']>;
   readonly requestedPort: number;
   readonly timeoutMs?: number;
 }
@@ -95,6 +99,7 @@ export async function startResidentNodeEntry(
     entryPath: input.entryPath,
     cwd: input.cwd,
     bin: true,
+    ...(input.twinSubstitution ? { twinSubstitution: input.twinSubstitution } : {}),
     createLoader: (vfs, options) =>
       createModuleLoaderWithBuiltinOverrides(vfs, options, builtinOverrides),
   });

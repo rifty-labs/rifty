@@ -43,6 +43,9 @@ rifty `{ 0: 1 }`; `class D extends Date`, `class M extends Map` → Node `D 1970
 `DataView`); `Math`, an array iterator → Node `Object [Math] {}`, `Object [Array Iterator] {}`,
 rifty `{}`.
 
+2026-12-12 — `Object.create(Date.prototype)` and Date subclass names fixed in public inspect
+(`util/inspect-date`). MaxListeners uses its own namer (ADR-0580).
+
 2026-11-25 (PR #449 external review, verified in-process vs `node -e` v24.16.0), reached
 through `%s`'s inspect branch: a vm context's `Map`/`Set` → Node `Map(1) { 1 => 2 }`, rifty
 `Map {}`; `new TextEncoder()` → Node `{ encoding: 'utf-8' }`, rifty `TextEncoder {}`;
@@ -56,6 +59,14 @@ through `%s`'s inspect branch: a vm context's `Map`/`Set` → Node `Map(1) { 1 =
 properties are not printed — `util.inspect(Readable)` Node `[Function: Readable] { ReadableState: …,
 from: [Function (anonymous)], … }`, rifty `[Function: Readable]`; `pipeline` Node
 `[Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }`. Pinned there.
+
+2026-12-16 (#830, Node v24.16.0): `Error.stackTraceLimit = 0; throw { inner: new Error('x'), code: 7 }` prints `{ inner: [Error: x], code: 7 }`. Rifty omits the brackets.
+With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the opener and before the closer in `[e]` and `new Map([['k', e]])`. Rifty keeps both delimiters on the item's lines.
+
+2026-12-18 (#923 review, Node v24.16.0): an `Error`'s own extra keys are not printed —
+`inspect(Object.assign(new Error('gone'), { code: 'ENOENT' }))` Node ends the stack with
+`{ code: 'ENOENT' }`, rifty prints the stack alone. Reached by readline's `Tab completion error: …`
+(a completer that fails), as by `console.log(err)`.
 
 ## Challenge
 
@@ -81,3 +92,7 @@ Node's `wellKnownPrototypes` is not modelled (`max-listeners-well-known-prototyp
 `Object[Symbol.hasInstance]` replaced `[Object]`, 0 calls / `[Object <Complex prototype>]`, 1 call of the
 guest's; `{}` after `delete Object.prototype.constructor` `[Object]` / `[Object <Complex prototype>]`;
 `new Map()` with `Map.prototype.constructor` replaced `[Map]` / `[Object]`.
+
+2026-12-09 (PR #733, `fs/invalid-arg-value-received`, v24.16.0): an anonymous function — Node
+`[Function (anonymous)]`, rifty `[Function: (anonymous)]` (`util.inspect(() => 1)`, and every
+`ERR_INVALID_ARG_VALUE` "Received" now that it inspects the value).

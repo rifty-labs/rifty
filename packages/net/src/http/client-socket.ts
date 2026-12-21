@@ -8,8 +8,17 @@
  * body chunks), and the TCP options the transports already hold. Its addresses
  * are not known to rifty: `undefined` (compat `http.md`).
  */
-import { EventEmitter, NotImplementedError, deferTask, deferTick } from '@riftydev/io';
+import {
+  Duplex,
+  type EventEmitter,
+  NotImplementedError,
+  deferTask,
+  loadBuiltin,
+  rootStreamTick as responseTick,
+} from '@riftydev/io';
+import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
@@ -17,6 +26,16 @@ export function timerDuration(value: unknown, name: string): number {
     throw outOfRange(name, 'a non-negative finite number', value);
   }
   return value;
+}
+
+export function socketClosedError(): Error {
+  return Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' });
+}
+
+export function socketClosedBeforeConnectionError(): Error {
+  return Object.assign(new Error('Socket closed before the connection was established'), {
+    code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
+  });
 }
 
 export function socketRefusal(member: string, hint: string): NotImplementedError {
@@ -55,15 +74,24 @@ export function closedByPeer(err: unknown): boolean {
 }
 
 /**
- * The host fetch's connect failure (undici's `cause`): the socket's own system
- * error (`connect ECONNREFUSED …`, `code`, `syscall`), the one Node's socket
- * emits. Chromium names no cause (compat `http.md`).
+ * The host fetch's connect failure (undici's `cause`): the socket's own error, the
+ * one Node's socket emits — a system error (`connect ECONNREFUSED …`, `code`,
+ * `syscall`) or the TLS handshake's (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`,
+ * `ERR_TLS_CERT_ALTNAME_INVALID`); undici's own (`UND_ERR_*`) is not a socket's.
+ * Chromium names no cause (compat `http.md`).
  */
 export function systemCause(err: unknown): Error | undefined {
   const cause = (err as { cause?: { code?: unknown; syscall?: unknown } } | null)?.cause;
-  return typeof cause?.code === 'string' && typeof cause.syscall === 'string'
+  if (typeof cause?.code !== 'string') return undefined;
+  return typeof cause.syscall === 'string' || !cause.code.startsWith('UND_ERR_')
     ? (cause as Error)
     : undefined;
+}
+
+/** Node onStreamRead at UV_EOF. Start EOF processing even without a reader. */
+export function peerEOF(socket: Duplex): void {
+  socket.push(null);
+  socket.read(0);
 }
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
@@ -71,16 +99,65 @@ export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);
 }
 
-export class ClientSocket extends EventEmitter {
+/** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
+export function handleCompletion(run: () => void): void {
+  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
+    | ((fn: () => void) => unknown)
+    | undefined;
+  if (setImmediate) setImmediate(() => deferTask(run));
+  else loopTask(run);
+}
+
+/** HTTP owns the wire. Only the message can write through fetch. */
+export class HttpSocketStream extends Duplex {
+  override _read(): void {}
+
+  override write(..._args: unknown[]): never {
+    throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+  }
+
+  override end(..._args: unknown[]): never {
+    throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
+  }
+
+  protected finishMessage(): void {
+    super.end();
+  }
+}
+
+interface Target {
+  readonly protocol: string;
+  readonly host: string;
+  readonly port: number;
+}
+
+export class ClientSocket extends HttpSocketStream {
+  readonly #target: Target | undefined;
+
+  constructor(target?: Target) {
+    const options = { allowHalfOpen: true, emitClose: false };
+    super(options);
+    this.#target = target;
+  }
+
+  // Agent-owned sockets can be handed to another waiter for the same target.
+  assignmentError(target: Target): Error | undefined {
+    if (
+      this.used ||
+      this.destroyed ||
+      this.#target?.protocol !== target.protocol ||
+      this.#target.host !== target.host ||
+      this.#target.port !== target.port
+    )
+      return socketRefusal('onSocket', 'expected an unused socket for this request');
+  }
+
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
-  /** The transport does not report its connect: no `'connect'` comes. */
-  readonly connecting = false;
-  readable = true;
-  writable = true;
-  destroyed = false;
+  /** Only a registered local HTTP handler can report a connect event. */
+  connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -122,35 +199,40 @@ export class ClientSocket extends EventEmitter {
    * `net.Socket.destroy`: aborts the exchange; `'error'` (with `err`) on the
    * next tick, `'close'` when the handle has closed: a later task.
    */
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
-    this.destroyed = true;
-    this.readable = false;
-    this.writable = false;
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    this.connecting = false;
     this.#clear();
     this.#exchange.abort();
-    if (err) {
-      this.#error = err;
-      deferTick(() => this.emit('error', err));
-    }
-    // The handle's close callback.
-    loopTask(() => this.emit('close', err !== undefined));
-    return this;
+    this.#error = err;
+    cb(err);
+    handleCompletion(() => responseTick(() => this.emit('close', !!err)));
+  }
+
+  // The socket shutdown completes after the response's close tick.
+  override _final(cb: () => void): void {
+    handleCompletion(cb);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      this.writable = false;
+      this.finishMessage();
       this.#onWritableEnd?.();
     }
-    deferTask(() => this.destroy());
+    if (this.writableFinished) this.destroy();
+    else this.once('finish', () => this.destroy());
+  }
+
+  /** A request has already bound its body to this exchange. */
+  get used(): boolean {
+    return this.#onWritableEnd !== null;
   }
 
   /** The request body's end, which `destroySoon` performs. */
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
+    this.#timer?.ref?.();
   }
 
   /**
@@ -158,10 +240,10 @@ export class ClientSocket extends EventEmitter {
    * without `allowHalfOpen`, this side ends too and the socket closes.
    */
   peerEnded(): void {
-    if (this.destroyed || !this.readable) return;
-    this.readable = false;
-    this.emit('end');
-    this.destroySoon();
+    // After destroySoon, local shutdown completes before the peer's answering FIN.
+    if (this.destroyed || this.writableEnded || !this.readable) return;
+    this.once('end', () => this.destroySoon());
+    peerEOF(this);
   }
 
   /**
@@ -171,7 +253,7 @@ export class ClientSocket extends EventEmitter {
    * cells `mid-body/res.destroy()`).
    */
   finished(cb: (err: Error | null) => void): void {
-    deferTick(() => cb(this.#error));
+    responseTick(() => cb(this.#error));
   }
 
   /** Bytes moved for the request: restart the idle timer. */
@@ -182,10 +264,80 @@ export class ClientSocket extends EventEmitter {
       this.#timer = undefined;
       this.emit('timeout');
     }, this.timeout);
+    // A factory can throw or decline the socket before assignment.
+    if (this.#target && !this.used) this.#timer.unref?.();
   }
 
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+}
+
+/** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
+export class TlsExchange extends ClientSocket {
+  readonly secureConnecting = false;
+  get authorized(): never {
+    throw new NotImplementedError('tls.TLSSocket.authorized');
+  }
+  getPeerCertificate(): never {
+    throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
+  }
+  getCipher(): never {
+    throw new NotImplementedError('tls.TLSSocket.getCipher');
+  }
+}
+
+export { responseTick };
+
+/** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
+export class DirectSocket extends ClientSocket {
+  readonly #registration: PortRegistration;
+  readonly #port: number;
+
+  constructor(port: number, registration: PortRegistration) {
+    super();
+    this.#port = port;
+    this.#registration = registration;
+    this.connecting = true;
+  }
+
+  route() {
+    if (registrations.get(this.#port) !== this.#registration) return;
+    return { kind: 'local' as const, port: this.#port };
+  }
+
+  // No TCP or fetch on a same-realm connection. Only Node's delay coercion is observable.
+  override setNoDelay(_enable?: unknown): this {
+    return this;
+  }
+
+  override setKeepAlive(_enable?: unknown, initialDelay?: unknown): this {
+    void ((initialDelay as number) / 1000);
+    return this;
+  }
+
+  #raw(member: string): never {
+    if (!this.used) this.destroy();
+    throw new ConnectRefusal(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes');
+  }
+
+  override read(size?: number): null {
+    // Node has no buffered input before the connection opens.
+    if (this.connecting) return null;
+    // peerEOF calls read(0). Generated flow() also calls read() while draining the FIN.
+    if (size === 0 || (size === undefined && this._readableState.flowing)) {
+      super.read(size);
+      return null;
+    }
+    return this.#raw('read');
+  }
+
+  override write(..._args: unknown[]): never {
+    return this.#raw('write');
+  }
+
+  override end(..._args: unknown[]): never {
+    return this.#raw('end');
   }
 }

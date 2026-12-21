@@ -62,7 +62,8 @@ interface UnsupportedStdinSurface {
   prependOnceListener(event: string, listener: () => void): unknown;
   read(): unknown;
   pipe(destination: unknown): unknown;
-  setRawMode(enabled: boolean): unknown;
+  setRawMode(enabled: unknown): unknown;
+  readonly isRaw?: boolean;
   [Symbol.asyncIterator](): unknown;
 }
 
@@ -100,7 +101,7 @@ describe('installNodeProcessShim stdin', () => {
     expect(received).toEqual(Buffer.from([0x68, 0x69]));
   });
 
-  it('makes every unsupported readable, pull, and raw surface a precise loud gap', () => {
+  it('makes every unsupported readable and pull surface a precise loud gap', () => {
     const process = installNodeProcessShim(spec());
     applyNodeProcessTerminalBootstrap(process, {
       stdinIsTTY: true,
@@ -109,7 +110,7 @@ describe('installNodeProcessShim stdin', () => {
       cols: 80,
       rows: 24,
     });
-    const stdin = process.stdin as UnsupportedStdinSurface;
+    const stdin = process.stdin as unknown as UnsupportedStdinSurface;
     expect(() => stdin.readable).not.toThrow();
     const gaps: ReadonlyArray<readonly [string, () => unknown]> = [
       ['process.stdin.readable', () => stdin.on('readable', () => {})],
@@ -127,8 +128,13 @@ describe('installNodeProcessShim stdin', () => {
       ['process.stdin.read', () => stdin.read()],
       ['process.stdin.pipe', () => stdin.pipe(new Writable())],
       ['process.stdin[Symbol.asyncIterator]', () => stdin[Symbol.asyncIterator]()],
-      ['process.stdin.setRawMode', () => stdin.setRawMode(true)],
     ];
+    // A TTY stdin has Node's raw mode (ADR-0619): returns the stream, `!!flag` into isRaw.
+    expect(stdin.isRaw).toBe(false);
+    expect(stdin.setRawMode(1)).toBe(stdin);
+    expect(stdin.isRaw).toBe(true);
+    expect(stdin.setRawMode(0)).toBe(stdin);
+    expect(stdin.isRaw).toBe(false);
 
     for (const [feature, invoke] of gaps) {
       const error = captureError(invoke);

@@ -17,8 +17,13 @@
  * SW_FRAME_VERSION independently owns the SW↔page hop.
  */
 
-import { DEFAULT_PREVIEW_PREFIX, NotImplementedError, normalizePreviewPrefix } from '@riftydev/io';
-import type { PortHandler } from '../registry.ts';
+import {
+  DEFAULT_PREVIEW_PREFIX,
+  NotImplementedError,
+  decompressHost,
+  normalizePreviewPrefix,
+} from '@riftydev/io';
+import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 
@@ -241,10 +246,7 @@ async function decompressBody(
   format: 'gzip' | 'deflate',
   timeoutMs: number,
 ): Promise<Uint8Array> {
-  const stream = new Blob([bytes as unknown as BlobPart])
-    .stream()
-    .pipeThrough(new DecompressionStream(format));
-  return drainBodyWithDeadline(stream, timeoutMs);
+  return drainBodyWithDeadline(decompressHost(bytes, format), timeoutMs);
 }
 
 let counter = 0;
@@ -642,12 +644,8 @@ export interface PreviewDispatchStruct {
 export interface CrossRealmPortHandler extends PortHandler {
   dispose(): void;
   /**
-   * Struct fast-path (ADR-0086). Same page→worker wire frame as
-   * `handler(Request)`, but the caller already holds the decoded
-   * `{url,method,headers,body}` (from a `SerializedRequest`), so this skips
-   * building a `Request` and re-draining it via `arrayBuffer()`. Byte-identical
-   * to the `Request` path; a non-null body on a GET/HEAD is dropped (matching
-   * the `Request` path, which never carries a GET/HEAD body).
+   * ADR-0086. Send decoded fields in the same wire frame as `handler(Request)`,
+   * skipping Request construction and body re-reading. Both paths drop GET/HEAD bodies.
    */
   dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
 }
@@ -843,6 +841,7 @@ export function bridgeCrossRealmPreview(
     return post(request.method, request.url, headersToObject(request.headers), bodyBytes);
   }) as CrossRealmPortHandler;
 
+  Object.defineProperty(handler, kPreviewBridge, { value: true });
   handler.dispatchStruct = (req: PreviewDispatchStruct): Promise<Response> => {
     if (torn) {
       return Promise.resolve(new Response('preview-port bridge disposed', { status: 502 }));

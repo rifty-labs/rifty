@@ -12,7 +12,7 @@ process.emitWarning = () => {}; // internal/test/binding's own "for internal tes
 const { primordials, internalBinding } = require('internal/test/binding');
 process.emitWarning = emitWarning;
 
-// The generated file imports io's primordials itself: in this column that import is Node's own object,
+// The generated core imports io's primordials itself (lib/zlib.js takes the core's, `primordials` below): in this column that import is Node's own object,
 // for this one load (the hook reads live intrinsics, so it goes before the program runs).
 const PRIMORDIALS = Symbol.for('node-streams-differential.primordials');
 globalThis[PRIMORDIALS] = primordials;
@@ -33,6 +33,9 @@ const hooks = Module.registerHooks({
 const { default: createNodeStreamCore } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
 );
+const { evaluateNodeZlib } = require(
+  join(__dirname, '../../../packages/io/src/streams/node/generated/node-zlib.js'),
+);
 hooks.deregister();
 delete globalThis[PRIMORDIALS];
 const nodeRequire = Module.createRequire(__filename);
@@ -41,17 +44,25 @@ const bind = (id) =>
   id === 'rifty-io/errors'
     ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
     : nodeRequire(id);
-// lib/zlib.js defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: the core's copy
-// gets a subclass of Node's native `Zlib`, so Node's own `require('zlib')` still loads in this process.
+const loadCore = createNodeStreamCore(internalBinding, bind, process);
+// lib/zlib.js is apart from the core (`evaluateNodeZlib`, `node-zlib.js`), run as io's `createNodeZlib` runs it. It
+// defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: this copy gets a subclass
+// of Node's native `Zlib`, so Node's own `require('zlib')` still loads in this process.
 const zlibBinding = {
   ...internalBinding('zlib'),
   Zlib: class Zlib extends internalBinding('zlib').Zlib {},
 };
-const load = createNodeStreamCore(
-  (id) => (id === 'zlib' ? zlibBinding : internalBinding(id)),
-  bind,
-  process,
-);
+let zlib;
+const load = (id) => {
+  if (id !== 'zlib') return loadCore(id);
+  zlib ??= evaluateNodeZlib(
+    loadCore,
+    (b) => (b === 'zlib' ? zlibBinding : internalBinding(b)),
+    process,
+    primordials,
+  );
+  return zlib;
+};
 const { fsWithCoreStreams } = require('./fs-facade.cjs');
 const over = {
   __proto__: null,

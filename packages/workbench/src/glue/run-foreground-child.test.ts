@@ -1,4 +1,10 @@
-import type { CommandContext } from '@riftydev/shell';
+import { WorkerInput } from '@riftydev/kernel/internal';
+import {
+  type CommandContext,
+  Shell,
+  type StdinReader,
+  TerminalLineDiscipline,
+} from '@riftydev/shell';
 import { describe, expect, it, vi } from 'vitest';
 import { runForegroundChild } from './run-foreground-child.ts';
 
@@ -16,9 +22,6 @@ function deferred<T>() {
 function foregroundHarness(
   faults: {
     readonly stdin?: Error;
-    readonly write?: Error;
-    readonly end?: Error;
-    readonly deferWrites?: boolean;
     readonly kill?: Error | false;
     readonly exitOnKill?: readonly [code: number | null, signal: string | null];
   } = {},
@@ -26,13 +29,17 @@ function foregroundHarness(
   const listeners = new Map<string, Array<(value?: unknown) => void>>();
   const stdoutListeners: Array<(chunk: unknown) => void> = [];
   const stderrListeners: Array<(chunk: unknown) => void> = [];
-  const stdinListeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const writes: Uint8Array[] = [];
-  let ended = 0;
+  const ttyModeListeners: Array<(raw: boolean | 'start' | 'reset', pid?: number) => void> = [];
+  // The child's real kernel pipe; `guest` reads it as the child's runtime does (kernel.stdin RPC).
+  let notified = 0;
+  const input = new WorkerInput(() => {
+    notified++;
+  });
   const emitExit = (code: number | null, signal: string | null = null): void => {
     for (const listener of listeners.get('exit') ?? []) {
       (listener as (...args: unknown[]) => void)(code, signal);
     }
+    input.close(); // the kernel's teardown disposes the binding
   };
   const kill = vi.fn((_signal?: string) => {
     if (faults.exitOnKill) emitExit(...faults.exitOnKill);
@@ -40,49 +47,9 @@ function foregroundHarness(
     return faults.kill ?? true;
   });
   const resize = vi.fn((_cols: number, _rows: number) => true);
-  const writeCallbacks: Array<(error?: Error | null) => void> = [];
-  const writer = {
-    write(chunk: unknown, callback?: (error?: Error | null) => void) {
-      if (!(chunk instanceof Uint8Array)) throw new Error('expected byte stdin chunk');
-      writes.push(chunk.slice());
-      if (callback) {
-        if (faults.deferWrites) writeCallbacks.push(callback);
-        else callback(faults.write);
-      }
-      return true;
-    },
-    end() {
-      ended += 1;
-      queueMicrotask(() => {
-        const event = faults.end ? 'error' : 'finish';
-        for (const listener of stdinListeners.get(event) ?? []) listener(faults.end);
-      });
-      return writer;
-    },
-    once(event: string, listener: (...args: unknown[]) => void) {
-      const wrapped = (...args: unknown[]): void => {
-        writer.removeListener(event, wrapped);
-        listener(...args);
-      };
-      const current = stdinListeners.get(event) ?? [];
-      current.push(wrapped);
-      stdinListeners.set(event, current);
-      return writer;
-    },
-    removeListener(event: string, listener: (...args: unknown[]) => void) {
-      const current = stdinListeners.get(event);
-      if (current) {
-        stdinListeners.set(
-          event,
-          current.filter((candidate) => candidate !== listener),
-        );
-      }
-      return writer;
-    },
-  };
-  const stdin = vi.fn(() => {
+  const attachStdin = vi.fn((source: StdinReader, fail: (error: unknown) => void) => {
     if (faults.stdin) throw faults.stdin;
-    return writer;
+    return input.attach(source, fail);
   });
   const handle = {
     stdout: () => ({
@@ -91,31 +58,43 @@ function foregroundHarness(
     stderr: () => ({
       on: (_event: 'data', listener: (chunk: unknown) => void) => stderrListeners.push(listener),
     }),
-    stdin,
+    attachStdin,
     on(event: 'exit' | 'message', listener: (value?: unknown) => void) {
       const current = listeners.get(event) ?? [];
       current.push(listener);
       listeners.set(event, current);
     },
     resize,
-    completeWrite(error?: Error) {
-      writeCallbacks.shift()?.(error);
+    onTtyMode(listener: (raw: boolean | 'start' | 'reset', pid?: number) => void) {
+      ttyModeListeners.push(listener);
     },
     kill,
   };
+  const guest = {
+    /** A flowing stream's poll: bytes, or `null` and its demand stands. */
+    poll: (length = 65_536): Uint8Array | null => input.read(length, false) as Uint8Array | null,
+    /** `fs.readSync(0)`: blocks until bytes or EOF. */
+    readSync: (length = 65_536): Promise<Uint8Array> =>
+      Promise.resolve(input.read(length, true) as Uint8Array | Promise<Uint8Array>),
+    /** readStop / pause. */
+    unwant: () => input.unwant(),
+    notified: () => notified,
+  };
   return {
     handle,
-    writes,
-    stdin,
+    input,
+    guest,
+    attachStdin,
     kill,
     resize,
-    completeWrite: handle.completeWrite,
-    ended: () => ended,
     emitStdout(chunk: unknown) {
       for (const listener of stdoutListeners) listener(chunk);
     },
     emitStderr(chunk: unknown) {
       for (const listener of stderrListeners) listener(chunk);
+    },
+    emitTtyMode(raw: boolean | 'start' | 'reset', pid?: number) {
+      for (const listener of ttyModeListeners) listener(raw, pid);
     },
     emitPeerError(error: Error) {
       for (const listener of listeners.get('peererror') ?? []) listener(error);
@@ -141,84 +120,83 @@ function context(
 const settledOr = <T>(promise: Promise<T>, pending: T): Promise<T> =>
   Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(pending), 50))]);
 
-describe('foreground child stdin pump', () => {
-  it('decodes split UTF-8 independently per output stream and flushes tails at exit', async () => {
-    const h = foregroundHarness();
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: {
-          write: (text) => {
-            expect(typeof text).toBe('string');
-            if (typeof text === 'string') stdout.push(text);
-          },
-        },
-        stderr: {
-          write: (text) => {
-            expect(typeof text).toBe('string');
-            if (typeof text === 'string') stderr.push(text);
-          },
-        },
-      }),
-    );
+// ADR-0198: the driver delivers bytes to the writer. Observe decoded text at Shell.onChunk.
+function displayedChild() {
+  const h = foregroundHarness();
+  const shell = new Shell();
+  shell.registerCommand('child', (_args, ctx) => runForegroundChild(h.handle, ctx));
+  const output: string[] = [];
+  const bytes: [string, Uint8Array][] = [];
+  const run = shell.run('child', {
+    onChunk: (text, stream) => output.push(`${stream}:${text}`),
+    onOutput: (chunk, stream) => bytes.push([stream, chunk]),
+  });
+  return { ...h, output, bytes, run };
+}
 
+describe('foreground child output', () => {
+  it('keeps both streams byte-exact when the producer reuses a view', async () => {
+    const h = displayedChild();
+    const buffer = Buffer.from([0, 0xff, 0]);
+    h.emitStdout(buffer.subarray(1, 2));
+    buffer[1] = 0xfe;
+    h.emitStderr(new DataView(buffer.buffer, buffer.byteOffset + 1, 1));
+    buffer.fill(0);
+    h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({ stdout: '�', stderr: '�' });
+    expect(h.bytes).toEqual([
+      ['stdout', new Uint8Array([0xff])],
+      ['stderr', new Uint8Array([0xfe])],
+    ]);
+  });
+
+  it('decodes split UTF-8 independently per output stream and flushes tails at exit', async () => {
+    const h = displayedChild();
     h.emitStdout(new Uint8Array([0xe2, 0x82]));
     h.emitStderr(encoder.encode('middle'));
-    expect(stdout).toEqual([]);
-    expect(stderr).toEqual(['middle']);
-
+    expect(h.output).toEqual(['stderr:middle']);
     h.emitStdout(new Uint8Array([0xac]));
     h.emitStderr(new Uint8Array([0xe2]));
-    expect(stdout).toEqual(['€']);
-    expect(stderr).toEqual(['middle']);
-
+    expect(h.output).toEqual(['stderr:middle', 'stdout:€']);
     h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({
+      exit: { code: 0, signal: null },
+      stderr: 'middle�',
+    });
+    expect(h.output).toEqual(['stderr:middle', 'stdout:€', 'stderr:�']);
+  });
 
-    await expect(run).resolves.toEqual({ code: 0, signal: null });
-    expect(stdout).toEqual(['€']);
-    expect(stderr).toEqual(['middle', '�']);
+  it('flushes an incomplete stdout character before a later stderr character', async () => {
+    const h = displayedChild();
+    h.emitStdout(new Uint8Array([0x61, 0xf0]));
+    h.emitStderr(new Uint8Array([0xe2]));
+    h.emitStdout(new Uint8Array([0x9f, 0x92]));
+    h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({ stdout: 'a�', stderr: '�' });
+    expect(h.output).toEqual(['stdout:a', 'stdout:�', 'stderr:�']);
   });
 
   it('flushes reversed incomplete UTF-8 stream tails in admission order', async () => {
-    const h = foregroundHarness();
-    const output: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: { write: (text) => output.push(`stdout:${text}`) },
-        stderr: { write: (text) => output.push(`stderr:${text}`) },
-      }),
-    );
-
+    const h = displayedChild();
     h.emitStderr(new Uint8Array([0xe2]));
     h.emitStdout(new Uint8Array([0xe2]));
+    h.emitStderr(new Uint8Array([0x82]));
     h.emitExit(0);
-
-    await expect(run).resolves.toEqual({ code: 0, signal: null });
-    expect(output).toEqual(['stderr:�', 'stdout:�']);
+    await expect(h.run).resolves.toMatchObject({ exit: { code: 0, signal: null } });
+    expect(h.output).toEqual(['stderr:�', 'stdout:�']);
   });
 
   it('flushes incomplete UTF-8 stream tails in admission order before peer failure', async () => {
-    const h = foregroundHarness();
-    const output: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: { write: (text) => output.push(`stdout:${text}`) },
-        stderr: { write: (text) => output.push(`stderr:${text}`) },
-      }),
-    );
-
+    const h = displayedChild();
     h.emitStderr(new Uint8Array([0xe2]));
     h.emitStdout(new Uint8Array([0xf0]));
     h.emitPeerError(new Error('worker peer failed'));
-
-    await expect(run).rejects.toThrow('worker peer failed');
-    expect(output).toEqual(['stderr:�', 'stdout:�']);
+    await expect(h.run).rejects.toThrow('worker peer failed');
+    expect(h.output).toEqual(['stderr:�', 'stdout:�']);
   });
+});
 
+describe('foreground child stdin pump', () => {
   it('preserves the exact signal-only child exit instead of projecting it to success', async () => {
     const h = foregroundHarness();
     const run = runForegroundChild(h.handle, context(undefined));
@@ -228,60 +206,61 @@ describe('foreground child stdin pump', () => {
     await expect(run).resolves.toEqual({ code: null, signal: 'SIGTERM' });
   });
 
-  it('forwards source chunks in order and ends child stdin at source EOF', async () => {
+  it("moves source chunks in order on the child's reads and ends its stdin at source EOF", async () => {
     const h = foregroundHarness();
     const chunks: Array<Uint8Array | null> = [encoder.encode('one'), encoder.encode('two'), null];
     const run = runForegroundChild(h.handle, context({ read: async () => chunks.shift() ?? null }));
 
     try {
-      await vi.waitFor(() => {
-        expect(h.writes.map((chunk) => decoder.decode(chunk))).toEqual(['one', 'two']);
-        expect(h.ended()).toBe(1);
-      });
+      expect(decoder.decode(await h.guest.readSync())).toBe('one');
+      expect(decoder.decode(await h.guest.readSync())).toBe('two');
+      expect(await h.guest.readSync()).toEqual(new Uint8Array());
+      expect(await h.guest.readSync()).toEqual(new Uint8Array());
     } finally {
       h.emitExit(0);
       await run;
     }
   });
 
-  it('keeps one stdin write in flight before reading the next source chunk', async () => {
-    const h = foregroundHarness({ deferWrites: true });
+  it('reads the source only while the child reads, one read at a time', async () => {
+    const h = foregroundHarness();
     const chunks: Array<Uint8Array | null> = [encoder.encode('one'), encoder.encode('two'), null];
-    const read = vi.fn(async () => chunks.shift() ?? null);
+    const read = vi.fn(async (_signal?: AbortSignal, _length?: number) => chunks.shift() ?? null);
     const run = runForegroundChild(h.handle, context({ read }));
 
     try {
-      await vi.waitFor(() => expect(h.writes).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(read).not.toHaveBeenCalled();
+      expect(decoder.decode(await h.guest.readSync(2))).toBe('on');
       expect(read).toHaveBeenCalledOnce();
-
-      h.completeWrite();
-      await vi.waitFor(() => expect(h.writes).toHaveLength(2));
+      expect(read.mock.calls[0]?.[1]).toBe(2);
+      // The source gave more than asked: the rest is this child's, read without a second source read.
+      expect(decoder.decode(h.guest.poll() ?? new Uint8Array())).toBe('e');
+      expect(read).toHaveBeenCalledOnce();
+      expect(decoder.decode(await h.guest.readSync())).toBe('two');
       expect(read).toHaveBeenCalledTimes(2);
-
-      h.completeWrite();
-      await vi.waitFor(() => expect(h.ended()).toBe(1));
-      expect(read).toHaveBeenCalledTimes(3);
     } finally {
       h.emitExit(0);
       await run;
     }
   });
 
-  it('drops a pending source read when the child exits', async () => {
+  it('withdraws the source read pending for a child that exits', async () => {
     const h = foregroundHarness();
     const pending = deferred<Uint8Array | null>();
-    const read = vi.fn(() => pending.promise);
+    let signal: AbortSignal | undefined;
+    const read = vi.fn((given?: AbortSignal) => {
+      signal = given;
+      return pending.promise;
+    });
     const run = runForegroundChild(h.handle, context({ read }));
 
+    expect(h.guest.poll()).toBe(null);
     await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(signal?.aborted).toBe(false);
     h.emitExit(0);
     await expect(run).resolves.toEqual({ code: 0, signal: null });
-
-    pending.resolve(encoder.encode('late'));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(h.writes).toEqual([]);
-    expect(h.ended()).toBe(0);
+    expect(signal?.aborted).toBe(true);
   });
 
   it('forwards current and live terminal dimensions and unsubscribes on exit', async () => {
@@ -366,7 +345,7 @@ describe('foreground child stdin pump', () => {
     expect(current).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
     expect(h.resize).not.toHaveBeenCalled();
-    expect(h.stdin).not.toHaveBeenCalled();
+    expect(h.attachStdin).not.toHaveBeenCalled();
 
     h.emitExit(null, 'SIGTERM');
     await expect(run).resolves.toEqual({ code: null, signal: 'SIGTERM' });
@@ -443,6 +422,7 @@ describe('foreground child stdin pump', () => {
       () => 'resolved' as const,
       (error: unknown) => error,
     );
+    expect(h.guest.poll()).toBe(null);
 
     const error = await settledOr<unknown>(outcome, 'pending');
 
@@ -510,6 +490,7 @@ describe('foreground child stdin pump', () => {
       () => 'resolved' as const,
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
+    expect(h.guest.poll()).toBe(null);
     await vi.waitFor(() => expect(h.kill).toHaveBeenCalledWith('SIGTERM'));
     expect(await settledOr(outcome, 'pending')).toBe('pending');
     expect(onExit).not.toHaveBeenCalled();
@@ -520,35 +501,690 @@ describe('foreground child stdin pump', () => {
     expect(onExit).toHaveBeenCalledOnce();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
+});
+
+describe('foreground child terminal mode (ADR-0619)', () => {
+  const terminal = () => {
+    const echoed: string[] = [];
+    const tty = new TerminalLineDiscipline({
+      echo: (text) => echoed.push(text),
+      interrupt: () => echoed.push('<SIGINT>'),
+      refuse: (message) => echoed.push(message),
+    });
+    return { tty, echoed };
+  };
+  const ctxFor = (tty: TerminalLineDiscipline) => context(tty, { terminalInput: tty });
+
+  it('applies the raw mode the child asks for and restores cooked at its exit', async () => {
+    const h = foregroundHarness();
+    const { tty, echoed } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    expect(tty.raw).toBe(true);
+    tty.write(encoder.encode('\x03'), () => {});
+    expect([...(await h.guest.readSync())]).toEqual([3]);
+    expect(echoed).toEqual([]);
+    h.emitExit(0);
+    await expect(run).resolves.toEqual({ code: 0, signal: null });
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores cooked when a raw child dies without an exit (peer failure)', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitPeerError(new Error('worker peer failed'));
+    await expect(run).rejects.toThrow('worker peer failed');
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores cooked when a raw child is killed by a signal', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitExit(null, 'SIGTERM');
+    await expect(run).resolves.toEqual({ code: null, signal: 'SIGTERM' });
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores the raw mode it was spawned in, and ignores a mode frame after exit', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    tty.setRaw(true);
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(false);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(true);
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(true);
+  });
+
+  // A descendant's frames arrive relayed with its pid. Node 24.16.0 under a PTY
+  // (rifty-npm-pnpm-research/terminal-tty/inherit): its exit restores the mode from its start,
+  // changed or not (`node-child-reset-start.txt`); its setRawMode(false) the mode from before its
+  // raw (`node-child-raw-false-orig.txt`, `node-root-false-after-kill.txt`).
+  it("restores a descendant's mode from its start at its reset, changed or not", async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true);
+    h.emitTtyMode('reset', 7);
+    expect(tty.raw).toBe(false);
+    h.emitTtyMode('start', 9);
+    h.emitTtyMode(true, 9);
+    h.emitTtyMode('reset', 9);
+    expect(tty.raw).toBe(false);
+    // Reset once: a second (or one for a pid that never started) changes nothing.
+    h.emitTtyMode('reset', 9);
+    h.emitTtyMode('reset', 8);
+    expect(tty.raw).toBe(false);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+  });
+
+  it("restores a descendant's start mode, raw, when its parent was raw at its start", async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode('reset', 7);
+    expect(tty.raw).toBe(true);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+  });
+
+  it("restores the mode from before a process's raw at its setRawMode(false)", async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode(false, 7);
+    expect(tty.raw).toBe(true);
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(false);
+    h.emitExit(0);
+    await run;
+  });
+
+  it('keeps each process its own saved modes, as Node keeps them per process', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode('start', 9);
+    h.emitTtyMode('reset', 7);
+    expect(tty.raw).toBe(false);
+    h.emitTtyMode('reset', 9);
+    expect(tty.raw).toBe(true);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+  });
+
+  it('leaves the terminal raw after a descendant dies unreset, until the root exits', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    // A SIGKILLed grandchild: its parent relays no reset.
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    tty.write(encoder.encode('x'), () => {});
+    expect([...(await h.guest.readSync())]).toEqual([120]);
+    expect(tty.raw).toBe(true);
+    // The root's own raw then cooked: back to the raw it found (node-root-false-after-kill.txt).
+    h.emitTtyMode(true);
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(true);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+  });
+
+  it('ignores a relayed frame or reset arriving after the root exit', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode('start', 9);
+    h.emitTtyMode(true, 9);
+    expect(tty.raw).toBe(false);
+    tty.setRaw(true);
+    h.emitTtyMode('reset', 7);
+    expect(tty.raw).toBe(true);
+  });
+
+  it('restores cooked when the root dies by peer failure while a descendant is raw', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitPeerError(new Error('worker peer failed'));
+    await expect(run).rejects.toThrow('worker peer failed');
+    expect(tty.raw).toBe(false);
+  });
+
+  it('cooked ^C interrupts even while the child does not read', async () => {
+    const h = foregroundHarness();
+    const { tty, echoed } = terminal();
+    void runForegroundChild(h.handle, ctxFor(tty)).catch(() => {});
+    tty.write(encoder.encode('line\r'), () => {});
+    expect(decoder.decode(await h.guest.readSync())).toBe('line\n');
+    tty.write(encoder.encode('more\x03'), () => {});
+    // n_tty's isig drops the write's unflushed echo: Node under a PTY shows only `^C`.
+    expect(echoed.join('')).toBe('line\r\n^C<SIGINT>');
+  });
+
+  it('gives the next child of the run the line its exited sibling was still reading for', async () => {
+    // Fault class: stale-reader (child exit with demand pending). `node a.js; node b.js`
+    // share the terminal; a's read must leave with a, or b's first line goes nowhere.
+    const { tty } = terminal();
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    expect(first.guest.poll()).toBe(null);
+    first.emitExit(0);
+    await firstRun;
+    const second = foregroundHarness();
+    void runForegroundChild(second.handle, ctxFor(tty));
+    tty.write(encoder.encode('yes\r'), () => {});
+    expect(decoder.decode(await second.guest.readSync())).toBe('yes\n');
+    expect(first.guest.notified()).toBe(0);
+  });
+
+  it('restoring raw at exit releases the cooked typing to the next reader, not the exited child', async () => {
+    // Fault class: stale-reader. Spawned raw, the child went cooked; its exit restores raw,
+    // which releases the pending line (n_tty): the read it left must be gone by then.
+    const { tty } = terminal();
+    tty.setRaw(true);
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    first.emitTtyMode(false);
+    expect(first.guest.poll()).toBe(null);
+    tty.write(encoder.encode('abc'), () => {});
+    await Promise.resolve();
+    first.emitExit(0);
+    await firstRun;
+    expect(tty.raw).toBe(true);
+    expect(decoder.decode((await tty.read()) ?? new Uint8Array())).toBe('abc');
+    expect(first.guest.notified()).toBe(0);
+  });
+});
+
+// Backlog terminal/stdin-read-demand: a child's fd 0 takes bytes from the terminal only when the
+// child reads (Node 24.16.0 under a PTY: rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt).
+describe('foreground child stdin read demand', () => {
+  const terminal = () =>
+    new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
+  const ctxFor = (tty: TerminalLineDiscipline, stdin: StdinReader = tty) =>
+    context(stdin, { terminalInput: tty });
+  const text = (bytes: Uint8Array | null) => decoder.decode(bytes ?? new Uint8Array());
+  const hex = (bytes: Uint8Array | null) => Buffer.from(bytes ?? new Uint8Array()).toString('hex');
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('keeps a line typed while the child does not read for the next child (typeahead)', async () => {
+    const tty = terminal();
+    const build = foregroundHarness();
+    const buildRun = runForegroundChild(build.handle, ctxFor(tty));
+    tty.write(encoder.encode('yes\r'), () => {});
+    await flush();
+    build.emitExit(0);
+    await buildRun;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('yes\n'); // Node: ask got "yes\n"
+  });
+
+  it('gives raw keys typed while the child does not read in one read', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    for (const key of ['a', 'b', 'c']) tty.write(encoder.encode(key), () => {});
+    await flush();
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    expect(hex(h.guest.poll())).toBe('616263'); // Node: ["616263"]
+  });
+
+  it('a short read takes part of the line and leaves the rest for the next child', async () => {
+    const tty = terminal();
+    const short = foregroundHarness();
+    const shortRun = runForegroundChild(short.handle, ctxFor(tty));
+    const read = short.guest.readSync(1);
+    tty.write(encoder.encode('abc\r'), () => {});
+    expect(hex(await read)).toBe('61'); // Node: short 1 61
+    short.emitExit(0);
+    await shortRun;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\n'); // Node: ask got "bc\n"
+  });
+
+  it('a reader that stops reading leaves the next line in the terminal (reader leaves mid-read)', async () => {
+    const tty = terminal();
+    const flow = foregroundHarness();
+    const flowRun = runForegroundChild(flow.handle, ctxFor(tty));
+    expect(flow.guest.poll()).toBe(null);
+    tty.write(encoder.encode('one\r'), () => {});
+    await flush();
+    expect(text(flow.guest.poll())).toBe('one\n');
+    expect(flow.guest.poll()).toBe(null);
+    flow.guest.unwant(); // pause()
+    tty.write(encoder.encode('two\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(4);
+    flow.emitExit(0);
+    await flowRun;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('two\n'); // Node: ask got "two\n"
+  });
+
+  it('bytes the terminal released before the reader stopped stay that reader’s, once', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    tty.write(encoder.encode('one\r'), () => {}); // served now, delivered on the next microtask
+    h.guest.unwant();
+    await flush();
+    expect(text(h.guest.poll())).toBe('one\n');
+    h.guest.unwant();
+    expect(tty.unread).toBe(0);
+    await flush();
+    expect(h.guest.notified()).toBe(1);
+  });
+
+  it('a demand shown before the terminal attaches, or again while a read settles, is served (lost wake-up)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    expect(h.guest.poll()).toBe(null);
+    void runForegroundChild(h.handle, ctxFor(tty));
+    tty.write(encoder.encode('a\rb\r'), () => {});
+    await flush();
+    expect(h.guest.notified()).toBe(1);
+    expect(text(h.guest.poll())).toBe('a\n');
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    expect(h.guest.notified()).toBe(2);
+    expect(text(h.guest.poll())).toBe('b\n');
+    // pause() then resume() in one tick: the withdrawn read settles after the new demand.
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    h.guest.unwant();
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    tty.write(encoder.encode('c\r'), () => {});
+    await flush();
+    expect(text(h.guest.poll())).toBe('c\n');
+  });
+
+  it('a hang-up answers an empty pending read with EOF at once (EOF racing a read)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    const pending = h.guest.readSync();
+    await flush(); // the terminal read is in flight
+    tty.end(() => {});
+    expect(await pending).toEqual(new Uint8Array());
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a hang-up answers a pending read with EOF, and every later read (EOF racing a read)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    const pending = h.guest.readSync();
+    tty.write(encoder.encode('last\r'), () => {});
+    tty.end(() => {});
+    expect(text(await pending)).toBe('last\n');
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    const idle = foregroundHarness();
+    void runForegroundChild(idle.handle, ctxFor(tty));
+    expect(await idle.guest.readSync()).toEqual(new Uint8Array());
+  });
 
   it.each([
-    ['write', { write: new Error('child stdin write failed') }],
-    ['end', { end: new Error('child stdin end failed') }],
-  ] as const)(
-    'rejects and runs kill/exit cleanup once when stdin %s fails',
-    async (_phase, faults) => {
-      const fault: { readonly write?: Error; readonly end?: Error } = faults;
-      const h = foregroundHarness(fault);
-      const onExit = vi.fn();
-      const chunks: Array<Uint8Array | null> =
-        fault.write === undefined ? [null] : [encoder.encode('input'), null];
-      const run = runForegroundChild(
-        h.handle,
-        context({ read: async () => chunks.shift() ?? null }),
-        { onExit },
-      );
-
-      const outcome = run.then(
-        () => 'resolved' as const,
-        (error: unknown) => (error instanceof Error ? error.message : String(error)),
-      );
-      await vi.waitFor(() => expect(h.kill).toHaveBeenCalledWith('SIGTERM'));
-      expect(await settledOr(outcome, 'pending')).toBe('pending');
-      expect(onExit).not.toHaveBeenCalled();
-
-      h.emitExit(1);
-      await expect(run).rejects.toThrow(fault.write?.message ?? fault.end?.message);
-      expect(onExit).toHaveBeenCalledOnce();
+    // Node reads 7800 for setRawMode(true) then readSync(0) after `x^D` (n_tty's EOF mark as NUL).
+    ['mode, then demand', true, '7800'],
+    // Declared until "mode before the next read" (PR 3): the demand can reach the owner before the
+    // mode frame; the cooked read then takes `x` and its EOF mark — main's reading.
+    ['demand, then mode', false, '78'],
+  ])(
+    'a read racing a mode switch with `x^D` held loses and duplicates nothing (%s)',
+    async (_order, modeFirst, expected) => {
+      const tty = terminal();
+      const h = foregroundHarness();
+      void runForegroundChild(h.handle, ctxFor(tty));
+      tty.write(encoder.encode('x\x04'), () => {});
+      await flush();
+      expect(tty.unread).toBe(2);
+      if (modeFirst) h.emitTtyMode(true);
+      const read = h.guest.readSync(10);
+      if (!modeFirst) h.emitTtyMode(true);
+      expect(hex(await read)).toBe(expected);
+      expect(tty.unread).toBe(0);
+      expect(h.guest.poll()).toBe(null);
+      tty.write(encoder.encode('y'), () => {});
+      await flush();
+      expect(hex(h.guest.poll())).toBe('79');
     },
   );
+
+  it('raw keys left by a paused reader reach the next child as one cooked run', async () => {
+    const tty = terminal();
+    const raw = foregroundHarness();
+    const rawRun = runForegroundChild(raw.handle, ctxFor(tty));
+    raw.emitTtyMode(true);
+    expect(raw.guest.poll()).toBe(null);
+    tty.write(encoder.encode('a'), () => {});
+    await flush();
+    expect(hex(raw.guest.poll())).toBe('61');
+    expect(raw.guest.poll()).toBe(null);
+    raw.guest.unwant();
+    tty.write(encoder.encode('bc\r'), () => {});
+    await flush();
+    raw.emitTtyMode(false);
+    raw.emitExit(0);
+    await rawRun;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\r'); // Node: ask got "bc\r"
+  });
+
+  it('a shorter read beside a longer one in flight takes only its length (fs.read(0, 1) while flowing)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // the flowing stream
+    await flush();
+    // fs.read(0) into 1 byte; the stream pauses, but the pending fs.read keeps asking.
+    expect(h.guest.poll(1)).toBe(null);
+    tty.write(encoder.encode('abc\r'), () => {});
+    await flush();
+    expect(hex(h.guest.poll(1))).toBe('61');
+    expect(tty.unread).toBe(3);
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\n'); // Node (short-read): ask got "bc\n"
+  });
+
+  it('a blocking read replaces a standing poll: after it, input waits for the next ask', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // the flowing stream
+    await flush();
+    const read = h.guest.readSync(1); // fs.readSync(0) into 1 byte: the guest thread blocks
+    tty.write(encoder.encode('abc\r'), () => {});
+    expect(hex(await read)).toBe('61');
+    await flush();
+    expect(tty.unread).toBe(3); // the stream pauses before it reads again
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\n');
+  });
+
+  // Node (twice-ctrlD, ctrlD-typed-ahead): `first 0`, then `second 2 7a0a`.
+  it.each([
+    ['typed while the child reads', false],
+    ['typed ahead while the previous child does not read', true],
+  ])('a cooked ^D %s answers one read with EOF; the next read goes on', async (_when, ahead) => {
+    const tty = terminal();
+    if (ahead) {
+      const build = foregroundHarness();
+      const buildRun = runForegroundChild(build.handle, ctxFor(tty));
+      tty.write(encoder.encode('\x04'), () => {});
+      await flush();
+      build.emitExit(0);
+      await buildRun;
+    }
+    const twice = foregroundHarness();
+    void runForegroundChild(twice.handle, ctxFor(tty));
+    const first = twice.guest.readSync(100);
+    if (!ahead) tty.write(encoder.encode('\x04'), () => {});
+    expect(await first).toEqual(new Uint8Array()); // Node: first 0
+    const second = twice.guest.readSync(100);
+    tty.write(encoder.encode('z\r'), () => {});
+    expect(text(await second)).toBe('z\n'); // Node: second 2 7a0a
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a hang-up after a ^D record ends every later read (the real end latches)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    tty.write(encoder.encode('\x04'), () => {});
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    tty.end(() => {});
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    tty.write(encoder.encode('z\r'), () => {}); // refused after the hang-up
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+  });
+
+  it('a hang-up racing a ^D record answers the read once each, never hangs', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    const pending = h.guest.readSync();
+    await flush(); // the terminal read is in flight
+    tty.write(encoder.encode('\x04'), () => {});
+    tty.end(() => {});
+    expect(await pending).toEqual(new Uint8Array());
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a ^D record released to a stream that then pauses stays for its next read, once', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // flowing: the demand stands
+    tty.write(encoder.encode('\x04'), () => {});
+    await flush(); // the record left the terminal for this child
+    tty.write(encoder.encode('z\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(2); // nothing more moves before the record is read
+    h.guest.unwant(); // paused before reading it
+    expect(h.guest.poll()).toEqual(new Uint8Array()); // resumed: the record, once
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    expect(text(h.guest.poll())).toBe('z\n');
+  });
+
+  it('a spawnSync child that leaves with its poll standing takes nothing more', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    const release = h.input.lend(() => {});
+    expect(h.guest.poll()).toBe(null); // the child's flowing stream
+    await flush();
+    release(); // the child exits; its parent does not read
+    await flush();
+    tty.write(encoder.encode('yes\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(4);
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('yes\n'); // Node (spawnSync-child-noread)
+  });
+
+  it('a blocked spawnSync parent asks for nothing; its child reads, then the parent asks again', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null);
+    let borrowerWakes = 0;
+    const release = h.input.lend(() => {
+      borrowerWakes++;
+    });
+    tty.write(encoder.encode('one\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(4);
+    expect(text(await h.guest.readSync(100))).toBe('one\n');
+    expect(borrowerWakes).toBe(1);
+    tty.write(encoder.encode('two\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(4);
+    const before = h.guest.notified();
+    release();
+    expect(h.guest.notified()).toBe(before + 1);
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    expect(text(h.guest.poll())).toBe('two\n');
+  });
+
+  it('property: one terminal read in flight; terminal input falls only by what the child takes', async () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      let state = seed;
+      const next = (n: number): number => {
+        state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+        return (state >>> 8) % n;
+      };
+      const tty = terminal();
+      let inFlight = 0;
+      const faults: string[] = [];
+      // `asked`: the longest read the child has outstanding; `taken`/`got`: bytes the terminal
+      // released / the child received, since this child started.
+      let model = { wanting: false, syncPending: false, asked: 0, taken: 0, got: 0 };
+      // The terminal's slots as n_tty counts them (no ^D here): typed, less what reads took.
+      // `line`: the cooked line still editable; a mode switch releases it.
+      let slots = 0;
+      let line = 0;
+      const source: StdinReader = {
+        read(signal, length = 65_536) {
+          if (!signal) throw new Error('a source read with no withdrawal signal');
+          if (!model.wanting && !model.syncPending)
+            faults.push(`seed ${seed}: read with no demand`);
+          if (length > model.asked) faults.push(`seed ${seed}: asked ${length} > ${model.asked}`);
+          if (++inFlight > 1) faults.push(`seed ${seed}: ${inFlight} reads in flight`);
+          // In flight until it settles or is withdrawn (the discipline drops it at once).
+          let live = true;
+          const leave = (): void => {
+            if (live) inFlight--;
+            live = false;
+          };
+          signal.addEventListener('abort', leave, { once: true });
+          const own = model;
+          return tty.read(signal, length).then((bytes) => {
+            leave();
+            // Released before a withdrawal reached it: the child's (a Node stream's buffer).
+            if (bytes && !own.wanting && !own.syncPending && !signal.aborted)
+              faults.push(`seed ${seed}: bytes moved with no demand`);
+            if (bytes) {
+              own.taken += bytes.length;
+              slots -= bytes.length;
+            }
+            return bytes;
+          });
+        },
+      };
+      let child = foregroundHarness();
+      // Every byte that left the terminal is still readable by the child.
+      const drain = (): void => {
+        const held = model.taken - model.got;
+        const rest = held > 0 ? (child.guest.poll(held)?.length ?? 0) : 0;
+        if (rest !== held) faults.push(`seed ${seed}: ${held} held, ${rest} readable`);
+        model.got += rest;
+      };
+      void runForegroundChild(child.handle, ctxFor(tty, source));
+      for (let step = 0; step < 60; step++) {
+        const op = next(8);
+        if (op <= 1) {
+          const keys = tty.raw ? ['a', 'bc', 'z'] : ['a', 'bc', '\r', 'x\r', '\x7f'];
+          const key = keys[next(keys.length)] as string;
+          for (const char of key) {
+            if (tty.raw) slots++;
+            else if (char === '\x7f') {
+              if (line > 0) [line, slots] = [line - 1, slots - 1];
+            } else if (char === '\r') [line, slots] = [0, slots + 1];
+            else [line, slots] = [line + 1, slots + 1];
+          }
+          tty.write(encoder.encode(key), () => {});
+        } else if (op === 2) {
+          const length = 1 + next(4);
+          model.wanting = true; // an empty poll asks before it returns
+          model.asked = Math.max(model.asked, length);
+          const bytes = child.guest.poll(length);
+          model.wanting = bytes === null;
+          if (bytes) model.got += bytes.length;
+          if (!model.wanting && !model.syncPending) model.asked = 0;
+        } else if (op === 3) {
+          model.wanting = false;
+          if (!model.syncPending) model.asked = 0;
+          child.guest.unwant();
+        } else if (op === 4 && !model.syncPending) {
+          const length = 1 + next(4);
+          model.syncPending = true;
+          model.wanting = false; // the blocked guest's stream asks again only when woken
+          model.asked = length;
+          const own = model;
+          void child.guest.readSync(length).then(
+            (bytes) => {
+              own.got += bytes.length;
+              own.syncPending = false; // a poll's demand made since then stands
+              if (!own.wanting) own.asked = 0;
+            },
+            () => {
+              own.syncPending = false;
+            },
+          );
+        } else if (op === 5) {
+          child.emitTtyMode(!tty.raw);
+          line = 0;
+        } else if (op === 6) {
+          await flush(); // a settled readSync's bytes reach the child first
+          drain();
+          child.emitExit(0);
+          model = { wanting: false, syncPending: false, asked: 0, taken: 0, got: 0 };
+          child = foregroundHarness();
+          void runForegroundChild(child.handle, ctxFor(tty, source));
+        }
+        if (next(3) === 0) continue; // the next step lands in the same tick: races a settle
+        await flush();
+        if (!model.wanting && !model.syncPending && inFlight > 0)
+          faults.push(`seed ${seed}: a read stayed in flight with no demand`);
+        // What left the terminal sits in the child's pipe at most one read's worth.
+        const held = model.taken - model.got;
+        if (held < 0 || held > 4) faults.push(`seed ${seed}: ${held} bytes held in the pipe`);
+        if (tty.unread !== slots) faults.push(`seed ${seed}: ${tty.unread} unread, ${slots} typed`);
+      }
+      await flush();
+      drain();
+      // What the terminal still counts, it still gives: raw, one read takes it all.
+      child.emitExit(0);
+      if (!tty.raw) tty.setRaw(true);
+      const rest = tty.unread;
+      const left = rest > 0 ? ((await tty.read(undefined, 65_536))?.length ?? 0) : 0;
+      if (left !== rest || rest !== slots)
+        faults.push(`seed ${seed}: ${rest} unread, ${slots} typed, ${left} read`);
+      expect(faults).toEqual([]);
+    }
+  });
 });

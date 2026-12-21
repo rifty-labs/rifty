@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: `path.posix` lacks Node's `_makeLong`, `matchesGlob` and cross-references; `require('path')` is not `path.posix`
 created: 2026-09-23
-why: Node's `path` is its `posix` object (`require('path') === require('path').posix`, `posix.posix === posix`, `posix.win32 === win32`) with `_makeLong`/`matchesGlob`; rifty's POSIX module is a separate object without them — reads `undefined`, a named import a link-time `SyntaxError`
+why: Node's `path` is its `posix` object (`require('path') === require('path').posix`, `posix.posix === posix`, `posix.win32 === win32`) with `_makeLong`/`matchesGlob`; rifty's POSIX module is a separate object without them — reads `undefined`, a named import too (ADR-0623)
 sources: [docs/backlog/runtime-js/reference/path-posix-win32-builtins-evidence.md, docs/backlog/runtime-js/reference/path-posix-win32-builtins-final-green.json, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/path.ts, packages/runtime-js/src/builtins/index.ts]
 ---

@@ -105,8 +105,6 @@ export interface PackageJsonEditCommand {
   readonly preflight?: () => Promise<boolean>;
   /** Runs only after durable demotion, inside the owner acquisition FIFO. */
   readonly mutate: () => Promise<void>;
-  /** Samples exact post-mutation bytes for a strict empty-tree publication. */
-  readonly readCurrentPackageJsonText?: () => string | null;
 }
 
 export interface ResetPackagesCommand {
@@ -161,14 +159,16 @@ export type PackageMutationTransition =
 
 export interface GuardedPackageMutationCommand {
   readonly type: 'guarded-mutation';
+  /** Only while queued. Once admitted, the operation owns cancellation and settlement. */
+  readonly context?: Pick<CommandContext, 'signal'>;
   /** Runs at the FIFO head before target discovery or any trust transition. */
   readonly preflight?: () => Promise<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
-  /** Runs only after every distinct transition is durably established. */
-  readonly mutate: () => Promise<void>;
-  /** Samples exact post-mutation manifest bytes by canonical project root. */
-  readonly readCurrentPackageJsonText?: (root: string) => string | null;
+  /** Late worktree targets use the same FIFO slot and durable transition boundary. */
+  readonly mutate: (
+    admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
+  ) => Promise<void>;
 }
 
 export type PackageAcquisitionCommand =
@@ -239,6 +239,8 @@ export interface SnapshotApplicationPlan {
 
 /** Internal seam. Production composition and fault adapters share this shape. */
 export interface PackageAcquisitionAdapter {
+  /** Original npm opens claim-free. Demoting a manifest would create a protected client stamp. */
+  readonly originalNpm?: boolean;
   planSnapshotApplication?(input: {
     readonly project: PackageAcquisitionProject;
     readonly snapshot: PackageSnapshotCandidate;
@@ -254,12 +256,6 @@ export interface PackageAcquisitionAdapter {
     readonly project: PackageAcquisitionProject;
     readonly lockfile: string;
   }): Promise<void>;
-  /** Prove the exact manifest still names a physically absent package tree.
-   * Sampled at the FIFO head both before publication and before child spawn. */
-  attestEmptyPackageTree?(input: {
-    readonly project: PackageAcquisitionProject;
-    readonly packageJsonText: string;
-  }): Promise<boolean>;
   prepareEnsure?(
     command: EnsurePackagesCommand,
     execution: {
@@ -396,7 +392,7 @@ export interface PackageFifoReservation<T> {
 
 export interface PackageTreeAdmission {
   readonly root: string;
-  readonly project: PackageAcquisitionProject;
+  readonly project: PackageAcquisitionProject | null;
   readonly plan: ShadowSubstitutionPlan;
   readonly runtimeBindings: readonly Readonly<{ adapterId: string; packagePath: string }>[];
 }

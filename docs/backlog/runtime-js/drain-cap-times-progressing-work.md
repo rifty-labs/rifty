@@ -27,7 +27,7 @@ Who runs under the 30 s default today (code reading):
 - `Infinity`: isolate guest (`isolate-guest/src/guest/entry.ts:316`); node-entry serve-capable
   programs and eval, `worker_threads` (`node-entry-bootstrap.ts:189`, `:203`).
 - 600 s: no-COI commands (`no-coi-child-worker.ts:104`, `no-coi-project-command.ts:152`,
-  `no-coi-toolchain-owner.ts:225`).
+  `no-coi-owner-core.ts:225`).
 - 30 s default: a node-entry `program` launch with `nodeServe:false` (`node-entry-bootstrap.ts:209`).
   That means the execSync `node <script>` child (`recursive-runner.ts:119`), the owner's non-serve
   node executor (`owner-child-node-executor.ts:106`), and the no-COI child's inner entry

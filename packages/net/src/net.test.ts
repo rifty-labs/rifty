@@ -100,3 +100,27 @@ describe('net.Server.listen(0) — virtual ephemeral ports', () => {
     expect(isPortBound(port)).toBe(false);
   });
 });
+
+it('unconnected Socket subclasses deliver the failed write, error and close', async () => {
+  class CustomSocket extends Socket {}
+  const socket = new CustomSocket();
+  const trace: string[] = [];
+  socket.on('error', (err) => trace.push((err as NodeJS.ErrnoException).code!));
+  socket.on('close', () => trace.push('close'));
+  expect(socket.write('x', (err) => trace.push((err as NodeJS.ErrnoException).code!))).toBe(false);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(trace).toEqual(['ERR_SOCKET_CLOSED', 'ERR_SOCKET_CLOSED', 'close']);
+});
+
+it('plain Socket.connect refuses synchronously before end can report success', () => {
+  const socket = new Socket();
+  const finish = vi.fn();
+  socket.on('error', () => {});
+  socket.on('finish', finish);
+  expect(() => {
+    socket.connect(443, 'registry.test');
+    socket.end(finish);
+  }).toThrow(/net\.Socket\.connect/);
+  expect(finish).not.toHaveBeenCalled();
+  socket.destroy();
+});

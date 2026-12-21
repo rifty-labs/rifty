@@ -11,7 +11,10 @@ code: [packages/shell/src/shell.ts]
 
 ## Context
 
-runSegment extracts the redirect into redirectTo={path:target.value,append} at shell.ts:501 and removes the op+target pair from `rest` at :502. The glob/quote pipeline (expandArgs -> expandGlob) is applied only to rest.slice(1) (the arguments) at :508, so the redirect target never reaches expandGlob and its quoted flag is never consulted. Glob IS implemented for argv (glob.test.ts passes), so this is a targeted divergence on the redirect path, NOT the parked glob-not-implemented item. No test exercises a glob/quoted target in redirect position. Distinct from glob-expansion.md (parked) and input-redirect.md (`<` redirect).
+runSegment extracts the redirect into redirectTo={path:target.value,append} at shell.ts:501 and removes the op+target pair from `rest` at :502. The glob/quote pipeline (expandArgs -> expandGlob) is applied only to rest.slice(1) (the arguments) at :508, so the redirect target never reaches expandGlob and its quoted flag is never consulted. Glob IS implemented for argv (glob.test.ts passes), so this is a targeted divergence on the redirect path, NOT the parked glob-not-implemented item. The pathname fixture records both quoted and unquoted redirect targets. Distinct from glob-expansion.md (parked) and input-redirect.md (`<` redirect).
+
+Measured DATA-LOSS cell (GNU bash 5.2.21, `LC_ALL=C`, tree `t/ t/*="KEEP" t/a="A" t/dest/keep="D" t/dest/*="OLD"`, cwd `/t`; pinned in `packages/shell/tests/glob-pathname-declared.test.ts` as `data-loss-redirect: echo hi > *`):
+- `echo hi > *`: bash exits 1 (`*: ambiguous redirect`), leaving `t/*="KEEP"` unchanged; rifty exits 0 and overwrites `t/*` to `"hi\n"`.
 
 ## Options or Next
 
@@ -19,4 +22,4 @@ Route the redirect target through the same expand step before storing it: when u
 
 ## Reversibility
 
-REVERSIBLE — backlog item; internal to packages/shell, reuses existing expandGlob + Token.quoted, no cross-package API change.
+REVERSIBLE — backlog item; internal to packages/shell, reuses expandGlob and internal quote provenance, no cross-package API change.

@@ -1,0 +1,1 @@
+- pnpm 11.29.1 (`latest-11`) installs globally and runs `pnpm add express` in the Workbench terminal: a named import of any name Node v24.16.0 exports from a builtin links (see `@riftydev/runtime-js`, ADR-0623).

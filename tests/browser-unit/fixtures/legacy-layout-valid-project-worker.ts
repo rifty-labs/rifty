@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { installOpfsFs } from '../../../packages/vfs/src/internal/index.ts';
+import { installOpfsFs } from '../../../packages/vfs/src/opfs-storage.ts';
 import { createOwnerVfsAuthorityComposition } from '../../../packages/workbench/src/workers/owner-vfs-authority.ts';
 import { createWorkbenchProjectStore } from '../../../packages/workbench/src/workers/workbench-project-store.ts';
 self.onmessage = async ({ data }: { data: { namespace: string } }) => {

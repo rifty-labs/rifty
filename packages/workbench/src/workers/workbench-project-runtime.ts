@@ -3,8 +3,9 @@ import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_PROCESS_IDENTITY,
   RIFTY_LOGIN_ENV,
+  RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
-} from '@riftydev/runtime-js';
+} from '@riftydev/runtime-js/internal';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
   type BinExecutor,
@@ -13,7 +14,9 @@ import {
   Shell,
   type ShellCommandResult,
 } from '@riftydev/shell';
-import { type VfsMutationGuard, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
@@ -60,6 +63,11 @@ export interface WorkbenchProjectRuntimeOptions {
   readonly packageConfig: OwnerPackageConfig;
   readonly authority: OwnerVfsAuthority;
   readonly packageState: OwnerPackageState;
+  readonly npm?: {
+    readonly fs: FsSync;
+    readonly prepare: (signal: AbortSignal) => Promise<void>;
+    readonly registry?: string;
+  };
   readonly nodeEntryWorkerUrl: string;
   readonly devServerWorkerUrl: string;
   readonly previewPrefix?: string;
@@ -84,9 +92,6 @@ interface CloseFailure {
   readonly phase: 'preview-fence' | 'pty' | 'packages' | 'durability';
   readonly error: unknown;
 }
-
-/** Login-shell defaults a restored terminal seed may override (ADR-0531 §6). */
-const LOGIN_ENV = RIFTY_LOGIN_ENV;
 
 const CLOSE_PHASE_ORDER: Readonly<Record<CloseFailure['phase'], number>> = Object.freeze({
   pty: 0,
@@ -160,14 +165,27 @@ export function createWorkbenchProjectRuntime(
   options: WorkbenchProjectRuntimeOptions,
 ): WorkbenchProjectRuntime {
   const projectRoot = assertProjectRoot(options);
-  const layout = createGuestLayout(options.publicRoot, projectRoot);
+  const layout = createGuestLayout(options.publicRoot, projectRoot, !!options.npm);
+  // Every Shell here is a terminal session's (`project.run` included).
+  const login: Readonly<Record<string, string>> = !options.npm
+    ? { ...RIFTY_LOGIN_ENV, ...RIFTY_TERMINAL_ENV }
+    : {
+        ...RIFTY_LOGIN_ENV,
+        ...RIFTY_TERMINAL_ENV,
+        ...(options.packageConfig.cfg.runtime === 'node-server'
+          ? { PORT: String(options.packageConfig.cfg.port) }
+          : {}),
+        ...(options.npm.registry
+          ? { npm_config_registry: options.npm.registry }
+          : { npm_config_offline: 'true' }),
+      };
   const guestRoots: GuestRoots = Object.freeze({
     remoteFsRoot: projectRoot,
     publicRoot: layout.publicRoot,
   });
   const namespace = createProjectTerminalNamespace({
     layout,
-    fileSystem: options.authority,
+    fileSystem: options.npm?.fs ?? options.authority,
     mutationGuard: options.mutationGuard,
     assertPortablePaths: (paths) => options.authority.assertPortablePaths(paths),
   });
@@ -184,7 +202,7 @@ export function createWorkbenchProjectRuntime(
   const reportedEnv = (sid: string, env: Readonly<Record<string, string>>) => {
     const reported = { ...env };
     for (const key of seededLogin.get(sid) ?? []) {
-      if (reported[key] === LOGIN_ENV[key]) delete reported[key];
+      if (reported[key] === login[key]) delete reported[key];
     }
     return reported;
   };
@@ -263,9 +281,12 @@ export function createWorkbenchProjectRuntime(
 
   const activeAdmission = (ptySid: string) => serverRef.current?.activeAdmission(ptySid) ?? null;
 
+  /** `env` as is: the login baseline is the session's (`pty:open`), never a child's. */
   const makeShell = (
-    seed: { readonly cwd?: string; readonly env?: Record<string, string> } | undefined,
+    cwd: string | undefined,
+    env: Record<string, string>,
     ptySid: string,
+    shName?: string,
   ): Shell => {
     const captureOrigin = createPreviewOriginCapture(activeAdmission, ptySid);
     const childBinExecutor = createOwnerChildBinExecutor(
@@ -298,14 +319,15 @@ export function createWorkbenchProjectRuntime(
       return childBinExecutor(binPath, args, ctx);
     };
     const shell = new Shell({
-      cwd: reachableCwd(
-        namespace.fileSystem,
-        projectSeedCwd(namespace, seed?.cwd),
-        layout.publicRoot,
-      ),
-      // A login-shell HOME unless the seed brings its own (ADR-0531 §6).
-      env: { ...LOGIN_ENV, ...(seed?.env ?? {}) },
+      shName,
+      cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
+      externalNpx: !!options.npm,
+      env,
       execBin: executeInstalledBin,
+      execSh: async (zero, args, ctx) => {
+        await options.packageState.reassertTemplateNodeModules(options.packageConfig);
+        return childBinExecutor.sh(zero, args, ctx);
+      },
       fileSystem: namespace.fileSystem,
       mutationGuard: namespace.mutationGuard,
       assertPortablePaths: namespace.assertPortablePaths,
@@ -319,6 +341,7 @@ export function createWorkbenchProjectRuntime(
             controller: devServer,
             ctx: {
               ...ctx,
+              env: npmScriptEnv(ctx.env),
               cwd: namespace.toGuestPath(ctx.cwd),
               fileSystem: namespace.fileSystem,
               mutationGuard: namespace.mutationGuard,
@@ -326,7 +349,8 @@ export function createWorkbenchProjectRuntime(
             },
           });
         }
-        const nested = makeShell({ cwd: ctx.cwd, env: ctx.env }, ptySid);
+        // A script line is npm's `sh -c` line.
+        const nested = makeShell(ctx.cwd, npmScriptEnv(ctx.env), ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;
@@ -338,13 +362,14 @@ export function createWorkbenchProjectRuntime(
           : { observeOperation: options.observeNpmOperation }),
       },
     );
-    shell.registerCommand('npm', async (args, ctx) => {
-      try {
-        return await npm(args, ctx);
-      } catch (error) {
-        return namespace.rethrowOwnerError(error);
-      }
-    });
+    if (!options.npm)
+      shell.registerCommand('npm', async (args, ctx) => {
+        try {
+          return await npm(args, ctx);
+        } catch (error) {
+          return namespace.rethrowOwnerError(error);
+        }
+      });
     shell.registerCommand('ps', createOwnerProcessListCommand(readRootProcessSnapshot));
     const spawnNodeEntry = (
       execution: OwnerNodeExecution,
@@ -432,7 +457,8 @@ export function createWorkbenchProjectRuntime(
 
   const ptyServer = createPtyServer({
     send,
-    makeShell,
+    makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
+    prepareShell: options.npm?.prepare,
     beforeExit: options.publicationBarrier,
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),
@@ -507,7 +533,7 @@ export function createWorkbenchProjectRuntime(
         const seeded = frame.env ?? {};
         seededLogin.set(
           frame.sid,
-          Object.keys(LOGIN_ENV).filter((key) => !Object.hasOwn(seeded, key)),
+          Object.keys(login).filter((key) => !Object.hasOwn(seeded, key)),
         );
       }
       const handled = ptyServer.handleFrame(frame);

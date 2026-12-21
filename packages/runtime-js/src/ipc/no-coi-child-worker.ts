@@ -1,35 +1,39 @@
+import { inheritPageHeapSizeLimit } from '@riftydev/io';
 import {
   type KernelProcessSpec,
+  type KernelSyncApi,
   globalProcessManager,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '@riftydev/kernel';
 import { installFetchKeepalive } from '../builtins/fetch-keepalive.ts';
+import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
-import { refreshRuntimeJsProcessBuiltin } from '../builtins/index.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
 import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
-import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
+import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
 import {
   awaitDrain,
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
+import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { installConsole } from '../repl/console.ts';
-import { installNodeRuntime } from './install-process.ts';
 import {
   type NoCoiChildTransport,
   createNoCoiChildSyncApi,
   setNoCoiChildTransport,
 } from './no-coi-child-transport.ts';
+import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
 export interface NoCoiChildInit {
+  readonly pageHeapSizeLimit?: number;
   readonly type: 'no-coi-child-init';
   readonly transport: NoCoiChildTransport;
   readonly pid: number;
@@ -48,7 +52,15 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-export function installNoCoiChildWorker(): void {
+/** `installRegistry`: net's, or `undefined` (an entry without net): each entry states it. */
+export function installNoCoiChildWorker(
+  installRegistry: ((config: string) => void) | undefined,
+  prepareTwins?: (
+    call: KernelSyncApi['call'],
+    cwd: string,
+    entry?: string,
+  ) => Promise<TwinSubstitution>,
+): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
@@ -60,6 +72,8 @@ export function installNoCoiChildWorker(): void {
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
     void (async () => {
+      // An entry without net has nothing that routes to it (ADR-0622).
+      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
       setNoCoiChildTransport(init.transport);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
@@ -103,7 +117,19 @@ export function installNoCoiChildWorker(): void {
           ipc: control,
         },
       };
+      // The process starts the IPC port. Finish lazy imports first so an immediate
+      // send and disconnect stay queued until the entry can attach its listener.
+      const twins = prepareTwins
+        ? {
+            twinSubstitution: await prepareTwins(
+              api.call,
+              init.cwd,
+              init.eval ? undefined : init.argv[1],
+            ),
+          }
+        : {};
       publishKernelProcessSpec(spec);
+      inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
       await installNodeRuntime(spec);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);
@@ -120,6 +146,7 @@ export function installNoCoiChildWorker(): void {
       if (init.eval !== undefined) {
         await runNodeEntry({
           kind: 'eval',
+          ...twins,
           vfs,
           cwd: init.cwd,
           source: init.eval.source,
@@ -131,7 +158,7 @@ export function installNoCoiChildWorker(): void {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd }), {
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,
         });
       }

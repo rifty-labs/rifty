@@ -1,0 +1,1 @@
+- Test original pnpm 11.5.2 installing and serving Express in Chromium Workbench against live Node 24.16.0.

@@ -1,0 +1,88 @@
+# no-COI build bench
+
+A page without COOP/COEP opens the sandbox and builds `project/` (Vite 7.3.6, React, TypeScript,
+`@gravity-ui/uikit`, a few frontend libraries; npm's own lockfile) with `vite build`, by two routes.
+Carrier of `docs/backlog/epics/no-coi-composable-sandbox`.
+
+- **snapshot**, the user's route, the one the goal's numbers speak of: the embedder ships the
+  project's dependencies as a snapshot. The bench makes it once per `run` as an embedder's CI does:
+  `produceDependencySnapshot` of the published `@riftydev/workbench` (its `dist/`, bundled for
+  Node), profile `frozen` (the installed tree, no replay archives), Brotli, from the same lockfile
+  and registry. Served as `packages/workbench/README.md` says: the TAR with `Content-Encoding: br`,
+  the browser decodes. On this project: replay gzip 25665 KB, frozen gzip 21918, frozen br 11905.
+  Brotli encoding takes minutes of each `run`. The page applies it with
+  `sandbox.toolchain.applySnapshot`, then writes the sources (the payload's `package.json` is the
+  producer's canonical spelling; the project's overwrites it), builds. No registry is configured.
+- **install**: the page writes the sources and runs `sandbox.toolchain.install` against
+  `/npm-registry`, then builds. Install is an optional capability; these rows measure it.
+
+Each route runs on memory and OPFS storage: four scenarios, `<route> · <storage>`.
+
+```sh
+flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
+pnpm bench:no-coi-build report <file>             # its tables
+pnpm bench:no-coi-build report <base> <head>      # the difference
+```
+
+Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
+
+- **Bytes and `dist`** compare across machines and load. `perf/no-coi-build-baseline.json` holds only
+  them: `run --runs 0 --out perf/no-coi-build-baseline.json`.
+- **Times and memory** compare only between files from one machine and one session.
+
+## "Not slower"
+
+Build base and head once each, then run them alternately in one session, at least 10 pairs. Per time
+row, take the head/base ratio of each pair:
+
+- the median ratio is above 1.05: fail, whatever the ranges do;
+- it is at or under 1.05, but the quartiles of the ratios lie on both sides of 1.05: more pairs;
+- otherwise: not slower.
+
+The tool does not do this yet: `run` measures one tree and rebuilds it each time, and `report` cannot
+know whether two files were taken alternately.
+
+## What a number is
+
+- **Sandbox**: `consumer/` (page, worker, service worker) bundled by esbuild, minified, from the
+  packages' `dist/` through `publishConfig.exports`, as an embedder's bundler would. Checked
+  2026-12-17 against packed and installed tarballs: rifty's own files are the same. npm packages are
+  the workspace's versions; a fresh `npm install` takes the newest in range (that day: −26 KB of the
+  worker's 5.75 MB emitted).
+- **Bytes**: files the server sent, from its log, in one traced run per scenario. `gzip` is what is
+  sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
+  `child loads` is everything the child evaluates, most of it from the HTTP cache. `startSet` is what
+  ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the
+  files only what runs a program reaches (`no-coi-owner-program`, `no-coi-child-entry`; ADR-0620:
+  fetched beside opening, never awaited by ready). `untilBuilt` is all until `vite build` exits. The
+  embedder's data is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the
+  Brotli bytes sent); package metadata not at all. `startSet` is the same code on both routes: the
+  route starts after ready. A file the bundler emits and nobody fetches is not counted: these bytes
+  do not show that a capability is absent from the artifacts.
+- **Sent by ready**: rifty's gzip bytes the server had sent when ready came, per timed run and
+  network, whatever ready waited for: on a slow link what runs a program shares the wire with
+  opening, so this exceeds `startSet`.
+- **Source groups**: each minified byte goes through the bundle's source map to its source file;
+  the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
+- **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and
+  `buildMs` around the SDK call.
+  Every run has a fresh browser profile on disk and an empty HTTP cache.
+- **within spread**: the runs of base and head overlap, so the difference is not given. It proves
+  neither a gain nor "not slower", and more rounds only widen the ranges. Ranges of 5 runs part by
+  chance in about 1 row of 100, of 3 runs in 1 of 10; a machine that got busier between the two
+  files parts them too.
+- **Networks**: `localhost`, and `fast-4g` (165 ms per request, 1,012,500 B/s shared by everything,
+  the registry and the snapshot included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
+  disk cache (`node_modules/.cache/rifty-no-coi-build`): npm's speed is not measured. Package
+  metadata stays as first fetched; delete the cache on both sides or on neither.
+- **Memory**: after a full GC, `jsHeap` = live JS objects, `backing` = ArrayBuffers (file contents)
+  and strings V8 keeps outside the heap. Page and worker only. Between the steps, not the peak inside them.
+- **Result file**: schema 2 (`scenarios`, `snapshot`: its id, profile, encoding, bytes). `report`
+  reads a schema 1 file (install route only) as the `install` rows; a scenario only one file has is
+  named, not compared.
+- **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. The
+  report names every file that differs, and the esbuild of each side: the lockfile's in Node, its
+  substitute in rifty. Runs that differ from each other, in `dist` or in the rifty files fetched in
+  either phase, stop the bench.
+
+Not a CI lane, no budget.

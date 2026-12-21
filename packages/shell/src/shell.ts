@@ -1,34 +1,31 @@
 /** Stateful command dispatcher with POSIX short-circuit joins and byte-preserving pipes. */
 
-import { NotImplementedError } from '@riftydev/io';
-import {
-  type FsSync,
-  type VfsMutationGuard,
-  guardVfsMutations,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-  syncMirror,
-} from '@riftydev/vfs';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { VfsError, guardVfsMutations, normalizePath, syncMirror } from '@riftydev/vfs/internal';
+import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
-import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { resolve } from './commands/_shared.ts';
+import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { runFile } from './executable-file.ts';
+import { shCmd } from './commands/sh.ts';
+import { exitStatus } from './exit-status.ts';
+import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
+import { runFile } from './sh-file.ts';
+import { type ShellToken as Token, assertSimpleCommands, isOp, tokenizeWords } from './tokenize.ts';
 import type {
   CommandContext,
   ProcessExit,
   ShellCommand,
   ShellCommandResult,
   StdinReader,
+  TerminalInput,
   TerminalResizeSource,
 } from './types.ts';
 
@@ -49,13 +46,10 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /**
-   * Injected by the host to run a resolved VFS Node entry (ADR-0137/0362).
-   * Execution needs a Worker realm the shell layer can't reach, so the
-   * playground wires it; absent ⇒ a found entry reports exit 126 rather than
-   * the 127 of a genuine miss.
-   */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618). */
+  execSh?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
   /** Synchronous namespace policy; never acquires the mutation FIFO. */
@@ -71,6 +65,13 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /**
+   * Set: this Shell runs one `sh -c` line, named so (`$0`) in its diagnostics: `exit` ends the
+   * line, as dash's. Unset (the terminal): `exit` stays a refusal (backlog shell/terminal-exit).
+   */
+  shName?: string;
+  /** The host provides npx as a file on PATH. */
+  externalNpx?: boolean;
 }
 
 export interface RunResult {
@@ -130,6 +131,8 @@ export interface RunOptions {
   /** Run-scoped live terminal dimensions for foreground process propagation. */
   readonly terminal?: TerminalResizeSource;
   readonly stdin?: CommandContext['stdin'];
+  /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
+  readonly terminalInput?: TerminalInput;
 }
 
 type Joiner = '&&' | '||' | ';' | null;
@@ -149,50 +152,10 @@ interface BackgroundJob {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const SIGTERM_EXIT = 143;
-
-function isProcessExit(value: ShellCommandResult): value is ProcessExit {
-  return typeof value === 'object' && value !== null;
-}
-
-function assertProcessExit(exit: ProcessExit): void {
-  const codeExit =
-    typeof exit.code === 'number' &&
-    Number.isSafeInteger(exit.code) &&
-    exit.code >= 0 &&
-    exit.signal === null;
-  const signalExit = exit.code === null && (exit.signal === 'SIGINT' || exit.signal === 'SIGTERM');
-  if (!codeExit && !signalExit) {
-    throw new TypeError('process exit must contain exactly one supported code or signal');
-  }
-}
-
-function assertShellStatus(status: number): void {
-  if (!Number.isSafeInteger(status) || status < 0) {
-    throw new TypeError(
-      `shell command status must be a non-negative safe integer; received ${status}`,
-    );
-  }
-}
-
-/** Numeric shell status for a builtin status or exact supported process exit. */
-export function shellCommandExitCode(result: ShellCommandResult): number {
-  if (!isProcessExit(result)) {
-    assertShellStatus(result);
-    return result;
-  }
-  assertProcessExit(result);
-  if (result.code !== null) return result.code;
-  return result.signal === 'SIGINT' ? SIGINT_EXIT : SIGTERM_EXIT;
-}
 
 function exactExit(result: ShellCommandResult): ProcessExit {
-  if (isProcessExit(result)) {
-    assertProcessExit(result);
-    return result;
-  }
-  assertShellStatus(result);
-  return { code: result, signal: null };
+  const code = shellCommandExitCode(result); // refuses a malformed result
+  return typeof result === 'number' ? { code, signal: null } : result;
 }
 
 function runResult(result: ShellCommandResult, stdout: string, stderr: string): RunResult {
@@ -246,23 +209,32 @@ export class Shell {
   private readonly backgroundJobs: BackgroundJob[] = [];
   private backgroundSeq = 0;
   private readonly execBin?: BinExecutor;
+  private readonly execSh?: BinExecutor;
   private readonly fileSystem?: FsSync;
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
   private readonly binSh: boolean;
+  private readonly shName?: string;
+  /** `$?` for a bare `exit`; `ended`: an `exit` ran, the line is over. */
+  private status = 0;
+  private ended = false;
+  private line = '';
 
   constructor(options: ShellOptions = {}) {
     this._cwd = normalizePath(options.cwd ?? '/');
     this.env = { ...(options.env ?? {}) };
     this.execBin = options.execBin;
-    this.fileSystem = options.fileSystem;
+    this.execSh = options.execSh;
+    // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
+    this.fileSystem = options.fileSystem && linkView(options.fileSystem);
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
     this.binSh = options.binSh ?? false;
+    this.shName = options.shName;
     this.commandResolver = new CommandResolver(
       this.commands,
       () => this.activeFileSystem(),
@@ -273,7 +245,7 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd, this.vars()),
+      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
@@ -286,17 +258,30 @@ export class Shell {
         shell: (name) => this.commands.get(name),
         fileSystem: () => this.activeFileSystem(),
         execBin: this.execBin,
+        execSh: this.execSh,
         assertCommand: this.assertCommand,
       }),
     );
-    this.commands.set(
-      'npx',
-      npx(
-        (name, cwd) => this.commandResolver.resolveBin(name, cwd),
-        this.execBin,
-        this.assertCommand,
-      ),
-    );
+    if (this.execSh) {
+      const execSh = this.execSh;
+      this.commands.set(
+        'sh',
+        shCmd(
+          execSh,
+          () => this.activeFileSystem(),
+          (line, ctx) => this.runShLine(line, ctx),
+        ),
+      );
+    }
+    if (!options.externalNpx)
+      this.commands.set(
+        'npx',
+        npx(
+          (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          this.execBin,
+          this.assertCommand,
+        ),
+      );
   }
 
   get cwd(): string {
@@ -307,10 +292,10 @@ export class Shell {
     return this.fileSystem ?? syncMirror();
   }
 
-  /** The variables a line reads: dash gives an unset `PATH` its default, not exported. */
-  private vars(): Readonly<Record<string, string>> {
-    if (!this.binSh || this.env.PATH !== undefined) return this.env;
-    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...this.env };
+  /** The variables a line reads: `/bin/sh` (a `sh -c` line too) gives an unset `PATH` its default, not exported. */
+  private vars(env = this.env): Readonly<Record<string, string>> {
+    if ((!this.binSh && this.shName === undefined) || env.PATH !== undefined) return env;
+    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
   envSnapshot(): Record<string, string> {
@@ -327,13 +312,13 @@ export class Shell {
   }
 
   commandNames(): readonly string[] {
-    return this.commandResolver.names(this._cwd);
+    return this.commandResolver.names(this._cwd, this.vars().PATH);
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
     return createShellCompleter({
       mode: () => 'dev',
-      commandNames: () => this.commandResolver.names(this._cwd),
+      commandNames: () => this.commandNames(),
       cwd: () => this._cwd,
       readdirSync: (path) => this.activeFileSystem().readdirSync(path),
     })(line, cursor);
@@ -364,9 +349,11 @@ export class Shell {
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     // Inline env overrides (`FOO=bar cmd $FOO`) apply to the command, NOT to its
     // own expansion — POSIX: `FOO=bar echo $FOO` prints the OUTER FOO.
-    const tokens = tokenize(line, this.vars());
+    const tokens = tokenizeWords(line, this.vars());
     if (tokens.length === 0) return runResult(0, '', '');
-    assertSimpleCommands(line);
+    assertSimpleCommands(line, this.shName !== undefined);
+    this.line = line;
+    this.ended = false;
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
       throw new NotImplementedError('shell.background', 'background execution is prohibited');
     }
@@ -386,7 +373,7 @@ export class Shell {
       // `runTokens` owns cancellation only for its foreground prefix. Re-check
       // the host signal before the outer trailing-background dispatcher forks
       // an independent job (`;` / `||` must not turn SIGINT into a fresh run).
-      if (options.signal?.aborted) return foreground;
+      if (options.signal?.aborted || this.ended) return foreground;
       if (
         (background.joiner === '&&' && foreground.exitCode !== 0) ||
         (background.joiner === '||' && foreground.exitCode === 0)
@@ -394,7 +381,7 @@ export class Shell {
         return foreground;
       }
       // Expanded after its foreground prefix ran, like every later segment.
-      const job = this.trailingBackground(line, tokenize(line, this.vars()))!;
+      const job = this.trailingBackground(line, tokenizeWords(line, this.vars()))!;
       const started = await this.startBackgroundJob(job.line, job.backgroundTokens, options);
       return {
         exitCode: started.exitCode,
@@ -449,7 +436,7 @@ export class Shell {
         const seg =
           line === undefined || idx === 0
             ? segments[idx]!
-            : splitOnJoiners(tokenize(line, this.vars()).slice(0, tokens.length))[idx]!;
+            : splitOnJoiners(tokenizeWords(line, this.vars()).slice(0, tokens.length))[idx]!;
 
         // An empty segment (e.g. the tail of a trailing `;` or `echo a ;`) is a
         // no-op: skip it entirely so it cannot overwrite lastExitCode with 0
@@ -479,6 +466,8 @@ export class Shell {
         lastExitCode = segResult.exitCode;
         lastExit = segResult.exit;
         executedAny = true;
+        this.status = lastExitCode;
+        if (this.ended) break;
         // Ctrl+C aborts the whole line — stop the chain.
         if (controller.signal.aborted) break;
       }
@@ -561,6 +550,7 @@ export class Shell {
       }
     }
 
+    prepareStage(tokens); // Refuse before announcing a job.
     const job: BackgroundJob = {
       id: ++this.backgroundSeq,
       command: line,
@@ -578,6 +568,9 @@ export class Shell {
 
   private async runBackgroundJob(job: BackgroundJob, options: RunOptions): Promise<void> {
     const shell = this.cloneForBackground();
+    // A sh line's job: `$?` and the line as they were where it started.
+    shell.status = this.status;
+    shell.line = this.line;
     try {
       const result = await shell.runTokens(job.tokens, {
         onChunk: options.onChunk,
@@ -597,17 +590,42 @@ export class Shell {
     }
   }
 
-  private cloneForBackground(): Shell {
+  /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
+  private async runShLine(line: string, ctx: CommandContext): Promise<ProcessExit> {
+    const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env }, ctx.argv0 ?? 'sh');
+    try {
+      // The line runs on this command's terminal: its cancel, TTY and size.
+      const result = await shell.run(line, {
+        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+        signal: ctx.signal,
+        isTTY: ctx.isTTY,
+        cols: ctx.cols,
+        rows: ctx.rows,
+        stdin: ctx.stdin,
+        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
+        terminal: ctx.terminal,
+        awaitAbortSettlement: true,
+      });
+      return result.exit;
+    } finally {
+      await shell.dispose();
+    }
+  }
+
+  private cloneForBackground(cwd = this._cwd, env = this.env, shName = this.shName): Shell {
     const shell = new Shell({
-      cwd: this._cwd,
-      env: this.env,
+      shName,
+      cwd,
+      env,
       execBin: this.execBin,
+      execSh: this.execSh,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       binSh: this.binSh,
+      externalNpx: !this.commands.has('npx'),
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
@@ -639,7 +657,8 @@ export class Shell {
 
     // Split into pipeline stages on `|`. One stage is the common path; a
     // multi-stage pipeline BUFFERS each stage's stdout into the next's stdin.
-    const stages = splitOnPipe(segmentTokens);
+    // Validate the whole selected pipeline before any stage can write.
+    const stages = splitOnPipe(segmentTokens).map(prepareStage);
     if (stages.length === 1) {
       return this.runSimpleCommand(stages[0]!, options.stdin, true, options, signal, abortPromise);
     }
@@ -676,14 +695,14 @@ export class Shell {
   }
 
   /**
-   * Run one simple command (a single pipeline stage): env-prefix popping,
+   * Run one prepared pipeline stage:
    * `< file` input redirect + trailing `>`/`>>` output redirect extraction,
    * command lookup and execution. `stdin` feeds `ctx.stdin` (a `< file` overrides
    * it); `streamStdout` gates whether stdout chunks reach `onChunk` — false for a
    * non-final pipe stage, whose stdout is captured for the next stage.
    */
   private async runSimpleCommand(
-    segmentTokens: Token[],
+    { overrides, rest }: ReturnType<typeof prepareStage>,
     stdin: StdinReader | undefined,
     streamStdout: boolean,
     options: RunOptions,
@@ -698,22 +717,6 @@ export class Shell {
       stderr: '',
       stdoutBytes: new Uint8Array(),
     });
-    if (segmentTokens.length === 0) return empty();
-
-    // Pop leading KEY=value env assignments (an operator ends the run).
-    let i = 0;
-    const overrides: Record<string, string> = {};
-    while (i < segmentTokens.length) {
-      const t = segmentTokens[i]!;
-      if (isOp(t)) break;
-      const v = t.value;
-      const eq = v.indexOf('=');
-      if (eq > 0 && /^[A-Za-z_][A-Za-z_0-9]*$/.test(v.slice(0, eq))) {
-        overrides[v.slice(0, eq)] = v.slice(eq + 1);
-        i++;
-      } else break;
-    }
-    const rest = segmentTokens.slice(i);
     if (rest.length === 0) {
       // A pipeline stage is a subshell: its assignment does not persist (bash).
       if (!pipelineStage) Object.assign(this.env, overrides);
@@ -753,11 +756,20 @@ export class Shell {
     // Command-name token (rest[0]) stays literal; only ARGUMENTS glob-expand.
     const args = this.expandArgs(rest.slice(1));
     this.assertCommand?.(cmd, args);
-    // POSIX: a prefix assignment (`PATH=… cmd`) is in force for the lookup too.
-    const resolution = this.commandResolver.resolve(cmd, this._cwd, {
-      ...this.vars(),
-      ...overrides,
-    });
+    // dash's special builtins come before any lookup; a prefix assignment (`PATH=… cmd`) is in force for it.
+    const special = this.specialBuiltin(cmd, pipelineStage);
+    const resolution = special
+      ? ({ kind: 'registered', command: special } as const)
+      : this.commandResolver.resolve(cmd, this._cwd, { ...this.vars(), ...overrides });
+    // In a sh line (dash) a special builtin's assignments persist and its failed redirect ends the
+    // shell, status 2 (POSIX 2.8.1); the terminal is bash's, which does neither.
+    const posixSpecial = special !== undefined && this.shName !== undefined;
+    if (posixSpecial && !pipelineStage) Object.assign(this.env, overrides);
+    const redirectFailed = (): number => {
+      if (!posixSpecial) return 1;
+      if (!pipelineStage) this.ended = true;
+      return 2;
+    };
 
     const streamDisplayStdout = streamStdout && redirectTo === null;
     // Data plane = BYTES (ADR-0198): stdout captures Uint8Array chunks (strings
@@ -766,48 +778,37 @@ export class Shell {
     // shell never pipes/redirects stderr (bash parity), it has no data plane.
     const stdoutChunks: Uint8Array[] = [];
     let stderr = '';
-    // Streaming decoders for the display plane: byte chunks split mid-multibyte
-    // must not mint U+FFFD in onChunk output.
-    const stdoutTap = new TextDecoder('utf-8', { ignoreBOM: true });
-    const stderrTap = new TextDecoder('utf-8', { ignoreBOM: true });
+    const taps = {
+      stdout: new TextDecoder('utf-8', { ignoreBOM: true }),
+      stderr: new TextDecoder('utf-8', { ignoreBOM: true }),
+    };
+    let lastStart: ChunkStream = 'stderr';
+    const display = (text: string, stream: ChunkStream): void => {
+      if (text) options.onChunk?.(text, stream);
+      if (stream === 'stderr') stderr += text;
+    };
     const emit = (chunk: string | Uint8Array, stream: ChunkStream): void => {
-      // onChunk first so the terminal sees the chunk before it lands in the blob.
-      // Redirected stdout and non-final pipe stages capture stdout SILENTLY —
-      // they feed a file or the next stage, not the terminal. stderr always
-      // streams (bash never pipes stderr).
-      // new Uint8Array(view) is a guaranteed COPY — `.slice()` is not: Node
-      // Buffer (a Uint8Array subclass real programs write) overrides slice()
-      // with an ALIASING view, letting post-write mutation corrupt the
-      // captured bytes (review 2026-07-05 handoff r3).
+      // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
       const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk);
-      if (stream === 'stdout') {
-        const text = stdoutTap.decode(bytes, { stream: true });
-        if (streamDisplayStdout) {
-          options.onChunk?.(text, 'stdout');
-          options.onOutput?.(bytes, 'stdout');
-        }
-        stdoutChunks.push(bytes);
-      } else {
-        const text = stderrTap.decode(bytes, { stream: true });
-        options.onChunk?.(text, 'stderr');
-        options.onOutput?.(bytes, 'stderr');
-        stderr += text;
+      if (stream === 'stderr' || streamDisplayStdout) {
+        // If both decoders hold a partial character, flush the earlier lead byte first.
+        // A continuation-only write can't change which character started last.
+        if (bytes.some((byte) => (byte & 0xc0) !== 0x80)) lastStart = stream;
+        display(taps[stream].decode(bytes, { stream: true }), stream);
+        options.onOutput?.(bytes, stream);
       }
+      if (stream === 'stdout') stdoutChunks.push(bytes);
+    };
+    const flushDisplay = (): void => {
+      const first = lastStart === 'stdout' ? 'stderr' : 'stdout';
+      display(taps[first].decode(), first);
+      display(taps[lastStart].decode(), lastStart);
     };
     const result = (
       commandResult: ShellCommandResult,
       exitCodeOverride?: number,
     ): SegmentResult => {
-      // Flush the streaming display decoders: a trailing incomplete UTF-8
-      // sequence held by a tap must land (as U+FFFD) in onChunk / stderr
-      // instead of silently vanishing (review 2026-07-05).
-      const stdoutTail = stdoutTap.decode();
-      if (stdoutTail && streamDisplayStdout) options.onChunk?.(stdoutTail, 'stdout');
-      const stderrTail = stderrTap.decode();
-      if (stderrTail) {
-        options.onChunk?.(stderrTail, 'stderr');
-        stderr += stderrTail;
-      }
+      flushDisplay();
       const stdoutBytes = concatBytes(stdoutChunks);
       return {
         exitCode: exitCodeOverride ?? shellCommandExitCode(commandResult),
@@ -823,15 +824,12 @@ export class Shell {
     let stageStdin = stdin;
     if (redirectFrom !== null) {
       try {
-        const inPath = normalizePath(
-          isAbsolute(redirectFrom) ? redirectFrom : joinPath(this._cwd, redirectFrom),
-        );
+        const inPath = readPath(this._cwd, redirectFrom);
         stageStdin = bufferStdin(this.activeFileSystem().readFileBytesSync(inPath));
       } catch (err) {
-        const code = (err as { code?: string }).code;
-        const reason = code === 'EISDIR' ? 'Is a directory' : 'No such file or directory';
-        emit(`${cmd}: ${redirectFrom}: ${reason}\n`, 'stderr');
-        return result(1);
+        if (!(err instanceof VfsError)) throw err;
+        emit(`${cmd}: ${redirectFrom}: ${strerror(err)}\n`, 'stderr');
+        return result(redirectFailed());
       }
     }
 
@@ -839,6 +837,7 @@ export class Shell {
     const terminal = isTTY ? options.terminal : undefined;
     const ctx: CommandContext = {
       cwd: this._cwd,
+      argv0: cmd,
       env: { ...this.env, ...overrides },
       stdout: {
         write(c: string | Uint8Array): void {
@@ -862,6 +861,9 @@ export class Shell {
       },
       terminal,
       stdin: stageStdin,
+      ...(options.terminalInput && stageStdin === options.stdin
+        ? { terminalInput: options.terminalInput }
+        : {}),
       signal,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
@@ -908,11 +910,13 @@ export class Shell {
             runFile(
               this.activeFileSystem(),
               this.execBin!,
+              this.execSh,
               this.commands.get('node'),
               cmd,
-              resolution.path,
+              resolution,
               a,
               c,
+              !this.commands.has('npx'),
             );
 
     let commandResult: ShellCommandResult = 0;
@@ -924,7 +928,7 @@ export class Shell {
         if (options.awaitAbortSettlement) {
           const settled = await handlerPromise;
           shellCommandExitCode(settled);
-          commandResult = isProcessExit(settled) ? settled : { code: null, signal: 'SIGINT' };
+          commandResult = typeof settled !== 'number' ? settled : { code: null, signal: 'SIGINT' };
         } else {
           // Prompt-abort hosts detach from a non-cooperative handler; supervise
           // physical children with awaitAbortSettlement instead.
@@ -939,6 +943,7 @@ export class Shell {
         commandResult = raced;
       }
     } catch (err) {
+      flushDisplay();
       if (isShellCommandLifecycleFailure(err)) throw err;
       // Clean shell diagnostic — never dump a JS stack trace to the terminal.
       // Commands throw NotImplementedError for unsupported flags/features; its
@@ -953,9 +958,7 @@ export class Shell {
     // f. Skip only on a SIGINT abort: don't persist a partial buffer.
     if (redirectTo && (exitCodeOverride ?? shellCommandExitCode(commandResult)) !== SIGINT_EXIT) {
       try {
-        const path = normalizePath(
-          isAbsolute(redirectTo.path) ? redirectTo.path : joinPath(this._cwd, redirectTo.path),
-        );
+        const path = resolve(this._cwd, redirectTo.path);
         const fs = this.activeFileSystem();
         // The captured BYTES flow to the file verbatim (ADR-0198) — encoding
         // the display string minted U+FFFD into binary payloads.
@@ -982,71 +985,47 @@ export class Shell {
           'stderr',
         );
         stdoutChunks.length = 0;
-        commandResult = 1;
+        commandResult = redirectFailed();
       }
     }
 
     return result(commandResult, exitCodeOverride);
   }
 
+  /** `:`, and in a `sh -c` line `exit` (exit-status.ts): a pipeline stage's ends that stage only. */
+  private specialBuiltin(cmd: string, pipelineStage: boolean): ShellCommand | undefined {
+    if (cmd === ':') return async () => 0;
+    if (cmd !== 'exit' || this.shName === undefined) return undefined;
+    return async (args, ctx) => {
+      if (!pipelineStage) this.ended = true;
+      const status = exitStatus(args, this.status);
+      if (typeof status === 'number') return status;
+      // dash names the line; this Shell keeps no line numbers.
+      if (this.line.includes('\n'))
+        throw new NotImplementedError('shell.exit.line-number', `exit ${status.illegal}`);
+      ctx.stderr.write(`${this.shName}: 1: exit: Illegal number: ${status.illegal}\n`);
+      return 2;
+    };
+  }
+
   /**
-   * Map argument tokens to argv strings, glob-expanding unquoted word tokens
-   * (ADR-0091 part 2). Operators pass through as their literal `op`. A quoted
-   * word is NEVER expanded (whole-word quote flag — a documented ADR-0091
-   * limitation). An unquoted word with no glob meta passes literally.
+   * Map argument tokens to argv strings, glob-expanding words using per-character
+   * quote provenance (ADR-0091). Operators pass through; explicitly empty quoted
+   * words (`''`, `""`, `"$UNSET"`) survive as `""`, while unquoted empty expansions
+   * elide.
    */
   private expandArgs(tokens: Token[]): string[] {
     const out: string[] = [];
     for (const t of tokens) {
       if (isOp(t)) {
         out.push(t.op);
-      } else if (t.quoted) {
-        out.push(t.value); // quoted word never globs (a quoted '' is KEPT)
       } else if (t.value === '') {
-        // An unquoted word that expanded to nothing (`$UNSET`) produces NO word
-        // at all (bash word-splitting). Critically stops `rm -rf $UNSET` from
-        // collapsing to an empty path that resolves to cwd.
-      } else if (!hasGlobMeta(t.value)) {
-        out.push(t.value);
+        if (t.quoted) out.push('');
       } else {
-        out.push(...this.expandGlob(t.value));
+        out.push(...expandGlob(t, this._cwd, this.activeFileSystem()));
       }
     }
     return out;
-  }
-
-  /**
-   * Single-segment glob expansion of one unquoted word. Splits at the LAST `/`:
-   * the prefix resolves the search dir (against `_cwd`), the final segment is
-   * the matched pattern. Dotfiles match only when the pattern leads with `.`
-   * (bash). Zero matches or a readdir error → the ORIGINAL word verbatim (bash
-   * nullglob-off). Multi-segment globbing (glob in a non-final segment) is out
-   * of scope. Returns names mapped back through the original prefix, byte-sorted.
-   */
-  private expandGlob(word: string): string[] {
-    const slash = word.lastIndexOf('/');
-    const prefix = slash === -1 ? '' : word.slice(0, slash);
-    const seg = slash === -1 ? word : word.slice(slash + 1);
-    const dir = resolve(this._cwd, prefix === '' ? '.' : prefix);
-    const includeDot = seg.startsWith('.');
-
-    let entries: readonly { name: string }[];
-    try {
-      entries = this.activeFileSystem().readdirSync(dir);
-    } catch {
-      return [word]; // unreadable dir → literal (nullglob-off)
-    }
-
-    const matches: string[] = [];
-    for (const entry of entries) {
-      if (!includeDot && entry.name.startsWith('.')) continue;
-      if (matchSegment(seg, entry.name)) {
-        matches.push(prefix === '' ? entry.name : `${prefix}/${entry.name}`);
-      }
-    }
-    if (matches.length === 0) return [word]; // no match → literal
-    matches.sort(); // byte (lexicographic) order
-    return matches;
   }
 }
 
@@ -1069,6 +1048,21 @@ function splitOnJoiners(tokens: readonly Token[]): Segment[] {
   }
   segments.push({ tokens: current, joiner: null });
   return segments;
+}
+
+function prepareStage(tokens: readonly Token[]) {
+  const overrides: Record<string, string> = {};
+  let i = 0;
+  for (const token of tokens) {
+    if (isOp(token) || !token.assignment) break;
+    const eq = token.value.indexOf('=');
+    overrides[token.value.slice(0, eq)] = token.value.slice(eq + 1);
+    i++;
+  }
+  const rest = tokens.slice(i);
+  // Redirect targets are still present and need the same check as arguments.
+  for (const token of rest) if (!isOp(token)) assertUnsplitGlob(token);
+  return { overrides, rest };
 }
 
 /** Split a segment's tokens on `|` into pipeline stages (each a `Token[]`). */

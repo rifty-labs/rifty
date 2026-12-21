@@ -21,7 +21,7 @@ export {
   isAbsolute,
   segments,
 } from './path.ts';
-export { syncMirror, asyncVfs } from './sync-mirror.ts';
+export { syncMirror, syncStore, asyncVfs } from './sync-mirror.ts';
 export {
   type InterpreterLine,
   isNodeInterpreter,
@@ -29,17 +29,18 @@ export {
   splitEnvArguments,
 } from './interpreter-line.ts';
 export type { FsSync } from './sync-mirror.ts';
+export { detectVfsBackend, initBackend } from './opfs-storage.ts';
 export {
-  detectVfsBackend,
-  initBackend,
+  type VfsStorageOptions,
   captureVfsStorageOptions,
   validateStorageNamespace,
-} from './boot.ts';
-export type { VfsStorageOptions } from './boot.ts';
+} from './storage-options.ts';
 export {
   guardVfsMutations,
   type VfsMutationGuard,
   type VfsMutationIntent,
+  type VfsPathPreflight,
 } from './mutation-intent.ts';
 
 export type { FsStat, StatMetadata } from './stat-metadata.ts';
+export { LINK_HOPS } from './stat-metadata.ts';

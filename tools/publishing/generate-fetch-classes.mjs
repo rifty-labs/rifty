@@ -58,7 +58,6 @@ const result = await build({
             edit("const net = require('node:net')", '');
             edit('net.isIP(servername)', "require('node:net').isIP(servername)");
             edit('=== IncomingMessage', "=== require('node:http').IncomingMessage");
-            edit('stream.isDisturbed(body)', '__riftyFetchPlatform.isDisturbed(body)');
           }
           if (name === 'lib/web/webidl/index.js') {
             edit('types.isProxy(O)', '__riftyFetchPlatform.isProxy(O)');
@@ -69,36 +68,8 @@ const result = await build({
           if (name === 'lib/web/fetch/headers.js') {
             edit('util.types.isProxy(V)', '__riftyFetchPlatform.isProxy(V)');
           }
-          if (name === 'lib/web/fetch/body.js') {
-            // Native cancel disturbs even errored streams; inspect native state
-            // before finalization instead of approximating Node isErrored.
-            edit(
-              '!isDisturbed(stream) && !isErrored(stream)',
-              '!__riftyFetchPlatform.isDisturbed(stream)',
-            );
-            edit(
-              "stream.cancel('Response object has been garbage collected').catch(noop)",
-              "__riftyFetchPlatform.finalizeBody(stream, 'Response object has been garbage collected')",
-            );
-            edit(
-              'assert(webidl.is.ReadableStream(stream))',
-              'assert(webidl.is.ReadableStream(stream)); __riftyFetchPlatform.trackBody(stream)',
-            );
-            // Here the module owns the byte controller: desiredSize=null is its
-            // exact native errored state, with no emulated stream-state ledger.
-            edit('if (isErrored(stream)) break', 'if (controller.desiredSize === null) break');
-            edit('!isErrored(stream)', 'controller.desiredSize !== null');
-            edit(
-              'body.stream = out1',
-              '__riftyFetchPlatform.trackBody(out1); __riftyFetchPlatform.trackBody(out2); body.stream = out1',
-            );
-          }
           if (name === 'lib/web/fetch/request.js') {
             edit('process.emitWarning(', '__riftyFetchPlatform.emitWarning(');
-            edit(
-              'this.#state.body = finalBody',
-              'if (finalBody) __riftyFetchPlatform.trackBody(finalBody.stream); this.#state.body = finalBody',
-            );
           }
           return { contents: source, loader: 'js' };
         });
@@ -137,10 +108,7 @@ console.log(`fetch-classes ${mode}: undici ${version}, ${Buffer.byteLength(outpu
 
 // Function#toString depends on the host transpiler (tsx injects __name).
 // Compile the same closed bootstrap ahead of time, including its helpers.
-const proxySourceUrl = new URL(
-  '../../packages/runtime-js/src/internal/proxy-identity.ts',
-  import.meta.url,
-);
+const proxySourceUrl = new URL('../../packages/io/src/util/proxy-identity.ts', import.meta.url);
 const proxySource = await readFile(proxySourceUrl, 'utf8');
 const ast = ts.createSourceFile('proxy-identity.ts', proxySource, ts.ScriptTarget.Latest, true);
 const declaration = ast.statements.find(

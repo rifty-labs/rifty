@@ -10,3 +10,8 @@ named-loud members (linked/bound at load, every call throws) for their owners
 Belongs here: the observable surface of one Node builtin. Doesn't: module
 loading/resolution (→ `../module-loader`), env/capability detection
 (→ `../env`), cross-realm IPC (→ `../ipc`, `@riftydev/kernel`).
+
+`groups/`: the builtins a worker entry lists (ADR-0616); one it leaves out it lists as its absence
+group from `@riftydev/io` (ADR-0621). `index.ts` registers them all, for hosts
+that list none; no worker code imports it. Code that runs without a group reaches it through
+`../internal/group-hooks.ts`, never by import.

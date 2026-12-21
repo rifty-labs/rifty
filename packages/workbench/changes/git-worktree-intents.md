@@ -1,0 +1,1 @@
+- Terminal Git operations at the project root keep the mount and unrelated install stamps intact. Reserved stamp paths still stop the operation before worktree writes.

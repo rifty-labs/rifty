@@ -1,0 +1,1 @@
+- Expose the HTTP TLS connection hook and track synchronous delegation to the built-in DNS resolver.

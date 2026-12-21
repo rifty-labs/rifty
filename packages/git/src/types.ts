@@ -55,7 +55,7 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
  *  - `http`     — isomorphic-git http plugin; defaults to `riftyGitHttp()`.
  *  - `corsProxy`— CORS proxy base URL; defaults to `getGitCorsProxyUrl()` (D-004).
  *  - `onAuth`   — credential provider for smart-HTTP basic auth.
- *  - `assertPortablePaths` — synchronous host policy over a complete worktree
+ *  - `assertPortablePaths` — awaited host policy over a complete worktree
  *    mutation plan. It must throw before Git writes the first worktree byte.
  */
 export interface MakeGitOptions {
@@ -64,7 +64,7 @@ export interface MakeGitOptions {
   http?: import('./http-plugin.ts').GitHttp;
   corsProxy?: string;
   onAuth?: GitAuthProvider;
-  assertPortablePaths?: (absolutePaths: readonly string[]) => void;
+  assertPortablePaths?: (absolutePaths: readonly string[]) => void | Promise<void>;
 }
 
 /** Args for `clone()` — smart-HTTP only (transport guarded). */
@@ -114,7 +114,8 @@ export interface PushArgs {
 /** Discriminated input for {@link Git.checkout}. `restore.source` undefined = from INDEX. */
 export type CheckoutInput =
   | { op: 'switch'; ref: string; create?: boolean; startPoint?: string; force?: boolean }
-  | { op: 'restore'; pathspecs: string[]; source?: string };
+  | { op: 'restore'; pathspecs: string[]; source?: string; removeMissing?: false }
+  | { op: 'restore'; pathspecs: string[]; source: 'HEAD'; removeMissing: true };
 
 /** Structured result of {@link Git.checkout} — the shell renders byte-exact git text from this. */
 export type CheckoutResult =

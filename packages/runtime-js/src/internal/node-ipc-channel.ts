@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs/internal';
 
 export interface NodeIpcChannel {
   ref(): never;

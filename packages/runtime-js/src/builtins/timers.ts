@@ -1,10 +1,9 @@
-/**
- * Node-compatible timers. We rely on the host's `setTimeout`/`clearTimeout`/
- * `setInterval`/`clearInterval` and polyfill `setImmediate`/`clearImmediate`
- * over one host turn per immediate (see the drain contract below).
- */
-
+/** Node timers, scheduled one host turn at a time. */
+import { primordials } from '@riftydev/io';
+import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { invalidCallback } from '../internal/node-received.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
@@ -21,9 +20,6 @@ type ImmediateHandle = Immediate;
 const reflectApply = Reflect.apply;
 
 type HostTimeout = ReturnType<typeof globalThis.setTimeout>;
-type HostInterval = ReturnType<typeof globalThis.setInterval>;
-type HostTimer = HostTimeout | HostInterval;
-type HostTimerClear = (handle: HostTimer) => void;
 interface HostTimerRefHooks {
   ref?: () => unknown;
   unref?: () => unknown;
@@ -32,208 +28,350 @@ interface HostTimerRefHooks {
 // Capture host timers BEFORE installTimerGlobals can overwrite globals.
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
-const hostSetInterval = globalThis.setInterval.bind(globalThis);
-const hostClearInterval = globalThis.clearInterval.bind(globalThis);
+const now = performance.now.bind(performance);
+const max = Math.max;
+const create = Object.create;
+const SafeSet = primordials.SafeSet as SetConstructor;
+const { SymbolDispose: dispose, MathTrunc: trunc } = primordials;
+const refed = Symbol('refed');
+const hasPrimitive = Symbol('kHasPrimitive');
+const asyncId = Symbol('asyncId');
+const triggerId = Symbol('triggerId');
+const contextFrame = Symbol('kAsyncContextFrame');
+type Callback = (...args: unknown[]) => void;
+const customInspect = Symbol.for('nodejs.util.inspect.custom');
+type Link = TimersList | Timeout;
+type TimerLike = {
+  _onTimeout?: unknown;
+  _destroyed?: boolean;
+  _idleTimeout?: number;
+  _idlePrev?: TimerLike | null;
+  _idleNext?: TimerLike | null;
+};
 
-let nextTimerId = 1;
+class TimersList {
+  constructor(readonly msecs: number) {}
+}
+// Node v24.16.0 lib/timers.js and internal/timers.js. Each logical process owns
+// its armed timers and primitive ids. Only coercion publishes an id to clear*.
+type ChildTimers = Pick<SameRealmCallbacks, 'invoke' | 'wake' | 'retired'>;
+type TimerBoundary = { id: number; retired: boolean; parent?: TimerBoundary };
 
-// primitiveId -> handle, so `clearTimeout(Number(handle))` resolves the live
-// handle the way Node does (its Timeout exposes a [Symbol.toPrimitive] id that
-// clear* honors). Without this, a coerced numeric id would miss the `instanceof`
-// branch and be forwarded to the host clear as an unrelated integer — a no-op
-// clear + a leaked keepalive ref (and a possible cross-clear of a host timer
-// whose id collides). One-shot timeouts deregister on fire; intervals on clear.
-const handlesById = new Map<number, Timeout>();
-
-/** Invocation boundary in the existing timer registry; capture before running guest code. */
-export function captureTimerBoundary(): number {
-  return nextTimerId;
+export function createTimerScope(child?: ChildTimers) {
+  const known: Record<string, Timeout> = create(null);
+  const scope = {
+    child,
+    dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
+    known,
+    armed: new SafeSet<Timeout>(),
+    refs: 0,
+    boundary: undefined as TimerBoundary | undefined,
+    currentId: 1,
+    nextId: 2,
+    setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
+      return new Timeout(callback, after, args.length ? args : undefined, false, true, scope);
+    },
+    setInterval(callback: Callback, repeat?: number, ...args: unknown[]) {
+      return new Timeout(callback, repeat, args.length ? args : undefined, true, true, scope);
+    },
+    clearTimeout(timer: unknown) {
+      const id = typeof timer === 'number' || typeof timer === 'string';
+      const item = (id ? known[timer] : timer) as TimerLike | null;
+      if (!item || (!id && !item._onTimeout)) return;
+      item._onTimeout = null;
+      const handle = timeoutOf(item);
+      if (handle) destroy(handle, true);
+      else if (!item._destroyed) {
+        item._destroyed = true;
+        if (item._idleNext) item._idleNext._idlePrev = item._idlePrev!;
+        if (item._idlePrev) item._idlePrev._idleNext = item._idleNext!;
+        item._idleNext = null;
+        item._idlePrev = null;
+        item._idleTimeout = -1;
+      }
+    },
+    clearInterval(timer: unknown) {
+      scope.clearTimeout(timer);
+    },
+    retire(boundary = 0) {
+      primordials.SetPrototypeForEach(scope.armed, (timer) => disposeSince(timer, boundary));
+      // Coercion can publish an already-destroyed handle.
+      for (const key in known) if (+key >= boundary) delete known[key];
+    },
+  };
+  return scope;
 }
 
-/** A drained invocation has exited: its remaining unref timers cannot run afterward. */
+type Scope = ReturnType<typeof createTimerScope>;
+
+/** The reused SDK process can reset its exit flag before a final microtask. */
+export function currentTimerBoundary(): { readonly retired: boolean } | undefined {
+  return root.boundary;
+}
+
+export function captureTimerBoundary(): number {
+  const id = root.nextId++;
+  root.boundary = { id, retired: false, parent: root.boundary };
+  return id;
+}
+
 export function clearTimersSince(boundary: number): void {
-  for (const [id, handle] of handlesById) {
-    handle.disposeScopesSince(boundary);
-    if (id >= boundary) handle.unenroll();
+  while (root.boundary && root.boundary.id >= boundary) {
+    root.boundary.retired = true;
+    root.boundary = root.boundary.parent;
   }
+  root.retire(boundary);
 }
 
 /** @internal — a watcher can add a new listener to a pre-invocation timer. */
 export function onTimerScopeDispose(handle: unknown, dispose: () => void): () => void {
-  return resolveHandle(handle)?.onScopeDispose(dispose) ?? (() => {});
+  const timer = timeoutOf(handle);
+  return timer ? onDispose(timer, dispose) : () => {};
 }
 
+let timeoutOf: (value: unknown) => Timeout | undefined;
+let fire: (timer: Timeout) => void;
+let destroy: (timer: Timeout, cleared?: boolean) => void;
+let disposeSince: (timer: Timeout, boundary: number) => void;
+let onDispose: (timer: Timeout, dispose: () => void) => () => void;
+
 class Timeout {
-  /** The callback, as Node's `Timeout#_onTimeout`; clear* nulls it (`clearTimer`). */
-  _onTimeout: ((...a: unknown[]) => void) | null = () => {};
-  private active = true;
-  private refed = true;
-  private readonly primitiveId = nextTimerId++;
-  private scopeDisposers: { readonly id: number; readonly dispose: () => void }[] = [];
+  _idleTimeout: number;
+  _idlePrev: Link | null = this;
+  _idleNext: Link | null = this;
+  _idleStart: number | null = null;
+  _onTimeout: Callback | null;
+  _timerArgs: unknown[] | undefined;
+  _repeat: number | null;
+  _destroyed = false;
+  [refed]: boolean;
+  [hasPrimitive] = false;
+  [asyncId]: number;
+  [triggerId]: number;
+  [contextFrame]: unknown;
+  readonly #scope: Scope;
+  #owner?: TimerBoundary;
+  #raw: HostTimeout | undefined | null;
+  #held: boolean;
+  #id: number;
+  #coerced = false;
+  #disposers?: Record<string, () => void>;
 
   constructor(
-    private readonly raw: HostTimer,
-    private readonly clearRaw: HostTimerClear,
+    callback: Callback,
+    delay: number | undefined,
+    args: unknown[] | undefined,
+    repeat: boolean,
+    ref: boolean,
+    owner: Scope | undefined = undefined,
   ) {
-    keepaliveRef();
-    handlesById.set(this.primitiveId, this);
+    if (typeof callback !== 'function') throw invalidCallback(callback);
+    const requested = delay === undefined ? 0 : delay * 1;
+    const after = requested >= 1 && requested <= 0x7fffffff ? requested : 1;
+    this._idleTimeout = after;
+    this._onTimeout = callback;
+    this._timerArgs = args;
+    this._repeat = repeat ? after : null;
+    this.#held = !!ref;
+    this[refed] = ref;
+    const scope = owner ?? sameRealmCallbacks()?.timers ?? root;
+    this.#scope = scope;
+    this.#owner = scope.boundary;
+    this.#id = scope.nextId++;
+    this[asyncId] = this.#id;
+    this[triggerId] = scope.currentId;
+    if (owner) this.#arm(trunc(after), undefined, requested < 1);
   }
 
-  fireTimeout(): boolean {
-    if (!this.active) return false;
-    this.active = false;
-    handlesById.delete(this.primitiveId);
-    this.scopeDisposers = [];
-    if (this.refed) keepaliveUnref();
-    return true;
+  #count(delta: number) {
+    const scope = this.#scope;
+    if (scope.child) {
+      scope.refs += delta;
+      scope.child.wake();
+    } else if (delta > 0) keepaliveRef();
+    else keepaliveUnref();
   }
 
-  shouldRunInterval(): boolean {
-    return this.active;
+  // Armed = own host handle + own hold if refed. The scope set is only for retirement.
+  #disarm() {
+    if (this.#raw == null) return;
+    hostClearTimeout(this.#raw);
+    this.#raw = undefined;
+    if (this.#held) this.#count(-1);
+    this.#scope.armed.delete(this);
   }
 
-  /** Node's `unenroll`: the timer stops; `_onTimeout` is left as it is. */
-  unenroll(): void {
-    if (this.active) {
-      this.active = false;
-      if (this.refed) keepaliveUnref();
+  get #retired() {
+    return this.#owner?.retired || this.#scope.child?.retired();
+  }
+
+  #arm(ms: number, start?: number, zero = false) {
+    const scope = this.#scope;
+    if (this.#retired) return;
+    const revive = this.#raw === null;
+    this.#disarm();
+    const time = trunc(now());
+    const stamp = start ?? time;
+    const delay = zero ? 0 : max(1, ms + stamp - time);
+    const raw = hostSetTimeout(scope.dispatch, delay, this);
+    this.#raw = raw;
+    scope.armed.add(this);
+    if (this.#held) this.#count(1);
+    else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
+    if (revive) {
+      this.#id = scope.nextId++;
+      this[asyncId] = this.#id;
+      this[triggerId] = scope.currentId;
+      this._destroyed = false;
     }
-    handlesById.delete(this.primitiveId);
-    this.scopeDisposers = [];
-    this.clearRaw(this.raw);
+    this._idlePrev = this._idleNext = new TimersList(ms);
+    this._idleStart = stamp;
   }
 
-  onScopeDispose(dispose: () => void): () => void {
-    if (!this.active) return () => {};
-    const entry = { id: nextTimerId++, dispose };
-    this.scopeDisposers.push(entry);
-    return () => {
-      const index = this.scopeDisposers.indexOf(entry);
-      if (index !== -1) this.scopeDisposers.splice(index, 1);
+  static {
+    timeoutOf = (v) => {
+      if (typeof v !== 'object' || !v) return;
+      let current: object = v;
+      while (!(#scope in current)) {
+        const target = installedProxyIdentity()?.targetOf(current);
+        if (!target) return;
+        current = target;
+      }
+      return current;
     };
-  }
-
-  disposeScopesSince(boundary: number): void {
-    const retiring = this.scopeDisposers.filter((entry) => entry.id >= boundary);
-    this.scopeDisposers = this.scopeDisposers.filter((entry) => entry.id < boundary);
-    for (const entry of retiring) entry.dispose();
-  }
-
-  ref(): this {
-    if (!this.refed) {
-      this.refed = true;
-      if (this.active) keepaliveRef();
+    destroy = (timer, cleared) => {
+      if (timer.#raw === null) return;
+      timer.#disarm();
+      timer.#raw = null;
+      delete timer.#scope.known[timer.#id];
+      timer.#disposers = undefined;
+      timer._destroyed = true;
+      if (cleared) {
+        timer._idlePrev = timer._idleNext = null;
+        timer._idleTimeout = -1;
+      }
+    };
+    onDispose = (timer, fn) => {
+      if (timer.#raw === null || timer.#retired) return () => {};
+      const id = timer.#scope.nextId++;
+      timer.#disposers ??= create(null) as Record<string, () => void>;
+      const disposers = timer.#disposers;
+      disposers[id] = fn;
+      return () => {
+        delete disposers[id];
+      };
+    };
+    disposeSince = (timer, boundary) => {
+      if (timer.#id >= boundary) {
+        timer.#owner = { id: boundary, retired: true };
+        timer.#disarm();
+      }
+      const disposers = timer.#disposers;
+      for (const id in disposers) {
+        if (+id < boundary) continue;
+        const dispose = disposers[id]!;
+        delete disposers[id];
+        dispose();
+      }
+    };
+    // Keep the host frame anonymous in a callback's stack.
+    fire = createDispatch();
+    function createDispatch() {
+      return (timer: Timeout) => {
+        const scope = timer.#scope;
+        timer.#disarm();
+        timer._idlePrev = timer._idleNext = null;
+        const callback = timer._onTimeout;
+        if (isActiveProcessExiting() || !callback) {
+          if (timer.#raw === undefined) destroy(timer);
+          return;
+        }
+        const start = timer._repeat ? trunc(now()) : undefined;
+        const previous = scope.currentId;
+        scope.currentId = timer.#id;
+        try {
+          const args = timer._timerArgs;
+          if (args === undefined && typeof callback !== 'function')
+            throw new primordials.TypeError('timer._onTimeout is not a function');
+          reflectApply(callback, timer, args === undefined ? [] : args);
+        } finally {
+          scope.currentId = previous;
+          const repeat = timer._repeat;
+          if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
+            timer._idleTimeout = repeat;
+            timer.#arm(trunc(repeat), start);
+          } else if (timer.#raw === undefined) destroy(timer);
+        }
+      };
     }
-    const hostRef = (this.raw as HostTimerRefHooks).ref;
-    if (typeof hostRef === 'function') hostRef.call(this.raw);
+  }
+
+  refresh(): this {
+    const delay = this._idleTimeout;
+    if (delay !== undefined && !(delay < 0)) timeoutOf(this)!.#arm(trunc(delay));
     return this;
   }
 
-  unref(): this {
-    if (this.refed) {
-      this.refed = false;
-      if (this.active) keepaliveUnref();
+  #setRef(ref: boolean) {
+    if (this.#held === ref) return;
+    this.#held = ref;
+    if (this.#raw != null) {
+      this.#count(ref ? 1 : -1);
+      if (typeof this.#raw === 'object')
+        (this.#raw as HostTimerRefHooks)[ref ? 'ref' : 'unref']?.();
     }
-    const hostUnref = (this.raw as HostTimerRefHooks).unref;
-    if (typeof hostUnref === 'function') hostUnref.call(this.raw);
+    this[refed] = ref;
+  }
+
+  unref(): this {
+    timeoutOf(this)!.#setRef(false);
+    return this;
+  }
+
+  ref(): this {
+    timeoutOf(this)!.#setRef(true);
     return this;
   }
 
   hasRef(): boolean {
-    return this.refed;
+    return timeoutOf(this)!.#held;
   }
 
-  [Symbol.toPrimitive](): number {
-    return this.primitiveId;
+  close(): this {
+    (sameRealmCallbacks()?.timers ?? root).clearTimeout(this);
+    return this;
+  }
+
+  static {
+    // biome-ignore lint/complexity/noThisInStatic: a class self-reference makes esbuild name it _Timeout in guest errors.
+    const proto = this.prototype;
+    Object.defineProperty(proto, customInspect, {
+      value: timeoutInspect,
+      configurable: true,
+      writable: true,
+    });
+    Object.assign(proto, {
+      [dispose](this: Timeout): void {
+        (sameRealmCallbacks()?.timers ?? root).clearTimeout(this);
+      },
+
+      [Symbol.toPrimitive](this: Timeout): number {
+        const timer = timeoutOf(this)!;
+        const id = timer.#id;
+        if (!timer.#coerced) {
+          timer.#coerced = true;
+          if (!timer.#retired) timer.#scope.known[id] = timer;
+          this[hasPrimitive] = true;
+        }
+        return id;
+      },
+    });
   }
 }
+Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
-export function setTimeout(
-  fn: (...a: unknown[]) => void,
-  ms?: number,
-  ...args: unknown[]
-): Timeout {
-  // Use a box so the inner callback can reference the handle (self-ref timeout pattern).
-  const box: { handle: Timeout | null } = { handle: null };
-  const raw = hostSetTimeout(
-    (...a: unknown[]) => {
-      const handle = box.handle;
-      // Node's listOnTimeout: no `_onTimeout` → the timer is destroyed unrun; a process an earlier
-      // callback ended (a fatal, `exit()`) runs no later timer (a host turn can precede its terminal).
-      if (!handle?.fireTimeout() || !handle._onTimeout || isActiveProcessExiting()) return;
-      reflectApply(handle._onTimeout, handle, a);
-    },
-    ms,
-    ...args,
-  );
-  const handle = new Timeout(raw, hostClearTimeout as HostTimerClear);
-  // Node's Timeout runs `this._onTimeout` with `this` the handle (frame `Timeout._onTimeout`).
-  handle._onTimeout = fn;
-  box.handle = handle;
-  return handle;
-}
-
-/**
- * Node v24.16.0 `lib/timers.js` clearTimeout (clearInterval calls it): a handle
- * is unenrolled only `if (timer?._onTimeout)`, after `timer._onTimeout = null`
- * (so a cleared callback's frame reads `Timeout.<anonymous>`). A number that is
- * a live handle's id clears it (not Node's id lifecycle:
- * `backlog/runtime-js/timeout-state-not-node`); anything else goes to the host clear.
- */
-function clearTimer(handle: unknown, hostClear: (raw: never) => void): void {
-  if (handle instanceof Timeout) {
-    if (handle._onTimeout) {
-      handle._onTimeout = null;
-      handle.unenroll();
-    }
-    return;
-  }
-  const tracked = resolveHandle(handle);
-  if (tracked) {
-    tracked._onTimeout = null;
-    tracked.unenroll();
-    return;
-  }
-  hostClear(handle as never);
-}
-
-/** Resolve a clear* argument (handle object OR coerced numeric id) to its handle. */
-function resolveHandle(handle: unknown): Timeout | undefined {
-  if (handle instanceof Timeout) return handle;
-  if (typeof handle === 'number') return handlesById.get(handle);
-  return undefined;
-}
-
-export function clearTimeout(handle: unknown): void {
-  clearTimer(handle, hostClearTimeout as (raw: never) => void);
-}
-
-export function setInterval(
-  fn: (...a: unknown[]) => void,
-  ms?: number,
-  ...args: unknown[]
-): Timeout {
-  const box: { handle: Timeout | null } = { handle: null };
-  const raw = hostSetInterval(
-    (...a: unknown[]) => {
-      const handle = box.handle;
-      if (!handle?.shouldRunInterval()) return;
-      // Node's listOnTimeout: no `_onTimeout`, or a process already ending → destroyed unrun.
-      if (!handle._onTimeout || isActiveProcessExiting()) return handle.unenroll();
-      reflectApply(handle._onTimeout, handle, a);
-    },
-    ms,
-    ...args,
-  );
-  const handle = new Timeout(raw, hostClearInterval as HostTimerClear);
-  handle._onTimeout = fn;
-  box.handle = handle;
-  return handle;
-}
-
-export function clearInterval(handle: unknown): void {
-  clearTimer(handle, hostClearInterval as (raw: never) => void);
-}
+const root = createTimerScope();
+export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
 
 // ADR-0085: setImmediate queue rep + check-phase drain-order contract.
 // `./builtins/timers` is a PUBLIC cross-package subpath export (ADR-0018), so

@@ -10,7 +10,11 @@ export interface ParityCase {
    * is read by fs APIs as relative `data.txt`; a copy also sits beside
    * `/work/main.*` for relative module imports from the case entry.
    */
-  readonly setup?: { readonly files?: Readonly<Record<string, string>> };
+  readonly setup?: {
+    readonly files?: Readonly<Record<string, string>>;
+    /** Symbolic links (path → target as written), made beside every copy of the files. */
+    readonly links?: Readonly<Record<string, string>>;
+  };
   /**
    * Relative-path ANCHOR for both runtimes, as an absolute POSIX path from the
    * case's fs root (default `'/'`). Rifty: `setProcessCwd(cwd)`; Node child:
@@ -25,12 +29,23 @@ export interface ParityCase {
    */
   readonly cwd?: string;
   /**
-   * The rifty side patches shared intrinsics of the harness realm (`%TypedArray%.prototype`
-   * members, global `Uint8Array`/`ArrayBuffer`/`DataView`) and restores them only after an
-   * async boundary: the native oracle runs first, as for the process-installing kinds, so the
-   * harness never reads its child through the patched intrinsics.
+   * The rifty side patches shared intrinsics (`%TypedArray%.prototype` members,
+   * global `Uint8Array`/`ArrayBuffer`/`DataView`, `RegExp.prototype`, …) or
+   * `globalThis` across an async boundary: `runInRifty` executes it in a
+   * disposable Worker realm (and `cli.ts` runs the Node oracle first) so no
+   * host-realm reader (esbuild `--ping` service, Node oracle, Vitest IPC) sees
+   * the patched intrinsics and any un-restored patch dies with the Worker (#724).
+   * Includes same-realm Node children: starting one patches Promise.prototype.then.
+   * Also isolates batches whose timers or process listeners can outlive their
+   * guest and run against the next guest's globals (HTTP Agent matrix, #794).
    */
   readonly patchesSharedRealm?: true;
+  /**
+   * The rifty side is composed without `@riftydev/net`: its absence group stands in for `net`,
+   * `http`, `https` (ADR-0621). Runs in a disposable Worker realm, whose registry no `http` case
+   * has filled. Not with `kind: 'http'`.
+   */
+  readonly composedWithoutNet?: true;
   /**
    * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
    * work pending after its entry ran. A long generated matrix raises it; a hang
@@ -39,6 +54,14 @@ export interface ParityCase {
   readonly drainCapMs?: number;
   /** Optional stdin chunks written to both runtimes after the entry attaches listeners. */
   readonly stdin?: readonly Uint8Array[];
+  /** `kind: 'tty-keys'`: one terminal write per program step marker (`tty-keys.ts`). */
+  readonly ttyKeys?: readonly string[];
+  /**
+   * `tty-keys`: the last key is INTR. Node dies of SIGINT (status 130); rifty's
+   * in-process program goes silent at the discipline's INTR (`tty-keys.ts`). The
+   * transcript is compared, not the death: `run-foreground-child` tests and e2e own SIGINT.
+   */
+  readonly ttyInterrupt?: true;
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */
   readonly code: string;
   /**
@@ -122,6 +145,8 @@ export interface ParityCase {
    *   changes its grid with `stty`; rifty receives the same change over its
    *   process-control MessagePort. The case prints one explicit result marker
    *   so PTY transcript noise cannot become the oracle.
+   * - `'tty-keys'` — typed keys against a real terminal (ADR-0619): Node under an
+   *   OS PTY, rifty through its terminal line discipline; see `tty-keys.ts`.
    * - `'node-cli-eval'` — physical node-entry eval mode. Native Node receives
    *   exact CLI argv; rifty receives one `rifty.node-entry/v6` eval launch in a
    *   real kernel Worker. Results include stdout, scoped stderr, ordered stream
@@ -137,6 +162,7 @@ export interface ParityCase {
     | 'worker-env'
     | 'child-worker'
     | 'tty-resize'
+    | 'tty-keys'
     | 'node-cli-eval';
 }
 

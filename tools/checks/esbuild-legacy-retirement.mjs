@@ -71,10 +71,12 @@ export const ALLOWED_COORDINATION_SOURCES = Object.freeze([
   'packages/workbench/src/glue/vfs-snapshot-port.ts',
   'packages/workbench/src/workbench/service-worker-control.ts',
   'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js',
-  'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+  'packages/workbench/src/workers/no-coi-owner-core.ts',
   // A MessageChannel per turn, posted and read in the same realm: a yield between Brotli steps
   // (ADR-0546), carries no asset or message across realms.
   'packages/workbench/src/glue/brotli-in-turns.ts',
+  // Inspected owner updates on the existing kernel IPC port. No runtime asset distribution.
+  'packages/workbench/src/workers/owner-page-ipc.ts',
 ]);
 
 const SELF = new Set([
@@ -105,24 +107,32 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
   },
   // Pinned without its leading sibling-chunk imports (`compilerOutputPin`).
   'typescript-worker.js': {
-    bytes: 10_022_118,
-    sha256: '99d9acb6968693aa0698b9c81e572a79be82b4f45d6f75b08385caf3a28027a6',
+    bytes: 10_023_318,
+    sha256: 'b5165566145ae7de3fe9d87be45f72aa59a72fd184c94367e532e6a09840ef52',
     siblingImports: true,
   },
 });
-const WORKBENCH_WASM_OUTPUTS = Object.freeze({
+const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
+  // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
+  'npm-11.21.3.bin': {
+    bytes: 3_002_493,
+    sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
+  },
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',
   },
   'sql-wasm.wasm': {
-    bytes: 659_730,
-    sha256: '438c88f666dc054ce4e9395f80fe9db4218b1a3c379960454880f048a7898aed',
+    bytes: 660_071,
+    sha256: '257fcb1466b017a8d86dbd75ba980da4f2f02e5b11f21f5887b580f5149b033b',
   },
 });
 const CJS_MODULE_LEXER_WASM_SHA256 =
   'b40099ca01477f581bd752acc8ed6d25c14b0e8beb9a00e0dc1744a2b041a104';
-const LARGE_BASE64_RUN = /[A-Za-z0-9+/]{1000000,}={0,2}/u;
+// ADR-0573, runtime-js/src/zlib-engine/generated/sources.json (wasm).
+const ZLIB_WASM_SHA256 = 'f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6';
+// Start once per run, including on a long unadmitted literal.
+const LARGE_BASE64_RUN = /(?:^|[^A-Za-z0-9+/])[A-Za-z0-9+/]{1000000,}={0,2}/u;
 const COORDINATION_SOURCE =
   /\b(?:BroadcastChannel|MessageChannel|MessagePort|SharedWorker|WebSocket|WebTransport|postMessage)\b/u;
 const RETIRED_BUNDLE_TOKENS = Object.freeze([
@@ -295,10 +305,13 @@ export function evaluateEsbuildBundleInventory(
       ? path.slice(WORKBENCH_ASSET_ROOT.length)
       : null;
     const digest = createHash('sha256').update(bytes).digest('hex');
-    const wasm = assetName === null ? undefined : WORKBENCH_WASM_OUTPUTS[assetName];
-    if (wasm?.bytes === bytes.byteLength && wasm.sha256 === digest) continue;
+    const binary = assetName === null ? undefined : WORKBENCH_BINARY_OUTPUTS[assetName];
+    if (binary) {
+      if (binary.bytes === bytes.byteLength && binary.sha256 === digest) continue;
+      violations.push(`${path}: binary asset fingerprint mismatch`);
+    }
     if (path.endsWith('.wasm')) violations.push(`${path}: runtime wasm shipped in package output`);
-    // Only the pinned compiler outputs bypass the 2 MB carrier ceiling.
+    // Only the pinned compiler outputs may exceed 2 MB among the remaining files.
     const compiler = assetName === null ? undefined : compilerOutputs[assetName];
     const pin =
       compiler === undefined
@@ -332,13 +345,18 @@ export function evaluateEsbuildBundleInventory(
     const rawText = bytes.toString('utf8');
     const text =
       assetName !== null && path.endsWith('.js')
-        ? rawText.replace(/AGFzbQ[A-Za-z0-9+/]*={0,2}/gu, (literal) =>
-            literal.length === 29_556 &&
-            createHash('sha256').update(Buffer.from(literal, 'base64')).digest('hex') ===
-              CJS_MODULE_LEXER_WASM_SHA256
-              ? ''
-              : literal,
-          )
+        ? rawText.replace(/AGFzbQ[A-Za-z0-9+/]*={0,2}/gu, (literal) => {
+            const wasm = Buffer.from(literal, 'base64');
+            const hash = createHash('sha256').update(wasm).digest('hex');
+            if (literal.length === 29_556 && hash === CJS_MODULE_LEXER_WASM_SHA256) return '';
+            if (
+              wasm.length === 63_202 &&
+              hash === ZLIB_WASM_SHA256 &&
+              wasm.toString('base64') === literal
+            )
+              return '';
+            return literal;
+          })
         : rawText;
     if (path.endsWith('.js') && text.includes('AGFzbQ')) {
       violations.push(`${path}: output contains an inline WebAssembly base64 prefix`);

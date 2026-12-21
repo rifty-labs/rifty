@@ -21,8 +21,6 @@ export interface SpawnOptions {
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
   __execArgv?: readonly string[];
-  /** Internal: a host program's child, already found by it (on `PATH`, as a builtin, by path). */
-  __found?: boolean;
 }
 
 export interface ExecOptions extends SpawnOptions {

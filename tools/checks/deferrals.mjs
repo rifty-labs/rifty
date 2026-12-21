@@ -35,6 +35,16 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/kernel/src/ipc/sync-dispatch.ts',
+    1,
+    'Resume an already claimed child RPC after a synchronous relay pass unwinds. The ring needs a reply even during guest exit, until detach.',
+  ],
+  [
+    'packages/runtime-js/src/builtins/zlib.ts',
+    2,
+    'Release the host reference after the stream tick even on exit. No guest callback.',
+  ],
+  [
     'packages/io/src/events/bindings.ts',
     4,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
@@ -43,6 +53,11 @@ export const ALLOWED = [
     'packages/io/src/streams/node/bindings.ts',
     3,
     'Node’s `task_queues.queueMicrotask`, the host’s captured for the stream core’s generated source (a list entry, the capture, the binding); no call',
+  ],
+  [
+    'packages/io/src/streams/host.ts',
+    5,
+    'Captured host queue for standalone io, Node task_queues and owner-bound child pipe callbacks',
   ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
@@ -74,8 +89,8 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    1,
-    'a message to another process in this realm: the receiver’s loop, not the sender’s',
+    4,
+    'one message on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
@@ -91,11 +106,6 @@ export const ALLOWED = [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',
     1,
     'Node’s `tracePromise` chains the caller’s promise',
-  ],
-  [
-    'packages/runtime-js/src/builtins/fetch/platform.ts',
-    2,
-    'WHATWG streams: undici’s own promise jobs',
   ],
   [
     'packages/runtime-js/src/builtins/fs.ts',
@@ -117,26 +127,24 @@ export const ALLOWED = [
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
-  'packages/net/src/http/request.ts': 3,
-  'packages/net/src/http/response.ts': 1,
+  'packages/net/src/http/request.ts': 2,
   'packages/net/src/http/server.ts': 5,
-  'packages/net/src/http/upgrade-socket.ts': 6,
   'packages/net/src/net.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,
-  'packages/kernel/src/process-manager.ts': 5,
+  'packages/kernel/src/process-manager.ts': 2,
+  'packages/kernel/src/worker-process.ts': 3,
   'packages/kernel/src/worker-entry.ts': 1,
   'packages/workbench/src/glue/npm-shell-command.ts': 2,
-  'packages/workbench/src/glue/run-foreground-child.ts': 1,
   'packages/workbench/src/glue/vfs-snapshot-port.ts': 2,
   'packages/workbench/src/workbench/internal/workbench-health-authority.ts': 1,
   'packages/workbench/src/workbench/open-workbench.ts': 3,
   'packages/workbench/src/workbench/project-terminal.ts': 1,
-  'packages/workbench/src/workers/no-coi-toolchain-owner.ts': 1,
+  'packages/workbench/src/workers/no-coi-owner-core.ts': 1,
   'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
   'packages/workbench/src/workers/owner-child-node-executor.ts': 1,
   'packages/workbench/src/workers/playground-project-authority.ts': 1,
-  'packages/workbench/src/workers/pty-server.ts': 2,
+  'packages/workbench/src/workers/pty-server.ts': 1,
   'packages/workbench/src/workers/resident-node-entry.ts': 1,
   'packages/workbench/src/workers/workbench-project-runtime.ts': 1,
 };
@@ -191,7 +199,7 @@ export function checkDeferrals(counts, allowed = LISTED) {
 }
 
 const GATE =
-  /\b(?:deferTick|deferPool|deferTask|deferTickThenPool|deferDestroyTick|deferDraw|deferFill|admitTick|admitPool|tickRefused|loopStopped|(?<!get )exiting)\(/g;
+  /\b(?:deferTick|deferPool|deferTask|deferTickThenPool|deferDestroyTick|deferDraw|deferFill|admitTick|admitPool|admitTask|tickRefused|loopStopped|(?<!get )exiting)\(/g;
 const GATE_HOMES = ['packages/io/src/deferral.ts', 'packages/io/src/streams/once-exiting.ts'];
 
 /** Every gate call in `file` belongs to a site; every site says its cells or why it has none. */

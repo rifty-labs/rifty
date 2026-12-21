@@ -1,3 +1,4 @@
+import { createChildOutput } from '@riftydev/kernel/internal';
 /**
  * The host's command executor (ADR-0595): what this machine runs for a
  * `child_process` command other than `node`. runtime-js cannot import the
@@ -8,21 +9,32 @@
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import { Readable, Writable } from '@riftydev/io';
+import type { Readable, Writable } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import {
+  type ChildTerminal,
+  type HostTerminalStdio,
+  hostTerminalStdio,
+} from './child_process-terminal.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { processStreams } from './process-streams.ts';
 
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
 }
 
+/**
+ * A program's fd 0 (the shell's `StdinReader`): at most `length` bytes, the rest kept for the next
+ * reader; `signal` aborted: the reader left, its bytes stay. `null` at end.
+ */
 export interface ChildCommandStdinReader {
-  read(): Promise<Uint8Array | null>;
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
 }
 
-/** One process's stdio, cwd, env and kill signal. */
-export interface ChildCommandStdio {
+/** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
+export interface ChildCommandStdio extends HostTerminalStdio {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: ChildCommandStdinReader;
@@ -36,8 +48,13 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
-  /** Start `file <argv>` (`node`, or one of `programs`) as a child of this process; resolves its exit. */
-  spawn(file: string, argv: readonly string[], stdio: ChildCommandStdio): Promise<ChildCommandExit>;
+  /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
+  spawn(
+    file: string,
+    argv: readonly string[],
+    found: ChildCommandFound,
+    stdio: ChildCommandStdio,
+  ): Promise<ChildCommandExit>;
   /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
@@ -46,12 +63,17 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 
 export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
-  /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
-  | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
+  | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
+  /** `sh <file> <args>` (ADR-0618): a sh process runs the preflighted file; `argv[0]` is `$0`. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
+
+/** A child its parent program already found: it starts as is. */
+export type ChildCommandFound = Exclude<ChildCommandLookup, { readonly kind: 'refusal' }>;
 
 export interface ChildCommandExecutor {
   lookup(
@@ -61,6 +83,8 @@ export interface ChildCommandExecutor {
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
       readonly programs: readonly string[];
+      /** What the program sees as its name (`$0`, a node file's `argv[1]`) when not `file` itself. */
+      readonly argv0?: string;
     },
   ): ChildCommandLookup;
 }
@@ -130,8 +154,12 @@ export function commandErrno(code: keyof typeof ERRNO): number {
 export function lookupChildCommand(
   file: string,
   args: readonly string[],
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
-): Exclude<ChildCommandLookup, { readonly kind: 'refusal' }> {
+  at: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly argv0?: string;
+  },
+): ChildCommandFound {
   const executor = childCommandExecutor();
   if (executor === null) {
     const name = file.replace(/^\/(?:usr\/)?bin\//u, '');
@@ -144,14 +172,17 @@ export function lookupChildCommand(
   return found;
 }
 
-/** A child's stdin as the program reads it: written chunks in order, `null` at end. */
+/**
+ * A program's piped stdin: written chunks in order, `null` at end. One pipe for the program and
+ * every child it starts on it: a read takes what it asks, the rest stays for the next reader.
+ */
 class StdinQueue implements ChildCommandStdinReader {
   readonly writable: Writable;
   readonly #chunks: Uint8Array[] = [];
   #ended = false;
-  #wake: (() => void) | null = null;
+  readonly #waiters = new Set<() => void>();
 
-  constructor() {
+  constructor(Writable: typeof import('@riftydev/io').Writable) {
     this.writable = new Writable({
       write: (chunk, _encoding, callback) => {
         this.#chunks.push(
@@ -174,21 +205,30 @@ class StdinQueue implements ChildCommandStdinReader {
     this.#notify();
   }
 
-  async read(): Promise<Uint8Array | null> {
+  async read(signal?: AbortSignal, length = Number.POSITIVE_INFINITY): Promise<Uint8Array | null> {
     for (;;) {
-      const chunk = this.#chunks.shift();
-      if (chunk !== undefined) return chunk;
+      if (signal?.aborted) return null;
+      const chunk = this.#chunks[0];
+      if (chunk !== undefined) {
+        if (chunk.length <= length) return this.#chunks.shift() as Uint8Array;
+        this.#chunks[0] = chunk.subarray(length);
+        return chunk.slice(0, length);
+      }
       if (this.#ended) return null;
       await new Promise<void>((resolve) => {
-        this.#wake = resolve;
+        const wake = (): void => {
+          this.#waiters.delete(wake);
+          signal?.removeEventListener('abort', wake);
+          resolve();
+        };
+        this.#waiters.add(wake);
+        signal?.addEventListener('abort', wake, { once: true });
       });
     }
   }
 
   #notify(): void {
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    for (const wake of [...this.#waiters]) wake();
   }
 }
 
@@ -206,6 +246,7 @@ const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
 
 export interface HostCommandProcess {
   readonly handle: ProcessHandle;
+  /** Its stdin pipe; unread when it reads an inherited fd 0. */
   readonly stdin: Writable;
   readonly stdout: Readable;
   readonly stderr: Readable;
@@ -225,20 +266,37 @@ export function startHostCommand(
     ppid: number,
     file: string,
     argv: readonly string[],
+    found: ChildCommandFound,
     stdio: ChildCommandStdio,
+    terminal: ChildTerminal | undefined,
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
+  terminal?: ChildTerminal,
+  inherited?: ChildCommandStdinReader,
 ): HostCommandProcess {
-  const stdout = new Readable({ read() {} });
-  const stderr = new Readable({ read() {} });
-  const stdin = new StdinQueue();
+  const { Duplex, Writable } = processStreams(publicNodeProcess());
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
+  const queue = new StdinQueue(Writable);
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
     file,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
-      io.signal.addEventListener('abort', () => stdin.end(), { once: true });
+      const gone = new AbortController();
+      const end = (): void => {
+        queue.end();
+        gone.abort();
+      };
+      io.signal.addEventListener('abort', end, { once: true });
+      // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe. A
+      // read without a signal is the program's own (its commands run in its process): killed, the
+      // read leaves and the bytes stay. A child's read carries the child's own end.
+      const stdin: ChildCommandStdinReader = inherited
+        ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
+        : queue;
+      const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
         env: at.env,
@@ -246,9 +304,11 @@ export function startHostCommand(
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
-        spawn: (child, argv, stdio) => spawnChild(own.pid, child, argv, stdio),
+        spawn: (child, argv, found, stdio) =>
+          spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
         programs,
-      });
+        ...host?.stdio,
+      }).finally(() => host?.close());
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
@@ -258,5 +318,5 @@ export function startHostCommand(
   wiring.handle = handle;
   handle.on('stdout', (chunk) => stdout.push(chunk));
   handle.on('stderr', (chunk) => stderr.push(chunk));
-  return { handle, stdin: stdin.writable, stdout, stderr };
+  return { handle, stdin: queue.writable, stdout, stderr };
 }

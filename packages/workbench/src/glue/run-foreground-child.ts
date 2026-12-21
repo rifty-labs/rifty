@@ -2,7 +2,7 @@
  * Shared foreground child-process driver (ADR-0225/0230).
  *
  * The single place that owns the foreground machinery the owner's `node <file>`
- * executor and the `.bin` executor both need: bounded ordered stdin + EOF,
+ * executor and the `.bin` executor both need: stdin read on the child's demand,
  * stdout/stderr, SIGTERM, live resize, and settle-on-exit. The exit listener is
  * registered before pre-abort kill because kill may emit exit synchronously.
  *
@@ -25,14 +25,6 @@ export interface ForegroundReadable {
   on(event: 'data', listener: (chunk: unknown) => void): unknown;
 }
 
-/** Write-side subset of the kernel Worker's real stdin stream. */
-export interface ForegroundWritable {
-  write(chunk: Uint8Array, callback: (error?: Error | null) => void): unknown;
-  end(): unknown;
-  once(event: 'finish' | 'error', listener: (...args: unknown[]) => void): unknown;
-  removeListener(event: 'finish' | 'error', listener: (...args: unknown[]) => void): unknown;
-}
-
 /**
  * The foreground child surface the driver needs — a subset of
  * `WorkerProcessHandle`. `on('message')` is consulted only when `onMessage` is
@@ -41,10 +33,13 @@ export interface ForegroundWritable {
 export interface ForegroundChildHandle {
   stdout(): ForegroundReadable;
   stderr(): ForegroundReadable;
-  stdin(): ForegroundWritable;
+  /** fd 0 reads `source` as the child reads, nothing ahead (kernel `attachStdin`); returns the detach. */
+  attachStdin(source: StdinReader, fail: (error: unknown) => void): () => void;
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  /** The child's terminal mode events, a descendant's with its pid (`control:tty-mode`, ADR-0619). */
+  onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
 }
@@ -68,147 +63,14 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-interface Utf8Tail {
-  bytes: Uint8Array;
-  order: number | undefined;
-}
-
-function outputBytes(chunk: unknown): Uint8Array | null {
+function outputChunk(chunk: unknown): string | Uint8Array | null {
+  if (typeof chunk === 'string') return chunk;
   if (chunk instanceof Uint8Array) return chunk;
   if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
   if (ArrayBuffer.isView(chunk)) {
     return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
   }
   return null;
-}
-
-function incompleteUtf8SuffixLength(bytes: Uint8Array): number {
-  if (bytes.length === 0) return 0;
-  let lead = bytes.length - 1;
-  while (lead >= 0 && (bytes[lead]! & 0xc0) === 0x80) lead -= 1;
-  if (lead < 0) return 0;
-  const byte = bytes[lead]!;
-  const expected =
-    byte >= 0xc2 && byte <= 0xdf
-      ? 2
-      : byte >= 0xe0 && byte <= 0xef
-        ? 3
-        : byte >= 0xf0 && byte <= 0xf4
-          ? 4
-          : 0;
-  const actual = bytes.length - lead;
-  if (expected === 0 || actual >= expected) return 0;
-  const second = bytes[lead + 1];
-  if (
-    second !== undefined &&
-    ((byte === 0xe0 && second < 0xa0) ||
-      (byte === 0xed && second > 0x9f) ||
-      (byte === 0xf0 && second < 0x90) ||
-      (byte === 0xf4 && second > 0x8f))
-  ) {
-    return 0;
-  }
-  return actual;
-}
-
-function trackUtf8Tail(state: Utf8Tail, bytes: Uint8Array, order: number): void {
-  const previousLength = state.bytes.length;
-  const combined = new Uint8Array(previousLength + bytes.length);
-  combined.set(state.bytes);
-  combined.set(bytes, previousLength);
-  const length = incompleteUtf8SuffixLength(combined);
-  if (length === 0) {
-    state.bytes = new Uint8Array();
-    state.order = undefined;
-    return;
-  }
-  const start = combined.length - length;
-  state.bytes = new Uint8Array(combined.subarray(start));
-  state.order = start < previousLength ? (state.order ?? order) : order;
-}
-
-function writeChildStdin(destination: ForegroundWritable, chunk: Uint8Array): Promise<void> {
-  return new Promise((resolve, reject) => {
-    try {
-      destination.write(chunk, (error) => {
-        if (error) reject(asError(error));
-        else resolve();
-      });
-    } catch (error) {
-      reject(asError(error));
-    }
-  });
-}
-
-function endChildStdin(destination: ForegroundWritable): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const cleanup = (): void => {
-      destination.removeListener('finish', onFinish);
-      destination.removeListener('error', onError);
-    };
-    const onFinish = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve();
-    };
-    const onError = (error: unknown): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(asError(error));
-    };
-    destination.once('finish', onFinish);
-    destination.once('error', onError);
-    try {
-      destination.end();
-    } catch (error) {
-      onError(error);
-    }
-  });
-}
-
-type PumpStep<T> = { readonly kind: 'value'; readonly value: T } | { readonly kind: 'stopped' };
-
-function untilStopped<T>(operation: Promise<T>, stopped: Promise<void>): Promise<PumpStep<T>> {
-  return Promise.race([
-    operation.then((value): PumpStep<T> => ({ kind: 'value', value })),
-    stopped.then((): PumpStep<T> => ({ kind: 'stopped' })),
-  ]);
-}
-
-async function pumpForegroundStdin(
-  source: StdinReader,
-  destination: ForegroundWritable,
-  stopped: Promise<void>,
-  isStopped: () => boolean,
-): Promise<void> {
-  while (!isStopped()) {
-    const read = await untilStopped(
-      Promise.resolve().then(() => source.read()),
-      stopped,
-    );
-    if (read.kind === 'stopped' || isStopped()) return;
-    if (read.value === null) {
-      await untilStopped(endChildStdin(destination), stopped);
-      return;
-    }
-    const written = await untilStopped(writeChildStdin(destination, read.value), stopped);
-    if (written.kind === 'stopped') return;
-  }
-}
-
-function decodeChunk(decoder: TextDecoder, tail: Utf8Tail, chunk: unknown, order: number): string {
-  const bytes = outputBytes(chunk);
-  if (bytes !== null) {
-    trackUtf8Tail(tail, bytes, order);
-    return decoder.decode(bytes, { stream: true });
-  }
-  if (typeof chunk !== 'string') return '';
-  tail.bytes = new Uint8Array();
-  tail.order = undefined;
-  return decoder.decode() + chunk;
 }
 
 /**
@@ -223,29 +85,15 @@ export function runForegroundChild(
   opts: ForegroundChildOpts = {},
 ): Promise<ProcessExit> {
   return new Promise<ProcessExit>((resolve, reject) => {
-    // Stop surfacing output once the run is aborted OR has exited: chunks the
-    // kernel buffers between `kill` and teardown must not land in the terminal
-    // AFTER the foreground run already resolved (shell exit 130).
+    // The shell snapshots bytes for pipes and redirects, and decodes only for display.
     let outputClosed = false;
-    const stdoutDecoder = new TextDecoder();
-    const stderrDecoder = new TextDecoder();
-    const tails = {
-      stdout: { bytes: new Uint8Array(), order: undefined } satisfies Utf8Tail,
-      stderr: { bytes: new Uint8Array(), order: undefined } satisfies Utf8Tail,
-    };
-    let outputOrder = 0;
-    const stream = (
-      decoder: TextDecoder,
-      tail: Utf8Tail,
-      chunk: unknown,
-      w: { write(s: string): void },
-    ): void => {
+    const forward = (writer: CommandContext['stdout']) => (chunk: unknown) => {
       if (outputClosed) return;
-      const text = decodeChunk(decoder, tail, chunk, outputOrder++);
-      if (text) w.write(text);
+      const data = outputChunk(chunk);
+      if (data?.length) writer.write(data);
     };
-    handle.stdout().on('data', (c) => stream(stdoutDecoder, tails.stdout, c, ctx.stdout));
-    handle.stderr().on('data', (c) => stream(stderrDecoder, tails.stderr, c, ctx.stderr));
+    handle.stdout().on('data', forward(ctx.stdout));
+    handle.stderr().on('data', forward(ctx.stderr));
     if (opts.onMessage) handle.on('message', opts.onMessage);
     if (opts.onListening) {
       if (handle.onListeningControl === undefined) {
@@ -254,16 +102,44 @@ export function runForegroundChild(
       handle.onListeningControl(opts.onListening);
     }
 
-    let stopInputResolve = (): void => {};
-    let inputStopped = false;
-    const inputStop = new Promise<void>((resolveStop) => {
-      stopInputResolve = resolveStop;
-    });
+    // Detached, the child's read in flight is withdrawn: the run's next reader gets those bytes.
+    let detachInput: (() => void) | undefined;
     const stopInput = (): void => {
-      if (inputStopped) return;
-      inputStopped = true;
-      stopInputResolve();
+      const detach = detachInput;
+      detachInput = undefined;
+      detach?.();
     };
+
+    // The child's terminal mode, and on its end Node's restore at exit plus the
+    // interactive shell's after a signal death: the mode it was spawned in.
+    const tty = ctx.terminalInput;
+    const spawnedRaw = tty?.raw;
+    let ttyRestored = false;
+    const restoreTty = (): void => {
+      if (ttyRestored || tty === undefined || spawnedRaw === undefined) return;
+      ttyRestored = true;
+      tty.setRaw(spawnedRaw);
+    };
+    // The modes Node keeps per process (the root: no pid; a descendant's events arrive relayed
+    // with its pid): at its start, which its reset restores (ResetStdio; none after a SIGKILL
+    // death), and before its raw, which its setRawMode(false) restores (libuv orig_termios).
+    // The root's start is the spawn-time mode above.
+    const saved = new Map<number | undefined, { start?: boolean; beforeRaw?: boolean }>();
+    if (tty)
+      handle.onTtyMode?.((mode, pid) => {
+        if (ttyRestored) return;
+        const own = saved.get(pid) ?? {};
+        saved.set(pid, own);
+        if (mode === 'start') {
+          if (pid !== undefined) own.start = tty.raw;
+        } else if (mode === 'reset') {
+          saved.delete(pid);
+          if (own.start !== undefined) tty.setRaw(own.start);
+        } else if (mode) {
+          own.beforeRaw = tty.raw;
+          tty.setRaw(true);
+        } else tty.setRaw(own.beforeRaw ?? false);
+      });
 
     let unsubscribeResize: (() => void) | undefined;
     const stopResize = (): void => {
@@ -274,33 +150,6 @@ export function runForegroundChild(
 
     const signal = ctx.signal;
     const lifecycleErrors: Error[] = [];
-    let outputFinalized = false;
-    const finalizeOutput = (): void => {
-      if (outputFinalized) return;
-      outputFinalized = true;
-      const flushes = [
-        {
-          order: tails.stdout.order ?? outputOrder,
-          ordinal: 0,
-          decoder: stdoutDecoder,
-          writer: ctx.stdout,
-        },
-        {
-          order: tails.stderr.order ?? outputOrder + 1,
-          ordinal: 1,
-          decoder: stderrDecoder,
-          writer: ctx.stderr,
-        },
-      ].sort((left, right) => left.order - right.order || left.ordinal - right.ordinal);
-      for (const flush of flushes) {
-        try {
-          const text = flush.decoder.decode();
-          if (text) flush.writer.write(text);
-        } catch (error) {
-          lifecycleErrors.push(asError(error));
-        }
-      }
-    };
     let promiseSettled = false;
     const resolveOnce = (exit: ProcessExit): void => {
       if (promiseSettled) return;
@@ -318,10 +167,10 @@ export function runForegroundChild(
     let controlFailed = false;
     let killSent = false;
     const failWithoutExit = (error: unknown): void => {
-      lifecycleErrors.push(asError(error));
-      finalizeOutput();
-      outputClosed = true;
       stopInput();
+      restoreTty();
+      lifecycleErrors.push(asError(error));
+      outputClosed = true;
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -335,11 +184,11 @@ export function runForegroundChild(
     };
     peerEvents.on('peererror', (error) => {
       if (exited || promiseSettled) return;
+      stopInput();
+      restoreTty();
       const cause = asError(error);
       lifecycleErrors.push(new ShellCommandLifecycleError(cause.message, { cause }));
-      finalizeOutput();
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -385,9 +234,9 @@ export function runForegroundChild(
     handle.on('exit', (code, exitSignal) => {
       if (exited) return;
       exited = true;
-      finalizeOutput();
-      outputClosed = true;
       stopInput();
+      restoreTty();
+      outputClosed = true;
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -422,16 +271,11 @@ export function runForegroundChild(
     );
 
     if (!exited && !aborted && !controlFailed && ctx.stdin) {
-      let destination: ForegroundWritable;
       try {
-        destination = handle.stdin();
+        detachInput = handle.attachStdin(ctx.stdin, inputFailed);
       } catch (error) {
         inputFailed(error);
-        return;
       }
-      void pumpForegroundStdin(ctx.stdin, destination, inputStop, () => inputStopped).catch(
-        inputFailed,
-      );
     }
 
     function inputFailed(error: unknown): void {

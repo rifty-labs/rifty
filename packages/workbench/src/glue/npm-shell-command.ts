@@ -15,7 +15,7 @@ import {
  * The package authority retains install admission through checked persistence.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import {
   type EddyPrefetchHandle,
   type EddyRequestBody,
@@ -30,13 +30,9 @@ import {
   type ShadowSubstitutionPlan,
   planAppliedShadowSubstitutions,
 } from '@riftydev/npm-client/internal';
-import {
-  type CommandContext,
-  type ShellCommand,
-  type ShellCommandResult,
-  shellCommandExitCode,
-} from '@riftydev/shell';
-import { type PersistFailureReport, type Vfs, normalizePath } from '@riftydev/vfs';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
+import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import intersects from 'semver/ranges/intersects.js';
 import {
   type PackageAcquisitionAuthority,
@@ -44,10 +40,7 @@ import {
   type PackageInstallExecution,
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
-import {
-  InstallStampAuthorityError,
-  type InstallStampPromotionResult,
-} from './install-stamp-authority.ts';
+import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
 import { isStampedTreeDamage } from './install-stamp.ts';
 
 /**
@@ -542,12 +535,7 @@ async function runInstall(
   } catch (error) {
     if (error instanceof PackageAcquisitionError && error.failure === 'claim') {
       const cause = error.cause;
-      const detail =
-        cause instanceof InstallStampAuthorityError
-          ? cause.message
-          : cause instanceof Error
-            ? cause.message
-            : String(cause);
+      const detail = cause instanceof Error ? cause.message : String(cause);
       ctx.stderr.write(
         `npm: install aborted: ${detail} — cannot prove the previous install stamp was demoted; check browser storage (quota) and retry\n`,
       );

@@ -5,7 +5,7 @@ title: A guest `unhandledrejection` listener's `preventDefault()` is ignored whi
 created: 2026-11-23
 why: one guest act, two answers — a cancelled uncaught error stays nonterminal (ADR-0340), a cancelled rejection still ends the process — on a Worker-global surface Node does not have
 sources: [docs/adr/kernel/0340-sequenced-worker-stdio-reconstructs-cross-port-write-order.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/backlog/runtime-js/guest-browser-only-globals.md, docs/public/compat/process.md]
-code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/workbench/src/workers/kernel-worker-entry.ts]
+code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/workers/kernel-worker-entry.ts]
 ---
 
 ## Context
@@ -21,7 +21,7 @@ child Worker, a COI kernel child:
 `globalThis.addEventListener('unhandledrejection', (e) => e.preventDefault()); Promise.reject(new Error('x'))`.
 
 - rifty, rejection: `installEventLoopKeepalive()` registers rifty's trap at
-  realm boot (`no-coi-toolchain-owner.ts`, `no-coi-child-worker.ts`,
+  realm boot (`no-coi-owner-core.ts`, `no-coi-child-worker.ts`,
   `kernel-worker-entry.ts`), before any guest listener. No `process` listener →
   `-e`: `beginNodeEvalUnhandled` claims the terminal; a file entry:
   `terminateFatal` writes the report, requests exit 1 and rifty cancels the
@@ -58,7 +58,7 @@ trap begins the fatal before the guest listener runs — the guest's listener se
 (Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
 its own error's (`openReport`; `settleReports` reads `defaultPrevented` once the dispatch is over — in a
 microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch). Chromium dispatches no
-nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe); a
+nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe — including an uncaught `process.exit()`/`reallyExit()` while the report is still open, since synchronously parking would prevent a later listener's `preventDefault()`); a
 guest's own nested `dispatchEvent` reads the outer report as it stands then. Not decided after the dispatch
 instead: Node's fatal `'exit'` precedes every job queued before the throw (round 4, Node ×3). Later timers and
 immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,

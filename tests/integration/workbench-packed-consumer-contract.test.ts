@@ -1,5 +1,7 @@
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostBuiltinAliases } from '../../tools/publishing/workbench-asset-builtins.mjs';
@@ -27,6 +29,19 @@ const runtimeJsManifest = JSON.parse(
 const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   '.',
   './internal',
+  // The internal seam's other files: from one `./internal` a worker that leaves a group out would
+  // still carry it (ADR-0616).
+  './internal/builtins/base',
+  './internal/builtins/child-process',
+  './internal/builtins/vm',
+  './internal/builtins/wasi',
+  './internal/builtins/worker-threads',
+  './internal/builtins/zlib',
+  './internal/runtime-worker',
+  './internal/runtime-worker-boot',
+  // Workbench loads the hook without splitting another startup chunk via ./loader or importing it in the isolate resolver.
+  './internal/twin-substitution',
+  './internal/worker-realm',
   './worker',
   './install-process',
   './ipc/exec-sync-handler',
@@ -48,6 +63,33 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './builtins/perf_hooks',
   './builtins/fs',
 ] as const;
+
+const workbenchRoot = resolve(integrationRoot, '../../packages/workbench');
+
+/**
+ * `init` is posted at spawn. An await in the worker's graph before the kernel listener loses it; one
+ * after the listener runs it before the Node pre-entry hook is set.
+ */
+async function topLevelAwaits(entry: string): Promise<readonly string[]> {
+  // An IIFE cannot hold a top-level await: esbuild names each one in the graph.
+  const { errors } = await build({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    logLevel: 'silent',
+    nodePaths: [resolve(workbenchRoot, 'node_modules')],
+    alias: {
+      '@riftydev/workbench/kernel-worker': createRequire(
+        resolve(workbenchRoot, 'package.json'),
+      ).resolve('@riftydev/workbench/kernel-worker'),
+    },
+    external: ['node:*', '*?url'],
+  }).catch((failure: { errors: { text: string; location: { file: string } | null }[] }) => failure);
+  return errors.map(({ text, location }) => `${location?.file}: ${text}`);
+}
 
 function readFixtureTypeScriptConfig(): ts.ParsedCommandLine {
   const config = ts.readConfigFile(fixtureTsconfig, ts.sys.readFile);
@@ -146,7 +188,7 @@ describe('packed Workbench resource cleanup', () => {
 describe('packed Workbench consumer TypeScript contract', () => {
   afterEach(killTypeChecks);
 
-  it('installs the kernel listener before either host wrapper can yield', () => {
+  it('installs the kernel listener before either host wrapper can yield', async () => {
     for (const wrapper of quickjsHostWrappers) {
       const imports = moduleImports(wrapper);
       expect(
@@ -154,12 +196,16 @@ describe('packed Workbench consumer TypeScript contract', () => {
       ).toEqual([{ specifier: '@riftydev/workbench/kernel-worker', isStatic: true, named: [] }]);
       expect(
         imports
-          .filter(({ specifier }) => specifier === '@riftydev/runtime-js/install-process')
+          .filter(
+            ({ specifier, isStatic }) =>
+              isStatic && specifier === '@riftydev/runtime-js/internal/worker-realm',
+          )
           .flatMap(({ named }) => named),
       ).toContain('QUICKJS_WASM_URL_ENV');
       expect(
         imports.some(({ specifier }) => specifier === '@riftydev/runtime-js/quickjs-host'),
       ).toBe(false);
+      expect(await topLevelAwaits(wrapper)).toEqual([]);
     }
     const parityInstallerImports = moduleImports(parityKernelWorker)
       .filter(({ specifier }) => specifier === '@riftydev/runtime-js/install-process')
@@ -167,7 +213,7 @@ describe('packed Workbench consumer TypeScript contract', () => {
     expect(parityInstallerImports).toEqual(
       expect.arrayContaining(['QUICKJS_WASM_URL_ENV', 'installNodeRuntime']),
     );
-  });
+  }, 60_000);
 
   it('skips known dependency declaration internals but typechecks consumer source', () => {
     const config = readFixtureTypeScriptConfig();
@@ -206,7 +252,7 @@ describe('packed Workbench consumer TypeScript contract', () => {
     }
   });
 
-  it('publishes exactly the existing runtime surface plus the one internal seam', () => {
+  it('publishes exactly the existing runtime surface plus the internal seams', () => {
     expect(Object.keys(runtimeJsManifest.publishConfig.exports).sort()).toEqual(
       [...EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS].sort(),
     );

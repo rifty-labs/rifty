@@ -1,4 +1,4 @@
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 
 export interface ChildExecutionPlan {
   readonly cwd: string;

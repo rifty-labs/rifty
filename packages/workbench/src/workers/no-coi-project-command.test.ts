@@ -1,9 +1,15 @@
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
-import type { ToolchainCommandInput } from '@riftydev/runtime-js/internal';
+import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import {
+  NPM_SCRIPT_ENV_PACKAGE,
+  NPM_SCRIPT_ENV_RIFTY,
+  npmScriptEnvTable,
+} from './test-fixtures/npm-script-env-table.ts';
+import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();
@@ -51,6 +57,78 @@ function fixture(files: Record<string, string> = {}) {
 }
 
 describe('no-COI invocation command', () => {
+  it('shares command stdin and EOF between fd 0 and the public stream', async () => {
+    const { run } = fixture({
+      '/project/input.cjs': `
+        const fs = require('node:fs');
+        console.log(fs.fstatSync(0).isFIFO());
+        const head = Buffer.alloc(2);
+        fs.read(0, head, 0, 2, null, (err, n) => {
+          if (err) throw err;
+          console.log('head=' + head.toString('utf8', 0, n));
+          let tail = '';
+          process.stdin.on('data', chunk => tail += chunk);
+          process.stdin.on('end', () => console.log('tail=' + tail));
+        });
+      `,
+      '/project/body': 'hello',
+    });
+    for (const [command, stdout] of [
+      ['node input.cjs < body', 'true\nhead=he\ntail=llo\n'],
+      ['node input.cjs', 'true\nhead=\ntail=\n'],
+    ] as const) {
+      expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+    }
+  });
+
+  it('gives each invocation a fresh pipe, a real write callback and stdin EOF', async () => {
+    const { run } = fixture({
+      '/project/cat.cjs': `
+        let data = '';
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', chunk => data += chunk);
+        process.stdin.on('end', () => {
+          process.stdout.write('[' + data + ']', () => process.stderr.write('done'));
+          process.stdout.end();
+        });
+      `,
+      '/project/body': 'héllo',
+    });
+    for (const [command, stdout] of [
+      ['node cat.cjs < body', '[héllo]'],
+      ['node cat.cjs', '[]'],
+    ] as const) {
+      expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: 'done' });
+    }
+  });
+
+  it('restores process and os identity for the next command after a nonzero exit', async () => {
+    const read = `const os = require('node:os');
+      process.stdout.write(JSON.stringify([process.arch, os.arch(), process.platform, os.platform(), os.machine()]));`;
+    const { run } = fixture({
+      '/project/change.cjs': `Object.defineProperty(process, 'arch', { value: 'old' });
+        delete process.platform; ${read} process.exitCode = 7;`,
+      '/project/read.cjs': read,
+    });
+    const descriptors = () => ({
+      arch: Object.getOwnPropertyDescriptor(riftyProcess, 'arch')!,
+      platform: Object.getOwnPropertyDescriptor(riftyProcess, 'platform')!,
+    });
+    const before = descriptors();
+    try {
+      const first = await run('node change.cjs');
+      expect(first).toMatchObject({ exitCode: 7, stdout: '["old","old",null,null,"wasm32"]' });
+      expect(first.retire).toBeUndefined();
+      expect(await run('node read.cjs')).toMatchObject({
+        exitCode: 0,
+        stdout: '["wasm32","wasm32","rifty","rifty","wasm32"]',
+      });
+      expect(descriptors()).toEqual(before);
+    } finally {
+      Object.defineProperties(riftyProcess, before);
+    }
+  });
+
   it.each(['on', 'once', 'prependListener', 'prependOnceListener'])(
     'retires process %s callbacks before a later command Stop',
     async (method) => {
@@ -300,6 +378,40 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     expect(fs.existsSync('/project/escaped')).toBe(false);
   });
 
+  // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.
+  it("ends npm init -y's test script at its exit 1 in the built-in npm", async () => {
+    const { run } = fixture({
+      '/project/package.json': JSON.stringify({
+        scripts: { test: 'echo "Error: no test specified" && exit 1; echo no' },
+      }),
+    });
+    expect(await run('npm test')).toMatchObject({
+      exitCode: 1,
+      stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      stderr: '',
+    });
+  });
+
+  // The built-in npm's script line sees what npm's does (workbench-project-runtime.test.ts too).
+  it('gives an npm script the env npm gives it', async () => {
+    const { run } = fixture({ '/project/package.json': NPM_SCRIPT_ENV_PACKAGE });
+    const env = {
+      HOME: '/home/elsewhere',
+      USER: RIFTY_ACCOUNT.username,
+      SHELL: RIFTY_ACCOUNT.shell,
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      LANG: 'en_US.UTF-8',
+    };
+    const table = await npmScriptEnvTable(
+      async (line) => (await run(line, { env })).stdout,
+      env,
+      RIFTY_ACCOUNT.homedir,
+    );
+    expect(table).toEqual(NPM_SCRIPT_ENV_RIFTY);
+  });
+
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {
     const { fs } = fixture({
       '/project/slow.cjs': `
@@ -357,4 +469,35 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
       effects: { applied: 'yes', persistence: 'memory' },
     });
   });
+});
+
+it('a retained HTTP client reads its own invocation’s replacement env after command exit', async () => {
+  await import('@riftydev/net/register-builtins');
+  const { run } = fixture({
+    '/project/one.cjs': `
+      process.env = { HTTP_PROXY:'http://127.0.0.1:2' };
+      console.log(require('http').globalAgent.options.proxyEnv.HTTP_PROXY);
+      globalThis.__retainedRequire = require('module').createRequire('/project/one.cjs');
+      process.env = { HTTPS_PROXY:'http://127.0.0.1:3' };
+    `,
+    '/project/two.cjs': `
+      const first = globalThis.__retainedRequire('https');
+      console.log(first.globalAgent.options.proxyEnv.HTTPS_PROXY);
+      console.log(require('https').globalAgent.options.proxyEnv.HTTPS_PROXY);
+    `,
+  });
+  try {
+    const one = await run('node one.cjs', { env: { NODE_USE_ENV_PROXY: '1' } });
+    const two = await run('node two.cjs', {
+      env: { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://127.0.0.1:4' },
+    });
+    expect([one.exitCode, one.stdout, two.exitCode, two.stdout]).toEqual([
+      0,
+      'http://127.0.0.1:2\n',
+      0,
+      'http://127.0.0.1:3\nhttp://127.0.0.1:4\n',
+    ]);
+  } finally {
+    Reflect.deleteProperty(globalThis, '__retainedRequire');
+  }
 });

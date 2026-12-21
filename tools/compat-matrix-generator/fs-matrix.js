@@ -22,9 +22,19 @@ export const fsMatrix = {
     ],
     ['`mkdirSync({ recursive })`', '✅', 'Creates parent directories'],
     [
-      "`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`; `access*`'s `R_OK`/`W_OK`/`X_OK`",
+      '`mode` of `writeFile*` / `appendFile*` / `mkdir*` / `open*` / `createWriteStream`, `mkdtemp*`; `chmod`/`fchmod`, `process.umask`',
+      '✅',
+      'As Linux (ADR-0596): umask 0o022, new file 0o644, dir 0o755, `mode & ~umask` (`mkdtemp` 0o700); `chmod`/`fchmod` and promise forms, `lchmod` absent (`promises.lchmod` `ERR_METHOD_NOT_IMPLEMENTED`); `stat.mode` carries the type bits; modes kept by rename, copy, persistence and reload. Parity `fs/modes-umask-create`, `fs/chmod-family`, `fs/write-file-atomic-modes`',
+    ],
+    [
+      'permission bits enforced (`EACCES`, `access` `R_OK`/`W_OK`/`X_OK`)',
       '⚠️',
-      'Ignored: the entry is created and reports 0o100666/0o40777 whatever `mode` asks (Node: `mode & ~umask`, e.g. 0o600; `mkdtemp` 0o700 & ~umask); `access`/`accessSync`/`promises.access` check existence only, `X_OK` on a file passes (Node: `EACCES` on a non-executable file); no `chmod` family — backlog `runtime-js/fs-mode-arguments-ignored`',
+      'Carried, not enforced: a 0o444 file is writable, a 0o000 one readable; `access` answers from the owner bits (`fs/access-modes`). Enforcement — `backlog/vfs/mode-enforcement`',
+    ],
+    [
+      'modes on the per-file OPFS layout (`files`: SDK `initBackend()` without storage, worker boot without storage)',
+      '⚠️',
+      "Kept in memory, lost on reload; `symlink` throws `NotImplementedError('opfs.files.symlink')`. The replica layout (Workbench, playground) persists modes and links — `backlog/vfs/opfs-files-layout-modes-links`",
     ],
     [
       '`readdirSync` / `Dirent[]`',
@@ -40,17 +50,17 @@ export const fsMatrix = {
     [
       '`copyFileSync` / `renameSync` / `cpSync`',
       '✅',
-      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; `dereference` loud-throws (no-symlink, ADR-0050). `COPYFILE_FICLONE` copies; `COPYFILE_FICLONE_FORCE` is Node's answer on a filesystem without reflinks (compared: Node 24.16.0 on Linux ext4): the open's errors first, then `ENOTSUP` (errno -95) with the destination removed, a file onto itself succeeds — the VFS has no reflinks, so never the clone Node makes on btrfs/XFS/APFS (`fs/copyfile-ficlone-force`)",
+      "`COPYFILE_EXCL`, recursive copy, mtime-preserving rename; `cp` `{ filter, force, errorOnExist, preserveTimestamps }`; links: copied as links (relative targets made absolute unless `verbatimSymlinks`), `dereference` as Node's (a filterless `cpSync` tree ignores it for children, as Node's native walk) — `fs/cp-symlinks`; path checks before writing (same entry, directory ↔ non-directory, a link to a directory included, a tree into itself), `promises.cp` on every entry — `fs/cp-check-paths`. `COPYFILE_FICLONE` copies; `COPYFILE_FICLONE_FORCE` is Node's answer on a filesystem without reflinks (compared: Node 24.16.0 on Linux ext4): the open's errors first, then `ENOTSUP` (errno -95) with the destination removed, a file onto itself succeeds — the VFS has no reflinks, so never the clone Node makes on btrfs/XFS/APFS (`fs/copyfile-ficlone-force`)",
     ],
     [
       '`openAsBlob(path[, { type }])`',
-      '✅',
-      'Reads VFS bytes into a resolved Blob (default type `""`)',
+      '⚠️',
+      'Reads VFS bytes into a resolved Blob (default type `""`); a path it cannot open throws at the call, as Node (`fs/open-as-blob`). Read eagerly: a later change of the file leaves the Blob readable (Node: `NotReadableError`), and a directory is refused at the open (Node opens it, its read rejects `NotReadableError`) — `backlog/runtime-js/fs-open-as-blob-eager-read`',
     ],
     [
       '`lutimesSync` / `futimesSync` / `futimes`',
       '✅',
-      'lutimes ≡ utimes (no-symlink); futimes resolves fd→path, `EBADF` (syscall `futime`) on a bad fd',
+      "lutimes sets a link's own times (syscall `lutime`); futimes resolves fd→path, `EBADF` (syscall `futime`) on a bad fd",
     ],
     [
       '`utimesSync` / `lutimesSync` / `futimesSync` sub-millisecond times',
@@ -88,7 +98,7 @@ export const fsMatrix = {
     [
       '`fs.promises` file ops',
       '✅',
-      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable`, `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
+      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable` (below Chromium 127, rifty defines `Symbol.asyncDispose` = `Symbol.for('nodejs.asyncDispose')` in owned worker realms matching Node v20.19 so downleveled `await using` disposes cleanly; unowned/page-realm direct calls keep `Symbol` untouched and fail loudly without a pre-load polyfill), `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
     ],
     [
       'fd table',
@@ -108,7 +118,7 @@ export const fsMatrix = {
     [
       '`fs` on stdio descriptors 0–2',
       '⚠️',
-      'COI: `read`/`readSync`/`readFileSync(0)`, `fstatSync(0)` (FIFO/character mode), `closeSync(0)` and `write`/`writeSync(1\\|2)` use raw descriptors; writes bypass replaced `process.stdout.write`. Pipe positions throw `ESPIPE`. Kernel pull stdin (ADR-0542); `tests/browser-unit/fs-stdio-fds.spec.ts`, `tests/browser-unit/file-stdout.spec.ts`.',
+      'COI: `read`/`readSync`/`readFileSync(0)`, `fstatSync(0)` (FIFO/character mode), `closeSync(0)` and `write`/`writeSync(1\\|2)` use raw descriptors; writes bypass replaced `process.stdout.write`. Pipe positions throw `ESPIPE`. Redirected `fstatSync(1)` still gives `EBADF`. Kernel pull stdin (ADR-0542); `tests/browser-unit/fs-stdio-fds.spec.ts`, `tests/browser-unit/file-stdout.spec.ts`.',
     ],
     [
       'No-COI synchronous stdin',
@@ -118,6 +128,11 @@ export const fsMatrix = {
     ['`truncate` / zero fill', '✅', 'Sync and promises paths'],
     ['`mkdtemp` / `opendir`', '✅', 'Sync and promises; async directory iteration'],
     [
+      '`Dir[Symbol.dispose]()` / `Dir[Symbol.asyncDispose]()`',
+      '❌',
+      'Absent on both browser hosts. Use `closeSync()` / `close()` — backlog `runtime-js/fs-dir-disposal`',
+    ],
+    [
       '`Dir#entries()`',
       '❌',
       "Node's alias of `dir[Symbol.asyncIterator]` reads `undefined`; `for await (const e of dir)` works — backlog `runtime-js/builtin-alias-members`",
@@ -125,12 +140,7 @@ export const fsMatrix = {
     [
       '`createReadStream` / `createWriteStream`',
       '⚠️',
-      "Async `Vfs.openReadable` first, cwd-resolved paths, chunked reads, write flags (`w`/`a`/`x`/`r+` subset), read-stream abort `signal` (Node event order incl. pre-abort), TypedArray/DataView chunks, string-options overload (`createReadStream(p, 'utf8')` emits strings; `createWriteStream(p, 'base64')` decodes string writes, per-write encoding overrides), destroy() on Node's write-dispatch boundary (in-flight bytes land + 'error'; pre-dispatch discards silently), pipe and `end` parity tests. Gap: `ReadStream.pipe` ignores options and always calls `dest.end()` (`{ end: false }` still ends; `pipe(process.stdout)` throws `dest.end is not a function`) — backlog `runtime-js/fs-readstream-pipe-node-options`; `ReadStream`/`WriteStream` have no `close()` and `ReadStream` is not async-iterable (`TypeError`; exceljs `xlsx.readFile`) — backlog `runtime-js/fs-stream-close-method-missing`; `fs.WriteStream`/`fs.ReadStream` are ES classes, so `fs$WriteStream.apply(this, args)` (graceful-fs `createWriteStream`/`createReadStream`, fstream) throws `Class constructor FileWriteStream cannot be invoked without 'new'` — backlog `runtime-js/fs-stream-class-call-shape`",
-    ],
-    [
-      'Stream unsupported options',
-      '❌',
-      '`fd`, custom `fs`, write-stream `start`, write-stream `signal`, `autoClose:false`, and non-`r` read-stream flags throw `NotImplementedError` — no silent accept-and-ignore; invalid options/encoding args are Node-shaped `ERR_INVALID_ARG_TYPE`/`ERR_INVALID_ARG_VALUE`',
+      'Node v24.16.0’s `ReadStream` and `WriteStream` over the host fd table, including `fd`, `FileHandle`, custom `fs`, ranges, abort and `autoClose`. File identity after replacement, supported flags, and scheduling depend on the VFS and fd backend. See the stream-object and scenario matrices.',
     ],
     [
       '`fs.watch`',
@@ -168,9 +178,14 @@ export const fsMatrix = {
       "Node's darwin answer on every host: saturates at ±2^63 ns, its sign as libuv's (a string below −2^63 s wraps to the top). Node on Linux refuses with `EINVAL`, rifty stores the time. Parity compares it exactly on darwin hosts only: `fs/path-nul-and-utimes-edge-times`",
     ],
     [
-      '`symlink`/`symlinkSync`/`link`/`linkSync`, `promises.symlink`/`link`',
+      'symbolic links: `symlink`, `readlink`, `lstat`, `realpath` (+ `.native`), `Dirent.isSymbolicLink`, `opendir`, `rm`/`unlink`/`rename` of a link',
+      '✅',
+      'As Linux (ADR-0596): file/dir, relative/absolute and dangling links; a walk follows at most 40 (`ELOOP`), counted across its components; `..` after a link is physical; what a path asks for (a trailing `/` or final `.`: a directory, its link followed; the root `/`, `/.`, `/..`: `rmdir` `EBUSY`/`EINVAL`/`ENOTEMPTY`, `writeFile` `EISDIR`; the empty path `ENOENT`, every call) read once by vfs `askedPath` — not Node where a member checks its other arguments only after the path (374 of 1884 cells of `fs/path-argument-forms`, declared; `backlog/runtime-js/fs-argument-checks-before-path`); `rm -r` never follows; the module loader keys a module by its real path (CJS and ESM, no `--preserve-symlinks`). Parity `fs/link-walk-matrix` (+ async shards), `fs/link-hops-across`, `fs/walk-root`, `fs/string-trapped-read`, `fs/path-argument-forms`, `fs/path-argument-checks`, `fs/symlink-basic`, `fs/symlink-walks`, `fs/realpath-links`, `fs/readdir-opendir-links`, `fs/dotdot-physical`, `modules/symlinked-packages-*`, `modules/pnpm-layout`, `modules/pnpm-express-real`',
+    ],
+    [
+      '`link`/`linkSync`, `promises.link` (hard links)',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no links (ADR-0050), so a program names the gap instead of `TypeError: … is not a function` (ADR-0443 claim: model-written programs in the isolate sandbox, ADR-0568). `readlink` answers `EINVAL` as for any non-link",
+      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no hard links (ADR-0596) — `backlog/runtime-js/fs-hard-links`",
     ],
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
@@ -185,7 +200,7 @@ export const fsMatrix = {
     [
       'fd write cost per host',
       '⚠️',
-      "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write's later 256 KiB chunks append on the owner without reading the file (base64 stays: `backlog/perf/fs-rpc-chunk-perf`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write scans the project, O(project files) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
+      "A write by descriptor (`write`/`writeSync`/`writev`, `FileHandle.write`, a `WriteStream`'s burst, `writeFile`/`appendFile` on an fd) moves its bytes, not the file's (ADR-0576 correction 2026-12-09; counted at the store seam, `fs-write-cost.test.ts`): in-process and isolate memory write in place into a buffer that doubles; a COI or no-COI child sends pieces of at most 256 KiB, each its bytes + 14 + the path, the owner reads nothing (`sync-rpc-fs-write-range.test.ts`); a whole-file write's later 256 KiB chunks append on the owner without reading the file (base64 stays: `backlog/perf/fs-rpc-chunk-perf`). Not by range: an OPFS store copies the whole file per write in the `files` layout and once per commit in `replica` (`backlog/vfs/opfs-persist-by-range`); Workbench's publication of a child's write the Files view reads scans the project, O(project files) — a write to `/tmp`, `$HOME` or under `node_modules`/`.git`/`dist` publishes nothing (ADR-0599) (`backlog/perf/workbench-guest-write-cost-grows-with-project`); WASI `fd_write` rewrites the whole file (`backlog/runtime-wasi/wasi-fd-write-by-range`)",
     ],
     [
       'A write longer than 256 KiB from a child, seen by another realm mid-write',
@@ -195,7 +210,7 @@ export const fsMatrix = {
     [
       '`fs.promises.open` / `FileHandle`',
       '⚠️',
-      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using`, `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chmod`/`chown` (the VFS has no modes). `createReadStream`/`createWriteStream`/`readLines` equal Node in the isolate; on Workbench, the SDK and in-process they throw `NotImplementedError('fs.createReadStream.fd')` (`backlog/runtime-js/fs-read-stream-node-source`, `fs-write-stream-node-source`); `for await` over `readLines` in the isolate: `backlog/runtime-js/readline-interface-async-iterator`",
+      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `chmod`, `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using` (in owned Node workers rifty fills missing `Symbol.dispose` / `Symbol.asyncDispose` with Node v20.19's registry keys, so downleveled `await using` closes `FileHandle` on Chromium 108; direct unowned/page-realm calls leave `Symbol` untouched and fail loudly without a pre-load polyfill), `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/filehandle-links-modes` (through a link and a dangling one), `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chown` (path form only). `createReadStream`/`createWriteStream`/`readLines` use the handle as the stream fd. `for await` over `readLines` as Node (parity `readline/async-iterator`)",
     ],
     [
       'A buffer detached or shrunk during an async fd read or write',
@@ -208,9 +223,14 @@ export const fsMatrix = {
       "Every own name, descriptor and value type of Node v24.16.0's `fs` and `fs.promises`, both ESM namespaces, no silent `undefined` (`lchmod`/`lchmodSync` read `undefined` as Node on Linux; `FSWatcher` is not exported, as Node). A name Node adds or drops on a bump reds `fs/module-export-list`. Real: `accessSync` (its mode as `access`'s, row `mode`), `exists`, `rmdir`, `cp`, `utimes`/`lutimes`, `fsync`/`fdatasync`/`writev`/`readv` and sync forms, `mkdtempDisposable*`, `_toUnixTimestamp`, `F_OK`…`X_OK`, `FileReadStream`/`FileWriteStream`, `promises.open`; named refusals in the rows below and above",
     ],
     [
-      '`chmod`/`chown`/`fchmod`/`fchown`/`lchown` (callback, sync, `promises`), `FileHandle.chmod`/`chown`',
+      '`Stats.uid` / `gid`, `chown` / `chownSync` / `promises.chown`',
+      '⚠️',
+      'One owner, the guest login. Retaining its IDs (including -1 and 0xffffffff) follows symlinks, updates ctime and clears setuid and executable setgid on files as on Linux. Changing either ID refuses with `NotImplementedError`. See `fs/chown` and `pnpm-express.spec.ts`.',
+    ],
+    [
+      '`fchown` / `lchown` and their sync forms, `promises.lchown`, `FileHandle.chown`',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no modes or owners (owner: branch `t3/vfs-modes-links`). `lchmod` is `undefined` as Node on Linux",
+      'Named refusals. Only path-based chown following the final link is supported.',
     ],
     [
       '`glob`/`globSync`/`promises.glob`, `statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',

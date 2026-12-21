@@ -16,12 +16,34 @@
  * {@link setSqliteEngineSyncProvider} seam lets a host realm hand bytes lazily
  * so the builtin factory can self-initialize on first `require('node:sqlite')`.
  *
- * Engine choice (sql.js, in-memory) and deferral of OPFS persistence are
- * ratified in ADR-0065. Owns only the engine handle, NOT any `DatabaseSync`
- * surface — facade and builtin registration live on top.
+ * ADR-0615 pairs the existing sql.js glue with our VFS-capable binary.
  */
 import initSqlJs from 'sql.js';
 import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
+export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
+
+let wasm: WebAssembly.Exports | undefined;
+let fileHost: SqliteFileHost | undefined;
+let openFile: ReturnType<typeof registerFileVfs> | undefined;
+
+export function setSqliteFileHost(host: SqliteFileHost): void {
+  fileHost = host;
+}
+
+export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
+  const sql = getSqliteEngine();
+  if (!fileHost) return new sql.Database();
+  if (!wasm) throw Error('SQLite files require the synchronous VFS engine');
+  if (!Number.isInteger(timeout) || timeout < -2147483648 || timeout > 2147483647)
+    throw Object.assign(new TypeError('The "options.timeout" argument must be an integer.'), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  openFile ??= registerFileVfs(sql, wasm, fileHost);
+  const db = openFile(path, readOnly);
+  if (timeout > 0) db.run(`PRAGMA busy_timeout = ${timeout}`);
+  return db;
+}
 
 /**
  * Memoised promise for the one-time WASM bring-up. Promise-level memoisation
@@ -64,8 +86,8 @@ const nodeGetBuiltinModule: GetBuiltinModule | undefined = (() => {
  * `import.meta.resolve` URL for the glue to `fetch` (bundled worker realms
  * should pass `wasmBinary`/`locateFile` explicitly instead).
  */
-function defaultLocateFile(file: string): string {
-  const spec = `sql.js/dist/${file}`;
+function defaultLocateFile(): string {
+  const spec = '@riftydev/net/sql.wasm';
   if (nodeGetBuiltinModule) {
     const { createRequire } = nodeGetBuiltinModule('node:module');
     return createRequire(import.meta.url).resolve(spec);
@@ -142,6 +164,7 @@ export function initSqliteEngineSync(
       // wasm compile copies the bytes internally anyway.
       const module = new WebAssembly.Module(wasmBytes as BufferSource);
       const instance = new WebAssembly.Instance(module, imports);
+      wasm = instance.exports;
       receiveInstance(instance);
       return instance.exports;
     },

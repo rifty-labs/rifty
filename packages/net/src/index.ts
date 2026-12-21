@@ -1,3 +1,5 @@
+export { isLoopbackHost } from './http/loopback.ts';
+export { registryOrigin, installHttpRegistry } from './http/registry-route.ts';
 export {
   default as net,
   createServer as createNetServer,

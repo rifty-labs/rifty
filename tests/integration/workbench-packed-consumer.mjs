@@ -19,11 +19,13 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import {
+  CLIENT_BUNDLE_BOOT_BUDGETS,
   CLIENT_BUNDLE_BUDGETS,
   assertClientBundleBudgets,
 } from '../../tools/checks/client-bundle-budget.mjs';
 import { provePackedArchive } from './agent-archive-browser-proof.mjs';
 import { browserRegistryPackages } from './browser-registry-fixture.mjs';
+import { provePackedBuiltinLists, provePackedZlibOutOfStartSet } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
 import {
   closeServer,
@@ -44,6 +46,7 @@ import { provePackedNoCoiSnapshots } from './no-coi-snapshot-browser-proof.mjs';
 import { provePackedVmSelection } from './no-coi-vm-browser-proof.mjs';
 import { provePackedNodeEventsNames } from './node-events-names-browser-proof.mjs';
 import { provePackedReferenceHost } from './reference-host-browser-proof.mjs';
+import { provePackedSabKernel } from './sab-kernel-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
@@ -1170,6 +1173,9 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   const report = () => readJson(resolve(consumerRoot, 'measure/report.json'));
   const boot = await provePackedCompilerLoading(consumerRoot, await report());
   await provePackedVmSelection(consumerRoot, await report());
+  await provePackedBuiltinLists(consumerRoot);
+  await provePackedZlibOutOfStartSet(consumerRoot, await report());
+  await provePackedSabKernel(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
   await proveNoCoiEsbuildGraph(consumerRoot);
@@ -1193,8 +1199,15 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
     assertClientBundleBudgets(measured, boot);
     for (const row of measured.rows.filter((row) => row.name in CLIENT_BUNDLE_BUDGETS)) {
       const ceiling = CLIENT_BUNDLE_BUDGETS[row.name];
+      // What the no-COI owner fetches beside opening, ready never awaits (ADR-0620): its own row
+      // is outside the start-set cap, start set + runner within the boot cap.
+      const total = CLIENT_BUNDLE_BOOT_BUDGETS[row.name];
+      const runner =
+        row.runner && total
+          ? `; + runner min ${row.min + row.runner.min}/${total.min} B, gzip ${row.gzip + row.runner.gzip}/${total.gzip} B`
+          : '';
       console.log(
-        `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B`,
+        `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B${runner}`,
       );
     }
   }

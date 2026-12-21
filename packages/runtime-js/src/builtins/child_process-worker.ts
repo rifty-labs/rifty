@@ -1,23 +1,33 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
-import { NotImplementedError, type Readable } from '@riftydev/io';
-import { type ProcessHandle, type SpawnWorkerSpec, globalProcessManager } from '@riftydev/kernel';
-import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
+import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
+import type { ChildTerminal } from './child_process-terminal.ts';
 import {
-  buildConfiguredNodeEntryWorkerEntry,
-  nodeChildSpawnOptions,
+  type NodeEntryTerminalBootstrap,
   readNodeEntryBootstrapIfPresent,
 } from './node-entry-runtime-config.ts';
 import {
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
 } from './process-bootstrap-identity.ts';
-import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
-import { stdinInheritHook } from './process-stdin-inherit.ts';
-import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
+import {
+  INHERIT_STDIN,
+  type InheritedStdin,
+  inheritedStdin,
+  ownForwardedStdin,
+} from './process-stdin-inherit.ts';
+import { refusesRawMode } from './process-stdin-reader.ts';
+import {
+  OUTPUT_FD,
+  type OutputFdSource,
+  PROCESS_FDS,
+  type ProcessFdSources,
+  STDIN_FD,
+} from './stdio-fd-source.ts';
+import { TTY_FDS, TTY_MODE, TTY_SCREEN, type TtyModePost, type TtyScreen } from './tty-classes.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -104,15 +114,38 @@ function stringEnv(value: unknown): Record<string, string> {
 
 /** A host program's pid while it starts its own `node` child (child_process-commands.ts). */
 let spawnParentPid: number | null = null;
+/** That host program's terminal for this child: its stdio, not this process's, is the child's. */
+let spawnParentTerminal: ChildTerminal | undefined;
+/** That host program's stdin, as the child's inherited fd 0 (`undefined`: none, EOF). */
+let spawnParentStdin: ReadableSource | undefined;
 
-/** Run `start` with `pid` as the parent of the children it spawns. */
-export function withChildParent<T>(pid: number, start: () => T): T {
-  const previous = spawnParentPid;
+/** A host program's stdin reader as an inherited fd 0: its child reads it on its own demand. */
+function inheritable(reader: {
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+}): ReadableSource {
+  const hook: InheritedStdin = { read: (signal, length) => reader.read(signal, length) };
+  // `on`: a readable source by shape; the hook, never a listener, carries its bytes.
+  return { [INHERIT_STDIN]: hook, on() {} } as ReadableSource;
+}
+
+/**
+ * Run `start` with `pid` (on `terminal`, if any) as the parent of the children it spawns; their
+ * inherited fd 0 is `stdin`.
+ */
+export function withChildParent<T>(
+  pid: number,
+  start: () => T,
+  terminal?: ChildTerminal,
+  stdin?: { read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null> },
+): T {
+  const previous = [spawnParentPid, spawnParentTerminal, spawnParentStdin] as const;
   spawnParentPid = pid;
+  spawnParentTerminal = terminal;
+  spawnParentStdin = stdin && inheritable(stdin);
   try {
     return start();
   } finally {
-    spawnParentPid = previous;
+    [spawnParentPid, spawnParentTerminal, spawnParentStdin] = previous;
   }
 }
 
@@ -162,27 +195,94 @@ export function snapshotChildEnvironment(
   return Object.fromEntries(pairs);
 }
 
+/** This process's own fd 1/2 behind an inherited target: Node shares the fd itself. */
+const OWN_FD = new WeakMap<object, 1 | 2>();
+
 export function activeProcessStdio(): ParentStdio {
   const process = activeProcess();
   const sources = (process as { [PROCESS_FDS]?: ProcessFdSources } | undefined)?.[PROCESS_FDS];
-  const rawOutput = (source: OutputFdSource): WritableTarget => ({
-    isFile: source.isFile,
-    write(chunk) {
-      if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
-        throw new TypeError('stdio chunk must be bytes or string');
-      source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
-    },
-  });
+  const rawOutput = (source: OutputFdSource, fd: 1 | 2): WritableTarget => {
+    const target: WritableTarget = {
+      isFile: source.isFile,
+      write(chunk) {
+        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
+          throw new TypeError('stdio chunk must be bytes or string');
+        source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+      },
+    };
+    OWN_FD.set(target, fd);
+    return target;
+  };
   return {
     get stdin() {
-      return readable(process?.stdin);
+      return spawnParentPid === null ? readable(process?.stdin) : spawnParentStdin;
     },
     get stdout() {
-      return sources?.stdout ? rawOutput(sources.stdout) : writable(process?.stdout);
+      return sources?.stdout ? rawOutput(sources.stdout, 1) : writable(process?.stdout);
     },
     get stderr() {
-      return sources?.stderr ? rawOutput(sources.stderr) : writable(process?.stderr);
+      return sources?.stderr ? rawOutput(sources.stderr, 2) : writable(process?.stderr);
     },
+  };
+}
+
+type TtyProcess = ActiveProcess & {
+  readonly [TTY_FDS]?: readonly boolean[];
+  readonly [TTY_MODE]?: TtyModePost;
+  readonly [TTY_SCREEN]?: TtyScreen;
+  readonly [PROCESS_FDS]?: ProcessFdSources;
+};
+
+/**
+ * The terminal a Worker child takes from `plan` (ADR-0619): an fd is the terminal when
+ * it is this process's own terminal fd, as Node's inherited fd; `undefined` when none is
+ * and stdout is no file.
+ */
+export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefined {
+  if (spawnParentPid !== null) return spawnParentTerminal;
+  const process = activeProcess() as TtyProcess | undefined;
+  const fds = process?.[TTY_FDS] ?? [];
+  const sources = process?.[PROCESS_FDS];
+  // By fd, as Node's: never through the process's stream getters (a file stdout stays lazy).
+  const onTty = (target: WritableTarget | undefined): boolean => {
+    if (target === undefined) return false;
+    const source = (target as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
+    const fd =
+      OWN_FD.get(target) ??
+      (source === undefined
+        ? undefined
+        : source === sources?.stdout
+          ? 1
+          : source === sources?.stderr
+            ? 2
+            : undefined);
+    return fd !== undefined && fds[fd] === true;
+  };
+  const input = (plan.stdin as { [STDIN_FD]?: unknown } | undefined)?.[STDIN_FD];
+  const stdinIsTTY = fds[0] === true && input !== undefined && input === sources?.stdin;
+  const stdoutIsTTY = onTty(plan.stdout);
+  const stderrIsTTY = onTty(plan.stderr);
+  const stdoutIsFile = plan.stdout?.isFile === true;
+  if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
+  // The process's own size, as the tty's winsize: no stream is read on a spawn.
+  const screen = process?.[TTY_SCREEN];
+  // Any TTY fd: Node's child resets the tty through it at exit.
+  const mode = stdinIsTTY || stdoutIsTTY || stderrIsTTY ? process?.[TTY_MODE] : undefined;
+  const refused = refusesRawMode(mode);
+  const rawModeRefused = refused && stdinIsTTY;
+  const post = refused ? undefined : mode;
+  return {
+    bootstrap: {
+      stdinIsTTY,
+      stdoutIsTTY,
+      ...(stdoutIsFile ? { stdoutIsFile } : {}),
+      stderrIsTTY,
+      cols: screen?.cols ?? 80,
+      rows: screen?.rows ?? 24,
+      ...(rawModeRefused ? { rawModeRefused } : {}),
+    },
+    ...(post ? { post } : {}),
+    ...((stdoutIsTTY || stderrIsTTY) && screen ? { onResize: screen.onResize } : {}),
   };
 }
 
@@ -340,16 +440,14 @@ function detach(source: ReadableSource, event: string, listener: Listener): void
 interface StdioHandle {
   stdout(): Readable;
   stderr(): Readable;
-  stdin(): WritableTarget;
+  /** Its stdin pipe; absent: it reads its inherited fd 0 itself (a host program). */
+  stdin?(): Writable;
+  /** fd 0 reads `source` on the child's demand (kernel `attachStdin`); a pull input only. */
+  attachStdin?(source: InheritedStdin, fail: (error: unknown) => void): () => void;
   once(event: string | symbol, listener: Listener): unknown;
 }
 
-function forward(
-  source: ReadableSource,
-  target: WritableTarget,
-  handle: Pick<StdioHandle, 'once'>,
-  endTarget: boolean,
-): void {
+function forward(source: ReadableSource, target: WritableTarget, endTarget: boolean): () => void {
   const onData: Listener = (chunk) => {
     target.write(chunk);
   };
@@ -362,32 +460,60 @@ function forward(
   };
   source.on('data', onData);
   source.on('end', onEnd);
-  handle.once('close', cleanup);
+  return cleanup;
 }
 
 /** Node's inherited fd: the child reads the parent's stdin, which stays unread and unheld. */
-function forwardStdin(source: ReadableSource, target: WritableTarget, handle: StdioHandle): void {
-  const inherit = stdinInheritHook(source);
-  if (inherit === undefined) {
-    forward(source, target, handle, true);
+function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): void {
+  const inherited = inheritedStdin(source);
+  if (!handle.stdin) return;
+  const pipe = handle.stdin();
+  if (inherited && handle.attachStdin) {
+    // Bytes move on the child's reads only; its end withdraws a read in flight. The parent's fd
+    // failing (closed: EBADF) ends the child's input — declared: Node's child keeps its own fd 0.
+    const detach = handle.attachStdin(inherited, () => pipe.end());
+    handle.once('exit', detach);
+    handle.once('close', detach);
     return;
   }
-  const detach = inherit({
-    data: (chunk) => {
-      target.write(chunk);
-    },
-    end: () => {
-      target.end?.();
-    },
-  });
-  handle.once('close', detach);
+  let stopped = false;
+  const stopping = new AbortController();
+  let unsubscribe: (() => void) | undefined;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    stopping.abort();
+    unsubscribe?.();
+    unsubscribe = undefined;
+  };
+  const input = ownForwardedStdin(pipe, stop);
+  if (!source) {
+    input.end(); // 'ignore' is immediate EOF.
+    return;
+  }
+  handle.once('exit', stop);
+  handle.once('close', stop);
+  if (inherited) {
+    // Declared copy (no-COI: a port, no read demand): the parent's input moves ahead of the child.
+    void (async () => {
+      for (;;) {
+        const chunk = await inherited.read(stopping.signal, 64 * 1024).catch(() => null);
+        if (stopped) return;
+        if (chunk === null) return input.end();
+        input.write(chunk);
+      }
+    })();
+    return;
+  }
+  unsubscribe = forward(source, input, true);
+  // A synchronous data listener can kill the child during subscription.
+  if (stopped) unsubscribe();
 }
 
 export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): void {
-  if (plan.stdin) forwardStdin(plan.stdin, handle.stdin(), handle);
-  else if (!plan.expose[0]) handle.stdin().end?.(); // 'ignore': Node's /dev/null, EOF at once
-  if (plan.stdout) forward(handle.stdout(), plan.stdout, handle, false);
-  if (plan.stderr) forward(handle.stderr(), plan.stderr, handle, false);
+  if (!plan.expose[0]) forwardStdin(plan.stdin, handle);
+  if (plan.stdout) handle.once('close', forward(handle.stdout(), plan.stdout, false));
+  if (plan.stderr) handle.once('close', forward(handle.stderr(), plan.stderr, false));
 }
 
 /**
@@ -411,8 +537,12 @@ export function forkExecArgv(value: unknown): readonly string[] {
   ).execArgv;
 }
 
+/** A `node` child in its own Worker, whichever tier starts it. */
 export interface SpawnWorkerChildOptions {
-  readonly stdoutIsFile?: boolean;
+  /** The fds it shares with this process's terminal (`childTerminalOf`). */
+  readonly terminal?: NodeEntryTerminalBootstrap;
+  /** `args[0]` is a sh file (`$0` as spelled): the Worker runs it before any Node program. */
+  readonly sh?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   /** The fork's public IPC lane (`serialization`); `none` for a plain spawn. */
@@ -425,72 +555,4 @@ export interface SpawnWorkerChildOptions {
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };
-}
-
-const FILE_STDOUT_TERMINAL = {
-  stdinIsTTY: false,
-  stdoutIsTTY: false,
-  stdoutIsFile: true,
-  stderrIsTTY: false,
-  cols: 80,
-  rows: 24,
-} as const;
-
-/** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
-export function spawnWorkerChild(
-  command: string,
-  args: readonly string[],
-  options: SpawnWorkerChildOptions,
-): ProcessHandle {
-  const parent = activeChildProcessContext();
-  if (options.eval !== undefined) {
-    const cwd = buildChildExecutionPlan(parent.cwd, options.cwd).cwd;
-    const entry = buildConfiguredNodeEntryWorkerEntry({
-      kind: 'eval',
-      ...options.eval,
-      remoteFs: true,
-      ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
-    });
-    return globalProcessManager.spawnWorker(
-      command,
-      {
-        stdinMode: 'pull',
-        entry,
-        argv: [NODE_PROCESS_IDENTITY.execPath, ...args],
-        env: snapshotChildEnvironment(options.env, parent.env),
-        cwd,
-        serve: true,
-      },
-      parent.pid,
-      nodeChildSpawnOptions(cwd, parent.federated),
-    );
-  }
-  const plan = buildChildExecutionPlan(parent.cwd, options.cwd, args[0]);
-  if (plan.entryPath === undefined) throw new Error('child_process.spawn: missing Node entry path');
-  const entryPath = plan.entryPath;
-  const entry = buildConfiguredNodeEntryWorkerEntry({
-    kind: 'program',
-    bin: false,
-    remoteFs: true,
-    ipc: options.ipc,
-    nodeServe: true,
-    ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
-    ...(options.execArgv === undefined || options.execArgv.length === 0
-      ? {}
-      : { execArgv: options.execArgv }),
-  });
-  const spec: SpawnWorkerSpec = {
-    stdinMode: 'pull',
-    entry,
-    argv: ['rifty', entryPath, ...args.slice(1)],
-    env: snapshotChildEnvironment(options.env, parent.env),
-    cwd: plan.cwd,
-    serve: true,
-  };
-  return globalProcessManager.spawnWorker(
-    command,
-    spec,
-    parent.pid,
-    nodeChildSpawnOptions(plan.cwd, parent.federated),
-  );
 }

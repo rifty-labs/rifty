@@ -922,6 +922,7 @@
   var REQUEST = "rifty-sync-fs-request/v1";
   var PATH = "__rifty_sync_fs/";
   var TIMEOUT_MS = 3e4;
+  var ANSWERED_BY = { "Rifty-Sync-Fs": "v1" };
   function installSyncFsInterceptor(scope) {
     const prefix = new URL(PATH, scope.registration.scope).pathname;
     scope.addEventListener("message", (event) => {
@@ -929,9 +930,9 @@
       const source = event.source;
       const reply = event.ports[0];
       if (reply === void 0 || source === null || !("id" in source)) return;
-      reply.postMessage({
-        endpoint: new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope).href
-      });
+      const endpoint = new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope);
+      endpoint.searchParams.set("answers", "marked");
+      reply.postMessage({ endpoint: endpoint.href });
       reply.close();
     });
     scope.addEventListener("fetch", (event) => {
@@ -941,10 +942,16 @@
         (async () => {
           const [clientId, token, extra] = url.pathname.slice(prefix.length).split("/");
           if (!clientId || !token || extra !== void 0 || event.request.method !== "POST")
-            return new Response("invalid child filesystem route", { status: 400 });
+            return new Response("invalid child filesystem route", {
+              status: 400,
+              headers: ANSWERED_BY
+            });
           const client = await scope.clients.get(clientId);
           if (!client || client.type !== "window")
-            return new Response("child filesystem owner is unavailable", { status: 503 });
+            return new Response("child filesystem owner is unavailable", {
+              status: 503,
+              headers: ANSWERED_BY
+            });
           const bytes = new Uint8Array(await event.request.arrayBuffer());
           const channel = new MessageChannel();
           return await new Promise((resolve) => {
@@ -956,7 +963,8 @@
             const timer = setTimeout(
               () => settle(
                 new Response("child filesystem owner did not reply; mutation outcome unknown", {
-                  status: 504
+                  status: 504,
+                  headers: ANSWERED_BY
                 })
               ),
               TIMEOUT_MS
@@ -964,8 +972,11 @@
             channel.port1.onmessage = (reply) => {
               settle(
                 reply.data instanceof Uint8Array ? new Response(reply.data, {
-                  headers: { "Content-Type": "application/octet-stream" }
-                }) : new Response(String(reply.data?.error ?? "invalid owner reply"), { status: 502 })
+                  headers: { ...ANSWERED_BY, "Content-Type": "application/octet-stream" }
+                }) : new Response(String(reply.data?.error ?? "invalid owner reply"), {
+                  status: 502,
+                  headers: ANSWERED_BY
+                })
               );
             };
             client.postMessage(

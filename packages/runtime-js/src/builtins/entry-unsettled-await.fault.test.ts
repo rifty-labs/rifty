@@ -14,8 +14,10 @@ import {
 } from '../internal/event-loop-keepalive.ts';
 import { createModuleLoader } from '../module-loader/loader.ts';
 import { endUnsettledEntry, forgetEntryEvaluation } from './entry-unsettled-await.ts';
+import { loadBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
-import zlib from './zlib.ts';
+
+const zlib = loadBuiltin('zlib') as unknown as typeof import('node:zlib');
 
 afterEach(() => {
   forgetEntryEvaluation();

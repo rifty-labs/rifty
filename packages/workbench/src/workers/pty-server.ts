@@ -1,11 +1,12 @@
 /** Owner-side session actors for the owner-resident shell (ADR-0146). */
 
-import type {
-  ProcessExit,
-  Shell,
-  StdinReader,
-  TerminalResizeSource,
-  TerminalSize,
+import {
+  type ProcessExit,
+  type Shell,
+  type ShellCompletionResult,
+  TerminalLineDiscipline,
+  type TerminalResizeSource,
+  type TerminalSize,
 } from '@riftydev/shell';
 import type {
   OwnerPtyRunAdmission,
@@ -14,75 +15,11 @@ import type {
   PtyStream,
 } from '../glue/pty-protocol.ts';
 
-/**
- * Async stdin pipe fed by `pty:stdin` frames; `read()` resolves a queued chunk,
- * or `null` at EOF (mirrors the WASI `fd_read` model). Moved from
- * `terminal-manager.ts` — its sole owner is now this server (S2 drops the PAGE copy).
- */
-class StdinQueue implements StdinReader {
-  readonly #chunks: Array<{
-    readonly data: Uint8Array;
-    readonly ack: (error?: Error) => void;
-  }> = [];
-  readonly #readers: Array<(chunk: Uint8Array | null) => void> = [];
-  readonly #eofAcks: Array<(error?: Error) => void> = [];
-  #ended = false;
-  #aborted = false;
-
-  write(data: Uint8Array, ack: (error?: Error) => void): boolean {
-    if (this.#ended || this.#aborted) return false;
-    const reader = this.#readers.shift();
-    if (reader) {
-      reader(data);
-      ack();
-      return true;
-    }
-    this.#chunks.push({ data, ack });
-    return true;
-  }
-
-  read(): Promise<Uint8Array | null> {
-    const chunk = this.#chunks.shift();
-    if (chunk) {
-      chunk.ack();
-      return Promise.resolve(chunk.data);
-    }
-    if (this.#ended || this.#aborted) {
-      for (const ack of this.#eofAcks.splice(0)) ack();
-      return Promise.resolve(null);
-    }
-    return new Promise((resolve) => {
-      this.#readers.push(resolve);
-    });
-  }
-
-  end(ack: (error?: Error) => void): void {
-    if (this.#aborted) {
-      ack(new Error('ClosedHandleError: pty stdin is closed'));
-      return;
-    }
-    this.#eofAcks.push(ack);
-    if (this.#ended) return;
-    this.#ended = true;
-    if (this.#readers.length === 0) return;
-    for (const reader of this.#readers.splice(0)) reader(null);
-    for (const eofAck of this.#eofAcks.splice(0)) eofAck();
-  }
-
-  abort(error: Error): void {
-    if (this.#aborted) return;
-    this.#aborted = true;
-    this.#ended = true;
-    for (const chunk of this.#chunks.splice(0)) chunk.ack(error);
-    for (const ack of this.#eofAcks.splice(0)) ack(error);
-    for (const reader of this.#readers.splice(0)) reader(null);
-  }
-}
-
 interface RunState {
   readonly rid: string;
   readonly admission: OwnerPtyRunAdmission;
-  readonly stdin: StdinQueue;
+  /** The run's terminal (ADR-0619): stdin queue, echo, ISIG, raw/cooked. */
+  readonly stdin: TerminalLineDiscipline;
   readonly controller: AbortController;
   readonly terminal: MutableTerminalResizeSource;
   done?: Promise<void>;
@@ -144,6 +81,8 @@ export interface PtyServerDeps {
     slug: string;
     setup: 'instant' | 'from-scratch';
   }) => void | Promise<void>;
+  /** Make command files available for lookup by either launch or completion. */
+  readonly prepareShell?: (signal: AbortSignal) => Promise<void>;
   /** Await owner-side state publication after command settlement, before `pty:exit`. */
   readonly beforeExit?: () => void | Promise<void>;
 }
@@ -184,6 +123,7 @@ class PtySessionActor {
   #dimensions: TerminalSize = { cols: 80, rows: 24 };
   #active: RunState | null = null;
   #state: 'open' | 'closing' | 'closed' = 'open';
+  readonly #lifetime = new AbortController();
   #shutdownPromise: Promise<void> | undefined;
 
   constructor(sid: string, shell: Shell, deps: PtyServerDeps) {
@@ -222,13 +162,24 @@ class PtySessionActor {
     }
 
     this.#dimensions = { cols: frame.cols, rows: frame.rows };
+    // The run's terminal echoes past redirects and turns INTR into this run's abort.
+    const stdin = new TerminalLineDiscipline(
+      {
+        echo: (text) => this.#emitChunk(run, text, 'stdout', false),
+        interrupt: () => run.controller.abort(),
+        refuse: (message) => this.#emitChunk(run, message, 'stderr'),
+      },
+      frame.typedAhead,
+    );
+    // A run whose fd 0 is no terminal reads its input as a pipe: unechoed, unprocessed.
+    if (!frame.isTTY || frame.stdinIsTTY !== true) stdin.setRaw(true);
     const run: RunState = {
       rid: frame.rid,
       admission: Object.freeze({
         ptySid: this.#sid,
         ptyRid: frame.rid,
       }) as OwnerPtyRunAdmission,
-      stdin: new StdinQueue(),
+      stdin,
       controller: new AbortController(),
       terminal: new MutableTerminalResizeSource(this.#dimensions.cols, this.#dimensions.rows),
       stdinEnded: false,
@@ -348,25 +299,30 @@ class PtySessionActor {
     this.#run(rid)?.controller.abort();
   }
 
-  complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
+  async complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
     const unavailable = this.openError();
     if (unavailable !== undefined) {
       sendCompletionError(this.#deps, frame, unavailable);
-      return Promise.resolve();
+      return;
     }
-    return Promise.resolve()
-      .then(() => this.#shell.complete(frame.line, frame.cursor))
-      .then(
-        (result) =>
-          this.#deps.send({
-            type: 'pty:complete-result',
-            sid: this.#sid,
-            opId: frame.opId,
-            ok: true,
-            result,
-          }),
-        (error: unknown) => sendCompletionError(this.#deps, frame, error),
-      );
+    const { signal } = this.#lifetime;
+    let result: ShellCompletionResult | null;
+    try {
+      await this.#deps.prepareShell?.(signal);
+      // closeSession already rejected this request on the page.
+      if (signal.aborted) return;
+      result = this.#shell.complete(frame.line, frame.cursor);
+    } catch (error) {
+      if (!signal.aborted) sendCompletionError(this.#deps, frame, error);
+      return;
+    }
+    this.#deps.send({
+      type: 'pty:complete-result',
+      sid: this.#sid,
+      opId: frame.opId,
+      ok: true,
+      result,
+    });
   }
 
   close(opId: string): Promise<void> {
@@ -397,23 +353,32 @@ class PtySessionActor {
     let code = 0;
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
+    let unread: Uint8Array = new Uint8Array(0);
     try {
-      if (run.controller.signal.aborted) {
+      // A hang-up during preparation interrupts the line; a Stop keeps preparation's failure.
+      const interrupted =
+        run.controller.signal.aborted ||
+        (await this.#deps.prepareShell?.(run.controller.signal).then(
+          () => false,
+          (caught: unknown) =>
+            this.#shutdownPromise === undefined ? Promise.reject(caught) : true,
+        ));
+      if (interrupted) {
         code = 130;
         exit = { code: null, signal: 'SIGINT' };
       } else {
         const size = run.terminal.current();
-        const options = {
+        const result = await this.#shell.run(frame.line, {
           onChunk: (chunk: string, stream: PtyStream) => this.#emitChunk(run, chunk, stream),
           signal: run.controller.signal,
           isTTY: frame.isTTY,
           cols: size.cols,
           rows: size.rows,
           stdin: run.stdin,
+          ...(frame.isTTY && frame.stdinIsTTY === true ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
           awaitAbortSettlement: true,
-        };
-        const result = await this.#shell.run(frame.line, options);
+        });
         code = result.exitCode;
         exit = result.exit;
       }
@@ -426,6 +391,8 @@ class PtySessionActor {
       await this.#deps.beforeExit?.();
     } finally {
       if (this.#active === run) this.#active = null;
+      // The terminal's input outlives the run: the next prompt reads it (a hang-up already dropped it).
+      if (frame.isTTY && frame.stdinIsTTY === true) unread = run.stdin.takeUnread();
       run.stdin.abort(
         new Error(`ClosedHandleError: pty run ${this.#sid}/${frame.rid} settled before delivery`),
       );
@@ -440,6 +407,7 @@ class PtySessionActor {
       cwd: this.#shell.cwd,
       env: { ...this.#shell.envSnapshot() },
       ...(error === undefined ? {} : { error }),
+      ...(unread.length === 0 ? {} : { unread }),
     });
   }
 
@@ -447,7 +415,9 @@ class PtySessionActor {
     return this.#state === 'open' && this.#active?.rid === rid ? this.#active : undefined;
   }
 
-  #emitChunk(run: RunState, chunk: string, stream: PtyStream): void {
+  /** `note`: program output the discipline has not echoed itself (its column). */
+  #emitChunk(run: RunState, chunk: string, stream: PtyStream, note = true): void {
+    if (note) run.stdin.noteOutput(chunk);
     this.#deps.send({
       type: 'pty:chunk',
       sid: this.#sid,
@@ -482,10 +452,17 @@ class PtySessionActor {
   #shutdown(): Promise<void> {
     if (this.#shutdownPromise) return this.#shutdownPromise;
     this.#state = 'closing';
+    this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
+      try {
+        // Hang-up: reads end (EOF) before the wait, so a builtin blocked on input settles.
+        run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
+      } catch (error) {
+        failures.push(error); // a queued input's ack failed (transport): still wait + dispose
+      }
       try {
         await run?.done;
       } catch (error) {

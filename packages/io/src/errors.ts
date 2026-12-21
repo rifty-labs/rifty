@@ -12,12 +12,14 @@ export class NotImplementedError extends Error {
     const detail = hint ? ` (${hint})` : '';
     super(`Not implemented: ${feature}${detail}`);
     // Defined, not assigned: a guest's frozen `Error.prototype` makes `name` read-only there.
+    // Null prototype: a guest's `Object.prototype.get`/`set` adds no field.
     defineOwnProperty(this, 'name', {
+      __proto__: null,
       value: 'NotImplementedError',
       writable: true,
       enumerable: true,
       configurable: true,
-    });
+    } as PropertyDescriptor);
     this.feature = feature;
   }
 }

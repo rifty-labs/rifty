@@ -1,5 +1,7 @@
-import { type NodeNetworkFetch, NotImplementedError } from '@riftydev/io';
+import { type NodeNetworkFetch, NotImplementedError, primordials } from '@riftydev/io';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
+import { holdHostIo } from '../host-async-hold.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import type { BodyState, FetchClasses, RequestState } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
@@ -86,10 +88,14 @@ function uploadBytes(
   });
 }
 
+type HoldRead = () => (() => void) | undefined;
+
 function networkBody(
   source: ReadableStream<Uint8Array<ArrayBuffer>>,
   signal: AbortSignal,
   release: () => void,
+  processEnd?: AbortSignal,
+  holdRead?: HoldRead,
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   let abort: () => void;
@@ -100,7 +106,10 @@ function networkBody(
         const weakController = new WeakRef(controller);
         const weakReader = new WeakRef(reader);
         abort = () => {
-          weakController.deref()?.error(signal.reason);
+          // Undici substitutes AbortError for falsy reasons only on the response body.
+          weakController
+            .deref()
+            ?.error(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
           void weakReader
             .deref()
             ?.cancel(signal.reason)
@@ -112,16 +121,24 @@ function networkBody(
         if (signal.aborted) abort();
       },
       async pull(controller) {
+        // A full queue stops pulling. Only outstanding host reads keep a child alive.
+        const finish = holdRead?.();
         try {
           const { done, value } = await reader.read();
+          if (processEnd?.aborted) return;
           if (done) {
             controller.close();
             controller.byobRequest?.respond(0);
             release();
           } else controller.enqueue(value);
         } catch (error) {
+          if (processEnd?.aborted) return;
+          // A failed body has no buffered bytes left to abort. Drop the listener's Request.
+          signal.removeEventListener('abort', abort);
           controller.error(error);
           release();
+        } finally {
+          finish?.();
         }
       },
       async cancel(reason) {
@@ -135,7 +152,6 @@ function networkBody(
     },
     { highWaterMark: 65536 },
   );
-  installFetchPlatformBindings().trackBody(stream);
   return stream;
 }
 
@@ -170,7 +186,7 @@ export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetc
     );
     const referrer = transportReferrer(request);
     const url = request.urlList[request.urlList.length - 1] as URL;
-    return holdNetwork(async (release) => {
+    return holdNetwork(async (release, holdRead, end) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
       // Consume the real JS multipart/body bytes; native never re-encodes them.
@@ -194,27 +210,54 @@ export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetc
         referrer,
         referrerPolicy: request.referrerPolicy,
       });
-      return responseFromHost(response, url, signal, classes, release);
-    });
+      return responseFromHost(response, url, signal, classes, release, 'basic', end, holdRead);
+    }, requestObject);
   };
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
   return guestFetch;
 }
 
+// Only the Request owns Undici's controller strongly. Even the upload producer can
+// disappear during a stalled read, leaving no other root for the abort listener.
+const activeRequests = new (primordials.SafeSet as SetConstructor)<Request>();
+
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
-function holdNetwork(run: (release: () => void) => Promise<Response>): Promise<Response> {
-  ref();
+function holdNetwork(
+  run: (release: () => void, holdRead?: HoldRead, end?: AbortSignal) => Promise<Response>,
+  request?: Request,
+  lifetime?: 'socket',
+): Promise<Response> {
+  let child = lifetime ? undefined : sameRealmCallbacks();
+  const root = !lifetime && !child;
+  const end = child?.end;
+  if (root) ref();
+  if (request) activeRequests.add(request);
+  // The child can retire while a host operation is still pending.
+  const holdRead = child && (() => child && holdHostIo(child));
+  const headers = holdRead?.();
   let released = false;
   const release = (): void => {
     if (!released) {
       released = true;
-      unref();
+      if (request) activeRequests.delete(request);
+      end?.removeEventListener('abort', release);
+      headers?.();
+      child = undefined;
+      if (root) unref();
     }
   };
-  return run(release).catch((error) => {
-    release();
-    throw error;
-  });
+  end?.addEventListener('abort', release, { once: true });
+  if (end?.aborted) release();
+  return run(release, holdRead, end).then(
+    (response) => {
+      headers?.();
+      return response;
+    },
+    (error) => {
+      release();
+      throw error;
+    },
+  );
 }
 
 function responseFromHost(
@@ -224,10 +267,15 @@ function responseFromHost(
   classes: FetchClasses,
   release: () => void,
   type: 'basic' | 'cors' = 'basic',
+  processEnd?: AbortSignal,
+  holdRead?: HoldRead,
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
-  const stream = response.body === null ? null : networkBody(response.body, signal, release);
+  const stream =
+    response.body === null
+      ? null
+      : networkBody(response.body, signal, release, processEnd, holdRead);
   if (stream === null) release();
   return classes.fromInnerResponse(
     classes.makeResponse({
@@ -242,6 +290,18 @@ function responseFromHost(
   );
 }
 
+// A reused realm must end outstanding node:http requests with their process.
+// The host transport is aborted without delivering a later error to a dead guest.
+let processEnd: AbortSignal | undefined;
+export function openCommandHttp(): () => void {
+  const controller = new AbortController();
+  processEnd = controller.signal;
+  return () => {
+    processEnd = undefined;
+    controller.abort();
+  };
+}
+
 /**
  * Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref
  * owner. Keeps the host's `'cors'` type: `node:http` reads it to know CORS may
@@ -251,16 +311,62 @@ export function createNodeNetworkFetch(
   classes: FetchClasses,
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
-  return (url, init) =>
-    holdNetwork(async (release) => {
-      const response = await nativeFetch(url, init);
-      return responseFromHost(
-        response,
-        new URL(url),
-        init.signal ?? new AbortController().signal,
-        classes,
-        release,
-        response.type === 'cors' ? 'cors' : 'basic',
-      );
-    });
+  const transport: NodeNetworkFetch = (url, init, lifetime) =>
+    holdNetwork(
+      async (release, holdRead, childEnd) => {
+        // RegistrySocket owns both the loop ref and the exchange abort controller.
+        const end = lifetime ? undefined : processEnd;
+        const receive = (response: Response, finish: () => void) =>
+          responseFromHost(
+            response,
+            new URL(url),
+            init.signal ?? new AbortController().signal,
+            classes,
+            finish,
+            response.type === 'cors' ? 'cors' : 'basic',
+            end ?? childEnd,
+            holdRead,
+          );
+        if (!end) return receive(await nativeFetch(url, init), release);
+        const controller = new AbortController();
+        const abort = () => controller.abort(init.signal?.reason);
+        const close = () => {
+          done();
+          controller.abort();
+        };
+        const done = () => {
+          end.removeEventListener('abort', close);
+          init.signal?.removeEventListener('abort', abort);
+          release();
+        };
+        const response = await new Promise<Response>((resolve, reject) => {
+          end.addEventListener('abort', close, { once: true });
+          init.signal?.addEventListener('abort', abort, { once: true });
+          if (init.signal?.aborted) abort();
+          nativeFetch(url, { ...init, signal: controller.signal }).then(
+            (value) => {
+              if (!end.aborted) resolve(value);
+            },
+            (error) => {
+              if (!end.aborted) {
+                done();
+                reject(error);
+              }
+            },
+          );
+        });
+        return receive(response, done);
+      },
+      undefined,
+      lifetime,
+    );
+  return Object.assign(transport, {
+    loop: {
+      ref,
+      unref,
+      get processEnd() {
+        return processEnd;
+      },
+    },
+  });
 }

@@ -1,5 +1,6 @@
 import { type GitIdentity, type StatusEntry, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
+import { syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -107,7 +108,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = "original";\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -134,6 +135,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -144,6 +146,7 @@ describe('owner-resident Playground session tools', () => {
     const backgroundFailures: Error[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -191,7 +194,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -213,6 +216,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -227,6 +231,7 @@ describe('owner-resident Playground session tools', () => {
     const recordMutation = vi.fn(async (_kind: 'scm' | 'archive', _treeRevision: number) => {});
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -655,11 +660,17 @@ describe('owner-resident Playground session tools', () => {
     expect(frames).toHaveLength(beforeDuplicate);
 
     const closeRequestId = 'owner-close';
-    await service.handle({
+    expect(service.closing).toBe(false);
+    await service.handle({ type: 'workbench:playground-session-tools-draining' });
+    expect(service.closing).toBe(true);
+    await expect(call({ type: 'scm:refresh' })).resolves.toMatchObject({ type: 'scm:snapshot' });
+    const closing = service.handle({
       type: 'workbench:playground-session-tools-request',
       requestId: closeRequestId,
       operation: { type: 'close' },
     });
+    expect(service.closing).toBe(true);
+    await closing;
     expect(
       frames.find(
         (frame) =>
@@ -684,6 +695,7 @@ describe('owner-resident Playground session tools', () => {
     const failedRefreshes: Error[] = [];
     const failedService = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -785,7 +797,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -841,6 +853,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -858,6 +871,7 @@ describe('owner-resident Playground session tools', () => {
     });
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,
@@ -993,7 +1007,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = 1;\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -1007,6 +1021,7 @@ describe('owner-resident Playground session tools', () => {
     const vfsFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -1041,6 +1056,7 @@ describe('owner-resident Playground session tools', () => {
     const backgroundFailures: Error[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs: controlledProjectVfs,
@@ -1119,7 +1135,7 @@ describe('owner-resident Playground session tools', () => {
     write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
     write(owner.authority, SOURCE, 'export const value = "before import";\n');
 
-    const git = makeGit({ fs: vfsToGitFs(vfs), dir: PROJECT_ROOT });
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
     await git.init();
     await git.add('package.json');
     await git.add('src/main.ts');
@@ -1136,6 +1152,7 @@ describe('owner-resident Playground session tools', () => {
     const fatalFailures: Error[] = [];
     const projectVfs = createWorkbenchProjectVfs({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       authority: owner.authority,
       appliedMutations: owner.appliedMutations,
       packageMutations: packages.mutations,
@@ -1154,6 +1171,7 @@ describe('owner-resident Playground session tools', () => {
     const frames: OwnerPlaygroundSessionToolsFrame[] = [];
     const service = await createOwnerPlaygroundSessionTools({
       projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
       owner,
       packages,
       projectVfs,

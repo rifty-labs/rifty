@@ -163,6 +163,12 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
+a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an
+upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
+the hashed files as well makes each child process wait for one more round trip.
+
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
 files. Empty, dot, slash, backslash and NUL components reject before effects.
@@ -181,6 +187,32 @@ including restart. Expiry or Worker close rejects startup and terminates the
 Worker. Service-worker registration, guest execution and snapshot/install work
 have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
+
+Ready means the Worker can open, write files, install and apply a snapshot. What runs
+a Node program (module loader, Node's globals and builtins, the child's module) the
+Worker fetches from its start, beside opening; ready does not wait for it. The first
+`runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
+`open` or `applySnapshot` that starts before it lands; `fs` (the sandbox's or a project's)
+does not. `startupTimeoutMs` still binds
+it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
+has not landed by then (nor the QuickJS engine, where selected), each program call fails with
+`SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason: `runBin` and
+`startBin` reject, `project.run` settles as `failed` with it, `runtime.eval` resolves
+`ok: false` with it. `fs`, `install`, `open` and `applySnapshot` need none of it and keep
+working; the error names the recovery: `sandbox.restart()`.
+
+The Worker fetches the installer and the project command's code when first used. A
+file that fails to load stops the call before it writes, with the browser's reason:
+
+- an installer file: `toolchain.install` rejects; `npm install` in a project command
+  exits 1 with the reason on stderr. `open`, `runBin` and `startBin` read the saved
+  lockfile through one of these files and can reject too.
+- the project command's code: every `project.run` settles as `failed`.
+
+Chromium keeps the failure for the life of the Worker, so retry after
+`await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
+storage, a sandbox that has not finished an install, open or command restarts empty:
+write its files again in `beforeStart`.
 
 For CI-baked dependencies, use published `produceDependencySnapshot` from
 `@riftydev/workbench`, serve its archive and apply explicitly:
@@ -224,7 +256,7 @@ Only valid lock facts grant adapters; missing/corrupt dependencies or adapter
 bytes fail at actual use. Explicit install/apply is optional recovery after
 interruption, never an admission requirement or automatic retry.
 
-Update SDK and copied Worker together (protocol v6). Older Workers reject during
+Update SDK and copied Worker together (protocol v9). Older Workers reject during
 handshake. Errors retain ordinary Error receipts; `sandboxErrorKind(error)` from
 the SDK root discriminates known outcomes across Worker/package boundaries.
 Unknown failures return undefined; preserve their original name/message/cause.
@@ -239,6 +271,7 @@ Unknown failures return undefined; preserve their original name/message/cause.
 | restart-busy | Active restart has settled. |
 | registry-missing | Configure toolchain.registryUrl when creating the sandbox; a per-call host override does not connect shell installs. |
 | persistence | Clear native storage fault and inspect effects/live data before recovery; a failed receipt can already have applied writes. |
+| program-load | What runs a Node program did not load in this Worker; `sandbox.restart()` fetches it again. |
 
 Unreadable OPFS preload rejects: clear the native fault and recreate the sandbox.
 A permission/import timeout or hydration stall after admission is not occupied.
@@ -260,7 +293,8 @@ const sandbox = await opening; // Still waits for actual readiness.
 ```
 
 `SandboxOpening<T>` is a Promise with an early runtime.on view. No replay; attach
-before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready.
+before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready (what runs a
+program loads after it: Headerless toolchain).
 Native contention adds waiting-for-storage-writer with its cause before admission.
 Generic mode has no toolchain handshake phase.
 
@@ -268,13 +302,195 @@ Snapshot progress uses operation=snapshot and its existing request id (scoped to
 one Worker generation; reset at replacement). Phases: fetch(bytes,total?),
 entries(written,total), flush-cache(persisted,total), flush-payload(persisted,total).
 Entries count changed payload files/directories, excluding root/cache; same bytes
-write zero. Flush counts native pending watermark operations, not archive entries.
+write zero; a count arrives at each 1% of the total and once all are written. Flush
+counts native pending watermark operations, not archive entries; one count per commit
+(OPFS commits a batch of operations at once).
 Missing, content-encoded or CORS-hidden-encoding byte totals stay absent. No pending native writes
 means no flush-count event; failures never synthesize completion. These are separate
 operation counts, not a percentage of the whole opening. Dispose/restart cancels
 old requests; their late frames cannot update the replacement operation.
 
-### Registry connection for shell installs
+### One namespace across tabs
+
+A `storage.namespace` has one owner per origin; it cannot be taken, only released by
+its owner (ADR-0428). The replica writer guard is the lock; a waiting `createSandbox`
+polls it, unordered. A tab asks the owner to release over a `BroadcastChannel`, the
+owner answers busy or flushes and disposes, the asker opens. Host code, run as is by
+`tests/no-coi/namespace-handover.spec.ts`:
+
+<!-- namespace-holder recipe -->
+```js
+import { createSandbox, sandboxErrorKind } from '@riftydev/sdk';
+
+export function namespaceHolder(options, { isBusy = () => false, onReleased = () => {}, answerMs = 1000 } = {}) {
+  // Memory has no guard and keeps no files for the next tab.
+  if (options.storage?.persistence !== 'required') throw new Error("namespaceHolder needs storage.persistence 'required'");
+  const channel = new BroadcastChannel(`rifty-namespace:${options.storage.namespace}`);
+  let sandbox = null; // set only while this tab owns the namespace
+  let jobs = Promise.resolve(); // this tab's take() and release() calls, one at a time, each to its end
+  function queue(job) {
+    const run = jobs.then(job);
+    jobs = run.catch(() => {});
+    return run;
+  }
+  const release = () => queue(async () => {
+    const owned = sandbox;
+    if (owned === null) return 'free';
+    if (isBusy()) return 'busy'; // the host's own turn
+    sandbox = null; // nothing new starts on it
+    try {
+      await owned.fs.flush(); // refuses busy only during a project command
+    } catch (error) {
+      const kind = sandboxErrorKind(error);
+      if (kind !== undefined) {
+        sandbox = owned; // a refusal: this tab keeps it
+        return kind;
+      } // no kind: disposed, its Worker gone or replaced: nothing to keep
+    }
+    owned.dispose();
+    onReleased();
+    return 'released';
+  });
+  channel.onmessage = async ({ data }) => {
+    if (data.type === 'release' && sandbox !== null)
+      channel.postMessage({ type: await release(), id: data.id });
+  };
+  // Resolves once the answer is known; the job ends when its opening settles.
+  const take = () => new Promise((answered, failed) => queue(async () => {
+    if (sandbox !== null) return answered({ answer: 'owned' });
+    const answer = await ask();
+    if (answer !== 'released' && answer !== 'no-answer') return answered({ answer });
+    const opening = createSandbox(options); // waits for the guard
+    const settled = opening.then((opened) => { sandbox = opened; }, () => {});
+    answered({ answer, opening });
+    await settled;
+  }).catch(failed));
+  function ask() {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => done('no-answer'), answerMs);
+      const done = (type) => {
+        clearTimeout(timer);
+        channel.removeEventListener('message', onAnswer);
+        resolve(type);
+      };
+      const onAnswer = ({ data }) => data.id === id && data.type !== 'release' && done(data.type);
+      channel.addEventListener('message', onAnswer);
+      channel.postMessage({ type: 'release', id });
+    });
+  }
+  return { take, release, get sandbox() { return sandbox; } };
+}
+```
+
+`take()` answers `owned` (this tab already owns), `released` or `no-answer` (both with
+an `opening`), or `busy` (or another `sandboxErrorKind`: the owner keeps it) without
+opening anything; a refusal that arrives after `answerMs` comes too late, the tab has
+already opened. `no-answer` = no tab answered in time: the namespace is free, or its
+owner has no listener, is mid-release to another tab, has its own opening pending,
+is still in synchronous guest code (below), or its page is hung (frozen: not
+produced, see below). Its opening then gets the
+namespace or rejects at `startupTimeoutMs` (or 30 s, the guard's own deadline, if
+sooner), `occupied` when it was waiting for the guard. Two takers at once: the guard
+admits one, the other waits the same way. A started opening cannot be cancelled;
+meanwhile the tab can be admitted.
+For a non-`blob:` `workerUrl`, `opening.runtime.on` attached after `take()` resolves
+misses `worker-spawned` only.
+
+`release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
+`isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
+One tab's `take()` and `release()` calls, the release a request asks for included, run
+one at a time in call order, each to its end (a `take()` until its opening settles): a
+`take()` after a `take()` that opened answers `owned`, a `release()` after a `take()`
+releases what it opened, and a request that arrives while this tab's own opening is pending is
+not answered (`no-answer` above).
+A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
+`runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
+released on the next request or `release()`; until then `take()` answers `owned`: after
+an `exit` with `reason: 'error'`, call `release()`, then `take()`.
+The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
+`runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
+has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
+waits at the guard, `occupied` if the loop outlasts its deadline (above). The loop
+finishes, then release; a loop that never yields holds the namespace, and this tab's
+later calls, until its page goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
+
+The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
+only while a project command (`project.run`, its `npm install` included), a `project.fs`
+call or a resident's launch runs; not during `toolchain.install`, `runBin`,
+`runtime.eval` or a running resident from `startBin`: release kills what awaits I/O or
+timers there (the taker starts its own resident).
+Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
+back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
+answers; ending ownership with `release()`; the UI of a tab that released
+(`onReleased`); `isBusy` and `onReleased` that never throw (a throw rejects
+`release()` and leaves a request unanswered). A write in flight at `dispose()` rejects `WorkerTerminated` with unknown
+effects; `release()` flushes every write started before it.
+
+Measured 2026-12-20, Chromium 148.0.7778.96 headless, macOS, Apple M3 Pro, 20 files
+(spread, not a bound): flush of an idle owner < 1 ms; its `dispose()` → taker's
+`storage-admitted` 7–25 ms, resolved 18–36 ms; owner with a resident, a command or a
+write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded or
+navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
+`waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
+frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
+not produced: `Page.setWebLifecycleState` left the page running.
+
+### Original npm and npx (provisional, no COI)
+
+For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`
+unchanged on the page origin as `application/octet-stream`. The file is already
+gzip-compressed. Omit HTTP `Content-Encoding` so the browser delivers those gzip bytes.
+Use matching SDK and Worker assets.
+
+```ts
+const sandbox = await createSandbox({
+  requireCrossOriginIsolation: false,
+  serviceWorkerUrl: '/sw.js',
+  storage: { namespace: 'new-app', persistence: 'required' },
+  toolchain: {
+    workerUrl: '/assets/no-coi-toolchain-worker.js',
+    npmImageUrl: '/assets/npm-11.21.3.bin',
+    registryUrl: '/npm-registry',
+    registryOrigin, // public upstream origin served by the proxy
+  },
+})
+await sandbox.fs.writeFile('/app/package.json', '{"name":"app","private":true}')
+const app = sandbox.project({ root: '/app' })
+const result = await app.run('npm install express').completion
+```
+
+The first project command in each Worker loads and verifies the image (~3 MB transfer,
+12 MB decoded). Missing, corrupt or cancelled loads report an error without running
+the command. The next command can try again. Omit `npmImageUrl` to keep the default
+commands and fetch no image. The login environment sets `npm_config_registry` to
+the upstream origin (or the registry URL without mapping). Without a registry the
+login default is npm's offline mode. Loopback addresses belong to the guest.
+For a proxy on localhost, set `registryOrigin` to the public upstream origin. Explicit `env` replaces the login environment,
+including PATH. Normal npm configuration applies. These defaults do not restrict network access.
+
+`/usr/local/bin/npm` and `npx` link to the unmodified CLI. npm's files and links are
+read-only. Global installs share the sandbox's writable prefix. Lifecycle scripts run
+with guest permissions. Child processes need the rifty Service Worker: by default it
+controls the page at scope `/`. To keep it off the host's pages, pass
+`serviceWorkerScope: '/rifty/'` and serve `toolchain.workerUrl` under `/rifty/`;
+preview (`startBin`) then throws `NotImplementedError` unless that scope holds both
+the page and `/preview/`.
+The built-in client's native package substitutions do not apply.
+
+Use separate storage for client installations and snapshots. Original npm mode
+rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
+sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
+
+### Registry connection for default shell installs
+
+Set `toolchain.registryOrigin` beside `registryUrl` to route guest
+HTTP(S) requests for one public origin through that base, resolved on the page.
+Use an absolute HTTP(S) origin without credentials, path, query or fragment.
+Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
+The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
+It buffers audit uploads, omits browser credentials and referrer, and refuses
+credential headers and redirects.
 
 Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
@@ -311,18 +527,32 @@ await project.fs.rm('src/message.txt');
 `project` is immutable configuration. Each run gets fresh Shell cwd/env: the
 given `env` exactly, or without one the login env (`HOME=/home/rifty`,
 `USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`); cd
-changes subsequent segments of that call. Files persist. Every `node` shares the
-Worker's one JS realm: globals, builtin-module patches and state, intrinsics and
-`process` properties an earlier run left persist, and rifty's `__rifty` /
-`__riftyImport` globals are visible (compat process.md, "Shared realm across
+changes subsequent segments of that call. Files persist. Each `node` and
+`runBin` gets fresh stdout and stderr and restores own `process` properties
+on exit. Project commands get fresh stdin. In a retained Worker, `runBin`
+keeps the host stream fed by `runtime.writeStdin`. Replacing `process.stdin`
+lasts one invocation. Ending or destroying that stream affects later bins.
+
+A property that cannot
+be restored or a new or changed non-configurable global replaces the Worker
+after a successful flush. For example, loading `graceful-fs` directly or via
+ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
+see `exit` with reason `reset`, then `ready`, before `project.run` completes
+with `worker: 'replaced'`. The exit code, output and flushed files stand.
+Processes in one shell line still share the realm. If a flush fails or
+`runBin` throws before flushing, the live Worker keeps unsaved files and
+any locked changes until a command or `runBin` flushes successfully. The
+existing retirement rules for lost process identity and Error stack slots
+still apply (ADR-0601, ADR-0581).
+Configurable globals, builtin patches, intrinsics and nested state can persist
+across commands. Rifty's `__rifty` / `__riftyImport` globals are visible (compat process.md, "Shared realm across
 no-COI `node` invocations"). Relative file paths,
 cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands
 permits only exact names at Shell dispatch, including nested npm scripts.
 Background jobs are rejected before launch. Policy covers ordinary Node and
-installed-tool writes, not hostile JS. `npm install`/`add` inside `run` throws
-`NotImplementedError('sandbox.project.npm-install')`: install through
-`toolchain.install`; `npm run` reuses the installed tree.
+installed-tool writes, not hostile JS. By default, `npm install` uses the connected
+client registry described above. With `npmImageUrl`, npm and npx run from PATH.
 
 Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not
@@ -353,6 +583,29 @@ and persistence uncertainty. Console runtime.eval prints expression values and
 resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
 and the next `restart().unflushedWrites` are the durability report.
+
+Every `sandbox.fs` and `project.fs` method takes an optional `signal`
+(`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
+`writeFile(path, data, { signal })`, `rm(path, { recursive, signal })`,
+`flush({ signal })`, …). Abort means the caller stops waiting: the call rejects
+Node's `AbortError` (`code: 'ABORT_ERR'`, `cause` = the signal's reason) at once,
+or without sending anything if the signal is aborted before the operation is
+sent (`sandbox.fs` sends within the call; `project.fs` after its toolchain
+wait, so an abort in the same tick sends nothing). Abort does not stop a sent operation: the Worker completes it,
+so an aborted mutation may still be applied and persisted. Read the state back or `flush()` when you need to know.
+The Worker stays busy until that operation really ends, so right after an abort
+any `project.fs` or `project.run` call and any `sandbox.toolchain` call
+(`install`, `open`, `applySnapshot`, `runBin`, `startBin`) may reject
+`SandboxToolchainBusyError`; retry it. Its late outcome still counts toward the
+next `restart().unflushedWrites`. If an earlier `abort` listener on the same signal
+calls `stopImmediatePropagation()`, the call rejects `AbortError` only once the
+operation ends, never with its result.
+
+```ts
+const turn = new AbortController();
+const listing = project.fs.readdir('src', { signal: turn.signal });
+turn.abort(); // listing rejects AbortError now; the Worker is not terminated
+```
 
 This mode owns runtime, VFS, npm install, installed registry-twin admission, and bin
 execution in one Worker. `startBin` is package-generic; the requested port
@@ -405,5 +658,7 @@ Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload
 This is degraded: direct eval can reach host globals, fresh contexts see host
 globals, and cross-realm `instanceof` differs. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
-engine; it loads WASM before the first eval and retains selection on restart.
+engine; it loads WASM before the first program, not before ready (ADR-0620), and
+retains selection on restart. A failed load fails the `vm` call that needs it;
+`sandbox.restart()` loads it again.
 Generic runtime defaults remain unchanged (ADR-0383).

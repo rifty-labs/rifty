@@ -19,6 +19,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources } from '../internal/pending-imports.ts';
@@ -30,13 +31,16 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
-import { refreshRuntimeJsProcessBuiltin } from './index.ts';
+import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { importNodeMain } from './node-entry-main.ts';
+import { installPerformance } from './perf_hooks.ts';
 import {
   type UncaughtOrigin,
+  completeNodeProcessFatal,
   dispatchUncaughtException,
   fatalReportText,
   forgetNodeProcessFatal,
@@ -65,7 +69,7 @@ function publishMainModule(module: object): void {
 interface NodeEvalTerminalProcess {
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
-  exit(code: number): unknown;
+  terminateFatal(reason: unknown): unknown;
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
@@ -100,8 +104,10 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
-    exit(code) {
-      return reflectApplyPrimordial(exit, process, [code]);
+    terminateFatal(reason) {
+      const completed = completeNodeProcessFatal(process, reason);
+      if (completed !== null) return completed;
+      return reflectApplyPrimordial(exit, process, [1]);
     },
   };
 }
@@ -177,6 +183,21 @@ export function parseBinLauncherTarget(source: string): string | null {
   return m ? (m[1] as string) : null;
 }
 
+/**
+ * `.bin/<name>` as npm writes it: a link to the bin (ADR-0596). Linux execs the target by its
+ * shebang; a node one runs as `node <link>` (main resolved through the real path). Any other
+ * interpreter, or none (`sh` fallback), stays a loud gap.
+ */
+function binIsNodeLink(view: FsSync, path: string): boolean {
+  if (view.lstatSync(path).isSymbolicLink !== true) return false;
+  const head = utf8.decode(view.readFileRangeSync(path, 0, 256)).split('\n', 1)[0] as string;
+  if (head.startsWith('#!') && /\bnode\b/.test(head)) return true;
+  throw new NotImplementedError(
+    'runtime-js.bin-launcher',
+    `node_modules/.bin link to a non-node program: ${path} (${head.startsWith('#!') ? head : 'no shebang'})`,
+  );
+}
+
 export interface RunNodeProgramEntryOptions {
   readonly kind?: 'program';
   readonly vfs: FsSync;
@@ -186,7 +207,12 @@ export interface RunNodeProgramEntryOptions {
   /** `entryPath` is a `node_modules/.bin/<name>` launcher — run its target. */
   readonly bin?: boolean;
   /** Loader factory seam (tests inject; production uses the real loader). */
-  readonly createLoader?: (vfs: FsSync, opts: { cwd: string }) => ModuleLoader;
+  readonly createLoader?: (
+    vfs: FsSync,
+    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
+  ) => ModuleLoader;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -196,6 +222,8 @@ export interface RunNodeEvalEntryOptions {
   readonly source: string;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
@@ -217,6 +245,7 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   refreshRuntimeJsProcessBuiltin();
+  installPerformance();
   // A reused in-process process (no-COI) starts without a previous run's main.
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');
@@ -243,6 +272,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         cwd: opts.cwd,
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
+        ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
       }).run(opts.source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
@@ -276,7 +306,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
         );
         try {
-          const returned = terminalProcess.exit(1);
+          const returned = terminalProcess.terminateFatal(reason);
+          if (isRiftyProcessExit(returned)) return returned;
           throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
         } catch (error) {
           if (isRiftyProcessExit(error)) return error;
@@ -286,17 +317,22 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, { cwd: opts.cwd });
-  let entrySpecifier = opts.entryPath;
-  let preloading = true;
+  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+    cwd: opts.cwd,
+    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+  });
+  // Use the original resolution. Looking up a failed entry again can retry a download.
+  let origin: UncaughtOrigin = 'uncaughtException';
+  const onEsm = () => {
+    origin = 'unhandledRejection';
+  };
   try {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
     for (const preload of nodeStartupOptions().preloads) {
       requirePreload(loader, preload, opts.cwd);
     }
-    preloading = false;
-    if (opts.bin) {
-      const shim = utf8.decode(opts.vfs.readFileBytesSync(opts.entryPath));
+    if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
+      const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
       const target = parseBinLauncherTarget(shim);
       if (target === null) {
         // Loud, never a silent no-op: the shell resolved a shim we can't launch.
@@ -305,14 +341,19 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           `unrecognized node_modules/.bin launcher shim: ${opts.entryPath}`,
         );
       }
-      entrySpecifier = target;
       // Resolve the launcher target against the shim's own path, then run it.
-      const { namespace } = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
+      const { namespace } = await importNodeMain(
+        loader,
+        target,
+        opts.entryPath,
+        publishMainModule,
+        onEsm,
+      );
       const pending = exportedPromise(namespace);
       if (pending) await pending;
       return;
     }
-    await importNodeMain(loader, opts.entryPath, opts.entryPath, publishMainModule);
+    await importNodeMain(loader, opts.entryPath, opts.entryPath, publishMainModule, onEsm);
   } catch (err) {
     // A missing entry (`node ./nope.js`) or an uncaught nested-require miss
     // surfaces real Node's `Error: Cannot find module … { code, requireStack }`
@@ -324,9 +365,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
     // ADR-0445: Node delivers an entry throw to `uncaughtException`; a handled
     // one leaves the loop running.
-    const origin = preloading
-      ? 'uncaughtException'
-      : entryOrigin(loader, entrySpecifier, opts.entryPath);
     const outcome = dispatchUncaughtException(printed, origin);
     if (outcome.kind === 'handled') return;
     if (outcome.kind === 'exited') throw outcome.signal;
@@ -354,15 +392,5 @@ function requirePreload(loader: ModuleLoader, preload: string, cwd: string): voi
       'internal/preload',
       ['internal/preload'],
     );
-  }
-}
-
-/** Node reports an ES module entry's evaluation error with origin `unhandledRejection`. */
-function entryOrigin(loader: ModuleLoader, specifier: string, from: string): UncaughtOrigin {
-  try {
-    const kind = loader.resolver.resolve(specifier, { fromFile: from, esm: true }).kind;
-    return kind === 'esm' ? 'unhandledRejection' : 'uncaughtException';
-  } catch {
-    return 'uncaughtException';
   }
 }

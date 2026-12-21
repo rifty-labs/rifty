@@ -625,7 +625,7 @@ function registryRequests(urls: readonly string[]): readonly string[] {
   });
 }
 
-const NON_QUICKJS_HOST_WASM_BOOT_LEDGER = ['platform:sql.js/dist/sql-wasm.wasm'] as const;
+const NON_QUICKJS_HOST_WASM_BOOT_LEDGER = ['platform:@riftydev/net/sql.wasm'] as const;
 
 function nonQuickjsHostWasmLedger(urls: readonly string[]): readonly string[] {
   return urls.flatMap((url) => {
@@ -641,8 +641,8 @@ function nonQuickjsHostWasmLedger(urls: readonly string[]): readonly string[] {
       ) {
         return [];
       }
-      if (path.endsWith('/node_modules/sql.js/dist/sql-wasm.wasm')) {
-        return ['platform:sql.js/dist/sql-wasm.wasm'];
+      if (path.endsWith('/packages/net/vendor/sql-wasm.wasm')) {
+        return ['platform:@riftydev/net/sql.wasm'];
       }
       return [path];
     } catch {

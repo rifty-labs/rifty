@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
  * loud error a FRESH engine module hits against the stale glue memo.
  */
 
-const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm'));
+const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm'));
 
 describe('initSqliteEngineSync vs async init (ordered)', () => {
   it('throws loud while an async initSqliteEngine() is still PENDING', async () => {

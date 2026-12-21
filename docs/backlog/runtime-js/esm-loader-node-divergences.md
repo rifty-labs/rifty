@@ -4,7 +4,7 @@ status: draft
 title: The shared ES module loader resolves, shapes and reports several module forms unlike Node 24
 created: 2026-12-07
 why: with ES module files on in the isolate guest (ADR-0557, 2026-12-07) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
-sources: [packages/isolate-host/tests/esm-files-rows.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
+sources: [packages/isolate-host/tests/esm-files-rows.ts, tools/node-parity-runner/cases/modules/extensionless-file-format.case.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/interop.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
@@ -52,6 +52,31 @@ Loud (throws where Node loads, or Node's error under another text):
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) and `ERR_UNSUPPORTED_ESM_URL_SCHEME`
   (`import('nope:x')`) are `MODULE_NOT_FOUND`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
+- `node <file>` of an extensionless ESM-syntax file under `"type": "commonjs"` (2026-12-20, row
+  `extensionless ESM-syntax entry in a "type": "commonjs" package`): `ERR_REQUIRE_CYCLE_MODULE`,
+  exit 1. Node 24.16.0: nothing runs, exit 0 — the CommonJS loader detects ESM, its ES module
+  loader reads the scope's `commonjs` and returns the main's own still-empty CommonJS record
+  (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
+  `ERR_REQUIRE_CYCLE_MODULE` too.
+
+- an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
+  2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
+  runs the ES module once, `import()` fails `ERR_REQUIRE_CYCLE_MODULE` (a static edge:
+  `ERR_LEXER_ESM_SYNTAX`), a later `require` loads it; Node runs nothing, both fail
+  `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
+- a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
+  loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
+  Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
+- a replaced `.js` hook compiles an extensionless ESM-syntax file under `"type": "commonjs"`
+  (`m._compile(transformed, f)`), then `import()` of it (PR #971 review r3): `ERR_LEXER_ESM_SYNTAX`
+  (the namespace lexes the file's own ESM bytes); Node: `default` = the hook's `module.exports`
+  (`Object.keys` `['default', 'module.exports']`). A lexer-transparent file (`await 0;`) matches Node.
+- a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
+  file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is
+  `ERR_UNKNOWN_FILE_EXTENSION` (Node runs it as CommonJS; reviewer's run, not reproduced here).
+- `import` / `node <file>` of a dotfile named `.wasm` (Node: no extension, `"type"`'s rule):
+  `NotImplementedError('module-loader.wasm-import')` (`detectKind` tests the suffix, not Node's
+  `extname`); pre-existing as `wasm-import-gap.ts`.
 
 None blocks the PR's carriers (office `.mjs` programs, pdfkit 0.21.0, pdfmake 0.3.16, nanoid 5).
 

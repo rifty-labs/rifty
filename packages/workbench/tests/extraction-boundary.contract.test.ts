@@ -381,8 +381,29 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 175 → 176 (ADR-0586 §Presets): first-install lockfile root check, shared by define and owner admission.
     // 176 → 177 (PR #651): one byte-exact base64 helper replaces three copies in glue.
     // 177 → 178: glue/brotli-in-turns.ts, the producer's Brotli in steps with a turn between.
-    // 178 → 179 (ADR-0595): workers/node-entry-main.ts — the program off the entry's top-level await.
-    expect(packageProductionFiles).toHaveLength(179);
+    // 178 → 184: link realm, owner VFS view, tree-image links, no-COI recovery tree, glue VFS
+    // entries (ADR-0596); workers/node-entry-main.ts — the program off the entry's top-level await
+    // (ADR-0595).
+    // 184 → 186 (ADR-0599): workers/project-revision-reach.ts (Files frame reach, helpers moved out
+    // of the ratcheted workbench-project-vfs.ts), workers/scm-revision-reach.ts.
+    // 186 → 187 (PR #842): workers/owner-page-ipc.ts, shared by kernel and owner bootstrap.
+    // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
+    // 188 → 189 (ADR-0615): glue/sqlite-owner.ts owns SQLite handles across Workers.
+    // 189 → 190 (ADR-0615): glue/sqlite-files.ts maps SQLite paths to the owner.
+    // 190 → 191: workers/no-coi-install-claims.ts, what only an install fetches.
+    // 191 → 193: workers/no-coi-child-entry.ts, the child's own graph behind the shared Worker entry;
+    // workers/no-coi-project-shell.ts, the shell that graph and the owner's share.
+    // 193 → 195 (ADR-0614): no-COI twin preparation in the owner and rules shared with children.
+    // 195 → 196 (ADR-0618): workers/node-entry-sh.ts, a sh file's process before its exec'd node.
+    // 196 → 197 (ADR-0620): workers/no-coi-owner-program.ts, what the no-COI owner fetches beside opening.
+    // 197 → 198: workers/no-coi-saved-toolchain.ts, a saved open and runBin without the installer.
+    // 198 → 201 (ADR-0622): workers/no-coi-owner-core.ts and no-coi-program-core.ts, the no-COI owner
+    // and its program without their lists; workers/no-coi-owner-composition.ts, what they run with.
+    // 201 → 203: glue/pty-run-result.ts (a run's result and unread bytes, out of the ratcheted
+    // pty-client.ts), workbench/project-terminal-deferred.ts (out of project-terminal.ts, ≤ 800).
+    // 203 → 204: workers/no-coi-net.ts, net as a value the no-COI program module lists.
+    // 204 → 205 (ADR-0624): glue/npm-script-env.ts, the env the built-in npm gives a script.
+    expect(packageProductionFiles).toHaveLength(205);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

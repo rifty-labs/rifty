@@ -1,6 +1,7 @@
 /** Read-only claim, manifest/lock and durability-report classification (ADR-0261). */
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import { type FsSync, type PersistFailureReport, type Vfs, joinPath } from '@riftydev/vfs';
+import type { FsSync, PersistFailureReport, Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import {
   type InstallStamp,
   effectiveDepsFromPackageJsonText,

@@ -13,6 +13,7 @@
  *   - Preview-protocol addressing primitives (`PREVIEW_PREFIX_RE`,
  *     `PREVIEW_LOCAL_HOST`, `synthesizePreviewUrl`, `parsePreviewPath`) —
  *     see ADR-0036.
+ *   - `ProcessExit` and its numeric shell status (`shellCommandExitCode`).
  *
  * Higher layers re-export these through their Node-shape adapters (e.g.
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
@@ -25,7 +26,8 @@ export {
   kEnhanceStackBeforeInspector,
   retireEventEmitterListeners,
 } from './event-emitter.ts';
-export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsShared } from './events/bindings.ts';
+export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,
   type SafeMapLike,
@@ -49,6 +51,14 @@ export {
   isMarkedAsUntransferable,
   markAsUntransferable,
 } from './untransferable.ts';
+export {
+  kCloneable,
+  kDisallowCloneAndTransfer,
+  kTransferable,
+  markAsUncloneable,
+  markTransferMode,
+  transferModeOf,
+} from './transfer-mode.ts';
 export type { Buffer as BufferType, BufferLike, Encoding } from './buffer.ts';
 // ADR-0082: zero-copy bytes→string decode on the public surface. Lets text
 // reads (e.g. runtime-js fs) skip the throwaway full-buffer Buffer.from copy.
@@ -79,6 +89,9 @@ export {
   isWritable,
   isErrored,
   isDisturbed,
+  bindChildPipeCallback,
+  pipeTask,
+  rootStreamTick,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,
@@ -88,9 +101,16 @@ export {
   type DuplexOptions,
   type DuplexFromWebOptions,
   type TransformOptions,
-} from './streams/index.ts';
+  createHostStreams,
+  bindRootStreams,
+  browserWebStreams,
+} from './streams/host.ts';
+// Node's lib/zlib.js on a core (`createNodeZlib`): `@riftydev/io/internal/zlib`, which only what
+// composes zlib imports (ADR-0616); a value re-exported here would load beside the stream core.
+export type { NodeZlibCore } from './streams/zlib.ts';
 export {
   admitPool,
+  admitTask,
   admitTick,
   deferPool,
   deferTask,
@@ -100,12 +120,32 @@ export {
 } from './deferral.ts';
 export {
   registerBuiltin,
+  registerBuiltins,
+  createHttpBuiltins,
+  registerHttpBuiltinFactory,
+  registerHttpTls,
+  connectHttpTls,
+  delegatesDns,
+  noteDnsLookup,
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,
+  type BuiltinGroup,
 } from './builtin-registry.ts';
+// ADR-0621: the group an entry lists for a capability it leaves out.
+export {
+  childProcessAbsent,
+  netAbsent,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+  workerThreadsAbsent,
+  zlibAbsent,
+} from './absent-builtins.ts';
+// ADR-0623: per builtin, the names Node 24.16 exports; each links, one rifty lacks as `undefined`.
+export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,
@@ -116,11 +156,26 @@ export {
   synthesizePreviewUrl,
   parsePreviewPath,
 } from './preview-protocol.ts';
-export { HOST_BROADCAST_CHANNEL, openHostBroadcastChannel } from './host-broadcast-channel.ts';
+export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
+export {
+  HOST_BROADCAST_CHANNEL,
+  channelNameFor,
+  openHostBroadcastChannel,
+} from './host-broadcast-channel.ts';
+export {
+  inheritPageHeapSizeLimit,
+  inheritedPageHeapSizeLimit,
+  pageHeapSizeLimitForWorker,
+} from './host-heap-limit.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
+  bindHostFetch,
+  createHostResponse,
+  decompressHost,
   fetchHost,
+  gzipHost,
   fetchNodeNetwork,
+  nodeNetworkLoop,
   type NodeNetworkFetch,
 } from './host-fetch.ts';

@@ -10,20 +10,32 @@
  * User accepted this rebaseline 2026-12-09; size reduction is the user's, later (sandbox
  * capability atomicity) — no trimming or size mechanism now.
  * artifact    cleaned min/gzip    reintroduced io/compiler leak min/gzip
- * main        96062/30047       204107/62717
+ * main        50543/17144       278888/90484
  * sw          17339/6094        125502/38769
  * generic     1084915/333426    4637393/1354725
  * toolchain   1219763/379215    4772082/1400345
  * Ceilings: cleaned ×1.5 rounded up to 1000 B; every remeasured leak crosses both.
+ * 2026-12-17, main only: the page's eager graph lost the VFS backends (114301/35707 B at 1051f1db3 →
+ * 50543/17144 B at 1ff23ebdc); the old ceiling would have let them back in.
  * Previous rebaseline 2026-09-13 @db50e46b2 (PR #299 follow-up); lazy default-vfs entry kept.
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
+ * 2026-12-18, toolchain only (ADR-0620): ready does not wait for what runs a program; the cap
+ * covers the start set (what ready waits for). Cleaned 1219763/379215 → 479662/150508 B (PR
+ * 6ff78b209 on main c8aa3033a); ×1.5 cap. The runner, asked for beside opening before ready,
+ * 1176270/390061 B: start set + runner 1655932/540569 B keeps main's cap on all the owner loads
+ * at boot, 1830000/569000. The leak (4772082/1400345) crosses both.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
-  main: { min: 145_000, gzip: 46_000 },
+  main: { min: 76_000, gzip: 26_000 },
   sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 501_000 },
+  toolchain: { min: 720_000, gzip: 226_000 },
+};
+
+/** Start set + what runs a program, both fetched at every boot (ADR-0620). */
+export const CLIENT_BUNDLE_BOOT_BUDGETS = {
   toolchain: { min: 1_830_000, gzip: 569_000 },
 };
 
@@ -44,10 +56,24 @@ export function assertClientBundleBudgets(report, boot) {
       else if (bytes > ceiling) failures.push(`${name}: ${metric} ${bytes} B exceeds ${ceiling} B`);
     }
     if (!['generic', 'toolchain'].includes(name)) continue;
+    // What runs a program (ADR-0620): fetched at every start beside opening, not awaited by ready.
+    const runner = row.runner?.eager ?? [];
+    const withRunner = CLIENT_BUNDLE_BOOT_BUDGETS[name];
+    if (withRunner !== undefined && row.runner === undefined)
+      failures.push(`${name}: missing runner`);
+    else if (withRunner !== undefined) {
+      for (const [metric, ceiling] of Object.entries(withRunner)) {
+        const bytes = row[metric] + row.runner[metric];
+        if (bytes > ceiling)
+          failures.push(`${name}: start set + runner ${metric} ${bytes} B exceeds ${ceiling} B`);
+      }
+    }
     if (!Array.isArray(row.compiler) || row.compiler.length === 0)
       failures.push(`${name}: missing compiler provenance`);
     else if (row.compiler.some((path) => row.eager.includes(path)))
       failures.push(`${name}: TypeScript compiler in eager graph`);
+    else if (row.compiler.some((path) => runner.includes(path)))
+      failures.push(`${name}: TypeScript compiler in what runs a program`);
     const observations = boot.rows.filter((observation) => observation.name === name);
     if (observations.length === 0) failures.push(`${name}: missing browser boot observation`);
     const observedJs = new Set(
@@ -56,7 +82,8 @@ export function assertClientBundleBudgets(report, boot) {
       ),
     );
     for (const path of observedJs) {
-      if (!row.eager.includes(path)) failures.push(`${name}: unaccounted boot JS ${path}`);
+      if (!row.eager.includes(path) && !runner.includes(path))
+        failures.push(`${name}: unaccounted boot JS ${path}`);
     }
   }
   if (failures.length) throw new Error(`Client bundle budget failed:\n${failures.join('\n')}`);

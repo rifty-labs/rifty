@@ -126,7 +126,7 @@ run(0);
 // Rows where Node v24.16.0 races (`node main.js`, one process at a time; idle, beside 13 busy loops,
 // and on a stalled core: `taskset -c 0` beside a spinner there): its stdout keeps `text` in every
 // measured run, asserted of live Node and of rifty (`nodeInvariant`); rifty's outcome is pinned
-// (node-file-pins.json).
+// (node-file-pins.json), or only its invariant where rifty races too (pin "invariant").
 
 // The thread's message (its port) and its fatal error (the Worker's internal port) cross on two
 // ports, or the termination drops the error. Idle 160: 134 no 'error', 24 message first, 2
@@ -165,8 +165,33 @@ const THREAD_LISTENERS: Invariant = {
       : THREAD_LISTENERS.text,
 };
 
+// Node v24.16.0: parentPort → kPublicPort, ERROR_MESSAGE → kPort. kOnExit drains both before
+// 'exit'. Error first in the three pairs below: 3/4/3 of 160 without added load, 32/36/23 of
+// 160 sharing one core with a spinner. COI carries both on one control port, message first.
+const ERROR_ORDER: Invariant = {
+  text: "each Worker's exact events before its exit, only its message and error may cross",
+  broken: (stdout) => {
+    const postAndThrow = (kind: string, message: string, error: string) => {
+      const posted = `${kind} message ${message}\n`;
+      const failed = `${kind} error Error true [object Error] "Error" "${error}"  - "Error: ${error}"\n`;
+      const events = stdout.includes(failed + posted) ? failed + posted : posted + failed;
+      return `${events}${kind} exit 1`;
+    };
+    const expected = `${postAndThrow('post-then-throw', 'before', 'after post')}
+${postAndThrow('in-message-handler', 'got', 'in handler')}
+post-uncloneable-caught message still open DataCloneError
+post-uncloneable-caught exit 0
+${postAndThrow('post-getter-throws-caught', 'still open getter boom', 'fatal after')}
+post-getter-throws error Error true [object Error] "Error" "getter boom"  - "Error: getter boom"
+post-getter-throws exit 1
+`;
+    return stdout === expected ? null : `${ERROR_ORDER.text}\n${stdout}`;
+  },
+};
+
 /** Each racing row's invariant check, by program name. */
 export const workerErrorInvariants: ReadonlyMap<string, Invariant> = new Map([
+  ['worker-error-order', ERROR_ORDER],
   ['worker-error-terminate-race', TERMINATE_RACE],
   ['worker-error-thread-listeners', THREAD_LISTENERS],
 ]);
@@ -232,13 +257,16 @@ if (process.argv[2] === 'disconnect') process.disconnect();
     ],
     true,
   ),
-  row('worker-error-order', [
-    'post-then-throw',
-    'in-message-handler',
-    'post-uncloneable-caught',
-    'post-getter-throws-caught',
-    'post-getter-throws',
-  ]),
+  {
+    ...row('worker-error-order', [
+      'post-then-throw',
+      'in-message-handler',
+      'post-uncloneable-caught',
+      'post-getter-throws-caught',
+      'post-getter-throws',
+    ]),
+    nodeInvariant: ERROR_ORDER.text,
+  },
   {
     ...row('worker-error-thread-listeners', [
       'exit-listener-code',
@@ -315,7 +343,10 @@ run(0);
   },
   {
     // terminate() at the thread's first message, the thread throwing after it: Node's 'error'
-    // races the termination (`TERMINATE_RACE`).
+    // races the termination (`TERMINATE_RACE`). COI races inside it too (pin "invariant", not a
+    // new exact outcome). Owner on a starved core (`taskset -c 0` beside a spinner), 100 runs each,
+    // no 'error' / message first: main 99ea1ba5d 100/0; PR #888 91/9; #888 with main's
+    // `node-entry.ts` (re-resolves the thrown entry, a sync read the owner serves) 100/0.
     name: 'worker-error-terminate-race',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');

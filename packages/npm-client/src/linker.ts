@@ -10,14 +10,15 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
-import { type Vfs, joinPath, normalizePath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   type RegistryShadowEmbeddedSource,
   type ShadowSubstitutionLockfileTrace,
   type ShadowSubstitutionPlan,
-  createShadowSubstitutionLockfileTrace,
   registryAcquisitionInstallPath,
 } from './internal/shadow/planner.ts';
+import { recordShadowSubstitutionPlan } from './internal/shadow/runtime-tier.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 
@@ -27,6 +28,8 @@ export interface ResolvedPackage {
   name: string;
   version: string;
   files: Record<string, Uint8Array>;
+  /** File modes other than a fresh file's 0o644, by `files` key (ADR-0596). */
+  modes?: Readonly<Record<string, number>>;
   /** Direct dependencies (already resolved transitively elsewhere). */
   dependencies: Record<string, string>;
   /** Raw npm package `bin` metadata. */
@@ -283,8 +286,15 @@ export async function linkInstallPackageFiles(
     );
     checkpoint();
     if (failures.length > 0) throw failures[0];
+    for (const [entryPath, mode] of Object.entries(pkg.modes ?? {})) {
+      await vfs.chmod(joinPath(target, entryPath), mode);
+      checkpoint();
+    }
   }
 }
+
+/** bin-links `fixBin`: `0o777 & ~umask` on each linked bin's target. */
+const EXEC_MODE = 0o755;
 
 const shimEncoder = new TextEncoder();
 
@@ -301,14 +311,18 @@ export async function linkInstallPackageBins(
     checkpoint();
     // Existence check: a manifest pointing at a file the tarball lacks fails
     // loudly here rather than at first exec.
-    await vfs.readFile(joinPath(root, claim.nodeModulesDir, claim.owner, claim.target));
+    const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+    await vfs.readFile(targetPath);
     checkpoint();
-    // Launcher shim, NOT a byte copy (ADR-0050: no symlinks). A copy breaks the
-    // moment the bin does a relative require/import (vite's bin/vite.js loads
-    // '../dist/...'): relative resolution must happen at the REAL file's path.
-    // Dynamic import() loads both CJS and ESM targets.
+    await vfs.chmod(targetPath, EXEC_MODE);
+    checkpoint();
+    // Launcher shim, NOT a byte copy: a copy breaks the moment the bin does a relative
+    // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
+    // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     const shim = `#!/usr/bin/env node\nimport('../${claim.owner}/${claim.target}');\n`;
-    await vfs.writeFile(joinPath(binDir, claim.command), shimEncoder.encode(shim));
+    const shimPath = joinPath(binDir, claim.command);
+    await vfs.writeFile(shimPath, shimEncoder.encode(shim));
+    await vfs.chmod(shimPath, EXEC_MODE);
     checkpoint();
   }
 }
@@ -481,41 +495,6 @@ export function buildPreparedInstallLockfile(
   const lockfile = buildPreparedLockfile(rootName, rootVersion, packages, rootDependencyMaps);
   appendRegistryShadowEmbeddedSources(lockfile, plan, embeddedSources);
   return recordShadowSubstitutionPlan(lockfile, plan);
-}
-
-/** One receipt writer for installs and current-catalog tier projection. */
-export function recordShadowSubstitutionPlan(
-  lockfile: Lockfile,
-  plan: ShadowSubstitutionPlan,
-): Lockfile {
-  if (!Object.isFrozen(plan) || !Object.isFrozen(plan.substitutions)) {
-    throw new TypeError('trusted installer shadow plan invariant failed');
-  }
-  for (const substitution of plan.substitutions) {
-    const recipe = builtinRecipeById(substitution.substitutionId, substitution.trigger.version);
-    if (!recipe) {
-      throw new NotImplementedError(
-        `shadow-registry.substitutionRecipe.${substitution.substitutionId}`,
-      );
-    }
-    let entry = lockfile.packages[substitution.materialization.installPath];
-    if (!entry) {
-      entry = { version: substitution.materialization.version };
-      lockfile.packages[substitution.materialization.installPath] = entry;
-    } else if (entry.version !== substitution.materialization.version) {
-      throw new TypeError(`shadow substitution ${substitution.substitutionId} entry drifted`);
-    }
-    if (Object.keys(recipe.materialization.bin).length === 0) Reflect.deleteProperty(entry, 'bin');
-    else entry.bin = { ...recipe.materialization.bin };
-    entry.riftyShadowRecipe = substitution.substitutionId;
-  }
-  if (plan.substitutions.length === 0) return lockfile;
-  return {
-    ...lockfile,
-    rifty: {
-      shadowSubstitutions: createShadowSubstitutionLockfileTrace(plan, lockfile),
-    },
-  };
 }
 
 function appendRegistryShadowEmbeddedSources(

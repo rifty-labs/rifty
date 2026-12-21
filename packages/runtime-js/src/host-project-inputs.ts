@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal/pure';
 import type { FsOperation, ToolchainCommandInput, ToolchainProjectOptions } from './protocol.ts';
 
 function record(

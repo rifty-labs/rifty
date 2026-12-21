@@ -27,15 +27,16 @@
  */
 
 import {
+  type WorkerProcessHandle,
   globalProcessManager,
   observeProcessTerminalOutcome,
   readKernelProcessSpec,
 } from '@riftydev/kernel';
 import {
   buildConfiguredNodeEntryWorkerEntry,
+  getConfiguredNodeEntryWorkerUrl,
   nodeChildSpawnOptions,
 } from '../builtins/node-entry-runtime-config.ts';
-import { getNodeEntryWorkerUrl } from '../builtins/node-entry-url.ts';
 
 /**
  * What the handler hands the runner: the resolved script PATH (in the owner /
@@ -46,9 +47,30 @@ import { getNodeEntryWorkerUrl } from '../builtins/node-entry-url.ts';
 export interface NodeEntryRunSpec {
   /** Absolute VFS path of the `node <script>` entry. */
   readonly entryPath: string;
+  /** Omitted: empty private pipe. External fd 0 stays on its existing, unconnected route. */
+  readonly input?: Uint8Array | 'external';
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
+}
+
+// Early close can reject a tail Node buffered (backlog: runtime-js/exec-sync-failure-error-shape).
+// Read the writer's failure at child settlement, even if 'error' is still queued.
+export function endExecSyncInput(
+  child: WorkerProcessHandle,
+  input: NodeEntryRunSpec['input'],
+): (() => Error | null) | undefined {
+  if (input === 'external') return;
+  const stdin = child.stdin();
+  const inputError = () => {
+    const error: NodeJS.ErrnoException | null = stdin._writableState.errored;
+    return error?.code === 'EPIPE' ? null : error;
+  };
+  stdin.once('error', () => {
+    if (inputError()) child.kill('SIGTERM');
+  });
+  stdin.end(input);
+  return inputError;
 }
 
 /** Captured stdout bytes and child exit code the runner resolves with. */
@@ -99,7 +121,7 @@ export function buildRecursiveWorkerEnv(
  */
 export function makeRecursiveRunner(): NodeEntryRunner {
   return (spec, context) => {
-    const url = getNodeEntryWorkerUrl();
+    const url = getConfiguredNodeEntryWorkerUrl();
     if (url === null) {
       // Loud, never a silent empty-mirror child: a `kind:'url'` node-entry child
       // needs the bootstrap worker URL. Reachable only from a realm that serves
@@ -136,6 +158,7 @@ export function makeRecursiveRunner(): NodeEntryRunner {
     if (nested.kind !== 'worker') {
       throw new Error('recursive-runner: expected a Worker process handle');
     }
+    const inputError = endExecSyncInput(nested, spec.input);
     const chunks: Uint8Array[] = [];
     nested.stdout().on('data', (data) => {
       if (data instanceof Uint8Array) chunks.push(data);
@@ -157,6 +180,11 @@ export function makeRecursiveRunner(): NodeEntryRunner {
       observeProcessTerminalOutcome(nested, (outcome) => {
         if (outcome.kind === 'peererror') {
           reject(outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error)));
+          return;
+        }
+        const failure = inputError?.();
+        if (failure) {
+          reject(failure);
           return;
         }
         queueMicrotask(() => {

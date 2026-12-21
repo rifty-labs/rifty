@@ -35,6 +35,9 @@ also destroy the resize/process-control transport.
   Unsupported pull/raw surfaces (`readable`, `read`, `pipe`, async iteration,
   `setRawMode`, byte backpressure/line discipline) remain loud
   `NotImplementedError` gaps.
+
+  > **Superseded in part (2026-12, ADR-0619):** terminal stdin is a Node TTY
+  > with a line discipline and `setRawMode`; acks follow terminal acceptance.
 - Logical IPC disconnect and stdin EOF close their logical channels only; the
   physical process-control channel remains until process exit.
 

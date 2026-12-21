@@ -1,0 +1,1 @@
+- No-COI restores own process descriptors and prototypes of `process` and `process.chdir` between invocations. A changed non-configurable global requests Worker replacement.

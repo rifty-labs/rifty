@@ -1,3 +1,4 @@
+import { gzipHost } from '@riftydev/io';
 import {
   type InstallResult,
   type Lockfile,
@@ -192,10 +193,10 @@ export async function produceDependencySnapshot(
   const archive =
     contentEncoding === 'br'
       ? await brotliInTurns(tar, 11)
-      : await drainByteStreamBounded(
-          new Blob([tar]).stream().pipeThrough(new CompressionStream('gzip')),
-          { label: 'dependency snapshot compression', maxBytes: DEFAULT_ASSET_MAX_BYTES },
-        );
+      : await drainByteStreamBounded(gzipHost(tar), {
+          label: 'dependency snapshot compression',
+          maxBytes: DEFAULT_ASSET_MAX_BYTES,
+        });
   if (archive.byteLength > DEFAULT_ASSET_MAX_BYTES)
     throw new Error(`Dependency snapshot exceeds ${DEFAULT_ASSET_MAX_BYTES} encoded bytes`);
   return Object.freeze({

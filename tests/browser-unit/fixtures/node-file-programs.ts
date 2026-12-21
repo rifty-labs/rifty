@@ -60,6 +60,10 @@ import {
 } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
 import { CORPUS as IMPORT_BINDING_CORPUS } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts';
 import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
+import {
+  TLA_DECLARATION_END_ENTRY,
+  TLA_DECLARATION_END_FILES,
+} from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
@@ -68,9 +72,12 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -82,6 +89,7 @@ import { workerErrorInvariants, workerErrorPrograms } from './worker-error-progr
 import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts';
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
+import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -256,6 +264,16 @@ module.exports = { main };
     argv: ['main.js'],
   },
   {
+    // A bin without an extension in a "type": "module" package (TypeScript 7's `bin/tsc` shape).
+    name: 'entry-extensionless-module-scope',
+    files: {
+      'tool/package.json': '{"type":"module"}',
+      'tool/cli':
+        '#!/usr/bin/env node\nimport { basename } from "node:path";\nconsole.log(basename(import.meta.filename), typeof require, import.meta.main);\n',
+    },
+    argv: ['tool/cli'],
+  },
+  {
     name: 'require-cache-reload',
     files: {
       'main.js': `let first = require('./counter');
@@ -334,13 +352,19 @@ console.log(JSON.stringify({
     argv: ['main.cjs'],
     nodeDeclared: importBindingSample.nodeAsMain,
   },
+  // A top-level await ending where an export declaration ends (generated forms): marked hosts.
+  {
+    name: 'esm-tla-declaration-end',
+    files: { 'main.mjs': TLA_DECLARATION_END_ENTRY, ...TLA_DECLARATION_END_FILES },
+    argv: ['main.mjs'],
+  },
   // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
   {
     name: 'esm-then-export',
     files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
     argv: ['main.mjs'],
   },
-  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` helpers").
+  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {
     name: 'esm-wasm-import-gap',
     files: WASM_IMPORT_FILES,
@@ -510,8 +534,7 @@ fs.write(1, 'last\\n', NaN, (e, n) => console.log(e, n));
     argv: ['main.js'],
   },
   {
-    // Node's listener resists an earlier `stopImmediatePropagation()` (`kResistStopPropagation`);
-    // a host `EventTarget` does not: pinned, owner runtime-js/stream-core-abort-listeners-host-event-target.
+    // Resists an earlier `stopImmediatePropagation()` via Cs (`installAbortSignalPatch`).
     name: 'events-add-abort-listener-stop-propagation',
     files: {
       'main.js': `const { addAbortListener } = require('node:events');
@@ -605,8 +628,7 @@ console.log(AbortSignal.abort().reason.message + ' | ' + ac.signal.reason.messag
     argv: ['main.js'],
   },
   {
-    // As `events-add-abort-listener-stop-propagation`: `events.once`'s abort listener resists in
-    // Node, not on a host `EventTarget` (same owner); the event then resolves it.
+    // `events.once`'s abort listener resists `stopImmediatePropagation()` via Cs.
     name: 'events-once-signal-stop-propagation',
     files: {
       'main.js': `const { EventEmitter, once } = require('node:events');
@@ -641,9 +663,9 @@ console.log('after abort');
     argv: ['main.js'],
   },
   { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  { name: 'util-inspect-date', files: { 'main.js': inspectDateCase.code }, argv: ['main.js'] },
   {
-    // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
-    // runtime-js/stream-core-abort-listeners-host-event-target.
+    // `util.aborted` resists `stopImmediatePropagation()` via Cs (`installAbortSignalPatch`).
     name: 'util-aborted-stop-propagation',
     files: {
       'main.js': `const ac = new AbortController();
@@ -672,6 +694,8 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerSyncWaitPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
+  ...exitOutputSealPrograms,
+  ...workerTerminateCutPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
@@ -686,8 +710,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   },
 ];
 
-/** Fatal diagnostics: every program dies; stderr bytes and status are the contract. */
+/** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...timeoutPrograms.map(({ name, code }) => ({
+    name,
+    files: { 'main.js': code },
+    argv: ['main.js'],
+  })),
   {
     name: 'throw-top-level',
     files: { 'main.js': "throw new Error('boom');\n" },
@@ -917,7 +946,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: a number reaches a timer only via its `Symbol.toPrimitive` id in Node.
+    // A number reaches a timer only via its `Symbol.toPrimitive` id in Node.
     name: 'timer-not-cleared-by-unrelated-number',
     files: {
       'main.js':
@@ -926,7 +955,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: Node drops a timer's numeric id after its callback, not before.
+    // Node drops a timer's numeric id after its callback, not before.
     name: 'numeric-clear-inside-callback',
     files: {
       'main.js':
@@ -1204,7 +1233,7 @@ export async function runNodeFileOracle(
  * rifty counterpart — its frames are deleted, a report header naming it
  * (`node:…:N`, source, caret, blank) is deleted, the `... N lines matching
  * cause stack trace ...` line the frames feed is deleted, and an inspect props
- * opener ` {` on a deleted frame moves to the previous line; nothing else is
+ * opener ` {` or comma on a deleted frame moves to the previous line; nothing else is
  * rewritten (a frameless result keeps its unbracketed header); (2) the trailer
  * names the runtime's own `process.version`.
  */
@@ -1218,7 +1247,7 @@ export function nodeFileExpected(
   if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*\)?( \{|,)?$/u.exec(line);
+    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
@@ -1262,7 +1291,8 @@ export type NodeFileHost = 'no-COI' | 'COI' | 'isolate';
 
 /**
  * Each row's verdict per host (`node-file-pins.json`): `"node"` — equal to
- * Node; otherwise rifty's exact normalized outcome, which must also still
+ * Node; `"invariant"` — a racing row (`nodeInvariant`) where rifty races too:
+ * its stdout keeps the invariant, stderr and status equal Node's; otherwise rifty's exact normalized outcome, which must also still
  * differ from Node, so any change (a fix or a new defect) fails until the pin
  * moves. Every pinned row is a named compat row (process.md "Fatal error
  * stderr bytes" and `events.addAbortListener`, modules.md, isolate-host.md). Regenerate from
@@ -1272,7 +1302,12 @@ export const nodeFilePins = JSON.parse(
   readFileSync(new URL('./node-file-pins.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<NodeFileHost, Readonly<Record<string, NodeFilePin>>>>;
 
-type NodeFilePin = NodeFileOutcome | 'node';
+type NodeFilePin =
+  | NodeFileOutcome
+  | 'node'
+  | 'invariant'
+  | 'host-delay-order'
+  | 'worker-post-order';
 
 interface Expectation {
   toEqual(expected: unknown): void;
@@ -1295,6 +1330,7 @@ const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
       : [],
   ),
   ...workerErrorInvariants,
+  ...exitOutputSealInvariants,
 ]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);
@@ -1330,6 +1366,42 @@ export function nodeFileVerdict(
     const keeps = `keeps its race's invariant (${invariant.text})`;
     assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
     assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+    if (row.program.name === 'worker-error-order') {
+      assert(row.actual.stderr, `${label} stderr vs Node`).toEqual(row.expected.stderr);
+      assert(row.actual.exitCode, `${label} status vs Node`).toEqual(row.expected.exitCode);
+    }
+  }
+  // Chromium may clamp all four or run the two initially-zero tasks first.
+  // backlog/runtime-js/timeout-host-order: each delay keeps its own order.
+  if (pin === 'host-delay-order') {
+    const { expected, actual } = row;
+    assert(expected.stdout, label).toEqual('["one"]\n["zero"]\n["refresh"]\n["omitted"]\n');
+    const lines = actual.stdout.split('\n');
+    assert(lines.toSorted(), label).toEqual(expected.stdout.split('\n').toSorted());
+    assert(lines.indexOf('["one"]') < lines.indexOf('["refresh"]'), label).toEqual(true);
+    assert(lines.indexOf('["zero"]') < lines.indexOf('["omitted"]'), label).toEqual(true);
+    assert({ ...actual, stdout: expected.stdout }, label).toEqual(expected);
+    return;
+  }
+  // Node v24.16.0: STDIO_PAYLOAD (kPort) and 'bye' (kPublicPort) race. Both precede exit.
+  if (pin === 'worker-post-order') {
+    const beforePair = ({ stdout, ...rest }: NodeFileOutcome) => {
+      const lines = stdout.split('\n');
+      assert(lines.slice(-2), label).toEqual(['exit 0', '']);
+      assert(lines.slice(-4, -2).sort(), label).toEqual([
+        'parent got bye',
+        'thread stdout after its refused posts',
+      ]);
+      return { ...rest, stdout: lines.slice(0, -4) };
+    };
+    assert(beforePair(row.actual), `${label} vs Node`).toEqual(beforePair(row.expected));
+    return;
+  }
+  if (pin === 'invariant') {
+    if (invariant === undefined) throw new Error(`${label}: pinned "invariant" without one`);
+    assert(row.actual.stderr, `${label} stderr vs Node`).toEqual(row.expected.stderr);
+    assert(row.actual.exitCode, `${label} status vs Node`).toEqual(row.expected.exitCode);
+    return;
   }
   if (pin === 'node') {
     if (invariant !== undefined)

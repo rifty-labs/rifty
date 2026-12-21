@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Readable } from './readable.ts';
+import { Readable } from './host.ts';
 
 const delay = (ms: number): Promise<void> => new Promise((res) => setTimeout(res, ms));
 

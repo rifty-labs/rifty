@@ -1,0 +1,105 @@
+// ADR-0621 §2: a function of an absent module is one stand-in by every way in — two reads,
+// `require`, default, named and namespace import — over every absence group; `util.promisify`
+// takes it as Node's (Vite's `promisify(gzip)` and `promisify(execFile)` at load), the call throws.
+import { getBuiltinModule } from 'node:process';
+import {
+  type BuiltinGroup,
+  NotImplementedError,
+  childProcessAbsent,
+  netAbsent,
+  registerBuiltins,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+  workerThreadsAbsent,
+  zlibAbsent,
+} from '@riftydev/io';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { expect, it } from 'vitest';
+import { baseBuiltins } from '../builtins/groups/base.ts';
+import { createModuleLoader } from './loader.ts';
+
+const ABSENT: BuiltinGroup[] = [
+  childProcessAbsent,
+  workerThreadsAbsent,
+  vmAbsent,
+  wasiAbsent,
+  netAbsent,
+  sqliteAbsent,
+  zlibAbsent,
+];
+registerBuiltins([baseBuiltins, ...ABSENT]);
+
+const MODULES = ABSENT.flatMap((group) => Object.keys(group.builtins));
+const FROM = '/work/main.js';
+
+/** Node's function names of `module`, as its stand-in's are generated. */
+const functionNames = (module: string) => {
+  const node = getBuiltinModule(`node:${module}`) as Record<string, unknown>;
+  return Object.keys(node).filter((name) => typeof node[name] === 'function');
+};
+
+it.each(MODULES)('node:%s: one stand-in per function by every way in', async (module) => {
+  const names = functionNames(module);
+  expect(names.length).toBeGreaterThan(0);
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/work/package.json': '{}',
+    '/work/main.mjs': `
+import * as ns from 'node:${module}';
+import def, { ${names.map((name, i) => `${name} as n${i}`).join(', ')} } from '${module}';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+export const named = [${names.map((_, i) => `n${i}`).join(', ')}];
+export const viaNs = ${JSON.stringify(names)}.map((name) => ns[name]);
+export const viaDefault = ${JSON.stringify(names)}.map((name) => def[name]);
+export const viaRequire = ${JSON.stringify(names)}.map((name) => require('node:${module}')[name]);
+export const same = def === ns.default && def === require('${module}');`,
+  });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const main = (await loader.import('./main.mjs', FROM)) as Record<string, unknown>;
+  expect(main.same).toBe(true);
+  const required = loader.require(module, FROM) as Record<string, unknown>;
+  const twice = names.map((name) => required[name]);
+  expect(names.map((name) => typeof required[name])).toEqual(names.map(() => 'function'));
+  for (const way of ['named', 'viaNs', 'viaDefault', 'viaRequire'])
+    expect(main[way], way).toEqual(twice);
+  for (const [i, name] of names.entries())
+    expect((main.named as unknown[])[i], name).toBe(required[name]);
+});
+
+it('util.promisify takes a stand-in as Node’s function; the promisified call throws by name', async () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}' });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const { promisify } = loader.require('util', FROM) as typeof import('node:util');
+  const zlib = loader.require('zlib', FROM) as Record<string, (...args: unknown[]) => unknown>;
+  const childProcess = loader.require('child_process', FROM) as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  const gzip = promisify(zlib.gzip as never) as (...args: unknown[]) => Promise<unknown>;
+  expect([gzip.name, gzip.length]).toEqual(['asyncBufferWrapper', 3]);
+  await expect(gzip('x')).rejects.toBeInstanceOf(NotImplementedError);
+  await expect(gzip('x')).rejects.toMatchObject({ feature: 'zlib.gzip' });
+  // Node's custom form for `execFile`: promisify returns it; its call throws by its own name.
+  const execFile = promisify(childProcess.execFile as never) as () => unknown;
+  expect(execFile).toBe(
+    (childProcess.execFile as unknown as Record<symbol, unknown>)[promisify.custom],
+  );
+  expect(execFile.name).toBe('execFile');
+  expect(() => execFile()).toThrow(
+    'Not implemented: child_process.execFile[Symbol(nodejs.util.promisify.custom)]',
+  );
+});
+
+it('a spread copies function members and throws at the first data member, as a read does', () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}' });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  const childProcess = loader.require('child_process', FROM) as Record<string, unknown>;
+  expect(Object.keys({ ...childProcess })).toEqual(Object.keys(childProcess));
+  expect(() => ({ ...(loader.require('zlib', FROM) as object) })).toThrow(
+    'Not implemented: zlib.constants',
+  );
+});

@@ -1,0 +1,1 @@
+- Allow a blocked physical Worker to lend its ordered outputs and bounded input to a child through `ProcessManager.spawnInheritedWorker`.

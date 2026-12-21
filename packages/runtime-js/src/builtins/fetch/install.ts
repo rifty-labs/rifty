@@ -1,7 +1,18 @@
-import { HOST_FETCH, NODE_NETWORK_FETCH, type NodeNetworkFetch } from '@riftydev/io';
+import {
+  HOST_FETCH,
+  NODE_NETWORK_FETCH,
+  type NodeNetworkFetch,
+  bindHostFetch,
+  loadBuiltin,
+  registerBuiltins,
+} from '@riftydev/io';
+import { markAsUncloneable } from '../../internal/clone-marks.ts';
+import { installWebStreams } from '../../internal/web-stream-transfer.ts';
 import { Buffer } from '../buffer.ts';
-import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from '../index.ts';
+import { baseBuiltins } from '../groups/base.ts';
+import { installBlobKeepalive } from '../host-async-keepalive.ts';
 import { publicNodeProcess } from '../process-public.ts';
+import streamWeb from '../stream-web.ts';
 import createFetchClasses, { type FetchClasses } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
 import { installFetchPlatformBindings } from './platform.ts';
@@ -11,10 +22,27 @@ interface FetchTarget {
   fetch?: typeof fetch;
 }
 
+// Undici probes createZstdDecompress at boot. Only a codec call should load
+// the process's zlib, which captures the then-current Buffer and kMaxLength.
+const codec =
+  (name: string) =>
+  (...args: unknown[]) => {
+    const z = loadBuiltin('node:zlib') as Record<string, (...values: unknown[]) => unknown>;
+    return z[name]!(...args);
+  };
+
 function nodeFetchClasses(): FetchClasses {
-  ensureRuntimeJsBuiltinsRegistered();
+  registerBuiltins([baseBuiltins]);
   return createFetchClasses(
     (id) => {
+      if (id === 'node:zlib')
+        return {
+          createInflate: codec('createInflate'),
+          createInflateRaw: codec('createInflateRaw'),
+          createZstdDecompress: codec('createZstdDecompress'),
+        };
+      // Its one use of threads, the same function; a realm may carry no `worker_threads`.
+      if (id === 'node:worker_threads') return { markAsUncloneable };
       const builtin = loadBuiltin(id);
       if (builtin == null) throw new Error(`Fetch requires builtin ${id}`);
       return builtin;
@@ -37,10 +65,15 @@ export function installNodeFetch(target: FetchTarget = globalThis): void {
   const realm = globalThis as typeof globalThis & { [HOST_FETCH]?: typeof fetch };
   const nativeFetch =
     target === globalThis
-      ? (realm[HOST_FETCH] ?? target.fetch.bind(target))
+      ? (realm[HOST_FETCH] ?? bindHostFetch(target.fetch.bind(target)))
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
+  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
+    registerBuiltins([baseBuiltins]);
+    installWebStreams(streamWeb);
+    installBlobKeepalive(globalThis);
+  }
   const classes = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,

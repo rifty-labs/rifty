@@ -90,3 +90,10 @@ export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'unset',
   'wait',
 ]);
+
+/** dash 0.5.12's builtins: `command -v` prints the name (measured). */
+export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
+  '. : [ alias bg break cd chdir command continue echo eval exec exit export false fg getopts hash jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait'.split(
+    ' ',
+  ),
+);

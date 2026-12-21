@@ -39,8 +39,10 @@ dependency is needed. Without SQLite, omit `deployment.wasm` (or use `wasm: {}`)
 and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
-`no-coi-toolchain-worker.js`. The kernel resolves its `quickjs.wasm` sibling;
-copy one complete package build. No host Worker/SW bundling or builtin aliases.
+`no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
+sibling; copy one complete package build and do not serve unhashed `quickjs.wasm`
+with `Cache-Control: immutable` (revalidate or version the asset directory path).
+No host Worker/SW bundling or builtin aliases.
 
 Serve JS as JavaScript and WASM as `application/wasm`, from a secure context.
 Workbench requires cross-origin isolation: `Cross-Origin-Opener-Policy:
@@ -49,14 +51,29 @@ with compatible resource headers). If SW scope extends above its directory,
 set `Service-Worker-Allowed` to the intended scope. Existing deployment URL/scope
 options still apply. The packed consumer fixture is a complete copy/serve example.
 
-Custom bundler deployments remain supported. QuickJS-backed Node children then
-require a host kernel wrapper: import the bundler's
-`@jitl/quickjs-wasmfile-release-sync/wasm?url`, publish it under
-`QUICKJS_WASM_URL_ENV` from `@riftydev/runtime-js/install-process`, and
-statically import `@riftydev/workbench/kernel-worker`. Pass that wrapper's
-emitted Worker URL as `deployment.workers.kernel`; using the sealed kernel entry
-directly leaves browser QuickJS asset resolution unconfigured (ADR-0352).
-Playground's `quickjs-kernel-worker-host.ts` is the reference composition.
+Custom bundler deployments remain supported only when every worker entry
+(`@riftydev/workbench/owner-worker`, `@riftydev/workbench/kernel-worker`,
+`@riftydev/workbench/node-worker`, `@riftydev/workbench/dev-server-worker`, and
+`@riftydev/workbench/typescript-worker`) is built in **one shared ESM splitting
+graph** so every worker realm evaluates a single copy of
+`@riftydev/{io,vfs,kernel,runtime-js,net}`. Per-entry worker bundling
+(independent bundles per worker entry) duplicates runtime singletons and is
+refused at child bootstrap with:
+`two copies of the rifty runtime in one worker realm: bundle all worker entries in one ESM splitting graph, or use the published dist/assets`.
+Most consumers should copy the prebuilt `dist/assets/` directory above instead
+of maintaining a custom worker build.
+
+For QuickJS-backed Node children in a custom splitting build, wrap
+`@riftydev/workbench/kernel-worker` by publishing the QuickJS `.wasm` URL under
+`QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
+statically importing `@riftydev/workbench/kernel-worker`; using the sealed
+kernel entry directly leaves browser QuickJS asset resolution unconfigured
+(ADR-0352). In the rifty source repository (not inside the npm tarball),
+`tools/publishing/build-workbench-assets.mjs`,
+`tools/publishing/workbench-kernel-asset.ts`, and
+`apps/playground/build/workbench-workers-plugin.ts` are the source examples
+(with `apps/playground/src/workers/quickjs-kernel-worker-host.ts` for unbundled
+Vite dev).
 
 See ADR-0263 and ADR-0282.
 
@@ -193,6 +210,78 @@ retained storage remains intact. Preservation copies files independently of
 these export allocation limits. See ADR-0406/0407.
 
 
+## Original npm and npx (provisional)
+
+For a fresh project in Chromium, pass `npmImageUrl: '/assets/npm-11.21.3.bin'`
+to `openWorkbench` or `openPlaygroundWorkbench`. Serve the matching
+`dist/assets/npm-11.21.3.bin` as binary on the same origin. The first command
+or completion in a project session downloads and verifies it for all terminals.
+A failed or cancelled download runs no command. The next invocation can retry. Omission keeps the built-ins and
+requests no image.
+
+The terminal and child shells resolve npm and npx on PATH. The image and its
+links are read-only. Other globals under `/usr/local` live in the project's
+private storage. Keep `publicProjectRoot` outside that prefix. Set
+`packageAcquisition.registryOrigin` and `registryUrl` for proxied registry
+traffic. A loopback proxy requires a non-loopback registry origin. For offline
+commands, keep registry mode, serve the asset locally and use npm’s `--offline`
+option. Snapshot-only mode requires a client snapshot for a fresh project.
+
+Plain Workbench defers installation from project open to the terminal used by
+`project.run()`. You can also type `npm install express` yourself. The host
+installer is disabled in this mode. Project open refuses snapshot application
+and existing npm-client install stamps because `npm ci` could partially
+remove a protected tree. Use a new project without a snapshot. Original npm does no
+native package substitution.
+
+### Use pnpm in the terminal
+
+With original npm enabled, a registry configured and `deployment.wasm.sqlite` set
+(pnpm's store uses `node:sqlite`), run this once per persistent Chromium Workbench
+project.
+
+```sh
+npm install -g pnpm@11.5.2
+```
+
+You can now type `pnpm add express`. The global install and project dependencies
+survive closing and reopening the project.
+
+pnpm 11.29.1 (`latest-11`) installs the same way (`npm install -g pnpm@11.29.1`) and
+runs `pnpm add express`.
+
+**Package commands need one setting.** pnpm’s default `.bin` launchers are
+`#!/bin/sh` scripts, and the shell does not run script files yet. Without the
+setting below, `pnpm run <script>` calling a package command,
+`pnpm exec <package command>` and a direct `./node_modules/.bin/<name>` exit 1
+today. Before installing project dependencies, put this in
+`pnpm-workspace.yaml`.
+
+```yaml
+preferSymlinkedExecutables: true
+```
+
+pnpm then links Node executables directly. For example, with semver 7.8.4
+installed, both a package script containing `semver 1.2.3` and
+`pnpm exec semver 1.2.3` print `1.2.3`
+([terminal test](../../tests/browser-unit/pnpm-terminal.spec.ts)).
+Keep this setting until the shell runs `#!/bin/sh` files
+([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
+It does not enable shell scripts themselves.
+
+`pnpm dlx` and `pnpx` exit 1 today with or without the setting. They install
+into their own cache project, which still gets `#!/bin/sh` launchers when the
+setting is in the project's `pnpm-workspace.yaml`.
+
+Other limits:
+
+- pnpm copies files that Node hard-links from its store
+  ([hard links](../../docs/backlog/runtime-js/fs-hard-links.md)). Contents match.
+- `pnpm approve-builds` exits 1: interactive prompts are not supported yet.
+  Decide install scripts with `allowBuilds` in `pnpm-workspace.yaml` instead.
+- The no-COI SDK cannot run pnpm. Even `pnpm --version` stops at
+  `node:sqlite` in the child.
+
 ## Registry policy
 
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.
@@ -207,6 +296,14 @@ need other tarballs.
 Existing `{ registryUrl, eddy? }` configuration keeps registry acquisition;
 `mode: 'registry'` is optional. This policy does not block guest application
 network access. The producer still uses the CI environment's registry.
+
+Set `packageAcquisition.registryOrigin` beside `registryUrl` to route guest
+HTTP(S) requests for one public origin through that base, resolved on the page.
+Use an absolute HTTP(S) origin without credentials, path, query or fragment.
+Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
+The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
+It buffers audit uploads, omits browser credentials and referrer, and refuses
+credential headers and redirects.
 
 ## Dependency snapshot production
 
@@ -345,7 +442,10 @@ only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the
 project root before the boot `npm install`, which replays it; reopening an
-installed project with a lockfile throws. See ADR-0586.
+installed project with a lockfile throws. In original npm mode, open refuses
+a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. Without
+that marker, open only creates a missing lock or reuses byte-identical input.
+It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
 
 ## Opening progress
 

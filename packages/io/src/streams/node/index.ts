@@ -5,3 +5,4 @@
  */
 export { coreBindings } from './bindings.ts';
 export { default as createNodeStreamCore } from './generated/node-streams.js';
+export { type NodeZlibCore, createNodeZlib } from '../zlib.ts';

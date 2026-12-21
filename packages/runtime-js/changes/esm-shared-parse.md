@@ -1,0 +1,1 @@
+- perf(runtime-js): share a single acorn parse and helper-name decode across the ESM Function-routing guard and ESM transform with explicit `EsmEdit` wraps

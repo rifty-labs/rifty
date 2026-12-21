@@ -3,10 +3,10 @@ area: distribution
 status: draft
 title: "Each no-COI `node` invocation starts in its own JS realm"
 created: 2026-11-18
-why: every no-COI project-command / runBin `node` shares the toolchain Worker's one realm (ADR-0418 §5), so state one command leaves (guest globals, builtin-module patches, intrinsics, `process` properties) reaches the next; Node starts every process fresh
+why: no-COI project-command / runBin processes normally share the toolchain Worker's one realm (ADR-0418 §5), so state one command leaves (guest globals, builtin-module patches, intrinsics, nested state) reaches the next; Node starts every process fresh
 user_story: As an agent trying unpdf and then pdfjs-dist in one no-COI session, I want the second `node` to start clean, but today it reuses unpdf's `globalThis.pdfjsWorker` and fails with "API version 6.5.438 does not match the Worker version 6.4.299"
 sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/adr/distribution/0376-no-coi-toolchain-operation-lifecycle-authority.md, docs/adr/runtime-js/0539-serve-no-coi-child-filesystem-calls-through-service-worker.md, docs/public/compat/process.md]
-code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
+code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-owner-core.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
 ---
 
 ## Context
@@ -14,18 +14,51 @@ code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbe
 Measured in Chromium against live Node 24.16.0
 (`tests/no-coi/no-coi-shared-realm.spec.ts`, declared in compat process.md
 "Shared realm across no-COI `node` invocations"): a later `node` sees an
-earlier command's globals (an `-e` `var` too), builtin-module members added
-(`node:fs`, `node:module`) or replaced (`fs.readFile`, through `require` and
+earlier command's configurable globals (an `-e` `var` too), `node:fs` members added
+or replaced (`fs.readFile`, through `require` and
 `import`), builtin-module state (`events.defaultMaxListeners`; a
 `diagnostics_channel` subscriber runs in the later process), `Array.prototype`
-additions and `process` properties; `process.env`, `require.cache`, the ESM
-registry, process/stdio listeners and timers are per invocation. The `-e`/`-p`
+additions; `process.env`, `require.cache`, the ESM
+registry, properties added to `node:module`, process/stdio listeners and timers
+are per invocation. The `-e`/`-p`
 `[eval]` bindings are restored at invocation end (PR #408), not by a fresh realm.
-Residue a fresh realm would also remove (compat row): a non-configurable guest
-`__dirname` left by one command makes a later `-e` exit 1 (`Cannot redefine
-property`; the define-vs-assign difference itself is
-`runtime-js/node-eval-bindings-assign-not-define`); after a guest claimed
-`require`, a non-extensible `globalThis` stays and a later `-e` exits 1. The
+
+2026-12-20 code trace (PR #982 review, not measured): more once-per-process warning latches of
+the class compat process.md «Shared realm across no-COI» measures for DEP0170 — DEP0147
+(`fs-entry-ops.ts` `rmdirWarned`, keyed by the reused `riftyProcess`), DEP0190
+(`child_process-spawn-arguments.ts` `shellArgsWarned`, per realm), and the TTY colour
+FORCE_COLOR warning new in PR #982 (`tty-colors.ts`, keyed by process): a later `node` in the
+same realm never warns where Node warns in each process.
+
+2026-12-16 (`no-coi-process-state.spec.ts`): each invocation restores own
+`process` descriptors, its prototype and `process.chdir`'s prototype. Fresh
+stdout/stderr and project-command stdin. In a retained Worker `runBin`
+keeps the host input stream across calls. Even after the slot is restored,
+ending or destroying that stream persists. Other nested objects can carry
+state too. A loss here or a changed
+or added non-configurable own global (string or symbol) replaces the Worker
+after a successful flush. A failed flush or a `runBin` throw before flush
+keeps the unsaved files and the realm for these new cases. The next command
+or `runBin` still sees the lock and retires the Worker on successful flush.
+ADR-0581 and ADR-0601 losses still retire.
+A file locking `__dirname` no longer breaks the next command's eval.
+A shared `Object.prototype.value` still breaks the next CommonJS namespace
+getter after the entry prints (`module-loader/interop.ts`, as on main).
+
+As on main, an async exit listener with three consecutive `await 0`s can
+change `process.cwd` and lock a global after restoration. The next command
+observes both (`runtime-js/node-eval-work-queued-at-exit-runs`).
+
+Within one command, a later `node` still sees locked properties and builtin
+patches. A frozen process blocks stdin setup. A locked `__dirname` can still
+block eval (`runtime-js/node-eval-bindings-assign-not-define`). With two real
+npm processes the second can inherit graceful-fs wrappers and signal-exit's
+already-emitted flag, skipping exit cleanup. Separate commands retire on
+the locked queue/emitter globals. Configurable globals and builtin patches
+alone still outlive the command.
+
+After a guest claimed `require`, a non-extensible `globalThis` stays and
+a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above
 (PR #408 outside finding 6).
 
@@ -56,7 +89,7 @@ Cancel semantics inside one command:
 `runtime-js/guest-unhandledrejection-prevent-default`.
 
 `executeNode` (`no-coi-project-command.ts`) and `runInstalledBin`
-(`no-coi-toolchain-owner.ts`) run `runNodeEntry` in place. COI runs each `node`
+(`no-coi-owner-core.ts`) run `runNodeEntry` in place. COI runs each `node`
 in its own kernel Worker (ADR-0011). ADR-0418 §5 states no fresh-realm promise;
 its "Per-call Worker" alternative was killed by ADR-0376 (shared file
 authority). ADR-0539 later gave no-COI native child Workers their own loader,

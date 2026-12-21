@@ -1,7 +1,3 @@
-/**
- * Declared gap (compat streams.md `finished`/`pipeline` over a web stream ❌): live Node answers the
- * program; rifty refuses each call loudly. A fix turns the rifty pin red: then it becomes a case.
- */
 import { describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
@@ -21,19 +17,16 @@ promise undefined
 promise rejected perr
 `;
 
-const refused = (label: string): string =>
-  `${label} throws undefined Not implemented: stream.finished.webStream\n`;
-const RIFTY = `${refused('readable read')}chunk x
-${['readable closed', 'readable errored', 'readable cancelled', 'writable closed', 'writable aborted', 'transform readable', 'transform writable'].map(refused).join('')}transform chunk t
-promise rejected Not implemented: stream.finished.webStream
-promise rejected Not implemented: stream.finished.webStream
-`;
-
-describe('stream.finished over a web stream (backlog runtime-js/stream-web-streams-in-finished-pipeline)', () => {
-  it('Node finishes every state', { timeout: 60_000 }, async () => {
-    expect(await runInNode(program)).toBe(NODE);
-  });
-  it('rifty refuses every call with NotImplementedError', { timeout: 60_000 }, async () => {
-    expect(await runInRifty(program)).toBe(RIFTY);
-  });
+describe('stream.finished over a web stream', () => {
+  it(
+    'matches Node state and arguments with the known nextTick order',
+    { timeout: 60_000 },
+    async () => {
+      expect(await runInNode(program)).toBe(NODE);
+      // runtime-js/next-tick-order-as-node. A tick in a promise job runs before
+      // the async iterator resumes. Keep that difference visible and exact.
+      const [chunk, callback, ...tail] = NODE.split('\n');
+      expect(await runInRifty(program)).toBe([callback, chunk, ...tail].join('\n'));
+    },
+  );
 });

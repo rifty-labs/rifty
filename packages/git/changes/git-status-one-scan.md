@@ -1,0 +1,1 @@
+- Git status shares ignore reads and file type probes within one refresh, including missing ignore files. Each refresh reads the worktree anew.

@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 
 /**
  * ADR-0531 guest layout: the active project is mounted at a public root beside
@@ -7,10 +7,11 @@ import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
  * next mount segment; every other guest path is absent.
  */
 export const DEFAULT_PUBLIC_PROJECT_ROOT = '/home/project';
+export const TWIN_PREFIX = '.twin+';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
 
-export type GuestArea = 'project' | 'tmp' | 'home';
+export type GuestArea = 'project' | 'tmp' | 'home' | 'twin' | 'local';
 
 export interface GuestMount {
   readonly guest: string;
@@ -33,8 +34,11 @@ export interface GuestRoots {
   readonly publicRoot: string;
 }
 
-export function guestRootsLayout(roots: GuestRoots): GuestLayout {
-  return createGuestLayout(roots.publicRoot, roots.remoteFsRoot);
+export function guestRootsLayout(
+  roots: GuestRoots,
+  hostRuntime?: Readonly<Record<string, string>>,
+): GuestLayout {
+  return createGuestLayout(roots.publicRoot, roots.remoteFsRoot, !!hostRuntime?.RIFTY_NPM_IMAGE);
 }
 
 export type GuestResolution =
@@ -48,7 +52,7 @@ export type GuestResolution =
     }
   | { readonly kind: 'absent' };
 
-function contains(ancestor: string, path: string): boolean {
+export function contains(ancestor: string, path: string): boolean {
   return ancestor === '/' || path === ancestor || path.startsWith(`${ancestor}/`);
 }
 
@@ -60,13 +64,15 @@ function canonical(path: string, label: string): string {
 }
 
 /** Absolute, normalized, and never inside a project-owned mount. */
-export function assertPublicProjectRoot(value: unknown): string {
+export function assertPublicProjectRoot(value: unknown, originalNpm = false): string {
   if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) {
     throw new TypeError('publicProjectRoot must be an absolute path');
   }
   if (normalizePath(value) !== value) {
     throw new TypeError('publicProjectRoot must be a normalized path');
   }
+  if (originalNpm && contains('/usr/local', value))
+    throw new TypeError('publicProjectRoot overlaps the npm prefix');
   for (const reserved of [GUEST_TMP, GUEST_HOME]) {
     if (contains(reserved, value)) {
       throw new TypeError(`publicProjectRoot cannot be inside project-owned ${reserved}`);
@@ -80,8 +86,12 @@ export function guestPrivateRoot(projectRoot: string): string {
   return `${dirname(projectRoot)}/guest`;
 }
 
-export function createGuestLayout(publicRoot: string, projectRoot: string): GuestLayout {
-  const root = assertPublicProjectRoot(publicRoot);
+export function createGuestLayout(
+  publicRoot: string,
+  projectRoot: string,
+  originalNpm = false,
+): GuestLayout {
+  const root = assertPublicProjectRoot(publicRoot, originalNpm);
   const owner = canonical(projectRoot, 'Workbench owner project root');
   if (owner === '/') throw new TypeError('Workbench owner project root cannot be /');
   const privateRoot = guestPrivateRoot(owner);
@@ -90,6 +100,9 @@ export function createGuestLayout(publicRoot: string, projectRoot: string): Gues
     { guest: GUEST_TMP, owner: `${privateRoot}/tmp`, area: 'tmp' },
     { guest: GUEST_HOME, owner: `${privateRoot}/home`, area: 'home' },
   ];
+  if (originalNpm) {
+    mounts.push({ guest: '/usr/local', owner: `${privateRoot}/usr/local`, area: 'local' });
+  }
   mounts.sort((left, right) => right.guest.length - left.guest.length);
   return Object.freeze({
     publicRoot: root,

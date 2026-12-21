@@ -23,7 +23,9 @@
     ".": "./src/index.ts",
     "./internal": "./src/internal/index.ts",
     "./runtime": "./src/runtime/index.ts",
-    "./runtime/common": "./src/runtime/common.ts"
+    "./runtime/common": "./src/runtime/common.ts",
+    "./twins": "./src/twins/index.ts",
+    "./runtime/twin-triggers": "./src/runtime/twin-triggers.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -47,6 +49,14 @@
       "./runtime/common": {
         "types": "./dist/runtime/common.d.ts",
         "import": "./dist/runtime/common.js"
+      },
+      "./twins": {
+        "types": "./dist/twins.d.ts",
+        "import": "./dist/twins.js"
+      },
+      "./runtime/twin-triggers": {
+        "types": "./dist/runtime/twin-triggers.d.ts",
+        "import": "./dist/runtime/twin-triggers.js"
       }
     }
   },

@@ -28,6 +28,7 @@ const cases: {
   relative?: boolean;
   coi?: boolean;
   wrapper?: boolean;
+  narrow?: boolean;
 }[] = [
   ...[
     'parent.cjs',
@@ -49,9 +50,22 @@ const cases: {
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', wrapper: true },
   { entry: 'send-disconnect.cjs', persistence: 'ephemeral', wrapper: true },
+  // #914: the page is outside the SW scope; only the Worker URL is inside it.
+  ...['parent.cjs', 'esbuild.cjs', 'nested.cjs'].map((entry) => ({
+    entry,
+    persistence: 'ephemeral' as const,
+    narrow: true,
+  })),
 ];
-for (const { entry, persistence, relative = false, coi = false, wrapper = false } of cases) {
-  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''})`, async ({
+for (const {
+  entry,
+  persistence,
+  relative = false,
+  coi = false,
+  wrapper = false,
+  narrow = false,
+} of cases) {
+  test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''})`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -86,11 +100,14 @@ for (const { entry, persistence, relative = false, coi = false, wrapper = false 
         coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html',
       );
       const observed = await page.evaluate(
-        async ({ root, files, entry, persistence, relative, wrapper }) => {
+        async ({ root, files, entry, persistence, relative, wrapper, narrow }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
             serviceWorkerUrl: '/sw.js',
+            ...(narrow
+              ? { serviceWorkerScope: `/@fs${root}/packages/workbench/src/workers/` }
+              : {}),
             storage: { persistence },
             toolchain: {
               workerUrl: wrapper
@@ -113,6 +130,7 @@ for (const { entry, persistence, relative = false, coi = false, wrapper = false 
               ),
             ]);
             return {
+              controlled: navigator.serviceWorker.controller !== null,
               coi: crossOriginIsolated,
               sab: typeof SharedArrayBuffer,
               backend: sandbox.vfs.backend,
@@ -123,8 +141,9 @@ for (const { entry, persistence, relative = false, coi = false, wrapper = false 
             throw error;
           }
         },
-        { root, files, entry, persistence, relative, wrapper },
+        { root, files, entry, persistence, relative, wrapper, narrow },
       );
+      if (narrow) expect(observed.controlled).toBe(false);
       expect(observed.coi).toBe(coi);
       expect(observed.sab).toBe(coi ? 'function' : 'undefined');
       if (persistence === 'ephemeral') expect(observed.backend).toBe('memory');
@@ -143,6 +162,45 @@ for (const { entry, persistence, relative = false, coi = false, wrapper = false 
       await page.evaluate(() => Reflect.get(globalThis, 'noCoiChildSandbox')?.dispose());
       await rm(directory, { recursive: true, force: true });
     }
+  });
+}
+
+for (const coi of [false, true]) {
+  test(`a blocking call in a child names its own gap${coi ? ', COI host' : ''}`, async ({
+    page,
+  }) => {
+    await page.goto(coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html');
+    const stdout = await page.evaluate(async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/children/parent.cjs',
+          "require('node:child_process').fork('./child.cjs');",
+        );
+        await sandbox.fs.writeFile(
+          '/children/child.cjs',
+          `const { execSync, spawnSync } = require('node:child_process');
+for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' })])
+  try { call(); } catch (error) { console.log(error.name, error.feature, error.message.includes('kernelWorkers')); }`,
+        );
+        const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
+        return (await run.completion).stdout;
+      } finally {
+        await sandbox.dispose();
+      }
+    }, root);
+    expect(stdout).toBe(
+      'NotImplementedError child_process.execSync false\n' +
+        'NotImplementedError child_process.spawnSync false\n',
+    );
   });
 }
 

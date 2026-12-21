@@ -15,7 +15,14 @@ export type TransformSourceHook = (req: {
   readonly workspace: string;
 }) => Promise<string>;
 
+export interface PreparedEsmTransform {
+  readonly transformed: TransformResult;
+  readonly globalKeyCheck: string;
+  readonly functionHelper: string;
+}
+
 export interface EsmLoaderDeps {
+  readonly childGlobal?: object | undefined;
   /** Node `import.meta.main`: whether `id` is the process's entry module. */
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
@@ -29,7 +36,7 @@ export interface EsmLoaderDeps {
   readonly workspace: string;
   readonly sourceMaps?: SourceMapRegistry;
   readonly transformSource?: TransformSourceHook;
-  readonly transformEsm?: (source: string, id: string) => TransformResult;
+  readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
 }
 
 export interface EsmEvaluationIterator {
@@ -52,6 +59,7 @@ export type EsmFactory = (
   Function: FunctionConstructor,
   globalKeyCheck: (key: unknown) => unknown,
   topLevelAwait: (site: number, value?: unknown) => unknown,
+  childGlobal?: object,
 ) => EsmEvaluationIterator;
 
 export type EsmDirectFactory = (...args: Parameters<EsmFactory>) => Promise<void>;

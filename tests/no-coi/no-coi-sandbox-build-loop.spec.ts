@@ -1356,7 +1356,7 @@ test('Chrome Worker clone materializes an accessor protocol as exact data', asyn
       const frame = { type: 'toolchain-ready', vfsBackend: 'memory' };
       Object.defineProperty(frame, 'protocol', {
         enumerable: true,
-        get: () => 'rifty.sandbox-toolchain/v7',
+        get: () => 'rifty.sandbox-toolchain/v9',
       });
       postMessage(frame);
     `;
@@ -1392,7 +1392,7 @@ test('Chrome Worker clone materializes an accessor protocol as exact data', asyn
     plain: true,
     keys: ['protocol', 'type', 'vfsBackend'],
     protocolKind: 'data',
-    protocolValue: 'rifty.sandbox-toolchain/v7',
+    protocolValue: 'rifty.sandbox-toolchain/v9',
   });
 });
 
@@ -1412,7 +1412,7 @@ test('public SDK rejects an invalid real Worker before queued later frames can a
         });
         postMessage({
           type: 'toolchain-ready',
-          protocol: 'rifty.sandbox-toolchain/v7',
+          protocol: 'rifty.sandbox-toolchain/v9',
           vfsBackend: 'memory',
         });
         postMessage({ type: 'ready' });
@@ -1507,7 +1507,7 @@ test('public SDK backend mismatch throws the canonical NotImplementedError', asy
           postMessage({ type: 'ready' });
           postMessage({
             type: 'toolchain-ready',
-            protocol: 'rifty.sandbox-toolchain/v7',
+            protocol: 'rifty.sandbox-toolchain/v9',
             vfsBackend: 'indexeddb',
           });
         `;
@@ -1570,7 +1570,7 @@ test('public SDK waits for both readiness signals in either real Worker order', 
         const NativeWorker = globalThis.Worker;
         const run = async (kind: 'exact' | 'mismatch', backend: 'opfs' | 'memory') => {
           const protocol =
-            kind === 'exact' ? 'rifty.sandbox-toolchain/v7' : 'rifty.sandbox-toolchain/v10';
+            kind === 'exact' ? 'rifty.sandbox-toolchain/v9' : 'rifty.sandbox-toolchain/v10';
           const source = `
           addEventListener('message', (event) => {
             if (event.data === 'release-runtime-ready') postMessage({ type: 'ready' });
@@ -2636,6 +2636,7 @@ async function beginStalledRun(page: Page, root: string): Promise<void> {
       __riftyNoCoiSandbox: {
         fs: { writeFile(path: string, value: string): Promise<void> };
         runtime: {
+          eval(source: string): Promise<unknown>;
           on(fn: (event: { type: string; chunk?: string }) => void): () => void;
         };
         toolchain: { runBin(input: Record<string, unknown>): Promise<unknown> };
@@ -2655,6 +2656,8 @@ async function beginStalledRun(page: Page, root: string): Promise<void> {
       `${projectRoot}/node_modules/stall-package/cli.js`,
       "console.log('__RIFTY_STALLED_RUN__'); setInterval(() => {}, 60000); module.exports = {};\n",
     );
+    // What runs a program installs after opening (ADR-0620): the deadline is the stalled run's.
+    await holder.__riftyNoCoiSandbox.runtime.eval('void 0');
     let rejectStarted: (error: Error) => void = () => {};
     const started = new Promise<void>((resolve, reject) => {
       rejectStarted = reject;

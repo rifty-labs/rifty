@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { unwatchFile, watchFile } from '@riftydev/runtime-js/builtins/fs-watch';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearInterval, setInterval } from '@riftydev/runtime-js/builtins/timers';
@@ -5,6 +9,7 @@ import { captureTimerBoundary, clearTimersSince } from '@riftydev/runtime-js/int
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const nativeSetInterval = globalThis.setInterval;
@@ -174,3 +179,38 @@ describe('no-COI command watcher retirement', () => {
     },
   );
 });
+
+it('a watchFile listener added inside a shared poll dies with its command', async () => {
+  // Node takes its initial stat asynchronously. Keep growing the file until a poll sees it.
+  const source = `
+    const fs = require('node:fs');
+    const path = process.cwd() + '/watched';
+    const hold = require('node:timers').setInterval(() => fs.appendFileSync(path, 'x'), 20);
+    fs.watchFile(path, {interval: 2, persistent: false}, () => {
+      fs.watchFile(path, {persistent: false}, () => console.log('stale'));
+      console.log('attached');
+      clearInterval(hold);
+    });`;
+  const next = `
+    const fs = require('node:fs');
+    const path = process.cwd() + '/watched';
+    const hold = require('node:timers').setInterval(() => fs.appendFileSync(path, 'x'), 20);
+    fs.watchFile(path, {interval: 2, persistent: false}, () => {
+      console.log('fresh');
+      clearInterval(hold);
+    });`;
+  const cwd = mkdtempSync(join(tmpdir(), 'timer-watch-'));
+  try {
+    writeFileSync(join(cwd, 'watched'), 'first');
+    const oracle = [source, next].map((code) =>
+      execFileSync(process.execPath, ['-e', code], { cwd, encoding: 'utf8', timeout: 5000 }),
+    );
+    const { run } = fixture({ '/project/attach.cjs': source, '/project/next.cjs': next });
+    watchFile('/project/watched', { interval: 2, persistent: false }, () => {});
+    const first = await run('node attach.cjs');
+    const second = await run('node next.cjs');
+    expect([first.stdout, second.stdout]).toEqual(oracle);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 15000);

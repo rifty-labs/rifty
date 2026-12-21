@@ -1,4 +1,5 @@
-import { type VfsMutationIntent, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerEpoch, TreeRevision } from '../glue/owner-vfs-protocol.ts';
 
 export type OwnerVfsAppliedMutation =
@@ -21,6 +22,9 @@ export interface OwnerVfsAppliedRevision {
   readonly ownerEpoch: OwnerEpoch;
   readonly treeRevision: TreeRevision;
   readonly mutations: readonly OwnerVfsAppliedMutation[];
+  /** Reach: every path whose entry, bytes or metadata changed (ancestors implied); `null` when
+   * one was reached through a link, so the change may be anywhere. */
+  readonly paths: readonly string[] | null;
 }
 
 export interface OwnerVfsAppliedCursor {
@@ -74,10 +78,11 @@ export interface OwnerVfsAppliedJournal {
   readonly appliedMutations: OwnerVfsAppliedMutations;
   recordOrdinaryRevision(
     treeRevision: TreeRevision,
+    paths: readonly string[] | null,
     mutations?: readonly OwnerVfsAppliedMutation[],
     contentWritePaths?: readonly string[],
   ): void;
-  recordClaimRevision(treeRevision: TreeRevision): void;
+  recordClaimRevision(treeRevision: TreeRevision, paths: readonly string[] | null): void;
 }
 
 function freezeMutation(mutation: OwnerVfsAppliedMutation): OwnerVfsAppliedMutation {
@@ -88,12 +93,26 @@ function freezeRevision(
   ownerEpoch: OwnerEpoch,
   treeRevision: TreeRevision,
   mutations: readonly OwnerVfsAppliedMutation[],
+  paths: readonly string[] | null,
 ): OwnerVfsAppliedRevision {
   return Object.freeze({
     ownerEpoch,
     treeRevision,
     mutations: Object.freeze(mutations.map(freezeMutation)),
+    paths: paths === null ? null : Object.freeze([...paths]),
   });
+}
+
+/** One reach for several revisions: their paths, or `null` if any is unbounded. */
+export function unionReach(
+  records: readonly { readonly paths: readonly string[] | null }[],
+): readonly string[] | null {
+  const paths = new Set<string>();
+  for (const record of records) {
+    if (record.paths === null) return null;
+    for (const path of record.paths) paths.add(path);
+  }
+  return Object.freeze([...paths]);
 }
 
 function canonicalResetRoot(rootPath: string): string {
@@ -107,7 +126,7 @@ function canonicalResetRoot(rootPath: string): string {
   return canonical;
 }
 
-function containsPath(root: string, path: string): boolean {
+export function containsPath(root: string, path: string): boolean {
   return root === '/' || path === root || path.startsWith(`${root}/`);
 }
 
@@ -134,8 +153,9 @@ function semanticCandidates(intents: readonly VfsMutationIntent[]): readonly Sem
     candidates.set(path, kind);
   };
   for (const intent of intents) {
-    if (intent.kind === 'replace') add('replace', intent.path);
-    else if (intent.kind === 'write') add('ordinary', intent.path);
+    if (intent.kind === 'replace' || intent.kind === 'replace-contents')
+      add('replace', intent.path);
+    else if (intent.kind === 'write' || intent.kind === 'symlink') add('ordinary', intent.path);
     else if (intent.kind === 'copy') add('ordinary', intent.targetPath);
   }
   return Object.freeze([...candidates].map(([path, kind]) => Object.freeze({ kind, path })));
@@ -319,6 +339,7 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
           this.#ownerEpoch,
           final.record.treeRevision,
           sawOrdinaryRevision ? [{ kind: 'reset', rootPath: scope.rootPath }] : [],
+          unionReach(scope.records.map((item) => item.record)),
         ),
       );
       return;
@@ -346,25 +367,29 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
           mutations.push({ kind: 'reset', rootPath: path });
         }
       }
-      this.#publish(freezeRevision(this.#ownerEpoch, item.record.treeRevision, mutations));
+      this.#publish(
+        freezeRevision(this.#ownerEpoch, item.record.treeRevision, mutations, item.record.paths),
+      );
     }
   }
 
   recordOrdinaryRevision(
     treeRevision: TreeRevision,
+    paths: readonly string[] | null,
     mutations: readonly OwnerVfsAppliedMutation[] = [],
     contentWritePaths: readonly string[] = [],
   ): void {
     this.#record(
       treeRevision,
       mutations,
+      paths,
       true,
       Object.freeze(contentWritePaths.map(canonicalSemanticPath)),
     );
   }
 
-  recordClaimRevision(treeRevision: TreeRevision): void {
-    this.#record(treeRevision, [], false, []);
+  recordClaimRevision(treeRevision: TreeRevision, paths: readonly string[] | null): void {
+    this.#record(treeRevision, [], paths, false, []);
   }
 
   release(cursor: AppliedCursor): void {
@@ -374,6 +399,7 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
   #record(
     treeRevision: TreeRevision,
     mutations: readonly OwnerVfsAppliedMutation[],
+    paths: readonly string[] | null,
     ordinary: boolean,
     contentWritePaths: readonly string[],
   ): void {
@@ -384,7 +410,7 @@ class AppliedJournal implements OwnerVfsAppliedJournal {
       );
     }
     this.#latestTreeRevision = treeRevision;
-    const record = freezeRevision(this.#ownerEpoch, treeRevision, mutations);
+    const record = freezeRevision(this.#ownerEpoch, treeRevision, mutations, paths);
     const scope = this.#scope;
     if (scope) {
       scope.records.push({ record, ordinary, contentWritePaths });

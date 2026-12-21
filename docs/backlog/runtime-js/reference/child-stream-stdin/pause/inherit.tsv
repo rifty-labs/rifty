@@ -1,0 +1,13 @@
+launch	pause	writer	Node 24.16.0	main 3c00337aa	#814
+sync	before	data	paused leaf=abc code=0 buffered=0 exit=0	paused leaf=abc code=0 buffered=- exit=0	paused leaf=abc code=0 buffered=0 exit=0
+sync	before	eof	paused leaf=abc code=0 buffered=0 exit=0	paused leaf=abc code=0 buffered=- exit=0	paused leaf=abc code=0 buffered=0 exit=0
+sync	inside	data	middle=P paused leaf=abc code=0 buffered=0 exit=null	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+sync	inside	eof	middle=P paused leaf=abc code=0 buffered=0 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+sync	data-tick	data	middle=P paused leaf=abc code=0 buffered=0 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+sync	data-tick	eof	middle=P paused leaf=abc code=0 buffered=0 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+async	before	data	paused leaf=abc code=0 buffered=0 exit=0	paused leaf=abc code=0 buffered=- exit=0	paused leaf=abc code=0 buffered=0 exit=0
+async	before	eof	paused leaf=abc code=0 buffered=0 exit=0	paused leaf=abc code=0 buffered=- exit=0	paused leaf=abc code=0 buffered=0 exit=0
+async	inside	data	middle=P paused leaf= exit=null	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+async	inside	eof	middle=P paused leaf= code=0 buffered=3 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+async	data-tick	data	middle=P paused leaf=abc code=0 buffered=0 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0
+async	data-tick	eof	middle=P paused leaf=abc code=0 buffered=0 exit=0	middle=P paused leaf=abc code=0 buffered=- exit=0	middle=P paused leaf=abc code=0 buffered=0 exit=0

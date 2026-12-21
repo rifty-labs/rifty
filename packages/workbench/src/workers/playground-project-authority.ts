@@ -1,4 +1,5 @@
-import { type VfsMutationIntent, dirname } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import {
   type PlaygroundProjectMutationKind,
   playgroundMutationIsDirty,
@@ -40,6 +41,7 @@ import type {
 } from '../workbench/project-materialization.ts';
 import type { ProjectTerminalSnapshot } from '../workbench/project-terminal-state.ts';
 import type { ProjectDefinition } from '../workbench/public.ts';
+import { TWIN_PREFIX } from './guest-layout.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { PackageAcquisitionAuthority } from './package-acquisition-authority.ts';
 import {
@@ -686,16 +688,19 @@ async function prepareStagedCatalogMutation(
         plan.after,
       );
     }
-    // ADR-0531 §5: re-seeding a project keeps its own ~ and /tmp.
-    const guest = `${projectContainer(plan.id)}/guest`;
-    if (plan.role === 'replace' && isDirectory(authority, guest)) {
-      await copyManagedTreeDurably(
-        authority,
-        claims,
-        guest,
-        `${catalogMutationStage(transaction, index, 'after')}/guest`,
-        { copyClaims: false },
-      );
+    // Re-seeding retains ~, /tmp (ADR-0531) and verified twins (ADR-0614).
+    if (plan.role === 'replace') {
+      const container = projectContainer(plan.id);
+      for (const { name, isDirectory } of authority.readdirSync(container)) {
+        if (!isDirectory || (name !== 'guest' && !name.startsWith(TWIN_PREFIX))) continue;
+        await copyManagedTreeDurably(
+          authority,
+          claims,
+          `${container}/${name}`,
+          `${catalogMutationStage(transaction, index, 'after')}/${name}`,
+          { copyClaims: false },
+        );
+      }
     }
     if (plan.role === 'retain-scratch') {
       await copyManagedTreeDurably(
@@ -725,6 +730,7 @@ async function prepareStagedCatalogMutation(
             return (
               relative === 'tree' ||
               relative.startsWith('tree/') ||
+              relative.startsWith(TWIN_PREFIX) ||
               relative === 'guest' ||
               relative.startsWith('guest/')
             );

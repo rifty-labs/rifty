@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DENIED, checkInternalHosts, repoPaths } from './internal-hosts.mjs';
+import { DENIED, checkInternalHosts, repoPaths, textScanner } from './internal-hosts.mjs';
 
 // A stand-in label: the real denied ones must not appear in plaintext, tests included.
 const LABEL = 'corp-internal';
@@ -70,6 +70,115 @@ describe('a denied label in committed bytes', () => {
     put('t.md', LABEL);
     symlinkSync(join(root, 't.md'), join(root, 'link.md'));
     expect(check(['gone.md', 'link.md'])).toEqual({ violations: [], scanned: 0 });
+  });
+});
+
+// The regex scanner this one replaced (2026-12-16: its lookbehind cost ~18 s of a ~28 s check):
+// the oracle. Same verdict is the contract: hits, counts, first lines and their order.
+function regexScanner(denied: { length: number; sha256: string }[]) {
+  const digest = (t: string) => createHash('sha256').update(t).digest('hex');
+  const digests = new Set(denied.map((row) => row.sha256));
+  const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
+    new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
+    new RegExp(
+      String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
+      'giu',
+    ),
+  ]);
+  return (text: string) => {
+    const hits = new Map<string, [number, number]>();
+    for (const token of tokens)
+      for (const match of text.matchAll(token)) {
+        const lower = (match[1] ?? '').toLowerCase();
+        if (!digests.has(digest(lower))) continue;
+        const entry = hits.get(digest(lower)) ?? [0, text.slice(0, match.index).split('\n').length];
+        entry[0] += 1;
+        hits.set(digest(lower), entry);
+      }
+    return hits;
+  };
+}
+
+describe('the scanner gives the verdict of the regex scanner it replaced', () => {
+  const rows = (...labels: string[]) =>
+    labels.map((l) => ({ length: l.length, sha256: createHash('sha256').update(l).digest('hex') }));
+  const same = (denied: { length: number; sha256: string }[], text: string) =>
+    expect([...textScanner(denied)(text)], JSON.stringify(text)).toEqual([
+      ...regexScanner(denied)(text),
+    ]);
+
+  it('on each form: file start and end, glued, every escape, mixed case, two per line, the fold-ins', () => {
+    const denied = rows(LABEL, 'mirror-key', 'skip');
+    for (const text of [
+      LABEL,
+      `${LABEL}\n`,
+      `x\n${LABEL}`,
+      `${LABEL}${LABEL}`,
+      `x${LABEL}`,
+      `${LABEL}-x`,
+      `${LABEL}_x ${LABEL}.y`,
+      `a ${LABEL} b ${LABEL.toUpperCase()} c Corp-Internal\n${LABEL}`,
+      ...['n', 'r', 't', 'b', 'f'].map((e) => `"\\${e}${LABEL}"`),
+      `\\x${LABEL}`,
+      `\u001b[31m${LABEL}\u001b[0m`,
+      `\u001b[1;32;4m${LABEL}`,
+      `\\u001b[0m${LABEL}`,
+      `\\u001b[0M${LABEL}`,
+      `\u001b[?25h${LABEL}`,
+      `\u001b[38:5:2m${LABEL}`,
+      `\\x1b[31m${LABEL}`,
+      `\\e[31m${LABEL}`,
+      // U+017F folds to s, U+212A to k under `iu`: label chars to the regex
+      '\u017fkip skip \u017fKIP s\u212aip',
+      `\u017f${LABEL} ${LABEL}\u212a \u00e9${LABEL}\u00ff`,
+      'mirror-key\r\nMIRROR-KEY\r\n\\nmirror-key',
+      '\ud83d\ude00skip\ud83d skip\udc00',
+      '',
+      '----------- --------',
+    ])
+      same(denied, text);
+  });
+
+  it('on generated texts: label chars, separators, escapes, newlines and fold-ins mixed', () => {
+    const denied = rows('ab', 'a-b', 'abc', 'zz9');
+    const parts = [
+      'a',
+      'b',
+      'A',
+      'B',
+      'c',
+      'z',
+      '9',
+      '-',
+      ' ',
+      '.',
+      '\n',
+      '\\n',
+      '\\t',
+      '\u001b[0m',
+      '\\u001b[1;2m',
+      '\u017f',
+      '\u212a',
+      '\u00e9',
+      '_',
+      '\\',
+      '\ud83d',
+    ];
+    let seed = 1;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed;
+    };
+    for (let i = 0; i < 3000; i++) {
+      let text = '';
+      for (let k = next() % 40; k > 0; k--) text += parts[next() % parts.length];
+      same(denied, text);
+    }
+  });
+
+  it('inside a .tgz, through the file scan', () => {
+    put('f.tgz', gzipSync(Buffer.from(`${LABEL}\nx \\n${LABEL} ${LABEL}x\n${LABEL}`)));
+    expect(check(['f.tgz']).violations).toEqual([hit('f.tgz (decompressed):1', 3)]);
   });
 });
 

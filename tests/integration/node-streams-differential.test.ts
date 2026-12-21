@@ -77,8 +77,6 @@ const NOT_RUN: Readonly<Record<string, string>> = {
  * markers name it, `backlog:check` does not scan `tests/`). Units 1, 2, 3, 4 and 4b landed: their
  * rows are equal. Measured with the hosts' process setup (`installProcessGlobals`), main 7dca73539.
  */
-// TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
-const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // rifty's `process.nextTick` order against promise jobs (one array drained by a microtask).
 // TODO(backlog: runtime-js/next-tick-order-as-node)
 const TICK = 'runtime-js/next-tick-order-as-node';
@@ -87,8 +85,6 @@ const IO_TURN = 'runtime-js/src/builtins/fs-io-turn.ts';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
-// TODO(backlog: runtime-js/fs-empty-path-opens-cwd)
-const EMPTY_PATH = 'runtime-js/fs-empty-path-opens-cwd';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 // m10 reads the listener count through `process.getBuiltinModule('events')`, which rifty's process lacks.
@@ -104,7 +100,6 @@ const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/inspect-default-format-gaps)
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 // TODO(backlog: runtime-js/process-stdio-writable-end-surface)
-const STDIO_END = 'runtime-js/process-stdio-writable-end-surface';
 interface Pinned {
   readonly owner: string;
   readonly node: string;
@@ -114,20 +109,6 @@ interface Pinned {
 const pin = (owner: string, node: string, ...rifty: string[]): Pinned => ({ owner, node, rifty });
 /** item → `exit` | `stderr` | `stdout` (whole) | `files` (listing) | a row name (its line `<row> => <value>`) → pin. */
 const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
-  // Fresh `kResistStopPropagation`/`kWeakHandler` (a host EventTarget ignores them), variant A.
-  'm9-abort-stop-propagation': {
-    'promises.pipeline(r, w, {signal}), abort after a stopping listener': pin(
-      AL,
-      'ABORT_ERR,destroyed=true/true',
-      'pending,destroyed=false/false',
-    ),
-    'finished(r, {signal}) after a stopping listener': pin(AL, 'ABORT_ERR', 'pending'),
-    'addAbortSignal(signal, r) after a stopping listener': pin(
-      AL,
-      'error ABORT_ERR,destroyed=true',
-      'destroyed=false',
-    ),
-  },
   // `fs.open` cuts its callback off the arguments with a live `slice` (`builtins/fs.ts`).
   'p1-intrinsics-replaced: Array.prototype.slice throws': {
     stdout: pin(
@@ -321,7 +302,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype.push marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:process.nextTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:enqueueTick]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -379,22 +360,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced min called',
-    ),
-  },
-  // rifty's process.stderr has no `end` (pipeline calls it).
-  'g-process-stderr-pipeline': {
-    stdout: pin(
-      STDIO_END,
-      'pipeline(src, process.stderr): cb => args=2 undefined undefined\npipeline(src, process.stderr): stderr => writableEnded=false\npipeline(src, process.stderr): uncaught => (none)\ntail => done\n',
-      'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
-    ),
-  },
-  // rifty's fs resolves an empty path to the cwd (a directory) and opens it; Node: ENOENT.
-  'p5-process-members: fs.createReadStream(empty Uint8Array path)': {
-    'fs.createReadStream(empty Uint8Array path)': pin(
-      EMPTY_PATH,
-      "error Error[ENOENT]: ENOENT: no such file or directory, open ''",
-      'open',
     ),
   },
 };

@@ -3,12 +3,44 @@ area: runtime-js
 status: draft
 title: "`process.nextTick` takes Node's place against promise jobs on every host — which mechanism per host, at what cost, and which rows the browser hosts cannot reach"
 created: 2026-11-29
-why: "Node's stream core (PR #471, wired by streams unit 8c) schedules through `process.nextTick`; rifty runs a tick as one more microtask, so a tick queued inside a promise job, after `await` or in an async iterator runs before later promise jobs where Node runs it once the microtask queue is empty, and a stream beside an `await` shows it (the three review programs below)"
+why: "Every step scheduled by Node’s stream core now follows this queue. Early ticks can turn working programs into errors and drop buffered data (first regression in #814). Resolve R2 to restore these programs across hosts."
 sources: [docs/backlog/runtime-js/reference/next-tick-order/README.md, docs/backlog/toolchain-build/parity-runner-next-tick-after-promise-jobs.md, docs/backlog/runtime-js/late-unhandled-rejection-drain.md, docs/backlog/runtime-js/node-eval-unhandled-rejection-timing.md, docs/backlog/epics/node-streams-as-in-node/map.md, "PR #471 outside review (manager-relayed, 2026-11-29)"]
 code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/install-process.ts, packages/runtime-js/src/builtins/child_process-exec.ts, packages/isolate-host/src/child/main.ts]
 ---
 
 ## Context
+
+### First known regression from the switch (#814)
+
+This now affects data delivery. Every stream step scheduled through
+`process.nextTick` depends on this item. In a promise job, attach a data
+listener to a manually fed Readable without a read method, push 1 and 2,
+pause, await a microtask, push 3, await another, resume and push EOF.
+
+| Program | Node 24.16.0 | main 650a7269c | Generated core |
+|---|---|---|---|
+| paused-no-read | 1,2,3,end,close | 1,2,3,end | ERR_METHOD_NOT_IMPLEMENTED,close |
+| paused-read | 1,2,3,end,close | 1,2,3,end | 1,2,3,end,close |
+
+The runner and installed kernel Worker give these results. Workbench and
+the no-COI SDK also give the generated-core column against live Node.
+Under R2 Node waits for the microtasks to finish before the first resume
+tick. Here the tick asks for more input before EOF. Without a read method
+that request fails. See `process/next-tick-order.test.ts` and the shared
+`next-tick-order-programs.ts` for both rows. Candidate B targets this order.
+
+### Generated core on browser hosts (8c-b)
+
+`process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
+with a stream. Each position below follows the named job. Rifty runs its tick
+queue on microtasks. With Node’s core the first write moved closer to Node,
+but pipeline completion (`done`) got earlier and further from Node.
+
+| Event | Node 24.16.0 | main 650a7269c | Generated core |
+|---|---|---|---|
+| map m1 / m2 / done | c1 / c11 / c11 | c3 / c7 / c11 | c1 / c10 / c11 |
+| pipeline got / done (runner and kernel eval) | before c0 / c11 | c1 / c5 | c0 / c3 |
+| pipeline got / done (Workbench and SDK files) | before c0 / c11 | c1 / c4 | c0 / c2 |
 
 ### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
 
@@ -410,3 +442,16 @@ plain core streams, `const w = new Writable({ write(c, e, cb) { setImmediate(cb)
 null; pipeline(async function* () { yield 'z'; throw new Error('EX'); }, w, console.log); })` → Node logs `EX`, the guest (and Node with
 rifty's ticks) nothing. Counted in the guest over the 10 carrier and 14 office-library programs (`require('stream')`'s functions, not a
 package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `end(cb)` on a destroyed stream 0 of 30, `wrap` 0.
+
+2026-12-18 (#923 review round 3, Node v24.16.0): `readline/promises` `new Readline(output, { autoCommit: true })`
+commits on a tick. `await Promise.resolve(); r.clearLine(0); await Promise.resolve(); output.write('ready')` →
+Node output `"ready\u001b[2K"`, rifty `"\u001b[2Kready"` (compat modules.md readline row).
+Round 4, same mechanism (ES module top level): `const rl = createInterface({ input: Readable.from(['Ada\n']) }); await
+Promise.resolve(); await rl.question('Name?')` → Node `Ada`, rifty rejects `ERR_USE_AFTER_CLOSE`; the same with `for await`
+→ Node `line Ada`, rifty no line and the loop never settles. In an async function after `await null`:
+`createInterface({ input, signal: AbortSignal.abort() })`'s `'close'` and `readline.cursorTo(null, 0, cb)`'s `cb` run before
+the next `await null` resumes (Node: after).
+Round 5: the input loss is the stream core's ticks (`resume_`, `endReadableNT`), not readline's own, and needs no
+`end`: a `PassThrough` with `write('Ada\n')` and no `end()`, then `await`, then `question()` → Node `Ada`, rifty never
+settles (the line is lost without an error); with `end('Ada\n')` → `ERR_USE_AFTER_CLOSE`; `'line'`/`'close'` listeners
+attached one `await` after `createInterface` over an ended `PassThrough` → Node `line Ada`, `close`; rifty neither.

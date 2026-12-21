@@ -10,23 +10,25 @@ import { fetchHost } from '@riftydev/io';
  *     rest of the membrane can run fully synchronously via
  *     {@link getQuickJsModuleSync} — mirrors the WASI worker-boot preload.
  *
+ * Every worker bundles this module; the engine's code (`quickjs-engine.ts` and the
+ * upstream packages) is only behind the `import()` in {@link loadQuickjs}.
+ *
  * Verified API contract: `packages/runtime-js/src/builtins/vm/QUICKJS_API.md`.
  */
 
-import variant from '@jitl/quickjs-wasmfile-release-sync';
-import {
-  type QuickJSWASMModule,
-  newQuickJSWASMModuleFromVariant,
-  newVariant,
-} from 'quickjs-emscripten-core';
+import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
 import {
   publishRuntimeGlobal,
   readRuntimeGlobal,
   unpublishRuntimeGlobal,
 } from '../../internal/worker-globals.ts';
+import { QUICKJS_WASM_URL_ENV } from './engine-name.ts';
+import { membraneHost } from './membrane-host.ts';
+import { getQuickJsModuleSync, setQuickjsLoadFailure } from './quickjs-realm.ts';
 
-/** Bootstrap-global key carrying the QuickJS `.wasm` URL (playground/host). */
-export const QUICKJS_WASM_URL_ENV = '__RIFTY_QUICKJS_WASM_URL' as const;
+export { getQuickJsModuleSync };
+
+export { QUICKJS_WASM_URL_ENV };
 
 /**
  * QuickJS `.wasm` URL, in priority order:
@@ -98,16 +100,19 @@ function isNativeNodeRuntime(): boolean {
 // and parity Workers publish browser-compatible globals.
 const nativeNodeArtifactResolution = isNativeNodeRuntime();
 
-function quickjsVariantWithLocation(): typeof variant {
-  const configured = getConfiguredQuickjsWasmUrl();
-  if (nativeNodeArtifactResolution) {
-    return configured === undefined ? variant : newVariant(variant, { wasmLocation: configured });
-  }
-  const wasmLocation = configured ?? getQuickjsWasmUrl();
-  return newVariant(variant, {
-    wasmLocation,
-    wasmBinary: () => fetchQuickjsWasm(wasmLocation),
-  });
+async function loadQuickjs(): Promise<QuickJSWASMModule> {
+  const native = nativeNodeArtifactResolution;
+  const wasmLocation = native ? getConfiguredQuickjsWasmUrl() : getQuickjsWasmUrl();
+  // Together: the wasm does not wait for the code that compiles it.
+  const [{ instantiateQuickjs, createQuickjsEngine }, wasmBinary] = await Promise.all([
+    import('./quickjs-engine.ts'),
+    native ? undefined : fetchQuickjsWasm(getQuickjsWasmUrl()),
+  ]);
+  const module = await instantiateQuickjs(wasmLocation, wasmBinary);
+  publishRuntimeGlobal('quickjsModuleSync', module);
+  publishRuntimeGlobal('quickjsEngine', createQuickjsEngine(module, membraneHost));
+  setQuickjsLoadFailure(null);
+  return module;
 }
 
 async function fetchQuickjsWasm(wasmLocation: string): Promise<ArrayBuffer> {
@@ -136,10 +141,7 @@ export function isVmEngineReady(): boolean {
 export async function ensureVmEngineReady(): Promise<QuickJSWASMModule> {
   const existing = readRuntimeGlobal('quickjsModulePromise');
   if (existing !== null) return existing;
-  const modulePromise = newQuickJSWASMModuleFromVariant(quickjsVariantWithLocation()).then((m) => {
-    publishRuntimeGlobal('quickjsModuleSync', m);
-    return m;
-  });
+  const modulePromise = loadQuickjs();
   publishRuntimeGlobal('quickjsModulePromise', modulePromise);
   try {
     return await modulePromise;
@@ -147,22 +149,7 @@ export async function ensureVmEngineReady(): Promise<QuickJSWASMModule> {
     if (readRuntimeGlobal('quickjsModulePromise') === modulePromise) {
       unpublishRuntimeGlobal('quickjsModulePromise');
     }
+    setQuickjsLoadFailure({ error });
     throw error;
   }
-}
-
-/**
- * The preloaded {@link QuickJSWASMModule}, synchronously. Throws if
- * {@link ensureVmEngineReady} has not yet resolved — the membrane must preload
- * at boot, not lazily inside a sync sandbox call.
- */
-export function getQuickJsModuleSync(): QuickJSWASMModule {
-  const moduleSync = readRuntimeGlobal('quickjsModuleSync');
-  if (moduleSync === null) {
-    throw new Error(
-      'QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot ' +
-        '(joined to the worker boot promise) before any synchronous vm.* sandbox call.',
-    );
-  }
-  return moduleSync;
 }

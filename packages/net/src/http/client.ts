@@ -9,12 +9,16 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
-import { httpsGlobalAgent } from './agent.ts';
-import { type OutgoingHeaderValue, invalidArgType } from './client-headers.ts';
+import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
+import { connResetException, handoffUpgrade } from './client-connection.ts';
+import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
+import { DirectSocket, socketRefusal } from './client-socket.ts';
+import { transportDecodedHeaders } from './decoded-headers.ts';
+import { isLoopbackHost } from './loopback.ts';
+import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
@@ -23,7 +27,7 @@ import {
   openWebSocketClientUpgrade,
 } from './server.ts';
 
-export { ClientRequest };
+export { ClientRequest, transportDecodedHeaders };
 
 export interface RequestOptions {
   method?: string;
@@ -33,9 +37,15 @@ export interface RequestOptions {
   path?: string;
   headers?: Record<string, OutgoingHeaderValue> | readonly unknown[];
   protocol?: string;
-  /** `false`: no pool (the response keeps its socket). A custom Agent cannot be built here (ADR-0181 D3). */
+  /** `false`: no pool (the response keeps its socket); an Agent assigns the socket (ADR-0600). */
   agent?: unknown;
+  /** The module's default agent (`node:https` passes its `globalAgent`). */
+  _defaultAgent?: unknown;
+  socketPath?: string;
+  defaultPort?: number;
+  createConnection?: unknown;
   setHost?: boolean;
+  setDefaultHeaders?: boolean;
   timeout?: number;
   auth?: string;
   signal?: AbortSignal;
@@ -45,36 +55,12 @@ type RequestUrlInput = string | URL;
 
 export type ClientResponse = IncomingMessageFromFetch;
 
-const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
-
 // Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
 // owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
 // ms), so this is generous headroom; no `accept` within it → ECONNREFUSED. The
 // no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
 // it — loopback-only, in-browser).
 const CROSS_REALM_PROBE_MS = 500;
-
-// Whole 127.0.0.0/8 block is loopback (Node connects any 127.x.y.z locally).
-// Exported so `https.ts` refuses loopback `https:` against the SAME definition
-// (no in-browser TLS server) instead of duplicating the predicate.
-export function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  if (LOOPBACK_HOSTS.has(lower)) return true;
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice('::ffff:'.length);
-    if (/^127(\.\d{1,3}){3}$/.test(mapped)) return true;
-    const parts = mapped.split(':');
-    if (parts.length === 2) {
-      const hi = Number.parseInt(parts[0] ?? '', 16);
-      const lo = Number.parseInt(parts[1] ?? '', 16);
-      if (Number.isInteger(hi) && Number.isInteger(lo)) {
-        const firstOctet = (hi >> 8) & 0xff;
-        return firstOctet === 127;
-      }
-    }
-  }
-  return /^127(\.\d{1,3}){3}$/.test(lower);
-}
 
 function bracketIpv6Host(host: string): string {
   if (host.startsWith('[')) return host;
@@ -126,39 +112,6 @@ function routeClientRequest(url: string): ClientRoute {
   return { kind: 'refused', address, port };
 }
 
-// Codings both fetch hosts decode before the body reaches rifty (Chromium's
-// source streams, undici's `fetch`); any other token and neither decodes.
-const TRANSPORT_DECODED = new Set(['gzip', 'x-gzip', 'deflate', 'br', 'zstd']);
-const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
-
-/**
- * The headers the guest sees for a fetch-egress response: without
- * `content-encoding`/`content-length` when the transport decoded the body;
- * `undefined` (the transport's own) when it did not — no body (`HEAD`,
- * null-body status) or a coding the transport passes through (an empty list
- * element included: neither host decodes `gzip,`). A CORS response (`type`
- * `'cors'`, Chromium) shows `content-encoding` only when the server exposes it,
- * `content-length` always: with no coding visible, whether the body was decoded
- * is unknown, so its length is not shown.
- */
-export function transportDecodedHeaders(method: string, response: Response): Headers | undefined {
-  if (response.body === null) return undefined;
-  if (method === 'HEAD' || NULL_BODY_STATUSES.has(response.status)) return undefined;
-  const coding = response.headers.get('content-encoding');
-  if (coding === null) {
-    if (response.type !== 'cors' || !response.headers.has('content-length')) return undefined;
-    const shown = new Headers(response.headers);
-    shown.delete('content-length');
-    return shown;
-  }
-  const tokens = coding.split(',').map((token) => token.trim().toLowerCase());
-  if (!tokens.every((token) => TRANSPORT_DECODED.has(token))) return undefined;
-  const shown = new Headers(response.headers);
-  shown.delete('content-encoding');
-  shown.delete('content-length');
-  return shown;
-}
-
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
   const record: Record<string, string> = {};
   for (const [name, value] of pairs) {
@@ -169,11 +122,22 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 }
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  const route = routeClientRequest(out.url);
+  const route =
+    out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
+  if (!route) throw connResetException('socket hang up');
   const headers = headerRecord(out.headers);
+  if (out.socket instanceof DirectSocket && headers.upgrade) {
+    throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
+  }
   if (isWebSocketUpgradeHeaders(headers)) {
     if (route.kind === 'refused') throw connRefusedError(route.address, route.port);
-    const opts = { url: out.url, headers, emitter: req, isAborted: () => req.destroyed };
+    const opts = {
+      url: out.url,
+      headers,
+      isAborted: () => out.signal.aborted,
+      onUpgrade: handoffUpgrade.bind(null, req),
+      onFailure: (err: Error) => req.socket?.destroy(err),
+    };
     const opened =
       route.kind === 'local'
         ? openWebSocketClientUpgrade({ ...opts, port: route.port })
@@ -209,7 +173,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (route.kind === 'local') {
     return { response: await dispatchToPort(route.port, new Request(out.url, init)) };
   }
-  const response = await fetchNodeNetwork(out.url, init);
+  // Sending the headers counts as activity on an idle-timed connection.
+  out.socket.activity();
+  const response = await fetchHttp(out.url, init);
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -227,51 +193,132 @@ export function request(
   optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
   maybeCb?: (res: ClientResponse) => void,
 ): ClientRequest {
-  const overrides = typeof optsOrCb === 'object' ? optsOrCb : undefined;
-  const cb = typeof optsOrCb === 'function' ? optsOrCb : maybeCb;
+  return requestWithAgent(httpGlobalAgent.get, undefined, undefined, urlOrOpts, optsOrCb, maybeCb);
+}
+
+export function requestWithAgent(
+  globalAgent: () => unknown,
+  readEnv: (() => Record<string, string | undefined>) | undefined,
+  httpsAgent: (() => unknown) | undefined,
+  urlOrOpts: RequestUrlInput | RequestOptions,
+  optsOrCb?: RequestOptions | ((res: ClientResponse) => void),
+  maybeCb?: (res: ClientResponse) => void,
+): ClientRequest {
   const fromUrl = typeof urlOrOpts === 'string' || urlOrOpts instanceof URL;
+  const cb = fromUrl && typeof optsOrCb !== 'function' ? maybeCb : optsOrCb;
   const opts: RequestOptions = fromUrl
-    ? { ...optionsFromUrl(urlOrOpts), ...overrides }
-    : { ...urlOrOpts, ...overrides };
-  assertAgent(opts.agent);
-  const url = fromUrl && !overrides ? withoutCredentials(urlOrOpts) : buildRequestUrl(opts);
-  const protocol = opts.protocol ?? 'http:';
-  const host = unbracket(opts.hostname ?? opts.host ?? 'localhost');
-  const defaultPort = protocol === 'https:' ? 443 : 80;
-  const port = opts.port;
-  const hostHeader =
-    opts.setHost === undefined || opts.setHost
-      ? `${bracketIpv6Host(host)}${port !== undefined && Number(port) !== defaultPort ? `:${port}` : ''}`
-      : undefined;
+    ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
+    : { ...urlOrOpts };
+  if (httpsAgent) opts._defaultAgent = httpsAgent();
+  const create = httpsAgent ? secure['node:https:request'] : createRequest;
+  return create(opts, globalAgent, readEnv, cb);
+}
+
+function createRequest(
+  opts: RequestOptions,
+  globalAgent: () => unknown,
+  readEnv: (() => Record<string, string | undefined>) | undefined,
+  cb: unknown,
+) {
+  const { agent, protocol, defaultPort } = resolveAgent(opts, globalAgent);
+  // `_http_client.js:249-256`
+  const port = opts.port || defaultPort || 80;
+  opts.port = port as number;
+  // `:255`
+  const host =
+    validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost';
+  // `:315`; a target not in origin-form is refused where it is sent (`ClientRequest#dispatch`).
+  const path = opts.path || '/';
+  const urlPath = String(path).startsWith('/') ? String(path) : '/';
+  const url = buildRequestUrl({ hostname: host, port: Number(port), path: urlPath, protocol });
+  const hostHeader = (opts.setHost === undefined ? opts.setDefaultHeaders !== false : opts.setHost)
+    ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
+    : undefined;
   return new ClientRequest(
     {
       url,
+      readEnv,
       method: opts.method,
       host,
-      path: opts.path ?? '/',
+      path,
+      urlPath,
       protocol,
       headers: opts.headers,
       hostHeader,
       timeout: opts.timeout,
       auth: opts.auth,
       signal: opts.signal,
-      agentFalse: opts.agent === false,
+      agent: { agent, options: agentOptions(opts, host, port) },
     },
     transport,
-    cb,
+    // An invalid second argument in the object form is the response listener.
+    cb as ((res: ClientResponse) => void) | undefined,
   );
 }
 
-/** `_http_client.js`: `false`/nullish, or an Agent-like object, which takes the request itself. */
-function assertAgent(agent: unknown): void {
-  if (agent == null || agent === false || agent === httpsGlobalAgent) return;
-  if (typeof (agent as { addRequest?: unknown }).addRequest !== 'function') {
+/** `http.globalAgent` (`_http_agent.js:630`): made on first read, assignable. */
+const globals: { agent?: unknown } = {};
+export const httpGlobalAgent = {
+  get: (): unknown => {
+    if (!('agent' in globals)) globals.agent = builtinAgent();
+    return globals.agent;
+  },
+  set: (value: unknown): void => {
+    globals.agent = value;
+  },
+};
+function builtinAgent(): Agent {
+  return new HttpAgent({ keepAlive: true, scheduling: 'lifo', timeout: 5000 });
+}
+
+/** `_http_client.js:186` */
+function validateHost(host: unknown, name: string): string | null | undefined {
+  if (host !== null && host !== undefined && typeof host !== 'string') {
+    throw invalidArgType(`options.${name}`, 'of type string or one of undefined or null', host);
+  }
+  return host;
+}
+
+// agent-base reads the HTTPS frame at protocol selection and at addRequest.
+const secure = {
+  'node:https:request'(...args: Parameters<typeof createRequest>) {
+    return createRequest(...args);
+  },
+};
+
+/** `_http_client.js:215-247`: the agent, the path and the protocol checked against it. */
+function resolveAgent(opts: RequestOptions, globalAgent: () => unknown) {
+  let agent = opts.agent as Agent | false | null | undefined;
+  const defaultAgent = (opts._defaultAgent || globalAgent()) as Agent;
+  if (agent === false) {
+    agent = new (defaultAgent.constructor as new () => Agent)();
+  } else if (agent === null || agent === undefined) {
+    agent = typeof opts.createConnection === 'function' ? undefined : defaultAgent;
+  } else if (typeof agent.addRequest !== 'function') {
     throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
   }
-  throw new NotImplementedError(
-    'http.request.agent',
-    'an Agent-like object (a proxy agent, a pool) puts the request on its own sockets; the browser runtime has none to hand it',
-  );
+  // `:232`
+  if (opts.path && /[^\u0021-\u00ff]/.test(String(opts.path))) {
+    throw nodeError(
+      new TypeError('Request path contains unescaped characters'),
+      'ERR_UNESCAPED_CHARACTERS',
+    );
+  }
+  const protocol = String(opts.protocol || defaultAgent.protocol);
+  const expected = agent?.protocol || defaultAgent.protocol;
+  if (protocol !== expected) {
+    throw Object.assign(
+      new TypeError(`Protocol "${protocol}" not supported. Expected "${expected}"`),
+      { code: 'ERR_INVALID_PROTOCOL' },
+    );
+  }
+  return { agent, protocol, defaultPort: opts.defaultPort || agent?.defaultPort };
+}
+
+/** Node's `optsWithoutSignal` (`_http_client.js:190`): what `addRequest` gets. */
+function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
+  const { signal: _signal, ...rest } = opts;
+  return { __proto__: null, ...rest, host, port };
 }
 
 async function drainRequestBodyChunks(
@@ -294,36 +341,25 @@ async function drainRequestBodyChunks(
   return chunks;
 }
 
-/** Credentials become `Authorization` (Node `urlToHttpOptions`); fetch refuses them in a URL. */
-function withoutCredentials(url: RequestUrlInput): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url instanceof URL ? url.href : url);
-  } catch {
-    return String(url);
-  }
-  parsed.username = '';
-  parsed.password = '';
-  return parsed.href;
-}
-
+/** Node urlToHttpOptions: own properties, then URL fields, then request overrides. */
 export function optionsFromUrl(url: RequestUrlInput): RequestOptions {
-  try {
-    const parsed = url instanceof URL ? url : new URL(url);
-    return {
-      protocol: parsed.protocol,
-      hostname: parsed.hostname,
-      ...(parsed.port === '' ? {} : { port: Number(parsed.port) }),
-      path: `${parsed.pathname}${parsed.search}`,
-      ...(parsed.username || parsed.password
-        ? {
-            auth: `${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`,
-          }
-        : {}),
-    };
-  } catch {
-    return {};
-  }
+  const parsed = typeof url === 'string' ? new URL(url) : url;
+  const { hostname, pathname, port, username, password, search } = parsed;
+  const options = {
+    ...parsed,
+    protocol: parsed.protocol,
+    hostname: unbracket(hostname),
+    hash: parsed.hash,
+    search,
+    pathname,
+    path: pathname + search,
+    href: parsed.href,
+    ...(port === '' ? {} : { port: Number(port) }),
+    ...(username || password
+      ? { auth: `${decodeURIComponent(username)}:${decodeURIComponent(password)}` }
+      : {}),
+  };
+  return options as RequestOptions;
 }
 
 export function get(

@@ -8,16 +8,22 @@ the statements of `internal/{errors,validators,util,fs/utils,url}` the others re
 `internalBinding`, the `require` ids it does not carry — each as Node's binding does; its primordials are
 its own import of io's one object. A host creates a core per process:
 `createNodeStreamCore(b.internalBinding, b.bind, process)`, `b = coreBindings()`.
-`zlib-constants.ts`: `internalBinding('constants').zlib`, Node's object (null prototype, read-only keys);
-runtime-js's browser `zlib` keeps its own copy until 8c-b or zlib unit 3's browser half takes one.
-`internalBinding('zlib')` (the engine) is a host's: io's table names the gap, the isolate guest binds
-runtime-js `zlib-engine` (`isolate-guest/src/guest/node-streams.ts`).
+`lib/zlib.js` is `evaluateNodeZlib`, its own file (`generated/node-zlib.js`, importing nothing: it takes
+the core's primordials): `../zlib.ts` (`createNodeZlib`,
+`@riftydev/io/internal/zlib`) runs it on a core with runtime-js's lazy wasm engine as
+`internalBinding('zlib')` and `zlib-constants.ts`, Node's read-only table (ADR-0573). Only what composes
+zlib imports it (ADR-0616): no file the core is in holds it; the core alone binds the failure codes
+adapters reads.
 
 Belongs: the generated core and its bindings. Not: wiring into `@riftydev/io`/`node:stream`/`fs`
 (the hosts': the isolate guest by 8c-i, the others by 8c-b, `runtime-js/stream-core-node-sources`), fixes
 of the rifty modules it binds to (their units). The importers `check:arch`
 `node-stream-core-has-no-production-importer` allows: none before 8c-i, then the isolate guest's selection
 module.
+
+ADR-0613: `web.ts` binds the sibling `node-webstreams.js` set for browser guests.
+Same generator command, pins in `generate-node-webstreams.mjs`. The host supplies
+the process and the transfer boundary. The isolate does not install it.
 
 Proof: `tests/integration/node-streams-differential.test.ts` (the core on Node's bindings = live
 Node, and = the core on these bindings but pinned rows; what each row found:

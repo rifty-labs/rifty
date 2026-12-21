@@ -42,11 +42,14 @@ import { OutputBudget, importGapError } from './bridge.ts';
 // promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
 // allocation triggers still may; not a spawn argument, which a Node without the flag would die on.
 setFlagsFromString('--no-minor-gc-task');
-// Wasm code GC posts a task to every isolate of the process from a background thread, holding the
-// WasmEngine's lock; isolated-vm 7.0.2's task runner may make that thread the last owner of a
-// disposed isolate, whose teardown takes the same lock: the worker deadlocks
-// (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`). Every guest compiles wasm.
+// A V8 background thread that posts a task to a disposed isolate may become its last owner
+// (isolated-vm 7.0.2's task runner) and tear it down inside its own job, which waits for itself:
+// the worker deadlocks (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
+// Off: the three posters captured doing so. Set before the first guest isolate reads them.
 setFlagsFromString('--no-wasm-code-gc');
+setFlagsFromString('--no-concurrent-sparkplug');
+// 0: an async wasm compile decodes on its isolate's own thread (function validation still joins worker jobs).
+setFlagsFromString('--wasm-num-compilation-tasks=0');
 
 /** isolated-vm's heap size (MiB) for a `memoryLimitMb`, with V8's own young generation: read once per limit. */
 const heapSizes = new Map<number, number>();

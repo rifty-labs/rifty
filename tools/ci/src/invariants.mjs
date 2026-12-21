@@ -1,6 +1,7 @@
 // I1–I4 of docs/backlog/epics/ci-throughput-5x/goal.md over a window model. Each figure carries
 // its threshold and the caveats of its method; data the rule cannot read is listed, never zero.
 import { requiresHeavyCi } from '../../checks/ci-change-scope.mjs';
+import { queuedPr } from './history.mjs';
 import { GATE_JOB, gatingLane } from './lanes.mjs';
 import { FETCH_LIMIT, mapLimit } from './model.mjs';
 
@@ -57,10 +58,6 @@ export async function loadReds(model, source) {
   return reds;
 }
 
-/** `gh-readonly-queue/main/pr-<N>-<base sha>` → N */
-const queuedPr = (/** @type {string} */ branch) =>
-  Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
-
 /**
  * The branch a run's change lives on: a queue candidate's is its PR's head branch (each candidate
  * has a branch of its own, `gh-readonly-queue/main/pr-<N>-<base sha>`), any other run's its own.
@@ -80,14 +77,18 @@ function changeBranch(pulls) {
  * undecidable ancestry) would not make non-PR. Clause 2: one failing id red in the window on a
  * tree without this run's diff; another run of the same PR (its branch or its queue candidates,
  * `changeBranch`) carries that diff (a rebase or amend rewrites its commits, not its change), so
- * it is never that evidence.
+ * it is never that evidence. Nor is a run sharing a PR's change through the queue's stack (build
+ * concurrency > 1: a candidate carries the changes of those ahead of it, `anc.ahead`) — commits
+ * cannot tell: two merges of one PR head have two merge bases, and GitHub names either.
  * @param {Red[]} reds
- * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null> }} anc
+ * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null>, ahead(run: RunX): RunX[] }} anc
  * @param {Pull[]} pulls every PR (a candidate's PR → its branch)
  * @returns {Promise<Map<JobX, Verdict>>}
  */
 export async function classifyReds(reds, anc, pulls) {
   const branch = changeBranch(pulls);
+  /** the branches whose change a run's tree carries beyond main */
+  const changes = (/** @type {RunX} */ r) => [r, ...anc.ahead(r)].map(branch);
   /** @type {Map<string, Red[]>} */
   const byId = new Map();
   for (const r of reds) for (const id of r.ids ?? []) byId.set(id, [...(byId.get(id) ?? []), r]);
@@ -120,7 +121,11 @@ export async function classifyReds(reds, anc, pulls) {
     for (const id of red.ids) {
       for (const other of byId.get(id) ?? []) {
         if (other.run.id === red.run.id) continue;
-        if (red.run.head_branch !== 'main' && branch(other.run) === branch(red.run)) continue;
+        if (
+          red.run.head_branch !== 'main' &&
+          changes(other.run).some((b) => changes(red.run).includes(b))
+        )
+          continue;
         const lacks = await anc.lacksDiff(red.run, other.run.head_sha);
         if (lacks === true) {
           verdict = {
@@ -392,40 +397,51 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * passed; ejected by a red the candidate's diff explains (every failing id red only on trees
  * carrying it, or a red with no test job: static, build, scope); ejected by a non-PR red (an id
  * also red on a tree without the diff, or unclassified: no log, no id, ancestry); no verdict (no
- * gate concluded: queue timeout, dequeue, cancel). Re-enqueued = a PR's candidate after its
- * ejected one. Each run's latest attempt in the window.
+ * gate concluded: queue timeout, dequeue, cancel); rebuilt (build concurrency > 1: built on a
+ * candidate ahead of it that did not land — the queue drops the one ahead and rebuilds this PR's
+ * candidate: no verdict on it, whatever its run concluded; one whose candidate ahead is still
+ * on its way to main reads rebuilt until that lands). Re-enqueued = a PR's candidate after
+ * its ejected one. Each run's latest attempt in the window; a candidate ahead that the window
+ * does not hold is taken as main's tip.
  * @param {Model} model
  * @param {Map<JobX, Verdict>} verdicts
+ * @param {(run: RunX) => RunX[]} ahead the candidates a candidate is built on that did not land
  */
-export function queueOutcomes(model, verdicts) {
-  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none', number[]>} */
-  const by = { passed: [], pr: [], nonPr: [], none: [] };
+export function queueOutcomes(model, verdicts, ahead) {
+  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none' | 'rebuilt', number[]>} */
+  const by = { passed: [], pr: [], nonPr: [], none: [], rebuilt: [] };
+  const candidates = model.runs.filter((r) => r.gating && r.event === 'merge_group');
   /** @type {number[]} candidates whose static stage went red (ADR-0323 correction 2026-12-07:
    * revisit lanes-beside-static at 2 in a week) */
   const staticRed = [];
   /** @type {Map<number, string[]>} PR → its candidates' outcomes, oldest first */
   const prs = new Map();
-  for (const r of model.runs) {
-    if (!r.gating || r.event !== 'merge_group') continue;
+  for (const r of candidates) {
     const last = r.attempts.at(-1);
     const reds = (last?.jobs ?? []).filter((j) => j.red && !j.duplicate);
     const outcome =
-      last?.gate === 'success'
-        ? 'passed'
-        : last?.gate !== 'failure'
-          ? 'none'
-          : reds.some((j) => verdicts.get(j)?.kind !== 'no-reexec' && verdicts.has(j))
-            ? 'nonPr'
-            : 'pr';
+      ahead(r).length > 0
+        ? 'rebuilt'
+        : last?.gate === 'success'
+          ? 'passed'
+          : last?.gate !== 'failure'
+            ? 'none'
+            : reds.some((j) => verdicts.get(j)?.kind !== 'no-reexec' && verdicts.has(j))
+              ? 'nonPr'
+              : 'pr';
     by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
-    // `red` marks test jobs only; `failed` is the same reading for the static job
-    if ((last?.jobs ?? []).some((j) => j.failed && gatingLane(j.name) === 'static'))
+    // `red` marks test jobs only; `failed` is the same reading for the static job. A rebuilt
+    // candidate's static red is the stack's: counted once, on the candidate that owns a verdict
+    if (
+      outcome !== 'rebuilt' &&
+      (last?.jobs ?? []).some((j) => j.failed && gatingLane(j.name) === 'static')
+    )
       staticRed.push(r.id);
     const n = queuedPr(r.head_branch);
     prs.set(n, [...(prs.get(n) ?? []), outcome]);
   }
   const reEnqueued = [...prs]
-    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed'))
+    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed' && x !== 'rebuilt'))
     .map(([n]) => (Number.isNaN(n) ? 'branch without a PR number' : `#${n}`));
   return { ...by, staticRed, reEnqueued };
 }

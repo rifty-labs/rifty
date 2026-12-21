@@ -1,0 +1,2 @@
+- Browser `node:zlib` runs Node’s deflate family, including sync calls, streams, auto-detecting Unzip and CRC-32, on a lazy wasm instance per process. Same-realm children own their zlib streams and callbacks. Removed the obsolete constants copy from `./internal`.
+- A cancelled `process.exit()` preserves pending fs and zlib callbacks. The pool joins when termination commits.

@@ -1,4 +1,5 @@
 export { spawnRuntime } from './host.ts';
+export type { RuntimeFsOptions } from './host-fs.ts';
 export type {
   EvalOptions,
   RuntimeController,
@@ -56,7 +57,12 @@ export {
 } from './ipc/sync-rpc-fs.ts';
 export type { SyncBinaryCall, SyncCall } from './ipc/sync-rpc-fs.ts';
 export {} from './internal/worker-globals.ts';
-export { FS_RPC_CHUNK } from './ipc/fs-rpc-protocol.ts';
+export {
+  FS_METHODS,
+  FS_RPC_CHUNK,
+  encodeFsWriteRangeRequest,
+  decodeFsWriteRangeRequest,
+} from './ipc/fs-rpc-protocol.ts';
 export { installConsole, type ConsoleSink } from './repl/console.ts';
 export {
   awaitDrain,

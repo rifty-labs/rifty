@@ -4,7 +4,7 @@ A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput
 
 ## Your PR's run is red
 
-Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the agent that enqueued it routes it (§A queue red; `.agents/skills/rifty-manager/SKILL.md` §Merge queue).
+Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with `main` and the PRs queued ahead of it; ADR-0588). A queue red ejects the PR (one behind a PR that left the queue is rebuilt instead: `merge-queue.md` §Ejected); the agent that enqueued it routes it (§A queue red; `docs/process/rules/merge-queue.md`).
 
 1. Read each red test job: its failing test ids, or why it has none (timeout, crash, OOM). The diff explains the red → fix it in the PR, push. An `unclassified red` (no failing id, log gone) on your run is yours until the manager names a cause outside your diff: its signature spans the whole lane, so another branch red there proves nothing. Reproduce from the test file the log shows running last, then the lane's tests that exercise the code your diff touches, one file at a time; nothing reproduces (or nothing to run) → report the run link to whoever assigned the PR, who decides.
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends. Each flake-sentry run (title `flake-sentry · CI run <id>`) re-files the whole window and its summary lists every red with the outcome; one replaced in the queue is covered by the next completed run, which lists your run too.
@@ -37,7 +37,7 @@ GITHUB_API_URL=<REST API root> GITHUB_SERVER_URL=<web root> GITHUB_REPOSITORY=<o
 
 It re-runs that job (and the `CI gate` after it) only when all hold, read live; otherwise it prints the condition that failed and writes nothing:
 
-- the PR is open, not a fork's; the job is a red test job of the newest `ci.yml` `pull_request` run (a `merge_group` candidate's red has none: the PR is out of the queue already) at the PR's head and branch, at attempt 1 (one re-run per run, ever: map M7), and the run's only red job;
+- the PR is open, not a fork's; the job is a red test job of the newest `ci.yml` `pull_request` run (a `merge_group` candidate's red has none: the queue has ejected the PR or is rebuilding its candidate) at the PR's head and branch, at attempt 1 (one re-run per run, ever: map M7), and the run's only red job;
 - the job's log names failing test ids (none: an `unclassified` red, the manager's route), and each id has exactly one open `flake: <id>` issue that records this very job (flake-sentry files it minutes after the run ends), first seen ≤ 48 h ago on another branch than the PR's (first seen, never the open or reopen time).
 
 Journal first: a comment on each incident naming the PR, run and job is written before the re-run is requested; a journal write that fails requests nothing. A re-run request that fails is noted under the entry with the run's attempt read back (attempt 1: the entry is voided and the re-run not spent — the command may be run again; a hand re-run after it is a re-roll). A re-run closes nothing: the issue stays open and its fix owed (§Incident rules), the red stays counted in I2, both attempts' hours in I1; the I5 audit counts it on its own line, not as a re-roll (map M6). Refused, or red again → step 3's hold.
@@ -56,7 +56,7 @@ Refused because the run has more than one red job, or the red has no failing tes
 
 `.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run and scheduled nightly run that is not green, and after every push to `main` (each merge, green too), and re-files the whole 7-day window of both, so a missed or failed sentry run is healed by the next red or merge — no timer: in a quiet hour nothing re-files. Its API snapshot (cache) is saved only by a run woken by a push to `main`: GitHub denies the cache write to one woken by a `pull_request` or `merge_group` run (observed 2026-12-06), which restores the last merge's snapshot and reads the rest live. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
 
-- red within 7 days on a tree without this run's diff (another run of the same PR never counts: its branch, or its queue candidates `gh-readonly-queue/main/pr-<N>-…`) → issue `flake: <test id>`, one per id across shards and projects;
+- red within 7 days on a tree without this run's diff (a run sharing the PR's change never counts, either way: its branch, its queue candidates `gh-readonly-queue/main/pr-<N>-…`, the candidates built on them) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;
@@ -73,3 +73,14 @@ Refused because the run has more than one red job, or the red has no failing tes
 Owner: whoever fixes the product, or updates the lock / compat matrix when the drift is real. No re-run, no hold (never **fix first**), no revert rule: the nightly gates nothing. **Closes by hand**, never on its own (the sentry has no close-on-green): with the fix's `Fixes #<issue>`, or when the drift is real, closed with a pointer to the compat ⚠️ row or backlog item the lane was updated to. A red of a scheduled nightly created after the close reopens it, as a push to `main` does: a close holds only once the night is green. A nightly run started by hand (`workflow_dispatch`) is not filed; one cancelled by hand files its jobs cancelled on a runner (no gate tells that from a timeout).
 
 Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR. The snapshot prune leaves a snapshot it got a 5xx for to the next prune (a warning); any other prune failure reds the run.
+
+## Local observation · 2026-12-17 · #858
+
+`execsync-stdin.spec.ts` · `nested.cjs pipe` · unchanged 20 s command bound.
+The initial branch timeout also occurred on clean main 4705cf273 under load
+(20,000.863 ms). Main's earlier full run passed the case in 11.3 s.
+Head af10ef084 passed the command in 10,910.018 ms. Both started four guest
+Workers. The first three loaded the same 465 package paths each, with no
+Workbench `errors.ts` request. Main timed out during the fourth (331 paths,
+464 on head). Its 47 owner RPCs exactly prefix head's 60 excluding 216
+release-file polls (276 total). Classified as load. No retry or bound change.

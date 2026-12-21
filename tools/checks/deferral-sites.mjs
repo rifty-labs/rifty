@@ -103,10 +103,10 @@ export const SITES = [
     },
   },
   {
-    file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
-    site: 'readline cursor callbacks',
+    file: 'packages/runtime-js/src/builtins/readline.ts',
+    site: 'readline cursor callbacks (Node’s lib: the stream write, or `process.nextTick`)',
     node: 'the write callback’s tick; the callback is validated in the call',
-    gates: 1,
+    gates: 0,
     cells: Object.fromEntries(
       [
         ['cursorTo', '0, 0, '],
@@ -169,9 +169,9 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/process-stdin-reader.ts',
-    site: 'stdin reads and pump',
+    site: 'stdin reads, pump and pending descriptor reads after readStop',
     node: 'the pool; a handle’s read',
-    gates: 6,
+    gates: 7,
     cells: {
       stdinData: "process.stdin.on('data', cb)",
       stdinEnd: "process.stdin.on('end', cb).resume()",
@@ -186,23 +186,23 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
-    site: "a started child's 'spawn'; a kill's 'exit'; a failed spawn's events; a same-realm child's 'close'",
-    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); process.nextTick(onErrorNT)',
-    gates: 4,
+    site: "a started child's 'spawn'; a kill's 'exit'; a same-realm child's 'close'; failed pipe close, flushStdio and parent disconnect",
+    node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); pipe handle close; nextTick(flushStdio); nextTick(finish) admission',
+    gates: 5,
     unreachable: OTHER_HOSTS,
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-spawn-lifetime.ts',
-    site: "spawn with an already aborted signal: the kill and 'error'",
-    node: 'process.nextTick(onAbortListener)',
-    gates: 1,
+    site: 'spawn with an aborted signal: pre-abort and a nested EventTarget listener throw',
+    node: 'process.nextTick(onAbortListener), EventTarget emitUncaughtException',
+    gates: 2,
     unreachable: OTHER_HOSTS,
   },
   {
     file: 'packages/runtime-js/src/builtins/worker_threads.ts',
-    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit'",
+    site: "Worker start, 'error' (a failed start, a thread's fatal error), 'exit' (the thread's end)",
     node: 'the worker’s message port',
-    gates: 5,
+    gates: 6,
     unreachable: OTHER_HOSTS,
   },
   {

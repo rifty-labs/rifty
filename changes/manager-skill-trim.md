@@ -1,0 +1,1 @@
+- `rifty-manager` skill holds only how the manager manages; merge-queue mechanics moved to `docs/process/rules/merge-queue.md`, incident rules stay in `flake-incidents.md` alone.

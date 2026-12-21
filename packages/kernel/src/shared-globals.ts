@@ -51,7 +51,10 @@ export interface KernelStdioOutputWriter {
 }
 
 export interface KernelStdioInputReader {
+  /** `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}. */
   read(length: number, wait: boolean): Uint8Array | null;
+  /** The reader stopped reading: no more input moves for it. */
+  unwant(): void;
   close(): void;
 }
 
@@ -83,7 +86,7 @@ export interface KernelProcessSpec {
   readonly stdio: KernelProcessStdioPorts;
   /**
    * Set only by a Worker bootstrap whose parent terminates the Worker on `control:self-exit`
-   * (process-manager `_settleAfterStdio` → `_finishTerminal`, no later child frame needed):
+   * (process-manager `_transition` → `_finishTerminal`, no later child frame needed):
    * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
    * in-process host, the caller unwinds. Not called once `hasSpawnedWorker()`: the caller unwinds
    * (a nested Worker's queued termination notice would be dropped, keeping its thread: ADR-0548).
@@ -91,6 +94,12 @@ export interface KernelProcessSpec {
    * ({@link markRealmExiting}).
    */
   readonly awaitTermination?: () => never;
+  /**
+   * Set with {@link awaitTermination}: an explicit `exit()` calls it once its end is requested.
+   * Output written after it never arrives, as in Node, where nothing runs after `exit()`; without
+   * it, work an unwinding realm still runs raced the parent's cut of its output.
+   */
+  readonly sealOutput?: () => void;
 }
 
 /** Runtime-agnostic metadata attached to one URL worker entry. */
@@ -298,6 +307,11 @@ function realmExit(): RealmExit {
  */
 export function markRealmExiting(exiting: boolean): void {
   realmExit().mark(exiting);
+}
+
+/** Only a process whose parent will terminate it sets the exit mark (ADR-0548). */
+export function isExitingLeaf(): boolean {
+  return !hasSpawnedWorker() && realmExit().exiting();
 }
 
 /** {@link markRealmExiting} holds: release, and call `end` again if the exit is called off. */

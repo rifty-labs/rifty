@@ -10,7 +10,7 @@ import type { ParityCase } from '../../src/types.ts';
 const DECLARED = {
   req: [
     // net/http-objects-stream-lifecycle: the Writable/Stream members.
-    ...['closed', 'cork', 'errored', 'pipe', 'uncork', 'writable', 'writableCorked'],
+    ...['closed', 'cork', 'errored', 'uncork', 'writableCorked'],
     ...['writableHighWaterMark', 'writableLength', 'writableNeedDrain', 'writableObjectMode'],
     // net/http-client-members: the http members.
     ...['addTrailers', 'agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],
@@ -19,13 +19,6 @@ const DECLARED = {
     ...['upgradeOrConnect', 'useChunkedEncodingByDefault'],
   ],
   res: [
-    // runtime-js/stream-core-node-sources: the hand-written Readable's missing members…
-    ...['closed', 'compose', 'errored', 'isPaused', 'readableAborted', 'readableBuffer'],
-    ...['readableDidRead', 'readableFlowing', 'unshift'],
-    // …and its internals under public names.
-    ...['applyEncoding', 'emitBuffered', 'encodingState', 'endScheduled', 'finishIfDone', 'flow'],
-    ...['maybeRead', 'pipeCleanups', 'readMoreScheduled', 'readableScheduled', 'requestEnd'],
-    ...['scheduleFlow', 'scheduleReadMore', 'scheduleReadable', 'startFlowing'],
     // net/http-client-members: the http members.
     ...['client', 'joinDuplicateHeaders', 'signal'],
   ],

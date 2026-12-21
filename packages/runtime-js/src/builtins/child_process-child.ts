@@ -3,8 +3,10 @@
 import {
   EventEmitter,
   NotImplementedError,
-  Readable,
-  Writable,
+  type Readable,
+  type Writable,
+  admitTick,
+  bindChildPipeCallback,
   deferTask,
   deferTick,
   retireEventEmitterListeners,
@@ -18,12 +20,17 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
+import { inspect } from '../repl/inspect.ts';
+import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
+import { constants } from './os.ts';
 import {
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { processStreams } from './process-streams.ts';
 
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
@@ -32,23 +39,35 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
  */
 export let releaseOwnerLoop: (child: ChildProcess) => void;
 
+/** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
+export let sameRealmChild: (
+  child: object,
+) => { receiver: SameRealmParent; handle: ProcessHandle } | undefined;
+/** A shell command has a same-realm handle too, without a logical Node receiver. */
+export let retiredParentCleanup: (child: object) => ((release: () => void) => void) | undefined;
+
+// Public construction ignores arguments. Only the runtime can supply a live handle.
+export const childStart = Symbol('childStart');
+
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
-  readonly pid: number;
-  readonly stdout: Readable;
-  readonly stderr: Readable;
-  readonly stdin: Writable;
-  readonly stdio: readonly (Readable | Writable | null)[];
+  declare readonly pid: number;
+  declare readonly stdout: Readable;
+  declare readonly stderr: Readable;
+  declare readonly stdin: Writable;
+  declare readonly stdio: readonly (Readable | Writable | null)[];
   killed = false;
   connected = false;
   declare channel?: ReturnType<typeof nodeIpcChannel> | null;
   declare send?: (message: unknown, ...unsupported: unknown[]) => boolean;
   declare disconnect?: () => void;
-  private readonly handle: ProcessHandle;
+  private readonly handle?: ProcessHandle;
+  readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
-  private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
+  #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
   #killing = false;
@@ -59,20 +78,76 @@ export class ChildProcess extends EventEmitter {
   readonly inboundIpc: EventEmitter = new EventEmitter();
 
   constructor(
-    handle: ProcessHandle,
-    /** The fork's IPC `serialization`; `null` without an IPC channel. */
-    ipc: NodeIpcSerialization | null,
-    streams: {
-      readonly stdout: Readable;
-      readonly stderr: Readable;
-      readonly stdin: Writable;
-      readonly expose: readonly [boolean, boolean, boolean];
-      readonly slots: number;
-    },
+    ...args:
+      | []
+      | [
+          start: typeof childStart,
+          handle: ProcessHandle,
+          /** The fork's IPC `serialization`; `null` without an IPC channel. */
+          ipc: NodeIpcSerialization | null,
+          streams: {
+            readonly receiver?: SameRealmParent;
+            readonly stdout: Readable;
+            readonly stderr: Readable;
+            readonly stdin: Writable;
+            readonly expose: readonly [boolean, boolean, boolean];
+            readonly slots: number;
+          },
+        ]
   ) {
     super();
+    // Node lets an unstarted ChildProcess carry an early spawn failure (execa).
+    // No pid, pipes, lifecycle events or process keeping the parent alive.
+    if (args.length !== 4 || args[0] !== childStart) {
+      WorkerReference.dispose(this.#reference);
+      for (const key of ['spawnfile', 'exitCode', 'signalCode']) {
+        Object.defineProperty(this, key, {
+          value: null,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
+      }
+      return;
+    }
+    const [, handle, ipc, streams] = args;
     this.handle = handle;
-    this.ownerProcess = (globalThis as { process?: unknown }).process;
+    const receiver = streams.receiver;
+    this.#receiver = receiver;
+    const owner = receiver?.owner;
+    const direct = (run: () => void) => run();
+    const queued = receiver?.deliverQueued ?? direct;
+    const inline = receiver?.deliverInline ?? direct;
+    const parentEnded = () =>
+      receiver?.retired() ?? readNodeProcessTerminal(this.ownerProcess) !== null;
+    const release = () => {
+      const cleanup = this.#releaseLifetime;
+      this.#releaseLifetime = undefined;
+      cleanup?.();
+    };
+    const publish = (event: 'exit' | 'close', code: unknown, signal: unknown) => {
+      try {
+        return this.emitToOwner(event, code, signal);
+      } finally {
+        // A listener can end the parent before public close releases the collector.
+        if (parentEnded()) release();
+        else if (event === 'close') this.#releaseLifetime = undefined;
+      }
+    };
+    const pipes = [streams.stdout, streams.stderr];
+    if (receiver) {
+      for (const pipe of pipes) {
+        bindChildPipeCallback(pipe, (run) => {
+          if (!parentEnded()) return queued(run);
+          release();
+          // The parent can exit between kernel close and the pending EOF task.
+          retireEventEmitterListeners(pipe);
+          pipe.destroy();
+        });
+      }
+      if (owner) bindChildPipeCallback(streams.stdin, queued);
+    }
+    this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     this.pid = handle.pid;
     this.stdin = (streams.expose[0] ? streams.stdin : null) as unknown as Writable;
@@ -87,11 +162,10 @@ export class ChildProcess extends EventEmitter {
       this.#pipeReferences.push(referenceChildPipe(stream, stream === this.stdin));
     }
     // Node: `process.nextTick(onSpawnNT)` once the process exists, ahead of its exit.
-    deferTick(() => this.#announceSpawn());
+    deferTick(() => queued(() => this.#announceSpawn()));
     // Node's end: at exit stdin is destroyed; each readable pipe flows to 'end' (flushStdio,
     // read or not) and closes; 'close' follows the exit and the last pipe's close, ahead
     // of the caller's own listener on that pipe (registered here, first).
-    const pipes = [streams.stdout, streams.stderr];
     let pending = pipes.length + 1;
     let closed: { code: unknown; signal: unknown; silent: boolean } | null = null;
     const maybeClose = (): void => {
@@ -99,7 +173,8 @@ export class ChildProcess extends EventEmitter {
       const { code, signal } = closed;
       closed = { code, signal, silent: true };
       if (handle.kind === 'same-realm') {
-        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
+        if (parentEnded()) release();
+        else terminal(() => publish('close', code, signal), true);
       } else {
         this.emitToOwner('close', code, signal);
       }
@@ -109,40 +184,67 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     for (const pipe of pipes) {
-      pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
+    const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
-      this.#announceSpawn();
-      this.finishIpc();
-      streams.stdin.destroy();
+      // A same-realm fork already queued exit behind its spawn tick. A refused
+      // tick must not synthesize spawn after disconnect.
+      if (!this.#spawned && (!receiver || ipc === null)) inline(() => this.#announceSpawn());
+      if (!receiver) {
+        this.finishIpc();
+        streams.stdin.destroy();
+      }
       this.#status = { code: code as number | null, signal: signal as string | null };
-      this.emitToOwner('exit', code, signal);
-      settle();
+      if (receiver) {
+        if (parentEnded()) destroyStdin.call(streams.stdin);
+        else streams.stdin.destroy();
+      }
+      // A throw interrupts Node's exit listener before maybeClose.
+      if (publish('exit', code, signal) || !this.#receiver) settle();
+    };
+    // Public fork events follow accepted messages. Nested events also wait
+    // for recursive termination to abort a dying ancestor.
+    const terminal = (run: () => void, deferEvent = false): void => {
+      const defer = deferEvent || (receiver && (owner || ipc !== null));
+      // Cleanup always runs, even when the parent dies before the queued turn.
+      if (receiver?.retired()) receiver.run(run);
+      else if (defer) {
+        deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
+      } else inline(run);
     };
     handle.on('exit', (code, signal) => {
-      // Node reports a kill's exit from the loop, never inside `kill()`.
-      if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
-      else exit(code, signal);
+      // A throwing disconnect listener must not interrupt exit and pipe cleanup.
+      if (receiver && ipc !== null) terminal(() => this.finishIpc());
+      terminal(() => exit(code, signal), this.#killing);
     });
-    handle.on('close', (code, signal) => {
-      this.#releaseKeepalive();
-      const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
-      if (parentEnded) {
+    const close = (code: unknown, signal: unknown) => {
+      const ended = parentEnded();
+      if (ended) {
+        release();
         retireEventEmitterListeners(streams.stdout);
         retireEventEmitterListeners(streams.stderr);
       }
       // Node 24 leaves its IPC close count pending after parent disconnect (parity-pinned).
-      closed = { code, signal, silent: parentEnded || this.#ipcClosedByParent };
+      closed = { code, signal, silent: ended || this.#ipcClosedByParent };
       for (const pipe of pipes) {
         if (!pipe._readableState.ended) pipe.push(null);
-        if (!parentEnded && pipe.listenerCount('readable') === 0) pipe.resume();
+        if (!ended)
+          deferTick(() => {
+            if (pipe.listenerCount('readable') === 0) pipe.resume();
+          });
       }
-      if (parentEnded) for (const pipe of pipes) pipe.destroy();
+      if (ended) for (const pipe of pipes) pipe.destroy();
       maybeClose();
+    };
+    handle.on('close', (code, signal) => {
+      this.#releaseKeepalive();
+      terminal(() => close(code, signal));
     });
     handle.on('peererror', (error) => {
-      this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
+      inline(() =>
+        this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
+      );
     });
     if (ipc !== null) {
       this.connected = true;
@@ -163,12 +265,12 @@ export class ChildProcess extends EventEmitter {
         if (!this.connected) return;
         this.#ipcClosedByParent = true;
         if (handle.kind === 'worker') handle.disconnect();
-        this.finishIpc();
+        this.finishIpc(true);
       };
       handle.on('message', (message) => {
-        this.emitToOwner('message', decodeNodeIpcMessage(message, ipc));
+        inline(() => this.emitToOwner('message', decodeNodeIpcMessage(message, ipc)));
       });
-      handle.on('disconnect', () => this.finishIpc());
+      handle.on('disconnect', () => inline(() => this.finishIpc()));
     }
   }
 
@@ -178,14 +280,23 @@ export class ChildProcess extends EventEmitter {
     this.emitToOwner('spawn');
   }
 
-  private finishIpc(): void {
+  private finishIpc(byParent = false): void {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
-    this.emitToOwner('disconnect');
+    const receiver = this.#receiver;
+    if (byParent && receiver) {
+      // Preserve the synchronous listener until each owner has its own tick queue.
+      if (!receiver.ended()) receiver.run(() => admitTick(() => super.emit('disconnect')));
+    } else this.emitToOwner('disconnect');
   }
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
+    if (this.#receiver) {
+      if (this.#receiver.retired()) return false;
+      super.emit(event, ...args);
+      return true;
+    }
     if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
@@ -216,6 +327,20 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
+    sameRealmChild = (child) => {
+      if (!(#receiver in child) || !child.#receiver || !child.handle) return undefined;
+      return { receiver: child.#receiver, handle: child.handle };
+    };
+    retiredParentCleanup = (child) => {
+      if (!(#receiver in child) || child.handle?.kind !== 'same-realm') return undefined;
+      return (release) => {
+        const previous = child.#releaseLifetime;
+        child.#releaseLifetime = () => {
+          previous?.();
+          release();
+        };
+      };
+    };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
       if (#reference in child) child.#releaseKeepalive();
@@ -242,29 +367,50 @@ export class ChildProcess extends EventEmitter {
     return this.#status?.signal ?? null;
   }
   /** Per-ADR-0019: cwd is owned by the kernel record. */
-  get cwd(): string {
-    return this.handle.cwd;
+  get cwd(): string | undefined {
+    return this.handle?.cwd;
+  }
+
+  spawn(): never {
+    throw new NotImplementedError('child_process.ChildProcess.spawn', 'use child_process.spawn');
   }
 
   kill(signal = 'SIGTERM'): boolean {
+    const handle = this.handle;
+    if (!handle) {
+      validateUnstartedSignal(signal);
+      return false;
+    }
     if (this.#status !== null) return false;
     this.killed = true;
     // Ended but its exit not yet reported: kill(2) on an unreaped process succeeds.
-    if (this.handle.exitCode !== null || this.handle.signalCode !== null) return true;
-    if (this.handle.kind === 'same-realm') {
+    if (handle.exitCode !== null || handle.signalCode !== null) return true;
+    if (handle.kind === 'same-realm') {
       queueMicrotask(() => {
         if (signal === 'SIGUSR2' && this.inboundIpc.emit('signal', signal)) return;
-        this.handle.kill(signal);
+        handle.kill(signal);
       });
       return true;
     }
     this.#killing = true;
     try {
-      return this.handle.kill(signal);
+      return handle.kill(signal);
     } finally {
       this.#killing = false;
     }
   }
+}
+
+// Linux Node also accepts the signal aliases missing from the guest os table.
+function validateUnstartedSignal(signal: unknown): void {
+  if (typeof signal === 'number' && Number.isInteger(signal) && signal >= 0 && signal <= 31) return;
+  if (typeof signal === 'string') {
+    const name = signal.toUpperCase();
+    if (Object.hasOwn(constants.signals, name) || ['SIGIOT', 'SIGPOLL', 'SIGSTKFLT'].includes(name))
+      return;
+  }
+  const value = typeof signal === 'string' ? signal : inspect(signal);
+  throw Object.assign(new TypeError(`Unknown signal: ${value}`), { code: 'ERR_UNKNOWN_SIGNAL' });
 }
 
 /**
@@ -283,10 +429,14 @@ export function failedSpawn(
   errno: number,
   stdio: ReturnType<typeof resolveWorkerStdio> | null = null,
 ): ChildProcess {
+  const owner = publicNodeProcess();
+  const { Readable, Writable } = processStreams(owner);
   const expose = stdio?.expose ?? [false, true, true];
   const ended = (): Readable => {
-    const stream = new Readable({ read() {} });
-    stream.push(null);
+    // Close both failed pipes together, in handle order, after both EOFs.
+    const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
+      typeof Readable
+    >[0]);
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
@@ -337,14 +487,23 @@ export function failedSpawn(
       if (--open === 0) close();
     });
     stream.once('end', () => {
-      if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
+      // The failed process has reported its error. The handles close later.
+      if (--flowing === 0)
+        deferTask(() => {
+          for (const pipe of pipes) pipe.destroy();
+        });
     });
   }
-  deferTick(() => {
+  // The failed launch precedes the first readable tick on its pipes.
+  (owner as { nextTick(run: () => void): void }).nextTick(() => {
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();
-    else for (const stream of [stdout, stderr]) stream?.resume();
+    else
+      for (const stream of [stdout, stderr]) {
+        stream?.push(null);
+        stream?.resume();
+      }
   });
   return child as unknown as ChildProcess;
 }

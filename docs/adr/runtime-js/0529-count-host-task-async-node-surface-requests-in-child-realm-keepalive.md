@@ -73,10 +73,10 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
    native stream or fetch algorithm from outside is refused (seven review
    rounds each found a new observable divergence in one).
 3. Not counted, settle with no host task (host-task count 0, deterministic
-   row `uncounted Node-surface work settles with no host task`):
-   `fs.promises`/fs callbacks (sync RPC), `node:zlib` over CompressionStream
-   (Chromium transforms within the task), `body` stream reads of uncloned
-   string, bytes and string-only FormData bodies.
+   row `zlib yields as in Node and uncounted bodies settle with no host task`):
+   `fs.promises`/fs callbacks (sync RPC), `body` stream reads of uncloned
+   string, bytes and string-only FormData bodies. Browser zlib now yields
+   and holds the loop through completion (ADR-0573, ADR-0594).
 4. Declared gaps (compat ❌), Node-surface but no exact outside hold:
    - `body` stream reads Chromium performs internally — either branch after
      `clone()`, a Request whose FormData body holds a Blob/File — and Body

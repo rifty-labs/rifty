@@ -2,11 +2,15 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
+import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
+import { ttyClasses } from './tty-classes.ts';
+
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 
@@ -90,6 +94,13 @@ export function applyTtyShape(
   stream.isTTY = isTTY;
   if (isTTY) attachTtyControls(stream, size);
   else detachTtyControls(stream);
+  // An installed stream is Node's `tty.WriteStream` exactly while its fd is the terminal.
+  const proto = (stream as { [TTY_STREAMS]?: ReturnType<typeof ttyClasses> })[TTY_STREAMS]
+    ?.WriteStream.prototype;
+  if (!proto) return;
+  const current = Object.getPrototypeOf(stream);
+  if (isTTY && current !== proto) Object.setPrototypeOf(stream, proto);
+  if (!isTTY && current === proto) Object.setPrototypeOf(stream, Object.getPrototypeOf(proto));
 }
 
 /** Spec stdout/stderr writer: postMessage bytes to the child's stdio port. */
@@ -182,4 +193,59 @@ export function makeDefaultStdioWriter(
     { cols: 80, rows: 24 },
     defer,
   );
+}
+
+/** Node internal/bootstrap/switches/is_main_thread.js dummyDestroy. A pipeline
+ * can end stdio. Its descriptor stays open for later writes. */
+export function stdioDestroy(process: object) {
+  return function destroy(
+    this: { _undestroy(): void; _writableState: { emitClose: boolean }; emit(name: string): void },
+    error: Error | null,
+    done: WriteCallback,
+  ) {
+    done(error);
+    this._undestroy();
+    if (!this._writableState.emitClose)
+      (process as { nextTick(fn: () => void): void }).nextTick(() => this.emit('close'));
+  };
+}
+
+/** Preserve the transport descriptor and TTY settings. Duplex owns buffering and callbacks. */
+export function installOutputStreams(
+  process: object,
+  DuplexClass: typeof Duplex,
+  outputs: readonly ('stdout' | 'stderr')[] = ['stdout', 'stderr'],
+): void {
+  const target = process as { stdout: NodeStdioWriter; stderr: NodeStdioWriter };
+  for (const name of outputs) {
+    const writer = Object.getOwnPropertyDescriptor(target, name)?.value as
+      | (NodeStdioWriter & { [OUTPUT_FD]?: OutputFdSource })
+      | undefined;
+    const descriptor = writer?.[OUTPUT_FD];
+    if (!writer || !descriptor) continue;
+    const stream = new DuplexClass({
+      readable: false,
+      decodeStrings: false,
+      emitClose: false,
+      allowHalfOpen: false,
+      write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
+        try {
+          descriptor.write(encodeChunk(chunk, encoding));
+        } catch (error) {
+          done(error as Error);
+          return;
+        }
+        done();
+      },
+      destroy: stdioDestroy(process),
+    } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
+    Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
+    Object.defineProperty(stream, TTY_STREAMS, { value: ttyClasses(DuplexClass) });
+    stream.fd = writer.fd;
+    applyTtyShape(stream, writer.isTTY === true, {
+      cols: writer.columns ?? 80,
+      rows: writer.rows ?? 24,
+    });
+    target[name] = stream;
+  }
 }

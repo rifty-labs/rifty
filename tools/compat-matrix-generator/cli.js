@@ -190,7 +190,7 @@ const viteCommandMatrix = {
     [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",
       '⚠️',
-      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances), and with the watcher on Vite restarts on `vite.config.js` and re-emits root files with no edit. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
+      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances). With watching enabled, Vite restarts on `vite.config.js` without edits. In the tested layout, an ignored `sbin → src` symlink also causes root-file changes to be reported. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
     ],
     [
       'Server-capable non-Vite `.bin` commands',
@@ -228,93 +228,66 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Public claim surface for the `node:zlib` web-compression-backed async subset (ADR-0159) on the browser hosts (Workbench, SDK): one-shot gzip/deflate over the host `CompressionStream`/`DecompressionStream`, wire-compatible with real Node both directions (conformance-pinned). The isolate host runs Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib` instead (ADR-0573, 2026-12-06): the deflate family whole, Node's bytes — rows in [isolate-host.md](./isolate-host.md); brotli/zstd loud there too.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
-        '`gzip` / `gunzip` (async)',
-        '⚠️',
-        "`CompressionStream('gzip')` — RFC-1952; rifty output reads in Node and vice versa. `gunzip` rejects zero padding (every host) and, in Chromium, a 2nd member; Node accepts both — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      [
-        '`deflate` / `inflate` (async)',
-        '⚠️',
-        "`'deflate'` — RFC-1950 zlib-wrapped; both-direction wire-compat. `inflate` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      [
-        '`deflateRaw` / `inflateRaw` (async)',
-        '⚠️',
-        "`'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
-      [
-        '`createGzip()` stream or one-shot call with nothing else pending',
+        '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
         '✅',
-        "The `CompressionStream` work holds the event loop until it delivers (a one-shot until its callback, a stream's final block until `'end'`, ADR-0594), as Node's zlib work: the run no longer ends before the output (in-process 50/50, program `g-gzip-alone`, unit 8b; `host-work-holds.test.ts`)",
+        'Callback, `util.promisify` and `*Sync`. Includes gzip/zlib detection, multiple gzip members, zero padding and trailing bytes.',
       ],
       [
-        'String / Buffer / TypedArray / ArrayBuffer input',
+        '`create*` and deflate-family classes',
         '✅',
-        'Normalised to bytes, utf-8 for strings',
+        'Node Transform streams, callable with or without `new`, including subclass initialization, `flush`, `params`, `reset`, `close`, `bytesWritten`, `_processChunk` and `_handle`.',
       ],
       [
-        '`constants` / `codes`',
+        'Options, bytes and errors',
         '✅',
-        'Full real Node table; legacy top-level aliases are non-enumerable; `codes` frozen (Node shape)',
+        "Node's level, strategy, window, dictionary, flush flags, `info`, `rejectGarbageAfterEnd`, `maxOutputLength` and error messages, `code` and `errno`. Gzip OS byte 3 (Linux).",
       ],
-      [
-        '`maxOutputLength` option',
-        '✅',
-        'Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node)',
-      ],
+      ['String / Buffer / TypedArray / ArrayBuffer input', '✅', 'UTF-8 for strings.'],
       [
         'One-shot result `Buffer` (async)',
         '✅',
-        "Node's `zlibBufferOnEnd`: one output chunk is a view of a `chunkSize` store (16 KiB by default; `chunkSize` honoured for this and validated as Node: `ERR_OUT_OF_RANGE` under 64 or infinite, `ERR_INVALID_ARG_TYPE` for a non-number, checked before the store is taken, the callback after), several are `Buffer.concat` — a zlib/gzip header is a chunk of its own, so a small `deflate`/`gzip` result is a `Buffer` pool slice; pool offsets after each call as Node (parity `zlib/pool-spend`)",
+        'A single chunk views its `chunkSize` store (16 KiB default). Multiple chunks use `Buffer.concat` (parity `zlib/pool-spend`).',
       ],
       [
-        'Compression `level` / `strategy` options',
+        '`crc32`, `constants`, `codes`',
+        '✅',
+        'Seeded CRC-32, read-only constants, non-enumerable legacy aliases and frozen codes.',
+      ],
+      [
+        'Async work',
         '⚠️',
-        'Accepted but not applied (Web API has no level control); output stays valid and round-trips, bytes differ from Node',
+        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. A racing `params()` follows queued work except for a buffered `end(data)`. Compressed bytes can vary with this order.',
       ],
       [
-        'Decompression error `code` / `errno`',
+        'Caller buffers (ADR-0573 §1)',
         '⚠️',
-        "Corrupt input rejects with an `Error` (error-first holds), but codes are the browser stream's, not Node's `Z_DATA_ERROR`",
+        'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
-        '`gzipSync` / `gunzipSync` / `*Sync`',
+        'Brotli and zstd',
         '❌',
-        'Not implemented yet (engine choice tracked in backlog); the error names the working async variant, e.g. `zlib.inflate` / `util.promisify(zlib.inflate)`',
+        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`.',
       ],
-      ['Brotli (`brotliCompress` / …)', '❌', 'No Web API for brotli in the realm'],
-      ['Zstd (`zstdCompress` / …)', '❌', 'No Web API for zstd in the realm'],
-      ['`crc32`', '❌', 'Deferred — not part of the compression subset'],
       [
-        '`createGzip` / `Gzip`',
+        'A worker entry without zlib (ADR-0616, ADR-0621)',
         '⚠️',
-        "`CompressionStream('gzip')` bridged to a Node-shaped `Transform`; gzip bytes are readable by real Node. Flush-opcode options (`flush` / `finishFlush`) and unsupported instance APIs (`flush`, `params`, `reset`, `close`, `bytesWritten`) throw rather than pretending parity",
-      ],
-      [
-        'Other Transform streams (`createGunzip` / `createDeflate` / …)',
-        '❌',
-        'Remaining stream factories/classes stay loud until their own parity surface lands',
-      ],
-      ['`unzip` (gzip/zlib auto-detect)', '❌', 'Header-sniff deferred to its own parity surface'],
-      [
-        '`flush` / `finishFlush` / `windowBits` / `dictionary` / truthy `info` options',
-        '❌',
-        'Throw `NotImplementedError`. `CompressionStream` exposes no flush opcodes, emits a fixed max window, and has no dictionary/engine handle; ignoring these would fake wire bytes, chunking, decompression finalization, or return shape. `info:false` is a no-op',
+        "`node:zlib` is a builtin group of its own (`@riftydev/runtime-js/internal/builtins/zlib`); every shipped entry lists it. An entry that lists `zlibAbsent` in its place ships neither the engine and its WASM, nor Node's `lib/zlib.js`, nor the constants table: `node:zlib` imports with Node's names (the deprecated constants non-enumerable, linked by no named import, as Node; Node's read-only names refuse a write through an heir, its non-configurable ones survive `delete`); a function (`gzip`, `createGzip`, `Gzip`, …) reads as a stand-in with Node's name and length, named and namespace imports and `util.promisify` take it (2026-12-20, ADR-0621 §2); each use — a call, `new`, a constant's or `constants`'s read — throws `NotImplementedError('zlib.<member>')` naming the 'zlib' capability, Node's `CompressionStream` / `DecompressionStream` (globals and `node:stream/web`) included; stdio, streams and `fetch` (the browser decodes the body) need no zlib. Weak spot: `typeof zlib.gzip === 'function'` passes, the failure comes at the call. Vite 7.3.6's `vite build` with zlib absent from the owner and its child (lists edited in place, 2026-12-20, one local run, bench project): with `build.reportCompressedSize: false` it exits 0, `dist/` byte-equal to Node's; with the default it writes `dist/` (byte-equal) and exits 1 in its reporter's `writeBundle`: `[vite:reporter] Not implemented: zlib.gzip`. No shipped entry composes that owner yet (map item 5). No public composition yet (`no-coi-composable-sandbox` map item 7). No-COI `no-coi-uncomposed-zlib.spec.ts`, unit `groups/zlib-absent.test.ts`, packed `builtin-lists-proof.mjs`",
       ],
     ],
     tests: [
+      '`tests/browser-unit/zlib-scenario.spec.ts`',
+      '`tests/no-coi/zlib-scenario.spec.ts`',
+      '`tests/no-coi/no-coi-uncomposed-zlib.spec.ts`',
+      '`tests/browser-unit/zlib-engine.spec.ts`',
       '`tests/conformance/builtins/zlib.test.ts`',
       '`tests/conformance/builtins/zlib-ceiling-reasons.test.ts`',
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',
     ],
     limitations: [
-      'Web compression is async-only and exposes no level/window/dictionary/flush control: sync variants throw (no sync engine yet), size-only knobs (`level`/`strategy`/…) are inert no-ops, `flush`/`finishFlush`/`windowBits`/`dictionary`/truthy-`info` throw rather than silently lie (ADR-0159 correction 2026-06-29 / ADR-0178).',
-      'Brotli and zstd have no browser primitive — loud `NotImplementedError`.',
-      'Only the gzip Transform subset is implemented (`createGzip` / `Gzip`); flush-opcode options, unsupported instance APIs such as `bytesWritten`, and the rest of the Transform-stream surface are still loud ceilings. Every throwing `node:zlib` export names its working async alternative in the `NotImplementedError` message (sync and stream forms → the one-shot async call; `unzip` → `gunzip`/`inflate` by header), or states there is none (brotli, zstd, `crc32`).',
+      'Closing or destroying a stream frees its handle. The wasm allocator reuses the memory and retains its peak for the lifetime of the process.',
     ],
   },
   {
@@ -495,13 +468,13 @@ const matrices = [
       ['`init` / `remove`', '✅', 'Local index + object writes over the Memory VFS'],
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
-        '✅',
-        "ALL-OR-NOTHING (a single unmatched pathspec stages nothing → `fatal: pathspec … did not match`); a gone-but-tracked path stages its deletion; an explicit `.gitignore`-ignored path is refused (`-f` overrides, including ignored children reached via `.`/directory pathspecs); no pathspec → git's `Nothing specified, nothing added.` (exit 0). Unknown flag → `NotImplementedError('git.add.<flag>')` (exit 128), never silently dropped",
+        '⚠️',
+        "An unmatched pathspec prevents staging. Missing tracked files stage as deletions. Use `-f` to include ignored files. Explicit operand diagnostics and replacement writes can differ from Git (backlog `shell/git-add-paths`). No pathspec prints git's `Nothing specified, nothing added.` (exit 0). Unknown flags throw `NotImplementedError('git.add.<flag>')` (exit 128).",
       ],
       [
         '`.gitignore` honored',
-        '✅',
-        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses",
+        '⚠️',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. Nested negation can still expose an ignored file in status or skip a re-included file in add (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -520,8 +493,8 @@ const matrices = [
       ],
       [
         '`status --porcelain`',
-        '✅',
-        'Byte-exact vs git 2.50.1 (frozen golden fixtures); path-sorted XY codes',
+        '⚠️',
+        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
@@ -541,8 +514,8 @@ const matrices = [
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
-        '✅',
-        'Restore worktree from the index (or from a tree-ish, +index); HEAD untouched; silent like git',
+        '⚠️',
+        'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
         'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
@@ -558,6 +531,11 @@ const matrices = [
         '`restore [--staged] [--source=<tree>] <pathspec>`',
         '✅',
         "Restore worktree from index/tree, or `--staged` unstage (index ← HEAD); `--source=HEAD~1` parent arithmetic works; silent like git. `--staged --source` → `NotImplementedError('git.restore.staged-source')`; no-match → pathspec-miss (exit 1)",
+      ],
+      [
+        '`restore --staged --worktree`',
+        '⚠️',
+        'Restores HEAD and removes staged additions. Replacing a directory that also holds untracked entries stops before writes with `git.restore.untracked-obstruction`. Native Git can delete those entries.',
       ],
       [
         '`reset <path>` / `reset --soft|--mixed|--hard <rev>`',
@@ -582,12 +560,12 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        "Backed by isomorphic-git primitives and covered for clean fast-forward/non-fast-forward merge, clean cherry-pick, and tracked-file stash push/list/pop/apply/drop with `stash@{n}` selection. Stash uses temporary identity without persisting fallback `user.name`/`user.email` into config. Extra merge/cherry-pick operands and unsupported flags loud-throw before mutation. isomorphic-git's stash is tracked-files only: `stash -u`/`--include-untracked`/`--all` → `NotImplementedError('git.stash.include-untracked')`; `stash push <pathspec>` → `git.stash.pathspec`; `stash show -p` is not implemented. Complex conflict workflows (`merge --continue`, custom strategies, conflict marker/index state) remain loud ceilings",
+        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Earlier isomorphic-git stashes use their original reader with its mode and ignore limitations. Unrecognized formats and native stashes with an untracked-files parent are refused. For new stashes, apply and pop refuse same-path conflicts, exact rename/delete conflicts and same-file text merges before writing, without conflict markers. Renames with edits can miss conflicts (backlog `shell/git-state-workflows-reflog-conflicts-patches`). Push rejects directory/file replacements. Empty parents can remain and pop refuses nonempty directories even with ignored children (backlog `shell/git-stash-directories`). A failed push or drop can leave the reflog and ref inconsistent (backlog `shell/git-stash-drop-read-failure`). Refusal messages and exit codes follow Git 2.43. Git 2.56 uses 128 instead of 1 for an unborn HEAD, an empty stash or an overwrite refusal. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
       ],
       [
         '`revert <commit>`',
         '⚠️',
-        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation",
+        "Clean single-parent commit revert only: requires a clean worktree and every touched path to still match the reverted commit's post-image, then writes the inverse and records a normal `Revert \"<subject>\"` commit. Dirty worktrees, conflicts, merge commits/mainline, multiple commits, `--no-commit`, and sequencer modes (`--continue|--abort|--quit|--skip`) loud-throw via `NotImplementedError('git.revert.<x>')` before mutation. A mode-only worktree change (`chmod 755 f`) is not seen as dirty: the revert overwrites it where git refuses (exit 128; backlog `vfs/git-vfs-fidelity-exec-symlink-attributes`)",
       ],
       [
         '`apply <patch-file>` / `apply -`',
@@ -642,8 +620,8 @@ const matrices = [
       ],
       [
         'Executable bit (`100755`) & symlinks',
-        '❌',
-        'VFS has no exec-bit/symlink layer (ADR-0050/0167) → file mode fixed `100644`; tree-SHA diverges from canonical git for such repos — recorded, never silently wrong',
+        '⚠️',
+        'As git (ADR-0596): owner x → `100755`, a link → `120000` (blob = target), checkout/reset write links and 0o755, a worktree link is never descended; tree SHA-1s match git 2.43 (`packages/git/tests/modes-links.test.ts`). `status`/`diff` do not report a mode-only change — `backlog/vfs/git-vfs-fidelity-exec-symlink-attributes`',
       ],
       [
         'CRLF / `.gitattributes` / clean-smudge filters',
@@ -683,7 +661,7 @@ const matrices = [
     limitations: [
       'git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.',
       'Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.',
-      'The VFS has no exec-bit or symlink layer (ADR-0050/0167): file mode is fixed `100644`, so repos containing executable files or symlinks diverge in tree-SHA from canonical git. Recorded as a loud limitation, not a silent lie.',
+      'Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.',
       'Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, hooks, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.',
     ],
   },

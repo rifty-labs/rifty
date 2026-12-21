@@ -253,7 +253,7 @@ past the budget, not a PR; no PR; `main` @ `552b6b3e` (2026-12-05) still `SetWea
 
 - 2026-12-09 — manager (this item's mitigation, isolate host track): keep Node's young generation per isolate
   (16 MiB semi-spaces, heap size as isolated-vm's) as the default; the 256 MiB retire line unchanged; after the cross-review
-  only from a limit of 128 (below it the carve ended programs under their limit), what a limit admits there with the user;
+  only from a limit of 128 (below it the carve ended programs under their limit), what a limit admits there accepted by the user 2026-12-21 (ADR-0557 Corrections 2026-12-09);
   the head's extra worker renewal (~1 per 25–40 heavy runs) accepted, 8 MiB semi-spaces declined (they lose 12 of 51
   reports again). Still nothing to isolated-vm (user, 2026-12-07). What it costs and what is left: Context above, ADR-0557
   Corrections 2026-12-09.
