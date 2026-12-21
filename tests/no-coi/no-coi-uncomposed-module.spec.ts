@@ -19,7 +19,8 @@ import { expect, test } from './fixtures/test.ts';
  * throw by name on a call and on a constants read. And without the shell: both realms exec a file
  * as stock and Node, and refuse `sh` by every way in and sh's commands by name (ADR-0622 row 5).
  * Without Node's fetch: both realms read its globals in Node's shape, each use fails by name, a
- * program that only feature-tests them runs.
+ * program that only feature-tests them runs. Without readline: both realms import `node:readline`
+ * and `node:readline/promises` by every way, each use throws by name, `FileHandle.readLines` too.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -891,4 +892,160 @@ test('the frontend-build set without the shell: owner and child exec a file as s
     true,
   );
   expect(ownerRequests.filter((url) => SHELL_SOURCE.test(repoPath(url)))).toEqual([]);
+});
+
+/**
+ * `node:readline` and `node:readline/promises` in both realms of the set, which leaves readline out
+ * (cut U3): every way in links Node's names, a function reads in Node's shape, each use throws by
+ * name, and base's `FileHandle.readLines` (readline's route) refuses naming the capability. As
+ * `probe` above, a file per realm.
+ */
+const readlineProbe = `
+import readline, { createInterface, clearLine, cursorTo } from 'node:readline';
+import * as promises from 'node:readline/promises';
+import { promises as fsp, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const realm = process.argv[2];
+const said = (error) => \`\${error.name} \${error.message}\`;
+const dynamic = await import('node:readline');
+const lines = [
+  \`linked \${typeof readline} \${readline === require('node:readline')} \${dynamic.default === readline} \${createInterface === require('readline').createInterface} \${promises.createInterface === require('node:readline/promises').createInterface}\`,
+  \`shape \${[clearLine, cursorTo, promises.createInterface].map((f) => \`\${typeof f} \${f.name} \${f.length}\`).join(', ')}\`,
+];
+for (const [way, use] of Object.entries({
+  createInterface: () => createInterface({ input: process.stdin }),
+  'readline.createInterface': () => readline.createInterface({ input: process.stdin }),
+  'new Interface': () => new readline.Interface(process.stdin),
+  'promises.createInterface': () => promises.createInterface({ input: process.stdin }),
+  clearLine: () => clearLine(process.stdout, 0),
+  cursorTo: () => cursorTo(process.stdout, 0, 0),
+  'readline.promises': () => readline.promises,
+})) {
+  try {
+    use();
+    lines.push(\`\${way}: no throw\`);
+  } catch (error) {
+    lines.push(\`\${way}: \${said(error)}\`);
+  }
+}
+const handle = await fsp.open('/absent/readline.mjs');
+try {
+  handle.readLines();
+  lines.push('readLines: no throw');
+} catch (error) {
+  lines.push(\`readLines: \${said(error)}\`);
+}
+// Refused before its stream opened: the handle is still open and reads from 0.
+lines.push(\`handle \${handle.fd >= 0} \${(await handle.read(Buffer.alloc(6), 0, 6, null)).bytesRead}\`);
+await handle.close();
+writeFileSync(\`/absent/readline-\${realm}.txt\`, lines.join('\\n'));
+`;
+const readlineOwner = `
+import('./readline.mjs').then(() => {
+  const child = require('node:child_process').fork('./readline.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+const noReadline = (member: string) => {
+  const module = member.startsWith('readline/promises.') ? 'readline/promises' : 'readline';
+  return `NotImplementedError Not implemented: ${member} (node:${module} is not in this sandbox: add the 'readline' capability)`;
+};
+/** Each realm's lines on the set; the shapes as Node 24.16.0's. */
+const readlineLines = [
+  'linked object true true true true',
+  'shape function clearLine 3, function cursorTo 4, function createInterface 4',
+  `createInterface: ${noReadline('readline.createInterface')}`,
+  `readline.createInterface: ${noReadline('readline.createInterface')}`,
+  `new Interface: ${noReadline('readline.Interface')}`,
+  `promises.createInterface: ${noReadline('readline/promises.createInterface')}`,
+  `clearLine: ${noReadline('readline.clearLine')}`,
+  `cursorTo: ${noReadline('readline.cursorTo')}`,
+  `readline.promises: ${noReadline('readline.promises')}`,
+  `readLines: ${noReadline('FileHandle.readLines')}`,
+  'handle true 6',
+];
+/** Node's readline (`no-coi-frontend-build-set.spec.ts`'s pattern). */
+const READLINE_SOURCE =
+  /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/u;
+
+test('the frontend-build set without readline: owner and child import it by every way, throw by name on use, refuse FileHandle.readLines by name', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', "chromium lane: the owner's requests read through CDP");
+  test.setTimeout(120_000);
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => {
+    if (worker.url().endsWith(SET_WORKER)) workers.push(worker);
+  });
+  await page.goto('/no-coi-harness.html');
+  const sandbox = await page.evaluateHandle(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      return createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+    },
+    { root, worker: SET_WORKER },
+  );
+  const run = async () => {
+    const result = await sandbox.evaluate(
+      async (sandbox, { probe, owner }) => {
+        const text = (path: string) =>
+          sandbox.fs
+            .readFile(path)
+            .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+        const files = {
+          'readline.mjs': probe,
+          'readline-owner.cjs': owner,
+          // Imports only, as Vite's load: no use, so it runs.
+          'plain.mjs':
+            "import readline, { createInterface } from 'node:readline';\nimport * as promises from 'node:readline/promises';\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('/absent/plain.txt', `${typeof readline} ${typeof createInterface} ${typeof promises.Interface}`);\n",
+          'node_modules/.bin/readline-probe': "import('../../readline-owner.cjs');\n",
+          'node_modules/.bin/plain': "import('../../plain.mjs');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const runBin = (name: string, args: string[]) =>
+          sandbox.toolchain.runBin({
+            cwd: '/absent',
+            binPath: `/absent/node_modules/.bin/${name}`,
+            args,
+          });
+        const plain = await runBin('plain', []);
+        const probed = await runBin('readline-probe', ['owner']);
+        return {
+          coi: crossOriginIsolated,
+          plain: { ...plain, wrote: await text('/absent/plain.txt') },
+          probed,
+          owner: (await text('/absent/readline-owner.txt')).split('\n'),
+          child: (await text('/absent/readline-child.txt')).split('\n'),
+        };
+      },
+      { probe: readlineProbe, owner: readlineOwner },
+    );
+    const ownerRequests = await workers[0]?.evaluate(() => {
+      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+      const timeline = native?.get?.call(self) as Performance;
+      return timeline.getEntriesByType('resource').map((entry) => entry.name);
+    });
+    return { result, ownerRequests: ownerRequests ?? [] };
+  };
+  const { result, ownerRequests } = await run().finally(() =>
+    sandbox.evaluate((sandbox) => sandbox.dispose()),
+  );
+  expect(result.coi).toBe(false);
+  expect(result, JSON.stringify(result)).toMatchObject({
+    plain: { exitCode: 0, wrote: 'object function function' },
+    probed: { exitCode: 0 },
+  });
+  expect(result.owner).toEqual(readlineLines);
+  expect(result.child).toEqual(readlineLines);
+  expect(workers.length).toBeGreaterThan(1);
+  expect(ownerRequests.filter((url) => READLINE_SOURCE.test(repoPath(url)))).toEqual([]);
 });

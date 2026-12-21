@@ -76,7 +76,9 @@ export const punycodeExports = 'version ucs2 decode encode toASCII toUnicode';
 export const querystringExports = 'unescapeBuffer unescape escape stringify encode parse decode';
 export const readlineExports =
   'Interface clearLine clearScreenDown createInterface cursorTo emitKeypressEvents moveCursor promises';
+export const readlineFunctions = '[[4,1],[3,1],[2,1],[4,1],[4,1],[1,1],[4,1]]';
 export const readlinePromisesExports = 'Interface Readline createInterface';
+export const readlinePromisesFunctions = '[[0,5],[1,5],[4,1]]';
 export const replExports =
   'start writer REPLServer REPL_MODE_SLOPPY REPL_MODE_STRICT Recoverable isValidSyntax';
 export const streamExports =

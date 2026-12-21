@@ -19,6 +19,8 @@ export const MODULES = [
   'https',
   'sqlite',
   'zlib',
+  'readline',
+  'readline/promises',
 ];
 /**
  * Globals a composition may leave out, by capability: the ones its part installs, in its order

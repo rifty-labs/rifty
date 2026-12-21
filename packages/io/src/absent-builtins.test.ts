@@ -1,5 +1,5 @@
 // ADR-0621: an absence group fills only names no group has; a composed module always wins.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { childProcessAbsent, netAbsent, wasiAbsent } from './absent-builtins.ts';
 import {
   type BuiltinGroup,
@@ -36,6 +36,27 @@ it("names net on base's tls.connect, net's route, when no group registered it", 
   expect(() => connectHttpTls?.(443, 'example.invalid')).toThrow(
     "Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
   );
+});
+
+it("names readline on base's FileHandle.readLines, readline's route, and gives way to the group in either order", async () => {
+  const refusal =
+    "Not implemented: FileHandle.readLines (node:readline is not in this sandbox: add the 'readline' capability)";
+  const Interface = class {};
+  // Absence first, then the group's registration: the group's.
+  vi.resetModules();
+  let registry = await import('./builtin-registry.ts');
+  let absent = await import('./absent-builtins.ts');
+  registry.registerBuiltins([absent.readlineAbsent]);
+  expect(() => registry.readLinesInterface?.()).toThrow(refusal);
+  registry.registerReadLines(() => Interface);
+  expect(registry.readLinesInterface?.()).toBe(Interface);
+  // The group first: its absence listed after replaces nothing.
+  vi.resetModules();
+  registry = await import('./builtin-registry.ts');
+  absent = await import('./absent-builtins.ts');
+  registry.registerReadLines(() => Interface);
+  registry.registerBuiltins([absent.readlineAbsent]);
+  expect(registry.readLinesInterface?.()).toBe(Interface);
 });
 
 it('builds Node’s names with the guest’s array iterator replaced before the first load', () => {

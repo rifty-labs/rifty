@@ -56,6 +56,7 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * fetch: Node's (undici's classes, its network, the installer that composes it in a generic realm).
  * Not what every realm keeps around it (`fetch-globals.ts`: the host's fetch, web streams, the
  * streaming-Wasm ceiling), nor io's `host-fetch.ts` (rifty's own resource I/O).
+ * readline: Node's lib/readline (generated), its bindings and string width, the group.
  */
 const CAPABILITIES = {
   net: [
@@ -86,6 +87,9 @@ const CAPABILITIES = {
     /^packages\/io\/src\/streams\/(?:zlib\.ts|node\/zlib-constants\.ts|node\/generated\/node-zlib\.js)$/,
   ],
   fetch: [/^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/],
+  readline: [
+    /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/,
+  ],
 } satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
 

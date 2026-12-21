@@ -6,7 +6,13 @@
  * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`. Node's
  * fetch globals by the same rule: `fetchAbsent`.
  */
-import { type BuiltinGroup, connectHttpTls, registerHttpTls } from './builtin-registry.ts';
+import {
+  type BuiltinGroup,
+  connectHttpTls,
+  readLinesInterface,
+  registerHttpTls,
+  registerReadLines,
+} from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
   childProcessExports,
@@ -19,6 +25,10 @@ import {
   httpsFunctions,
   netExports,
   netFunctions,
+  readlineExports,
+  readlineFunctions,
+  readlinePromisesExports,
+  readlinePromisesFunctions,
   sqliteExports,
   sqliteFunctions,
   vmExports,
@@ -291,6 +301,26 @@ export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
   { zlib: zlibHidden },
   { zlib: zlibReadOnly },
 );
+export const readlineAbsent = /* @__PURE__ */ absentBuiltins(
+  'readline',
+  {
+    readline: [readlineExports, readlineFunctions],
+    'readline/promises': [readlinePromisesExports, readlinePromisesFunctions],
+  },
+  {},
+  {},
+  installReadlineAbsent,
+);
+/** Base's `FileHandle.readLines` is readline's (`registerReadLines`): without it, it names readline. */
+function installReadlineAbsent(): void {
+  if (readLinesInterface === undefined)
+    registerReadLines(
+      thrower(
+        'FileHandle.readLines',
+        "node:readline is not in this sandbox: add the 'readline' capability",
+      ),
+    );
+}
 
 /**
  * Node's fetch globals in a realm whose entry leaves the `fetch` capability out (ADR-0621 §2 applied
