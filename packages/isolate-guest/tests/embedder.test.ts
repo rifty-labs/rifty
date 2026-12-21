@@ -347,6 +347,10 @@ describe('the README states the contract (ADR-0558 §2)', () => {
         'timerClear',
         'now',
         'random',
+        'subtleStart',
+        'subtleRelease',
+        'subtleSupports',
+        'subtleSettle',
         'timeOrigin',
         'run',
         'fire',
@@ -365,6 +369,35 @@ describe('the README states the contract (ADR-0558 §2)', () => {
       expect(readme).toMatch(/unstable/i);
     },
   );
+});
+
+it('the packed README embedder runs real crypto.subtle digest, importKey, and sign', async () => {
+  const app = await embedder('webcrypto');
+  const code = `
+    (async () => {
+      const s = crypto.subtle;
+      const dig = Buffer.from(await s.digest('SHA-256', new Uint8Array([1, 2, 3]))).toString('hex');
+      const key = await s.importKey('raw', new Uint8Array(32).fill(7), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sig = Buffer.from(await s.sign('HMAC', key, new Uint8Array([4, 5, 6]))).toString('hex');
+      console.log(JSON.stringify({ dig, sig }));
+    })();
+  `;
+  const driver = `import { run } from './embed.mjs';
+    console.log(JSON.stringify(await run(${JSON.stringify(code)})));`;
+  const guest = JSON.parse(
+    (
+      await childOut(
+        process.execPath,
+        ['--no-node-snapshot', '--input-type=module', '-e', driver],
+        {
+          cwd: app,
+          env,
+        },
+      )
+    ).trim(),
+  ) as { stdout: string; stderr: string; exitCode: number };
+  const oracle = await nodeEval(code);
+  expect(guest).toEqual({ stdout: oracle.stdout, stderr: '', exitCode: 0 });
 });
 
 it('the packed README embedder selects shared buffers per fresh guest', async () => {
