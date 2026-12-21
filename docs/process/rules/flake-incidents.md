@@ -61,7 +61,7 @@ Refused because the run has more than one red job, or the red has no failing tes
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;
 - `pull_request`, `merge_group` (the merge queue's candidate) and `push` runs are read (gating): the throughput report's `GATING_EVENTS`; scheduled `nightly` runs: next section.
-- a browser probe (`workflow_dispatch`, `merge-queue.md` §Browser probe) is read once the queue merged its head unchanged — the candidate ran every lane green on that head, so the probe's red was not the diff's: from then its reds are filed and are evidence like that PR's other runs, by the sentry run the merge wakes. A probe of any other head (an open PR's, an earlier head of a merged one) is neither: listed `not read`, its log unread. Until its head lands, a probe red not from the diff has only the record its agent gives it (§A queue red, 4; title `probe red: …`).
+- a browser probe (`workflow_dispatch`, `merge-queue.md` §Browser probe) is read once the queue merged its head (a PR merged at that head by a queue merge of `main`: the candidate's lanes ran green on it merged with `main`, so the red is not deterministically the diff's): from then its reds are filed and are evidence, as that PR's other runs', by the sentry run the merge wakes. A probe of any other head is neither: listed `not read`, its log unread. Until then a probe red not from the diff has the record its agent gives it (§A queue red, 4; titled `probe red: …`). `ci:report` I2 is not narrowed: any probe's red stays clause-2 evidence there (goal I2's text).
 
 ## Nightly reds
 

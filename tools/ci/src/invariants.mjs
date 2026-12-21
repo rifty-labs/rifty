@@ -41,36 +41,13 @@ export function quantile(xs, p) {
 }
 
 /**
- * A browser probe is read once the queue merged its head unchanged: every lane then ran green on
- * that head merged with `main`, so the probe's red was not the diff's. Any other probe's red may
- * be the diff's — a probe runs on demand, on heads no review has read (2026-12-20: 3 of the day's
- * 6 red probes were, and one's pin reds made the sentry file #958–#962 off another PR's own).
- * @param {Pull[]} pulls
- * @param {string} to the window's end: a merge after it is not yet known
- * @returns {(run: RunX) => boolean}
- */
-export function landed(pulls, to) {
-  const heads = new Set(
-    pulls
-      .filter((p) => p.base_ref === 'main' && p.merged_at !== null && p.merged_at < to)
-      .map((p) => `${p.head_ref} ${p.head_sha}`),
-  );
-  return (run) => heads.has(`${run.head_branch} ${run.head_sha}`);
-}
-
-/**
- * Failing test ids of every red test job in the gating workflow (any event); a browser probe's
- * only once its head `landed`.
+ * Failing test ids of every red test job in the gating workflow (any event).
  * @param {Model} model
  * @param {Source} source
- * @param {Pull[]} pulls
  * @returns {Promise<Red[]>}
  */
-export async function loadReds(model, source, pulls) {
-  const land = landed(pulls, model.to);
-  const pairs = model.runs
-    .filter((run) => !run.probe || land(run))
-    .flatMap((run) => run.redTestJobs.map((job) => ({ run, job })));
+export async function loadReds(model, source) {
+  const pairs = model.runs.flatMap((run) => run.redTestJobs.map((job) => ({ run, job })));
   const logs = await mapLimit(pairs, FETCH_LIMIT, (p) => source.log(p.job.id));
   /** @type {Red[]} */
   const reds = pairs.map(({ run, job }, i) => {

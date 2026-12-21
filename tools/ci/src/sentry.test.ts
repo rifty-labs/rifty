@@ -207,10 +207,10 @@ function world() {
     ],
   };
   /** main moved onto `sha` (first parent m0) at t(h) */
-  const mainMoved = (sha: string, h: number, parents = ['m0']) => {
+  const mainMoved = (sha: string, h: number, parents = ['m0'], type = 'push') => {
     const commit = source.commit;
     source.mainLog = async () => [
-      { before: 'm0', after: sha, at: t(h), type: 'push' },
+      { before: 'm0', after: sha, at: t(h), type },
       { before: '0', after: 'm0', at: t(-48), type: 'branch_creation' },
     ];
     source.commit = async (x: string) => (x === sha ? { sha, date: t(h), parents } : commit(x));
@@ -341,13 +341,20 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   });
 
   // Browser probe (ADR-0588): `workflow_dispatch` on a branch head, verdict `CI probe gate`. PR 5
-  // (b1) merged at head p1c; PR 6 (b6, head p6) is open.
+  // (b1) merged at head p1c by the commit q2; PR 6 (b6, head p6) is open.
   const PROBE = { event: 'workflow_dispatch', gate: 'CI probe gate' };
   const Y = 'tests/browser-unit/y.spec.ts';
-  it("reads a probe once its head landed: the queue merged that head, so its red was not the diff's", async () => {
+  const redY = { 'browser-unit-chromium (2/5)': pw(Y, 'boots') };
+  const queueMerged = (w: ReturnType<typeof world>) =>
+    w.mainMoved('q2', 20, ['m0', 'p1c'], 'merge_queue_merge');
+  const outcomes = (c: { rows: Array<{ run: number; outcome: string }> }, run: number) =>
+    c.rows.filter((x) => x.run === run).map((x) => x.outcome.replace(/:.*/, ''));
+
+  it("reads a probe once the queue merged its head: filed, and evidence for another PR's red", async () => {
     const w = world();
-    const other = w.run('p2', 'b2', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') });
-    const probe = w.run('p1c', 'b1', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') }, PROBE);
+    queueMerged(w);
+    const other = w.run('p2', 'b2', 1, redY);
+    const probe = w.run('p1c', 'b1', 5, redY, PROBE);
     const c = await go(w, probe, true);
     expect(c.occurrences.map((o: { run: number; event: string }) => [o.run, o.event])).toEqual([
       [other, 'pull_request'],
@@ -358,11 +365,12 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     ]);
   });
 
-  it("never reads a probe of a head that did not land (an open PR's, a merged PR's earlier head): no evidence, not filed, listed", async () => {
+  it("never reads a probe of a head the queue has not merged (an open PR's, a merged PR's earlier head): no evidence, not filed, log unread, listed", async () => {
     const w = world();
-    const open = w.run('p6', 'b6', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') }, PROBE);
-    const early = w.run('p1', 'b1', 2, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') }, PROBE);
-    const r = w.run('p2', 'b2', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') });
+    queueMerged(w);
+    const open = w.run('p6', 'b6', 1, redY, PROBE);
+    const early = w.run('p1', 'b1', 2, redY, PROBE);
+    const r = w.run('p2', 'b2', 5, redY);
     const read: number[] = [];
     const log = w.source.log;
     w.source.log = async (j: number) => {
@@ -372,33 +380,52 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     const c = await go(w, r, true);
     expect(read).toHaveLength(1);
     expect(c.occurrences).toEqual([]);
-    const outcome = (run: number) => c.rows.find((x: { run: number }) => x.run === run).outcome;
-    expect(outcome(r)).toMatch(/^not filed: red only on trees carrying this diff/);
-    expect(outcome(open)).toMatch(/^not read: a probe of a head not landed/);
-    expect(outcome(early)).toMatch(/^not read: a probe of a head not landed/);
+    expect(outcomes(c, r)).toEqual(['not filed']);
+    expect(outcomes(c, open)).toEqual(['not read']);
+    expect(outcomes(c, early)).toEqual(['not read']);
+    // asked for one run: that probe's row alone
+    const one = await go(w, open);
+    expect(one.rows.map((x: { run: number }) => x.run)).toEqual([open]);
+    expect(outcomes(one, open)).toEqual(['not read']);
+  });
+
+  it.each([
+    ['a merge that is no queue merge', 'pr_merge'],
+    ['a merge commit main never took (merged through another PR)', null],
+  ])('a head merged otherwise is not landed: %s', async (_, type) => {
+    const w = world();
+    if (type) w.mainMoved('q2', 20, ['m0', 'p1c'], type);
+    w.run('p2', 'b2', 1, redY);
+    const probe = w.run('p1c', 'b1', 5, redY, PROBE);
+    const c = await go(w, probe, true);
+    expect(c.occurrences).toEqual([]);
+    expect(outcomes(c, probe)).toEqual(['not read']);
   });
 
   it('a merge after the window end is not yet known: the probe stays unread', async () => {
     const w = world();
+    queueMerged(w);
     const pulls = await w.source.pulls();
     w.source.pulls = async () =>
       pulls.map((p) => (p.number === 5 ? { ...p, merged_at: TO, closed_at: TO } : p));
-    w.run('p2', 'b2', 1, { 'browser-unit-chromium (2/5)': pw(Y, 'boots') });
-    const probe = w.run('p1c', 'b1', 5, { 'browser-unit-chromium (4/5)': pw(Y, 'boots') }, PROBE);
+    w.run('p2', 'b2', 1, redY);
+    const probe = w.run('p1c', 'b1', 5, redY, PROBE);
     const c = await go(w, probe, true);
     expect(c.occurrences).toEqual([]);
-    expect(c.rows.find((x: { run: number }) => x.run === probe).outcome).toMatch(/^not read/);
+    expect(outcomes(c, probe)).toEqual(['not read']);
   });
 
-  it('a lane of a landed probe that timed out (cancelled, `CI probe gate` ran red) is a red', async () => {
+  it("a landed probe is its PR's change: no evidence for that PR's own run or candidate", async () => {
     const w = world();
-    w.run('p2', 'b2', 1, {}); // the workflow that carries `CI gate`
-    const o = { ...PROBE, extra: ['e2e-chromium (packed)'], conclusion: 'cancelled' };
-    const probe = w.run('p1c', 'b1', 5, {}, o);
-    const c = await go(w, probe);
-    expect(c.occurrences.map((x: { sig: string }) => x.sig)).toEqual([
-      'unclassified:log-gone:e2e-chromium',
-    ]);
+    queueMerged(w);
+    const probe = w.run('p1c', 'b1', 3, redY, PROBE);
+    const own = w.run('p1c', 'b1', 4, redY);
+    const candidate = w.run('q2', 'gh-readonly-queue/main/pr-5-m0', 5, redY, {
+      event: 'merge_group',
+    });
+    const c = await go(w, probe, true);
+    expect(c.occurrences).toEqual([]);
+    for (const run of [probe, own, candidate]) expect(outcomes(c, run)).toEqual(['not filed']);
   });
 
   // Merge queue (ADR-0588): the candidate's run is gating; its red reaches the sentry like a PR's.

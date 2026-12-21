@@ -22,8 +22,6 @@ export const GATING_LANES = /** @type {const} */ ([
 ]);
 
 export const GATE_JOB = 'CI gate';
-/** A browser probe's verdict job (`workflow_dispatch` on the gating workflow; ADR-0588). */
-export const PROBE_GATE_JOB = 'CI probe gate';
 
 /**
  * @param {string} name

@@ -2,9 +2,8 @@
 // runner-hours = job completed − started, jobs with a runner only, rerun duplicates dropped;
 // gating run = `pull_request`/`merge_group`/`push` run of the workflow carrying `CI gate`
 // (merge_group: the merge queue's candidate, ADR-0588). probe = its `workflow_dispatch` run
-// (build + browser lanes on a branch head, verdict `CI probe gate`): gates nothing, no part of
-// I1–I5's gating populations; its reds are read once its head landed (invariants.mjs `landed`).
-import { GATE_JOB, PROBE_GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
+// (browser lanes on a branch head, ADR-0588): gates nothing, no gating run.
+import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 
 /**
  * @typedef {import('./source.mjs').Run} Run
@@ -45,7 +44,6 @@ export async function mapLimit(items, limit, fn) {
   return out;
 }
 export const GATING_EVENTS = new Set(['pull_request', 'merge_group', 'push']);
-export const PROBE_EVENT = 'workflow_dispatch';
 /** Final run conclusions that never get jobs: invalid workflow, fork run awaiting approval. */
 const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
 
@@ -169,7 +167,7 @@ export async function loadModel(source, from, to) {
     if (!all) continue;
     const gatingWorkflow = gatingWorkflows.includes(run.workflow);
     const gating = gatingWorkflow && GATING_EVENTS.has(run.event);
-    const probe = gatingWorkflow && run.event === PROBE_EVENT;
+    const probe = gatingWorkflow && run.event === 'workflow_dispatch';
     // An attempt belongs to the window when it started before `to` (a later re-run of a run
     // created in the window must not change the window's report).
     const seen = new Set();
@@ -177,7 +175,7 @@ export async function loadModel(source, from, to) {
     const attempts = [];
     for (const { n, jobs, start } of attemptsOf(all)) {
       if (n > 1 && start >= ms(to)) continue;
-      const gateJob = jobs.find((j) => j.name === (probe ? PROBE_GATE_JOB : GATE_JOB));
+      const gateJob = jobs.find((j) => j.name === GATE_JOB);
       const gate = gateJob ? gateJob.conclusion : null;
       // gate concluded success/failure ⇒ no run-level cancel: a test job `cancelled` with a runner
       // timed out (traps.md ci-cancelled-vs-timeout) and is red, not superseded.

@@ -1,11 +1,11 @@
-// flake-sentry: every red test job of a gating run, and of a browser probe whose head landed
-// (invariants.mjs `landed`), classified by the throughput report's own
+// flake-sentry: every red test job of a gating run, and of a browser probe whose head the queue
+// merged (`landed`), classified by the throughput report's own
 // rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
 // tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
 // Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
-import { classifyReds, landed, loadReds } from './invariants.mjs';
+import { classifyReds, loadReds } from './invariants.mjs';
 import { RED } from './lanes.mjs';
 import { loadModel } from './model.mjs';
 
@@ -25,6 +25,27 @@ import { loadModel } from './model.mjs';
  */
 
 export const WINDOW_DAYS = 7;
+
+/**
+ * A browser probe is read once the queue merged its head: the candidate's lanes ran green on that
+ * head merged with `main`, so the probe's red is not deterministically the diff's. Any other
+ * probe's red may be — a probe runs on demand, on heads no review has read — and is neither filed
+ * nor evidence (ADR-0588 correction 2026-12-21).
+ * @param {import('./source.mjs').Pull[]} pulls
+ * @param {import('./history.mjs').Main} main
+ * @param {string} to the window's end: a merge after it is not yet known
+ * @returns {(run: RunX) => boolean}
+ */
+export function landed(pulls, main, to) {
+  const queued = (/** @type {string | null} */ sha) =>
+    sha !== null && main.update(sha)?.type === 'merge_queue_merge';
+  const heads = new Set(
+    pulls
+      .filter((p) => p.merged_at !== null && p.merged_at < to && queued(p.merge_commit_sha))
+      .map((p) => p.head_sha),
+  );
+  return (run) => heads.has(run.head_sha);
+}
 const iso = (/** @type {number} */ t) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
 
 /** Why a red has no test signature: its issue title. */
@@ -41,10 +62,10 @@ const NIGHTLY = 'nightly';
 
 /**
  * Classify the reds of the window ending at `to` and return the occurrences in scope: run `runId`'s
- * reds, or with `all` every gating run's and landed probe's (reconcile: a run the sentry missed
- * is filed by the next; a probe's reds are filed by the run its PR's merge wakes).
- * Evidence is always the whole window; a fork's run is neither filed nor evidence (its log is the
- * fork's text).
+ * reds, or with `all` every gating run's and landed probe's (reconcile: a run the sentry missed is
+ * filed by the next; a probe's reds by the run its PR's merge wakes).
+ * Evidence is always the whole window; a fork's run and a probe not landed are neither filed nor
+ * evidence (a fork's log is the fork's text).
  * @param {Source} source
  * @param {{ repo: string, to: string, runId: number, all: boolean }} o
  * @returns {Promise<Collected>}
@@ -66,11 +87,13 @@ export async function collect(source, { repo, to, runId, all }) {
   const own = (/** @type {RunX} */ r) => r.head_repo === repo;
   // every PR, closed too: a queue candidate's PR names the branch its other runs ran on
   const pulls = await source.pulls();
-  const land = landed(pulls, to);
+  const land = landed(pulls, main, to);
+  const unread = (/** @type {RunX} */ r) => r.probe && !land(r);
   const asked = (/** @type {RunX} */ r) => all || r.id === runId;
-  const inScope = (/** @type {RunX} */ r) => (r.gating || (r.probe && land(r))) && asked(r);
+  const inScope = (/** @type {RunX} */ r) => (r.gating || r.probe) && asked(r);
   // a fork's logs are never read: its jobs are named by the fork (no quota it can spend)
-  const all_ = await loadReds({ ...model, runs: model.runs.filter(own) }, source, pulls);
+  const read = model.runs.filter((r) => own(r) && !unread(r));
+  const all_ = await loadReds({ ...model, runs: read }, source);
   // classifyReds decides a job by its first id seen elsewhere; split per id so each id is judged
   // alone (a PR-caused id beside a flaky one stays PR-caused). Same rule, one id per pseudo-job.
   /** @type {Array<{ red: Red, id: string | null, job: JobX }>} */
@@ -210,12 +233,12 @@ export async function collect(source, { repo, to, runId, all }) {
       });
     }
 
-  for (const run of model.runs.filter((r) => r.probe && !land(r) && asked(r)))
+  for (const run of model.runs.filter((r) => unread(r) && asked(r)))
     for (const job of run.redTestJobs)
       rows.push({
         ...base(run, job),
         what: '—',
-        outcome: "not read: a probe of a head not landed on main (its red may be the diff's)",
+        outcome: 'not read: a probe of a head the queue has not merged',
       });
   for (const run of model.runs.filter((r) => !own(r) && inScope(r)))
     for (const job of run.redTestJobs)
