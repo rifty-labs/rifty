@@ -1,0 +1,1 @@
+- Preview readiness (`workbench-browser-owner`) now checks `isPreviewUpstreamResponse(response)` instead of `response.ok` and cancels the probe body, so a live guest server returning a real upstream `403 Blocked request` settles ready while rifty-synthesized SW/bridge 502/503 transport errors still fail readiness.

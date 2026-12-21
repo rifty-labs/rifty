@@ -1,0 +1,1 @@
+- Export `PREVIEW_TRANSPORT_ERROR_HEADER` (`x-rifty-preview-error`) and `isPreviewUpstreamResponse(response)` from `@riftydev/io` so preview readiness and warmup can distinguish rifty-synthesized 502/503 transport errors from real upstream guest responses such as Vite's `403 Blocked request`.

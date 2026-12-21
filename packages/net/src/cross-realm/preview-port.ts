@@ -20,6 +20,7 @@
 import {
   DEFAULT_PREVIEW_PREFIX,
   NotImplementedError,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
   decompressHost,
   normalizePreviewPrefix,
 } from '@riftydev/io';
@@ -256,8 +257,10 @@ function nextRequestId(): string {
   return `r${++counter}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function plainResponse(text: string, status: number): Response {
-  return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+function plainResponse(text: string, status: number, transportError?: string): Response {
+  const headers: Record<string, string> = { 'Content-Type': 'text/plain; charset=utf-8' };
+  if (transportError) headers[PREVIEW_TRANSPORT_ERROR_HEADER] = transportError;
+  return new Response(text, { status, headers });
 }
 
 /**
@@ -680,8 +683,7 @@ export function bridgeCrossRealmPreview(
   const channel = openHostBroadcastChannel(channelName);
   const pending = new Map<string, Waiter>();
 
-  const plain = (text: string, status: number): Response =>
-    new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const plain = (text: string, status: number): Response => plainResponse(text, status, 'bridge');
 
   /** (Re)arm the no-progress idle timer for a request. */
   const arm = (requestId: string): void => {
@@ -833,7 +835,7 @@ export function bridgeCrossRealmPreview(
   };
 
   const handler = (async (request: Request): Promise<Response> => {
-    if (torn) return new Response('preview-port bridge disposed', { status: 502 });
+    if (torn) return plain('preview-port bridge disposed', 502);
     const bodyBytes =
       request.method === 'GET' || request.method === 'HEAD'
         ? null
@@ -843,9 +845,7 @@ export function bridgeCrossRealmPreview(
 
   Object.defineProperty(handler, kPreviewBridge, { value: true });
   handler.dispatchStruct = (req: PreviewDispatchStruct): Promise<Response> => {
-    if (torn) {
-      return Promise.resolve(new Response('preview-port bridge disposed', { status: 502 }));
-    }
+    if (torn) return Promise.resolve(plain('preview-port bridge disposed', 502));
     // No Request rebuild, no arrayBuffer() drain — the caller already decoded.
     const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
     return post(req.method, req.url, req.headers, bodyBytes);
@@ -856,7 +856,7 @@ export function bridgeCrossRealmPreview(
     torn = true;
     for (const [, waiter] of pending) {
       clearTimeout(waiter.timer);
-      waiter.resolve(new Response('preview-port bridge disposed', { status: 502 }));
+      waiter.resolve(plain('preview-port bridge disposed', 502));
     }
     pending.clear();
     channel.removeEventListener('message', onMessage as unknown as EventListener);

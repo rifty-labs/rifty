@@ -19,6 +19,7 @@ import {
   dumpUnreadRequest,
   responseAbortedError,
 } from './request.ts';
+import { STATUS_CODES } from './status-codes.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -38,10 +39,11 @@ export const bindRequest = Symbol('bindRequest');
 
 export class ServerResponse extends EventEmitter {
   statusCode = 200;
-  statusMessage = 'OK';
+  statusMessage: string | undefined = undefined;
 
   private readonly _headers: Record<string, HeaderValue> = {};
   private _headersSent = false;
+  private _statusMessageExplicit = false;
   readonly writable = true;
   readonly writableHighWaterMark = getDefaultHighWaterMark(false);
   private _ended = false;
@@ -246,11 +248,15 @@ export class ServerResponse extends EventEmitter {
     this.statusCode = status;
     if (typeof statusMessage === 'string') {
       this.statusMessage = statusMessage;
+      this._statusMessageExplicit = true;
       if (headers) {
         for (const k of Object.keys(headers)) this.setHeader(k, headers[k]!);
       }
-    } else if (statusMessage) {
-      for (const k of Object.keys(statusMessage)) this.setHeader(k, statusMessage[k]!);
+    } else {
+      this.statusMessage = this.statusMessage || STATUS_CODES[status] || 'unknown';
+      if (statusMessage) {
+        for (const k of Object.keys(statusMessage)) this.setHeader(k, statusMessage[k]!);
+      }
     }
     return this;
   }
@@ -300,10 +306,13 @@ export class ServerResponse extends EventEmitter {
     if (!this.noBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
       headers.set('transfer-encoding', 'chunked');
     }
+    if (!this._statusMessageExplicit && !this.statusMessage) {
+      this.statusMessage = STATUS_CODES[this.statusCode] || 'unknown';
+    }
     this.resolveResp(
       new Response(this.noBody ? null : this.body, {
         status: this.statusCode,
-        statusText: this.statusMessage,
+        statusText: this.statusMessage ?? '',
         headers,
       }),
     );

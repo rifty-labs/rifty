@@ -48,7 +48,12 @@
  * natively.
  */
 
-import { DEFAULT_PREVIEW_PREFIX, normalizePreviewPrefix, parsePreviewPath } from '@riftydev/io';
+import {
+  DEFAULT_PREVIEW_PREFIX,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  normalizePreviewPrefix,
+  parsePreviewPath,
+} from '@riftydev/io';
 import { packSerializedResponse } from './body-transport.ts';
 import { PortAwareOwnerBinding } from './owner-binding-port-aware.ts';
 import type { PreviewOwnerResolver } from './owner-resolver.ts';
@@ -407,7 +412,10 @@ function answerUntakenRequest(event: MessageEvent): void {
     event.ports[0]?.postMessage({
       status: 503,
       statusText: '',
-      headers: { 'content-type': 'text/plain;charset=UTF-8' },
+      headers: {
+        'content-type': 'text/plain;charset=UTF-8',
+        [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw',
+      },
       body: new TextEncoder().encode(`No client to serve preview port ${String(port)}`),
     } satisfies SerializedResponse);
   });

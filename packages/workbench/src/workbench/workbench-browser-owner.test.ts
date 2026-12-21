@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import type { WorkerProcessHandle } from '@riftydev/kernel';
 import { SW_FRAME_VERSION, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
 import { describe, expect, it, vi } from 'vitest';
@@ -2696,4 +2697,112 @@ it('PR323 scopes drain progress to the exact pending open and excludes a retired
   raw.close();
   worker.emit('exit', 0, null);
   await raw.closed;
+});
+
+it('[fault: false-fallback] preview readiness resolves on real upstream 403 and rejects rifty transport 503', async () => {
+  const probeOutcome = async (probeResponse: Response) => {
+    const worker = new FakeOwnerWorker();
+    const serviceWorker = new ControlledServiceWorkerContainer();
+    const deps = {
+      ...dependencies(worker),
+      serviceWorker,
+      fetch: vi.fn(async () => probeResponse),
+    };
+    const raw = startBrowserWorkspaceOwner(input, deps);
+    worker.emit('message', {
+      type: 'workbench:owner-ready',
+      storage: { policy: 'ephemeral', backend: 'memory', durability: 'ephemeral' },
+    });
+    await raw.ready;
+    const opening = raw.openProject(
+      inspectProjectDefinition(
+        projects.vite({ id: 'project-host-check', files: { '/index.html': '<h1>ok</h1>' } }),
+      ),
+    );
+    const openRequest = sentOf(worker, 'workbench:open-project')[0];
+    if (openRequest === undefined) throw new Error('missing open request');
+    await acceptOpenedProject(worker, openRequest, 'owner-token-hc', '/owner-born/project-hc');
+    const project = await opening;
+    const openPty = sentOf(worker, 'workbench:project-pty').find(
+      (message) => message.frame.type === 'pty:open',
+    );
+    if (openPty?.frame.type !== 'pty:open') throw new Error('missing PTY open');
+    worker.emit('message', {
+      type: 'workbench:project-pty',
+      projectToken: 'owner-token-hc',
+      frame: { type: 'pty:ready', sid: openPty.frame.sid },
+    });
+    const run = project.run();
+    await settleMicrotasks();
+    const exec = sentOf(worker, 'workbench:project-pty').find(
+      (message) => message.frame.type === 'pty:exec',
+    );
+    if (exec?.frame.type !== 'pty:exec') throw new Error('missing Vite exec');
+    worker.emit('message', {
+      type: 'workbench:project-pty',
+      projectToken: 'owner-token-hc',
+      frame: { type: 'pty:run-ready', sid: exec.frame.sid, rid: exec.frame.rid },
+    });
+    await settleMicrotasks();
+    worker.emit('message', {
+      type: 'workbench:project-preview',
+      projectToken: 'owner-token-hc',
+      frame: {
+        type: 'pty:preview',
+        ports: [
+          {
+            port: 5173,
+            url: '/preview/5173/',
+            label: 'vite :5173',
+            source: 'node',
+            sid: 'vite-child',
+            ptySid: exec.frame.sid,
+            ptyRid: exec.frame.rid,
+            previewScope: 'scope-hc',
+          },
+        ],
+      },
+    });
+    await settleMicrotasks();
+    serviceWorker.pong(0);
+    const outcome = await run.ready.then(
+      (handle) => ({ ok: true as const, handle }),
+      (error: unknown) => ({
+        ok: false as const,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    raw.close();
+    worker.emit('exit', 0, null);
+    await raw.closed;
+    return outcome;
+  };
+
+  let upstreamBodyCancelled = false;
+  const upstream403 = new Response(
+    new ReadableStream({
+      cancel() {
+        upstreamBodyCancelled = true;
+      },
+    }),
+    {
+      status: 403,
+      statusText: 'Forbidden',
+      headers: { 'content-type': 'text/plain' },
+    },
+  );
+  await expect(probeOutcome(upstream403)).resolves.toEqual({
+    ok: true,
+    handle: { port: 5173, url: '/preview/5173/' },
+  });
+  expect(upstreamBodyCancelled).toBe(true);
+
+  const transport503 = new Response('No client to serve preview port 5173', {
+    status: 503,
+    headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+  });
+  await expect(probeOutcome(transport503)).resolves.toEqual({
+    ok: false,
+    message: 'Preview readiness routed proof failed with HTTP 503',
+  });
 });

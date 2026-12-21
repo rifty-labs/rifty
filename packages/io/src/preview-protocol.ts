@@ -16,6 +16,22 @@
 export const DEFAULT_PREVIEW_PREFIX = '/preview/';
 
 /**
+ * Response header stamped ONLY by rifty's preview transport (SW, cross-realm
+ * preview bridge, port registry `no_listener`) when no upstream guest response
+ * exists. Real guest responses (including 403/404/500) carry no such header.
+ */
+export const PREVIEW_TRANSPORT_ERROR_HEADER = 'x-rifty-preview-error';
+
+/**
+ * True when a preview response came from an upstream guest server (any real
+ * HTTP status, including Vite's `403 Blocked request`), false for
+ * rifty-synthesized transport errors (SW/bridge/no-listener 502/503).
+ */
+export function isPreviewUpstreamResponse(response: Pick<Response, 'status' | 'headers'>): boolean {
+  return !response.headers.has(PREVIEW_TRANSPORT_ERROR_HEADER);
+}
+
+/**
  * Regex matching the `/preview/<port>/...` request path the SW intercepts.
  * Groups: 1 = `<port>` digits; 2 = optional suffix (`/foo/bar`), empty for the
  * bare `/preview/<port>` form. Exported so adapters can match without re-deriving
@@ -67,8 +83,7 @@ export const PREVIEW_LOCAL_HOST = 'preview.local';
  * The host is `localhost:<port>` — exactly what a real local dev run puts in
  * `Host` — so host-derived consumers (`@hono/node-server`) keep the original
  * preview port and generic host allow-lists can be retired at the protocol
- * layer. Vite's `allowedHosts` force still has a separate recorded hang before
- * it can retire. Scheme is hard-coded `http://`: the request never leaves the
+ * layer. Scheme is hard-coded `http://`: the request never leaves the
  * page realm, so there is nothing to negotiate over TLS. Addressing change =
  * SW_ROUTING_VERSION bump.
  */

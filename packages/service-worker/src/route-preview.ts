@@ -17,7 +17,7 @@
  * route-preview is the single seam both bindings flow through.
  */
 
-import { synthesizePreviewUrl } from '@riftydev/io';
+import { PREVIEW_TRANSPORT_ERROR_HEADER, synthesizePreviewUrl } from '@riftydev/io';
 import type { PreviewOwnerBinding, ReadinessSignal } from './preview-owner-binding.ts';
 import {
   SW_ERROR_PROTOCOL_VERSION_MISMATCH,
@@ -37,6 +37,7 @@ function previewErrorResponse(body: string, status: number): Response {
   const headers = new Headers();
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, 'sw');
   return new Response(body, { status, headers });
 }
 

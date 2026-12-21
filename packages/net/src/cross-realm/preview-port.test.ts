@@ -16,6 +16,7 @@
  *      the configured `timeoutMs`.
  */
 
+import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
@@ -977,7 +978,52 @@ describe('cross-realm preview port — SSE ceiling (ADR-0048)', () => {
     expect(settled.kind).toBe('response');
     if (settled.kind !== 'response') return;
     expect(settled.r.status).toBe(502);
+    expect(settled.r.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe('bridge');
+    expect(isPreviewUpstreamResponse(settled.r)).toBe(false);
     expect(await settled.r.text()).toContain('net.preview.cross-realm-unbounded-body');
+  });
+
+  it('[fault: false-fallback] relays an upstream 403 Blocked request verbatim without transport-error provenance', async () => {
+    const blockedBody =
+      'Blocked request. This host ("evil.example") is not allowed.\n' +
+      'To allow this host, add "evil.example" to `server.allowedHosts` in vite.config.js.';
+    cleanup.add(
+      serveCrossRealmPreview(5211, async (req) => {
+        expect(req.headers.get('host')).toBe('evil.example:5211');
+        return new Response(blockedBody, {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain', vary: 'Origin' },
+        });
+      }),
+    );
+    const handler = bridgeCrossRealmPreview(5211, { timeoutMs: 2_000 });
+    cleanup.add(handler.dispose);
+
+    const response = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/',
+      method: 'GET',
+      headers: { host: 'evil.example:5211' },
+      body: null,
+    });
+    expect(response.status).toBe(403);
+    expect(response.statusText).toBe('Forbidden');
+    expect(response.headers.get('content-type')).toBe('text/plain');
+    expect(response.headers.get('vary')).toBe('Origin');
+    expect(response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(isPreviewUpstreamResponse(response)).toBe(true);
+    expect(await response.text()).toBe(blockedBody);
+
+    handler.dispose();
+    const afterDispose = await handler.dispatchStruct({
+      url: 'http://evil.example:5211/',
+      method: 'GET',
+      headers: {},
+      body: null,
+    });
+    expect(afterDispose.status).toBe(502);
+    expect(afterDispose.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe('bridge');
+    expect(isPreviewUpstreamResponse(afterDispose)).toBe(false);
   });
 });
 

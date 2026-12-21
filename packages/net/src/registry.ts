@@ -14,6 +14,7 @@
  * upstream form import from there, not from this file.
  */
 
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import {
   type PortHandler,
   type PortRegistrationOwner,
@@ -116,7 +117,10 @@ export async function dispatchToPort(port: number, request: Request): Promise<Re
   if (!handler) {
     return new Response(JSON.stringify({ error: 'no_listener', port }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        [PREVIEW_TRANSPORT_ERROR_HEADER]: 'no-listener',
+      },
     });
   }
   return handler(request);

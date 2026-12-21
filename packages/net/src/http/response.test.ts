@@ -331,3 +331,50 @@ describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
     expect(await response.text()).toBe('web-stream');
   });
 });
+
+describe('ServerResponse — statusMessage Node parity', () => {
+  it('defaults statusMessage from STATUS_CODES on writeHead(status, headers) and implicit flush', async () => {
+    const res = new ServerResponse();
+    expect(res.statusMessage).toBeUndefined();
+    const blockedBody =
+      'Blocked request. This host ("evil.example") is not allowed.\n' +
+      'To allow this host, add "evil.example" to `server.allowedHosts` in vite.config.js.';
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    expect(res.statusMessage).toBe('Forbidden');
+    res.end(blockedBody);
+
+    const response = await res.toResponse();
+    expect(response.status).toBe(403);
+    expect(response.statusText).toBe('Forbidden');
+    expect(response.headers.get('content-type')).toBe('text/plain');
+    expect(await response.text()).toBe(blockedBody);
+  });
+
+  it('resolves implicit statusCode, custom reason, explicit empty reason, and unknown code like Node', async () => {
+    const implicit = new ServerResponse();
+    implicit.statusCode = 403;
+    implicit.end('blocked');
+    expect((await implicit.toResponse()).statusText).toBe('Forbidden');
+
+    const custom = new ServerResponse();
+    custom.writeHead(403, 'Host Blocked', { 'content-type': 'text/plain' });
+    custom.end('blocked');
+    expect((await custom.toResponse()).statusText).toBe('Host Blocked');
+
+    const explicitEmpty = new ServerResponse();
+    explicitEmpty.writeHead(403, '');
+    explicitEmpty.end('blocked');
+    expect((await explicitEmpty.toResponse()).statusText).toBe('');
+
+    const resetEmpty = new ServerResponse();
+    resetEmpty.statusCode = 403;
+    resetEmpty.statusMessage = '';
+    resetEmpty.end('blocked');
+    expect((await resetEmpty.toResponse()).statusText).toBe('Forbidden');
+
+    const unknownCode = new ServerResponse();
+    unknownCode.writeHead(499);
+    unknownCode.end('unknown');
+    expect((await unknownCode.toResponse()).statusText).toBe('unknown');
+  });
+});

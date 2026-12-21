@@ -150,6 +150,8 @@ export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,
   PREVIEW_LOCAL_HOST,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
   normalizePreviewPrefix,
   previewPrefixPattern,
   buildPreviewPath,

@@ -1,0 +1,1 @@
+- Stamp `x-rifty-preview-error: sw` on Service Worker–synthesized preview error responses (`previewErrorResponse` and `answerUntakenRequest` 503/502) while relaying real upstream guest responses (including Vite's `403 Blocked request`) verbatim without the header.

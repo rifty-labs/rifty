@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 import {
   PREVIEW_LOCAL_HOST,
   PREVIEW_PREFIX_RE,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
+  isPreviewUpstreamResponse,
   parsePreviewPath,
   synthesizePreviewUrl,
 } from './preview-protocol.ts';
@@ -58,5 +60,35 @@ describe('exported constants', () => {
     expect(PREVIEW_PREFIX_RE.exec('/preview/3000/foo')).not.toBeNull();
     expect(PREVIEW_PREFIX_RE.exec('/preview/3000')).not.toBeNull();
     expect(PREVIEW_PREFIX_RE.exec('/preview/notaport')).toBeNull();
+  });
+
+  it('isPreviewUpstreamResponse distinguishes real upstream HTTP errors from rifty transport errors', () => {
+    expect(isPreviewUpstreamResponse(new Response('ok', { status: 200 }))).toBe(true);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('Blocked request.', {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain' },
+        }),
+      ),
+    ).toBe(true);
+    expect(isPreviewUpstreamResponse(new Response('not found', { status: 404 }))).toBe(true);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('No client to serve preview port 5173', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isPreviewUpstreamResponse(
+        new Response('preview-port bridge timeout', {
+          status: 502,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'bridge' },
+        }),
+      ),
+    ).toBe(false);
   });
 });

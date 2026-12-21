@@ -1,3 +1,4 @@
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type PreviewFrameHost,
@@ -120,6 +121,51 @@ describe('preview-panel-core', () => {
     await expect(runPreviewFrameWarmup('/preview/3000/', cancellingHost)).resolves.toBe(
       'cancelled',
     );
+    expect(frames.at(-1)?.srcWrites).toEqual([]);
+  });
+
+  it('[fault: false-fallback] navigates the iframe immediately on a real upstream 403 instead of polling to unreachable', async () => {
+    let probes = 0;
+    const { host, frames } = makeHost({
+      fetchImpl: async () => {
+        probes += 1;
+        return new Response('Blocked request. This host ("evil.example") is not allowed.', {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain' },
+        });
+      },
+    });
+    await expect(
+      runPreviewFrameWarmup('/preview/5174/', host, {
+        warmupTimeoutMs: 1_000,
+        warmupIntervalMs: 50,
+        probeTimeoutMs: 500,
+        commitTimeoutMs: 500,
+        commitIntervalMs: 50,
+      }),
+    ).resolves.toBe('live');
+    expect(probes).toBe(1);
+    expect(frames.at(-1)?.srcWrites).toEqual(['/preview/5174/']);
+  });
+
+  it('keeps polling and ends unreachable on rifty-synthesized SW/bridge 503/502 transport errors', async () => {
+    const { host, frames } = makeHost({
+      fetchImpl: async () =>
+        new Response('No client to serve preview port 5174', {
+          status: 503,
+          headers: { [PREVIEW_TRANSPORT_ERROR_HEADER]: 'sw' },
+        }),
+    });
+    await expect(
+      runPreviewFrameWarmup('/preview/5174/', host, {
+        warmupTimeoutMs: 60,
+        warmupIntervalMs: 20,
+        probeTimeoutMs: 50,
+        commitTimeoutMs: 50,
+        commitIntervalMs: 20,
+      }),
+    ).resolves.toBe('unreachable');
     expect(frames.at(-1)?.srcWrites).toEqual([]);
   });
 });

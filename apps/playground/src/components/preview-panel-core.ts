@@ -6,6 +6,7 @@
  * component keeps only the DOM/signal bindings (iframe ref, keyed remount,
  * phase signal) and passes them in as a PreviewFrameHost.
  */
+import { isPreviewUpstreamResponse } from '@riftydev/io';
 import {
   type PreviewWarmupConfig,
   type PreviewWarmupResult,
@@ -71,7 +72,7 @@ export function runPreviewFrameWarmup(
         try {
           const res = await host.fetchImpl(url, { method: 'GET', cache: 'no-store', signal });
           await res.body?.cancel().catch(() => {});
-          return res.ok;
+          return isPreviewUpstreamResponse(res);
         } catch {
           return false; // server/SW not ready, or probe aborted — keep polling
         }

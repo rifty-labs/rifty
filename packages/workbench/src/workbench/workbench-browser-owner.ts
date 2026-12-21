@@ -1,3 +1,4 @@
+import { isPreviewUpstreamResponse } from '@riftydev/io';
 import { observeProcessTerminalOutcome } from '@riftydev/kernel';
 import { createPtyClient } from '../glue/pty-client.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame, PtyPreview } from '../glue/pty-protocol.ts';
@@ -866,11 +867,9 @@ export function startBrowserWorkspaceOwner(
         mountRoute: () => () => {},
         proveServiceWorkerControl: () => transport.previews.settleRoutes(),
         probe: async (url, signal) => {
-          const response = await dependencies.fetch(url, {
-            cache: 'no-store',
-            signal,
-          });
-          return { ok: response.ok, status: response.status };
+          const response = await dependencies.fetch(url, { cache: 'no-store', signal });
+          await response.body?.cancel().catch(() => {});
+          return { ok: isPreviewUpstreamResponse(response), status: response.status };
         },
       });
 

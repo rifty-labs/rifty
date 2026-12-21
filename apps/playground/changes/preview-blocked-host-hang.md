@@ -1,0 +1,1 @@
+- `PreviewPanel` warmup (`runPreviewFrameWarmup`) now accepts any real upstream guest response (`isPreviewUpstreamResponse(res)`) instead of requiring `res.ok`, so Vite's `403 Blocked request` navigates into the preview iframe immediately instead of stalling for 90 s and showing the synthetic unreachable overlay; rifty-synthesized SW/bridge 502/503 errors still keep polling.

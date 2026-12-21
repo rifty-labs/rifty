@@ -1,0 +1,2 @@
+- `ServerResponse` now defaults `statusMessage` from `STATUS_CODES[statusCode]` (matching Node when `writeHead(status, headers)` or implicit flush omits a reason phrase) so upstream `403` responses carry `Forbidden` instead of `OK`.
+- Stamp `x-rifty-preview-error` on rifty-synthesized preview transport errors (`bridgeCrossRealmPreview` 502/503 and `dispatchToPort` `no_listener` 502) while leaving real upstream guest responses untouched.

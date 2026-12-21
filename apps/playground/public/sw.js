@@ -59,6 +59,7 @@
 
   // ../../packages/io/src/preview-protocol.ts
   var DEFAULT_PREVIEW_PREFIX = "/preview/";
+  var PREVIEW_TRANSPORT_ERROR_HEADER = "x-rifty-preview-error";
   var PREVIEW_PREFIX_RE = /^\/preview\/(\d+)(\/.*)?$/;
   function normalizePreviewPrefix(value) {
     if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || // biome-ignore lint/suspicious/noControlCharactersInRegex: reject raw controls before URL parsing strips them.
@@ -653,6 +654,7 @@
     const headers = new Headers();
     headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+    headers.set(PREVIEW_TRANSPORT_ERROR_HEADER, "sw");
     return new Response(body, { status, headers });
   }
   async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding) {
