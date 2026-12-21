@@ -117,6 +117,7 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
+const objectHasOwnPrimordial = Object.hasOwn;
 const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -283,8 +284,9 @@ function createModuleLoaderCore(
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
     const text = source ?? resolved.source;
-    if (resolved.analysis !== undefined)
-      pendingAnalysis = { source: resolved.source, analysis: resolved.analysis };
+    // Own only: a guest's `Object.prototype.analysis` is no record.
+    const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
+    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
     module._compile(text, filename);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {

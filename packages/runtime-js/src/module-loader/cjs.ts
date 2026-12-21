@@ -135,11 +135,8 @@ export function analyzeCjsSource(
     dynamicImportHelperName,
     globalKeyHelperName,
   );
-  return {
-    helpers,
-    ...(imported.edits !== undefined && { imports: imported.edits }),
-    ...(functions.length > 0 && { functions }),
-  };
+  // Own keys, `undefined` too: a guest's `Object.prototype` lends none.
+  return { helpers, imports: imported.edits, functions: functions.length ? functions : undefined };
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -1800,11 +1797,12 @@ export function compileCjsSource(
   // A record is kept only for a source that passed the function-body check (`analyzeModule`).
   const known = child ? undefined : deps.precomputedCjs?.(sourceText);
   const analysis = known ?? analyzeCjsSource(sourceText, filename, child);
+  const { helpers } = analysis;
   const source = analyzedCjsSource(sourceText, analysis);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
-      analysis.helpers,
+      helpers,
       source,
       filename,
       deps.childGlobal,

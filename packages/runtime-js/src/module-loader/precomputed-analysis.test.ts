@@ -43,6 +43,23 @@ describe('precomputed module analysis', () => {
     expect(lookups).toHaveLength(1);
   });
 
+  it('takes no record a guest lends through `Object.prototype`', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/a.js': TEXT,
+      '/work/main.js': `
+        Object.prototype.analysis = ${JSON.stringify(RECORD.cjs)};
+        try {
+          module.exports = require('./a.js');
+        } finally {
+          delete Object.prototype.analysis;
+        }
+      `,
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work', precomputedAnalysis: () => undefined });
+    expect(loader.require('./main.js', '/work/x.js')).toBe('from file');
+  });
+
   it('computes its own for other bytes: the same text written again is not the record’s', () => {
     const { vfs, loader } = fixture();
     vfs.writeFileSync('/work/a.js', new TextEncoder().encode(TEXT));
