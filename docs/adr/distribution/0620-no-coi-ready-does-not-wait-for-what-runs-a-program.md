@@ -81,3 +81,16 @@ Hazards found on the way:
   of the child's former shared chunk. Any cut that takes the loader out of the start graph does.
 - Budget: the toolchain cap measures the start set; start set + runner keep main's cap on all the
   owner loads at boot (1830000/569000 B).
+- 2026-12-21 (cut K1, PR #997): of the kernel the start graph imports only
+  `@riftydev/kernel/internal/rpc` (handler table, six sync-RPC codecs). The root holds
+  `ProcessManager`, `./internal` re-exports Worker stdio; bundlers place code by file, so either put
+  them in the start chunk though no process exists before a program. They evaluate with the runner,
+  before Node's globals install (above): `worker-process.ts` still captures the host's `setTimeout`,
+  `process.*` handlers register before any child can call. Stock start set −29.6 KB min / −8.4 gzip,
+  same files per stage.
+- Hazard (same PR): what moves into the runner must not make an error while it evaluates. V8 keeps no
+  source positions for lazily compiled code; an error made under a module's top-level frame has it
+  re-parse that whole file (`V8.CollectSourcePositions`). `process-manager.ts`'s module-level abort
+  reason cost 1.4 ms in the 55 KB start chunk, 21 ms in the 885 KB runner chunk, which localhost OPFS
+  `ready` waits for (boot 1.060 of base). The reason is now made at the first same-realm end, stack
+  fixed text; row `rpc-handlers-rest.test.ts`. OPFS boot 1.000, memory 0.964 of base.
