@@ -1797,14 +1797,19 @@ export function compileCjsSource(
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
   const child = deps.childGlobal !== undefined;
-  const analysis =
-    (child ? undefined : deps.precomputedCjs?.(sourceText)) ??
-    analyzeCjsSource(sourceText, filename, child);
-  const { helpers } = analysis;
+  // A record is kept only for a source that passed the function-body check (`analyzeModule`).
+  const known = child ? undefined : deps.precomputedCjs?.(sourceText);
+  const analysis = known ?? analyzeCjsSource(sourceText, filename, child);
   const source = analyzedCjsSource(sourceText, analysis);
   let fn: CjsFactory;
   try {
-    fn = compileCjsFactory(helpers, source, filename, deps.childGlobal)(
+    fn = compileCjsFactory(
+      analysis.helpers,
+      source,
+      filename,
+      deps.childGlobal,
+      !!known,
+    )(
       dynamicImport,
       routedConstructors.Function,
       createGlobalWriteKeyCheck(

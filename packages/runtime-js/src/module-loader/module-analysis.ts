@@ -3,6 +3,8 @@
  * isolate host's template build runs it once per template `.js` / `.cjs`; the guest's loader takes
  * a result only for the very bytes it was computed from (`ModuleLoaderOptions.precomputedAnalysis`).
  */
+import { assertCjsFunctionBody } from './cjs-factory.ts';
+import { analyzedCjsSource } from './cjs-source-rewrite.ts';
 import { analyzeCjsSource } from './cjs.ts';
 import { type ModuleAnalysis, moduleTexts } from './resolved-module-read.ts';
 import { detectSyntax } from './resolver-profile.ts';
@@ -11,8 +13,9 @@ export type { ModuleAnalysis } from './resolved-module-read.ts';
 
 /**
  * What reading `bytes` and compiling them as CommonJS (not in a child realm) compute: the syntax
- * detection of a `.js`, the CommonJS analysis unless it throws (the loader then throws its own
- * error, naming the file). Undefined: neither.
+ * detection of a `.js`; the CommonJS analysis unless it or the function-body check of its text
+ * throws (the loader then throws its own error, naming the file) — so a record also stands for
+ * that check (`compileCjsFactory`'s `bodyChecked`). Undefined: neither.
  */
 export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis | undefined {
   const js = path.endsWith('.js');
@@ -22,6 +25,7 @@ export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis |
   let analysis: ModuleAnalysis['cjs'];
   try {
     analysis = analyzeCjsSource(cjs, path, false);
+    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), '/m.js');
   } catch {
     analysis = undefined;
   }

@@ -15,12 +15,13 @@ export const REQUIRE_CATEGORIES = [
   'detect', // detectJavaScriptKind: syntax detection of a type-less `.js` (a V8 compile)
   'helperNames', // cjsHelperNames: a scan of the source for free helper names
   'acornImport', // rewriteDynamicImports: acorn parse + walk when the text holds `import`
-  'acornFn', // rewriteCjsFunctionConstructorReferences: acorn parse + walk (Function/eval routing)
+  'acornFn', // the Function/eval routing walk, its acorn parse included (rewriteCjsFunctionConstructorReferences, functionConstructorEdits)
   'v8check', // compileCjsFactory's first `new Function(params, source)`: a syntax check
   'v8compile', // compileCjsFactory's indirect eval of the wrapper (the factory in use) + rest
   'exec', // the module's top-level code (its own time: nested requires are their own)
   'builtin', // a rifty builtin's first load (require('zlib'), 'stream', ...)
   'loader', // executeCjs / compileCjsSource / require's own time outside the above
+  'record', // a packed analysis read back (template pack v3: analysisOf)
   'fs', // full mode: the layered FS's own methods (count and bytes too)
 ];
 /** Roots that are no require: '-' the program entry and its main module, '@x' a phase. */
@@ -140,13 +141,13 @@ const __rp = (() => {
 })();
 `;
 
-/** `[find, replace]`: `find` must occur exactly once. */
+/** The syntax check inline (base): Node's compileFunction contract (the source alone a function body). */
+const CHECK_SITE = [
+  'new Function(...NODE_PARAMS, `${source}${sourceURL}`);',
+  '__rp.enter("v8check"); try { new Function(...NODE_PARAMS, `${source}${sourceURL}`); } finally { __rp.leave(); }',
+];
+/** `[find, replace]`: `find` must occur exactly once; a list of them: exactly one of them must. */
 const SITES = [
-  // The syntax check: Node's compileFunction contract (the source alone a function body).
-  [
-    'new Function(...NODE_PARAMS, `${source}${sourceURL}`);',
-    '__rp.enter("v8check"); try { new Function(...NODE_PARAMS, `${source}${sourceURL}`); } finally { __rp.leave(); }',
-  ],
   // The module's top-level code.
   [
     `    return fn.call(
@@ -193,13 +194,14 @@ const SITES = [
   ],
   // restoreLayered: the pack's index and the state's decode apart; the FS wrapped (full mode).
   [
-    `    const fs2 = decodeLayeredState(
+    [
+      `    const fs2 = decodeLayeredState(
       { LayeredFsSync, MemoryFsSync },
       templateIndex(new Uint8Array(pack)),
       bytes,
       options
     );`,
-    `    const __index = __rp.span("index", templateIndex, void 0, [new Uint8Array(pack)]);
+      `    const __index = __rp.span("index", templateIndex, void 0, [new Uint8Array(pack)]);
     const fs2 = __rp.span("decode", decodeLayeredState, void 0, [
       { LayeredFsSync, MemoryFsSync },
       __index,
@@ -207,6 +209,14 @@ const SITES = [
       options
     ]);
     __rp.wrapFs(fs2);`,
+    ],
+    [
+      `    const index = templateIndex(new Uint8Array(pack));
+    const fs2 = decodeLayeredState({ LayeredFsSync, MemoryFsSync }, index, bytes, options);`,
+      `    const index = __rp.span("index", templateIndex, void 0, [new Uint8Array(pack)]);
+    const fs2 = __rp.span("decode", decodeLayeredState, void 0, [{ LayeredFsSync, MemoryFsSync }, index, bytes, options]);
+    __rp.wrapFs(fs2);`,
+    ],
   ],
 ];
 
@@ -216,12 +226,19 @@ const WRAPPED = {
   detectJavaScriptKind: 'detect',
   cjsHelperNames: 'helperNames',
   rewriteDynamicImports: 'acornImport',
-  rewriteCjsFunctionConstructorReferences: 'acornFn',
   compileCjsFactory: 'v8compile',
   compileCjsSource: 'loader',
   executeCjs: 'loader',
   // The program entry's synchronous part (its main module's load is charged to root '-').
   runNodeEntry2: 'entry',
+};
+/** As {@link WRAPPED}, each in the builds that have it (base, or the template analysis' build). */
+const WRAPPED_IF_PRESENT = {
+  rewriteCjsFunctionConstructorReferences: 'acornFn',
+  functionConstructorEdits: 'acornFn',
+  analysisOf: 'record',
+  // The syntax check as its own function (the template analysis' build).
+  assertCjsFunctionBody: 'v8check',
 };
 /** Phases outside require, each its own root: restore, the runtime's per-run install, capture. */
 const PHASES = { restoreLayered: 'restoreLayered', setUp: 'setUp', snapshot: 'snapshot' };
@@ -239,7 +256,13 @@ export function instrumentGuest(source) {
   if (!source.startsWith(head))
     throw new Error('instrument: bundle does not start with "use strict"');
   let text = head + PRELUDE + source.slice(head.length);
-  for (const [find, replace] of SITES) {
+  const sites = text.includes(CHECK_SITE[0]) ? [CHECK_SITE, ...SITES] : SITES;
+  for (const site of sites) {
+    const alternatives = Array.isArray(site[0]) ? site : [site];
+    const found = alternatives.filter(([find]) => text.includes(find));
+    if (found.length !== 1)
+      throw new Error(`instrument: ${found.length} of a site's alternatives found`);
+    const [find, replace] = found[0];
     const at = once(text, find);
     text = text.slice(0, at) + replace + text.slice(at + find.length);
   }
@@ -249,6 +272,12 @@ export function instrumentGuest(source) {
     text = `${text.slice(0, at)}  function ${name}(...__a) { ${body} }\n  function ${name}__o(${text.slice(at + find.length)}`;
   };
   for (const [name, cat] of Object.entries(WRAPPED))
+    wrap(name, `return __rp.span(${JSON.stringify(cat)}, ${name}__o, this, __a);`);
+  const present = Object.entries(WRAPPED_IF_PRESENT).filter(([name]) =>
+    text.includes(`  function ${name}(`),
+  );
+  if (present.length < 1) throw new Error('instrument: no routing walk found');
+  for (const [name, cat] of present)
     wrap(name, `return __rp.span(${JSON.stringify(cat)}, ${name}__o, this, __a);`);
   for (const [name, cat] of Object.entries(PHASES))
     wrap(name, `return __rp.phase(${JSON.stringify(cat)}, ${name}__o, this, __a);`);

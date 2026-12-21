@@ -2,11 +2,12 @@
  * The loader's analysis of template modules computed at template build (ADR-0572 Corrections
  * 2026-12-21), over the four-library artifact. Equivalence: each template `.js` / `.cjs`'s packed
  * record, read through the index a guest builds of the pack, is what the guest's loader computes
- * without one (syntax detection, helper names, the text compiled; a module whose analysis throws
- * has none, so the loader throws its own error); every module the libraries load has one; a file
- * the guest replaces is compiled from its own text.
+ * without one (syntax detection, helper names, the text compiled, its function-body check passed;
+ * a module whose analysis or check throws has none, so the loader throws its own error); every
+ * module the libraries load has one; a file the guest replaces is compiled from its own text.
  */
 import { afterAll, describe, expect, it } from 'vitest';
+import { assertCjsFunctionBody } from '../../runtime-js/src/module-loader/cjs-factory.ts';
 import {
   type CjsAnalysis,
   analyzedCjsSource,
@@ -48,13 +49,17 @@ function files(index: Index): Map<string, Uint8Array> {
   return out;
 }
 
-/** What the guest's loader computes of `bytes` read at `path` with no record. */
+/**
+ * What the guest's loader computes of `bytes` read at `path` with no record: the analysis, kept
+ * if its text also passes `compileCjsFactory`'s function-body check (a record skips that check).
+ */
 function live(path: string, bytes: Uint8Array) {
   const { compiled, cjs } = moduleTexts(bytes);
   const syntax = path.endsWith('.js') ? detectJavaScriptKind(undefined, compiled, true) : undefined;
   let analysis: CjsAnalysis | undefined;
   try {
     analysis = analyzeCjsSource(cjs, path, false);
+    assertCjsFunctionBody(analyzedCjsSource(cjs, analysis), path);
   } catch {
     analysis = undefined;
   }

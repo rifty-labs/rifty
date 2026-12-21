@@ -92,6 +92,31 @@ describe('precomputed module analysis', () => {
     expect(loader.require('./bang.cjs', '/work/main.js')).toBe('object');
   });
 
+  it('keeps no record of a text that fails the function-body check: the loader throws its own error', () => {
+    const vfs = new MemoryFsSync();
+    vfs.mkdirSync('/work', { recursive: true });
+    // Acorn's script parse admits top-level `await`; a CommonJS function body does not.
+    vfs.writeFileSync('/work/aw.cjs', new TextEncoder().encode('await 0;\nmodule.exports = 1;\n'));
+    const bytes = vfs.readFileBytesSync('/work/aw.cjs');
+    const record = analyzeModule('/work/aw.cjs', bytes);
+    expect(record).toBeUndefined();
+    const thrown = (loader: ReturnType<typeof createModuleLoader>) => {
+      try {
+        loader.require('./aw.cjs', '/work/main.js');
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return 'no error';
+    };
+    const own = thrown(createModuleLoader(vfs, { cwd: '/work' }));
+    expect(own).toMatch(/^Failed to compile CJS module \/work\/aw\.cjs: /);
+    const recorded = createModuleLoader(vfs, {
+      cwd: '/work',
+      precomputedAnalysis: (b) => (b === bytes ? record : undefined),
+    });
+    expect(thrown(recorded)).toBe(own);
+  });
+
   it('takes the syntax detection of the record: a CommonJS verdict for ES module text', () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({ '/work/esm.js': 'export default 1;\n' });

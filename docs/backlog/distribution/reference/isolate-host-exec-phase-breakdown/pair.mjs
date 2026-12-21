@@ -85,7 +85,8 @@ for (const name of rowNames) {
   const lib = ROWS.find((r) => r.name === name).lib;
   for (const k of ['A', 'B']) {
     const items = runs[k].flatMap((run) => aggregate(run)[name].items).filter((i) => !i.cold);
-    const cat = (c) => stats(items.map((i) => i.roots?.[lib]?.[c]?.[0] ?? 0)).median;
+    const cat = (...cs) =>
+      stats(items.map((i) => cs.reduce((a, c) => a + (i.roots?.[lib]?.[c]?.[0] ?? 0), 0))).median;
     const total = (i) =>
       Object.entries(i.roots?.[lib] ?? {})
         .filter(([c]) => !c.startsWith('fs.'))
@@ -99,22 +100,34 @@ for (const name of rowNames) {
             require: stats(items.map(total)).median,
             acornImport: cat('acornImport'),
             acornFn: cat('acornFn'),
+            // The loader's source analysis: what a packed record replaces, and its read.
+            analysis: cat('detect', 'helperNames', 'acornImport', 'acornFn', 'record'),
+            v8check: cat('v8check'),
           }
         : {}),
     };
   }
   result.rows[name] = row;
 }
+// The template build: `registerTemplate` in each consumer process (codec load included).
+result.register = Object.fromEntries(
+  ['A', 'B'].map((k) => [k, stats(runs[k].map((r) => r.register ?? Number.NaN))]),
+);
 writeFileSync(join(out, 'pair.json'), JSON.stringify(result, null, 1));
 const f = (x) => (x === undefined ? '—' : x < 10 ? x.toFixed(1) : x.toFixed(0));
 console.log(
-  '| row | e2e A | e2e B | B − A | runFile CPU A | B | require A | B | acornImport A | B | acornFn A | B |',
+  '| row | e2e A | e2e B | B − A | require A | B | B − A | source analysis A | B | v8check A | B | runFile CPU A | B |',
 );
-console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+const d = (a, b) => (a === undefined || b === undefined ? '—' : f(b - a));
 for (const [name, { A, B }] of Object.entries(result.rows))
   console.log(
-    `| ${name} | ${f(A.e2e.median)} [${f(A.e2e.p10)}–${f(A.e2e.p90)}] | ${f(B.e2e.median)} [${f(B.e2e.p10)}–${f(B.e2e.p90)}] | ${f(B.e2e.median - A.e2e.median)} | ${f(A.runCpu.median)} | ${f(B.runCpu.median)} | ${f(A.require)} | ${f(B.require)} | ${f(A.acornImport)} | ${f(B.acornImport)} | ${f(A.acornFn)} | ${f(B.acornFn)} |`,
+    `| ${name} | ${f(A.e2e.median)} [${f(A.e2e.p10)}–${f(A.e2e.p90)}] | ${f(B.e2e.median)} [${f(B.e2e.p10)}–${f(B.e2e.p90)}] | ${f(B.e2e.median - A.e2e.median)} | ${f(A.require)} | ${f(B.require)} | ${d(A.require, B.require)} | ${f(A.analysis)} | ${f(B.analysis)} | ${f(A.v8check)} | ${f(B.v8check)} | ${f(A.runCpu.median)} | ${f(B.runCpu.median)} |`,
   );
+const { register } = result;
+console.log(
+  `template build (registerTemplate, ms, median [p10–p90] of ${register.A.n} / ${register.B.n} processes): A ${f(register.A.median)} [${f(register.A.p10)}–${f(register.A.p90)}], B ${f(register.B.median)} [${f(register.B.p10)}–${f(register.B.p90)}]`,
+);
 console.log(
   `n per build per row: ${result.rows[rowNames[0]].A.e2e.n} / ${result.rows[rowNames[0]].B.e2e.n} (warm); load1 at block starts ${loads.map((l) => l.toFixed(1)).join(' ')}`,
 );
