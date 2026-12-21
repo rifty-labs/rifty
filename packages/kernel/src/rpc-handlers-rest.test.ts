@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 // The kernel beyond `./internal/rpc` evaluates in the no-COI program's chunk (ADR-0620). An error made
 // under a module's top-level frame has V8 re-parse that whole chunk for its stack: ~20 ms for the
-// 882 KB chunk. Seen: `new` of a global error constructor. Not seen: an error the engine makes (a
+// 885 KB chunk. Seen: `new` of a global error constructor. Not seen: an error the engine makes (a
 // failing built-in), one made through a constructor captured before the patch (`primordials`), a
 // thrown non-error, code that runs only in a browser Worker, any module outside the kernel.
 const CONSTRUCTORS = [
