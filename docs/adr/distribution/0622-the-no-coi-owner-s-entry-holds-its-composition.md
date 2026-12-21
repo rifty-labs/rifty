@@ -163,8 +163,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   and child. No new loader in either: `FileHandle.readLines` reaches the group synchronously, at call time,
   through io's `readLinesInterface` slot. Seam (main 3860b55ca): `builtins/readline.ts` had two importers,
   `groups/base.ts` (the registry's factories) and `fs-filehandle.ts` (`readLines`); no other package
-  imports it. The scenario touches it once: Vite's owner import materialises the namespace (each
-  member read once, none called); on the set the stand-ins answer and `dist` stays equal to Node's.
+  imports it. The scenario touches it once: Vite's owner imports it at load and calls none of it (stand
+  report's trace); on the set, with the absence, the build is green and `dist` equal to Node's.
   Stock, bench `--runs 0` at 802c45eeb against base 3860b55ca, both routes, memory and OPFS: same
   files at every stage (16 / 39–44 / child 18), same order; start set +53 B min / +15 gzip (io's
   slot 27; 26 in io code whose stock part is unchanged: minifier names); until built +0.70 KB min / −0.44 gzip: lib/readline moves from one

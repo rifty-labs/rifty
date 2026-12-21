@@ -7,6 +7,7 @@ import {
   NotImplementedError,
   childProcessAbsent,
   netAbsent,
+  readlineAbsent,
   registerBuiltins,
   sqliteAbsent,
   vmAbsent,
@@ -22,6 +23,7 @@ import { createModuleLoader } from './loader.ts';
 const ABSENT: BuiltinGroup[] = [
   childProcessAbsent,
   workerThreadsAbsent,
+  readlineAbsent,
   vmAbsent,
   wasiAbsent,
   netAbsent,
