@@ -109,7 +109,9 @@ export async function runAl(spec: RunSpec, host: HostBridge): Promise<RunResult>
   installMemoryFs();
   installProcessGlobals();
   installTimerGlobals();
-  installWebGlobals();
+  installWebGlobals(
+    (await import('../packages/runtime-js/src/builtins/fetch/install.ts')).nodeFetch,
+  );
   installCloneAdmission();
   (globalThis as unknown as { Buffer: unknown }).Buffer = Buffer;
   const vfs = syncMirror();

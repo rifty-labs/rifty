@@ -19,6 +19,9 @@ interface Functions {
   random(n: unknown): Uint8Array;
   exhausted(): void;
   call(index: unknown, bytes: unknown): number;
+  subtleStart(op: unknown, argsBytes: unknown): number;
+  subtleRelease(keyId: unknown): void;
+  subtleSupports(argsBytes: unknown): Uint8Array;
 }
 interface Export {
   createHostBridge(hooks: {
@@ -26,9 +29,11 @@ interface Export {
     fire(id: number): unknown;
     exhausted?(): void;
     call?(index: number, bytes: Uint8Array): number;
+    subtleSettle?(id: number, ok: boolean, bytes: Uint8Array): unknown;
   }): {
     functions: Functions;
     timeOrigin: number;
+    pendingSubtle(): number;
     close(): void;
   };
   exitStatus(value: unknown): number;
@@ -82,6 +87,11 @@ const VALID: Readonly<Record<string, (v: unknown) => boolean>> = {
   'random(n)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 65536,
   'call(index)': (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2 ** 31 - 1,
   'call(bytes)': (v) => v instanceof Uint8Array,
+  'subtleStart(op)': () => false,
+  'subtleStart(bytes)': () => false,
+  'subtleRelease(keyId)': (v) =>
+    Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 2 ** 31 - 1,
+  'subtleSupports(bytes)': () => false,
 };
 
 /** Live host timers of this process. */
@@ -101,6 +111,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         fire: () => {},
         exhausted: () => void exhausted++,
         call: () => 1,
+        subtleSettle: () => {},
       });
       // Nothing guest-callable beyond the contract.
       expect(Object.keys(functions).sort()).toEqual([
@@ -108,10 +119,14 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         'exhausted',
         'now',
         'random',
+        'subtleRelease',
+        'subtleStart',
+        'subtleSupports',
         'timerClear',
         'timerStart',
         'write',
       ]);
+      const emptyArgs = Uint8Array.of(14, 0, 0, 0, 0);
       const calls: [string, (g: unknown) => unknown][] = [
         ['write(fd)', (g) => functions.write(g, Uint8Array.of(120))],
         ['write(bytes)', (g) => functions.write(1, g)],
@@ -122,6 +137,10 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
         ['random(n)', (g) => functions.random(g)],
         ['call(index)', (g) => functions.call(g, Uint8Array.of(0))],
         ['call(bytes)', (g) => functions.call(0, g)],
+        ['subtleStart(op)', (g) => functions.subtleStart(g, emptyArgs)],
+        ['subtleStart(bytes)', (g) => functions.subtleStart('digest', g)],
+        ['subtleRelease(keyId)', (g) => functions.subtleRelease(g)],
+        ['subtleSupports(bytes)', (g) => functions.subtleSupports(g)],
       ];
       const bad: string[] = [];
       for (const g of GARBAGE) {
@@ -489,4 +508,165 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
     expect(fired).toBe(3);
     close();
   });
+
+  carrier(
+    'subtleStart enforces 1 active op, node-count cap, retained key bytes, supports key handles, and drops late settles after close()',
+    async () => {
+      const { createHostBridge } = await load();
+      const { decodeSubtleValue, encodeSubtleArgs, decodeSupportsResult } = await import(
+        '../src/subtle-codec.ts'
+      );
+      const settled: { id: number; ok: boolean; bytes: Uint8Array }[] = [];
+      let wake: (() => void) | undefined;
+      const nextSettle = (): Promise<{ id: number; ok: boolean; bytes: Uint8Array }> =>
+        settled.length > 0
+          ? Promise.resolve(settled.shift()!)
+          : new Promise((resolve) => {
+              wake = () => {
+                wake = undefined;
+                resolve(settled.shift()!);
+              };
+            });
+      const { functions, close, pendingSubtle } = createHostBridge({
+        write: () => {},
+        fire: () => {},
+        subtleSettle: (id, ok, bytes) => {
+          settled.push({ id, ok, bytes });
+          wake?.();
+        },
+      });
+      // Truncated / malformed wire bytes are refused guest-safely.
+      expect(() => functions.subtleStart('digest', Uint8Array.of(255))).toThrow(
+        /^isolate-host bridge: subtleStart: /,
+      );
+      // Forged key handle ref (array of 1 element: TAG_KEY_REF=12, id=99) is refused on both start & supports.
+      const forgedKeyRef = Uint8Array.of(14, 1, 0, 0, 0, 12, 99, 0, 0, 0);
+      expect(() => functions.subtleStart('exportKey', forgedKeyRef)).toThrow(
+        /^isolate-host bridge: subtleStart: unknown key handle 99$/,
+      );
+      expect(() => functions.subtleSupports(forgedKeyRef)).toThrow(
+        /^isolate-host bridge: subtleSupports: unknown key handle 99$/,
+      );
+      // Oversized node count (2 MiB of 1-byte TAG_UNDEFINED entries) is refused at MAX_SUBTLE_NODES + 1.
+      const tooManyNodes = new Uint8Array(5 + 2 * 1024 * 1024);
+      tooManyNodes[0] = 14; // TAG_ARRAY
+      new DataView(tooManyNodes.buffer).setUint32(1, 2 * 1024 * 1024, true);
+      expect(() => functions.subtleStart('digest', tooManyNodes)).toThrow(
+        /^isolate-host bridge: subtleStart: node count over bound$/,
+      );
+
+      // Oversized TAG_BIGINT string (> 128 chars) is refused on host decode without parsing huge BigInt.
+      const bigIntWire = new Uint8Array(5 + 1 + 5 + 200);
+      bigIntWire[0] = 14; // TAG_ARRAY
+      new DataView(bigIntWire.buffer).setUint32(1, 1, true);
+      bigIntWire[5] = 16; // TAG_BIGINT
+      bigIntWire[6] = 5; // TAG_LATIN1
+      new DataView(bigIntWire.buffer).setUint32(7, 200, true);
+      bigIntWire.fill(57, 11); // '9'
+      expect(() => functions.subtleStart('digest', bigIntWire)).toThrow(
+        /^isolate-host bridge: subtleStart: bigint too large$/,
+      );
+
+      // 1-node 4 MiB Latin-1 string decodes cleanly via chunked subarray (no per-char defineData stall).
+      const bigStrArgs = encodeSubtleArgs(
+        ['a'.repeat(4 * 1024 * 1024)],
+        undefined,
+        8 * 1024 * 1024,
+      );
+      const bigStrId = functions.subtleStart('digest', bigStrArgs);
+      expect(bigStrId).toBeGreaterThan(0);
+      const bigStrRes = await nextSettle();
+      expect(bigStrRes.id).toBe(bigStrId);
+      expect(bigStrRes.ok).toBe(false);
+
+      // Direct codec depth boundary: depths 31 and 32 encode & decode cleanly; depth 33 refuses.
+      const { decodeSubtleArgs, SubtleCodecLimit } = await import('../src/subtle-codec.ts');
+      const mkDepth = (d: number): unknown => {
+        let cur: unknown = 1;
+        for (let i = 0; i < d; i++) cur = { a: cur };
+        return cur;
+      };
+      expect(
+        decodeSubtleArgs(encodeSubtleArgs([mkDepth(31)], undefined, 4096), undefined, 4096),
+      ).toHaveLength(1);
+      expect(
+        decodeSubtleArgs(encodeSubtleArgs([mkDepth(32)], undefined, 4096), undefined, 4096),
+      ).toHaveLength(1);
+      expect(() => encodeSubtleArgs([mkDepth(33)], undefined, 4096)).toThrow(SubtleCodecLimit);
+
+      // 1 active op per call: a 2nd concurrent subtleStart while op 1 is still active is refused.
+      const validDigest = encodeSubtleArgs(['SHA-256', new Uint8Array([1])], undefined, 1024);
+      const id1 = functions.subtleStart('digest', validDigest);
+      expect(id1).toBeGreaterThan(0);
+      expect(pendingSubtle()).toBe(1);
+      expect(() => functions.subtleStart('digest', validDigest)).toThrow(
+        /^isolate-host bridge: subtleStart: in-flight limit exceeded$/,
+      );
+      const res1 = await nextSettle();
+      expect(res1.id).toBe(id1);
+      expect(res1.ok).toBe(true);
+      expect(pendingSubtle()).toBe(0);
+
+      // Retained key bytes cap + release reclaims bytes; supports resolves live key handles.
+      const bigRaw = new Uint8Array(17 * 1024 * 1024);
+      const importBig = encodeSubtleArgs(
+        ['raw', bigRaw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']],
+        undefined,
+        32 * 1024 * 1024 + 65536,
+      );
+      functions.subtleStart('importKey', importBig);
+      const k1Res = await nextSettle();
+      expect(k1Res.ok).toBe(true);
+      let key1Id = 0;
+      decodeSubtleValue(k1Res.bytes, (meta) => {
+        key1Id = meta.id;
+        return meta;
+      });
+      expect(key1Id).toBeGreaterThan(0);
+      // Second 17 MiB key exceeds 32 MiB retained cap before storing.
+      functions.subtleStart('importKey', importBig);
+      const k2Fail = await nextSettle();
+      expect(k2Fail.ok).toBe(false);
+      // Releasing key1 reclaims the 17 MiB budget so a new 17 MiB import succeeds.
+      functions.subtleRelease(key1Id);
+      functions.subtleStart('importKey', importBig);
+      const k2Ok = await nextSettle();
+      expect(k2Ok.ok).toBe(true);
+      let key2Id = 0;
+      decodeSubtleValue(k2Ok.bytes, (meta) => {
+        key2Id = meta.id;
+        return meta;
+      });
+      functions.subtleRelease(key2Id);
+
+      // Generate ECDH keypair and pass its public key handle into synchronous subtleSupports.
+      const genArgs = encodeSubtleArgs(
+        [{ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']],
+        undefined,
+        4096,
+      );
+      functions.subtleStart('generateKey', genArgs);
+      const genRes = await nextSettle();
+      expect(genRes.ok).toBe(true);
+      const pair = decodeSubtleValue(genRes.bytes, (meta) => meta) as {
+        publicKey: { id: number };
+      };
+      const supArgs = encodeSubtleArgs(
+        ['deriveBits', { name: 'ECDH', public: pair.publicKey }],
+        (o) => (o === pair.publicKey ? pair.publicKey.id : undefined),
+        4096,
+      );
+      const supRes = decodeSupportsResult(functions.subtleSupports(supArgs));
+      expect(supRes).toEqual({ ok: true, value: true });
+
+      // Starting an op and closing immediately drops the late completion.
+      const validEmptyArgs = Uint8Array.of(14, 0, 0, 0, 0);
+      const lateId = functions.subtleStart('digest', validEmptyArgs);
+      expect(lateId).toBeGreaterThan(0);
+      close();
+      expect(functions.subtleStart('digest', validEmptyArgs)).toBe(0);
+      while (pendingSubtle() > 0) await new Promise<void>((r) => setImmediate(r));
+      expect(settled).toEqual([]);
+    },
+  );
 });

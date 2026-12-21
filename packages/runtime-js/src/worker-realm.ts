@@ -4,6 +4,8 @@
  * of its graph takes from `./internal`, also one that never loads a module (WASI, TypeScript).
  */
 export { installFetchKeepalive } from './builtins/fetch-keepalive.ts';
+// Node's fetch, the `fetch` part an entry that carries it hands in (ADR-0622).
+export { nodeFetch } from './builtins/fetch/install.ts';
 export { installHostAsyncKeepalive } from './builtins/host-async-keepalive.ts';
 export { QUICKJS_WASM_URL_ENV } from './builtins/vm/engine-name.ts';
 export { installNodeRuntime } from './ipc/node-runtime.ts';

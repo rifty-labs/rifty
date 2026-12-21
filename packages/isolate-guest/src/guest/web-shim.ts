@@ -4,12 +4,15 @@
  * codecs at load. Host work goes through the embedder's
  * `__riftyIsolateHost` functions (`GuestHost`, `../contract.ts`).
  */
+import { bindSubtleSharedArrayBuffer } from '../subtle-codec.ts';
 import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
 import { jsTransferable } from './node-internal.ts';
 import { encodeUtf8 } from './text-codec.ts';
+import { bindWebIdlSharedArrayBuffer } from './web-crypto-webidl.ts';
+import { createWebCrypto } from './web-crypto.ts';
 
 const g = globalThis as unknown as Record<string, unknown>;
 export { bridge };
@@ -71,7 +74,11 @@ export function wasmMemoryKind(v: unknown): 'none' | 'ordinary' | 'shared' {
 if (!allowSharedArrayBuffer) {
   // biome-ignore lint/performance/noDelete: runtime feature detection must see the constructor absent.
   delete g.SharedArrayBuffer;
-} else if (typeof SharedArrayBuffer === 'function') bindSharedArrayBuffer(SharedArrayBuffer);
+} else if (typeof SharedArrayBuffer === 'function') {
+  bindSharedArrayBuffer(SharedArrayBuffer);
+  bindSubtleSharedArrayBuffer(SharedArrayBuffer);
+  bindWebIdlSharedArrayBuffer(SharedArrayBuffer);
+}
 const WasmMemory = typeof WebAssembly !== 'undefined' ? WebAssembly.Memory : undefined;
 if (typeof WasmMemory === 'function')
   wrapWasmBuffers(WasmMemory.prototype, !allowSharedArrayBuffer);
@@ -499,47 +506,29 @@ const performance: Record<string, unknown> = {
 };
 define('performance', performance);
 
-const INTEGER_VIEWS = [
-  Int8Array,
-  Uint8Array,
-  Uint8ClampedArray,
-  Int16Array,
-  Uint16Array,
-  Int32Array,
-  Uint32Array,
-  BigInt64Array,
-  BigUint64Array,
-];
-const crypto = {
-  getRandomValues<T extends ArrayBufferView>(view: T): T {
-    if (!INTEGER_VIEWS.some((Ctor) => view instanceof Ctor)) {
-      throw new DOMException(
-        'The data argument must be an integer-type TypedArray',
-        'TypeMismatchError',
-      );
-    }
-    if (view.byteLength > 65536) {
-      throw new DOMException(
-        `The ArrayBufferView's byte length (${view.byteLength}) exceeds the number of bytes of entropy available via this API (65536)`,
-        'QuotaExceededError',
-      );
-    }
-    new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(
-      bridge.random(view.byteLength),
-    );
-    return view;
+const webCrypto = createWebCrypto(DOMException);
+define('Crypto', webCrypto.Crypto);
+define('SubtleCrypto', webCrypto.SubtleCrypto);
+define('CryptoKey', webCrypto.CryptoKey);
+const cryptoGetter = Object.getOwnPropertyDescriptor(
+  {
+    get crypto() {
+      return webCrypto.webcrypto;
+    },
   },
-  randomUUID(): string {
-    const b = crypto.getRandomValues(new Uint8Array(16));
-    b[6] = ((b[6] as number) & 0x0f) | 0x40;
-    b[8] = ((b[8] as number) & 0x3f) | 0x80;
-    const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  },
-};
-define('crypto', crypto);
+  'crypto',
+)?.get;
+definePropertyPrimordial(g, 'crypto', {
+  __proto__: null,
+  get: cryptoGetter,
+  enumerable: true,
+  configurable: true,
+} as PropertyDescriptor);
 /** The shim's own `randomUUID`, whatever the guest does to `crypto` (Node's `internal/crypto/random`). */
-export const guestRandomUUID = (): string => crypto.randomUUID();
+export const guestRandomUUID = webCrypto.guestRandomUUID;
+export const bindSubtleRuntime = webCrypto.bindSubtleRuntime;
+export const settleSubtleCall = webCrypto.settleSubtleCall;
+export const InternalCryptoKey = webCrypto.InternalCryptoKey;
 
 /**
  * Node globals this host does not provide (ADR-0557 §5, closed list). Installed
@@ -576,9 +565,6 @@ export const CEILING_GLOBALS = [
   'CloseEvent',
   'MessageEvent',
   'URLPattern',
-  'Crypto',
-  'CryptoKey',
-  'SubtleCrypto',
 ] as const;
 
 /** A promise-returning ceiling: rejects with the gap, as Node's async APIs reject. */
@@ -596,7 +582,6 @@ export function installCeilingGlobals(): void {
     Object.defineProperty(thrower, 'name', { value: name });
     define(name, thrower);
   }
-  Object.defineProperty(crypto, 'subtle', { get: loud('crypto.subtle'), configurable: true });
   // Not a ceiling (Node's shape, guest values); installed here so the runtime's
   // load-time detection still sees no `navigator`, as before.
   installNavigator();
