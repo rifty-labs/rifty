@@ -160,8 +160,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 - 2026-12-21 — cut U3: readline (capability `readline` of its own: the manager's default,
   reversible) is a group (ADR-0616 correction 2026-12-21); stock lists it in owner program, child
   module, kernel worker and runtime worker, the set fixtures list io's `readlineAbsent` in owner
-  and child. A loader in neither: `FileHandle.readLines` reaches the group synchronously through
-  io's `readLinesInterface` slot. Seam (main 3860b55ca): `builtins/readline.ts` had two importers,
+  and child. No new loader in either: `FileHandle.readLines` reaches the group synchronously, at call time,
+  through io's `readLinesInterface` slot. Seam (main 3860b55ca): `builtins/readline.ts` had two importers,
   `groups/base.ts` (the registry's factories) and `fs-filehandle.ts` (`readLines`); no other package
   imports it. The scenario touches it once: Vite's owner import materialises the namespace (each
   member read once, none called); on the set the stand-ins answer and `dist` stays equal to Node's.

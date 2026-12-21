@@ -34,7 +34,9 @@ Date: 2026-12-17
 > naming `FileHandle.readLines` and 'readline' (as `netAbsent` fills `tls.connect`); a realm with
 > neither refuses it by name alone. An io slot, not §4's hook: the absence lives in io and the refusal
 > text must stay out of stock. It read `nodeReadline` statically, so every realm with base carried
-> Node's lib/readline. A host importing `./builtins/fs` alone, with no list, loses `readLines`.
+> Node's lib/readline. A host importing `./builtins/fs` alone, with no list, could not call `readLines`
+> before either (Node's readline threw for `events`); now it is refused by name. A list of base alone
+> no longer carries readline, as with zlib (§2: no public promise under `internal`).
 
 ## Context
 

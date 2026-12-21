@@ -1,53 +1,57 @@
 // A realm whose list has `readlineAbsent` for the readline group (ADR-0616, ADR-0621): `node:readline`
 // and `node:readline/promises` import with Node's names, a use throws by name, and base's
 // `FileHandle.readLines` (readline's route) refuses naming the capability; the handle stays usable.
-// Order matters: one registry per file, each test lists one more group.
-import {
-  NotImplementedError,
-  listBuiltins,
-  loadBuiltin,
-  readlineAbsent,
-  registerBuiltins,
-} from '@riftydev/io';
-import { afterEach, describe, expect, it } from 'vitest';
-import { resetSyncMirror } from '../fs-sync-mirror.ts';
-import { promises, writeFileSync } from '../fs.ts';
-import { baseBuiltins } from './base.ts';
-import { readlineBuiltins } from './readline.ts';
-
-afterEach(() => resetSyncMirror());
+// Each test: a fresh registry (modules reset), base and the lists its title names.
+import { describe, expect, it, vi } from 'vitest';
 
 const why = (module: string) =>
   `node:${module} is not in this sandbox: add the 'readline' capability`;
-type Handle = Awaited<ReturnType<typeof promises.open>> & { readLines(o?: unknown): unknown };
+type Handle = {
+  readLines(o?: unknown): unknown;
+  readFile(e: string): Promise<unknown>;
+  fd: number;
+};
 
-async function readLinesOf(text: string, use: (handle: Handle) => unknown) {
-  writeFileSync('/lines.txt', text);
-  const handle = (await promises.open('/lines.txt')) as Handle;
-  try {
-    return await use(handle);
-  } finally {
-    await handle.close();
+async function realm() {
+  vi.resetModules();
+  const io = await import('@riftydev/io');
+  const fs = await import('../fs.ts');
+  const { baseBuiltins } = await import('./base.ts');
+  const { readlineBuiltins } = await import('./readline.ts');
+  io.registerBuiltins([baseBuiltins]);
+  async function readLinesOf<T>(text: string, use: (handle: Handle) => T | Promise<T>) {
+    fs.writeFileSync('/lines.txt', text);
+    const handle = (await fs.promises.open('/lines.txt')) as unknown as Handle & {
+      close(): Promise<void>;
+    };
+    try {
+      return await use(handle);
+    } finally {
+      await handle.close();
+    }
   }
+  return { io, readlineBuiltins, readLinesOf };
 }
 
 describe('readline without its group', () => {
   it('a realm listing neither: no module, readLines refused by name', async () => {
-    registerBuiltins([baseBuiltins]);
-    expect(loadBuiltin('readline')).toBeNull();
-    expect(listBuiltins()).not.toContain('readline');
+    const { io, readLinesOf } = await realm();
+    expect(io.loadBuiltin('readline')).toBeNull();
+    expect(io.listBuiltins()).not.toContain('readline');
     await readLinesOf('a\n', (handle) => {
-      expect(() => handle.readLines()).toThrow(new NotImplementedError('FileHandle.readLines'));
+      expect(() => handle.readLines()).toThrow(new io.NotImplementedError('FileHandle.readLines'));
     });
   });
 
   it("with its absence: Node's names, a use names the capability, readLines refused by name", async () => {
-    registerBuiltins([readlineAbsent]);
-    const readline = loadBuiltin('node:readline') as Record<string, () => unknown>;
-    const promisesModule = loadBuiltin('readline/promises') as Record<string, () => unknown>;
-    expect(readline).toBe(loadBuiltin('readline'));
+    const { io, readLinesOf } = await realm();
+    io.registerBuiltins([io.readlineAbsent]);
+    const readline = io.loadBuiltin('node:readline') as Record<string, () => unknown>;
+    const promisesModule = io.loadBuiltin('readline/promises') as Record<string, () => unknown>;
+    expect(readline).toBe(io.loadBuiltin('readline'));
     // base's places: `module.builtinModules` order kept.
-    const names = listBuiltins();
+    const names = io.listBuiltins();
+    expect(names.indexOf('http2')).toBeGreaterThanOrEqual(0);
     expect(names.slice(names.indexOf('http2') + 1, names.indexOf('http2') + 3)).toEqual([
       'readline',
       'readline/promises',
@@ -82,9 +86,21 @@ describe('readline without its group', () => {
   });
 
   it('the group listed after its absence replaces it: modules and readLines as Node', async () => {
-    registerBuiltins([readlineBuiltins]);
-    const readline = loadBuiltin('readline') as { Interface: new () => unknown };
-    expect(typeof readline.Interface).toBe('function');
+    const { io, readlineBuiltins, readLinesOf } = await realm();
+    io.registerBuiltins([io.readlineAbsent]);
+    io.registerBuiltins([readlineBuiltins]);
+    const readline = io.loadBuiltin('readline') as {
+      Interface: new () => unknown;
+      createInterface(o: object): AsyncIterable<string>;
+    };
+    // The module works: Node's createInterface reads lines.
+    const viaModule = await readLinesOf('one\ntwo', async (handle) => {
+      const read: string[] = [];
+      const input = (handle as unknown as { createReadStream(): object }).createReadStream();
+      for await (const line of readline.createInterface({ input })) read.push(line);
+      return read;
+    });
+    expect(viaModule).toEqual(['one', 'two']);
     const lines = await readLinesOf('alpha\r\nbeta\ngamma', async (handle) => {
       const read: string[] = [];
       const rl = handle.readLines() as AsyncIterable<string>;
