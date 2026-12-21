@@ -348,14 +348,18 @@ describe('guest FS snapshot — scenario', () => {
   );
 
   carrier(
-    'a snapshot from a realm the guest altered is only bytes to the consumer (I3, I4)',
+    'a snapshot from a realm the guest altered is identical to the unaltered tree (I3, I4)',
     async () => {
       // Intrinsics a writer may use, replaced by guest code before the snapshot.
       const poisons = [
         'DataView.prototype.setFloat64 = function () {}',
         'DataView.prototype.setUint32 = function () { throw new Error("SECRET") }',
+        'DataView.prototype.setUint16 = function () { for (;;) {} }',
         'Uint8Array.prototype.set = function () {}',
         'Array.prototype.sort = function () { return this.reverse() }',
+        'Array.prototype[Symbol.iterator] = function () { for (;;) {} }',
+        "Object.defineProperty(Array.prototype, '0', { get() { for (;;) {} }, set() { for (;;) {} }, configurable: true })",
+        'Object.getPrototypeOf(new Map().keys()).next = function () { for (;;) {} }',
         'String.prototype.charCodeAt = function () { return 47 }',
         'globalThis.Uint8Array = function () { return new Proxy({}, {}) }',
       ];
@@ -365,7 +369,9 @@ describe('guest FS snapshot — scenario', () => {
         { op: 'run', code: BUILD_TREE },
         { op: 'snapshot', options: OPTIONS },
       ]);
-      restoreFs(createMemoryFs().fsSync, unb64(control?.bytes), OPTIONS);
+      const controlFs = createMemoryFs().fsSync;
+      restoreFs(controlFs, unb64(control?.bytes), OPTIONS);
+      const expected = shape(listFs(controlFs));
       for (const poison of poisons) {
         const [, ran, snap] = await drive([
           { op: 'isolate' },
@@ -373,16 +379,11 @@ describe('guest FS snapshot — scenario', () => {
           { op: 'snapshot', options: OPTIONS },
         ]);
         expect(ran?.exitCode, poison).toBe(0);
-        if (snap?.bytes === undefined) continue;
+        expect(snap?.error, poison).toBeUndefined();
+        expect(snap?.bytes, poison).toBeDefined();
         const node = createMemoryFs().fsSync;
-        try {
-          restoreFs(node, unb64(snap.bytes), OPTIONS);
-          // Accepted only as a consistent tree: it snapshots again.
-          expect(() => snapshotFs(node, { ...OPTIONS, maxBytes: 1 << 30 }), poison).not.toThrow();
-        } catch (error) {
-          expect(error, poison).toBeInstanceOf(FsSnapshotError);
-          expect(String(error), poison).not.toContain('SECRET');
-        }
+        restoreFs(node, unb64(snap?.bytes), OPTIONS);
+        expect(shape(listFs(node)), poison).toEqual(expected);
       }
     },
   );

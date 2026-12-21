@@ -16,9 +16,10 @@ import type { FsStat } from './stat-metadata.ts';
  * into an instance for a backend.
  */
 
+import { describeMemoryTree } from './describe-tree.ts';
 import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
-import { MemoryBackend, type Node } from './memory-backend.ts';
+import { MemoryBackend } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
@@ -176,31 +177,7 @@ export class MemoryFsSync implements FsSync {
    * `visit` must not change the tree.
    */
   describe(visit: (node: MemoryNode, depth: number) => void): void {
-    const stack: (readonly [string, Node, number])[] = [['/', this.#backend.root, 0]];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [path, n, depth] = next;
-      const times = {
-        mtimeMs: n.mtime,
-        atimeMs: n.atime,
-        ctimeMs: n.metadata.ctime,
-        birthtimeMs: n.metadata.birthtime,
-      };
-      if (n.kind === 'file') {
-        visit({ kind: 'file', path, times, mode: n.mode, bytes: n.data }, depth);
-        continue;
-      }
-      if (n.kind === 'link') {
-        visit({ kind: 'link', path, times, target: n.target }, depth);
-        continue;
-      }
-      const names = [...n.children.keys()].sort();
-      visit({ kind: 'dir', path, times, mode: n.mode, names }, depth);
-      const prefix = path === '/' ? '/' : `${path}/`;
-      for (let i = names.length - 1; i >= 0; i--) {
-        const name = names[i] as string;
-        stack.push([prefix + name, n.children.get(name) as Node, depth + 1]);
-      }
-    }
+    describeMemoryTree(this.#backend.root, visit);
   }
 
   loadFixture(files: Readonly<Record<string, string>>): void {

@@ -67,8 +67,9 @@ import {
   syncStore,
 } from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
-import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
-import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
+import { FsSnapshotError, type SnapshotOptions, restoreFs } from '../snapshot.ts';
+import { decodeLayeredState, templateIndex } from '../template-layer.ts';
+import { captureGuestFs } from './capture.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
@@ -697,11 +698,9 @@ const deliveries = {
   },
 };
 
-/** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
+/** The realm's whole FS; whenever no guest code runs. Primordial-isolated from guest replacements. */
 function snapshot(options: SnapshotOptions): Uint8Array {
-  refuseIfBroken();
-  if (layeredFs !== undefined) return writeLayeredState(layeredFs, options);
-  return snapshotFs(guestFs, options);
+  return captureGuestFs(broken, layeredFs, guestFs, options);
 }
 
 /** Replace the realm's FS; only in a fresh isolate (module cache, fds and cwd would keep the old tree). */

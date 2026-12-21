@@ -20,6 +20,15 @@ describe('primordials-only', () => {
     expect(reached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
   });
 
+  // Sandbox end-state capture: capture.ts + every file it reaches by value import is checked.
+  it('sandbox end-state capture: every file capture.ts reaches by value import is checked', () => {
+    const reached = importClosure('packages/isolate-guest/src/guest/capture.ts');
+    expect(reached).toContain('packages/isolate-guest/src/snapshot-encode.ts');
+    expect(reached).toContain('packages/isolate-guest/src/template-layer-encode.ts');
+    expect(reached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
+    expect('packages/vfs/src/describe-tree.ts' in FILES).toBe(true);
+  });
+
   const dir = mkdtempSync(join(tmpdir(), 'primordials-only-'));
   it('the walk follows a binding to its declaring file, side-effect imports, not types', () => {
     const files: Record<string, string> = {

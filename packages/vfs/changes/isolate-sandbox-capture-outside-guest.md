@@ -1,0 +1,1 @@
+- Hardening: `MemoryBackend` and `LayeredFsSync` store internal maps/sets via load-time `Map`/`WeakMap`/`WeakSet`, set `FileNode.prototype` to `null` prototype, reject non-`Uint8Array` objects in `makeFile`, and expose primordial-only tree traversal (`describe-tree.ts`) so post-guest sandbox capture cannot be intercepted via mutated globals or prototypes (ADR-0626).

@@ -505,10 +505,11 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       code = await status.apply(undefined, [], { result: { copy: true } });
     state.status = exitStatus(code);
     if (sandbox && snapshot && !state.reported) {
-      // The end state, taken in the guest's realm: its bytes and its errors are the
-      // guest's. The reason is what this worker measured, never the guest's text: bytes
-      // over the cap are TOO_LARGE, anything else (a throw, not bytes) is CAPTURE
-      // (ADR-0568 §3). The copy out is bounded by the isolate's memory, the frame by the cap.
+      // End-state capture runs over private closure FS state through load-time primordials; the
+      // consumer still validates the bytes (ADR-0568 I7). The reason is what this worker measured,
+      // never the guest's text: bytes over the cap are TOO_LARGE, anything else (a throw, not
+      // bytes) is CAPTURE (ADR-0568 §3). The copy out is bounded by the isolate's memory, the
+      // frame by the cap.
       state.stateWork = 1;
       let bytes: unknown;
       try {

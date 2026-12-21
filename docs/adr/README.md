@@ -477,6 +477,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0612 | Mount original npm for opted-in no-COI project commands |
 | 0620 | No-COI ready does not wait for what runs a program |
 | 0622 | The no-COI owner's entry holds its composition |
+| 0626 | Capture sandbox end state through load-time primordials over private closure state |
 
 ## Superseded (removed)
 
@@ -540,6 +541,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0568 §7 guest-realm capture using replaceable intrinsics | 0626 / note 2026-12-21 (§Corrections) | end-state capture runs solely through load-time primordials over private closure state with sealed errors (`primordials-only.mjs`), closing I1's guest-capture gap |
+| 0572 §9 capture outside the guest realm open | 0626 / note 2026-12-21 (§Corrections) | template-layer capture runs solely through load-time primordials over private closure state (`primordials-only.mjs`) |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |

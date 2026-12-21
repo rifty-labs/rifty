@@ -73,6 +73,11 @@ export const FILES = {
     'Uint8ArrayCtor',
     'ModuleCtor',
   ],
+  // Sandbox end-state capture and its full import closure (`primordials-only.test.ts` derives it).
+  'packages/isolate-guest/src/guest/capture.ts': ['capturePrimordials'],
+  'packages/isolate-guest/src/snapshot-encode.ts': ['capturePrimordials'],
+  'packages/isolate-guest/src/template-layer-encode.ts': ['capturePrimordials'],
+  'packages/vfs/src/describe-tree.ts': ['capturePrimordials'],
 };
 
 const ACCESSORS = new Set([

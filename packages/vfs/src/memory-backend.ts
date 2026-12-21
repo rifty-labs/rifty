@@ -24,9 +24,9 @@ import {
   createStatMetadata,
 } from './stat-metadata.ts';
 
-// As at load: a guest in this realm that patches `Uint8Array` or `%TypedArray%.prototype` reaches no store byte.
-const { Uint8Array } = globalThis;
+const { Map: NativeMap, Symbol: NativeSymbol, TypeError: NativeTypeError, Uint8Array } = globalThis;
 const { apply } = Reflect;
+const { setPrototypeOf } = Object;
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object;
 const uncurry =
   <A extends unknown[], R>(f: (this: Uint8Array, ...a: A) => R) =>
@@ -35,6 +35,9 @@ const uncurry =
 const byteLength = uncurry(
   Object.getOwnPropertyDescriptor(typedArray, 'byteLength')?.get as (this: Uint8Array) => number,
 );
+const taTag = Object.getOwnPropertyDescriptor(typedArray, NativeSymbol.toStringTag)?.get as (
+  this: unknown,
+) => string | undefined;
 const setBytes = uncurry(
   Uint8Array.prototype.set as (this: Uint8Array, a: Uint8Array, at?: number) => void,
 );
@@ -98,6 +101,8 @@ export class FileNode {
     return end;
   }
 }
+// Uncoupled from `Object.prototype`: a guest's setter on `Object.prototype.mtime` etc. never intercepts `FileNode` fields.
+setPrototypeOf(FileNode.prototype, null);
 type Dirent = { name: string; isFile: boolean; isDirectory: boolean; isSymbolicLink: boolean };
 export type DirNode = {
   kind: 'dir';
@@ -131,7 +136,7 @@ function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
   const now = Date.now();
   return {
     kind: 'dir',
-    children: new Map(),
+    children: new NativeMap(),
     mtime: now,
     atime: now,
     mode: mode & PERMISSION_BITS,
@@ -141,6 +146,8 @@ function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
 }
 
 function makeFile(data: Uint8Array, mode = DEFAULT_FILE_MODE): FileNode {
+  if (data !== null && typeof data === 'object' && apply(taTag, data, []) !== 'Uint8Array')
+    throw new NativeTypeError('file data must be a Uint8Array');
   const now = Date.now();
   return new FileNode(data, now, now, createStatMetadata(now), mode & PERMISSION_BITS);
 }
