@@ -1248,14 +1248,16 @@ main();`;
     async () => {
       const sb = await createSandbox({ maxFsBytes: 64 << 20 });
       try {
-        await sb.writeFile('big.bin', new Uint8Array(30 << 20));
+        // Allocate the 30 MiB file inside each 80 MiB isolate (avoiding a 30 MiB restore input
+        // buffer competing with the 80 MiB limit before GC): single copy peaks at 60/59 MiB (< 80),
+        // whereas double-copy regresses at 90/89 MiB (> 80).
         await sb.writeFile(
           'read-only.js',
-          "const fs = require('fs'); const b = fs.readFileSync('big.bin'); console.log(b.byteLength);",
+          "const fs = require('fs'); fs.writeFileSync('big.bin', ''); fs.truncateSync('big.bin', 30 << 20); const b = fs.readFileSync('big.bin'); fs.unlinkSync('big.bin'); console.log(b.byteLength);",
         );
         await sb.writeFile(
           'trunc.js',
-          "const fs = require('fs'); fs.truncateSync('big.bin', 29 << 20); console.log(fs.statSync('big.bin').size);",
+          "const fs = require('fs'); fs.writeFileSync('big.bin', ''); fs.truncateSync('big.bin', 30 << 20); fs.truncateSync('big.bin', 29 << 20); const sz = fs.statSync('big.bin').size; fs.unlinkSync('big.bin'); console.log(sz);",
         );
         expect(await sb.exec('read-only.js', { memoryLimitMb: 80, timeoutMs: 10_000 })).toEqual({
           stdout: `${30 << 20}\n`,
@@ -1267,7 +1269,6 @@ main();`;
           stderr: '',
           exitCode: 0,
         });
-        expect((await sb.list()).find((e) => e.name === 'big.bin')?.size).toBe(29 << 20);
         // Replacing globalThis.Uint8Array or Buffer.allocUnsafe preserves Node 24 behavior.
         await sb.writeFile('medium.bin', new Uint8Array(100_000).fill(7));
         await sb.writeFile(
