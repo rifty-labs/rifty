@@ -366,6 +366,12 @@ function convertAlgorithmInner(
         `Failed to normalize algorithm: passed algorithm can not be converted to '${dictName}' because 'hash' is required in '${dictName}'.`,
       );
     }
+    if (typeof val === 'symbol') {
+      throw codedTypeError(
+        'ERR_INVALID_ARG_TYPE',
+        `Failed to normalize algorithm: 'hash' of '${dictName}' (passed algorithm) is a Symbol and cannot be converted to a string.`,
+      );
+    }
     const hName =
       typeof val === 'string'
         ? val
@@ -712,10 +718,12 @@ export function prepareSubtleArgs(
     case 'getPublicKey':
       fill(assertKey(args[0], getKeyId, op, '1st'), convertKeyUsages(args[1], op, '2nd'));
       break;
-    case 'encapsulateBits':
+    case 'encapsulateBits': {
       rejectSymbolAlg(args[0], op);
-      fill(convertAlgorithm(args[0], 'kem', getKeyId), assertKey(args[1], getKeyId, op, '2nd'));
+      const key = assertKey(args[1], getKeyId, op, '2nd');
+      fill(convertAlgorithm(args[0], 'kem', getKeyId), key);
       break;
+    }
     case 'encapsulateKey': {
       rejectSymbolAlg(args[0], op);
       const key = assertKey(args[1], getKeyId, op, '2nd');

@@ -391,6 +391,10 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           pubIsKey: pub instanceof CryptoKey,
           bitsEq: Buffer.from(encB.sharedKey).equals(Buffer.from(decB)),
           eqK,
+          encapsBitsKeyBeforeAlg: await (async () => {
+            try { await s.encapsulateBits({ get name() { throw new Error('alg'); } }, {}); return { ok: true }; }
+            catch (e) { return { ok: false, name: e?.name, code: e?.code, msg: e?.message }; }
+          })(),
         }));
       })();
     `;
@@ -626,6 +630,7 @@ describe('WebCrypto operations, algorithms, cloning, and errors = live Node', ()
           ensureShaPbkdf2: await capAsync(() => s.deriveBits({ name: 'PBKDF2', hash: 'MD5', get iterations() { throw new Error('iter'); }, salt: new Uint8Array(1) }, hm, 128)),
           ensureShaRsa: await capAsync(() => s.generateKey({ name: 'RSA-PSS', hash: 'MD5', get modulusLength() { throw new Error('mod'); }, publicExponent: new Uint8Array([1, 0, 1]) }, false, ['sign'])),
           ensureShaHkdf: await capAsync(() => s.deriveBits({ name: 'HKDF', hash: 'MD5', get info() { throw new Error('info'); }, salt: new Uint8Array(1) }, hm, 128)),
+          hashSymBeforeLen: await capAsync(() => s.generateKey({ name: 'HMAC', hash: Symbol('h'), get length() { throw new Error('len'); } }, false, ['sign'])),
           deriveBigInt: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 256n)),
           deriveBigIntHuge: await capAsync(() => s.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 1, hash: 'SHA-256' }, hm, 536870912n)),
           deriveBigIntBeforeAlg: await capAsync(() => s.deriveBits({ get name() { throw new Error('alg'); } }, hm, 256n)),
