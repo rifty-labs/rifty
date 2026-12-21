@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
@@ -10,8 +9,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -20,13 +17,13 @@ import {
   readCached,
 } from '../../tools/registry/src/lock-tarballs.ts';
 import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { terminalLineRaw } from '../fixtures/terminal-oracle.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
-import { PTY_SESSION_ENV } from './fixtures/pty-session-env.ts';
 
 const files = {
   'package.json': `${JSON.stringify({ name: 'app', private: true, dependencies: { semver: semver.version }, scripts: { probe: 'pnpm --version && node hello.cjs && semver 1.2.3' } })}\n`,
@@ -209,21 +206,14 @@ function nativeTerminal(dir: string, registry: Registry, app: Record<string, str
     mkdirSync(dirname(join(cwd, name)), { recursive: true });
     writeFileSync(join(cwd, name), text);
   }
-  const pty = fileURLToPath(new URL('../fixtures/pty.py', import.meta.url));
   return async (line) => {
-    const env = { ...registry.env, PATH: bin, ...PTY_SESSION_ENV };
-    const { stdout } = await promisify(execFile)(
-      '/usr/bin/python3',
-      ['-I', pty, line, JSON.stringify(env)],
-      {
-        cwd,
-        env,
-        timeout: 60_000,
-        maxBuffer: 8 * 1024 * 1024,
-      },
-    );
-    const result = JSON.parse(stdout);
-    expect(result.code, result.stderr + result.stdout).toBe(0);
+    // The bytes as written: the caller renders them on a screen.
+    const result = await terminalLineRaw(line, {
+      cwd,
+      env: { ...registry.env, PATH: bin },
+      timeout: 60_000,
+    });
+    expect(result.status, result.stderr + result.stdout).toBe(0);
     return { stdout: result.stdout, stderr: result.stderr };
   };
 }

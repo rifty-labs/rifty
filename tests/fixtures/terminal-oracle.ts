@@ -1,8 +1,8 @@
 /**
- * Real Node's side of a Workbench terminal line: the line through `/bin/sh` behind three
- * pseudo-terminals (pty.py: stdout and stderr apart), the login `env` plus a terminal
- * session's (PTY_SESSION_ENV, ADR-0624); `input` typed, then EOF. `\r\n` (the tty's output
- * mode) as `\n`.
+ * Real Node's side of a Workbench terminal line (`terminal.run(line)`): the line through
+ * `/bin/sh` with stdout and stderr on pseudo-terminals, stdin a pipe (ADR-0619; pty.py), the
+ * login `env` plus a terminal session's (PTY_SESSION_ENV, ADR-0624); `input` written to stdin,
+ * then EOF. A timeout kills the line's process group.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -30,17 +30,21 @@ export function shellLine(argv: readonly string[]): string {
   return argv.map((word) => `'${word.replaceAll("'", `'\\''`)}'`).join(' ');
 }
 
+// The line's env and input reach pty.py on its stdin, never in its argv (an error prints argv).
 function invocation(line: string, options: TerminalLineOptions) {
   const env = Object.fromEntries(
     Object.entries({ ...options.env, ...PTY_SESSION_ENV }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
-  const args = ['-I', PTY, line, JSON.stringify(env)];
-  if (options.input !== undefined) args.push(options.input);
+  const config = JSON.stringify({
+    line,
+    env,
+    ...(options.input === undefined ? {} : { input: options.input }),
+  });
   return {
-    args,
-    options: {
+    config,
+    run: {
       cwd: options.cwd,
       env,
       timeout: options.timeout ?? 60_000,
@@ -50,25 +54,38 @@ function invocation(line: string, options: TerminalLineOptions) {
   };
 }
 
-function parse(json: string): TerminalLineRun {
+function parse(json: string, text: (s: string) => string): TerminalLineRun {
   const { code, stdout, stderr } = JSON.parse(json) as {
     code: number;
     stdout: string;
     stderr: string;
   };
-  const text = (s: string) => s.replaceAll('\r\n', '\n');
   return { status: code < 0 ? null : code, stdout: text(stdout), stderr: text(stderr) };
 }
 
+/** The tty's output mode (`\r\n`) as `\n`. */
+const lf = (s: string) => s.replaceAll('\r\n', '\n');
+
 export function terminalLineSync(line: string, options: TerminalLineOptions): TerminalLineRun {
-  const { args, options: run } = invocation(line, options);
-  return parse(execFileSync('/usr/bin/python3', args, run));
+  const { config, run } = invocation(line, options);
+  return parse(execFileSync('/usr/bin/python3', ['-I', PTY], { ...run, input: config }), lf);
+}
+
+/** The terminal's bytes as written (`\r\n` kept), for a caller that renders them. */
+export async function terminalLineRaw(
+  line: string,
+  options: TerminalLineOptions,
+): Promise<TerminalLineRun> {
+  const { config, run } = invocation(line, options);
+  const pending = promisify(execFile)('/usr/bin/python3', ['-I', PTY], run);
+  pending.child.stdin?.end(config);
+  return parse((await pending).stdout, (s) => s);
 }
 
 export async function terminalLine(
   line: string,
   options: TerminalLineOptions,
 ): Promise<TerminalLineRun> {
-  const { args, options: run } = invocation(line, options);
-  return parse((await promisify(execFile)('/usr/bin/python3', args, run)).stdout);
+  const { stdout, stderr, status } = await terminalLineRaw(line, options);
+  return { status, stdout: lf(stdout), stderr: lf(stderr) };
 }

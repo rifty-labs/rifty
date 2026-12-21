@@ -264,12 +264,11 @@ export async function runNodeProgram(program: AdvancedIpcProgram): Promise<{
       await writeFile(join(directory, name), content);
     }
     await writeFile(join(directory, 'main.cjs'), program.main);
-    // As the rifty side runs it, a terminal line; the host's colour switches, none of a
-    // rifty terminal's, stay out.
-    const host = ['FORCE_COLOR', 'NO_COLOR', 'NODE_DISABLE_COLORS'];
+    // As the rifty side runs it: a terminal line over a login env (none of the host's CI or
+    // colour switches, which the Workbench terminal has none of).
     const run = await terminalLine(shellLine([process.execPath, 'main.cjs']), {
       cwd: directory,
-      env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !host.includes(name))),
+      env: { PATH: process.env.PATH, HOME: directory },
       timeout: 30_000,
     });
     return { version: process.version, code: run.status, stdout: run.stdout, stderr: run.stderr };

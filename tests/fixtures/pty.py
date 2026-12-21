@@ -1,25 +1,39 @@
-# Runs argv[1] with /bin/sh behind three 80x24 pseudo-terminals (stdin, stdout,
-# stderr): a terminal session whose two output streams stay apart. Prints JSON.
-# argv[2]: the line's exact env as JSON (Python's own, under a C locale, has the
-# LC_CTYPE=C.UTF-8 its PEP 538 coercion adds).
-# argv[3] (optional): typed on the stdin terminal, then its EOF character.
-import errno, fcntl, json, os, pty, select, struct, subprocess, sys, termios
+# Runs a line with /bin/sh as a Workbench terminal line runs (ADR-0619): stdout and stderr on two
+# 80x24 pseudo-terminals, kept apart; stdin a pipe (`input` written, then closed; absent: left
+# open). Reads {"line", "env", "input"?} as JSON on stdin (`env`: the line's exact env; Python's
+# own, under a C locale, has the LC_CTYPE=C.UTF-8 its PEP 538 coercion adds). Prints JSON.
+# SIGTERM (a caller's timeout) kills the line's whole process group.
+import errno, fcntl, json, os, pty, select, signal, struct, subprocess, sys, termios
 
-pairs = [pty.openpty() for _ in range(3)]
+config = json.load(sys.stdin)
+pairs = [pty.openpty() for _ in range(2)]
 for _, slave in pairs:
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
 proc = subprocess.Popen(
-    ['/bin/sh', '-c', sys.argv[1]],
-    stdin=pairs[0][1],
-    stdout=pairs[1][1],
-    stderr=pairs[2][1],
-    env=json.loads(sys.argv[2]),
+    ['/bin/sh', '-c', config['line']],
+    stdin=subprocess.PIPE,
+    stdout=pairs[0][1],
+    stderr=pairs[1][1],
+    env=config['env'],
+    start_new_session=True,
 )
+
+
+def stop(_signum, _frame):
+    os.killpg(proc.pid, signal.SIGKILL)
+    sys.exit(124)
+
+
+signal.signal(signal.SIGTERM, stop)
 for _, slave in pairs:
     os.close(slave)
-if len(sys.argv) > 3:
-    os.write(pairs[0][0], sys.argv[3].encode() + b'\x04')  # VEOF (^D) after a newline
-out = {pairs[1][0]: b'', pairs[2][0]: b''}
+if 'input' in config:
+    try:
+        proc.stdin.write(config['input'].encode())
+    except BrokenPipeError:
+        pass
+    proc.stdin.close()
+out = {pairs[0][0]: b'', pairs[1][0]: b''}
 reading = set(out)
 while reading:
     for fd in select.select(list(reading), [], [])[0]:
@@ -36,8 +50,8 @@ while reading:
 json.dump(
     {
         'code': proc.wait(),
-        'stdout': out[pairs[1][0]].decode(),
-        'stderr': out[pairs[2][0]].decode(),
+        'stdout': out[pairs[0][0]].decode(),
+        'stderr': out[pairs[1][0]].decode(),
     },
     sys.stdout,
 )
