@@ -124,6 +124,7 @@ const SPEC = {
       // subpath each, so what a list leaves out is out of the entry's graph, not up to tree shaking.
       './internal/builtins/base': './src/builtins/groups/base.ts',
       './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
+      './internal/builtins/readline': './src/builtins/groups/readline.ts',
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',

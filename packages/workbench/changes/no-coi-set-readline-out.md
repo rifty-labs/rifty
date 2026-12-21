@@ -1,0 +1,1 @@
+- The kernel, no-COI owner and no-COI child worker entries list the readline group (ADR-0616): behavior unchanged.

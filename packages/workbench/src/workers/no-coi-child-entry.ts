@@ -4,6 +4,7 @@ import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
@@ -18,6 +19,7 @@ export function startNoCoiChild(): void {
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
+    readlineBuiltins,
     vmBuiltins,
     wasiBuiltins,
     zlibBuiltins,

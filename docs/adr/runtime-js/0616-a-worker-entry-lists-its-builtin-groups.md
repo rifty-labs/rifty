@@ -26,6 +26,19 @@ Date: 2026-12-17
 > in the stage that fetches the zlib group. Stock no-COI start set −17544 B min, until built −387. Rows:
 > packed toolchain (`provePackedZlibOutOfStartSet`), the set spec's owner start graph.
 
+> Correction 2026-12-21 (cut U3; capability `readline` of its own: the manager's default, reversible):
+> `readline` and `readline/promises` are a group of their own (§2), no longer in base: base holds
+> their places (`readline: undefined`), stock lists carry the group after `worker-threads` (same
+> modules, same order). Base's `FileHandle.readLines` reaches readline's internal `Interface` through
+> io's `readLinesInterface`, which the group's `install()` fills, or `readlineAbsent`'s with a refusal
+> naming `FileHandle.readLines` and 'readline' (as `netAbsent` fills `tls.connect`); a realm with
+> neither refuses it by name alone. An io slot, not §4's hook: the absence lives in io and the refusal
+> text must stay out of stock. It read `nodeReadline` statically, so every realm with base carried
+> Node's lib/readline. `readLines` works where the realm registers the readline group: every shipped
+> entry and every public runtime-js entry that registers builtins. A realm assembled without it, from
+> internal groups or io's registry directly, refuses it by name (accepted by the manager: the cut itself,
+> as zlib's, vm's and WASI's).
+
 ## Context
 
 Epic `no-coi-composable-sandbox`: what an embedder does not take must not ship. Importing almost
@@ -38,7 +51,7 @@ own by import side effect. What a worker carried could be read nowhere.
 1. `BuiltinGroup` (`@riftydev/io`) = named factories + an optional `install()`.
    `registerBuiltins(groups)` registers each group once per realm, in order. No ids, options or
    dependency solving.
-2. Groups: base, child-process, worker-threads, vm, wasi, zlib (`@riftydev/runtime-js/internal/builtins/*`),
+2. Groups: base, child-process, worker-threads, readline, vm, wasi, zlib (`@riftydev/runtime-js/internal/builtins/*`),
    net (`@riftydev/net/internal/builtins`), sqlite (`@riftydev/net/internal/sqlite-builtins`;
    ADR-0035 holds). Under `internal`: no public promise until the epic's composable entry.
    One subpath each: leaving one out cuts the import, so no bundler has to tree-shake it. Measured

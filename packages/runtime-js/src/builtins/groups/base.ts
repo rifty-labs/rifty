@@ -33,7 +33,6 @@ import { bindFileStdoutFactory } from '../process-file-stdout.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { installRootStreams } from '../process-streams.ts';
 import querystringModule from '../querystring.ts';
-import { nodeReadline } from '../readline.ts';
 import streamWebModule from '../stream-web.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
@@ -58,7 +57,8 @@ export function refreshRuntimeJsProcessBuiltin(): void {
  * entry's files. `net`, `http`, `https`, `sqlite`: `@riftydev/net` (ADR-0035).
  *
  * This one: what every realm that runs Node programs carries. `stream`, `stream/promises`:
- * `installRootStreams`; it rebinds `zlib` too, where `groups/zlib.ts` is listed.
+ * `installRootStreams`; it rebinds `zlib` too, where `groups/zlib.ts` is listed. `readline`:
+ * `groups/readline.ts`.
  */
 export const baseBuiltins: BuiltinGroup = {
   builtins: {
@@ -104,8 +104,8 @@ export const baseBuiltins: BuiltinGroup = {
     tls: () => tls,
     dgram: () => dgram,
     http2: () => http2,
-    readline: () => nodeReadline('readline'),
-    'readline/promises': () => nodeReadline('readline/promises'),
+    readline: undefined,
+    'readline/promises': undefined,
     v8: () => v8,
     vm: undefined,
     wasi: undefined,

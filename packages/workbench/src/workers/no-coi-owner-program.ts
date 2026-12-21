@@ -6,6 +6,7 @@
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readline';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
@@ -21,6 +22,7 @@ export function install() {
       baseBuiltins,
       childProcessBuiltins,
       workerThreadsBuiltins,
+      readlineBuiltins,
       vmBuiltins,
       wasiBuiltins,
       zlibBuiltins,

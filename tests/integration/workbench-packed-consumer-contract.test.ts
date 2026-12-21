@@ -33,6 +33,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   // still carry it (ADR-0616).
   './internal/builtins/base',
   './internal/builtins/child-process',
+  './internal/builtins/readline',
   './internal/builtins/vm',
   './internal/builtins/wasi',
   './internal/builtins/worker-threads',

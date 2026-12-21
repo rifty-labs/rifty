@@ -20,6 +20,7 @@ import {
 } from '@riftydev/io';
 import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
+import { readlineBuiltins } from './groups/readline.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
 import { zlibBuiltins } from './groups/zlib.ts';
@@ -36,6 +37,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
+    readlineBuiltins,
     vmModule,
     wasiBuiltins,
     zlibBuiltins,

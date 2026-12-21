@@ -30,6 +30,14 @@ const GROUPS = {
     absent: 'workerThreadsAbsent',
     capability: 'worker-threads',
   },
+  readlineBuiltins: {
+    from: '@riftydev/runtime-js/internal/builtins/readline',
+    names: ['readline', 'readline/promises'],
+    // Node's lib/readline (generated), its bindings and string width.
+    sources: /\/runtime-js\/src\/builtins\/readline(?:\.ts|\/)/u,
+    absent: 'readlineAbsent',
+    capability: 'readline',
+  },
   vmBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/vm',
     names: ['vm'],
@@ -318,7 +326,7 @@ async function proveHost(root, directory, bundler, host) {
   const list = (path) =>
     JSON.parse(execFileSync(process.execPath, [path], { encoding: 'utf8', timeout: 30_000 }));
   const unbundled = list(entry);
-  for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'zlib', 'fs'])
+  for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'zlib', 'readline', 'fs'])
     assert(unbundled.includes(name), `packed ${host} without ${name}`);
   assert.deepEqual(
     list(resolve(outdir, 'entry.js')),

@@ -8,6 +8,7 @@ import {
   childProcessAbsent,
   fetchAbsent,
   netAbsent,
+  readlineAbsent,
   sqliteAbsent,
   vmAbsent,
   wasiAbsent,
@@ -27,6 +28,7 @@ const GROUPS: Record<string, BuiltinGroup> = {
   net: netAbsent,
   sqlite: sqliteAbsent,
   zlib: zlibAbsent,
+  readline: readlineAbsent,
 };
 
 function outcome(run: () => unknown): string {
