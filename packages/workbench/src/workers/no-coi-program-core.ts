@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * What runs a Node program in the no-COI owner: Node's globals, the module loader, `runBin`, over
- * the builtin groups, shell installer and net its composition's program module lists (ADR-0622). The
+ * the builtin groups, shell installer, net and fetch its composition's program module lists (ADR-0622). The
  * owner fetches it from its start, beside opening; ready never waits for it (ADR-0620). Module code
  * does nothing: `install` does, after opening.
  */
@@ -12,11 +12,15 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type NodeFetch,
   type RunNodeEntryOptions,
   type ToolchainRequest,
   awaitDrain,
   captureNodeProcessIdentity,
   exitNodeProcessNaturally,
+  installEventLoopKeepalive,
+  installHostAsyncKeepalive,
+  installWebAssemblyStreamingCeilings,
   markSharedRealm,
   openCommandStdio,
   runNodeEntry,
@@ -27,11 +31,6 @@ import {
   installRuntimeGlobals,
   loadSelectedVmEngine,
 } from '@riftydev/runtime-js/internal/runtime-worker';
-import {
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
-} from '@riftydev/runtime-js/internal/worker-realm';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
@@ -46,6 +45,11 @@ export interface NoCoiOwnerProgramList {
   readonly installShell: () => void;
   /** Registry route, resident bin, ports. Absent: the list names `netAbsent`. */
   readonly net?: NoCoiNet;
+  /**
+   * Node's fetch globals (`nodeFetch`), or their absence (`fetchAbsent`): capability `fetch` (cut
+   * plan F3, the manager's default, reversible).
+   */
+  readonly fetch: NodeFetch;
 }
 
 export type NoCoiOwnerProgram = ReturnType<typeof install>;
@@ -55,13 +59,14 @@ export function install(list: NoCoiOwnerProgramList) {
   registerBuiltins(list.builtins);
   // QuickJS, where selected (ADR-0142): its WASM before the first program, as boot did on main.
   const vmEngine = loadSelectedVmEngine();
-  installRuntimeGlobals();
+  installRuntimeGlobals(list.fetch);
   installEventLoopKeepalive();
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
   markSharedRealm();
   list.installShell();
   const runtime = createRuntimeProgram();
-  installFetchKeepalive();
+  // Node's fetch is in since the globals (`installRuntimeGlobals`); the streaming-Wasm ceiling now.
+  installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
   installHostAsyncKeepalive();
   return { runtime, vmEngine, runBin, net: list.net };
 }

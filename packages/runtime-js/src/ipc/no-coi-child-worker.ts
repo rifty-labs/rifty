@@ -7,7 +7,11 @@ import {
   publishKernelProcessSpec,
   publishKernelSyncApi,
 } from '@riftydev/kernel';
-import { installFetchKeepalive } from '../builtins/fetch-keepalive.ts';
+import {
+  type NodeFetch,
+  installFetchGlobals,
+  installWebAssemblyStreamingCeilings,
+} from '../builtins/fetch-globals.ts';
 import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
@@ -52,9 +56,13 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-/** `installRegistry`: net's, or `undefined` (an entry without net): each entry states it. */
+/**
+ * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
+ * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ */
 export function installNoCoiChildWorker(
   installRegistry: ((config: string) => void) | undefined,
+  fetch: NodeFetch,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -130,14 +138,15 @@ export function installNoCoiChildWorker(
         : {};
       publishKernelProcessSpec(spec);
       inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
-      await installNodeRuntime(spec);
+      await installNodeRuntime(spec, fetch);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);
       bindNodeProcessDescendantAuthority(proc, globalProcessManager);
       refreshRuntimeJsProcessBuiltin();
       installTimerGlobals();
       installEventLoopKeepalive();
-      installFetchKeepalive();
+      installWebAssemblyStreamingCeilings(globalThis.WebAssembly);
+      installFetchGlobals(fetch);
       installHostAsyncKeepalive();
       installConsole({
         stdout: (text) => proc.stdout.write(text),

@@ -79,9 +79,10 @@ const entrySource = (groups) => {
   return `import { registerBuiltins${absent.map((name) => `, ${name}`).join('')} } from '@riftydev/io';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 ${groups.map((name) => `import { ${name} } from '${GROUPS[name].from}';\n`).join('')}import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
+import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 registerBuiltins([${['baseBuiltins', ...list].join(', ')}]);
-startRuntimeWorker(opfsStorage);
+startRuntimeWorker(opfsStorage, nodeFetch);
 `;
 };
 

@@ -6,6 +6,7 @@
 import { installAbortSignalPatch } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
+import type { NodeFetch } from './builtins/fetch-globals.ts';
 import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
@@ -34,14 +35,14 @@ export interface RuntimeProgram {
 
 /**
  * Node's globals, once per realm. Every module of the realm is evaluated first: some keep the
- * host's timers and fetch from their load.
+ * host's timers and fetch from their load. `fetch`: Node's or its absence, the entry's (ADR-0622).
  */
-export function installRuntimeGlobals(): void {
+export function installRuntimeGlobals(fetch: NodeFetch): void {
   installRealmStackHook();
   installSymbolDisposePolyfill();
   installProcessGlobals();
   installTimerGlobals();
-  installWebGlobals();
+  installWebGlobals(fetch);
   installAbortSignalPatch();
   // Record closed/moved ports before web stream transfer admission, as in Node workers.
   installMessagePortReference(sameRealmCallbacks);
