@@ -1,0 +1,1 @@
+- A persisted project renames and removes directories without scanning every tracked path: the owner reads only the moved or removed subtree, and finds install claims from an index of claim paths. File writes, links and copies no longer re-read each parent directory. Refusals and their errors are unchanged.

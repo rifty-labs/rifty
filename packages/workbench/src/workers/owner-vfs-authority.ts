@@ -1,8 +1,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FlushOptions, FsStat, FsSync, PersistFailureReport } from '@riftydev/vfs';
-import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
-import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
+import { installStampPath, installTreeDir, isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   type OwnerVfsCommitTerminal,
   encodeOwnerVfsError,
@@ -34,11 +34,15 @@ import {
   type OwnerVfsAppliedMutations,
   createOwnerVfsAppliedJournal,
 } from './owner-vfs-applied-journal.ts';
-
-interface TrackedEntry {
-  readonly kind: VfsEntryKind;
-  readonly version: PathVersion;
-}
+import {
+  type TrackedEntry,
+  cloneHostCommitRequest,
+  createOwnerEpoch,
+  descendantOf,
+  missingDirectories,
+  normalizeOwnerPath,
+  pathDepth,
+} from './owner-vfs-authority-helpers.ts';
 
 export interface OwnerVfsAuthorityOptions {
   /** Tests/composition may supply the already-generated owner nonce. */
@@ -96,38 +100,6 @@ interface FlushableFsSync extends FsSync {
   fence?: () => Promise<void>;
 }
 
-function normalizeOwnerPath(path: string): string {
-  if (!isAbsolute(path)) {
-    throw new Error(`VFS path must be absolute (ADR-0199); got: '${path}'`);
-  }
-  return normalizePath(path);
-}
-
-function createOwnerEpoch(): OwnerEpoch {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
-  }
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-    return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-  throw new Error('owner VFS authority requires cryptographic randomness for its epoch');
-}
-
-function cloneHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
-  return request.kind === 'write'
-    ? { ...request, data: new Uint8Array(request.data) }
-    : { ...request };
-}
-
-function pathDepth(path: string): number {
-  return path === '/' ? 0 : path.split('/').length - 1;
-}
-
-function descendantOf(path: string, root: string): boolean {
-  return root === '/' ? path !== '/' : path.startsWith(`${root}/`);
-}
-
 export function createOwnerVfsAuthority(
   fs: FsSync,
   options: OwnerVfsAuthorityOptions = {},
@@ -154,6 +126,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
+  /** Claim-shaped keys of `#entries`; kept by `#track`/`#untrack` alone. */
+  readonly #claims = new Set<string>();
   readonly #appliedJournal: OwnerVfsAppliedJournal;
   #treeRevision: TreeRevision = 0;
   #versionSequence = 0n;
@@ -165,7 +139,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     receiveCompositionCapabilities?: (capabilities: OwnerVfsCompositionCapabilities) => void,
   ) {
     this.#fs = fs;
-    this.#claimGuard = new InstallClaimGuard(fs);
+    this.#claimGuard = new InstallClaimGuard(fs, (dir) => this.#claimsUnder(dir));
     this.withPathPreflight = this.#claimGuard.withPreflight.bind(this.#claimGuard);
     this.ownerEpoch = options.ownerEpoch ?? createOwnerEpoch();
     if (this.ownerEpoch.length === 0) throw new Error('owner VFS epoch must be non-empty');
@@ -238,7 +212,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     this.#fs.writeFileSync(normalized, new Uint8Array(data), mode);
-    this.#recordMutation([normalized], [], [], [], [normalized]);
+    this.#recordEntryWrite(normalized);
   }
 
   lstatSync(path: string): FsStat {
@@ -258,7 +232,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     this.#fs.symlinkSync(target, normalized);
-    this.#recordMutation([normalized], [], [], [], [normalized]);
+    this.#recordEntryWrite(normalized);
   }
 
   chmodSync(path: string, mode: number): void {
@@ -275,7 +249,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     const end = this.#fs.writeFileRangeSync(normalized, data, position);
-    this.#recordMutation([normalized], [], [], [], [normalized]);
+    this.#recordEntryWrite(normalized);
     return end;
   }
 
@@ -333,7 +307,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     this.#claimGuard.assertWrites([source, target]);
     this.#assertRevisionAvailable();
     this.#fs.copyFileSync(source, target);
-    this.#recordMutation([target], [], [], [], [target]);
+    this.#recordEntryWrite(target);
   }
 
   cpSync(src: string, dst: string, options: { recursive?: boolean } = {}): void {
@@ -601,30 +575,39 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   #missingDirectories(path: string): string[] {
-    const root = this.#logicalRoot(path);
-    const missing: string[] = [];
-    if (!this.#entries.has(root)) missing.push(root);
-    if (path === root) return missing;
-    let current = root;
-    const relative = root === '/' ? path.slice(1) : path.slice(root.length + 1);
-    for (const segment of relative.split('/')) {
-      current = joinPath(current, segment);
-      if (!this.#entries.has(current)) missing.push(current);
-    }
-    return missing;
+    return missingDirectories(this.#entries, path, this.#logicalRoot(path));
   }
 
+  /** Tracked entries at and below `root` in its logical root; a tracked path's parent is tracked. */
   #trackedSubtree(root: string): string[] {
     const logicalRoot = this.#logicalRoot(root);
-    const own = this.#entries.get(root);
-    if (own !== undefined && own.kind !== 'dir') return [root];
     const paths: string[] = [];
-    for (const path of this.#entries.keys()) {
-      if ((path === root || descendantOf(path, root)) && this.#logicalRoot(path) === logicalRoot) {
-        paths.push(path);
-      }
-    }
+    const visit = (path: string): void => {
+      const entry = this.#entries.get(path);
+      if (entry === undefined || this.#logicalRoot(path) !== logicalRoot) return;
+      paths.push(path);
+      if (entry.kind !== 'dir') return;
+      for (const child of this.#fs.readdirSync(path)) visit(joinPath(path, child.name));
+    };
+    visit(root);
     return paths;
+  }
+
+  #claimsUnder(dir: string): readonly string[] | null {
+    // A deeper logical root may be missing from the listing the walk reads.
+    if (this.#initialRoots.some((root) => descendantOf(root, dir))) return null;
+    const prefix = dir === '/' ? dir : `${dir}/`;
+    return [...this.#claims].filter((path) => path.startsWith(prefix));
+  }
+
+  #track(path: string, kind: VfsEntryKind, revision: TreeRevision): void {
+    this.#entries.set(path, { kind, version: this.#newVersion(revision) });
+    if (isInstallStampPath(path)) this.#claims.add(path);
+  }
+
+  #untrack(path: string): void {
+    this.#entries.delete(path);
+    this.#claims.delete(path);
   }
 
   #logicalRoot(path: string): string {
@@ -640,6 +623,27 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     return path === root ? root : dirname(path);
   }
 
+  /** `#recordMutation([path], [], [], [], [path])`, its parents' kinds read from the index. */
+  #recordEntryWrite(path: string): void {
+    const root = this.#logicalRoot(path);
+    const parents: string[] = [];
+    for (let current = path; current !== root; ) {
+      current = dirname(current);
+      if (this.#entries.get(current)?.kind !== 'dir') break;
+      parents.push(current);
+    }
+    const stat = parents.at(-1) === root ? lstatOrNull(this.#fs, path) : null;
+    if (stat === null) {
+      this.#recordMutation([path], [], [], [], [path]);
+      return;
+    }
+    this.#treeRevision += 1;
+    const revision = this.#treeRevision;
+    this.#track(path, entryKind(stat), revision);
+    for (const parent of parents) this.#track(parent, 'dir', revision);
+    this.#appliedJournal.recordOrdinaryRevision(revision, [path], [], [path]);
+  }
+
   #recordMutation(
     touched: readonly string[],
     removed: readonly string[] = [],
@@ -649,7 +653,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   ): void {
     this.#treeRevision += 1;
     const revision = this.#treeRevision;
-    for (const path of removed) this.#entries.delete(path);
+    for (const path of removed) this.#untrack(path);
 
     const assigned = new Set<string>();
     for (const root of refreshSubtrees) this.#assignSubtree(root, revision, assigned);
@@ -667,10 +671,10 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       if (assigned.has(path)) continue;
       const stat = lstatOrNull(this.#fs, path);
       if (stat === null) {
-        this.#entries.delete(path);
+        this.#untrack(path);
         continue;
       }
-      this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
+      this.#track(path, entryKind(stat), revision);
       assigned.add(path);
     }
     // A removal or move changes its own paths; the parents it touches are implied.
@@ -707,17 +711,17 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   #recordClaimMutation(path: string, removed: readonly string[] = []): void {
     this.#treeRevision += 1;
     const revision = this.#treeRevision;
-    for (const item of removed) this.#entries.delete(item);
+    for (const item of removed) this.#untrack(item);
     const stat = lstatOrNull(this.#fs, path);
-    if (stat === null) this.#entries.delete(path);
-    else this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
+    if (stat === null) this.#untrack(path);
+    else this.#track(path, entryKind(stat), revision);
     this.#appliedJournal.recordClaimRevision(revision, this.#reach([path, ...removed]));
   }
 
   #assignSubtree(path: string, revision: TreeRevision, assigned: Set<string>): void {
     if (assigned.has(path)) return;
     const stat = this.#fs.lstatSync(path);
-    this.#entries.set(path, { kind: entryKind(stat), version: this.#newVersion(revision) });
+    this.#track(path, entryKind(stat), revision);
     assigned.add(path);
     if (!stat.isDirectory) return;
     const children = [...this.#fs.readdirSync(path)].sort((left, right) =>

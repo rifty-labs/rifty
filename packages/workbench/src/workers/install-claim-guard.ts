@@ -1,6 +1,6 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
-import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { isInstallStampPath } from '../glue/install-stamp.ts';
+import { VfsError, basename, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { INSTALL_STAMP_BASENAME, isInstallStampPath } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { contains } from './guest-layout.ts';
 
@@ -35,9 +35,18 @@ export function canonicalClaimGuardPath(path: string): string {
   return normalizePath(path);
 }
 
+/**
+ * Claim-shaped entries strictly below a directory, from an index exact with `fs`; `null` when
+ * the index cannot answer for that directory (the walk does).
+ */
+export type InstallClaimIndex = (dir: string) => readonly string[] | null;
+
 /** Shared claim ingress policy; no revision, journal, or dependency-byte tracking. */
 export class InstallClaimGuard {
-  constructor(private readonly fs: FsSync) {}
+  constructor(
+    private readonly fs: FsSync,
+    private readonly index?: InstallClaimIndex,
+  ) {}
 
   #pending: ((path: string) => boolean) | undefined;
 
@@ -103,9 +112,12 @@ export class InstallClaimGuard {
     return plan;
   }
 
+  // One indexed claim is the walk's answer; with more, only the walk knows its sorted order.
   firstInSubtree(root: string): string | null {
     if (isInstallStampPath(root)) return root;
     if (!lstatOrNull(this.fs, root)?.isDirectory) return null;
+    const indexed = this.index?.(root);
+    if (indexed && indexed.length < 2) return indexed[0] ?? null;
     for (const child of this.children(root)) {
       const found = this.firstInSubtree(joinPath(root, child.name));
       if (found) return found;
@@ -117,6 +129,17 @@ export class InstallClaimGuard {
     if (isInstallStampPath(source)) return source;
     if (isInstallStampPath(target)) return target;
     if (!this.fs.lstatSync(source).isDirectory) return null;
+    const indexed = this.index?.(source);
+    if (indexed) {
+      // Below both ends the names agree; only a direct child can be a claim on the target side.
+      const name = joinPath(source, INSTALL_STAMP_BASENAME);
+      const named =
+        basename(target) === 'node_modules' &&
+        !isInstallStampPath(name) &&
+        lstatOrNull(this.fs, name) !== null;
+      const found = named ? [...indexed, joinPath(target, INSTALL_STAMP_BASENAME)] : indexed;
+      if (found.length < 2) return found[0] ?? null;
+    }
     for (const child of this.children(source)) {
       const found = this.firstInTransfer(
         joinPath(source, child.name),

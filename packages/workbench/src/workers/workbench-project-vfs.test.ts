@@ -3,6 +3,7 @@ import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { installStampPath } from '../glue/install-stamp.ts';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
@@ -2686,4 +2687,108 @@ it('a metadata pathspec misses before touching the worktree', async () => {
   expect((await shell.run('git init')).exitCode).toBe(0);
   const result = await shell.run('git restore -- .git');
   expect(result.stderr).toContain("pathspec '.git'");
+});
+
+// Claims change between admission and apply: the FIFO revokes the claim the tree holds at apply.
+it('revokes claims as of apply across interleaved guest and page mutations', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const nested = `${ROOT}/src/nested`;
+  const claim = installStampPath(nested);
+  const outcome = (pending: unknown) =>
+    Promise.resolve(pending).then(
+      () => 'ok',
+      (error: { code?: string; path?: string; message?: string }) =>
+        `${error.code ?? ''} ${error.path ?? error.message ?? ''}`,
+    );
+  const lastAck = () =>
+    h.emitted.filter((frame) => frame.type === 'rifty:owner-vfs-commit-ack').at(-1);
+  const version = (path: string): string => {
+    const found = h.authority.versionOf(path);
+    if (found === null) throw new Error(`test version missing for ${path}`);
+    return found;
+  };
+  const facts: unknown[] = [];
+  const fact = (label: string, value: unknown) => facts.push([label, value]);
+
+  // Admitted before the claim exists, applied after it does.
+  const guest = outcome(
+    h.vfs.mutationGuard(
+      [{ kind: 'rename', sourcePath: `${nested}/a`, targetPath: `${nested}/b` }],
+      () => h.authority.renameSync(`${nested}/a`, `${nested}/b`),
+    ),
+  );
+  h.authority.mkdirSync(`${nested}/a`, { recursive: true });
+  h.installStampClaims.write(nested, encoder.encode('{}'), { mkdirTree: true });
+  const page = h.vfs.handleFrame({
+    type: 'rifty:owner-vfs-commit',
+    request: {
+      kind: 'remove',
+      operationId: 'page-rm-nested-tree',
+      path: `${nested}/node_modules`,
+      recursive: true,
+      expectedVersion: version(`${nested}/node_modules`),
+    },
+  });
+  fact('guest', await guest);
+  await page;
+  fact('page', JSON.stringify(lastAck()));
+  fact('claim', h.authority.versionOf(claim) !== null);
+  const guestRm = outcome(
+    h.vfs.mutationGuard([{ kind: 'rm', path: nested }], () =>
+      h.authority.rmSync(nested, { recursive: true }),
+    ),
+  );
+  h.installStampClaims.remove(nested);
+  fact('guest rm after claim removal', await guestRm);
+  fact('nested', h.authority.versionOf(nested) !== null);
+  h.authority.mkdirSync(`${nested}/node_modules`, { recursive: true });
+  h.installStampClaims.write(nested, encoder.encode('{}'), { mkdirTree: false });
+  await h.vfs.handleFrame({
+    type: 'rifty:owner-vfs-commit',
+    request: {
+      kind: 'rename',
+      operationId: 'page-mv',
+      sourcePath: nested,
+      targetPath: `${ROOT}/src/moved`,
+      expectedSourceVersion: version(nested),
+      expectedTargetVersion: null,
+    },
+  });
+  fact('page rename onto recreated claim', JSON.stringify(lastAck()));
+  await h.vfs.publicationBarrier();
+  fact(
+    'snapshot',
+    h.authority
+      .snapshot()
+      .entries.map((entry) => entry.path)
+      .filter((p) => p.includes('/src/')),
+  );
+  const ack = (operationId: string, versions: readonly unknown[]) =>
+    JSON.stringify({
+      type: 'rifty:owner-vfs-commit-ack',
+      operationId,
+      ok: true,
+      ack: {
+        operationId,
+        ownerEpoch: OWNER_EPOCH,
+        treeRevision: versions.length === 1 ? 11 : 16,
+        versions,
+      },
+    });
+  expect(facts).toEqual([
+    ['guest', 'ok'],
+    ['page', ack('page-rm-nested-tree', [{ path: `${nested}/node_modules`, version: null }])],
+    ['claim', false],
+    ['guest rm after claim removal', 'ok'],
+    ['nested', false],
+    [
+      'page rename onto recreated claim',
+      ack('page-mv', [
+        { path: nested, version: null },
+        { path: `${ROOT}/src/moved`, version: `${OWNER_EPOCH}:g:2w` },
+      ]),
+    ],
+    ['snapshot', [`${ROOT}/src/main.ts`, `${ROOT}/src/moved`, `${ROOT}/src/moved/node_modules`]],
+  ]);
 });

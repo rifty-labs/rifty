@@ -1082,3 +1082,48 @@ describe('owner VFS composition capabilities', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('owner VFS authority single-entry writes', () => {
+  const parts = (version: PathVersion | null) => {
+    const [, revision, sequence] = String(version).split(':');
+    return { revision, sequence: Number.parseInt(sequence as string, 36) };
+  };
+  type Write = (authority: OwnerVfsAuthority, path: string) => unknown;
+  const data = encoder.encode('n');
+
+  it.each<[string, readonly string[], 'file' | 'link', Write]>([
+    ['writeFileSync', ['/p/a/x.txt', '/p/a/new'], 'file', (a, p) => a.writeFileSync(p, data)],
+    ['writeFileRangeSync', ['/p/a/x.txt'], 'file', (a, p) => a.writeFileRangeSync(p, data, 0)],
+    ['symlinkSync', ['/p/a/l1', '/p/a/l2'], 'link', (a, p) => a.symlinkSync('x.txt', p)],
+    ['copyFileSync', ['/p/a/c', '/p/a/c'], 'file', (a, p) => a.copyFileSync('/p/a/x.txt', p)],
+  ])(
+    '%s versions the entry, then each parent to the root, in one revision',
+    (_name, paths, kind, write) => {
+      const store = new MemoryFsSync();
+      store.loadFixture({ '/p/a/x.txt': 'x', '/p/b/y.txt': 'y' });
+      const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(store, {
+        ownerEpoch: 'single',
+      });
+      const cursor = appliedMutations.openCursor();
+      const sibling = authority.versionOf('/p/b');
+      for (const path of paths) {
+        write(authority, path);
+        const chain = [path, '/p/a', '/p', '/'].map((item) => parts(authority.versionOf(item)));
+        const first = chain[0]?.sequence as number;
+        expect(chain).toEqual(
+          chain.map((_, index) => ({
+            revision: authority.treeRevision.toString(36),
+            sequence: first + index,
+          })),
+        );
+        expect(cursor.peek().at(-1)).toMatchObject({
+          treeRevision: authority.treeRevision,
+          paths: [path],
+          mutations: [],
+        });
+        expect(authority.snapshot().entries.find((entry) => entry.path === path)?.kind).toBe(kind);
+      }
+      expect(authority.versionOf('/p/b')).toBe(sibling);
+    },
+  );
+});

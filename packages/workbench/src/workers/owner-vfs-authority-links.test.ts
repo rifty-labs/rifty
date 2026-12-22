@@ -34,14 +34,14 @@ function installed(): MemoryFsSync {
 const authorityOver = (store: MemoryFsSync) =>
   createOwnerVfsAuthority(store, { ownerEpoch: 'epoch' });
 
-// The project root remains in the index across all measured operations.
-function indexScans(mutate: () => void): number {
-  const keys = vi.spyOn(Map.prototype, 'keys');
+/** Directories `mutate` lists in `store`: the subtree it removes or moves, never a link's target. */
+function storeReads(store: MemoryFsSync, mutate: () => void): string[] {
+  const readdir = vi.spyOn(store, 'readdirSync');
   try {
     mutate();
-    return keys.mock.contexts.filter((map) => map instanceof Map && map.has(root)).length;
+    return readdir.mock.calls.map(([path]) => path);
   } finally {
-    keys.mockRestore();
+    readdir.mockRestore();
   }
 }
 
@@ -84,8 +84,9 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     ).not.toBeNull();
   });
 
-  it('unlinks only the directory link and preserves target versions without scanning the index', () => {
-    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed());
+  it('unlinks only the directory link and preserves target versions without reading the store', () => {
+    const store = installed();
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(store);
     const cursor = appliedMutations.openCursor();
     const link = `${root}/node_modules/foo`;
     const target = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo`;
@@ -93,26 +94,27 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     const versions = [authority.versionOf(target), authority.versionOf(file)];
     expect(versions).not.toContain(null);
 
-    expect(indexScans(() => authority.rmSync(link, { recursive: true }))).toBe(0);
+    expect(storeReads(store, () => authority.rmSync(link, { recursive: true }))).toEqual([]);
     expect(authority.versionOf(link)).toBeNull();
     expect([authority.versionOf(target), authority.versionOf(file)]).toEqual(versions);
     expect(cursor.peek()).toMatchObject([
       { paths: [link], mutations: [{ kind: 'remove', path: link, recursive: false }] },
     ]);
     cursor.close();
-    expect(indexScans(() => authority.rmSync(file, {}))).toBe(0);
+    expect(storeReads(store, () => authority.rmSync(file, {}))).toEqual([]);
     expect(authority.versionOf(file)).toBeNull();
   });
 
-  it.each(['foo', 'x/cli.js'])('renames %s to a fresh name without scanning the index', (name) => {
-    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed());
+  it.each(['foo', 'x/cli.js'])('renames %s to a fresh name without reading the store', (name) => {
+    const store = installed();
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(store);
     const cursor = appliedMutations.openCursor();
     const sourcePath = `${root}/node_modules/${name}`;
     const targetPath = `${root}/node_modules/moved`;
     const target = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo/package.json`;
     const version = authority.versionOf(target);
     expect(version).not.toBeNull();
-    expect(indexScans(() => authority.renameSync(sourcePath, targetPath))).toBe(0);
+    expect(storeReads(store, () => authority.renameSync(sourcePath, targetPath))).toEqual([]);
     expect(authority.versionOf(sourcePath)).toBeNull();
     expect(authority.versionOf(targetPath)).not.toBeNull();
     expect(authority.versionOf(target)).toBe(version);
@@ -120,20 +122,28 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
       { paths: [sourcePath, targetPath], mutations: [{ kind: 'rename', sourcePath, targetPath }] },
     ]);
     cursor.close();
-    // Positive control: a directory still enumerates its tracked descendants.
-    expect(
-      indexScans(() => authority.rmSync(`${root}/node_modules/.pnpm`, { recursive: true })),
-    ).toBeGreaterThan(0);
-    expect(authority.versionOf(target)).toBeNull();
+    // A directory still drops every tracked descendant, listing only its own subtree.
+    const pnpm = `${root}/node_modules/.pnpm`;
+    const below = authority
+      .snapshot()
+      .entries.filter((entry) => entry.path.startsWith(`${pnpm}/`))
+      .map((entry) => entry.path);
+    expect(below).toContain(target);
+    const read = storeReads(store, () => authority.rmSync(pnpm, { recursive: true }));
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every((path) => path === pnpm || path.startsWith(`${pnpm}/`))).toBe(true);
+    expect(below.map((path) => authority.versionOf(path))).toEqual(below.map(() => null));
+    expect(authority.snapshot().entries.some((entry) => entry.path.startsWith(pnpm))).toBe(false);
   });
 
   it('refreshes the overwritten entry when renaming a file over a link', () => {
-    const owner = authorityOver(installed());
+    const store = installed();
+    const owner = authorityOver(store);
     const file = `${root}/node_modules/x/cli.js`;
     const link = `${root}/node_modules/foo`;
     const previous = owner.versionOf(link);
     expect(previous).not.toBeNull();
-    expect(indexScans(() => owner.renameSync(file, link))).toBe(0);
+    expect(storeReads(store, () => owner.renameSync(file, link))).toEqual([]);
     expect(owner.versionOf(file)).toBeNull();
     expect(owner.versionOf(link)).not.toBe(previous);
     expect(owner.snapshot().entries.find((entry) => entry.path === link)).toMatchObject({
