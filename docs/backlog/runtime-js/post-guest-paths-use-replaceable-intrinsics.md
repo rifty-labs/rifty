@@ -403,3 +403,5 @@ finally { delete Object.prototype.prepared; }
 Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 15 rows differ, each loud: the three of io's `Buffer`, and rifty's
 `fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`, `Promise.prototype.then`,
 `String.prototype.endsWith/includes/slice/split/startsWith` live (`Map.prototype.get`/`delete`, the fd table in a callback's turn, end the run).
+
+A child's whole-file write (`fs.writeChunk` binary, PR #1002, not measured): the request reads `TextEncoder.prototype.encode`, `DataView.prototype.setFloat64`/`setUint32` and `%TypedArray%.prototype.set` live (was `String.fromCharCode`, `btoa`, `JSON.stringify`); a guest replacement after load changes or fails the child's `writeFileSync`, Node's write reads none.

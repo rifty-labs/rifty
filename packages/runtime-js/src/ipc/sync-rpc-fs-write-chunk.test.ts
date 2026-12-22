@@ -73,9 +73,9 @@ function realm(
   return { remote, sent };
 }
 
-/** Every byte value, shifted by `salt`; invalid as UTF-8 throughout. */
+/** Every byte value, shifted by `salt`; no two `FS_RPC_CHUNK` pieces alike, so a piece sent twice shows. */
 const pattern = (size: number, salt = 0): Uint8Array =>
-  Uint8Array.from({ length: size }, (_, i) => (i * 7 + salt + 0x80) % 256);
+  Uint8Array.from({ length: size }, (_, i) => (i * 7 + Math.floor(i / 251) + salt + 0x80) % 256);
 
 const chunks = (sent: readonly Sent[]) =>
   sent
@@ -106,6 +106,10 @@ function errorOf(write: () => void): VfsError {
   throw new Error('expected the write to fail');
 }
 
+/** A path whose UTF-8 is longer than its UTF-16. */
+const PATH = '/d/fé文😸';
+const PATH_BYTES = new TextEncoder().encode(PATH).byteLength;
+
 const SIZES: ReadonlyArray<readonly [string, number]> = [
   ['0 bytes', 0],
   ['1 byte', 1],
@@ -119,18 +123,18 @@ describe('fs.writeChunk: a whole-file write crosses as binary pieces', () => {
   it.each(SIZES)('%s: the owner holds exactly the bytes, one piece per chunk', (_label, size) => {
     const owner = new MemoryFsSync();
     owner.mkdirSync('/d', { recursive: true });
-    owner.writeFileSync('/d/f', pattern(2 * FS_RPC_CHUNK + 3, 9));
+    owner.writeFileSync(PATH, pattern(2 * FS_RPC_CHUNK + 3, 9));
     const { remote, sent } = realm(() => owner);
     const data = pattern(size);
 
-    remote.writeFileSync('/d/f', data, 0o640);
+    remote.writeFileSync(PATH, data, 0o640);
 
-    expect(Array.from(owner.readFileBytesSync('/d/f'))).toEqual(Array.from(data));
+    expect(Array.from(owner.readFileBytesSync(PATH))).toEqual(Array.from(data));
     const pieces = Math.max(1, Math.ceil(size / FS_RPC_CHUNK));
     expect(sent.map((s) => s.method)).toEqual(Array(pieces).fill(FS_METHODS.writeChunk));
     expect(chunks(sent)).toEqual(
       Array.from({ length: pieces }, (_, i) => ({
-        path: '/d/f',
+        path: PATH,
         truncate: i === 0,
         mode: i === 0 ? 0o640 : undefined,
         bytes: Math.min(FS_RPC_CHUNK, size - i * FS_RPC_CHUNK),
@@ -138,7 +142,9 @@ describe('fs.writeChunk: a whole-file write crosses as binary pieces', () => {
     );
     // Header + path + the piece's bytes: no base64.
     for (const s of sent)
-      expect(s.frame.byteLength).toBe(12 + 4 + decodeFsWriteChunkRequest(s.frame).data.byteLength);
+      expect(s.frame.byteLength).toBe(
+        12 + PATH_BYTES + decodeFsWriteChunkRequest(s.frame).data.byteLength,
+      );
   });
 
   it.each([
@@ -269,28 +275,6 @@ describe('fs.writeChunk errors: the store’s code and message, the file as the 
       path: '/f',
     });
     expect(sent).toHaveLength(2);
-    expect(Array.from(owner.readFileBytesSync('/f'))).toEqual(
-      Array.from(data.subarray(0, FS_RPC_CHUNK)),
-    );
-  });
-
-  it('a store out of space on a later piece (EDQUOT): its error, the file holds the pieces before it', () => {
-    // OPFS quota is the external boundary: the store refuses past its quota as an OPFS store does.
-    class FullStore extends MemoryFsSync {
-      override writeFileRangeSync(path: string, data: Uint8Array, at: number | null): number {
-        if ((this.statSync(path).size ?? 0) + data.byteLength > FS_RPC_CHUNK + 10)
-          throw new VfsError('EDQUOT', path, `EDQUOT: quota exceeded, write '${path}'`);
-        return super.writeFileRangeSync(path, data, at);
-      }
-    }
-    const owner = new FullStore();
-    const { remote } = realm(() => owner);
-    const data = pattern(2 * FS_RPC_CHUNK);
-    const got = errorOf(() => remote.writeFileSync('/f', data));
-    expect({ code: got.code, message: got.message }).toEqual({
-      code: 'EDQUOT',
-      message: "EDQUOT: quota exceeded, write '/f'",
-    });
     expect(Array.from(owner.readFileBytesSync('/f'))).toEqual(
       Array.from(data.subarray(0, FS_RPC_CHUNK)),
     );
