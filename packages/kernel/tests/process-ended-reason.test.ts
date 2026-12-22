@@ -41,6 +41,12 @@ it('the first end after a guest replaced the intrinsics still aborts with the sa
   expect(other).toBe(reason);
   expect(Object.keys(reason)).toEqual(['name']);
   expect(Reflect.ownKeys(reason)).toEqual(['stack', 'message', 'name']);
+  expect(Object.getOwnPropertyDescriptor(reason, 'name')).toEqual({
+    value: 'AbortError',
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
   expect([reason.name, reason.message, reason.stack]).toEqual([
     'AbortError',
     'This operation was aborted',

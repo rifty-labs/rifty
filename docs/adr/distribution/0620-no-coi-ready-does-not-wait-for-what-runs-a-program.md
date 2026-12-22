@@ -86,9 +86,11 @@ Hazards found on the way:
   `ProcessManager`, `./internal` re-exports Worker stdio; bundlers place code by file, so either put
   them in the start chunk though no process exists before a program. They evaluate with the runner,
   before Node's globals install (above), and install there what nothing reaches between `ready` and
-  the runner: the `process.*` sync handlers (callers: children, which only a program spawns);
-  `kernel-hooks.ts`'s `message` guard for a kernel `init` (posted only by `spawnKernelWorker`, to its
-  own Worker); `worker-process.ts` still captures the host's `setTimeout`. Stock start set −29.6 KB
+  the runner: `globalProcessManager` and the `process.*` sync handlers (callers: children, which
+  only a program spawns); `kernel-hooks.ts`'s `message` guard for a kernel `init` (posted only by
+  `spawnKernelWorker`, to its own Worker). Captures still precede Node's globals and guest code:
+  `worker-process.ts` the host's `setTimeout`, `worker-stdin.ts` `Uint8Array.prototype.slice` and
+  `Reflect.apply`. Stock start set −29.6 KB
   min / −8.4 gzip, same files per stage (bench, packed consumer, workbench `dist/assets`). A host
   loading kernel's `dist` unbundled gets 1–3 files more per entry closure (the new entry splits
   chunks; kernel changelog): accepted, the shipped sandbox is bundled.
