@@ -347,6 +347,8 @@ JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on
 Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
 fails (`exportNames.has is not a function`).
 
+**Shell and git evaluate at a first `sh`** (PR #1001 review r1, 2026-12-22, code read): the Node Worker no longer loads `Shell`, its commands, `packages/git` and isomorphic-git's deps (`get-intrinsic`, `call-bind`, `buffer@6`) at start, only when the guest first runs `sh` (`exec`, `execSync`, a `.sh` file); a guest that replaced intrinsics before that hands them to those modules' load-time captures. Declared, no fix.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
