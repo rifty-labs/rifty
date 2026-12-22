@@ -229,7 +229,7 @@ describe('fs.writeChunk errors: the store’s code and message, the file as the 
 
   it('the parent removed after the first piece: the next one is ENOENT, nothing after it', () => {
     const owner = new MemoryFsSync();
-    owner.mkdirSync('/d');
+    owner.mkdirSync('/d', {});
     let pieces = 0;
     const { remote, sent } = realm(() => owner, {
       between: (method) => {
@@ -278,7 +278,7 @@ describe('fs.writeChunk errors: the store’s code and message, the file as the 
     // OPFS quota is the external boundary: the store refuses past its quota as an OPFS store does.
     class FullStore extends MemoryFsSync {
       override writeFileRangeSync(path: string, data: Uint8Array, at: number | null): number {
-        if (this.statSync(path).size + data.byteLength > FS_RPC_CHUNK + 10)
+        if ((this.statSync(path).size ?? 0) + data.byteLength > FS_RPC_CHUNK + 10)
           throw new VfsError('EDQUOT', path, `EDQUOT: quota exceeded, write '${path}'`);
         return super.writeFileRangeSync(path, data, at);
       }
@@ -328,7 +328,7 @@ describe('fs.writeChunk relayed through a parent (nested worker_threads)', () =>
 
   it("a mid-file ENOENT reaches the child with the owner store's code and message", () => {
     const owner = new MemoryFsSync();
-    owner.mkdirSync('/d');
+    owner.mkdirSync('/d', {});
     let pieces = 0;
     const { child } = chain(owner, (method) => {
       if (method === FS_METHODS.writeChunk && ++pieces === 1)
@@ -384,7 +384,7 @@ function frame(head: number, pathLength: number, path: string, size = 0, pathByt
 
 function ENOENT_SETUP(_fs: MemoryFsSync): void {}
 function DIR_SETUP(fs: MemoryFsSync): void {
-  fs.mkdirSync('/dir');
+  fs.mkdirSync('/dir', {});
 }
 function FILE_SETUP(fs: MemoryFsSync): void {
   fs.writeFileSync('/file', new Uint8Array([1]));
