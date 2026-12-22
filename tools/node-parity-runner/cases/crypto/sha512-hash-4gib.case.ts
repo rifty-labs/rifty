@@ -7,8 +7,8 @@ import type { ParityCase } from '../../src/types.ts';
  * Not in the isolate test: 4 GiB per run. Untouched pages stay unbacked (RSS ~0.1 GB).
  */
 const c: ParityCase = {
-  // Drain runs from launch: the hash alone takes ~14 s here (Node ~6.5 s), 2026-12-23, i5-13600KF.
-  drainCapMs: 60_000,
+  // Sync, no handle: the drain cap is never read. The oracle spawns after rifty's ~14 s hash
+  // (`runInNode` awaits fs first), so its 30 s timer covers Node's ~7 s only (2026-12-23).
   code: `
     const crypto = require('node:crypto');
     const n = 2 ** 32 + 200;

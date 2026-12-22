@@ -8,6 +8,8 @@
  * Exports `m` (memory, 1 page) and `c(n)`: compress the n 128-byte blocks at DATA into H.
  * Layout (i64 little-endian): H 0..63, K 64..703 (seeded by the caller), W 704..1343, DATA 2048..
  */
+import { pathToFileURL } from 'node:url';
+
 const DATA = 2048;
 
 const uleb = (value) => {
@@ -151,6 +153,6 @@ export function sha512Wasm() {
   ]);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(Buffer.from(sha512Wasm()).toString('hex'));
 }
