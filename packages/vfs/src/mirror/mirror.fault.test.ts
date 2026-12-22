@@ -1,11 +1,13 @@
 /**
  * ADR-0628 under concurrency (fault-classes: cache/concurrency): real Worker threads read while the
- * owner writes through a log of 4 KiB / 8 KiB, compacting every few writes. A read made after the
- * owner's write returned sees it; no reader goes back in time or sees half an operation.
+ * owner writes, compacting every few writes (8 KiB log) or turning the mirror off mid-run (4 KiB).
+ * A read made after the owner's write returned sees it; no reader goes back in time or sees half an
+ * operation.
  */
 import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import { MemoryFsSync } from '../sync-mirror.ts';
+import { STATE } from './log.ts';
 import { ShmMirrorPublisher } from './publisher.ts';
 
 interface ReaderReport {
@@ -30,9 +32,14 @@ function report(worker: Worker): Promise<ReaderReport> {
 }
 
 describe('mirror readers in Worker threads', () => {
-  it.each([4096, 8192])(
-    'see every finished write and never a torn state (%i-byte log)',
-    async (bytes) => {
+  // 8 KiB: the tree (≤ 2.8 KB) stays under half the log, compacting every few writes. 4 KiB: it
+  // outgrows half the log once /r/d holds its window, so the mirror turns off under the readers.
+  it.each([
+    [8192, true],
+    [4096, false],
+  ])(
+    'see every finished write and never a torn state (%i-byte log, stays on: %s)',
+    async (bytes, staysOn) => {
       const store = new MemoryFsSync();
       store.mkdirSync('/r/d', { recursive: true });
       store.writeFileSync('/r/c', new Uint8Array(0));
@@ -63,8 +70,9 @@ describe('mirror readers in Worker threads', () => {
         for (const result of results) {
           expect(result.errors).toEqual([]);
           expect(result.local).toBeGreaterThan(0);
-          expect(result.listed).toBeGreaterThan(0);
+          if (staysOn) expect(result.listed).toBeGreaterThan(0);
         }
+        expect(new Int32Array(publisher.buffer, 0, 4)[STATE]).toBe(staysOn ? 1 : 0);
       } finally {
         Atomics.store(shared, 1, 1);
         await Promise.all(workers.map((worker) => worker.terminate()));
