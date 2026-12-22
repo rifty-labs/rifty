@@ -115,6 +115,14 @@ export function installRuntimeJsFsHandlers(
     FS_METHODS.writeChunk,
     (p): null | Promise<null> => {
       const { path, truncate, mode, data } = p as FsWriteChunkRequest;
+      // Binary only: a JSON request skips `decodeFsWriteChunkRequest`; refused before the guard.
+      if (
+        typeof path !== 'string' ||
+        typeof truncate !== 'boolean' ||
+        (mode !== undefined && typeof mode !== 'number') ||
+        !(data instanceof Uint8Array)
+      )
+        throw new TypeError('fs.writeChunk: request must be a binary body');
       return applyMutation(mutationGuard, { kind: 'write', path }, () => {
         const vfs = getVfs();
         if (truncate || !vfs.existsSync(path)) vfs.writeFileSync(path, data, mode);

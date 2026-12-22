@@ -375,6 +375,43 @@ describe('fs.writeChunk frame validation', () => {
     ).toThrow(message);
     expect([write.mock.calls.length, range.mock.calls.length]).toEqual([0, 0]);
   });
+
+  // `fs.writeChunk` is binary only: a JSON request skips the body decoder and is refused before the
+  // guard, as main's JSON handler refused a malformed one.
+  it.each([
+    [
+      'the old JSON shape {path, b64, truncate}',
+      { path: '/f', b64: 'QUJD', offset: 0, truncate: true },
+    ],
+    [
+      'a path not a string',
+      { path: 5, truncate: true, mode: undefined, data: new Uint8Array([9]) },
+    ],
+    ['data not bytes', { path: '/f', truncate: true, mode: undefined, data: [9] }],
+    [
+      'truncate not a boolean',
+      { path: '/f', truncate: 1, mode: undefined, data: new Uint8Array([9]) },
+    ],
+    ['mode not a number', { path: '/f', truncate: true, mode: '644', data: new Uint8Array([9]) }],
+  ])('refuses a JSON request with %s: TypeError, guard and file untouched', (_label, payload) => {
+    const owner = new MemoryFsSync();
+    owner.writeFileSync('/f', new Uint8Array([1, 2, 3]));
+    const intents: unknown[] = [];
+    const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
+    installRuntimeJsFsHandlers(
+      dispatcher,
+      () => owner,
+      (batch, apply) => {
+        intents.push(...batch);
+        return apply();
+      },
+    );
+    expect(() => dispatcher.dispatch({ method: FS_METHODS.writeChunk, payload })).toThrow(
+      TypeError,
+    );
+    expect(intents).toEqual([]);
+    expect(Array.from(owner.readFileBytesSync('/f'))).toEqual([1, 2, 3]);
+  });
 });
 
 /** A raw `fs.writeChunk` body; `pathByte` replaces the path's first byte. */
