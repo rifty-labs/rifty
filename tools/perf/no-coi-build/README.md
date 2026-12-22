@@ -22,6 +22,7 @@ Each route runs on memory and OPFS storage: four scenarios, `<route> · <storage
 flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
 pnpm bench:no-coi-build report <file>             # its tables
 pnpm bench:no-coi-build report <base> <head>      # the difference
+pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage <memory|opfs> --out <file>  # boot: §"Not slower"
 ```
 
 Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
@@ -32,15 +33,44 @@ Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
 
 ## "Not slower"
 
-Build base and head once each, then run them alternately in one session, at least 10 pairs. Per time
-row, take the head/base ratio of each pair:
+Base and head are built once each (`pnpm build:libs` in each tree) and run alternately in one
+session, under `/tmp/rifty-heavy.lock`. Per time row, take the head/base ratio of each pair:
 
-- the median ratio is above 1.05: fail, whatever the ranges do;
+- the median ratio is above 1.05: fail;
 - it is at or under 1.05, but the quartiles of the ratios lie on both sides of 1.05: more pairs;
 - otherwise: not slower.
 
-The tool does not do this yet: `run` measures one tree and rebuilds it each time, and `report` cannot
-know whether two files were taken alternately.
+The reading plan is fixed before the first pair: a row is read only at 10, 15, 20 and 25 pairs
+counted (boot: quiet pairs); its verdict is the first reading that is not "more pairs"; the series
+stops when every row has one, at the latest at 25 pairs taken, and a row still asking for more there
+has no verdict. Nothing is dropped for its ratio, the
+threshold is never raised. Each tree's `dist` is hashed before the first pair and after the last: a
+series whose hashes differ is void. Keep the record where a reboot does not delete it (not `/tmp`).
+
+**Boot** is ~150–200 ms, one run per side spreads ±10 ms: a single run cannot resolve 5%. It is
+decided by boot pairs:
+
+```sh
+flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage memory --out <file>
+```
+
+- A pair is 5 boot-only runs per side, run by run in the order base, head, base2; base2 is the base
+  tree again, the control. A side's value is the median of its 5. Every run is the bench's: a fresh
+  profile and server, localhost, up to ready.
+- Quiet: load1 ≤ 4 before and after the pair, `uptime` recorded. Before a pair the command waits at
+  most 5 min for load1 ≤ 3.5. A pair that is not quiet is kept in the record and not counted.
+- The readings give head/base and base2/base quartiles side by side: a control far from 1 says the
+  machine, not the code, moved.
+- Both sides are bundled with this checkout's `consumer/` and esbuild from the trees' `dist`: only
+  the packages differ. The command builds nothing.
+- The record (`--out`, written after every pair): the plan, each tree's commit and hashes, every pair
+  with its loads, `uptime` and runs, the readings at each checkpoint, the verdict (`not slower`,
+  `fail`, `undecided` at the cap, `void`). The command ends with its tables.
+
+**Apply, install and build** keep ordinary pairs: one `run` per side, alternately, one row per step,
+the same plan and hashes. The tool does not take these: `run` measures one tree and rebuilds it each
+time, and `report` cannot know whether two files were taken alternately. Never take a series on a
+tree something else may rebuild meanwhile (`docs/process/traps.md` no-coi-bench-dist-rebuilt).
 
 ## What a number is
 
@@ -67,10 +97,10 @@ know whether two files were taken alternately.
 - **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and
   `buildMs` around the SDK call.
   Every run has a fresh browser profile on disk and an empty HTTP cache.
-- **within spread**: the runs of base and head overlap, so the difference is not given. It proves
-  neither a gain nor "not slower", and more rounds only widen the ranges. Ranges of 5 runs part by
-  chance in about 1 row of 100, of 3 runs in 1 of 10; a machine that got busier between the two
-  files parts them too.
+- **within spread**: in `report`, the runs of base and head overlap, so the difference is not
+  given. It proves neither a gain nor "not slower" (only pairs do), and more rounds only widen the
+  ranges. Ranges of 5 runs part by chance in about 1 row of 100, of 3 runs in 1 of 10; a machine
+  that got busier between the two files parts them too.
 - **Networks**: `localhost`, and `fast-4g` (165 ms per request, 1,012,500 B/s shared by everything,
   the registry and the snapshot included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
   disk cache (`node_modules/.cache/rifty-no-coi-build`): npm's speed is not measured. Package

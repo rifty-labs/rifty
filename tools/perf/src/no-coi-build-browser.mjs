@@ -90,7 +90,8 @@ async function attachCdp(profileDir, trace) {
 
 /**
  * `route` 'snapshot' (apply `snapshot` `{ assetUrl, snapshotId, templateId }`, write the sources) |
- * 'install' (write, `npm install`); then `vite build`. `persistence` 'ephemeral' | 'required'.
+ * 'install' (write, `npm install`); then `vite build`. 'boot': ready, nothing after it.
+ * `persistence` 'ephemeral' | 'required'.
  * `trace` pauses every realm at start to see all it loads: its times are not times. Resolves with
  * what happened; a failed step rejects.
  */
@@ -120,6 +121,12 @@ export async function runScenario({ server, project, route, snapshot, persistenc
       if (response.headers()[header] !== undefined) throw new Error(`the page was sent ${header}`);
     }
     const { bootMs, readyAt } = await call('boot');
+    if (route === 'boot') {
+      const browserVersion = await cdp.version();
+      cdp.close();
+      if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
+      return { time: { bootMs }, browserVersion };
+    }
     const afterBoot = await memory();
     const steps = {};
     if (route === 'snapshot') {
