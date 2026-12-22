@@ -100,5 +100,8 @@ Hazards found on the way:
   reason cost 1.3 ms in the 55 KB start chunk, 22 ms in the 885 KB runner chunk (owner and each
   child), which localhost OPFS `ready` waits for (boot 1.060 of base). The reason is now made at the
   first same-realm end, from io's load-time `primordials` (that end may follow guest code), stack
-  fixed text; the end costs no source positions more than base's. Rows `rpc-handlers-rest.test.ts`,
+  fixed text. Traced, owner/child medians: none in kernel code while it evaluates (base 1.30/1.26
+  ms); after module evaluation, first end included, 3.19/2.73 ms, base 3.11/2.67. A first end under
+  a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
+  before guest code). Rows `rpc-handlers-rest.test.ts`,
   `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
