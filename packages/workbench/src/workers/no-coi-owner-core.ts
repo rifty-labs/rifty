@@ -1,4 +1,4 @@
-import { getKernelHandlers } from '@riftydev/kernel/internal';
+import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
