@@ -1,0 +1,1 @@
+- A whole-file write from a child realm (`fs.writeFileSync`, `fs.promises.writeFile` and every truncating write over the sync bridge) sends its bytes to the store owner as binary `fs.writeChunk` pieces, no longer base64 in JSON: same pieces (≤ `FS_RPC_CHUNK`), same order, same files, modes and errors, on the direct and the relayed (nested `worker_threads`) route.

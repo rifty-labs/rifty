@@ -132,7 +132,10 @@ describe('ADR-0366 SyncRpcFsSync binary request route', () => {
         method: 'fs.readChunk',
         payload: rangePayload('/large', FS_RPC_CHUNK, 1),
       },
-      { method: 'fs.writeChunk', payload: writeChunkPayload('/write', Number.NaN, new Uint8Array(0)) },
+      {
+        method: 'fs.writeChunk',
+        payload: writeChunkPayload('/write', Number.NaN, new Uint8Array(0)),
+      },
     ]);
     expect(jsonCalls.map(({ method }) => method)).toEqual([
       'fs.readdir',

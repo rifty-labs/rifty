@@ -4,6 +4,7 @@ import {
   type SyncRpcReply,
   createSabRing,
   decodeReply,
+  encodeBinaryRequest,
   encodeRequest,
 } from '@riftydev/kernel';
 import { planAppliedShadowSubstitutions } from '@riftydev/npm-client/internal';
@@ -48,8 +49,17 @@ const FS_METHODS = {
   rename: 'fs.rename',
 } as const;
 
-function base64(text: string): string {
-  return btoa(text);
+/** A whole-file `fs.writeChunk` body: f64LE NaN (first piece, no mode) + u32LE path length + path + bytes. */
+function firstChunk(path: string, text: string): Uint8Array {
+  const pathBytes = enc.encode(path);
+  const data = enc.encode(text);
+  const body = new Uint8Array(12 + pathBytes.length + data.length);
+  const view = new DataView(body.buffer);
+  view.setFloat64(0, Number.NaN, true);
+  view.setUint32(8, pathBytes.length, true);
+  body.set(pathBytes, 12);
+  body.set(data, 12 + pathBytes.length);
+  return body;
 }
 
 function mutationExecutor(
@@ -125,7 +135,11 @@ async function roundTrip(
 ): Promise<SyncRpcReply> {
   const { sab, ring } = createSabRing({ payloadCapacity: 2_048 });
   const caller = SabRing.attach(sab, 2_048);
-  caller.writeRequest(encodeRequest({ method, payload }));
+  caller.writeRequest(
+    payload instanceof Uint8Array
+      ? encodeBinaryRequest(method, payload)
+      : encodeRequest({ method, payload }),
+  );
   dispatcher.pumpOnce(ring);
   return decodeReply(await caller.waitReplyAsync(5_000));
 }
@@ -319,12 +333,7 @@ describe('owner sync runtime package mutation guard', () => {
     const path = `${ROOT}/package.json`;
     const text = '{"name":"changed"}\n';
 
-    const reply = await roundTrip(dispatcher, FS_METHODS.writeChunk, {
-      path,
-      b64: base64(text),
-      offset: 0,
-      truncate: true,
-    });
+    const reply = await roundTrip(dispatcher, FS_METHODS.writeChunk, firstChunk(path, text));
 
     expect(reply).toEqual({ ok: true, value: null });
     expect(dec.decode(owner.readFileBytesSync(path))).toBe(text);
@@ -337,12 +346,7 @@ describe('owner sync runtime package mutation guard', () => {
     const { owner, stamps, dispatcher } = await harness();
     const path = `${ROOT}/node_modules/pkg/index.js`;
 
-    const reply = await roundTrip(dispatcher, FS_METHODS.writeChunk, {
-      path,
-      b64: base64('changed'),
-      offset: 0,
-      truncate: true,
-    });
+    const reply = await roundTrip(dispatcher, FS_METHODS.writeChunk, firstChunk(path, 'changed'));
 
     expect(reply).toEqual({ ok: true, value: null });
     expect(dec.decode(owner.readFileBytesSync(path))).toBe('changed');
@@ -371,12 +375,11 @@ describe('owner sync runtime package mutation guard', () => {
   it('leaves an unrelated child path synchronous with package trust unchanged', async () => {
     const { owner, stamps, dispatcher } = await harness();
 
-    const reply = await roundTrip(dispatcher, FS_METHODS.writeChunk, {
-      path: '/outside.txt',
-      b64: base64('outside'),
-      offset: 0,
-      truncate: true,
-    });
+    const reply = await roundTrip(
+      dispatcher,
+      FS_METHODS.writeChunk,
+      firstChunk('/outside.txt', 'outside'),
+    );
 
     expect(reply).toEqual({ ok: true, value: null });
     expect(dec.decode(owner.readFileBytesSync('/outside.txt'))).toBe('outside');
@@ -397,12 +400,11 @@ describe('owner sync runtime package mutation guard', () => {
     await installStart;
 
     let writeSettled = false;
-    const write = roundTrip(dispatcher, FS_METHODS.writeChunk, {
-      path: `${ROOT}/node_modules/pkg/index.js`,
-      b64: base64('after-install'),
-      offset: 0,
-      truncate: true,
-    }).then((reply) => {
+    const write = roundTrip(
+      dispatcher,
+      FS_METHODS.writeChunk,
+      firstChunk(`${ROOT}/node_modules/pkg/index.js`, 'after-install'),
+    ).then((reply) => {
       writeSettled = true;
       return reply;
     });
