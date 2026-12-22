@@ -2,7 +2,7 @@
  * `@riftydev/io/internal/primitives`: io's root less Node's stream stack (`streams/host.ts`, whose
  * load builds the root stream core). The no-COI owner's start graph imports this, so the stream
  * stack comes with what runs a program (ADR-0620); bundlers place code by file, so one root import
- * there would put it back before ready. Same modules, in the root's order; the root keeps them all.
+ * there would put it back before ready. The root re-exports this module and adds the streams.
  */
 
 export { NotImplementedError } from './errors.ts';
