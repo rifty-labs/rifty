@@ -97,8 +97,8 @@ Hazards found on the way:
 - Hazard (same PR): what moves into the runner must not make an error while it evaluates. V8 keeps no
   source positions for lazily compiled code; an error made under a module's top-level frame has it
   re-parse that whole file (`V8.CollectSourcePositions`). `process-manager.ts`'s module-level abort
-  reason cost 1.4 ms in the 55 KB start chunk, 21 ms in the 885 KB runner chunk, which localhost OPFS
-  `ready` waits for (boot 1.060 of base). The reason is now made at the first same-realm end, from
-  io's load-time `primordials` (that end may follow guest code), stack fixed text; rows
-  `rpc-handlers-rest.test.ts`, `tests/process-ended-reason.test.ts`. OPFS boot 1.000, memory 0.964
-  of base (at `4ec29a5fd`).
+  reason cost 1.3 ms in the 55 KB start chunk, 22 ms in the 885 KB runner chunk (owner and each
+  child), which localhost OPFS `ready` waits for (boot 1.060 of base). The reason is now made at the
+  first same-realm end, from io's load-time `primordials` (that end may follow guest code), stack
+  fixed text; the end costs no source positions more than base's. Rows `rpc-handlers-rest.test.ts`,
+  `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
