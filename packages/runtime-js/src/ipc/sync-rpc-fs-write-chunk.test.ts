@@ -331,7 +331,7 @@ describe('fs.writeChunk relayed through a parent (nested worker_threads)', () =>
   });
 });
 
-describe('fs.writeChunk: a path with a lone surrogate names the file every other call names', () => {
+describe('fs.writeChunk: a path with a lone surrogate names the file rename and rm name (JSON requests)', () => {
   // An emoji cut in half: the write reaches the same name a later rename asks for (as the JSON request did).
   const CUT = '/tmp😸'.slice(0, -1);
 
