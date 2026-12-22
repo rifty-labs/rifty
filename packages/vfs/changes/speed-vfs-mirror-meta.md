@@ -1,0 +1,1 @@
+- Metadata mirror (ADR-0628): `ShmMirrorPublisher` wraps the owner's store and publishes each mutation's metadata into one `SharedArrayBuffer` before the call returns; `mirrorReads` answers `exists`/`stat`/`statOrNull`/`lstat`/`readdir`/`readlink`/`realpath` from it exactly as the store would, handing every other call to the owner.

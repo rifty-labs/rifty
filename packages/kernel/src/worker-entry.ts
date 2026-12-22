@@ -146,6 +146,8 @@ export interface WorkerSpawnSpec {
    * so a desynced capacity fails loudly instead of reading the wrong slot.
    */
   readonly payloadCapacity?: number;
+  /** Owner-published VFS metadata mirror (ADR-0628); absent without shared memory. */
+  readonly vfsMirror?: SharedArrayBuffer;
   readonly pid: number;
   readonly ppid: number;
   /** This process's guest caller also owns its physical Worker (ADR-0548). */

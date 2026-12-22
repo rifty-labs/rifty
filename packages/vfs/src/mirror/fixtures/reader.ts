@@ -1,0 +1,39 @@
+// A guest Worker's reads (ADR-0628 fault test): loops until told to stop, checks what it sees.
+import { parentPort, workerData } from 'node:worker_threads';
+import { ShmMirrorClient } from '../client.ts';
+
+const { buffer, flags } = workerData as { buffer: SharedArrayBuffer; flags: SharedArrayBuffer };
+const client = new ShmMirrorClient(buffer);
+// [0] size of /r/c the owner finished writing, [1] stop.
+const shared = new Int32Array(flags);
+const errors: string[] = [];
+let local = 0;
+let declined = 0;
+let last = -1;
+parentPort?.postMessage('ready');
+while (Atomics.load(shared, 1) === 0 && errors.length < 5) {
+  const written = Atomics.load(shared, 0);
+  try {
+    const stat = client.lstatSync('/r/c');
+    if (stat === undefined) declined++;
+    else {
+      local++;
+      const size = stat.size ?? -1;
+      if (size < written) errors.push(`read ${size} after the owner wrote ${written}`);
+      if (size < last) errors.push(`went back from ${last} to ${size}`);
+      last = size;
+    }
+    const names = client.readdirSync('/r/d')?.map((entry) => Number(entry.name));
+    if (names !== undefined && names.length > 0) {
+      names.sort((a, b) => a - b);
+      const first = names[0] as number;
+      if (names.some((name, i) => name !== first + i)) errors.push(`torn listing ${names}`);
+    }
+    const top = client.readdirSync('/r')?.map((entry) => entry.name);
+    if (top !== undefined && top.includes('m') === top.includes('n'))
+      errors.push(`moved dir in both or neither place: ${top}`);
+  } catch (error) {
+    errors.push(String(error));
+  }
+}
+parentPort?.postMessage({ local, declined, errors });

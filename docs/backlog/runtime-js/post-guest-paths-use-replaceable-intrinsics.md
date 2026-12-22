@@ -347,6 +347,10 @@ JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on
 Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
 fails (`exportNames.has is not a function`).
 
+**VFS metadata mirror** (ADR-0628, PR speed-vfs-mirror-meta): a COI guest that replaces `Worker.prototype.postMessage`
+before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included (as `syncRing`), and can write fake
+metadata its project's other Workers read; contents and mutations stay owner-checked.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

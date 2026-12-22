@@ -68,5 +68,7 @@ export { assertReadWindow, NotImplementedError, VfsError } from '../errors.ts';
 export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
 export { guardVfsMutations } from '../mutation-intent.ts';
 
+export { mirrorReads } from '../mirror/client.ts';
+export { ShmMirrorPublisher } from '../mirror/publisher.ts';
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';

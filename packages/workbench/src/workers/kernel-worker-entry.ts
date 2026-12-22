@@ -47,6 +47,7 @@ import {
   nodeFetch,
 } from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
+import { adoptGuestVfsMirror } from './guest-vfs-mirror.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 
 // Every child realm starts here. The owner, node and dev-server entries it then loads add net and sqlite.
@@ -63,6 +64,7 @@ registerBuiltins([
 setKernelPreEntryHook((spec) => {
   const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;
   if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
+  else adoptGuestVfsMirror(spec);
   const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
   return installNodeRuntime(spec, nodeFetch, devServer ? 'node' : undefined);
 });

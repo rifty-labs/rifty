@@ -6,10 +6,17 @@ import {
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
+import { inheritVfsMirror } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import {
+  LinkResolvingFsSync,
+  ShmMirrorPublisher,
+  dirname,
+  setSyncMirror,
+  syncStore,
+} from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
@@ -302,9 +309,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
+  // ADR-0628: with shared memory every store mutation publishes metadata for guest Workers.
+  const mirror = globalThis.crossOriginIsolated ? new ShmMirrorPublisher(syncStore()) : null;
+  inheritVfsMirror(mirror?.buffer ?? null);
   // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
-    syncStore(),
+    mirror ?? syncStore(),
     { initialRoots: ['/', '/.rifty'] },
   );
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
@@ -516,6 +526,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
           const image = await fetchNpmImage(url, signal, base);
           mounted.mount(npmMount(authority, image, base));
+          mirror?.resync();
         });
       },
     };
@@ -540,6 +551,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       try {
         const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
         terminalFs = npm?.fs ?? authority;
+        mirror?.cover(dirname(projectRoot), terminalFs);
         const composition = await createWorkbenchProjectComposition({
           createVfs: () =>
             createWorkbenchProjectVfs({
@@ -596,6 +608,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         runtime = composition.runtime;
         projectVfs = composition.vfs;
       } catch (error) {
+        mirror?.uncover();
         activeProjectRoot = null;
         throw error;
       }
@@ -642,6 +655,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
               failures.push(outcome.reason);
             }
           }
+          mirror?.uncover();
           activeProjectRoot = null;
           if (failures.length === 1) throw failures[0];
           throw new AggregateError(
@@ -666,6 +680,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         },
         async close() {
           const failures: unknown[] = [];
+          mirror?.uncover();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {
