@@ -185,21 +185,32 @@ export function decodeFsWriteRangeRequest(payload: Uint8Array): FsWriteRangeRequ
   return { path, position: at === -1 ? null : at, data };
 }
 
-/** `fs.writeChunk`: head -1 = a later piece (appends); else the first piece's create mode, NaN = none. */
+/**
+ * `fs.writeChunk`: head -1 = a later piece (appends); else the first piece's create mode, NaN = none.
+ * The path is a JSON string: a lone surrogate names the file the JSON requests (rename, rm) name.
+ */
 export function encodeFsWriteChunkRequest(
   path: string,
   data: Uint8Array,
   first: boolean,
   mode: number | undefined,
 ): Uint8Array {
-  return encodeWrite(path, data, first ? (mode ?? Number.NaN) : -1);
+  return encodeWrite(JSON.stringify(path), data, first ? (mode ?? Number.NaN) : -1);
 }
 
 export function decodeFsWriteChunkRequest(payload: Uint8Array): FsWriteChunkRequest {
-  const { head, path, data } = decodeWrite(payload);
+  const { head, path: text, data } = decodeWrite(payload);
   if (head !== -1 && !Number.isNaN(head) && head >>> 0 !== head) {
     throw new TypeError(`fs binary write chunk head must be -1, NaN or a uint32 mode; got ${head}`);
   }
+  let path: unknown;
+  try {
+    path = JSON.parse(text);
+  } catch {
+    path = undefined;
+  }
+  if (typeof path !== 'string')
+    throw new TypeError('fs binary write chunk path must be a JSON string');
   return { path, truncate: head !== -1, mode: head >= 0 ? head : undefined, data };
 }
 

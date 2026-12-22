@@ -26,9 +26,9 @@ function rangePayload(path: string, offset: number, length: number): Uint8Array 
   return payload;
 }
 
-/** `fs.writeChunk`: f64LE head (-1 = a later piece; else the first, its mode, NaN = none) + u32LE path length + path + bytes. */
+/** `fs.writeChunk`: f64LE head (-1 = a later piece; else the first, its mode, NaN = none) + u32LE path length + path as a JSON string + bytes. */
 function writeChunkPayload(path: string, head: number, data: Uint8Array): Uint8Array {
-  const pathBytes = pathPayload(path);
+  const pathBytes = pathPayload(JSON.stringify(path));
   const payload = new Uint8Array(12 + pathBytes.length + data.length);
   const view = new DataView(payload.buffer);
   view.setFloat64(0, head, true);

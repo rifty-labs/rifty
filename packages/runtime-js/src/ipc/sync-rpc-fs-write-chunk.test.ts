@@ -106,9 +106,9 @@ function errorOf(write: () => void): VfsError {
   throw new Error('expected the write to fail');
 }
 
-/** A path whose UTF-8 is longer than its UTF-16. */
+/** A path whose UTF-8 is longer than its UTF-16; it crosses as a JSON string. */
 const PATH = '/d/fé文😸';
-const PATH_BYTES = new TextEncoder().encode(PATH).byteLength;
+const PATH_BYTES = new TextEncoder().encode(JSON.stringify(PATH)).byteLength;
 
 const SIZES: ReadonlyArray<readonly [string, number]> = [
   ['0 bytes', 0],
@@ -331,12 +331,35 @@ describe('fs.writeChunk relayed through a parent (nested worker_threads)', () =>
   });
 });
 
+describe('fs.writeChunk: a path with a lone surrogate names the file every other call names', () => {
+  // An emoji cut in half: the write reaches the same name a later rename asks for (as the JSON request did).
+  const CUT = '/tmp😸'.slice(0, -1);
+
+  // Relayed, a later piece goes on as `fs.exists` + `fs.writeRange` (UTF-8 paths, as on main):
+  // `backlog/runtime-js/fs-path-lone-surrogate-not-node`; one piece here.
+  it.each([
+    ['direct', (owner: MemoryFsSync) => realm(() => owner).remote, FS_RPC_CHUNK + 9],
+    ['relayed', (owner: MemoryFsSync) => realm(() => realm(() => owner).remote).remote, 9],
+  ])('%s: stage, rename in, overwrite, rename out: the new bytes', (_label, remoteOf, size) => {
+    const owner = new MemoryFsSync();
+    const remote = remoteOf(owner);
+    const data = pattern(size);
+    remote.writeFileSync('/stage', new TextEncoder().encode('old'));
+    remote.renameSync('/stage', CUT);
+    remote.writeFileSync(CUT, data);
+    remote.renameSync(CUT, '/save');
+    expect(Array.from(owner.readFileBytesSync('/save'))).toEqual(Array.from(data));
+    expect(owner.readdirSync('/').map((e) => e.name)).toEqual(['save']);
+  });
+});
+
 describe('fs.writeChunk frame validation', () => {
   it.each([
     ['a short header', new Uint8Array(11), /12-byte header/],
     ['a path past the payload', frame(Number.NaN, 99, '/f'), /overruns/],
     ['a piece over FS_RPC_CHUNK', frame(-1, 2, '/f', FS_RPC_CHUNK + 1), /FS_RPC_CHUNK/],
     ['a path not UTF-8', frame(-1, 1, '\u0000', 0, 0xff), /UTF-8/],
+    ['a path not a JSON string', frame(-1, 2, '/f'), /JSON string/],
     ['head -2', frame(-2, 2, '/f'), /head/],
     ['head 1.5', frame(1.5, 2, '/f'), /head/],
     ['head Infinity', frame(Number.POSITIVE_INFINITY, 2, '/f'), /head/],

@@ -49,9 +49,9 @@ const FS_METHODS = {
   rename: 'fs.rename',
 } as const;
 
-/** A whole-file `fs.writeChunk` body: f64LE NaN (first piece, no mode) + u32LE path length + path + bytes. */
+/** A whole-file `fs.writeChunk` body: f64LE NaN (first piece, no mode) + u32LE path length + path as a JSON string + bytes. */
 function firstChunk(path: string, text: string): Uint8Array {
-  const pathBytes = enc.encode(path);
+  const pathBytes = enc.encode(JSON.stringify(path));
   const data = enc.encode(text);
   const body = new Uint8Array(12 + pathBytes.length + data.length);
   const view = new DataView(body.buffer);

@@ -23,13 +23,15 @@ Every call maps the path the same way: the file is `abc\uFFFD`, reached by eithe
 
 rifty, child realm over the sync bridge (`SyncRpcFsSync`): a request carried as JSON
 (`rename`, `rm`, `mkdir`, `readdir`, `lstat`, `realpath`, `symlink`, `chmod`, `utimes`, …:
-`callFs`) keeps the lone surrogate; one carried as a binary body (`exists`, `stat`,
-`readFileHead`, `readChunk`, `writeRange`, `fsync`; `writeChunk` since PR #1002) is UTF-8
-encoded with U+FFFD. On main a child's `writeFileSync(p)` then `readFileSync(p)`/`existsSync(p)`
-misses the file; after #1002 the write and read agree but `renameSync(p, …)` after the write is
-`ENOENT` (PR #1002 review, in-memory probe over the real builtins, dispatcher and `MemoryFsSync`).
-The owner realm (direct store) keeps the surrogate on every call: consistent, but `readdir` shows a
-name Node never produces.
+`callFs`; and `writeChunk`, whose binary body carries the path as a JSON string since PR #1002)
+keeps the lone surrogate; one carried as a binary path body (`exists`, `stat`, `statOrNull`,
+`readFileHead`, `readChunk`, `writeRange`, `fsync`) is UTF-8 encoded with U+FFFD. So a child's
+`writeFileSync(p)` then `readFileSync(p)`/`existsSync(p)` misses the file, and a whole-file write
+over 256 KiB relayed through a parent (nested `worker_threads`) keeps only its last piece: the
+parent's `exists` misses the file its first piece made, so the next piece truncates. A rename
+after the write finds it (pinned: `sync-rpc-fs-write-chunk.test.ts` «a path with a lone
+surrogate»; the relayed row one piece). The owner realm (direct store) keeps the surrogate on
+every call: consistent, but `readdir` shows a name Node never produces.
 
 ## Question
 
