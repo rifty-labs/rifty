@@ -141,7 +141,14 @@ export class ShmMirrorClient {
     if (typeof path !== 'string' || !this.#sync()) return undefined;
     if (!within(this.#root, path) || path.includes('\0') || normalizePath(path) !== path)
       return undefined;
-    return this.#index.get(path) ?? null;
+    const node = this.#index.get(path);
+    if (node) return node;
+    // A view may show entries under the root its listing omits (an overlay's virtual parent):
+    // a miss with nothing published between it and the root is the owner's to answer.
+    let at = path;
+    do at = dirnameNormalized(at);
+    while (at !== this.#root && !this.#index.has(at));
+    return at === this.#root ? undefined : null;
   }
 
   /** A miss: the nearest entry above names it (the root is always one). */
@@ -218,7 +225,8 @@ export class ShmMirrorClient {
 
   readdirSync(path: string): VfsDirent[] | undefined {
     const node = this.#followed(path);
-    if (node === undefined) return undefined;
+    // The root's own listing is the owner's (see #at).
+    if (node === undefined || path === this.#root) return undefined;
     if (node.kind !== KIND_DIR || node.children === null) throw new VfsError('ENOTDIR', path);
     node.names ??= [...node.children].sort();
     return node.names.map((name) => {

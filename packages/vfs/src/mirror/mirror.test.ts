@@ -174,15 +174,19 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
 
   it('a read after uncover asks the owner; a new cover starts a new generation', () => {
     const store = make();
-    store.mkdirSync('/p', {});
+    store.mkdirSync('/p/d', { recursive: true });
     const { publisher, client } = mirrored(store, '/p');
-    expect(client.existsSync('/p/x')).toBe(false);
-    publisher.uncover();
+    expect(client.existsSync('/p/d/x')).toBe(false);
+    // The root's own listing, and a miss with nothing published below the root, are the owner's.
+    expect(client.readdirSync('/p')).toBeUndefined();
     expect(client.existsSync('/p/x')).toBeUndefined();
-    store.mkdirSync('/p/x', {});
+    expect(client.existsSync('/p/x/y')).toBeUndefined();
+    publisher.uncover();
+    expect(client.existsSync('/p/d/x')).toBeUndefined();
+    store.mkdirSync('/p/d/x', {});
     store.mkdirSync('/q', {});
     publisher.cover('/q', publisher);
-    expect(client.existsSync('/p/x')).toBeUndefined();
+    expect(client.existsSync('/p/d/x')).toBeUndefined();
     expect(client.lstatSync('/q')?.isDirectory).toBe(true);
   });
 

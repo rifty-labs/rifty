@@ -218,18 +218,20 @@ export class ShmMirrorPublisher implements FsSync {
     }
   }
 
-  /** `path`'s ancestors this store lacks: `mkdir -p` creates them. */
-  #missing(path: string): string[] {
+  /**
+   * The topmost directory `mkdir -p path` creates in this store, republished as a tree: one the
+   * view showed as virtual (an overlay's) may arrive with children.
+   */
+  #created(path: string): string[] {
     const root = this.#root;
-    const start = normalized(path);
-    const missing: string[] = [];
-    if (!this.#on || root === null || start === null) return missing;
-    for (let at = start; within(root, at); at = dirnameNormalized(at)) {
-      if (lstatOrNull(this.#inner, at) !== null) break;
-      missing.push(at);
+    let at = normalized(path);
+    if (!this.#on || root === null || at === null) return [];
+    let top: string | null = null;
+    for (; within(root, at) && lstatOrNull(this.#inner, at) === null; at = dirnameNormalized(at)) {
+      top = at;
       if (at === root) break;
     }
-    return missing;
+    return top === null ? [] : [top];
   }
 
   #after<T>(apply: () => T, paths: readonly string[], trees?: readonly string[]): T {
@@ -278,8 +280,7 @@ export class ShmMirrorPublisher implements FsSync {
     return this.#after(() => this.#inner.writeFileRangeSync(path, data, position), [path]);
   }
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
-    const missing = this.#missing(path);
-    this.#after(() => this.#inner.mkdirSync(path, options), missing.length ? missing : [path]);
+    this.#after(() => this.#inner.mkdirSync(path, options), [path], this.#created(path));
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#after(() => this.#inner.rmSync(path, options), [], [path]);
