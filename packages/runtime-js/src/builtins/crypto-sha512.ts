@@ -63,6 +63,12 @@ const IV384 = le64(`
   67332667ffc00b31 8eb44a8768581511 db0c2e0d64f98fa7 47b5481dbefa4fa4
 `);
 
+/** Decoded at load, as K: no guest-replaceable string/number reads at the first block. */
+const MODULE = new Uint8Array(SHA512_WASM.length / 2);
+for (let i = 0; i < MODULE.length; i++) {
+  MODULE[i] = Number.parseInt(SHA512_WASM.slice(2 * i, 2 * i + 2), 16);
+}
+
 interface Engine {
   readonly mem: Uint8Array;
   readonly view: DataView;
@@ -72,11 +78,7 @@ let engine: Engine | undefined;
 
 function instantiate(): Engine {
   if (Wasm === undefined) throw new NotImplementedError('crypto.sha512 without WebAssembly');
-  const bytes = new Uint8Array(SHA512_WASM.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = Number.parseInt(SHA512_WASM.slice(2 * i, 2 * i + 2), 16);
-  }
-  const { exports } = new Wasm.Instance(new Wasm.Module(bytes));
+  const { exports } = new Wasm.Instance(new Wasm.Module(MODULE));
   const { buffer } = exports.m as WebAssembly.Memory; // never grows: views stay valid
   const mem = new Uint8Array(buffer);
   mem.set(K, 64);

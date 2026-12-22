@@ -2,9 +2,10 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * sha512/sha384 streaming = Node: every two-way split of a 400-byte message, three-way splits
- * around block edges, `copy()` at every offset, chunks around 63488 B (one block call's input),
- * multi-MiB, inputs over a `SharedArrayBuffer` and with offsets, hash objects interleaving their
- * updates, a hash finished in a later turn, messages of 2^32 bits and more, HMAC over the same.
+ * around block edges, `copy()` at every third offset, chunks around 63488 B (one block call's
+ * input), multi-MiB, inputs over a `SharedArrayBuffer` and with offsets, hash objects interleaving
+ * their updates, a hash finished in a later turn, messages of 2^32 bits and more, HMAC over the
+ * same. One view of 2^32 bytes and more: `sha512-hash-4gib`.
  */
 const c: ParityCase = {
   // Drain runs from launch: 2^32 bits of hashing alone take ~1.5 s per message.
