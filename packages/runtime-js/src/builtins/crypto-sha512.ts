@@ -114,7 +114,8 @@ export class Sha512 {
       compress(1);
     }
     while (len - i >= 128) {
-      const blocks = Math.min(MAX_BLOCKS, (len - i) >>> 7);
+      // Not `>>> 7`: a 2^32 B rest wraps to 0 blocks.
+      const blocks = Math.min(MAX_BLOCKS, Math.floor((len - i) / 128));
       mem.set(bytes.subarray(i, i + blocks * 128), DATA);
       compress(blocks);
       i += blocks * 128;

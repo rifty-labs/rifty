@@ -347,6 +347,8 @@ JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on
 Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
 fails (`exportNames.has is not a function`).
 
+**sha512/sha384 wasm core** (PR #1005, 2026-12-22, Node v24.16.0; isolate `runCode`): `crypto-sha512.ts` captures only `globalThis.WebAssembly` and reads `.Module`/`.Instance`/`Memory#buffer` at a realm's first block; `WebAssembly.Module = function () { throw Error('x') }` then `createHash('sha512').update(200 B)` throws `x`, Node the digest. Main had no wasm read.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

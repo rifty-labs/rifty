@@ -31,7 +31,8 @@
  * Node streams +31212, #848 web streams +25961, #923 readline +21343 (after #894 −15868), #845
  * +10490, #733 +9562, #778 +6698, #955 +5995, #732 +5789, #729 +4583; the rest ≤ 2.4 KB each.
  * Packed run (`--surface-only --check-budgets`) here: main 1563255/500579, t3/speed-sha512-wasm
- * (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141). Toolchain, boot unchanged.
+ * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141). Toolchain, boot
+ * caps unchanged.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
