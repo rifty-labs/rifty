@@ -90,6 +90,6 @@ as follows:
 - pickup/re-chart/invalidated-item lines are dropped because the map is empty
   and the completed item contracts were deleted.
 
-Large-file O(N²) reads/writes and binary write bodies remain explicitly in
-`docs/backlog/perf/fs-rpc-chunk-perf.md`. Child-side caches and owner-RPC bypass
+Large-file O(N²) reads/writes (ADR-0576) and binary write bodies (`fs.writeRange`,
+`fs.writeChunk` PR #1002) are done; `perf/fs-rpc-chunk-perf` deleted. Child-side caches and owner-RPC bypass
 remain declined absent a new ADR with freshness evidence.
