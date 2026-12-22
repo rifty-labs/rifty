@@ -3,7 +3,7 @@
  * path. Split out to keep `installer.ts` within the ADR-0024 line budget.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import {

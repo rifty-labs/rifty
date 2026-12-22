@@ -4,7 +4,7 @@
  * (`chooseSource`/`createIncrementalSource`) that picks between them.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
 import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
 import {
