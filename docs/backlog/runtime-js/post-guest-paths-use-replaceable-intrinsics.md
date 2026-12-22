@@ -350,6 +350,8 @@ fails (`exportNames.has is not a function`).
 **VFS metadata mirror** (ADR-0628, PR speed-vfs-mirror-meta): a COI guest that replaces `Worker.prototype.postMessage`
 before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included (as `syncRing`), and can write fake
 metadata its project's other Workers read; contents and mutations stay owner-checked.
+In-realm, without a spawn: a guest that replaces `Atomics.load` or `%TypedArray%.prototype.slice` receives the
+mirror client's views over that buffer on its next metadata read (`vfs/src/mirror/client.ts` `#sync`); same reach.
 
 ## Challenge
 

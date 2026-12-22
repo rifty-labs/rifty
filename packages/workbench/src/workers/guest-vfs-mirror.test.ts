@@ -278,6 +278,22 @@ describe('guest metadata through the owner-published mirror (ADR-0628)', () => {
     });
   }
 
+  it('a first global install over the virtual private root keeps the mirror answering', () => {
+    const o = owner();
+    o.open(PROJECT, true).mountNpm();
+    const rpc = o.guest(PROJECT, true, false);
+    const mirrored = o.guest(PROJECT, true, true);
+    // Nothing has created the private root yet: the store call fails, the overlay creates the
+    // parents and retries.
+    mirrored.writeFileSync('/usr/local/bin/prog', enc.encode('#!'));
+    mirrored.mkdirSync(`${PUBLIC}/src`, { recursive: true });
+    const before = o.metadataRpcs(mirrored);
+    expect(mirrored.statSync(`${PUBLIC}/src`).isDirectory).toBe(true);
+    expect(mirrored.statSync('/usr/local/bin/prog').size).toBe(2);
+    expect(o.metadataRpcs(mirrored), 'answered by the mirror').toBe(before);
+    expectSameAnswers(o, rpc, mirrored, 'first global install');
+  });
+
   it('a write one guest makes is what another guest reads once its call returns', () => {
     const o = owner();
     o.open(PROJECT, false);

@@ -31,7 +31,8 @@ interface MirrorNode {
   names: string[] | null;
 }
 
-const decoder = new TextDecoder();
+// A link target may start with U+FEFF: keep it (the default decoder drops a leading BOM).
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const join = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
@@ -56,7 +57,8 @@ export class ShmMirrorClient {
     if (gen === this.#gen) {
       if (!this.#on) return false;
       const head = Atomics.load(ctrl, HEAD);
-      if (head === this.#head) return true;
+      // A rewrite in between may end at the same HEAD: only an unchanged GEN makes it ours.
+      if (head === this.#head) return Atomics.load(ctrl, GEN) === gen;
       const chunk = this.#bytes.slice(this.#head, head);
       if (Atomics.load(ctrl, GEN) !== gen) return false;
       this.#head = head;
@@ -175,17 +177,23 @@ export class ShmMirrorClient {
     return node;
   }
 
-  existsSync(path: string): boolean | undefined {
+  /** The entry a probe (`exists`, `statOrNull`) sees: a final link is `ELINK`, a miss `null`. */
+  #probed(path: string): MirrorNode | null | undefined {
     const node = this.#at(path);
     if (node === undefined) return undefined;
     if (node?.kind === KIND_LINK) throw linkAt(path);
-    if (node !== null) return true;
+    if (node !== null) return node;
     try {
       this.#miss(path);
     } catch (error) {
       if ((error as VfsError).code === 'ELINK') throw error;
     }
-    return false;
+    return null;
+  }
+
+  existsSync(path: string): boolean | undefined {
+    const node = this.#probed(path);
+    return node === undefined ? undefined : node !== null;
   }
 
   statSync(path: string): FsStat | undefined {
@@ -193,9 +201,10 @@ export class ShmMirrorClient {
     return node && (JSON.parse(node.stat) as FsStat);
   }
 
+  /** One look at the log: a write between an `exists` and a `stat` would split the answer. */
   statSyncOrNull(path: string): FsStat | null | undefined {
-    const exists = this.existsSync(path);
-    return exists === undefined ? undefined : exists ? this.statSync(path) : null;
+    const node = this.#probed(path);
+    return node && (JSON.parse(node.stat) as FsStat);
   }
 
   lstatSync(path: string): FsStat | undefined {

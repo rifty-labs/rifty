@@ -9,6 +9,7 @@ const shared = new Int32Array(flags);
 const errors: string[] = [];
 let local = 0;
 let declined = 0;
+let listed = 0;
 let last = -1;
 parentPort?.postMessage('ready');
 while (Atomics.load(shared, 1) === 0 && errors.length < 5) {
@@ -29,11 +30,14 @@ while (Atomics.load(shared, 1) === 0 && errors.length < 5) {
       const first = names[0] as number;
       if (names.some((name, i) => name !== first + i)) errors.push(`torn listing ${names}`);
     }
-    const top = client.readdirSync('/r')?.map((entry) => entry.name);
-    if (top !== undefined && top.includes('m') === top.includes('n'))
-      errors.push(`moved dir in both or neither place: ${top}`);
+    const moved = client.readdirSync('/r/s')?.map((entry) => entry.name);
+    if (moved !== undefined) {
+      listed++;
+      if (moved.includes('m') === moved.includes('n'))
+        errors.push(`moved dir in both or neither place: ${moved}`);
+    }
   } catch (error) {
     errors.push(String(error));
   }
 }
-parentPort?.postMessage({ local, declined, errors });
+parentPort?.postMessage({ local, declined, listed, errors });

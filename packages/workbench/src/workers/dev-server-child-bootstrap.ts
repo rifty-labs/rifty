@@ -30,6 +30,7 @@ import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
 import type { DevServerHandle } from './dev-server-controller.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { guestMirrorReads } from './guest-vfs-mirror.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
@@ -71,7 +72,10 @@ async function bootstrapDevServerChild(): Promise<void> {
     c.remoteFsRoot === undefined || c.publicRoot === undefined
       ? undefined
       : createGuestLayout(c.publicRoot, c.remoteFsRoot);
-  const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
+  // Metadata from the owner's mirror when one reached this realm (ADR-0628), as node-entry.
+  const remoteFs = layout
+    ? new ProjectTerminalFsSync(guestMirrorReads(ownerRemoteFs), layout)
+    : ownerRemoteFs;
   setSyncMirror(remoteFs);
   installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
   await prepareNodeEntryRuntime({

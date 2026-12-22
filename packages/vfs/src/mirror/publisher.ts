@@ -205,10 +205,13 @@ export class ShmMirrorPublisher implements FsSync {
         const path = normalized(raw);
         if (path !== null) touch(path);
       }
+      // Ancestors first, each subtree once: a record never precedes its parent's.
+      walks.sort((left, right) => left.length - right.length);
+      const tops = walks.filter((path, i) => !walks.slice(0, i).some((top) => within(top, path)));
       let fits = true;
-      for (const path of walks) fits &&= this.#append(OP_DEL, 0, path) && this.#walk(path);
+      for (const path of tops) fits &&= this.#append(OP_DEL, 0, path) && this.#walk(path);
       for (const path of [...puts].sort((left, right) => left.length - right.length)) {
-        if (!walks.some((tree) => within(tree, path))) fits &&= this.#put(path);
+        if (!tops.some((tree) => within(tree, path))) fits &&= this.#put(path);
       }
       if (fits) Atomics.store(this.#ctrl, HEAD, this.#head);
       else this.#reset();
@@ -219,26 +222,36 @@ export class ShmMirrorPublisher implements FsSync {
   }
 
   /**
-   * The topmost directory `mkdir -p path` creates in this store, republished as a tree: one the
-   * view showed as virtual (an overlay's) may arrive with children.
+   * The topmost directory missing from this store above `path` (`self`: at it), which the call may
+   * create: republished as a tree, so its records precede its children's, and one the view showed
+   * as virtual (an overlay's) arrives with the children the view shows under it.
    */
-  #created(path: string): string[] {
+  #created(path: string, self: boolean): string[] {
     const root = this.#root;
-    let at = normalized(path);
-    if (!this.#on || root === null || at === null) return [];
+    const at = normalized(path);
+    if (root === null || at === null) return [];
     let top: string | null = null;
-    for (; within(root, at) && lstatOrNull(this.#inner, at) === null; at = dirnameNormalized(at)) {
-      top = at;
-      if (at === root) break;
+    for (let dir = self ? at : dirnameNormalized(at); within(root, dir); ) {
+      if (lstatOrNull(this.#inner, dir) !== null) break;
+      top = dir;
+      if (dir === root) break;
+      dir = dirnameNormalized(dir);
     }
     return top === null ? [] : [top];
   }
 
-  #after<T>(apply: () => T, paths: readonly string[], trees?: readonly string[]): T {
+  /** One store call, then what it left at `paths` (and parents) and under `trees` is published. */
+  #after<T>(
+    apply: () => T,
+    paths: readonly string[],
+    trees: readonly string[] = [],
+    self = false,
+  ): T {
+    const created = this.#on ? paths.flatMap((path) => this.#created(path, self)) : [];
     try {
       return apply();
     } finally {
-      this.#refresh(paths, trees);
+      this.#refresh(paths, [...trees, ...created]);
     }
   }
 
@@ -280,7 +293,7 @@ export class ShmMirrorPublisher implements FsSync {
     return this.#after(() => this.#inner.writeFileRangeSync(path, data, position), [path]);
   }
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
-    this.#after(() => this.#inner.mkdirSync(path, options), [path], this.#created(path));
+    this.#after(() => this.#inner.mkdirSync(path, options), [path], [], true);
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#after(() => this.#inner.rmSync(path, options), [], [path]);
@@ -298,7 +311,7 @@ export class ShmMirrorPublisher implements FsSync {
     this.#after(() => this.#inner.copyFileSync(src, dst), [dst]);
   }
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    this.#after(() => this.#inner.cpSync(src, dst, options), [], [dst]);
+    this.#after(() => this.#inner.cpSync(src, dst, options), [dst], [dst]);
   }
   renameSync(src: string, dst: string): void {
     this.#after(() => this.#inner.renameSync(src, dst), [], [src, dst]);

@@ -13,6 +13,8 @@ import { normalizePath } from '../path.ts';
 import { MemoryFsSync } from '../sync-mirror.ts';
 import { ShmMirrorClient } from './client.ts';
 import { METADATA, mirrored } from './fixtures/mirrored.ts';
+import { GEN, HEAD } from './log.ts';
+import { ShmMirrorPublisher } from './publisher.ts';
 
 function stubRoot(): FileSystemDirectoryHandle {
   const reject = () => Promise.reject(new Error('stub'));
@@ -190,6 +192,18 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
     expect(client.lstatSync('/q')?.isDirectory).toBe(true);
   });
 
+  it('a call that creates parents publishes them before their children', () => {
+    const store = make();
+    store.mkdirSync(`${ROOT}/src/x`, { recursive: true });
+    store.writeFileSync(`${ROOT}/src/x/f`, new Uint8Array(2));
+    store.mkdirSync(`${ROOT}/d`, {});
+    const { fs, client, declined } = mirrored(store, ROOT);
+    fs.cpSync(`${ROOT}/src`, `${ROOT}/d/a/b`, { recursive: true });
+    expect(client.lstatSync(`${ROOT}/d/a/b/x/f`)?.size).toBe(2);
+    expect(client.readdirSync(`${ROOT}/d/a`)?.map((entry) => entry.name)).toEqual(['b']);
+    expect(strayDeclines(declined)).toEqual([]);
+  });
+
   it('removing or replacing the root turns the mirror off', () => {
     const store = make();
     store.mkdirSync('/p/q', { recursive: true });
@@ -207,4 +221,66 @@ it('a guest-crafted log never reaches a client: the client takes only a buffer i
   const { client } = mirrored(store);
   expect(client).toBeInstanceOf(ShmMirrorClient);
   expect(Object.getOwnPropertyNames(globalThis).length).toBe(before);
+});
+
+describe('one reader racing the owner inside a single call', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Run `between` once, right after the reader's first load of header slot `slot`. */
+  function interleave(buffer: SharedArrayBuffer, slot: number, between: () => void): void {
+    const load = Atomics.load;
+    let armed = true;
+    vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
+      const value = load(array, index);
+      if (armed && array.buffer === buffer && index === slot) {
+        armed = false;
+        between();
+      }
+      return value;
+    }) as typeof Atomics.load);
+  }
+
+  it('a link target keeps a leading U+FEFF', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(ROOT, {});
+    store.symlinkSync('\uFEFFfile', `${ROOT}/l`);
+    const { client } = mirrored(store, ROOT);
+    expect(client.readlinkSync(`${ROOT}/l`)).toBe('\uFEFFfile');
+  });
+
+  it('a rewrite ending at the same HEAD between two loads is not read as the old state', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(`${ROOT}/d/c`, new Uint8Array(10));
+    const publisher = new ShmMirrorPublisher(store);
+    publisher.cover(ROOT, publisher);
+    const client = new ShmMirrorClient(publisher.buffer);
+    expect(client.lstatSync(`${ROOT}/d/c`)?.size).toBe(10);
+    const ctrl = new Int32Array(publisher.buffer, 0, 4);
+    const head = ctrl[HEAD];
+    let written = -1;
+    interleave(publisher.buffer, GEN, () => {
+      publisher.writeFileSync(`${ROOT}/d/c`, new Uint8Array(30));
+      publisher.resync();
+      written = ctrl[HEAD] as number;
+    });
+    const size = client.lstatSync(`${ROOT}/d/c`)?.size;
+    // Precondition: the rewrite ended where the reader's last sync did.
+    expect(written).toBe(head);
+    expect(size === undefined || size === 30, `read size ${size} after a write of 30`).toBe(true);
+  });
+
+  it('statSyncOrNull answers from one look: a removal between its parts is before or after', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(1));
+    const publisher = new ShmMirrorPublisher(store);
+    publisher.cover(ROOT, publisher);
+    const client = new ShmMirrorClient(publisher.buffer);
+    expect(client.existsSync(`${ROOT}/d/f`)).toBe(true);
+    interleave(publisher.buffer, HEAD, () => publisher.rmSync(`${ROOT}/d/f`, {}));
+    expect(outcome(() => client.statSyncOrNull(`${ROOT}/d/f`))).not.toHaveProperty('code');
+  });
 });

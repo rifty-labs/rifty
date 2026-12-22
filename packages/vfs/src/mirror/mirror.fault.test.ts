@@ -11,6 +11,7 @@ import { ShmMirrorPublisher } from './publisher.ts';
 interface ReaderReport {
   readonly local: number;
   readonly declined: number;
+  readonly listed: number;
   readonly errors: readonly string[];
 }
 
@@ -35,7 +36,7 @@ describe('mirror readers in Worker threads', () => {
       const store = new MemoryFsSync();
       store.mkdirSync('/r/d', { recursive: true });
       store.writeFileSync('/r/c', new Uint8Array(0));
-      store.mkdirSync('/r/m/x', { recursive: true });
+      store.mkdirSync('/r/s/m/x', { recursive: true });
       const publisher = new ShmMirrorPublisher(store, bytes);
       publisher.cover('/r', publisher);
       const flags = new SharedArrayBuffer(8);
@@ -54,7 +55,7 @@ describe('mirror readers in Worker threads', () => {
           publisher.writeFileSync(`/r/d/${i}`, new Uint8Array(0));
           if (i > 5) publisher.rmSync(`/r/d/${i - 5}`, {});
           // A moved directory is in exactly one place in any listing.
-          publisher.renameSync(i % 2 ? '/r/m' : '/r/n', i % 2 ? '/r/n' : '/r/m');
+          publisher.renameSync(i % 2 ? '/r/s/m' : '/r/s/n', i % 2 ? '/r/s/n' : '/r/s/m');
           if (i % 500 === 0) await new Promise((resolve) => setTimeout(resolve, 1));
         }
         Atomics.store(shared, 1, 1);
@@ -62,8 +63,8 @@ describe('mirror readers in Worker threads', () => {
         for (const result of results) {
           expect(result.errors).toEqual([]);
           expect(result.local).toBeGreaterThan(0);
+          expect(result.listed).toBeGreaterThan(0);
         }
-        // Owner closed: the next read asks the owner.
       } finally {
         Atomics.store(shared, 1, 1);
         await Promise.all(workers.map((worker) => worker.terminate()));
