@@ -76,7 +76,7 @@ const c: ParityCase = {
       const make = (name) => http.createServer((req, res) => res.end(name)).on('error', (e) => console.log(name, e.code));
       const get = () => new Promise((ok) => http.get({ port: 44517, agent: false }, (r) => r.on('data', (d) => ok(String(d)))).on('error', (e) => ok(e.code)));
       make('closed at once').listen(44517).close();
-      const [a, b] = [make('A').listen(44517), make('B').listen(44517)];
+      const [a, b] = [make('A').listen(44517, () => console.log('A listening')), make('B').listen(44517)];
       console.log(await get(), a.listening, b.listening);
       b.close();
       console.log(await get());

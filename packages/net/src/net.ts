@@ -24,7 +24,13 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { abandonClaim, claimPort, isPortClaimed, releasePort } from './cross-realm/port-claim.ts';
+import {
+  abandonClaim,
+  claimPort,
+  claimWon,
+  isPortClaimed,
+  releasePort,
+} from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
@@ -238,10 +244,9 @@ function closeOnAbort(server: Server, signal: unknown): void {
 function bind(server: Server, requested: number): void {
   const refuse = (): void =>
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
-  if (requested !== 0 && (isPortBound(requested) || isPortClaimed(requested))) {
-    deferTick(refuse);
-    return;
-  }
+  if (requested !== 0 && isPortBound(requested)) return void deferTick(refuse);
+  // In Node the earlier `listen` has bound: its outcome comes first.
+  if (isPortClaimed(requested)) return void claimWon(requested).then(refuse);
   const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
   const open = (): void => {
