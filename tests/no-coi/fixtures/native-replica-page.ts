@@ -6,14 +6,20 @@ import {
   observeNativeReplicaWrites,
 } from '../../browser-unit/fixtures/native-replica-observer.ts';
 
-// Runtime console evaluation cannot import the browser fixture through its guest VFS.
+// Runtime console evaluation cannot import the browser fixture through its guest VFS. Its realm has
+// no `FileSystem*` names (ADR-0634): the classes come from the handles.
 export const nativeReplicaProbeSource = [
+  `const nativeRoot = await navigator.storage.getDirectory();
+  const nativeFile = await nativeRoot.getFileHandle('native-probe', { create: true });
+  await nativeRoot.removeEntry('native-probe');
+  const FileSystemDirectoryHandle = nativeRoot.constructor;
+  const FileSystemFileHandle = nativeFile.constructor;`,
   nativeWriteBytes,
   nativeSegmentRecords,
   nativeReplicaEntries,
   observeNativeReplicaWrites,
 ]
-  .map((fn) => fn.toString())
+  .map((part) => part.toString())
   .join('\n');
 
 /** Independent native HEAD/segment custody; never read the owner's live mirror. */

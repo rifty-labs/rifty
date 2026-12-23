@@ -26,7 +26,7 @@ self.postMessage = (...args: Parameters<DedicatedWorkerGlobalScope['postMessage'
       });
     }
   }
-  return Reflect.apply(nativePost, self, args);
+  return nativePost(...args);
 };
 
 await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');

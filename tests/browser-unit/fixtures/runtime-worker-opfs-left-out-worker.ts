@@ -6,8 +6,10 @@ import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/b
 import { startRuntimeWorker } from '../../../packages/runtime-js/src/runtime-worker.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
+// Bound at load: the realm's guest runs without them (ADR-0634).
+const postMessage = self.postMessage.bind(self);
 
 registerBuiltins([baseBuiltins]);
 void startRuntimeWorker(undefined, nodeFetch).storage.then((storage) =>
-  self.postMessage({ type: 'left-out-storage', storage }),
+  postMessage({ type: 'left-out-storage', storage }),
 );

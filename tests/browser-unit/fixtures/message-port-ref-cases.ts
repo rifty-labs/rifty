@@ -229,12 +229,12 @@ pendingWork(100).then(() => {
  * signal (evidence §Chromium), so a release that would happen on the far side
  * of a transfer can't be observed. Every such move is refused with a named throw
  * before anything is detached (ADR-0447); Node allows it, so this is an explicit
- * gap and has no Node rows. Every browser transfer entry point is covered.
+ * gap and has no Node rows. Every transfer entry point a program has is covered: a Worker realm's
+ * own `Worker` and `postMessage` are hidden from it (ADR-0634).
  */
 export const transferCeilingCase: MessagePortRefCase = {
   name: 'transfer-ceiling',
-  source: `const worker = new Worker(URL.createObjectURL(new Blob([''], { type: 'text/javascript' })));
-console.log('PORT|worker=' + typeof worker.postMessage);
+  source: `console.log('PORT|browser=' + [typeof Worker, typeof postMessage]);
 const rows = [];
 const outcome = (fn, buffer) => {
   try { fn(); return 'no-throw'; }
@@ -246,8 +246,6 @@ const { port1: via } = new MessageChannel();
 const entries = [
   ['port-postMessage', (value, list) => via.postMessage(value, list)],
   ['structuredClone', (value, list) => structuredClone(value, { transfer: list })],
-  ['worker-postMessage', (value, list) => worker.postMessage(value, list)],
-  ['global-postMessage', (value, list) => postMessage(value, list)],
 ];
 for (const [name, send] of entries) {
   for (const [label, target] of [['referenced', held], ['peer', peer]]) {
@@ -268,7 +266,6 @@ held.onmessage = (event) => {
   held.unref();
   held.close();
   via.close();
-  worker.terminate();
 };
 peer.postMessage('after-refused-transfers');
 `,
@@ -276,12 +273,11 @@ peer.postMessage('after-refused-transfers');
 
 /** ADR-0447 named outcome of {@link transferCeilingCase}; Node has no counterpart. */
 export const transferCeilingRows: readonly string[] = [
-  'PORT|worker=function',
-  ...['port-postMessage', 'structuredClone', 'worker-postMessage', 'global-postMessage'].flatMap(
-    (name) =>
-      ['referenced', 'peer'].map(
-        (label) => `PORT|${name}-${label}=NotImplementedError:MessagePort.transfer.referenced,4`,
-      ),
+  'PORT|browser=undefined,undefined',
+  ...['port-postMessage', 'structuredClone'].flatMap((name) =>
+    ['referenced', 'peer'].map(
+      (label) => `PORT|${name}-${label}=NotImplementedError:MessagePort.transfer.referenced,4`,
+    ),
   ),
   'PORT|ref-peer-transferred=NotImplementedError:MessagePort.ref.transferred,false',
   'PORT|ref-received=NotImplementedError:MessagePort.ref.transferred,false',
