@@ -64,8 +64,12 @@ const relayed = {
     "const exited = once(w, 'exit');",
     "await once(w, 'message');",
     "w.postMessage('go');",
-    "while (!existsSync('big-read')) await new Promise((resolve) => setTimeout(resolve, 1));",
-    '// Node is done by now or wakes it; a Worker that cannot finish leaves 0 after the bound.',
+    'const bound = Date.now() + 60_000;',
+    "while (!existsSync('big-read')) {",
+    "  if (Date.now() > bound) throw new Error('no big-read: did the loader change its reads?');",
+    '  await new Promise((resolve) => setTimeout(resolve, 1));',
+    '}',
+    '// The Worker wakes it; one that cannot finish leaves 0 after the bound.',
     'Atomics.wait(flag, 0, 0, 10_000);',
     "console.log('loaded=' + Atomics.load(flag, 0));",
     'await exited;',
@@ -302,7 +306,7 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
         // ends there): direct realms, they hit.
         ['sync.cjs', node['sync.cjs'], { 'big.mjs': { hits: 1, misses: 0, puts: 0 } }],
         ['exec.cjs', node['exec.cjs'], { 'big.mjs': { hits: 1, misses: 0, puts: 0 } }],
-        // A worker_thread's parent blocks in Atomics.wait on it while it loads wait-big.mjs.
+        // A worker_thread's parent blocks in Atomics.wait on it once it has read wait-big.mjs.
         ['wait.mjs', node['wait.mjs'], {}],
         ['wait.mjs', node['wait.mjs'], {}],
       ]);
