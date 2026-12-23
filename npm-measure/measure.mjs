@@ -112,13 +112,11 @@ async function guest(side, name) {
       page.waitForFunction(
         () =>
           />\s*$/.test(
-            (
-              document
-                .querySelector(
-                  '.rf-terminal-slot[data-active="true"] [data-testid="terminal-buffer"]',
-                )
-                ?.getAttribute('data-terminal-buffer') ?? ''
-            ).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ''),
+            document
+              .querySelector(
+                '.rf-terminal-slot[data-active="true"] [data-testid="terminal-buffer"]',
+              )
+              ?.getAttribute('data-terminal-buffer') ?? '',
           ),
         undefined,
         { timeout: 120_000 },
@@ -130,7 +128,7 @@ async function guest(side, name) {
       await prompt();
       await slot.locator('[data-testid="terminal"]').click();
       await slot.locator('textarea').first().focus();
-      await page.keyboard.insertText(`${line}; echo ${tag}$?E`);
+      await page.keyboard.insertText(`${line} && echo "${tag}"0E || echo "${tag}"1E`);
       const t = performance.now();
       await page.keyboard.press('Enter');
       const h = await page.waitForFunction(
