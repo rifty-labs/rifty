@@ -58,10 +58,11 @@ thousands of lines to re-derive), and Web Crypto for the callback forms (other e
    beside the `unsafe-eval` the runtime needs already.
 6. **Not shared between workers.** Compiling is 0.5–1.4 ms and the bytes come from the HTTP cache: a
    channel to pass a `Module` would cost more than it saves.
-7. **Callback forms** (`sign(…, cb)`, `scrypt`, `pbkdf2`, `generateKeyPair`) order as in Node but compute
-   on the program's thread. A helper Worker was measured against and declined: production throughput is
-   a non-goal, and it adds a lifecycle, keepalive, exit and CSP surface. Numbers and what would reopen it:
-   `backlog/runtime-js/crypto-callback-forms-off-thread`.
+7. **Callback forms** (`sign(…, cb)`, `scrypt`, `pbkdf2`, `generateKeyPair`) call back
+   asynchronously, as in Node, but compute on the program's thread: a timer due meanwhile fires
+   after the callback. A helper Worker was measured against and declined: production throughput is a
+   non-goal, and it adds a lifecycle, keepalive, exit and CSP surface. Numbers and what would reopen
+   it: `backlog/runtime-js/crypto-callback-forms-off-thread`.
 8. **Presence** (ADR-0623). Names of the later PRs stay `undefined`; so does
    `KeyObject.prototype.toCryptoKey` (the platform makes a `CryptoKey` only asynchronously): jose
    6.3.1 asks for it by presence and exports the key as JWK instead. A `CryptoKey` given to

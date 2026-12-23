@@ -32,16 +32,20 @@ const CIPHERS = `
   id-aes256-wrap-pad id-smime-alg-CMS3DESwrap sm4 sm4-cbc sm4-cfb sm4-ctr sm4-ecb sm4-ofb
 `;
 
-function getCiphers(): string[] {
-  return nodeCryptoAvailable ? CIPHERS.trim().split(/\s+/) : [];
-}
+/** Node's shape: an arrow without a name. */
+const list = (): (() => string[]) => () => (nodeCryptoAvailable ? CIPHERS.trim().split(/\s+/) : []);
+const getCiphers = list();
 
-/** Node's function `name`, taking `length` declared arguments. */
-const forward = (name: Parameters<typeof call>[0], length: number) =>
-  Object.defineProperties((...args: unknown[]) => call(name, args), {
+/** Node's function `name`, taking `length` declared arguments; `new` calls it too (openpgp 6 does). */
+function forward(name: Parameters<typeof call>[0], length: number) {
+  function forwarded(...args: unknown[]): unknown {
+    return call(name, args);
+  }
+  return Object.defineProperties(forwarded, {
     name: { value: name, configurable: true },
     length: { value: length, configurable: true },
   });
+}
 
 const generateKeyPair = forward('generateKeyPair', 3);
 Object.defineProperty(generateKeyPair, kCustomPromisifyArgs, {

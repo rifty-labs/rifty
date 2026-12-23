@@ -79,6 +79,12 @@ const c: ParityCase = {
     attempt('update of a number', () => createCipheriv('aes-256-cbc', key, cbc).update(5));
     attempt('update of a view', () => createCipheriv('aes-256-cbc', key, cbc).update(new Uint16Array(16)));
     attempt('without new', () => crypto.Cipheriv('aes-256-cbc', key, cbc).final('hex'));
+    // openpgp 6 calls the factories with new once getCiphers() names its cipher.
+    for (const [name, ...args] of [['createCipheriv', 'aes-128-ecb', bytes(16), null], ['createDecipheriv', 'aes-128-ecb', bytes(16), null]])
+      attempt('new ' + name, () => new crypto[name](...args).update(bytes(32)));
+    for (const [name, ...args] of [['scryptSync', 'p', 's', 8], ['pbkdf2Sync', 'p', 's', 1, 8, 'sha256'], ['getCipherInfo', 'aes-128-ecb'], ['getCiphers']])
+      attempt('new ' + name, () => new crypto[name](...args));
+    console.log(crypto.getCiphers.name === '', Object.hasOwn(crypto.getCiphers, 'prototype'));
     attempt('createCipher', () => typeof crypto.createCipher);
     const one = createCipheriv('aes-256-cbc', key, cbc);
     console.log(one instanceof crypto.Cipheriv, one instanceof Transform, one instanceof crypto.Decipheriv, one.constructor.name, crypto.Cipheriv.length, createCipheriv.name, createCipheriv.length, createDecipheriv.length);
