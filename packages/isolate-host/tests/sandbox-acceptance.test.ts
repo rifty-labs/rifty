@@ -327,18 +327,20 @@ describe('ESM entries run as in Node (I2; ADR-0557)', () => {
 
 /**
  * Node's report as rifty prints it (process.md "Fatal error stderr bytes"): without the
- * `<file>:<line>` header (JS cannot read V8's message location), Node's own `node:*`
- * frames and the trailer version projected as `node-file.test.ts` does. The oracle ran
+ * `<file>:<line>` header (JS cannot read V8's message location) and Node's own `node:*`
+ * frames, projected as `node-file.test.ts` does. The oracle ran
  * under a longer temp path: a string array util.inspect wrapped only for that length is
  * joined again where `/workspace` fits it on one line (80 columns).
  */
 function nodeReport(stderr: string): string {
   const lines = stderr.split('\n');
   if (/^\/workspace\/\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
-  return nodeFileExpected(
-    { stdout: '', stderr: lines.join('\n'), exitCode: 1, root: '\0' },
-    'v24.0.0',
-  ).stderr.replace(
+  return nodeFileExpected({
+    stdout: '',
+    stderr: lines.join('\n'),
+    exitCode: 1,
+    root: '\0',
+  }).stderr.replace(
     /^( *)(\w+: )\[\n((?: +'[^'\n]*',?\n)+) *\]/gmu,
     (whole, indent: string, key: string, items: string) => {
       const one = `${indent}${key}[ ${items.trim().split(/,\n +/u).join(', ')} ]`;
@@ -438,8 +440,8 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        "ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
-        "ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        `ModuleLoadError: Failed to compile CJS module /workspace/a.js: Unexpected token ';' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/a.js',\n  importer: '/workspace/a.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
+        `ModuleLoadError: Failed to compile CJS module /workspace/dep.js: Unexpected token ')'\n    at Object.<anonymous> (/workspace/b.js:1:1) {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/dep.js',\n  importer: '/workspace/dep.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },
@@ -454,7 +456,7 @@ require('fs').writeFileSync('rel/out.txt', require('path').relative(__dirname, _
     pinned: {
       owner: 'backlog/runtime-js/module-compile-error-node-syntax-error',
       stderr: [
-        "ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        `ModuleLoadError: Failed to compile CJS module /workspace/brace.js: Unexpected identifier 'console' {\n  code: 'SYNTAX_ERROR',\n  specifier: '/workspace/brace.js',\n  importer: '/workspace/brace.js',\n  requireStack: undefined\n}\n\nNode.js ${process.version}\n`,
       ],
     },
   },

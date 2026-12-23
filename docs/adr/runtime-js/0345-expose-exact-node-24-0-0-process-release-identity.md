@@ -64,3 +64,23 @@ Sass facade would leave every other Node consumer with the same runtime gap.
   pdfjs-dist@6.5.438 / pdf-parse@2.4.5 `isNodeJS`. Proof: parity
   `process/to-string-tag{,-same-realm,-eval}`.
 - 2026-12-11 (ADR-0601) — guest `arch` amended from `'wasm'` to `'wasm32'` across `process.arch`, `os.arch()`, and `os.machine()` (`NODE_PROCESS_IDENTITY`); `process.platform === 'rifty'` and `process.release` remain unchanged.
+- 2026-12-23 — the claimed release is **v24.16.0**, not v24.0.0 (manager decision; the user may
+  overturn it). Everything else rifty claims is that Node: the parity oracle and every shipped lib
+  source (ADR-0573–0580). 24.0.0 was a second, older claim, and packages acted on it: of the 4348
+  installed by the 2026-12-23 ecosystem surveys, 204 exclude 24.0.0 in `engines` and admit 24.16.0
+  (Babel 8, Angular 22, Nuxt 4, jsdom 31, tsup 9, Prisma 8, npm 12's own), and tsx, Sentry,
+  import-in-the-middle and alchemy pick their module-hook API by it.
+  - One constant (`machine-identity.ts`) for every host, isolate guest included: `version`,
+    `versions`, `release` with `lts: 'Krypton'` and the v24.16.0 URLs, key order as Node.
+  - `versions` names only what is true here. `node`: the claim. `zlib` `1.3.1-e00f703`: rifty
+    computes zlib with that very source (ADR-0573). `v8` stays `13.6.0`: that Node's V8 line without
+    its build (`13.6.233.17-node.49`), because the engine is the host's, not that build. core-js picks
+    polyfills by it (13.6 → "136"); Chromium 148 is newer, so it understates, never promises
+    a missing feature there. The other 26 keys stay absent (`uv`, `openssl`, `modules`, `napi`,
+    `undici` …): rifty carries none of those libraries, and `modules`/`napi` would advertise native
+    addons it cannot load.
+  - `platform`, `arch`, `argv0` unchanged (ADR-0026, ADR-0601). A claimed version moves this constant
+    too (`toolchain-build/claimed-node-version-move`). A member Node 24.16.0 has and rifty lacks
+    stays a loud throw; the version makes no promise about it.
+  - Closes the honesty question this ADR left open: `versions.node` names the Node whose behaviour
+    rifty is proven against; `platform: 'rifty'` and `versions.rifty` say that it is not that binary.

@@ -169,8 +169,7 @@ const PROBES: readonly Probe[] = [
 /**
  * Declared, rifty's reading pinned next to the live one (compat shell.md ⚠️, backlog
  * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only (Node ENOTDIR); the
- * terminal reports a file as a directory as bash does (dash 127 `not found`); rifty's node is
- * v24.0.0 (`process-identity.ts`); node options other than `-r`/`-C` are refused by name
+ * terminal reports a file as a directory as bash does (dash 127 `not found`); node options other than `-r`/`-C` are refused by name
  * (`child_process.spawn.node-option`, compat process.md); the terminal host's node keeps its named
  * gaps for any node option (`workbench.node.preload-context`, `bad option`; M5/N1 typed). Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
  * logical cwd, same backlog, pinned runtime-js/src/internal/node-entry-path.test.ts); E3 typed (the
@@ -180,7 +179,6 @@ const PROBES: readonly Probe[] = [
 const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
   'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
-  'K1/spawn': { status: 0, out: 'v24.0.0\n', err: '' },
   'M5/spawn': { status: 'refused: badOption', out: '', err: '' },
   'M5/typed': { status: 9, out: '', err: 'node: bad option: --no-warnings' },
   'N1/typed': {
