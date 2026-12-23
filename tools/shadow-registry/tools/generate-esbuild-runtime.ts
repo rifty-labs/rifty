@@ -102,8 +102,8 @@ function replacementFor(
     case 'inline-worker-startup/envelope-open':
       return lines(
         // TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): move to
-        // `@riftydev/io/internal/primitives` at the next install-artifact identity regeneration;
-        // then the workbench assets' COI realms load io as one file again.
+        // `@riftydev/io/internal/primitives` at the next install-artifact identity regeneration, and
+        // delete the resolve in `tools/publishing/build-workbench-assets.mjs`.
         "import { NotImplementedError } from '@riftydev/io';",
         'import { createEsbuildCallbackFs } from "../esbuild-runtime-fs.ts";',
         'const module = { exports: {} };',

@@ -111,10 +111,10 @@ Hazards found on the way:
   opening; nothing before a program reads a Node stream. Stock start set −230.3 KB min / −68.0
   gzip, same files per stage; until built −1.6 KB min / +0.9 gzip. Held in the static stage
   (`check:no-coi-start-streams`: also no root import where a closure takes no stream value, else
-  io splits into one more file per stage) and on the served graph (set spec, packed proof). The generated
-  esbuild runtime keeps the root import: moving it changes install-artifact identity (a ~49.8 MB
-  re-bake), so the workbench assets' COI realms load io as two files, one more per entry; COI
-  owner start not slower. Moves at the next identity regeneration
+  io splits into one more file per stage) and on the served graph (set spec, packed proof). The
+  generated esbuild runtime keeps the root import (its bytes are install-artifact identity; moving it is a
+  ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
+  so no realm splits io. Both move at the next identity regeneration
   (`distribution/coi-realms-io-one-file-at-rebake`).
 
 ## Corrections
