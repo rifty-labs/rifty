@@ -15,4 +15,6 @@ OUT=$T/fill.jsonl SIDES=node node $M/measure.mjs
 OUT=$T/fill.jsonl SIDES=ours ROUNDS=1 node $M/measure.mjs
 echo ===== TIMES; ROUNDS=${ROUNDS:-3} node $M/measure.mjs
 echo ===== SCRIPTS; SCRIPTS=1 SIDES=node,original node $M/measure.mjs
+echo ===== PROFILE; mkdir -p $W/profile; PROF=$W/profile SIDES=ours,original node $M/measure.mjs
+cp $W/apps/playground/dist/assets/*.js $W/apps/playground/dist/assets/*.map $W/profile/ 2>/dev/null; cp $T/out.jsonl $W/profile/
 kill $(jobs -p)

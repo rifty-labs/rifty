@@ -30,3 +30,8 @@ jobs:
       - run: bash npm-measure/run.sh
         env:
           NAMES: ${{ matrix.project }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-measure-${{ matrix.project }}
+          path: profile

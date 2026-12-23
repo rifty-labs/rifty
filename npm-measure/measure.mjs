@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   mkdirSync,
@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadavg } from 'node:os';
+import { profiler } from './profiler.mjs';
 const W = process.env.W,
   require = createRequire(W + '/package.json');
 const { chromium } = require('@playwright/test');
@@ -66,10 +67,34 @@ function node(name) {
   }
   rmSync(root, { recursive: true, force: true });
 }
+const PROF = process.env.PROF;
+/** Peak resident memory of the browser's processes. */
+function memory() {
+  let peak = 0;
+  const timer = setInterval(
+    () =>
+      execFile('ps', ['-eo', 'rss,args'], { maxBuffer: 1 << 26 }, (_e, out = '') => {
+        let sum = 0;
+        for (const l of out.split('\n'))
+          if (/chrom|headless_shell/.test(l)) sum += Number.parseInt(l, 10);
+        peak = Math.max(peak, sum);
+      }),
+    400,
+  );
+  return () => {
+    clearInterval(timer);
+    return Math.round(peak / 1024);
+  };
+}
+/** npm --timing of the last run, without the per-package timers. */
+const TIMERS = `node -e "const fs=require('fs'),d=process.env.HOME+'/.npm/_logs/';const f=fs.readdirSync(d).filter(f=>f.includes('timing')).sort().pop();const t=JSON.parse(fs.readFileSync(d+f,'utf8')).timers;console.log('TIMERS '+Object.entries(t).filter(([k])=>!/node_modules|command:|config:|npm:/.test(k)).map(([k,v])=>k+'='+Math.round(v)).join(' ')+' SNER')"`;
 async function guest(side, name) {
   const p = projects[name],
     port = side === 'ours' ? 5863 : 5864;
-  const b = await chromium.launch({ headless: true });
+  const b = await chromium.launch({
+    headless: true,
+    args: PROF ? ['--remote-debugging-port=9377'] : [],
+  });
   try {
     const page = await (await b.newContext()).newPage();
     await page.goto(`http://localhost:${port}/?preset=cli-report`);
@@ -101,7 +126,7 @@ async function guest(side, name) {
               )
               ?.getAttribute('data-terminal-buffer') ?? '';
           const m = new RegExp(tag + '(\\d+)E').exec(t);
-          return m && { exit: Number(m[1]), text: t.slice(-900) };
+          return m && { exit: Number(m[1]), text: t.slice(-6000) };
         },
         tag,
         { timeout, polling: 50 },
@@ -120,12 +145,21 @@ async function guest(side, name) {
     });
     for (const [step, cmd, before] of steps(p)) {
       if (before) await run(before);
-      const r = await run(`npm ${cmd}${S}`);
+      const peak = memory();
+      const stop = PROF && step !== 'repeat' ? await profiler(9377) : undefined;
+      const r = await run(`npm ${cmd}${S}${PROF && side === 'original' ? ' --timing' : ''}`);
+      const mb = peak();
+      if (stop) writeFileSync(`${PROF}/${side}-${name}-${step}.json`, JSON.stringify(await stop()));
+      if (PROF && side === 'original') {
+        const t = await run(TIMERS, 60_000);
+        note({ side, name, step, timers: /TIMERS ([^]*?) SNER/.exec(t.text)?.[1] ?? t.text });
+      }
       note({
         side,
         name,
         step,
         s: +(r.ms / 1000).toFixed(1),
+        mb,
         exit: r.exit,
         tail: r.text.replace(/\s+/g, ' ').slice(-260),
       });
