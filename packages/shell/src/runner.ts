@@ -442,7 +442,6 @@ export class Runner {
         ? command.redirects.some(({ op }) => op.startsWith('<'))
         : runsProgram(fields);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
-      if (command.redirects.length === 0) return fds;
       const forked = this.bash && forks ? state.clone() : undefined;
       if (forked && name !== undefined) forked.inner = state.inner;
       try {
@@ -460,8 +459,11 @@ export class Runner {
       name !== undefined && this.host.guard
         ? loneOutput(command.redirects, name, args, state.nounset, dash ? command.assignments : [])
         : undefined;
-    let redirected = dash && !input ? await open() : undefined;
-    if (dash && !input && !redirected) return;
+    // Without redirects nothing waits here: the command starts in the turn its line was submitted.
+    let redirected: Fds | undefined = fds;
+    const first = command.redirects.length > 0 && dash && !input;
+    if (first) redirected = await open();
+    if (!redirected) return;
 
     // Each assignment sees the ones before it, a program in it too; a command's stay with it.
     const names = new Set<string>();
@@ -474,7 +476,7 @@ export class Runner {
     try {
       for (const word of command.assignments) {
         const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
-        const read = this.expansion.read(word, { ...from, state: scope, fds: redirected ?? fds });
+        const read = this.expansion.read(word, { ...from, state: scope, fds: redirected });
         const pieces = read instanceof Promise ? await read : read;
         const value = this.expansion.join(word, pieces, scope, true);
         const before = append ? (scope.vars.get(key!) ?? '') : '';
@@ -484,7 +486,7 @@ export class Runner {
         scope.set(key!, before + value.slice(value.indexOf('=') + 1));
       }
     } catch (error) {
-      if (redirected) await this.settle(redirected, state, name);
+      if (first) await this.settle(redirected, state, name);
       throw error;
     }
     // A later one can have changed it: `x=1 y=$((x += 1))`.
@@ -498,7 +500,7 @@ export class Runner {
       return { name: name!, args, state, fds: on, assigned, env, search, report };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
-    redirected ??= await open(whole);
+    if (command.redirects.length > 0 && !first) redirected = await open(whole);
     if (!redirected) return;
     if (name === undefined) {
       state.status = track.status;
