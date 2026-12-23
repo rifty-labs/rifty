@@ -20,6 +20,7 @@
  * `closure-hash → bundle` CDN cache key, ADR-0182 §6).
  */
 
+import type { Lockfile } from './linker.ts';
 import { parseTarEntries } from './unpacker.ts';
 
 export const EDDY_BUNDLE_FORMAT = 'EddyBundleV1' as const;
@@ -152,6 +153,18 @@ function emitFile(chunks: Uint8Array[], name: string, data: Uint8Array): void {
 /** Pack input: the layout (`manifest → lockfile → tarballs/*`) is DERIVED, so
  * `memberNames` — an unpack observation — is ignored when present. */
 export type EddyBundleSource = EddyBundleContents;
+
+/**
+ * The lock a bundle carries: its root names the whole request, overrides included, which npm's
+ * lock leaves out. The client takes the bundle for no other request.
+ */
+export function bundleLockfile(
+  lockfile: Lockfile,
+  overrides: Record<string, string> = {},
+): Lockfile {
+  const root = { version: '0.0.0', ...lockfile.packages[''], overrides };
+  return { ...lockfile, packages: { ...lockfile.packages, '': root } };
+}
 
 export function packEddyBundle(contents: EddyBundleSource): Uint8Array {
   const chunks: Uint8Array[] = [];

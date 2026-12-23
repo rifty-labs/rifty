@@ -612,10 +612,7 @@ export async function executeNpmInstallOperation(
         : Object.hasOwn(optionalDependencies, name)
           ? 'optionalDependencies'
           : 'dependencies';
-    const range =
-      parsed.explicit && parsed.range !== '*'
-        ? parsed.range
-        : (maps[section][name] ?? parsed.range);
+    const range = parsed.range === '*' ? (maps[section][name] ?? '*') : parsed.range;
     if (section === 'devDependencies') delete dependencies[name];
     maps[section][name] = range;
     additions.push({ name, range, section });

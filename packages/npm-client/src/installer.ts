@@ -19,7 +19,7 @@
  *
  *   - `createLockfileSource` — replays pins from a v3 lockfile entry,
  *     parent-aware walk-up for nested copies.
- *   - `createRegistrySource` — packument fetch + `pickBestVersion`,
+ *   - `createRegistrySource` — packument fetch + `pickPackumentVersion`,
  *     applies overrides per node.
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
