@@ -161,9 +161,9 @@ export function updateSourceLockfile(
       entry,
       manifest ??
         // A package that only moved keeps what was recorded of it.
-        (Object.values(recorded).find(
-          ({ resolved }) => resolved && resolved === entry.resolved,
-        ) as Partial<VersionManifest> | undefined),
+        (Object.values(recorded).find(({ resolved }) => resolved && resolved === entry.resolved) as
+          | Partial<VersionManifest>
+          | undefined),
     );
     // A substitute the project now asks for itself brings the bundled packages rifty recorded.
     for (const name of source.packages[path] ? [] : (packages[path].bundleDependencies ?? [])) {
