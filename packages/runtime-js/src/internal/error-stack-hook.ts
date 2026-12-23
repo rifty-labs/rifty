@@ -8,8 +8,7 @@
  * (Node's own: the in-process host) is left as it is.
  *
  * Once a `vm` offset script ran (ADR-0450) the slot becomes an accessor that
- * hands every hook projected CallSites; the ADR-0136 window reads and writes
- * the slot through {@link readPrepareStackTrace} / {@link writePrepareStackTrace}.
+ * hands every hook projected CallSites.
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner

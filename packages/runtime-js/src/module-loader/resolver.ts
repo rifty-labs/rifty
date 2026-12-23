@@ -2,15 +2,19 @@ import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import { nodeError } from '../internal/node-validators.ts';
 import {
   URLConstructor,
-  fileURLFromResolvedPath,
   fileURLToPathPosix,
   hasEncodedPathSeparator,
 } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
+import {
+  ERR_MODULE_NOT_FOUND,
+  ERR_PACKAGE_NOT_FOUND,
+  ERR_UNSUPPORTED_DIR_IMPORT,
+  requireNotFound,
+} from './not-found-errors.ts';
 import {
   type ModuleKind,
   type ModuleRoute,
@@ -332,44 +336,6 @@ function fileUrlToVfsPath(specifier: string, fromFile: string): string {
   const pathname = fileURLToPathPosix(url);
   return normalizePath(pathname.startsWith('/') ? pathname : `/${pathname}`);
 }
-
-/**
- * `require()` that finds nothing, and an entry that is not there (Node runs it through its CommonJS
- * loader, `requireStack: []`): `loader.import(entryPath, entryPath)` names itself. Deeper ancestors
- * collapse to the immediate requirer (compat note).
- */
-function requireNotFound(specifier: string, fromFile: string, entry: boolean): ModuleLoadError {
-  return new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    specifier,
-    `Cannot find module '${specifier}'${entry ? '' : `\nRequire stack:\n- ${fromFile}`}`,
-    fromFile,
-    entry ? [] : [fromFile],
-  );
-}
-
-const importError = (code: string, text: (subject: string, importer: string) => string) =>
-  nodeError(
-    Error as unknown as TypeErrorConstructor,
-    code,
-    (self: Error, subject: string, importer: string, withUrl: boolean) => {
-      if (withUrl) (self as Error & { url?: string }).url = fileURLFromResolvedPath(subject).href;
-      return text(subject, importer);
-    },
-  );
-const ERR_MODULE_NOT_FOUND = importError(
-  'ERR_MODULE_NOT_FOUND',
-  (path, importer) => `Cannot find module '${path}' imported from ${importer}`,
-);
-const ERR_PACKAGE_NOT_FOUND = importError(
-  'ERR_MODULE_NOT_FOUND',
-  (name, importer) => `Cannot find package '${name}' imported from ${importer}`,
-);
-const ERR_UNSUPPORTED_DIR_IMPORT = importError(
-  'ERR_UNSUPPORTED_DIR_IMPORT',
-  (path, importer) =>
-    `Directory import '${path}' is not supported resolving ES modules imported from ${importer}`,
-);
 
 /** `import` that finds nothing: Node v24.16.0 `esm/resolve.js` `finalizeResolution`, `packageResolve`. */
 function importNotFound(

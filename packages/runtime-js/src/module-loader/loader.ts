@@ -482,7 +482,10 @@ function createModuleLoaderCore(
       // Its `import` is an ES module job of the primary registry; this is the CJS projection.
       const beside = resolved.besideImport || registry.get(resolved.id)?.kind === 'esm';
       const target = beside ? customJsRegistry : registry;
-      return executeCjs(resolved, { ...deps, registry: target }, parent, stagePendingResolved);
+      // The handler names a `.ts` without a package type `'typescript'`, whatever its text turned out to be.
+      return executeCjs(resolved, { ...deps, registry: target }, parent, () =>
+        stagePendingResolved(found),
+      );
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () =>

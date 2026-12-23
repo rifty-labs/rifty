@@ -253,7 +253,7 @@ describe('TS extension resolution', () => {
   });
 
   it('a package that ships both index.ts and index.js still resolves index.js (Node parity)', () => {
-    // Regression guard for ADR-0053 (decision 2): a real package shipping its
+    // Regression guard: a real package shipping its
     // build artefact `index.js` alongside source `index.ts` and NO `exports`
     // field MUST still pick `.js` — Node never resolves bare `.ts`, so the
     // `.js` family ordering in INDEX_FILES is the safety property the "unchanged
@@ -1348,7 +1348,7 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     expect(loader.require('./main.js', '/proj/entry.js')).toEqual([1, 1, '/proj/src/foo.js']);
   });
 
-  it('resolves a `.ts` extension through an alias (ADR-0053 extension set)', () => {
+  it('resolves a `.ts` extension through an alias', () => {
     const id = resolveId(
       { '/proj/src/account/account.ts': 'export const Account = {};' },
       { '@/*': '/proj/src/*' },

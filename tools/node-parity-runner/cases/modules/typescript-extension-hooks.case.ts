@@ -13,6 +13,7 @@ const c: ParityCase = {
       'work/a.ts': 'enum Color { Red = 7 }\nmodule.exports = Color.Red as number;\n',
       'b.ts': 'module.exports = 2 as number;\n',
       'c.cts': 'module.exports = 3 as number;\n',
+      'es.ts': 'export const es: number = 4;\n',
       'm/package.json': '{ "type": "module" }',
       'm/a.ts': 'enum Color { Red = 7 }\nmodule.exports = Color.Red as number;\n',
       'm/b.ts': 'export const b: number = 2;\n',
@@ -41,6 +42,21 @@ require.extensions['.ts'] = (module, filename) => module._compile(lower(fs.readF
 delete require.cache[require.resolve('./a.ts')];
 show('own read', () => require('./a.ts'));
 const M = require('node:module');
+// What the default handler names to \`_compile\`, also when it is registered for the suffix.
+const real = M.prototype._compile;
+delete require.extensions['.ts'];
+for (const registered of [undefined, default_js]) {
+  if (registered) require.extensions['.ts'] = registered;
+  M.prototype._compile = function (code, name, format) {
+    seen.push([name.slice(__dirname.length), format]);
+    return real.call(this, code, name, format);
+  };
+  for (const id of registered ? ['./b.ts', './es.ts', './c.cts'] : ['./b.ts', './c.cts']) {
+    delete require.cache[require.resolve(id)];
+    show('default ' + id, () => JSON.stringify(require(id)));
+  }
+  M.prototype._compile = real;
+}
 for (const [text, format] of [
   ['exports.a = 1 as number;', 'commonjs-typescript'], ['export const a = 1 as number;', 'module-typescript'],
   ['exports.a = 1 as number;', 'typescript'], ['export const a = 1 as number;', 'typescript'],

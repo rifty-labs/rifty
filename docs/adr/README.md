@@ -63,13 +63,10 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0034 | `@riftydev/io` streams — Node-contract restoration |
 | 0035 | Builtin registry in `@riftydev/io` |
 | 0050 | No-symlink `fs.realpath`/`fs.lstat` semantics |
-| 0052 | TS-on-import transform hook on `ModuleLoaderOptions` |
-| 0053 | `.ts`/`.tsx` as first-class resolvable + ESM module extensions |
 | 0066 | tsconfig-style path aliases via an explicit `paths` resolver option |
 | 0067 | text-asset imports (`.txt` / `.sql` / `.md` / `.prompt` → file contents) |
 | 0068 | `with { type: "file" }` file-loader import attribute (asset → path) |
 | 0069 | `Readable.setEncoding(encoding)` — emit decoded strings |
-| 0136 | Transformed-module stack remapping via scoped prepareStackTrace |
 | 0170 | Auto-discover tsconfig path aliases in runtime loader |
 | 0142 | node:vm dual-engine — QuickJS real realm default, hardened-rewrite loud opt-in |
 | 0152 | Child realm event-loop drain + loud-fail exit contract |
@@ -140,6 +137,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0643 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 
 ### runtime-wasi
 
@@ -299,7 +297,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0070 | npm publish — tsup build + dual (dev-src / publish-dist) exports |
 | 0071 | Umbrella `@riftydev/sdk` package — one-install front door |
 | 0131 | Public sandbox filesystem API for AI agents |
-| 0132 | TS ESM parity uses full-transform Node reference |
 | 0164 | Node 24 as the supported and parity-target version |
 | 0166 | In-browser TS language service over VFS |
 | 0177 | Workspace TypeScript is required for TS language service |
@@ -535,6 +532,10 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0522 | 0535 | persisted-effect record observation retired; judges are ordinary tests against a stated API |
 | 0523 | 0535 | independent reservation display observation retired with the booking case |
 | 0524 | 0535 | reservation field projection retired with the booking case |
+| 0052 | 0643 | the loader takes no transform option; types are stripped as Node does |
+| 0053 | 0643 | `.ts` is loaded by its name with Node's formats; no probing of `.ts`/`.tsx`, as in Node |
+| 0132 | 0643 | no `ts-esm` parity kind: rifty and Node run the same `.ts` |
+| 0136 | 0643 | stripping keeps positions: no source map, no remap of stacks |
 | 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
@@ -606,7 +607,6 @@ superseded.
 | 0448 active node-entry v5 version | 0449 / note 2026-09-25 | v6 carries program and worker-thread `execArgv` (`-r`/`-C`/`--experimental-import-meta-resolve`); advanced IPC unchanged |
 | 0443 §2 "stay absent" clause | 0464 / note 2026-09-25 | a member a ❌-listed mode reaches first with a bare `TypeError` ships with Node's shape — real data or a named `NotImplementedError` (`vm.constants`, `http.Agent`) |
 | 0348 §2 link-only-placeholder clause | 0443 + 0464 / notes 2026-09-23, 2026-09-25 | an observed link/load-time edge whose real behavior rifty cannot supply ships as a named `NotImplementedError` member; 0464 adds a member a ❌-listed mode reaches first with a bare `TypeError` (`http.Agent`); called edges on the claimed path still need the real contract |
-| 0136 option-1 no-permanent-global-hook premise; Decision install/restore-on-raw-slot clause | 0450 / note 2026-09-25 | once an offset script ran the realm keeps ADR-0450's owned accessor; the window reads/writes the hook value through it and never deletes it; scoped TS remap unchanged |
 | 0007 D-006 best-effort tiers / §Infrastructure weekly cron | 0469 / note 2026-09-27 | evidence tiers: Chromium supported/gating, Firefox verified, WebKit capability-verified; cross-engine lanes manual dispatch only, no schedule/release gate; PR blocking stays declined |
 | 0007 cron-removal landing status | 0007 note 2026-09-29 | `ci-cross-browser.yml` schedule removed in PR #362; epic `browser-support-floor` closed |
 | 0372 decisions 1 and 3 sync-capability-only OPFS admission | 0476 / note 2026-09-28 | paired OPFS admission also requires callable `createWritable`; other decisions remain |
@@ -623,7 +623,6 @@ superseded.
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |
 | 0009 unconditional async-wrapper assumption | 0348 / note 2026-08-10 | one AST transform feeds async import and synchronous require evaluators |
 | 0030 raw ArrayBuffer copy/deferred clauses | 0350 / note 2026-08-11 | ArrayBuffer and SharedArrayBuffer inputs alias backing storage; typed arrays still copy |
-| 0053 shared JS/TS extension-fallback clause | 0348 / note 2026-08-10 | TS-aware fallback stays on import; require uses Node's legacy suffix set |
 | 0032 request-state release / current-version clauses | 0331 / note 2026-07-27 | SyncRpc v3 retains a claimed request through versioned reply consumption |
 | 0084 #17 `inFlight` guard / #18 early release clauses | 0331 / note 2026-07-27 | shared `HANDLING` is sole exchange authority through caller consumption |
 | 0011 worker-exit / raw-output handoff clauses | 0332 / note 2026-07-27 | child seal authenticates exit; runtimes receive semantic output writers |
@@ -672,8 +671,6 @@ superseded.
 | 0011 A-008 / M11 checked-in WASI esbuild carrier | 0316 / note 2026-07-24 | registry esbuild-wasm is the sole product runtime; preview1 is an explicit package-sourced guest |
 | 0051 accepted WebAssembly CPU targets | 0156 | `wasm32` is admitted alongside `wasm`; native platform packages remain unsupported |
 | 0051 esbuild post-install overlay premise | 0316 / note 2026-07-24 | registry substitution replaces the retired preview1 overlay; native policy stands |
-| 0052 vendored-WASI transform provider premise | 0316 / note 2026-07-24 | public hook stays provider-neutral; Node parity injects host esbuild and product proof uses registry admission |
-| 0053 vendored-WASI transform provider premise | 0316 / note 2026-07-24 | resolver behavior stands; no provider is prescribed |
 | 0070 shadow-registry esbuild-binding / published esbuild-transform exports | 0316 / note 2026-07-24 | both carrier subpaths removed; pure internal catalog replaces the transform surface |
 | 0135 baked snapshot contains preview1 carrier | 0316 / note 2026-07-24 | snapshots use registry-owned substitutions; setup semantics stand |
 | 0135 instant zero-network clause | 0371 | instant skips npm install; the exact esbuild-wasm twin rides the restored tree and needs no separate runtime acquisition |

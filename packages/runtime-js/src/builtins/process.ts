@@ -35,7 +35,6 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
-import { typeScriptAvailable } from '../typescript/amaro.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
 import { memoryUsage } from './loud-members.ts';
@@ -54,6 +53,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { chdirTarget } from './process-chdir.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { processFeatures } from './process-features.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import {
@@ -297,15 +297,7 @@ export class NodeProcess extends EventEmitter {
   readonly version = NODE_PROCESS_IDENTITY.version;
   // Each process owns mutable version fields (ADR-0150).
   readonly versions: Record<string, string> = { ...NODE_PROCESS_IDENTITY.versions };
-  // Node's accessor (`--[no-]require-module`; rifty has only Node 24's default).
-  readonly features = {
-    get require_module(): boolean {
-      return true;
-    },
-    get typescript(): 'strip' | false {
-      return typeScriptAvailable ? 'strip' : false;
-    },
-  };
+  readonly features = processFeatures();
   declare readonly release: NodeProcessRelease;
   readonly title = NODE_PROCESS_IDENTITY.title;
   env: Record<string, string | undefined>;

@@ -1,0 +1,112 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const cfg = 'export const flag: boolean = true;\n';
+
+/** The files a user runs with `node`, an `import` and a `require` of `.ts`, by package type. */
+export const typeScriptFiles: Readonly<Record<string, string>> = {
+  'cfg.ts': cfg,
+  'plain.ts': "const n: number = 1; console.log('plain', n);\n",
+  'entry.ts':
+    "import { flag } from './cfg.ts'; const n: number = 1; console.log('entry', flag, n);\n",
+  'req.cjs': "console.log('req', require('./cfg.ts').flag);\n",
+  'imp.mjs': "import { flag } from './cfg.ts'; console.log('imp', flag);\n",
+  'm/package.json': '{ "type": "module" }\n',
+  'm/cfg.ts': cfg,
+  'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
+  'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
+  'next.config.ts': `import type { NextConfig } from 'next';
+import { flag } from './cfg.ts';
+const config: NextConfig = { reactStrictMode: flag };
+export default config;
+`,
+  // Next.js 16.5.3 `transpile-config.js`: its native `import()`, and swc's text, which keeps the `import`.
+  'next.cjs': `const { pathToFileURL } = require('node:url');
+const Module = require('node:module');
+const compiled = new Module(__dirname + '/next.config.compiled.js', module);
+compiled.paths = module.paths;
+compiled._compile("import { flag } from './cfg.ts';\\nexport default { reactStrictMode: flag };", compiled.id);
+import(pathToFileURL(__dirname + '/next.config.ts').href).then(({ default: config }) => console.log(compiled.exports.default, config));
+`,
+};
+export const typeScriptPrograms = [
+  'plain.ts',
+  'entry.ts',
+  'req.cjs',
+  'imp.mjs',
+  'm/main.ts',
+  'm/main.js',
+  'next.cjs',
+] as const;
+
+/** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */
+export const typeScriptFailures: Readonly<Record<string, string>> = {
+  'enum.ts': "console.log('not run');\nenum Color { Red }\n",
+  'throws.ts': `interface Shape { side: number }
+
+function area(shape: Shape): never { throw new Error('at line 3'); }
+area({ side: 1 });
+`,
+};
+
+/** `run` in a directory of its own that holds `files`. */
+export function inNodeProject(files: Readonly<Record<string, string>>, run: (dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-typescript-'));
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+    run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export interface NativeRun {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export function native(dir: string, [command, ...args]: readonly string[]): NativeRun {
+  const { status, stdout, stderr } = spawnSync(command as string, args, {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' }, // Playwright's workers set it
+    timeout: 60_000,
+  });
+  return { status, stdout, stderr };
+}
+
+/** Every program and failure above under real Node, by file. */
+export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
+  const runs = new Map<string, NativeRun>();
+  inNodeProject({ ...typeScriptFiles, ...typeScriptFailures }, (dir) => {
+    for (const name of [...typeScriptPrograms, ...Object.keys(typeScriptFailures)])
+      runs.set(name, native(dir, [process.execPath, name]));
+  });
+  return runs;
+}
+
+const withoutDirectories = (text: string) => text.replaceAll(/(?:file:\/\/)?\/\S*\//gu, '/');
+
+/**
+ * What a host must print of Node's report: a refusal up to its first frame (its own stack names the
+ * file, line and text), a throw with its first frame. Node's header over a throw, no rifty host
+ * prints (compat process.md "Fatal error stderr bytes").
+ */
+export function nativeReport({ stderr }: NativeRun): string {
+  const lines = withoutDirectories(stderr).split('\n');
+  const error = lines.findIndex((line) => /^\w*Error\b/u.test(line));
+  return (
+    lines[error]?.startsWith('SyntaxError')
+      ? lines.slice(0, error + 1)
+      : lines.slice(error, error + 2)
+  ).join('\n');
+}
+
+/** A host's stderr as {@link nativeReport} compares it. */
+export const hostReport = withoutDirectories;

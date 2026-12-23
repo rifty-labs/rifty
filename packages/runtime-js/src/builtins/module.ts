@@ -21,7 +21,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { stripTypeScriptTypes } from '../typescript/strip.ts';
+import { stripTypeScriptTypes } from '../typescript/strip-api.ts';
 import pathModule from './path.ts';
 
 interface RequireFn {

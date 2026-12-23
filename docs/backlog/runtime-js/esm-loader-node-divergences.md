@@ -50,18 +50,14 @@ Loud (throws where Node loads, or Node's error under another text):
   its two neighbours join.
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
-- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `MODULE_NOT_FOUND`;
+- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `ERR_MODULE_NOT_FOUND`;
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
   `runtime-js/esm-per-url-module-identity`.
-- self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
+- self-reference by package name (`import('app')` inside `app` with `exports`): `ERR_MODULE_NOT_FOUND`;
   Node loads.
-- `import { q } from './dep.ts'` outside `"type": "module"` (ts-node with `"module": "ESNext"`, PR #1059
-  review r3): `NotImplementedError('module-loader.cjs-static-named-exports')`; Node strips the types.
-  The names come before any hook runs. `import()` and `import * as ns` work.
-- `require.resolve('@types/node/index.d.ts')`, a `.d.ts` key of `require.extensions`: `MODULE_NOT_FOUND`
-  (`isDeclarationFile` in `resolver.ts` hides the file from `require` too); Node: the path (same review).
-- `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.
+- `import` of a package whose `exports` target names no file, and of a `#name` the map lacks:
+  `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_IMPORT_NOT_DEFINED`.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of

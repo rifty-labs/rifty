@@ -954,6 +954,26 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     },
   },
   {
+    name: 'a TypeScript file (Node 24.16.0 strips its types)',
+    files: {
+      'a.ts': 'exports.a = 1 as number;',
+      'main.js': `try { console.log(require('./a.ts').a); } catch (e) { console.log(e.name, e.message); }
+console.log(process.features.typescript);`,
+    },
+    entry: 'main.js',
+    compare: 'all',
+    pin: {
+      owner: 'compat isolate-host.md "TypeScript files" (module-loader.typescript)',
+      node: { stdout: '1\nstrip\n', stderr: '', exitCode: 0 },
+      guest: {
+        stdout:
+          'NotImplementedError Not implemented: module-loader.typescript (this host has no file to read the type stripper from)\nfalse\n',
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  },
+  {
     name: 'module.register (Node loader hooks)',
     files: MODULE_REGISTER_FILES,
     entry: 'main.mjs',

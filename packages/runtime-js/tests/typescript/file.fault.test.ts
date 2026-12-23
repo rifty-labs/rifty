@@ -1,0 +1,87 @@
+/**
+ * `amaro.wasm` as a file (ADR-0643): only TypeScript reads it, a missing or broken one fails that
+ * module by name, the program and its next `.ts` live on. Oracle for the text: `module.stripTypeScriptTypes`.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import * as native from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
+const FILE = fileURLToPath(new URL('../../src/typescript/generated/amaro.wasm', import.meta.url));
+const root = mkdtempSync(join(tmpdir(), 'amaro-file-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+type Loader = ReturnType<typeof import('../../src/module-loader/loader.ts')['createModuleLoader']>;
+let loader: Loader;
+let vfs: MemoryFsSync;
+let directory: string;
+const put = (bytes: Uint8Array) => writeFileSync(join(directory, 'amaro.wasm'), bytes);
+beforeEach(async () => {
+  vi.resetModules(); // a program's realm: nothing read yet
+  directory = mkdtempSync(join(root, 'at-'));
+  (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = directory;
+  await import('../../src/builtins/index.ts');
+  const { createModuleLoader } = await import('../../src/module-loader/loader.ts');
+  vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    '/app/package.json': '{}',
+    '/app/plain.js': 'module.exports = 1;',
+    '/app/a.ts': 'exports.a = 2 as number;',
+    '/app/b.mts': 'export const b: number = 3;',
+    '/app/c.mjs': "import { b } from './b.mts'; export const c = b;",
+  });
+  loader = createModuleLoader(vfs, { cwd: '/app' });
+});
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
+});
+
+const load = (path: string) => loader.require(path, '/app/plain.js') as Record<string, unknown>;
+const failure = (reason: string) =>
+  `rifty: TypeScript could not load amaro.wasm (${directory}/amaro.wasm): ${reason}`;
+const whatToDo =
+  'Serve @riftydev/runtime-js/amaro.wasm there, or set globalThis.__RIFTY_ASSETS_URL in the worker to the directory that has it';
+
+describe('amaro.wasm', () => {
+  it('is read by the first TypeScript module, once', () => {
+    expect(load('./plain.js')).toBe(1);
+    expect(() => load('./a.ts')).toThrow(failure('ENOENT'));
+    put(readFileSync(FILE));
+    expect(load('./a.ts').a).toBe(2);
+    rmSync(join(directory, 'amaro.wasm'));
+    expect(load('./b.mts').b).toBe(3);
+  });
+
+  it.each([
+    ['an HTML fallback page', Buffer.from('<!doctype html>'), 'WebAssembly.Module(): '],
+    ['a cut file', readFileSync(FILE).subarray(0, 300_000), 'WebAssembly.Module(): '],
+    ['an empty file', Buffer.alloc(0), 'WebAssembly.Module(): '],
+    // A module, not this one.
+    ['another module', Buffer.from('0061736d01000000', 'hex'), 'not the amaro module'],
+  ])(
+    '%s: every way to the text says which file and what to do; the next one reads again',
+    async (_name, bytes, reason) => {
+      put(bytes);
+      const strip = (load('node:module') as unknown as typeof native).stripTypeScriptTypes;
+      for (const call of [
+        () => load('./a.ts'),
+        () => load('./b.mts'),
+        () => load('./c.mjs'),
+        () => strip('let a: number;'),
+      ]) {
+        expect(call).toThrow(failure(reason));
+        expect(call).toThrow(whatToDo);
+      }
+      await expect(loader.import('./c.mjs', '/app/plain.js')).rejects.toThrow(failure(reason));
+      expect(load('./plain.js')).toBe(1);
+      put(readFileSync(FILE));
+      expect(load('./a.ts').a).toBe(2);
+      expect(load('./b.mts').b).toBe(3);
+      expect(strip('let a: number;')).toBe(native.stripTypeScriptTypes('let a: number;'));
+    },
+  );
+});
