@@ -1,12 +1,11 @@
 /**
  * `echo [-n] [-e] [-E] ARGS...` — print args joined by single spaces.
  *
- * GNU-faithful flag parsing: the leading run of `-…` words sets options and is
- * consumed; the first non-flag arg ends parsing, so `echo hi -n` prints
- * `hi -n` (the `-n` is data, not a flag). Exit code is always 0.
+ * As bash: the leading run of words made of `-` and n/e/E only sets options and is
+ * consumed; the first other word ends it, a dashed one too (`echo ---`, `echo hi -n`
+ * print as typed). Exit code is always 0.
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import type { ShellCommand } from '../types.ts';
 
 /** GNU `echo -e` backslash escapes we support. `\0NNN` octal is NOT supported. */
@@ -54,12 +53,7 @@ export const echo: ShellCommand = async (args, ctx) => {
 
   for (; i < args.length; i++) {
     const arg = args[i] ?? '';
-    if (arg === '' || arg[0] !== '-' || arg === '-') break; // non-flag → operands begin
-    if (!isFlagWord(arg)) {
-      // A `-…` word that isn't a recognised flag combo: fail loudly per the
-      // no-silent-stub rule rather than print it or quietly skip it.
-      throw new NotImplementedError(`shell.echo.${arg}`, 'unsupported echo flag');
-    }
+    if (!isFlagWord(arg)) break;
     for (const ch of arg.slice(1)) {
       if (ch === 'n') trailingNewline = false;
       else if (ch === 'e') escapes = true;
