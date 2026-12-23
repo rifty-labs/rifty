@@ -182,17 +182,20 @@ describe('node-crypto.wasm', () => {
   });
 
   it('a job and a collected key give their memory back', async () => {
-    const instances: WebAssembly.Instance[] = [];
     const { Instance } = WebAssembly;
-    vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
-      const instance = new Instance(module, imports);
-      instances.push(instance);
-      return instance;
-    });
+    let memory = undefined as unknown as WebAssembly.Memory;
+    WebAssembly.Instance = class extends Instance {
+      constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) {
+        super(module, imports);
+        memory = this.exports.memory as WebAssembly.Memory;
+      }
+    };
     const mebibyte = new Uint8Array(2 ** 20);
-    crypto.createSecretKey(mebibyte);
-    vi.restoreAllMocks();
-    const { memory } = instances.at(-1)?.exports as { memory: WebAssembly.Memory };
+    try {
+      crypto.createSecretKey(mebibyte);
+    } finally {
+      WebAssembly.Instance = Instance;
+    }
     for (let i = 0; i < 100; i++) crypto.verify('sha256', mebibyte, PUBLIC_PEM, Buffer.alloc(8));
     expect(memory.buffer.byteLength).toBeLessThan(30 * 2 ** 20);
     setFlagsFromString('--expose-gc');
