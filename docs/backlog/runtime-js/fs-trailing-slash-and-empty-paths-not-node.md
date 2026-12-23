@@ -15,7 +15,7 @@ answers in PR #733, its empty-path rows (`fs.promises` `readFile`/`writeFile('')
 one-path-walk (vfs `askedPath`: the empty path is `ENOENT` for every call; parity
 `fs/link-walk-matrix` `missing ""` rows). Left:
 
-WASI (PR #733 review round 2, live `node:wasi` 24.16.0, not re-measured since): `path_unlink_file('dl/')`
+WASI (PR #733 review round 2, live `node:wasi` 24.16.0, same on 2026-12-23): `path_unlink_file('dl/')`
 with `dl -> dir` is `ENOTDIR` (54) and keeps the link; rifty removes it (0). No row yet: the
 `path-uvwasi.test.ts` harness has no unlink op.
 
@@ -26,10 +26,10 @@ reads `''` as the base directory, so every `path_*` call shares it. Node → rif
 |---|---|---|---|
 | `path_filestat_get`, `path_open` | 54 → 0 | 28 → 0 | 28 → 44 |
 | `path_rename` (old name) | 54 → 0 | 28 → 28 | 28 → 44 |
-| `path_create_directory` | 20 → 0 | 28 → 20 | 28 → 0 |
+| `path_create_directory` | 20 → 20 | 28 → 20 | 28 → 0 |
 | `path_link` (old name) | 54 → 63 | 28 → 63 | 28 → 63 (in the new name) |
 
-Owner: runtime-wasi (`resolveAt`). Trigger: a program relying on this error. Compat: none yet.
+Owner: runtime-wasi (`resolveAt`). Trigger: a program relying on this error. Compat: `wasi.md` row `path_link`.
 
 Dedup (2026-11-30): «trailing slash», «empty path» in titles, `code:` and traps: no item.
 

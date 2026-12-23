@@ -70,7 +70,7 @@ owner tree at another path.
 6. **Not built:** hard links. `fs.link*` and WASI `path_link` answer as `link(2)`
    on a Linux filesystem without them (2026-12-23, was `NotImplementedError` /
    `E_NOSYS`): argument checks, the walks' `ENOENT`/`ENOTDIR`/`ELOOP`, `EEXIST`,
-   then `EPERM`. Programs with a copy path take it; the others do as on such a
+   then `EPERM`. Programs that copy on `EPERM` do so; the others do as on such a
    filesystem. Native and wasm code cannot read a `NotImplementedError`. Oracle: Node 24.16.0 and its uvwasi on `mqueue`
    (`/dev/mqueue`), which has no hard links and needs no root. The
    per-file OPFS layout (`files`) keeps modes in memory only and refuses

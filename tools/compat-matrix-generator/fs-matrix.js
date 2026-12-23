@@ -185,7 +185,7 @@ export const fsMatrix = {
     [
       '`link`/`linkSync`, `promises.link` (hard links)',
       '⚠️',
-      "The VFS has no hard links (ADR-0596): `EPERM: operation not permitted, link 'a' -> 'b'`, as Linux on such a filesystem (read live on `mqueue`), and nothing is made. pnpm copies then; a program with no copy path does as on such a filesystem: `fs-extra` 11 `ensureLink` fails, `tar` 7 leaves the linked file out with a warning only (`strict`: an error). The argument checks, `ENOENT`/`ENOTDIR`/`ELOOP` of either path and `EEXIST` come first, as Node (an empty new path is `ENOENT` before the old path's own error). `nlink` of a file is 1. Parity `fs/hard-link-refusals`, `hard-link-unsupported.test.ts`; `backlog/runtime-js/fs-hard-links`",
+      "The VFS has no hard links (ADR-0596): `EPERM: operation not permitted, link 'a' -> 'b'`, as Linux on such a filesystem (read live on `mqueue`), and nothing is made. pnpm copies then; a program with no copy path does as on such a filesystem: `fs-extra` 11 `ensureLink` fails, `tar` 7 leaves the linked file out with a warning only (`strict`: an error). The argument checks, `ENOENT`/`ENOTDIR`/`ELOOP` of either path and `EEXIST` come first, as Node, except that here an empty new path is `ENOENT` even when the old path has an error of its own. `nlink` of a file is 1. Parity `fs/hard-link-refusals`, `hard-link-unsupported.test.ts`; `backlog/runtime-js/fs-hard-links`",
     ],
     [
       '`fsync` / `fdatasync` (callback, sync, promise, `FileHandle.sync`/`datasync`)',
