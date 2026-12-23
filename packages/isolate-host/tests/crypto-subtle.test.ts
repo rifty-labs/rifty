@@ -1573,8 +1573,10 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        const slowCode = \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           // Dispatched (host job on libuv, synchronously) before 'GO': 3 GOs = 3 jobs queued.
+           const job = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
            console.log('GO');
-           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           await job;
          })();
        \`;
        // Slow runs end on an event (abort once the neighbour settled), never on a deadline that
