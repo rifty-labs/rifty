@@ -19,7 +19,7 @@ export const bufferExports =
 export const childProcessExports =
   '_forkChild ChildProcess exec execFile execFileSync execSync fork spawn spawnSync';
 export const childProcessFunctions =
-  '[[2,1],[0,1],[3,1,null,[["@@nodejs.util.promisify.custom",0,[0,17,"exec"]]]],[4,1,null,[["@@nodejs.util.promisify.custom",0,[0,17,"execFile"]]]],[3,1],[2,1],[1,1],[3,1],[3,1]]';
+  '[[2,1],[0,1],[3,1,null,[["@@nodejs.util.promisify.custom",0,[0,49,"exec"]]]],[4,1,null,[["@@nodejs.util.promisify.custom",0,[0,49,"execFile"]]]],[3,1],[2,1],[1,1],[3,1],[3,1]]';
 export const clusterExports =
   '_events _eventsCount _maxListeners isWorker isMaster isPrimary Worker workers settings SCHED_NONE SCHED_RR schedulingPolicy setupPrimary setupMaster fork disconnect';
 export const consoleExports =

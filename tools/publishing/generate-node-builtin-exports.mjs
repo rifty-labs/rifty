@@ -88,13 +88,15 @@ function isConstructor(fn) {
 
 /** Listed paths met by this run: each must be. */
 const listed = new Set();
-/** 16 if the call gives a promise and the function is not async (`PROMISE_FUNCTIONS`), else 0. */
+/** 16 (32 too: its promise has `child`) if the call gives a promise, not async (`PROMISE_FUNCTIONS`), else 0. */
 function promiseFlag(fn, path) {
   const promise = PROMISE_FUNCTIONS.includes(path);
   if (promise || NO_PROMISE_FUNCTIONS.includes(path)) {
     listed.add(path);
     if (promise && types.isAsyncFunction(fn)) throw new Error(`${path}: async, not listed`);
-    return promise ? 16 : 0;
+    // 32: Node's promise carries `child` (`lib/child_process.js` `customPromiseExecFunction`).
+    const child = /\bpromise\.child\s*=/u.test(Function.prototype.toString.call(fn));
+    return promise ? 16 | (child ? 32 : 0) : 0;
   }
   const text = Function.prototype.toString.call(fn);
   if (types.isAsyncFunction(fn) || /^class\b/u.test(text)) return 0;
@@ -106,7 +108,8 @@ function promiseFlag(fn, path) {
 /**
  * A function's shape for its stand-in (ADR-0621 §2): `[length, flags, name, statics]`, flags 1 =
  * constructor, 2 = the module's member is an accessor (set by the caller), 4 = read-only
- * `prototype`, 8 = async, 16 = returns a promise (`PROMISE_FUNCTIONS`); name `null` = the key;
+ * `prototype`, 8 = async, 16 = returns a promise (`PROMISE_FUNCTIONS`), 32 = the promise carries
+ * Node's `child`; name `null` = the key;
  * statics = its own keys after `length`/`name` in order, each `[key, attrs, value]`, attrs 1
  * writable, 2 enumerable, 4 configurable, value 0 (not a function) or a shape. `seen`: functions
  * met so far; a second meeting other than a module-level alias needs another shape.

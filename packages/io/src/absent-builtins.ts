@@ -50,7 +50,8 @@ const apply = Reflect.apply;
 let bind: typeof Function.prototype.bind;
 
 /** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
- * member, 4 read-only `prototype`, 8 async, 16 returns a promise; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+ * member, 4 read-only `prototype`, 8 async, 16 returns a promise, 32 the promise carries Node's
+ * `child`; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
 type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
 
 /** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
@@ -74,6 +75,8 @@ interface Fn {
   readonly async: boolean;
   /** Node's call gives a promise, a failure as its rejection (`fetch`, `vm.measureMemory`). */
   readonly promise: boolean;
+  /** Its promise has an own `child` in Node (`exec`'s, `execFile`'s custom promisified form). */
+  readonly child: boolean;
   readonly statics: readonly Member[];
 }
 
@@ -95,6 +98,7 @@ function plan(shape: Shape, key: string, feature: string): Fn {
     construct: !!(flags & 1),
     async: !!(flags & 8),
     promise: !!(flags & 16),
+    child: !!(flags & 32),
     statics,
   };
 }
@@ -158,11 +162,22 @@ function thrower(feature: string, why: string): () => never {
  * `prototype` either), its call a promise rejected by name, as an async function throws. Node's
  * plain function whose call gives a promise (`fetch`, `vm.measureMemory`): its call and `new` a
  * promise rejected by name, never a throw (goal I5); the realm's own, an async arrow's, whatever a
- * guest makes `Promise`.
+ * guest makes `Promise`; where Node's promise has `child`, its read throws by name.
  */
 function standIn(fn: Fn, feature: string, why: string): object {
   const use = thrower(feature, why);
-  const rejects = async () => use();
+  // Only Node's async or promise-giving function needs it.
+  const rejects = fn.async || fn.promise ? async () => use() : use;
+  // Node's promise carries `child` (`exec`'s): its read throws by name, as any member's.
+  const refuses = fn.child
+    ? () =>
+        defineProperty(rejects(), 'child', {
+          __proto__: null,
+          get: use,
+          enumerable: true,
+          configurable: true,
+        } as PropertyDescriptor)
+    : rejects;
   const made = fn.async
     ? rejects
     : (apply(
@@ -171,10 +186,10 @@ function standIn(fn: Fn, feature: string, why: string): object {
           ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
             function () {
               // An object: `new` gives it, as `new fetch()` gives Node's promise.
-              return fn.promise ? rejects() : use();
+              return fn.promise ? refuses() : use();
             }
           : fn.promise
-            ? () => rejects()
+            ? () => refuses()
             : use,
         [undefined],
       ) as object);

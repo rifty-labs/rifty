@@ -650,6 +650,14 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
       // goal I5) is its rejection; argument errors still throw.
       if (!(error instanceof NotImplementedError)) throw error;
       rejectPromise(error);
+      // Node's always sets `child`: here its read throws the refusal, by name.
+      Object.defineProperty(promise, 'child', {
+        get() {
+          throw error;
+        },
+        enumerable: true,
+        configurable: true,
+      });
     }
     return promise;
   };
