@@ -68,6 +68,7 @@ import {
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { defineSourceMaps } from './process-source-maps.ts';
 import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
@@ -95,16 +96,14 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
   [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
+// Head cursor: an O(n) drain. Reset to 0 only after a full one (`drainNextTicks`).
 let drainHead = 0;
 let promisePatched = false;
 
 /**
  * Per-Worker cwd cell (ADR-0019), a snapshot of the active `ProcessRecord.cwd`.
- * Realm-local module state: one process realm per Worker, so the cell is the
- * single source of truth read by `cwd()`/`getProcessCwd()` and written by
- * `chdir`/`setProcessCwd` AND seeded from `spec.cwd` at construction.
+ * One process realm per Worker: `cwd()`/`getProcessCwd()` read the cell, `chdir`/`setProcessCwd`
+ * write it, `spec.cwd` seeds it at construction.
  * Default `/workspace` matches the runtime VFS bootstrap convention.
  */
 let currentCwd = '/workspace';
@@ -422,6 +421,7 @@ export class NodeProcess extends EventEmitter {
     defineReallyExit(this, (status) => this.#exit.reallyExit(status));
     defineNodeProcessRelease(this);
     defineNodeProcessIdentity(this);
+    defineSourceMaps(this);
     Object.defineProperty(this, NODE_PROCESS_TERMINAL_BOOTSTRAP, {
       value: (terminal: unknown): void => this.#applyTerminalBootstrap(terminal),
       enumerable: false,
