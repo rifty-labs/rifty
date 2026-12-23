@@ -152,7 +152,6 @@ class Timeout {
   readonly #scope: Scope;
   #owner?: TimerBoundary;
   #raw: HostTimeout | undefined | null;
-  #due = 0;
   #held: boolean;
   #id: number;
   #coerced = false;
@@ -214,8 +213,6 @@ class Timeout {
     const time = trunc(now());
     const stamp = start ?? time;
     const delay = zero ? 0 : max(1, ms + stamp - time);
-    // 0: none, for a delay the host does not keep (none asked, NaN, too long).
-    this.#due = !zero && delay <= 0x7fffffff ? stamp + ms : 0;
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
     scope.armed.add(this);
@@ -289,9 +286,7 @@ class Timeout {
           if (timer.#raw === undefined) destroy(timer);
           return;
         }
-        // The host counts whole ms of its own clock: a tick can come just before its due time by
-        // this one. The next period runs from the due time, or an interval loses the difference.
-        const start = timer._repeat ? max(trunc(now()), timer.#due) : undefined;
+        const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
         try {

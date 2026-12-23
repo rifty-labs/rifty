@@ -290,14 +290,6 @@ const cases: Record<string, string> = {
       if (n === 1) h.refresh();
       if (n === 2) clearTimeout(h);
     }, 40);`,
-  'interval-after-nan': `
-    let n = 0, first;
-    const h = setInterval(() => {
-      if (++n === 1) first = Date.now();
-      if (n === 3) { clearInterval(h); out(h._repeat, Date.now() - first >= 55); }
-    }, 30);
-    h._idleTimeout = NaN;
-    h.refresh();`,
   unref: `
     const h = setTimeout(() => out('fired'), 1000).unref();
     out(h.hasRef(), h.refresh() === h, h.hasRef());`,

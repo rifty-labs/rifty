@@ -1,1 +1,0 @@
-- An interval no longer runs slightly fast. A tick the host ran just before its due time also moved every later tick forward, so a 10 ms interval could average less than 10 ms.
