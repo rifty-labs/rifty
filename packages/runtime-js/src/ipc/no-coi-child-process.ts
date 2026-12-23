@@ -6,7 +6,7 @@ import {
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
-import { bindPortAsWritable, createChildOutput } from '@riftydev/kernel/internal';
+import { bindPortAsWritable, createChildOutput, signalBit } from '@riftydev/kernel/internal';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
@@ -61,7 +61,6 @@ export function spawnNoCoiChild(
   // The port buffers startup messages; the returned child must already be able to send.
   inbound.on('send', (payload) => control.port1.postMessage({ kind: 'ipc:message', payload }));
   inbound.on('disconnect-request', () => control.port1.postMessage({ kind: 'ipc:disconnect' }));
-  inbound.on('signal', (signal) => control.port1.postMessage({ kind: 'control:signal', signal }));
   const stdout = createChildOutput();
   const stderr = createChildOutput();
   const stdin = bindPortAsWritable(input.port1);
@@ -74,6 +73,12 @@ export function spawnNoCoiChild(
             closePorts();
             return;
           }
+          let caughtSignals = 0;
+          io.onSignal((signal) => {
+            if (!(caughtSignals & signalBit(signal))) return false;
+            control.port1.postMessage({ kind: 'control:signal', signal });
+            return true;
+          });
           let worker: Worker;
           try {
             worker = new Worker(transport.workerUrl, { type: 'module', name: NO_COI_CHILD_NAME });
@@ -119,6 +124,8 @@ export function spawnNoCoiChild(
                 (frame.kind === 'stdout' ? stdout : stderr).push(frame.bytes);
               } else if (frame?.kind === 'control:self-exit') {
                 finish(frame.code);
+              } else if (frame?.kind === 'control:caught-signals') {
+                caughtSignals = frame.mask;
               } else if (frame?.kind === 'control:self-signal') {
                 handle.kill(frame.signal);
               } else if (frame?.kind === 'ipc:message') {
@@ -158,6 +165,10 @@ export function spawnNoCoiChild(
             context: route.context,
             kill(pid, signal, cascade) {
               control.port1.postMessage({ kind: 'control:kill-tree', pid, signal, cascade });
+              return true;
+            },
+            signal(pid, signal) {
+              control.port1.postMessage({ kind: 'control:signal', signal, pid });
               return true;
             },
           },

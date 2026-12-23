@@ -4,3 +4,4 @@ export { bindPortAsWritable } from '../worker-stdin-writer.ts';
 export { WorkerInput } from '../worker-stdin.ts';
 export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
 export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';
+export { isIgnoredByDefault, signalBit } from '../process-signals.ts';

@@ -11,13 +11,25 @@
  * manager; tests exercise the manager directly.
  */
 
-import { retireEventEmitterListeners } from '@riftydev/io';
+import { type SignalName, retireEventEmitterListeners } from '@riftydev/io';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
 import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
 import { endedReason } from './process-ended-reason.ts';
+import {
+  PROCESS_ABORT_RPC,
+  PROCESS_COMMIT_RPC,
+  PROCESS_LISTENING_RPC,
+  PROCESS_PEER_DEATH_RPC,
+  PROCESS_RESERVE_RPC,
+  PROCESS_SETTLE_RPC,
+  PROCESS_SIGNAL_RPC,
+  PROCESS_SNAPSHOT_RPC,
+  callRequiredUpstream,
+  reserveProcessFederation,
+} from './process-federation.ts';
 import type {
   ProcessHandle,
   ProcessIO,
@@ -34,6 +46,15 @@ import {
   fenceWorker,
   throwCollectedErrors,
 } from './process-record.ts';
+import {
+  FIRST_PID,
+  type SignalOutcome,
+  decodeSignal,
+  deliverSignal,
+  firstPidAt,
+  pidAfter,
+} from './process-signals.ts';
+import { decodeProcessSnapshot, rpcString } from './process-snapshot.ts';
 import { readKernelProcessSpec, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
@@ -64,35 +85,25 @@ export interface SpawnOptions {
   cwd?: string;
   threadIdentity?: { readonly pid: number; readonly ppid: number };
   federated?: boolean;
+  /** The host's own process, not a guest's: a guest's signal gets EPERM. */
+  hostOwned?: boolean;
   /** A host-managed Worker uses the existing process federation authority. */
   remoteControl?: {
     readonly context: SyncRpcCallerContext;
     kill(pid: number, signal: string, cascade: boolean): boolean;
+    signal(pid: number, signal: SignalName): boolean;
   };
 }
 
 /** Root cwd for processes that have no parent. */
 export const DEFAULT_CWD = '/workspace';
 
-const PROCESS_RESERVE_RPC = 'process.reserve';
-const PROCESS_COMMIT_RPC = 'process.commit';
-const PROCESS_ABORT_RPC = 'process.abort';
-const PROCESS_SETTLE_RPC = 'process.settle';
-const PROCESS_LISTENING_RPC = 'process.listening';
-const PROCESS_PEER_DEATH_RPC = 'process.peer-death';
-const PROCESS_SNAPSHOT_RPC = 'process.snapshot';
 const ROUTE_REMOTE_LISTENING = Symbol('ProcessManager.routeRemoteListening');
 const ROUTE_REMOTE_PEER_DEATH = Symbol('ProcessManager.routeRemotePeerDeath');
 const ROUTES_UPSTREAM = Symbol('ProcessManager.routesUpstream');
 const HAS_LOCAL_AUTHORITY = Symbol('ProcessManager.hasLocalAuthority');
 const VALIDATE_RESERVE_PARENT = Symbol('ProcessManager.validateReserveParent');
 const VALIDATE_FORWARDED = Symbol('ProcessManager.validateForwarded');
-
-function callRequiredUpstream(method: string, payload: unknown): unknown {
-  const upstream = readKernelSyncApi();
-  if (upstream === null) throw new Error(`${method}: upstream authority is unavailable`);
-  return upstream.call(method, payload);
-}
 
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -101,57 +112,8 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
   );
 }
 
-function reserveProcessFederation(
-  enabled: boolean,
-  command: string,
-  ppid: number,
-  cwd: string,
-): ProcessFederationLease | null {
-  if (!enabled) return null;
-  const upstream = readKernelSyncApi();
-  if (upstream === null) {
-    throw new Error('process federation requested without an upstream kernel authority');
-  }
-  const pid = positivePid(
-    upstream.call(PROCESS_RESERVE_RPC, { command, ppid, cwd }),
-    'process.reserve reply',
-  );
-  let state: 'reserved' | 'committed' | 'closed' = 'reserved';
-  return {
-    pid,
-    commit() {
-      if (state !== 'reserved') return;
-      upstream.call(PROCESS_COMMIT_RPC, { pid });
-      state = 'committed';
-    },
-    abort() {
-      if (state !== 'reserved') return;
-      state = 'closed';
-      upstream.call(PROCESS_ABORT_RPC, { pid });
-    },
-    settle(code, signal) {
-      if (state !== 'committed') return;
-      state = 'closed';
-      upstream.call(PROCESS_SETTLE_RPC, { pid, code, signal });
-    },
-    peerDeath(error) {
-      if (state !== 'committed') return;
-      state = 'closed';
-      upstream.call(PROCESS_PEER_DEATH_RPC, { pid, message: error.message });
-    },
-    listening(control) {
-      if (state !== 'committed') return;
-      upstream.call(PROCESS_LISTENING_RPC, {
-        pid,
-        ports: control.ports,
-        previewScope: control.previewScope ?? null,
-      });
-    },
-  };
-}
-
 export class ProcessManager {
-  private nextPid = 2; // PID 1 is reserved for the main worker.
+  private nextPid = FIRST_PID; // PID 1 is reserved for the main worker.
   private readonly table: Map<number, ProcessRecord> = new Map();
   /**
    * PIDs whose terminal callbacks are still running. Authority is already gone
@@ -182,6 +144,7 @@ export class ProcessManager {
     callerRecord: (caller) => this.physicalRoutes.get(caller),
     realmEnding: () => this.realmEnding,
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
+    signalRecord: (record, signal) => this.signalRecord(record, signal),
     failRecord: (record, code) => this.failRecord(record, code),
     terminateDescendants: (pid, signal) => this.terminateDescendants(pid, signal),
     retireOwnerDescendants: (record, error) => this.retireOwnerDescendants(record, error),
@@ -215,6 +178,7 @@ export class ProcessManager {
         : { physicalRoute: options.remoteControl.context }),
       remoteListening: false,
       command,
+      hostOwned: options.hostOwned === true,
       cwd: initialCwd,
       exitCode: null,
       signalCode: null,
@@ -250,7 +214,11 @@ export class ProcessManager {
       kill(signal = 'SIGTERM'): boolean {
         return manager.killRecordTree(record, signal);
       }
+      signal(signal: SignalName): boolean {
+        return manager.signalRecord(record, signal);
+      }
       readonly controlKill = options.remoteControl?.kill.bind(options.remoteControl);
+      readonly controlSignal = options.remoteControl?.signal.bind(options.remoteControl);
     }
 
     const handle = new Handle();
@@ -358,6 +326,9 @@ export class ProcessManager {
       onMessage(h) {
         parentToChild.on('message', h);
         return () => parentToChild.off('message', h);
+      },
+      onSignal(catchSignal) {
+        record.catchSignal = catchSignal;
       },
       signal: abortController.signal,
     };
@@ -505,6 +476,7 @@ export class ProcessManager {
       ppid: thread?.ppid ?? ppid,
       treeParentPid: ppid,
       published: thread === undefined,
+      hostOwned: options.hostOwned === true,
       federation,
       ...(inherited === undefined ? {} : { inherited }),
     });
@@ -564,15 +536,55 @@ export class ProcessManager {
     return true;
   }
 
-  private allocateLocalPid(): number {
-    while (
-      this.table.has(this.nextPid) ||
-      this.pendingRemote.has(this.nextPid) ||
-      this.forwardedRoutes.has(this.nextPid)
-    ) {
-      this.nextPid += 1;
+  /**
+   * kill(2) from any realm: the root ledger answers. A listener runs in its process's own time;
+   * the reply says only that the signal was sent.
+   */
+  signal(pid: number, signal: SignalName | null): SignalOutcome {
+    const upstream = readKernelSyncApi();
+    if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
+      return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;
     }
-    return this.nextPid++;
+    if (pid === 1) return signal === null ? 'ok' : 'EPERM';
+    const record = this.table.get(pid);
+    if (record === undefined) return this.pendingRemote.has(pid) ? 'ok' : 'ESRCH';
+    if (record.hostOwned) return 'EPERM';
+    if (signal !== null) this.signalRecord(record, signal);
+    return 'ok';
+  }
+
+  /** The root's signal for a process this realm hosts, or a descendant's realm does. */
+  signalHosted(pid: number, signal: SignalName): void {
+    const record = this.table.get(pid);
+    if (record !== undefined) {
+      this.signalRecord(record, signal);
+      return;
+    }
+    const route = this.forwardedRoutes.get(pid);
+    if (route === undefined) return; // It ended meanwhile.
+    this.physicalOwnerHandle(route.ownerPid, route.ownerRoute)?.controlSignal?.(pid, signal);
+  }
+
+  private signalRecord(record: ProcessRecord, signal: SignalName): boolean {
+    if (!this.isLive(record)) return false;
+    // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
+    if (!record.terminationRequested || signal === 'SIGKILL')
+      deliverSignal(record, signal, (end) => this.killRecordTree(record, end));
+    return true;
+  }
+
+  /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
+  startPidsAt(now: number): void {
+    this.nextPid = firstPidAt(now);
+  }
+
+  private allocateLocalPid(): number {
+    let pid = this.nextPid;
+    while (this.table.has(pid) || this.pendingRemote.has(pid) || this.forwardedRoutes.has(pid)) {
+      pid = pidAfter(pid);
+    }
+    this.nextPid = pidAfter(pid);
+    return pid;
   }
 
   reserveRemoteProcess(
@@ -652,6 +664,7 @@ export class ProcessManager {
       ...(ownerRoute === undefined ? {} : { remoteOwnerRoute: ownerRoute }),
       remoteListening: false,
       command,
+      hostOwned: false,
       cwd,
       exitCode: null,
       signalCode: null,
@@ -677,6 +690,9 @@ export class ProcessManager {
       return true;
     };
     record.killPendingCut = () => record.terminate('SIGKILL');
+    // The physical owner knows the listeners: it decides.
+    record.catchSignal = (signal) =>
+      this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal) ?? false;
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;
@@ -1226,50 +1242,11 @@ export class ProcessManager {
 }
 export const globalProcessManager = new ProcessManager();
 installProcessFederation(globalProcessManager);
-function processSnapshot(value: unknown): ProcessSnapshot[] {
-  if (!Array.isArray(value)) throw new TypeError('process.snapshot reply must be an array');
-  const seen = new Set<number>();
-  return value.map((entry) => {
-    const record = rpcRecord(entry, ['pid', 'ppid', 'command'], 'process.snapshot row');
-    const pid = positivePid(record.pid, 'process.snapshot pid');
-    if (seen.has(pid)) throw new TypeError(`process.snapshot contains duplicate PID ${pid}`);
-    seen.add(pid);
-    if (!Number.isSafeInteger(record.ppid) || (record.ppid as number) < 0) {
-      throw new TypeError('process.snapshot ppid must be a non-negative safe integer');
-    }
-    return {
-      pid,
-      ppid: record.ppid as number,
-      command: rpcString(record.command, 'process.snapshot command'),
-    };
-  });
-}
 export function readRootProcessSnapshot(): ProcessSnapshot[] {
   const upstream = readKernelSyncApi();
   return upstream === null || globalProcessManager[HAS_LOCAL_AUTHORITY]()
     ? globalProcessManager.snapshot()
-    : processSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
-}
-
-export function formatProcessSnapshot(
-  args: readonly string[],
-  rows: readonly ProcessSnapshot[],
-): string | null {
-  if (args.length === 0) {
-    return [
-      '  PID TTY          TIME CMD',
-      ...rows.map(({ pid, command }) => `${String(pid).padStart(5)} ?        00:00:00 ${command}`),
-      '',
-    ].join('\n');
-  }
-  if (args.length === 3 && args[0] === '-A' && args[1] === '-o' && args[2] === 'ppid,pid') {
-    return [
-      ' PPID   PID',
-      ...rows.map(({ ppid, pid }) => `${String(ppid).padStart(5)} ${String(pid).padStart(5)}`),
-      '',
-    ].join('\n');
-  }
-  return null;
+    : decodeProcessSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
 }
 
 function rpcOwner(
@@ -1280,13 +1257,6 @@ function rpcOwner(
     pid: positivePid(context?.callerPid, `${method} caller`),
     route: context as SyncRpcCallerContext,
   };
-}
-
-function rpcString(value: unknown, owner: string): string {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new TypeError(`${owner} must be a non-empty string`);
-  }
-  return value;
 }
 
 export function installProcessFederation(manager: ProcessManager): void {
@@ -1471,6 +1441,13 @@ export function installProcessFederation(manager: ProcessManager): void {
     );
     if (relayed !== undefined) return relayed;
     return null;
+  });
+  handlers.register(PROCESS_SIGNAL_RPC, (payload) => {
+    const record = rpcRecord(payload, ['pid', 'signal'], PROCESS_SIGNAL_RPC);
+    return manager.signal(
+      positivePid(record.pid, 'process.signal pid'),
+      record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
+    );
   });
   handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);

@@ -13,6 +13,8 @@ import {
   type Duplex,
   EventEmitter,
   NotImplementedError,
+  SIGNALS,
+  type SignalName,
   type Writable,
   bytesToString,
   isBuiltinSpecifier,
@@ -20,7 +22,8 @@ import {
   primordials,
   unpooledCopy,
 } from '@riftydev/io';
-import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
+import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
+import { isIgnoredByDefault } from '@riftydev/kernel/internal';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -42,6 +45,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { createKill } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -306,7 +310,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       disconnect?: () => void;
       connected?: boolean;
       channel?: ReturnType<typeof nodeIpcChannel> | null;
-      kill(pid: number, signal?: string): boolean;
+      kill: ReturnType<typeof createKill>;
       exit(code?: number): undefined;
     };
     const withChildProcess = <T>(run: () => T): T =>
@@ -359,13 +363,29 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const onChildMessage = (message: unknown): void => {
       invokeGuest(() => childProcess.emit('message', message));
     };
-    const onSignal = (signal: unknown): void => {
-      invokeGuest(() => {
-        if (!childProcess.emit(String(signal))) a.ownHandle.kill(String(signal));
-      });
+    const holdsLoop = (): boolean =>
+      !retired() &&
+      (timers.refs > 0 ||
+        immediates.size > 0 ||
+        ownedChildren.size > 0 ||
+        a.stdinPipe.isActive() ||
+        submitted.size > 0 ||
+        (childProcess.connected === true && childProcess.listenerCount('message') > 0));
+    const catchSignal = (signal: SignalName): boolean => {
+      if (childProcess.listenerCount(signal) === 0) return false;
+      hostSetTimeout(() => {
+        // As in Node, the loop does not wait for it: an idle process ends first.
+        if (!holdsLoop()) return;
+        invokeGuest(() => {
+          // Its last listener can go while the signal is on its way.
+          if (!childProcess.emit(signal, signal, SIGNALS[signal]) && !isIgnoredByDefault(signal))
+            a.ownHandle.kill(signal);
+        });
+      }, 0);
+      return true;
     };
+    a.io.onSignal(catchSignal);
     a.inboundIpc.on('childMessage', onChildMessage);
-    a.inboundIpc.on('signal', onSignal);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -374,7 +394,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'abort',
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
-        a.inboundIpc.off('signal', onSignal);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
@@ -415,15 +434,13 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         deferStdio,
       ),
       cwd: () => childCwd,
-      kill(pid: number, signal = 'SIGTERM') {
-        if (pid !== a.ownHandle.pid || signal !== 'SIGUSR2') {
-          throw new NotImplementedError(
-            'process.kill',
-            'same-realm child supports only process.kill(process.pid, "SIGUSR2")',
-          );
-        }
-        return a.ownHandle.kill(signal);
-      },
+      kill: createKill({
+        ownPid: () => a.ownHandle.pid,
+        raise: (signal) => {
+          a.ownHandle.signal(signal);
+        },
+        send: (pid, signal) => globalProcessManager.signal(pid, signal),
+      }),
       exit(...args: unknown[]) {
         return life.exit(args.length > 0, args[0]);
       },
@@ -693,15 +710,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const drainGuestMicrotasks = (): Promise<void> =>
       new Promise((resolve) => hostSetTimeout(resolve, 0));
     await drainGuestMicrotasks();
-    while (
-      !retired() &&
-      (timers.refs > 0 ||
-        immediates.size > 0 ||
-        ownedChildren.size > 0 ||
-        a.stdinPipe.isActive() ||
-        submitted.size > 0 ||
-        (childProcess.connected && childProcess.listenerCount('message') > 0))
-    ) {
+    while (holdsLoop()) {
       await new Promise<void>((resolve) => {
         wakeLifecycle = resolve;
       });

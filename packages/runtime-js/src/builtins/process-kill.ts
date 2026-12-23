@@ -1,0 +1,167 @@
+/** `process.kill` (Node 24.16.0 `lib/internal/process/per_thread.js` `kill`) over the kernel's table. */
+
+import {
+  NotImplementedError,
+  SIGNALS,
+  type SignalName,
+  isSignalName,
+  signalName,
+} from '@riftydev/io';
+import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
+import { isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import { invalidArgType } from '../internal/node-received.ts';
+import { inspect } from '../repl/inspect.ts';
+
+export interface KillHost {
+  /** This process's pid; `null` in a worker thread, whose signals are its process's. */
+  readonly ownPid: () => number | null;
+  /** Signal this process itself. */
+  raise(signal: SignalName): void;
+  /** kill(2) at the kernel; `null` is signal 0. */
+  send(pid: number, signal: SignalName | null): SignalOutcome;
+}
+
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+const ERRNO = { EPERM: -1, ESRCH: -3, EINVAL: -22 } as const;
+const LAST_SIGNAL = 64;
+/** They stop a process until SIGCONT; a Worker cannot be stopped. */
+const STOPS: ReadonlySet<SignalName> = new Set<SignalName>([
+  'SIGSTOP',
+  'SIGTSTP',
+  'SIGTTIN',
+  'SIGTTOU',
+]);
+
+function errno(code: keyof typeof ERRNO, syscall: string): Error {
+  return Object.assign(new Error(`${syscall} ${code}`), { errno: ERRNO[code], code, syscall });
+}
+
+export function unknownSignal(signal: unknown): TypeError {
+  const value = typeof signal === 'string' ? signal : inspect(signal);
+  return Object.assign(new TypeError(`Unknown signal: ${value}`), { code: 'ERR_UNKNOWN_SIGNAL' });
+}
+
+/** The name rifty delivers `number` by; one it cannot deliver throws by name. */
+export function deliverableSignal(number: number, feature: string): SignalName {
+  const name = signalName(number);
+  if (name === undefined || STOPS.has(name)) {
+    throw new NotImplementedError(
+      `${feature}.${name ?? `signal-${String(number)}`}`,
+      name === undefined ? 'real-time signals' : 'a stopped process',
+    );
+  }
+  return name;
+}
+
+export function createKill(host: KillHost): (pid: number, signal?: string | number | null) => true {
+  const check = (pid: number, signal: SignalName | null): void => {
+    const outcome = pid === host.ownPid() && signal === null ? 'ok' : host.send(pid, signal);
+    if (outcome !== 'ok') throw errno(outcome, 'kill');
+  };
+  return function kill(pid, sig): true {
+    const target = pid | 0;
+    // biome-ignore lint/suspicious/noDoubleEquals: Node's own check: '12' is a pid.
+    if (pid != target) throw invalidArgType('"pid" argument', 'of type number', pid);
+    let number: number;
+    if (sig === ((sig as number) | 0)) number = sig as number;
+    else {
+      const name = sig || 'SIGTERM';
+      if (!isSignalName(name)) throw unknownSignal(name);
+      number = SIGNALS[name];
+    }
+    if (number < 0 || number > LAST_SIGNAL) throw errno('EINVAL', 'kill');
+    if (target <= 0) {
+      // A group whose leader is gone is gone: rifty ends a process with its descendants.
+      if (target < 0) check(-target, null);
+      throw new NotImplementedError('process.kill.group', `no process groups (pid ${target})`);
+    }
+    if (number === 0) check(target, null);
+    else {
+      if (signalName(number) === undefined) check(target, null);
+      const signal = deliverableSignal(number, 'process.kill');
+      if (target === host.ownPid()) host.raise(signal);
+      else check(target, signal);
+    }
+    return true;
+  };
+}
+
+export interface ProcessSignalsHost {
+  readonly process: {
+    readonly pid: number;
+    on(event: string, listener: (event: unknown) => void): unknown;
+    emit(event: string, ...args: unknown[]): boolean;
+    listenerCount(event: string): number;
+  };
+  /** Known once the process is seeded. */
+  isThread(): boolean;
+  /** False when no kernel runs this process. */
+  post(frame: IpcFrame): boolean;
+  table(): {
+    signal(pid: number, signal: SignalName | null): SignalOutcome;
+    signalHosted(pid: number, signal: SignalName): void;
+  };
+  endUnowned(status: number): void;
+  /** Nothing more runs after a signal that ends this process, where its thread can be held. */
+  park(): void;
+}
+
+/** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
+export class ProcessSignals {
+  readonly #host: ProcessSignalsHost;
+  readonly kill: ReturnType<typeof createKill>;
+
+  constructor(host: ProcessSignalsHost) {
+    this.#host = host;
+    this.kill = createKill({
+      ownPid: () => (host.isThread() ? null : host.process.pid),
+      raise: (signal) => this.#raise(signal),
+      send: (pid, signal) => host.table().signal(pid, signal),
+    });
+  }
+
+  /** `pid`: a descendant whose Worker this realm hosts. */
+  receive(signal: SignalName, pid?: number): void {
+    const { process } = this.#host;
+    if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
+    // Its last listener can go while the signal is on its way.
+    else if (process.listenerCount(signal) === 0) this.#defaultAction(signal);
+    else process.emit(signal, signal, SIGNALS[signal]);
+  }
+
+  /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
+  watchListeners(): void {
+    const { process, post } = this.#host;
+    let caught = 0;
+    const publish = (mask: number): void => {
+      if (mask === caught) return;
+      caught = mask;
+      post({ kind: 'control:caught-signals', mask });
+    };
+    process.on('newListener', (event) => {
+      if (!isSignalName(event)) return;
+      if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
+      publish(caught | signalBit(event));
+    });
+    process.on('removeListener', (event) => {
+      if (isSignalName(event) && process.listenerCount(event) === 0)
+        publish(caught & ~signalBit(event));
+    });
+  }
+
+  #raise(signal: SignalName): void {
+    if (this.#host.process.listenerCount(signal) === 0) {
+      this.#defaultAction(signal);
+      return;
+    }
+    // As Node's, it waits for the event loop, and the loop does not wait for it.
+    hostSetTimeout(() => this.receive(signal), 0);
+  }
+
+  #defaultAction(signal: SignalName): void {
+    if (isIgnoredByDefault(signal)) return;
+    if (this.#host.post({ kind: 'control:self-signal', signal })) this.#host.park();
+    // No-COI `node` runs in its host's realm: it ends with the status a shell gives.
+    else this.#host.endUnowned(128 + SIGNALS[signal]);
+  }
+}

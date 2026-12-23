@@ -4,7 +4,12 @@
  * `setKernelWorkerUrl` (`kernel-worker.ts`) and not with `ProcessManager`.
  */
 
-import { type Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
+import {
+  type Readable,
+  type SignalName,
+  type Writable,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -20,6 +25,7 @@ import {
   fenceWorker,
   throwCollectedErrors,
 } from './process-record.ts';
+import { signalBit } from './process-signals.ts';
 import { releaseIfRealmExiting } from './shared-globals.ts';
 import type { spawnWithWorkerInput } from './spawn-worker.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
@@ -104,6 +110,7 @@ export function startWorkerProcess(
     physicalRoute: spawnResult.callerContext,
     remoteListening: false,
     command,
+    hostOwned: launch.hostOwned,
     cwd: spec.cwd,
     exitCode: null,
     signalCode: null,
@@ -135,6 +142,8 @@ export function startWorkerProcess(
     #ipcStarted = false;
     #ipcDisconnected = false;
     #controlClosed = false;
+    /** In order with the output and messages by which a sender learns the process is ready. */
+    #caughtSignals = 0;
     #outputDrained = false;
     #outputProjected = false;
     #terminalOutcome: WorkerTerminalOutcome | null = null;
@@ -199,9 +208,8 @@ export function startWorkerProcess(
       return input.attach(source, fail);
     }
     /**
-     * Internal: start the parent-side IPC port and bind the `onmessage`
-     * dispatcher to surface `'message'` and `'disconnect'` events. Called
-     * once at construction time; idempotent.
+     * Internal: start the parent-side IPC port and bind the `onmessage` dispatcher
+     * (`'message'`, `'disconnect'`, process controls). Called once at construction.
      */
     _startIpc(): void {
       if (this.#ipcStarted) return;
@@ -245,7 +253,9 @@ export function startWorkerProcess(
           this.emit('control:tty-mode', frame.raw, frame.pid);
         } else if (frame.kind === 'control:peer-closing') {
           this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
-        } else if (frame.kind === 'control:self-signal' && frame.signal === 'SIGUSR2') {
+        } else if (frame.kind === 'control:caught-signals') {
+          this.#caughtSignals = frame.mask;
+        } else if (frame.kind === 'control:self-signal') {
           manager.killRecordTree(record, frame.signal);
         } else if (frame.kind === 'control:self-exit') {
           this._transition({ kind: 'exit', code: frame.code, cause: 'natural' });
@@ -306,10 +316,11 @@ export function startWorkerProcess(
       ]);
       return true;
     }
+    #gone(): boolean {
+      return this.#controlClosed || this.exitCode !== null || this.signalCode !== null;
+    }
     resize(cols: number, rows: number): boolean {
-      if (this.#controlClosed || this.exitCode !== null || this.signalCode !== null) {
-        return false;
-      }
+      if (this.#gone()) return false;
       // Kernel-built frames clone; a closed peer drops them (HTML), so no throw to handle.
       ports.ipc.postMessage({
         kind: 'ipc:tty-resize',
@@ -323,15 +334,23 @@ export function startWorkerProcess(
       return true;
     }
     controlKill(targetPid: number, signal: string, cascade: boolean): boolean {
-      if (this.#controlClosed || this.exitCode !== null || this.signalCode !== null) {
-        return false;
-      }
+      if (this.#gone()) return false;
       ports.ipc.postMessage({
         kind: 'control:kill-tree',
         pid: targetPid,
         signal,
         cascade,
       } satisfies IpcFrame);
+      return true;
+    }
+    controlSignal(targetPid: number, signal: SignalName): boolean {
+      if (this.#gone()) return false;
+      ports.ipc.postMessage({ kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame);
+      return true;
+    }
+    _catchSignal(signal: SignalName): boolean {
+      if (this.#controlClosed || !(this.#caughtSignals & signalBit(signal))) return false;
+      ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
       return true;
     }
     onListeningControl(listener: (control: ProcessListeningControl) => void): () => void {
@@ -348,12 +367,10 @@ export function startWorkerProcess(
       this._disconnectIpc();
     }
     kill(signal = 'SIGTERM'): boolean {
-      if (signal === 'SIGUSR2') {
-        if (!manager.isLive(record)) return false;
-        ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
-        return true;
-      }
       return manager.killRecordTree(record, signal);
+    }
+    signal(signal: SignalName): boolean {
+      return manager.signalRecord(record, signal);
     }
     _terminate(signal: string, afterDescendants?: Promise<void>): boolean {
       const outcome = { kind: 'signal', signal } satisfies WorkerTerminalOutcome;
@@ -722,6 +739,7 @@ export function startWorkerProcess(
   record.handle = handle;
   record.terminate = (signal, afterDescendants) => handle._terminate(signal, afterDescendants);
   record.killPendingCut = () => handle._killPendingCut();
+  record.catchSignal = (signal) => handle._catchSignal(signal);
   record.fail = (code) => handle._fail(code);
   record.peerFail = (error) => handle._peerFail(error);
   manager.admit(record);

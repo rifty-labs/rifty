@@ -126,6 +126,8 @@ describe('installProcessGlobals', () => {
     const authority = {
       kill: () => true,
       snapshot: () => [],
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     };
     setActiveNodeProcessBootstrap(process, true);
 
@@ -166,6 +168,8 @@ describe('installProcessGlobals', () => {
       freshProcessModule.adoptNodeProcessBootstrap(foreignBundleProcess, {
         kill: () => true,
         snapshot: () => [],
+        signal: () => 'ok' as const,
+        signalHosted: () => {},
       });
       Object.defineProperty(globalThis, 'process', {
         value: { pid: 76_543, ppid: 76_542 },
@@ -185,6 +189,8 @@ describe('installProcessGlobals', () => {
         freshProcessModule.adoptNodeProcessBootstrap(foreignBundleProcess, {
           kill: () => true,
           snapshot: () => [],
+          signal: () => 'ok' as const,
+          signalHosted: () => {},
         }),
       ).toThrow(/already bound/i);
     } finally {
