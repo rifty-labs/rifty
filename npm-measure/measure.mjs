@@ -215,7 +215,9 @@ async function guest(side, name) {
       });
     }
     // The main case: the installed project is open, one file is saved 200 times, five rebuilds.
-    const day = readFileSync(new URL('./day.cjs', import.meta.url), 'utf8').replace(/\n\s*/g, ' ');
+    const day = readFileSync(new URL('./day.cjs', import.meta.url), 'utf8')
+      .replace(/\n\s*/g, ' ')
+      .replaceAll("'", '"');
     await run(`echo '${day}' > day.cjs`);
     await page.evaluate(() => {
       for (const k of Object.keys(window.replicaSeen)) window.replicaSeen[k] = 0;
