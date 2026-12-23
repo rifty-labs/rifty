@@ -164,6 +164,8 @@ export function createCjsInteropAuthority(options: {
   function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
     execute();
     const record = cjsRecord(resolved.id);
+    // Its hook compiled ES module text: that module is what `import` gets.
+    if (record?.kind === 'esm' && record.state === 'loaded') return record.exports;
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }

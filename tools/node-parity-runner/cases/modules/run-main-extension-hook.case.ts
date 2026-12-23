@@ -17,6 +17,7 @@ export default {
         "console.log('esm', import.meta.main, process.mainModule === undefined);\n",
       'project/commonjs.js': "module.exports = 'raw';\n",
       'project/view.tsx': 'raw;\n',
+      'project/brew.coffee': "console.log('raw');\n",
       'project/typed/main.foo': "console.log('never');\n",
       'project/typed/dep.cjs':
         "console.log('dep', require.main === undefined, process.mainModule === undefined);\n",
@@ -37,7 +38,7 @@ if (how === 'pirates') require.extensions['.js'] = (m, name) => {
 };
 // The hook's text is an ES module: Node reads the main's file anew.
 if (how === 'compiled') {
-  require.extensions['.js'] = require.extensions['.tsx'] = (m, name) => {
+  require.extensions['.js'] = require.extensions['.tsx'] = require.extensions['.coffee'] = (m, name) => {
     console.log('compiled', m.id);
     m._compile("console.log('ran'); export {};", name);
   };
@@ -55,7 +56,7 @@ console.log('sync end');
   },
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 13,
+  expectedPhysicalWorkers: 14,
   code: `
 const { spawn } = require('node:child_process');
 const run = (...args) => new Promise((resolve) => {
@@ -74,6 +75,7 @@ const run = (...args) => new Promise((resolve) => {
     ['runMain', 'plain.js'],
     ['compiled', './commonjs.js'],
     ['compiled', './view.tsx'],
+    ['compiled', './brew.coffee'],
     ['compiled', './typed/main.foo'],
     ['default', './imports.js'],
   ]) console.log(await run(...args));

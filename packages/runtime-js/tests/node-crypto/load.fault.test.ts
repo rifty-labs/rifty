@@ -65,9 +65,12 @@ describe('node-crypto.wasm', () => {
     crypto.createHmac('sha256', 'k').update('a').digest();
     crypto.timingSafeEqual(crypto.randomBytes(8), crypto.randomBytes(8));
     expect(() => crypto.createHmac('sha256', {} as never)).toThrow(/"key" argument/);
+    // openpgp (in pnpm) asks for the ciphers at load.
+    const ciphers = crypto.getCiphers();
     expect(loaded()).toBe(false);
     crypto.createSecretKey(Buffer.from('k'));
     expect(loaded()).toBe(true);
+    expect(ciphers).toEqual((load.loadedNodeCrypto() as unknown as Crypto).getCiphers());
   });
 
   it('a missing file fails the call by URL, and the next call reads again', () => {
@@ -183,6 +186,46 @@ describe('node-crypto.wasm', () => {
       expect(run(crypto)).toEqual(run(native));
     },
   );
+
+  it("a process.emitWarning that throws reaches the caller as Node's; the next call runs", async () => {
+    const { riftyProcess } = await import('../../src/builtins/process');
+    const key = Buffer.alloc(32);
+    const run = (c: Crypto, host: { emitWarning: unknown }) => {
+      const { emitWarning } = host;
+      host.emitWarning = () => {
+        throw new Error('mine');
+      };
+      try {
+        const short = () =>
+          c.createDecipheriv('aes-256-gcm', key, key).setAuthTag(Buffer.alloc(12));
+        return [caught(short).message, c.createPrivateKey(PEM).type];
+      } finally {
+        host.emitWarning = emitWarning;
+      }
+    };
+    const mine = run(crypto, riftyProcess as unknown as { emitWarning: unknown });
+    expect(mine).toEqual(['mine', 'private']);
+    expect(mine).toEqual(run(native, process));
+  });
+
+  it("a transferred buffer given to a cipher, scrypt, pbkdf2 or hkdf is Node's empty one", () => {
+    const run = (c: Crypto) => {
+      const gone = new Uint8Array(8);
+      structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const cipher = c.createCipheriv('aes-256-gcm', Buffer.alloc(32), Buffer.alloc(12));
+      cipher.setAAD(gone);
+      return [
+        cipher.update(gone, undefined, 'hex') +
+          cipher.final('hex') +
+          cipher.getAuthTag().toString('hex'),
+        c.scryptSync(gone, gone, 8, { N: 16 }).toString('hex'),
+        c.pbkdf2Sync(gone, gone, 1, 8, 'sha256').toString('hex'),
+        Buffer.from(c.hkdfSync('sha256', gone, gone, gone, 8)).toString('hex'),
+        caught(() => c.createCipheriv('aes-256-cbc', gone, gone)).message,
+      ];
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
 
   it('the clock, the random numbers and the bytes are not read through what a program replaced', () => {
     class Bytes extends Uint8Array {

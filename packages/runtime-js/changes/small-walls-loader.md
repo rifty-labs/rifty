@@ -5,3 +5,4 @@
 - `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions` (`node -r ts-node/register script.ts`).
 - `require('./x/')`, `require('.')` and `require('..')` load a directory only: `x/index.js`, never `x.js`.
 - `module._compile` takes a CommonJS text with a `#!` line.
+- A hook in `require.extensions` also compiles the ES module files of its suffix: `.mjs`, a `.ts` or `.jsx` under `"type": "module"` (it threw or ran the file itself), `.test.js`.

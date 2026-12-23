@@ -41,8 +41,9 @@ start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
 sibling, and every worker its unhashed `zlib.wasm`, `node-crypto.wasm` and `amaro.wasm` siblings, read by a
-program's or a git commit's first compression (35 KB gzipped), first `node:crypto` key or signature (0.7 MB
-gzipped) and first `.ts` file (1 MB gzipped; a call without its file fails naming it, its URL and what to do). Copy one complete package build and do not serve these
+program's or a git commit's first compression (35 KB gzipped), first `node:crypto` key, signature, cipher or
+password hash (0.7 MB gzipped) and first `.ts` file (1 MB gzipped; a call without its file fails naming it, its
+URL and what to do). Copy one complete package build and do not serve these
 unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
 No host Worker/SW bundling or builtin aliases.

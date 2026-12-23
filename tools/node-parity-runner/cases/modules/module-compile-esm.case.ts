@@ -25,6 +25,11 @@ const c: ParityCase = {
       'plain/cycle.js': '1;',
       'plain/back.cjs':
         "try { require('./cycle.js'); exports.code = 'none'; } catch (e) { exports.code = e.code; }",
+      'plain/twice.js': "import './twice.cjs'; export const c = 1;",
+      'plain/twice.cjs': "const c = require('./twice.js'); exports.late = () => c.c;",
+      'plain/dynamic.ts': 'export const q: number = 4; export default 5;',
+      'plain/static.ts': 'export const q: number = 4; export default 5;',
+      'plain/typed.mjs': "import * as ns from './static.ts'; export { ns };",
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -136,6 +141,17 @@ const c: ParityCase = {
 
     // One ES module cache: an earlier \`import\` of the file answers, a later one gets the text's.
     (async () => {
+      // Its CommonJS text in a cycle while an \`import\` runs the file's own ES module text: no ES module cycle.
+      Module._extensions['.js'] = (m, filename) => filename.endsWith('twice.js')
+        ? m._compile("const d = require('./twice.cjs'); const c = exports.c = 1;", filename)
+        : js(m, filename);
+      const pending = import('./plain/twice.js');
+      row('hook beside an import', [require('./plain/twice.js'), Object.keys(await pending)]);
+      Module._extensions['.js'] = js;
+      Module._extensions['.ts'] = (m, filename) => m._compile('export const q = 4; export default 5;', filename);
+      const { ns } = await import('./plain/typed.mjs');
+      row('import of what a hook compiled', [(await import('./plain/dynamic.ts')).q, { ...ns }]);
+
       await import('./plain/imported.js');
       const over = (name) => {
         const m = new Module(at(name), module);

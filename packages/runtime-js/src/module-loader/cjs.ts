@@ -299,9 +299,10 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-/** Node `findLongestRegisteredExtension` lands on the loader's own `.js` hook. */
-export function usesLoaderDefaultJs(filename: string, deps: CjsLoaderDeps): boolean {
-  return selectCjsExtension(filename, deps).usesLoaderDefaultJs;
+/** Node `findLongestRegisteredExtension` lands on a hook other than the loader's own `.js` one. */
+export function hasGuestHook(filename: string, deps: CjsLoaderDeps): boolean {
+  const { key, hook } = selectCjsExtension(filename, deps);
+  return key !== '.js' || hook !== deps.defaultJsExtension;
 }
 
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {

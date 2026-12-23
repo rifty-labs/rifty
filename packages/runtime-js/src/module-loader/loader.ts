@@ -20,9 +20,9 @@ import {
   createDynamicImport,
   createRequireParent,
   executeCjs,
+  hasGuestHook,
   initialiseDetachedCjsRecord,
   rewriteCjsSource,
-  usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
@@ -239,13 +239,9 @@ function createModuleLoaderCore(
   // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
   const viaJsHook = (id: string): boolean =>
     stringEndsWith(id, '.js') || isTypeScriptFile(id) || hasUnmappedExtension(id);
-  const jsHookReplaced = (id: string): boolean =>
-    stringEndsWith(id, '.js')
-      ? cjsExtensions['.js'] !== defaultJsExtension
-      : !usesLoaderDefaultJs(id, deps);
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(typeScript.read(resolved, 'require'), { ...deps });
-    if (viaJsHook(resolved.id)) defaultRequiredEsm.add(resolved.id);
+    defaultRequiredEsm.add(resolved.id);
     return value;
   };
   let detected: ResolvedModule | undefined;
@@ -296,7 +292,7 @@ function createModuleLoaderCore(
       // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        let main = resolver.resolve(id, { fromFile: id, esm: true, main: true });
+        let main = resolver.resolve(id, { fromFile: id, esm: true });
         // Node strips a `.ts` itself, whatever hook read it. It has no format for the other two.
         main = typeScript.read(main, 'import');
         if (stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx'))
@@ -461,19 +457,18 @@ function createModuleLoaderCore(
       }
       let resolved = found;
       if (found.kind === 'typescript') {
-        const { kind } = jsHookReplaced(found.id)
+        const { kind } = hasGuestHook(found.id, deps)
           ? { kind: 'cjs' as const }
           : typeScript.read(found, 'require');
         resolved = { ...found, kind };
       }
-      // Node's replaceable `.js` extension owns dispatch before package-type or
-      // syntax detection. Only the loader's default `.js` hook enters ESM; a
-      // caller replacement receives even `type:module` / ESM-syntax `.js`.
+      // Node's `require.extensions` owns dispatch before package-type or syntax
+      // detection. Only the loader's default `.js` hook enters ESM; a caller's
+      // hook receives even `type:module` / ESM-syntax files of its suffix.
       if (
         resolved.kind === 'esm' &&
-        viaJsHook(resolved.id) &&
         (customJsRegistry.has(resolved.id) ||
-          (!defaultRequiredEsm.has(resolved.id) && jsHookReplaced(resolved.id)))
+          (!defaultRequiredEsm.has(resolved.id) && hasGuestHook(resolved.id, deps)))
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
@@ -628,7 +623,7 @@ function createModuleLoaderCore(
     try {
       const main = resolve();
       const resolved =
-        main.typescript && main.kind !== 'esm' && jsHookReplaced(main.id)
+        main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
           ? { ...main, kind: 'cjs' as const, typescript: false }
           : typeScript.read(main, main.kind === 'esm' ? 'import' : 'require');
       // Claimed synchronously by the CJS execution; an ES module entry never is.
