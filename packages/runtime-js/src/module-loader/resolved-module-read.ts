@@ -1,5 +1,6 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
+import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
@@ -56,6 +57,8 @@ export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
+  /** Query and hash the module was imported with: its URL has them, its path does not. */
+  readonly suffix?: string;
   /** The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`). */
   readonly url?: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
@@ -71,6 +74,24 @@ export interface ResolvedModule {
   readonly packageType?: string | undefined;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
   readonly typescript?: boolean;
+}
+
+/** One instance per URL (Node): what the registry and a graph know an ES module by. */
+export function moduleKey({ id, suffix }: ResolvedModule): string {
+  return suffix === undefined ? id : `${id}\0${suffix}`;
+}
+
+/** Drops `id`'s entries, those of its URLs with a query or hash included. */
+export function deleteInstances(
+  entries: { keys(): Iterable<string>; delete(key: string): boolean },
+  id: string,
+): void {
+  entries.delete(id);
+  for (const key of entries.keys()) if (key.startsWith(`${id}\0`)) entries.delete(key);
+}
+
+export function moduleUrl({ id, suffix = '', url }: ResolvedModule): string {
+  return url ?? fileURLFromResolvedPath(id).href + suffix;
 }
 
 export interface PackageScopeRecord {

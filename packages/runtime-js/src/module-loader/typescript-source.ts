@@ -3,9 +3,8 @@
  * `Module.prototype._compile` — past `require.extensions`, so a hook registered for the suffix
  * (ts-node, tsx) reads the file as it is (ADR-0643).
  */
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { stripModuleTypes } from '../typescript/strip.ts';
-import { type ResolvedModule, isTypeScriptFile } from './resolved-module-read.ts';
+import { type ResolvedModule, isTypeScriptFile, moduleUrl } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 
 /** A file's text as the JavaScript that runs, for a reader outside the loader. */
@@ -31,8 +30,7 @@ export class TypeScriptSources {
     if (!resolved.typescript) return resolved;
     const { id, kind } = resolved;
     // Node names it by path where the types are stripped to detect the format.
-    const named =
-      route === 'import' && kind !== 'typescript' ? fileURLFromResolvedPath(id).href : id;
+    const named = route === 'import' && kind !== 'typescript' ? moduleUrl(resolved) : id;
     const source = this.strip(resolved.source, id, named).replace(/^#![^\n]*/, '');
     return {
       ...resolved,

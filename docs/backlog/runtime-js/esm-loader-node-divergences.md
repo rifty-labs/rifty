@@ -31,17 +31,11 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   the file itself (PR #1059 delta review).
 - `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
   `loader.ts` `importNodeEvalModule`, its comment says otherwise).
-- `import(new URL('./m.mjs?a', import.meta.url))` and `?b`: one shared instance, the query dropped
-  (Node: two). The registry is keyed by file path (`ResolvedModule.id`), not by URL. A gap in the
-  resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
-  `import.meta.resolve` (round 2): reverted.
-  Per-URL identity: `runtime-js/esm-per-url-module-identity`.
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
   loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
 - `c.js` loaded as CommonJS, rewritten as an ES module, `delete require.cache[c]`: a second `require`
   answers the first exports, Node the new module (PR #1059 review r3).
-- `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
 
@@ -54,10 +48,6 @@ Loud (throws where Node loads, or Node's error under another text):
   its two neighbours join.
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
-- `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `ERR_MODULE_NOT_FOUND`;
-  Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
-  named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
-  `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `ERR_MODULE_NOT_FOUND`;
   Node loads.
 - `import` of a package whose `exports` target names no file, and of a `#name` the map lacks:
@@ -82,9 +72,6 @@ Loud (throws where Node loads, or Node's error under another text):
   runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later
   `require` loads it; Node runs nothing, both fail
   `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
-- a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
-  loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
-  Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
 - a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
   file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is
   `ERR_UNKNOWN_FILE_EXTENSION` (Node runs it as CommonJS; reviewer's run, not reproduced here).

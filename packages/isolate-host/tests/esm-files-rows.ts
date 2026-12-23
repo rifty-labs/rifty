@@ -596,11 +596,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: { stdout: 'false false 3\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
-    },
   },
   // `#` and `?` in a path are file name characters (a gap in the resolver once threw here).
   {
@@ -619,20 +614,6 @@ console.log(a, box.n)
     },
     entry: 'a#b.js',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: 'ok /workspace/a#b.js\nok /workspace/q?.js /workspace\nERR_MODULE_NOT_FOUND\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      // `import('./a#b.js')` from CommonJS loads the file `a#b.js` (Node: `#b.js` is a hash).
-      guest: {
-        stdout: 'ok /workspace/a#b.js\nok /workspace/q?.js /workspace\nimport\n',
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'import.meta.resolve with a query or hash',
@@ -642,15 +623,6 @@ console.log(a, box.n)
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout: 'file:///workspace/m.mjs?x file:///workspace/m.mjs#h\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: { stdout: 'ERR_MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'a CommonJS module imported by two file: URLs with queries: one evaluation, as Node',
@@ -676,16 +648,10 @@ console.log(a, box.n)
     },
   },
   {
-    name: 'a query in a file: URL import: one instance per URL (silent: one shared instance)',
+    name: 'a query in a file: URL import: one instance per URL',
     files: URL_INSTANCE_FILES,
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: { stdout: 'false 2\n', stderr: '', exitCode: 0 },
-      // Silent: the URL's query is dropped, one instance (backlog esm-loader-node-divergences).
-      guest: { stdout: 'true 1\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'a syntax error in a dependency ends the run before any module runs',
@@ -1359,6 +1325,12 @@ for (const key of ['has', 'get']) {
   {
     name: 'unknown-extension CommonJS entry in a typeless package runs',
     files: { 'cli.foo': 'console.log(typeof require, require.main === module);\n' },
+    entry: 'cli.foo',
+    compare: 'all',
+  },
+  {
+    name: 'unknown-extension CommonJS entry that imports itself: ERR_UNKNOWN_FILE_EXTENSION',
+    files: { 'cli.foo': "import('./cli.foo').catch((e) => console.log(e.code));\n" },
     entry: 'cli.foo',
     compare: 'all',
   },

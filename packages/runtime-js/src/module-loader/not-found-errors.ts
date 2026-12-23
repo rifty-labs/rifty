@@ -22,12 +22,14 @@ export function requireNotFound(
   );
 }
 
+/** `suffix`: of a missing file's URL, its query and hash; a missing package has no `url`. */
 const importError = (code: string, text: (subject: string, importer: string) => string) =>
   nodeError(
     Error as unknown as TypeErrorConstructor,
     code,
-    (self: Error, subject: string, importer: string, withUrl: boolean) => {
-      if (withUrl) (self as Error & { url?: string }).url = fileURLFromResolvedPath(subject).href;
+    (self: Error, subject: string, importer: string, suffix?: string) => {
+      if (suffix !== undefined)
+        (self as Error & { url?: string }).url = fileURLFromResolvedPath(subject).href + suffix;
       return text(subject, importer);
     },
   );

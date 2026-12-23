@@ -5,10 +5,10 @@
  * printed as Node's `GetErrorSource` + `FormatErrorMessage` (empty reason).
  */
 import { parse as acornParse } from 'acorn';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { currentJob } from './esm-job-state.ts';
 import type { EsmJob, EsmLoaderDeps } from './esm-job-types.ts';
 import { isLineTerminator, topLevelAwaitSites } from './esm-tla-sites.ts';
+import { moduleKey, moduleUrl } from './resolved-module-read.ts';
 
 /** Node's `kUnderlineBufsize`. */
 const UNDERLINE_BUFSIZE = 1020;
@@ -25,7 +25,7 @@ export function unsettledTopLevelAwaitWarnings(root: EsmJob, deps: EsmLoaderDeps
     }
     for (const dependency of job.prepared?.dependencies ?? []) {
       if (dependency.resolved.kind !== 'esm') continue;
-      const record = deps.registry.get(dependency.resolved.id);
+      const record = deps.registry.get(moduleKey(dependency.resolved));
       const child = record === undefined ? undefined : currentJob(record, deps);
       if (child === undefined || visited.has(child)) continue;
       visited.add(child);
@@ -60,7 +60,7 @@ function warning(job: EsmJob, site: number): string {
   let lineEnd = lineStart;
   while (lineEnd < source.length && !isLineTerminator(source.charCodeAt(lineEnd))) lineEnd++;
   const sourceLine = source.slice(lineStart, lineEnd);
-  const url = job.resolved.url ?? fileURLFromResolvedPath(job.resolved.id).href;
+  const url = moduleUrl(job.resolved);
   return `Warning: Detected unsettled top-level await at ${url}:${line}\n${sourceLine}\n${underline(sourceLine, position - lineStart)}\n\n\n`;
 }
 

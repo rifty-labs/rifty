@@ -1,0 +1,2 @@
+- An ES module is one instance per URL, as in Node: `import(url + '?t=' + Date.now())`, `./m.mjs?a` and `#h` evaluate the module anew, `import.meta.url` and `import.meta.resolve` keep the query, and `import` specifiers are percent-decoded (ADR-0648). `import.meta.resolve` of a missing file gives its URL.
+- An `import` specifier no longer names a file with a literal `?`, `#` or `%`; write `%3F`, `%23`, `%25`.

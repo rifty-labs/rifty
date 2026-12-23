@@ -1,7 +1,6 @@
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
@@ -30,6 +29,7 @@ import {
 import { routeConstructor } from './function-import-routing.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { guestFunction } from './realm-function.ts';
+import { type ResolvedModule, moduleKey, moduleUrl } from './resolved-module-read.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
 interface EvaluationDfs {
@@ -68,7 +68,7 @@ export function evaluateAsyncJob(
     const suspendedDependencies: Promise<void>[] = [];
     for (const dependency of prepared.dependencies) {
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (child.phase === 'evaluating' && stack.has(child)) {
@@ -207,7 +207,7 @@ export function evaluateSyncJob(
     for (const dependency of prepared.dependencies) {
       let namespace: Record<string, unknown>;
       if (dependency.resolved.kind === 'esm') {
-        const record = deps.registry.get(dependency.resolved.id);
+        const record = deps.registry.get(moduleKey(dependency.resolved));
         const child = record ? currentJob(record, deps) : undefined;
         if (!child) throw new Error(`Linked ESM job disappeared: ${dependency.resolved.id}`);
         if (stack.has(child)) {
@@ -247,7 +247,7 @@ function primeImportNamespaces(job: EsmJob, deps: EsmLoaderDeps): void {
   for (const dependency of job.prepared?.dependencies ?? []) {
     if (namespaces.has(dependency.specifier)) continue;
     if (dependency.resolved.kind === 'esm') {
-      const record = deps.registry.get(dependency.resolved.id);
+      const record = deps.registry.get(moduleKey(dependency.resolved));
       if (record) namespaces.set(dependency.specifier, record.exports);
       continue;
     }
@@ -333,10 +333,17 @@ function factoryArguments(
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
-    const dependency = deps.resolve(request.specifier, request.from, true);
-    return dependency.kind === 'builtin'
-      ? dependency.id
-      : fileURLFromResolvedPath(dependency.id).href;
+    let dependency: ResolvedModule;
+    try {
+      dependency = deps.resolve(request.specifier, request.from, true);
+    } catch (error) {
+      const { code, url } = error as { readonly code?: unknown; readonly url?: unknown };
+      // Node: a URL that names no file is still the answer.
+      if (code !== 'ERR_MODULE_NOT_FOUND' && code !== 'ERR_UNSUPPORTED_DIR_IMPORT') throw error;
+      if (typeof url !== 'string') throw error;
+      return url;
+    }
+    return dependency.kind === 'builtin' ? dependency.id : moduleUrl(dependency);
   };
   return [
     dynamicImport,
@@ -344,10 +351,10 @@ function factoryArguments(
     job.record.slots,
     importStatic,
     () => rebuildExports(job.record),
-    resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
+    moduleUrl(resolved),
     dirname(resolved.id),
     resolved.id,
-    deps.isNodeMain?.(resolved.id) === true,
+    deps.isNodeMain?.(moduleKey(resolved)) === true,
     assetPath,
     metaResolve,
     routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),

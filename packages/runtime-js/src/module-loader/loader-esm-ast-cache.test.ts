@@ -56,4 +56,44 @@ describe('createModuleLoader ESM AST cache (#16, Q-2026-05-30-202)', () => {
       spy.mockRestore();
     }
   });
+
+  it('transforms a file once for all its URLs; a changed file and invalidate(id) reach them all', async () => {
+    const vfs = new MemoryFsSync();
+    const file = (n: number) =>
+      vfs.loadFixture({ '/work/m.mjs': `export const n = ${n}, url = import.meta.url;\n` });
+    file(1);
+    const asked: string[] = [];
+    const offered: string[] = [];
+    const spy = vi.spyOn(esmAst, 'transformEsm');
+    try {
+      const loader = createModuleLoader(vfs, {
+        cwd: '/work',
+        esmTransformStore: {
+          get: (id) => void asked.push(id),
+          put: (id) => void offered.push(id),
+        },
+      });
+      const load = (specifier: string) => loader.import(specifier, '/work/main.mjs');
+      const instances = [];
+      for (let t = 0; t < 5; t += 1) instances.push(await load(`./m.mjs?t=${t}`));
+      expect(new Set(instances).size).toBe(5);
+      expect(instances.map(({ url }) => url)).toEqual(
+        [0, 1, 2, 3, 4].map((t) => `file:///work/m.mjs?t=${t}`),
+      );
+      expect(spy).toHaveBeenCalledTimes(1);
+      // The session's store (ADR-0631) is asked by the file, never by a URL.
+      expect([asked, offered]).toEqual([['/work/m.mjs'], ['/work/m.mjs']]);
+
+      file(2);
+      expect((await load('./m.mjs?t=5')).n).toBe(2);
+      expect((await load('./m.mjs?t=0')).n).toBe(1);
+      expect(spy).toHaveBeenCalledTimes(2);
+
+      loader.invalidate('/work/m.mjs');
+      expect((await load('./m.mjs?t=0')).n).toBe(2);
+      expect(spy).toHaveBeenCalledTimes(3);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

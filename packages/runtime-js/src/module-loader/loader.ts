@@ -42,7 +42,7 @@ import {
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { createRequireResolve } from './require-resolve.ts';
-import { hasUnmappedExtension, isTypeScriptFile } from './resolved-module-read.ts';
+import { hasUnmappedExtension, isTypeScriptFile, moduleKey } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
@@ -435,12 +435,13 @@ function createModuleLoaderCore(
     const found = resolver.resolve(specifier, { fromFile, esm });
     const resolved = esm ? typeScript.read(found, 'import') : found;
     if (!esm || resolved.kind === 'esm' || resolved.kind === 'builtin') return resolved;
-    const record = registry.get(resolved.id);
+    const key = moduleKey(resolved);
+    const record = registry.get(key);
     if (record !== undefined && hasEsmJob(record)) return { ...resolved, kind: 'esm' };
-    if (!isRefusedRequire(registry, resolved.id)) return resolved;
+    if (!isRefusedRequire(registry, key)) return resolved;
     // No job left: `require`'s read is the ES module's source.
     const required = resolver.readResolved(resolved.id);
-    return required.kind === 'esm' ? required : resolved;
+    return required.kind === 'esm' ? { ...required, suffix: resolved.suffix } : resolved;
   };
 
   const deps = {
@@ -521,18 +522,6 @@ function createModuleLoaderCore(
     primeSyncImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.primeSyncImport(resolved);
     },
-    async loadAsync(id: string): Promise<NamespaceBox> {
-      if (id.startsWith('node:')) {
-        return cjsInterop.importBuiltin(id);
-      }
-      const job = cjsInterop.importJob(id);
-      if (job) return job;
-      // Drop the SECOND resolve+read+scope-walk: carry the already-resolved
-      // module (perf #14). The id-only path stays for direct id callers
-      // (cjs/interop), which never hold a ResolvedModule.
-      // As `import` resolves: ESM syntax detection on with or without `require(esm)`.
-      return deps.loadAsyncResolved(readResolvedById(id, true));
-    },
     // Async load of an ALREADY-RESOLVED module — skips re-resolving (perf #14).
     // ESM job ownership below supplies deduplication and cycle handling.
     async loadAsyncResolved(found: ResolvedModule): Promise<NamespaceBox> {
@@ -551,13 +540,13 @@ function createModuleLoaderCore(
     },
   };
 
-  function readResolvedById(id: string, esm = false): ResolvedModule {
+  function readResolvedById(id: string): ResolvedModule {
     if (id.startsWith('node:')) {
       return { id, kind: 'builtin', source: '', packageRoot: null };
     }
     // Re-resolve via the id itself as both specifier and fromFile so the
     // absolute path matches.
-    return resolveModule(id, id, esm);
+    return resolveModule(id, id, false);
   }
 
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
@@ -607,7 +596,8 @@ function createModuleLoaderCore(
       return deps.loadAsyncResolved(resolved).then((box) => box.namespace);
     },
     invalidate(id) {
-      registry.invalidate(id);
+      if (id === undefined) registry.clear();
+      else registry.invalidateFile(id);
       customJsRegistry.invalidate(id);
       forgetRefusedRequires(registry, id);
       // Keep derived caches + future import-job lookup coherent with records.
@@ -639,7 +629,7 @@ function createModuleLoaderCore(
   // warnings and 13; the entry is a pending import until it settles, as before.
   const trackEsmEntry = (resolved: ResolvedModule) =>
     trackEntryEvaluation(() => {
-      const record = registry.get(resolved.id);
+      const record = registry.get(moduleKey(resolved));
       const job = record === undefined ? undefined : currentJob(record, deps);
       return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
     });

@@ -1,6 +1,6 @@
 # module-loader — CJS/ESM loading over the VFS
 
-`createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `tsconfig-*`), one module
+`createModuleLoader` (`loader.ts`): Node's resolution (`resolver*.ts`, `import-url.ts`, `package-maps.ts`, `tsconfig-*`), one module
 registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`esm*.ts`), their
 interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `import.meta`, source maps, and the source rewrites module code runs through: `import()`
