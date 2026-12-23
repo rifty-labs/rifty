@@ -57,14 +57,16 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
 - A pair is 5 boot-only runs per side, run by run in the order base, head, base2; base2 is the base
   tree again, the control. A side's value is the median of its 5. Each run: a fresh server and
   Chrome profile, localhost, up to ready.
-- Uninspected: what a user's browser pays. Playwright enables `Runtime` on the page and every worker;
-  V8 then captures a 200-frame stack with source positions for each error made, a whole-file
-  re-parse for a module's frame (v8-debugger.cc `setMaxCallStackSizeToCapture`). On 6614e72af it
-  re-parsed 3 files per boot (~13 ms), and a diff that moves such an error into a bigger chunk
-  biases the ratio (PR #997: 1.060 on OPFS boot, all of it this). So boot runs start Playwright's
-  Chrome binary themselves (`--headless=new`, no Playwright), speak only browser-level CDP
-  (`Target.*`), and the page reports ready in its title. A session-level `Runtime.enable` here
-  brings the capture back.
+- Uninspected. Playwright enables `Runtime` on the page and every worker; V8 then captures a
+  200-frame stack with source positions for each error made, a whole-file re-parse for a module's
+  frame (v8-debugger.cc `setMaxCallStackSizeToCapture`). On 6614e72af it re-parsed 3 files per boot
+  (~13 ms), and a diff that moves such an error into a bigger chunk biases the ratio (PR #997: 1.060
+  on OPFS boot, all of it this). So boot runs start Playwright's Chrome binary themselves
+  (`--headless=new`, minimal switches, no Playwright), speak only browser-level CDP (`Target.*`),
+  and the page reports ready in its title: no load re-parses for a stack (0 of 8 per storage, 8 of
+  8 under Playwright). A session-level `Runtime.enable` here brings the capture back. Both sides of
+  a pair launch the same way; the absolute times are this launch's, not Playwright's and not a
+  user's.
 - Quiet: load1 ≤ 4 before and after the pair, `uptime` recorded. Before a pair the command waits at
   most 5 min for load1 ≤ 3.5. A pair that is not quiet is kept in the record and not counted.
 - The readings give head/base and base2/base quartiles side by side: a control far from 1 says the
@@ -104,7 +106,7 @@ tree something else may rebuild meanwhile (`docs/process/traps.md` no-coi-bench-
   the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
 - **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and
   `buildMs` around the SDK call. `run` drives the page through Playwright: its times include the
-  inspector's stack capture (§"Not slower", boot pairs), so they overstate what users pay.
+  inspector's stack capture (§"Not slower", boot pairs).
   Every run has a fresh browser profile on disk and an empty HTTP cache.
 - **within spread**: in `report`, the runs of base and head overlap, so the difference is not
   given. It proves neither a gain nor "not slower" (only pairs do), and more rounds only widen the
