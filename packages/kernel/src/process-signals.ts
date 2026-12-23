@@ -1,6 +1,6 @@
 /** kill(2) over the process table: who a signal reaches, and what it does with no listener. */
 
-import { SIGNALS, type SignalName, isSignalName } from '@riftydev/io';
+import { SIGNALS, type SignalName, deferTask, isSignalName } from '@riftydev/io';
 import type { ProcessRecord } from './process-record.ts';
 
 /** kill(2)'s answer. A signal of `null` is signal 0: the check alone. */
@@ -100,7 +100,7 @@ export class SignalDelivery {
     this.#waiting.delete(record);
     if (this.#waiting.size === 0) return;
     // After the exit's own listeners.
-    queueMicrotask(() => {
+    deferTask(() => {
       for (const [parent, signal] of [...this.#waiting]) {
         if (this.#descendants(parent).length > 1) continue;
         this.#waiting.delete(parent);
