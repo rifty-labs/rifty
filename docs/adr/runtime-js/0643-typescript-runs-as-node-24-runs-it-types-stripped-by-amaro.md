@@ -8,7 +8,8 @@ Date: 2026-12-23
 > `workspace` options are gone, with the source-map remap that served them.
 
 Supersedes ADR-0052 (the `transformSource` hook), ADR-0053 (`.ts`/`.tsx` probed for a specifier without its
-extension), ADR-0132 (the `ts-esm` parity kind) and ADR-0136 (stack remap) whole. ADR-0316, ADR-0450, ADR-0581
+extension), ADR-0132 (the `ts-esm` parity kind) and ADR-0136 (stack remap) whole, and ADR-0380 D2–4 (eval
+source told apart by the TypeScript compiler). ADR-0316, ADR-0450, ADR-0581
 and ADR-0594 §1 keep their rules; the hook and the remap window they mention no longer exist.
 
 ## Context
@@ -46,5 +47,8 @@ about 40 MB after 1 MB of source, for the life of the program's realm.
 
 - An embedder that copies the runtime's `.wasm` files copies one more.
 - The ESM loader no longer waits for anything while it links; the machinery for asynchronous preparation can go.
-- `node -e`, `-p` and stdin with types, and Node's TypeScript flags, stay named gaps
-  (`backlog/runtime-js/node-cli-typescript-eval-context`).
+- `node -e`, `-p` and a stdin program take the same stripper, in Node's order: JavaScript runs as written, a
+  text that is none is stripped and tried again, the refusal is printed beside the JavaScript error. The
+  bundled TypeScript compiler, which only told such a text from a broken one, serves `tsconfig.json` alone.
+- `--experimental-transform-types` moves positions, and rifty maps no stack yet: `--enable-source-maps`, which
+  it implies, says so on stderr (ADR-0632).

@@ -1,4 +1,5 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
@@ -13,10 +14,14 @@ function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
-/** The files Node strips the types of; it has no format for `.tsx` and `.jsx`. */
+/**
+ * The files Node strips the types of; it has no format for `.tsx` and `.jsx`. Under
+ * `--no-strip-types` they are any file of an unmapped extension.
+ */
 const TYPESCRIPT_EXTENSIONS = ['.ts', '.mts', '.cts'] as const;
 
 export function isTypeScriptFile(filePath: string): boolean {
+  if (nodeStartupOptions().typeScript === false) return false;
   for (let index = 0; index < TYPESCRIPT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TYPESCRIPT_EXTENSIONS[index] as string)) return true;
   }
@@ -151,11 +156,13 @@ function detectKind(
   for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TEXT_EXTENSIONS[index] as string)) return 'text';
   }
-  if (safeEndsWith(filePath, '.mjs') || safeEndsWith(filePath, '.mts')) return 'esm';
-  if (safeEndsWith(filePath, '.cjs') || safeEndsWith(filePath, '.cts')) return 'cjs';
+  if (safeEndsWith(filePath, '.mjs')) return 'esm';
+  if (safeEndsWith(filePath, '.cjs')) return 'cjs';
   if (safeEndsWith(filePath, '.js')) return detectJavaScriptKind(scopeType, source, true);
-  if (safeEndsWith(filePath, '.ts')) {
-    if (scopeType === 'module') return 'esm';
+  if (isTypeScriptFile(filePath)) {
+    if (scopeType === 'module' ? !safeEndsWith(filePath, '.cts') : safeEndsWith(filePath, '.mts'))
+      return 'esm';
+    if (safeEndsWith(filePath, '.cts')) return 'cjs';
     return scopeType === 'commonjs' ? 'cjs' : 'typescript';
   }
   // Native addons dispatch by their hook.
@@ -175,15 +182,7 @@ function detectKind(
   return route === 'main' && required === 'esm' ? imported() : required;
 }
 
-const MAPPED_EXTENSIONS = [
-  '.json',
-  ...TEXT_EXTENSIONS,
-  '.mjs',
-  '.cjs',
-  '.js',
-  '.node',
-  ...TYPESCRIPT_EXTENSIONS,
-] as const;
+const MAPPED_EXTENSIONS = ['.json', ...TEXT_EXTENSIONS, '.mjs', '.cjs', '.js', '.node'] as const;
 
 /**
  * A file whose format Node takes from how it is reached (no extension, `.wasm`, `.foo`): `require`
@@ -193,7 +192,7 @@ export function hasUnmappedExtension(filePath: string): boolean {
   for (let index = 0; index < MAPPED_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, MAPPED_EXTENSIONS[index] as string)) return false;
   }
-  return true;
+  return !isTypeScriptFile(filePath);
 }
 
 /** Node `esm/get_format.js` `extname`: from the last basename dot; none for a leading one. */

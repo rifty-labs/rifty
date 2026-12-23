@@ -2,7 +2,6 @@ import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as loaderImplementation from './loader.ts';
-import * as compiler from './node-eval-typescript.ts';
 import type { ModuleRegistry } from './registry.ts';
 
 const CJS_BINDINGS = ['require', 'module', 'exports', '__filename', '__dirname'] as const;
@@ -18,7 +17,6 @@ interface ReflectedNodeEvalScriptRunner {
 type ReflectedCreateNodeEvalScriptRunner = (opts: {
   readonly vfs: MemoryFsSync;
   readonly cwd: string;
-  readonly explicitCommonJs?: boolean;
 }) => ReflectedNodeEvalScriptRunner;
 
 interface EvalRecordProbe {
@@ -78,10 +76,7 @@ function reflectedCreateNodeEvalScriptRunner(): ReflectedCreateNodeEvalScriptRun
     'function',
   );
   const create = candidate as typeof loaderImplementation.createNodeEvalScriptRunner;
-  return (opts) => {
-    const runner = create({ ...opts, explicitCommonJs: opts.explicitCommonJs ?? false });
-    return { ...runner, run: (source) => runner.run(source, compiler) };
-  };
+  return create;
 }
 
 function snapshotCjsBindings(): Map<string, PropertyDescriptor | undefined> {
@@ -374,52 +369,6 @@ module.exports = { load: globalThis.${DEP_LOADS}, parent: module.parent };
 
     expect(thrown).toBeInstanceOf(SyntaxError);
     expect(thrown).not.toBeInstanceOf(NotImplementedError);
-  });
-
-  it.each([
-    'const n: number = 1; n',
-    'value as number',
-    'import type { Value } from "pkg"',
-    'function f<T>(value?: T): T { return value! }',
-    'function f(this) {}; f',
-  ])('rejects TypeScript-only eval source through the named loud gap: %s', (source) => {
-    const vfs = new MemoryFsSync();
-    const bindings = snapshotCjsBindings();
-    const createRunner = reflectedCreateNodeEvalScriptRunner();
-    let thrown: unknown;
-    try {
-      const runner = createRunner({ vfs, cwd: '/work' });
-      runner.run(source);
-    } catch (error) {
-      thrown = error;
-    } finally {
-      restoreCjsBindings(bindings);
-    }
-
-    expect(thrown).toBeInstanceOf(NotImplementedError);
-    expect((thrown as NotImplementedError).feature).toBe('runtime-js.node-eval-typescript-context');
-  });
-
-  it('preserves JavaScript SyntaxError when explicit CommonJS disables TypeScript stripping', () => {
-    const vfs = new MemoryFsSync();
-    const bindings = snapshotCjsBindings();
-    let thrown: unknown;
-    try {
-      const runner = reflectedCreateNodeEvalScriptRunner()({
-        vfs,
-        cwd: '/work',
-        explicitCommonJs: true,
-      });
-      runner.run('const n: number = 1');
-    } catch (error) {
-      thrown = error;
-    } finally {
-      restoreCjsBindings(bindings);
-    }
-
-    expect(thrown).toBeInstanceOf(SyntaxError);
-    expect(thrown).not.toBeInstanceOf(NotImplementedError);
-    expect((thrown as Error).message).toContain('Missing initializer in const declaration');
   });
 
   it.each([

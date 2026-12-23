@@ -16,13 +16,15 @@ export interface NodeStartupOptions {
   /** `--check`: the program is compiled, not run. */
   readonly check: boolean;
   readonly inputType: string | undefined;
+  /** `--[no-]strip-types`, `--experimental-transform-types`: what happens to a `.ts`. */
+  readonly typeScript: 'strip' | 'transform' | false;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
   /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
 }
 
-const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v2');
+const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v3');
 
 function compile(values: NodeCommandLine['values']): NodeStartupOptions {
   const list = (name: string) =>
@@ -33,6 +35,12 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     importMetaResolve: values.get('--experimental-import-meta-resolve') === true,
     check: values.get('--check') === true,
     inputType: values.get('--input-type') as string | undefined,
+    typeScript:
+      values.get('--strip-types') === false
+        ? false
+        : values.get('--experimental-transform-types') === true
+          ? 'transform'
+          : 'strip',
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
   });

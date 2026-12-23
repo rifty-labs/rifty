@@ -36,10 +36,8 @@ import { refuseImportFormat } from './import-format-gap.ts';
 import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import {
-  type NodeEvalCompiler,
   type NodeEvalName,
   parsesAsJavaScriptScript,
-  prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
@@ -106,7 +104,7 @@ const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 const stringEndsWithPrimordial = String.prototype.endsWith;
 
-export { prepareNodeEvalCompiler, projectNodeEvalError };
+export { projectNodeEvalError };
 
 function stringEndsWith(value: string, suffix: string): boolean {
   return reflectApplyPrimordial(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -116,20 +114,14 @@ export interface NodeEvalScriptRunner {
   readonly registry: ModuleRegistry;
   /** Its cache is the program's: `--require` preloads go through it. */
   readonly loader: ModuleLoader;
-  run(source: string, compiler?: NodeEvalCompiler): unknown;
+  run(source: string): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
   importModule(source: string): Promise<unknown>;
 }
 
 interface ModuleLoaderCore {
   readonly loader: ModuleLoader;
-  runNodeEvalScript(
-    source: string,
-    explicitCommonJs: boolean,
-    compiler?: NodeEvalCompiler,
-    name?: NodeEvalName,
-    imports?: boolean,
-  ): unknown;
+  runNodeEvalScript(source: string, name?: NodeEvalName, imports?: boolean): unknown;
   importNodeEvalModule(source: string): Promise<NamespaceBox>;
 }
 
@@ -697,14 +689,7 @@ function createModuleLoaderCore(
 
   return {
     loader,
-    runNodeEvalScript(source, explicitCommonJs, compiler, name = '[eval]', imports = false) {
-      if (
-        !explicitCommonJs &&
-        compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
-      ) {
-        // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-        throw new NotImplementedError('runtime-js.node-eval-typescript-context');
-      }
+    runNodeEvalScript(source, name = '[eval]', imports = false) {
       const filename = joinPath(cwd, name);
       const record = createModuleRecord(name, 'cjs');
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
@@ -712,7 +697,7 @@ function createModuleLoaderCore(
       installNodeEvalCjsBindings(moduleObject, require, name);
       let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
-      if (imports && compiler === undefined) {
+      if (imports && parsesAsJavaScriptScript(source)) {
         text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
         if (text !== source)
           objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
@@ -760,7 +745,6 @@ export function createModuleLoaderWithBuiltinOverrides(
 export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
-  readonly explicitCommonJs: boolean;
   readonly name?: NodeEvalName;
   /** `import()` in the source loads through this loader; else it is the host's own. */
   readonly imports?: boolean;
@@ -773,8 +757,7 @@ export function createNodeEvalScriptRunner(opts: {
   return {
     registry: core.loader.registry,
     loader: core.loader,
-    run: (source, compiler) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, compiler, opts.name, opts.imports),
+    run: (source) => core.runNodeEvalScript(source, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }

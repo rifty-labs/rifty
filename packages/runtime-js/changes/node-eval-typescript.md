@@ -1,0 +1,1 @@
+- `node -e`, `-p` and a program on stdin take TypeScript as Node 24 does; new: `--input-type=commonjs-typescript` / `module-typescript`, `--no-strip-types`, `--experimental-transform-types` (`enum`, `namespace`).

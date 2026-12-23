@@ -278,24 +278,6 @@ describe('runNodeEntry', () => {
     );
   });
 
-  it.each(['commonjs-typescript', 'module-typescript'])(
-    'names the eval gap of --input-type=%s',
-    async (type) => {
-      startWith([`--input-type=${type}`, '-e', '1']);
-      const run = runNodeEntry({
-        kind: 'eval',
-        vfs: new MemoryFsSync(),
-        cwd: '/work',
-        source: '1',
-        print: false,
-        esModule: true,
-      });
-      await expect(run).rejects.toMatchObject({
-        feature: 'runtime-js.node-eval-typescript-context',
-      });
-    },
-  );
-
   it("takes no options from an embedder's own process", async () => {
     const { execArgv } = process;
     const { NODE_OPTIONS } = process.env;

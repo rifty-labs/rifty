@@ -213,10 +213,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       throw new Error(`${name}: QuickJS provenance missing from packed source maps`);
     }
     const compilerLoads = {};
-    for (const [operation, stem] of [
-      ['eval', 'node-eval-typescript'],
-      ['preload', 'tsconfig-paths'],
-    ]) {
+    for (const [operation, stem] of [['preload', 'tsconfig-paths']]) {
       const entry = Object.entries(result.metafile.outputs).find(([, output]) =>
         output.entryPoint?.includes(`/@riftydev/runtime-js/dist/${stem}-`),
       );

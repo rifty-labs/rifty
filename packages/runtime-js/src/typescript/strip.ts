@@ -2,6 +2,7 @@
  * Node v24.16.0 `lib/internal/modules/typescript.js`: strips a module's types. Without the compile
  * cache, which rifty has none of. No import of `process`: the fatal report reads a `.ts` through here.
  */
+import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
 import { type AmaroOptions, amaro } from './amaro.ts';
 
@@ -52,9 +53,31 @@ export function processTypeScript(
   }
 }
 
-/** A module's JavaScript: its types replaced by spaces, so every position is the source's. */
+/** The program that was warned: its options, one record a program. */
+let warned: object | undefined;
+/** Node's `getTypeScriptParsingMode`, its warning at the first use. */
+function parsingMode(): AmaroOptions['mode'] {
+  const options = nodeStartupOptions();
+  if (options.typeScript !== 'transform') return 'strip-only';
+  if (warned !== options) {
+    warned = options;
+    const { process } = globalThis as {
+      process?: { emitWarning?(text: string, type: string): void };
+    };
+    process?.emitWarning?.(
+      'Transform Types is an experimental feature and might change at any time',
+      'ExperimentalWarning',
+    );
+  }
+  return 'transform';
+}
+
+/**
+ * A module's JavaScript. Stripped types are replaced by spaces, so every position is the source's;
+ * transformed code has its own, unmapped as `--enable-source-maps` tells on stderr (ADR-0632).
+ */
 export function stripModuleTypes(source: string, filename: string): string {
   if (reflectApply(regExpTest, UNDER_NODE_MODULES, [filename]) as boolean)
     throw new ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING(filename);
-  return processTypeScript(source, { mode: 'strip-only', sourceMap: false, filename }).code;
+  return processTypeScript(source, { mode: parsingMode(), sourceMap: false, filename }).code;
 }

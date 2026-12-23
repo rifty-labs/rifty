@@ -40,7 +40,7 @@ interface Place {
 }
 
 /** The token at `pos`: '' at the end, null for what acorn cannot read as one. */
-function tokenAt(source: string, pos: number): string | null {
+export function tokenAt(source: string, pos: number): string | null {
   try {
     const { start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
     return source.slice(pos + start, pos + end);

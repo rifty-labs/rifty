@@ -18,6 +18,7 @@ export const typeScriptFiles: Readonly<Record<string, string>> = {
   'm/cfg.ts': cfg,
   'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
   'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
+  'lowered.ts': "enum Color { Red = 4 }\nconsole.log('lowered', Color.Red as number);\n",
   'next.config.ts': `import type { NextConfig } from 'next';
 import { flag } from './cfg.ts';
 const config: NextConfig = { reactStrictMode: flag };
@@ -40,6 +41,15 @@ export const typeScriptPrograms = [
   'm/main.ts',
   'm/main.js',
   'next.cjs',
+] as const;
+
+/** Types in `-e`, `-p` and a stdin program, and Node's flags. */
+export const typeScriptLines = [
+  `node -e 'const n: number = 2; console.log("eval", n, __filename)'`,
+  `node -p '(3 as number) + 1'`,
+  `echo 'const n: number = 5; console.log("stdin", n)' | node -`,
+  `node --input-type=module-typescript -e 'import { flag } from "./cfg.ts"; console.log("module", flag as boolean)'`,
+  'node --experimental-transform-types lowered.ts',
 ] as const;
 
 /** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */
@@ -82,12 +92,13 @@ export function native(dir: string, [command, ...args]: readonly string[]): Nati
   return { status, stdout, stderr };
 }
 
-/** Every program and failure above under real Node, by file. */
+/** Every program, line and failure above under real Node, by file or line. */
 export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
   const runs = new Map<string, NativeRun>();
   inNodeProject({ ...typeScriptFiles, ...typeScriptFailures }, (dir) => {
     for (const name of [...typeScriptPrograms, ...Object.keys(typeScriptFailures)])
       runs.set(name, native(dir, [process.execPath, name]));
+    for (const line of typeScriptLines) runs.set(line, native(dir, ['sh', '-c', line]));
   });
   return runs;
 }

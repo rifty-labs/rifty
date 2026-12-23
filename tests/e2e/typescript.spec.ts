@@ -11,6 +11,7 @@ import {
   nativeTypeScriptRuns,
   typeScriptFailures,
   typeScriptFiles,
+  typeScriptLines,
   typeScriptPrograms,
 } from '../fixtures/typescript-programs.ts';
 import { registryLock } from '../registry-locks/locks.ts';
@@ -69,6 +70,13 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
     expect(dense(text), name).toContain(dense(node?.stdout as string));
     expect(code, name).toBe(0);
     expect(requests.length, name).toBe(before + 1);
+  }
+  for (const line of typeScriptLines) {
+    const node = expected.get(line);
+    expect(node, line).toMatchObject({ status: 0 });
+    const { text, code } = await shown(page, line);
+    expect(dense(text), line).toContain(dense(node?.stdout as string));
+    expect(code, line).toBe(0);
   }
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);
