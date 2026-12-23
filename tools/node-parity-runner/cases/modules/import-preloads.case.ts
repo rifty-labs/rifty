@@ -10,7 +10,7 @@ const SHAPE = `console.log(module.id.split('/').pop(), module.parent, require.ma
  */
 export default {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 29,
+  expectedPhysicalWorkers: 30,
   cwd: '/project',
   setup: {
     files: {
@@ -60,7 +60,8 @@ registerHooks({
   code: `${RUN_NODE}
 (async () => {
   const A = ['--import', './a.mjs'];
-  const error = { show: (err) => clean(err).match(/^\\S*Error.*$/gm) };
+  // The \`[CODE]\` of the header is the browser row's: this runner's V8 prints rifty's error (ADR-0581).
+  const error = { show: (err) => clean(err).replace(/^(\\w+) \\[ERR_\\w+\\]:/gm, '$1:').match(/^\\S*Error.*$/gm) };
   await run([...A, 'shape.cjs']);
   await run(['--import', './b.mjs', '-r', './c.cjs', '--import=./a.mjs', 'main.mjs']);
   await run(['shape.cjs'], { env: { NODE_OPTIONS: '--import ./a.mjs --import ./a.mjs' } });
@@ -78,7 +79,7 @@ registerHooks({
   await run([...A, '--check', 'shape.cjs']);
   await run([...A, '--check', 'syntax.cjs'], { show: (text) => /SyntaxError/.test(text) });
   // A preload that fails, exits, or never settles.
-  for (const pre of ['./bad.mjs', './bad.cjs', './exit.mjs', './stalled.mjs'])
+  for (const pre of ['./bad.mjs', './bad.cjs', './none.mjs', './exit.mjs', './stalled.mjs'])
     await run(['--import', './b.mjs', '--import', pre, 'shape.cjs'], error);
   for (const pre of ['./bad.mjs', './none.mjs', 'nopkg', ''])
     await run(['--import', './caught.mjs', '--import', pre, 'shape.cjs']);

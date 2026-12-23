@@ -81,7 +81,7 @@ export const COMMAND_LINES: readonly string[] = [
   'node --import ./tracing.mjs --env-file=.env app.js',
   'NODE_OPTIONS="--import ./tracing.mjs" node app.js',
   'node --import=./tracing.mjs -p instrumented',
-  'node --import ./tracing.js app.js',
+  "node --import ./tracing.js app.js 2>&1 | grep -c 'Error \\[ERR_MODULE_NOT_FOUND\\]: Cannot find module'",
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',
