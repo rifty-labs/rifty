@@ -158,6 +158,7 @@ type Raw = NodeNet.Socket;
 interface Served {
   readonly acted: Promise<void>;
   readonly socketLeaves: () => void;
+  readonly disturbed: () => boolean;
   readonly server: NodeNet.Server & { closeAllConnections?(): void };
 }
 
@@ -170,8 +171,12 @@ function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error)
   const acted = gate();
   // More than one when a client that gave up looking for a busy server asked again.
   const sockets: (Raw | null)[] = [];
+  let failed = false;
   const hear = (emitter: NodeJS.EventEmitter): void => {
-    emitter.on('error', () => {});
+    emitter.on('error', ({ code }: { code?: string }) => {
+      // A client that leaves in its upload is the cell's own end of it.
+      if (code?.startsWith('HPE_') && code !== 'HPE_INVALID_EOF_STATE') failed = true;
+    });
     if (cell.throws)
       emitter.on('close', () => {
         throw new Error('thrown by the program');
@@ -247,6 +252,8 @@ function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error)
 
   return {
     acted: acted.passed,
+    // An answer that ended is compared all the same.
+    disturbed: () => sockets.length === 0 || (failed && /none|-open$/.test(cell.answer)),
     socketLeaves: () => {
       for (const socket of sockets) socket?.destroy();
     },
@@ -321,7 +328,12 @@ function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, num
       post({
         type: 'closed',
         id: cell.id,
-        outcome: { closed: closedIn, client: client?.log() ?? '', ...(refused && { refused }) },
+        outcome: {
+          closed: closedIn,
+          client: client?.log() ?? '',
+          disturbed: served.disturbed(),
+          ...(refused && { refused }),
+        },
       });
       if (cell.two && cell.leaver !== 'killed-client') {
         post({ type: 'read', id: cell.id });

@@ -157,6 +157,8 @@ export interface Outcome {
   readonly closed: number | null;
   /** What the client got, until it left; of a big answer how many bytes. */
   readonly client: string;
+  /** The program never got the request, or the server's parser failed before the answer ended. */
+  readonly disturbed: boolean;
   /** The program could not do it: a refusal by name. */
   readonly refused?: string;
 }
