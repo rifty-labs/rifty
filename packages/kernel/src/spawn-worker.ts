@@ -91,14 +91,14 @@ export function setKernelWorkerUrl(url: string | URL): void {
   };
 }
 
-let vfsMirror: SharedArrayBuffer | null | undefined;
+let vfsMirrors: readonly SharedArrayBuffer[] | undefined;
 
 /**
- * Sets, once per realm, the VFS metadata mirror every Worker spawned here inherits
- * (ADR-0628). First call wins; no getter: the buffer leaves only inside a spawn spec.
+ * Sets, once per realm, the VFS metadata mirrors every Worker spawned here inherits
+ * (ADR-0628). First call wins; no getter: the buffers leave only inside a spawn spec.
  */
-export function inheritVfsMirror(buffer: SharedArrayBuffer | null): void {
-  if (vfsMirror === undefined) vfsMirror = buffer;
+export function inheritVfsMirrors(buffers: readonly SharedArrayBuffer[]): void {
+  if (vfsMirrors === undefined) vfsMirrors = Object.freeze([...buffers]);
 }
 
 /** Test-only: forget the configured URL. Not exported from the package. */
@@ -434,7 +434,7 @@ export function spawnWithWorkerInput(
       outputState: createWorkerOutputState(),
       syncRing: createdRing.sab,
       payloadCapacity,
-      ...(vfsMirror ? { vfsMirror } : {}),
+      ...(vfsMirrors?.length ? { vfsMirrors } : {}),
       pid,
       ppid,
       serve: spec.serve,

@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -108,6 +108,8 @@ slot and `nextTick` read captured primordials; a fatal's status is Node's under 
 `Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw),
 the emitter (`exit()` under a replaced
 `Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
+
+VFS metadata mirror (ADR-0628, PR #1004; declared, not fixed): a COI Workbench guest's metadata read under a mirrored root (the npm image) runs `mirror/client.ts` in the guest realm at call time — `Atomics.load`, `new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a guest replacing one changes or throws its own `stat`/`readdir`/`exists` answers there; every other `fs` call through that view runs `Function.prototype.apply` live (replaced: the guest's own writes throw). Node reads none. The owner's answers are unaffected.
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 

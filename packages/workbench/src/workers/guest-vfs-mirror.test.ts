@@ -1,7 +1,9 @@
 /**
- * ADR-0628 on the Workbench guest's own stack: guest view → `ProjectTerminalFsSync` → sync-RPC
- * relay (± the mirror) → the owner's handlers → owner authority (± npm image overlay) → mirror
- * publisher → store. A guest reading through the mirror sees what one asking the owner sees.
+ * ADR-0628, the npm image mirror on the Workbench guest's own stack: guest view →
+ * `ProjectTerminalFsSync` → sync-RPC relay (± the mirrors) → the owner's handlers →
+ * `createNoCoiProjectFs(authority).fs` with the real npm 11.21.3 image mounted by
+ * `createProjectNpm` → store. Under the image's owned root a guest reading through the mirror sees
+ * what one asking the owner sees, and asks the owner nothing.
  */
 import { loadBuiltin } from '@riftydev/io';
 import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
@@ -9,17 +11,16 @@ import type { FsSync } from '@riftydev/vfs';
 import {
   LinkResolvingFsSync,
   MemoryFsSync,
-  ShmMirrorPublisher,
-  dirname,
+  mirrorBuffer,
   mirrorReads,
   resetSyncMirror,
 } from '@riftydev/vfs/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
 import { createGuestLayout, guestPrivateRoot } from './guest-layout.ts';
-import { adoptGuestVfsMirror, guestMirrorReads } from './guest-vfs-mirror.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { adoptGuestVfsMirrors, guestMirrorReads } from './guest-vfs-mirror.ts';
 import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
-import { npmMount } from './npm-image.ts';
+import { NPM_IMAGE_MIRROR_ROOT, createProjectNpm } from './owner-npm-image.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
@@ -29,6 +30,7 @@ const enc = new TextEncoder();
 const PROJECT = '/w/a/tree';
 const OTHER = '/w/b/tree';
 const PUBLIC = '/home/project';
+const ROOT = NPM_IMAGE_MIRROR_ROOT;
 const METADATA = [
   'existsSync',
   'statSync',
@@ -48,14 +50,20 @@ const RPC_METADATA = new Set([
   'fs.realpath',
 ]);
 
+let imageUrl: string;
+beforeAll(() => {
+  imageUrl = `data:application/octet-stream;base64,${buildNpmImage().toString('base64')}`;
+});
+
+/** The owner as `runWorkbenchOwner` composes it: one mirror buffer made at start. */
 function owner() {
   const store = new MemoryFsSync();
   store.mkdirSync(PROJECT, { recursive: true });
   store.mkdirSync(OTHER, { recursive: true });
-  const mirror = new ShmMirrorPublisher(store);
-  const { authority } = createOwnerVfsAuthorityComposition(mirror, {
+  const { authority } = createOwnerVfsAuthorityComposition(store, {
     initialRoots: ['/', '/.rifty'],
   });
+  const buffer = mirrorBuffer();
   let terminalFs: FsSync = authority;
   const registry = new Map<
     string,
@@ -72,13 +80,11 @@ function owner() {
     () => terminalFs,
   );
   const metadataRpcs = new Map<FsSync, number>();
-  const otherRpcs = new Map<FsSync, number>();
   // As the transport: payloads and replies cross as JSON.
   const handle = (from: FsSync, method: string, payload: unknown, binary: boolean): unknown => {
     const entry = registry.get(method);
     if (entry === undefined) throw new Error(`missing handler: ${method}`);
-    const counts = RPC_METADATA.has(method) ? metadataRpcs : otherRpcs;
-    counts.set(from, (counts.get(from) ?? 0) + 1);
+    if (RPC_METADATA.has(method)) metadataRpcs.set(from, (metadataRpcs.get(from) ?? 0) + 1);
     try {
       const reply = entry.handler(
         binary && entry.decode ? entry.decode(payload as Uint8Array) : payload,
@@ -94,49 +100,33 @@ function owner() {
       (method, payload) => handle(from(), method, payload, false),
       (method, payload) => handle(from(), method, payload, true),
     );
-  /** Open `root` as the active project, as the owner runtime does. */
-  function open(root: string, npm: boolean) {
-    const mounted = npm ? createNoCoiProjectFs(authority) : null;
-    terminalFs = mounted?.fs ?? authority;
-    mirror.cover(dirname(root), terminalFs);
+  /** Open `root` as the active project, as the owner runtime does (`mirrored`: `mirrorSupported()`). */
+  function open(root: string, mirrored = true) {
+    const npm = createProjectNpm({
+      authority,
+      root,
+      url: imageUrl,
+      registry: undefined,
+      serialize: (_signal, mount) => mount(),
+      mirror: mirrored ? buffer : null,
+    });
+    terminalFs = npm.fs;
     return {
-      mountNpm() {
-        const base = guestPrivateRoot(root);
-        const image = new MemoryFsSync();
-        image.mkdirSync(`${base}/usr/local/lib/node_modules/npm/bin`, { recursive: true });
-        image.writeFileSync(
-          `${base}/usr/local/lib/node_modules/npm/package.json`,
-          enc.encode('{}'),
-        );
-        image.writeFileSync(
-          `${base}/usr/local/lib/node_modules/npm/bin/npm-cli.js`,
-          enc.encode(''),
-        );
-        image.mkdirSync(`${base}/usr/local/bin`, { recursive: true });
-        image.symlinkSync('../lib/node_modules/npm/bin/npm-cli.js', `${base}/usr/local/bin/npm`);
-        mounted?.mount(npmMount(authority, image, base));
-        mirror.resync();
-      },
+      npm,
+      base: guestPrivateRoot(root),
       close() {
-        mirror.uncover();
+        npm.close();
         terminalFs = authority;
       },
     };
   }
-  /** A relay as a guest holds it, below its guest view (owner paths). */
-  function ownerView(withMirror: boolean): FsSync {
-    let view: FsSync | null = null;
-    const rpc = relay(() => view as FsSync);
-    view = withMirror ? mirrorReads(rpc, mirror.buffer) : rpc;
-    return view;
-  }
   /** One guest process: the guest view it reads through, with or without the mirror. */
-  function guest(root: string, npm: boolean, withMirror: boolean) {
+  function guest(root: string, withMirror: boolean): FsSync {
     let view: FsSync | null = null;
     const rpc = relay(() => view as FsSync);
-    const inner = withMirror ? mirrorReads(rpc, mirror.buffer) : rpc;
+    const inner = withMirror ? mirrorReads(rpc, buffer) : rpc;
     view = new LinkResolvingFsSync(
-      new ProjectTerminalFsSync(inner, createGuestLayout(PUBLIC, root, npm)),
+      new ProjectTerminalFsSync(inner, createGuestLayout(PUBLIC, root, true)),
     );
     return view;
   }
@@ -144,11 +134,8 @@ function owner() {
     store,
     open,
     guest,
-    ownerView,
     /** Metadata calls `guest` sent to the owner so far. */
     metadataRpcs: (guest: FsSync) => metadataRpcs.get(guest) ?? 0,
-    /** Every other call (a mount root it creates, …) `guest` sent so far. */
-    otherRpcs: (guest: FsSync) => otherRpcs.get(guest) ?? 0,
   };
 }
 
@@ -161,182 +148,171 @@ function outcome(call: () => unknown): unknown {
   }
 }
 
-// Image paths first: a guest's first read (npm's entry) can come before anything creates the
-// private root, while it is still the overlay's virtual parent.
-const PROBES = [
+/** Every guest path of the image under the root; beside each a miss, and under a file ENOTDIR. */
+function probes(o: ReturnType<typeof owner>, root: string): string[] {
+  const reader = o.guest(root, false);
+  const out: string[] = [];
+  const visit = (path: string) => {
+    out.push(path);
+    if (path !== ROOT) out.push(`${path}.missing`);
+    const stat = reader.lstatSync(path);
+    if (stat.isDirectory) {
+      out.push(`${path}/missing`);
+      for (const entry of reader.readdirSync(path)) visit(`${path}/${entry.name}`);
+    } else if (!stat.isSymbolicLink) out.push(`${path}/x`);
+  };
+  visit(ROOT);
+  return out;
+}
+
+// The six parents the overlay merges, the image's other roots, and paths outside: the owner's.
+const OUTSIDE = [
+  '/',
   '/usr',
   '/usr/local',
   '/usr/local/bin',
   '/usr/local/bin/npm',
+  '/usr/local/bin/npx',
+  '/usr/local/lib',
   '/usr/local/lib/node_modules',
-  '/usr/local/lib/node_modules/npm/package.json',
-  '/usr/local/lib/node_modules/g/index.js',
-  '/usr/local/lib/node_modules/g/index.js/x',
-  '/',
-  '/home',
+  '/usr/local/lib/node_modules/g',
+  `${ROOT}.missing`,
   PUBLIC,
-  `${PUBLIC}/src`,
-  `${PUBLIC}/src/a.js`,
-  `${PUBLIC}/src/a.js/x`,
-  `${PUBLIC}/link`,
-  `${PUBLIC}/link/a.js`,
-  `${PUBLIC}/loop`,
-  `${PUBLIC}/loop/x`,
-  `${PUBLIC}/up`,
-  `${PUBLIC}/src/`,
-  `${PUBLIC}/./src`,
-  `${PUBLIC}/missing`,
-  `${PUBLIC}/node_modules/.bin/tool`,
+  `${PUBLIC}/package.json`,
   '/tmp',
-  '/tmp/t',
   '/home/rifty',
-  '/home/rifty/.npmrc',
 ];
 
-type Owner = ReturnType<typeof owner>;
-
-/** The RPC guest reads first (creating what a read creates); reading the same, the mirror sends nothing else. */
-function expectSameAnswers(o: Owner, rpc: FsSync, mirrored: FsSync, label: string) {
-  const sent = o.otherRpcs(mirrored);
-  for (const path of PROBES) {
+function expectSameAnswers(rpc: FsSync, mirrored: FsSync, paths: readonly string[]) {
+  for (const path of paths) {
     for (const call of METADATA) {
-      const expected = outcome(() => rpc[call](path));
-      expect(
-        outcome(() => mirrored[call](path)),
-        `${label}: ${call} ${path}`,
-      ).toStrictEqual(expected);
+      expect(outcome(() => mirrored[call](path)), `${call} ${path}`).toStrictEqual(
+        outcome(() => rpc[call](path)),
+      );
     }
   }
-  expect(o.otherRpcs(mirrored), `${label}: calls beyond metadata`).toBe(sent);
 }
 
-function writes(fs: FsSync, step: number) {
-  fs.mkdirSync(`${PUBLIC}/src`, { recursive: true });
-  fs.writeFileSync(`${PUBLIC}/src/a.js`, enc.encode(`step ${step}`));
-  if (step === 0) {
-    fs.symlinkSync('src', `${PUBLIC}/link`);
-    fs.symlinkSync('loop', `${PUBLIC}/loop`);
-    fs.symlinkSync('..', `${PUBLIC}/up`);
-    fs.mkdirSync(`${PUBLIC}/node_modules/.bin`, { recursive: true });
-    fs.symlinkSync('../t/cli.js', `${PUBLIC}/node_modules/.bin/tool`);
-  }
-  fs.mkdirSync('/tmp/t', { recursive: true });
-  fs.writeFileSync('/home/rifty/.npmrc', enc.encode('x'));
-  fs.renameSync('/tmp/t', '/tmp/u');
-  fs.renameSync('/tmp/u', '/tmp/t');
-  fs.rmSync(`${PUBLIC}/node_modules/t`, { recursive: true, force: true });
-  fs.mkdirSync(`${PUBLIC}/node_modules/t`, { recursive: true });
-}
-
-describe('guest metadata through the owner-published mirror (ADR-0628)', () => {
-  for (const npm of [false, true]) {
-    it(`answers as the owner over RPC${npm ? ', across the npm image overlay' : ''}`, () => {
-      const o = owner();
-      const project = o.open(PROJECT, npm);
-      const rpc = o.guest(PROJECT, npm, false);
-      const mirrored = o.guest(PROJECT, npm, true);
-      // Reads never turn the image's virtual parents into store directories (a false miss would:
-      // the guest view creates a missing mount root).
-      const imageParent = `${guestPrivateRoot(PROJECT)}/usr`;
-      if (npm) {
-        // Before any guest write the private root is the overlay's virtual parent.
-        project.mountNpm();
-        // Owner paths the guest view asks: the private root is shown, not listed in its parent.
-        const [ownerRpc, ownerMirrored] = [o.ownerView(false), o.ownerView(true)];
-        const base = guestPrivateRoot(PROJECT);
-        for (const path of [
-          dirname(PROJECT),
-          base,
-          `${base}/usr/local`,
-          `${base}/usr/local/bin/npm`,
-        ]) {
-          for (const call of METADATA) {
-            expect(
-              outcome(() => ownerMirrored[call](path)),
-              `${call} ${path}`,
-            ).toStrictEqual(outcome(() => ownerRpc[call](path)));
-          }
-        }
-        expectSameAnswers(o, rpc, mirrored, 'image mounted over a virtual private root');
-        expect(o.store.existsSync(imageParent)).toBe(false);
-      }
-      writes(mirrored, 0);
-      expectSameAnswers(o, rpc, mirrored, 'first writes');
-      if (npm) {
-        expect(o.store.existsSync(imageParent)).toBe(false);
-        // A global install turns the image's virtual parents into store directories.
-        mirrored.mkdirSync('/usr/local/lib/node_modules/g', { recursive: true });
-        mirrored.writeFileSync('/usr/local/lib/node_modules/g/index.js', enc.encode('g'));
-        expectSameAnswers(o, rpc, mirrored, 'global install');
-      }
-      writes(mirrored, 1);
-      const [rpcBefore, mirroredBefore] = [o.metadataRpcs(rpc), o.metadataRpcs(mirrored)];
-      expectSameAnswers(o, rpc, mirrored, 'after writes');
-      const asked = o.metadataRpcs(mirrored) - mirroredBefore;
-      // The mirror answers most; what stays: paths outside the project's container (`/`, `/usr`).
-      expect(asked).toBeLessThan((o.metadataRpcs(rpc) - rpcBefore) / 4);
-    });
-  }
-
-  it('a first global install over the virtual private root keeps the mirror answering', () => {
+describe('npm image metadata through the owner-published mirror (ADR-0628)', () => {
+  it('answers every path of the image as the owner, misses beside each, asking the owner nothing there', async () => {
     const o = owner();
-    o.open(PROJECT, true).mountNpm();
-    const rpc = o.guest(PROJECT, true, false);
-    const mirrored = o.guest(PROJECT, true, true);
-    // Nothing has created the private root yet: the store call fails, the overlay creates the
-    // parents and retries.
-    mirrored.writeFileSync('/usr/local/bin/prog', enc.encode('#!'));
+    const project = o.open(PROJECT);
+    await project.npm.prepare(new AbortController().signal);
+    const rpc = o.guest(PROJECT, false);
+    const mirrored = o.guest(PROJECT, true);
+    const all = probes(o, PROJECT);
+    expect(all.length).toBeGreaterThan(2000);
+    // A guest's first call checks its `/usr/local` mount root (outside the image root) once.
+    mirrored.existsSync(ROOT);
+    for (const path of all) {
+      for (const call of METADATA) {
+        const expected = outcome(() => rpc[call](path));
+        const before = o.metadataRpcs(mirrored);
+        expect(outcome(() => mirrored[call](path)), `${call} ${path}`).toStrictEqual(expected);
+        expect(o.metadataRpcs(mirrored) - before, `asked: ${call} ${path}`).toBe(0);
+      }
+    }
+    expectSameAnswers(rpc, mirrored, OUTSIDE);
+  }, 120_000);
+
+  it('nothing a guest does changes the image: writes under the root are EROFS, answers unchanged', async () => {
+    const o = owner();
+    const project = o.open(PROJECT);
+    await project.npm.prepare(new AbortController().signal);
+    const rpc = o.guest(PROJECT, false);
+    const mirrored = o.guest(PROJECT, true);
+    const file = `${ROOT}/package.json`;
     mirrored.mkdirSync(`${PUBLIC}/src`, { recursive: true });
-    const before = o.metadataRpcs(mirrored);
-    expect(mirrored.statSync(`${PUBLIC}/src`).isDirectory).toBe(true);
-    expect(mirrored.statSync('/usr/local/bin/prog').size).toBe(2);
-    expect(o.metadataRpcs(mirrored), 'answered by the mirror').toBe(before);
-    expectSameAnswers(o, rpc, mirrored, 'first global install');
-  });
-
-  it('a write one guest makes is what another guest reads once its call returns', () => {
-    const o = owner();
-    o.open(PROJECT, false);
-    const writer = o.guest(PROJECT, false, true);
-    const reader = o.guest(PROJECT, false, true);
-    writer.mkdirSync(`${PUBLIC}/d`, { recursive: true });
-    for (let i = 0; i < 50; i++) {
-      writer.writeFileSync(`${PUBLIC}/d/f${i}`, enc.encode('x'.repeat(i)));
-      expect(reader.statSync(`${PUBLIC}/d/f${i}`).size).toBe(i);
-      expect(reader.readdirSync(`${PUBLIC}/d`)).toHaveLength(i === 0 ? 1 : 2);
-      if (i === 0) continue;
-      writer.rmSync(`${PUBLIC}/d/f${i - 1}`, {});
-      expect(reader.existsSync(`${PUBLIC}/d/f${i - 1}`)).toBe(false);
-      expect(reader.readdirSync(`${PUBLIC}/d`)).toHaveLength(1);
+    mirrored.writeFileSync(`${PUBLIC}/src/a`, enc.encode('a'));
+    const attempts: Record<string, () => void> = {
+      overwrite: () => mirrored.writeFileSync(file, enc.encode('x')),
+      create: () => mirrored.writeFileSync(`${ROOT}/new`, enc.encode('x')),
+      mkdir: () => mirrored.mkdirSync(`${ROOT}/d`, {}),
+      rm: () => mirrored.rmSync(file, {}),
+      rmTree: () => mirrored.rmSync(`${ROOT}/lib`, { recursive: true }),
+      // Another store: Node's rename across devices.
+      renameFrom: () => mirrored.renameSync(file, `${PUBLIC}/p.json`),
+      renameTo: () => mirrored.renameSync(`${PUBLIC}/src/a`, `${ROOT}/a`),
+      symlink: () => mirrored.symlinkSync('x', `${ROOT}/l`),
+      chmod: () => mirrored.chmodSync(file, 0o777),
+      utimes: () => mirrored.utimes(file, 1, 1),
+      copyTo: () => mirrored.copyFileSync(`${PUBLIC}/src/a`, file),
+      cpTo: () => mirrored.cpSync(`${PUBLIC}/src`, `${ROOT}/src`, { recursive: true }),
+    };
+    for (const [name, attempt] of Object.entries(attempts)) {
+      expect(outcome(attempt), name).toMatchObject({
+        code: name === 'renameFrom' || name === 'renameTo' ? 'EXDEV' : 'EROFS',
+      });
     }
-  });
+    expectSameAnswers(rpc, mirrored, probes(o, PROJECT));
+  }, 120_000);
 
-  it('after the project closes, and in the next project, a guest reads what the owner has', () => {
+  it('before the mount, after the project closes and while the next mounts, guests ask the owner', async () => {
     const o = owner();
-    const first = o.open(PROJECT, false);
-    const rpc = o.guest(PROJECT, false, false);
-    const stale = o.guest(PROJECT, false, true);
-    writes(stale, 0);
+    const first = o.open(PROJECT);
+    const early = o.guest(PROJECT, true);
+    const rpc = o.guest(PROJECT, false);
+    const asked = () => o.metadataRpcs(early);
+    let before = asked();
+    expect(early.existsSync(`${ROOT}/package.json`)).toBe(false);
+    expect(asked()).toBeGreaterThan(before);
+    await first.npm.prepare(new AbortController().signal);
+    before = asked();
+    expect(early.statSync(`${ROOT}/package.json`).isFile).toBe(true);
+    expect(asked(), 'a guest attached before the mount reads locally after it').toBe(before);
     first.close();
-    // The store changes behind the closed project's guests (a materializer, the next project).
-    o.store.rmSync(`${PROJECT}/src`, { recursive: true });
-    o.store.writeFileSync(`${PROJECT}/late`, enc.encode('late'));
-    expectSameAnswers(o, rpc, stale, 'closed');
-    const before = o.metadataRpcs(stale);
-    expect(stale.existsSync(`${PUBLIC}/late`)).toBe(true);
-    expect(o.metadataRpcs(stale)).toBeGreaterThan(before);
-    o.open(OTHER, false);
-    const next = o.guest(OTHER, false, true);
-    writes(next, 0);
-    expectSameAnswers(o, o.guest(OTHER, false, false), next, 'next project');
-    expectSameAnswers(o, rpc, stale, 'old project while the next one is open');
+    before = asked();
+    expectSameAnswers(rpc, early, [`${ROOT}/package.json`, `${ROOT}/missing`]);
+    expect(asked()).toBeGreaterThan(before);
+    const next = o.open(OTHER);
+    before = asked();
+    early.existsSync(`${ROOT}/package.json`);
+    expect(asked()).toBeGreaterThan(before);
+    await next.npm.prepare(new AbortController().signal);
+    const fresh = o.guest(OTHER, true);
+    expectSameAnswers(o.guest(OTHER, false), fresh, probes(o, OTHER));
+    // The closed project's guest maps into the closed project: those paths are the owner's.
+    before = asked();
+    expectSameAnswers(rpc, early, [`${ROOT}/package.json`]);
+    expect(asked()).toBeGreaterThan(before);
+  }, 120_000);
+
+  it('a failed or aborted image fetch, or a close during the fetch, leaves no mirror', async () => {
+    const o = owner();
+    const aborted = o.open(PROJECT);
+    const abort = new AbortController();
+    abort.abort();
+    await expect(aborted.npm.prepare(abort.signal)).rejects.toThrow();
+    const guest = o.guest(PROJECT, true);
+    let before = o.metadataRpcs(guest);
+    expect(guest.existsSync(`${ROOT}/package.json`)).toBe(false);
+    expect(o.metadataRpcs(guest)).toBeGreaterThan(before);
+    aborted.close();
+    const late = o.open(PROJECT);
+    const pending = late.npm.prepare(new AbortController().signal);
+    late.close();
+    await pending;
+    before = o.metadataRpcs(guest);
+    guest.existsSync(`${ROOT}/package.json`);
+    expect(o.metadataRpcs(guest), 'closed before the mount finished').toBeGreaterThan(before);
   });
 
-  it('a guest realm holds the buffer nowhere a guest value reaches', () => {
+  it('a host without mirror support publishes nothing: guests ask the owner, answers unchanged', async () => {
+    const o = owner();
+    const project = o.open(PROJECT, false);
+    await project.npm.prepare(new AbortController().signal);
+    const guest = o.guest(PROJECT, true);
+    guest.existsSync(ROOT);
+    const before = o.metadataRpcs(guest);
+    expectSameAnswers(o.guest(PROJECT, false), guest, [ROOT, `${ROOT}/package.json`, `${ROOT}/missing`]);
+    expect(o.metadataRpcs(guest) - before).toBe(3 * METADATA.length);
+  });
+
+  it('a guest realm holds the buffers nowhere a guest value reaches', () => {
     const buffer = new SharedArrayBuffer(1 << 16);
-    adoptGuestVfsMirror({ vfsMirror: buffer } as never);
-    // Adopted once, before guest code: a later spec cannot replace it.
-    adoptGuestVfsMirror({ vfsMirror: new SharedArrayBuffer(8) } as never);
+    adoptGuestVfsMirrors({ vfsMirrors: [buffer] } as never);
+    // Adopted once, before guest code: a later spec cannot replace them.
+    adoptGuestVfsMirrors({ vfsMirrors: [new SharedArrayBuffer(8)] } as never);
     const relay = new SyncRpcFsSync(
       () => null,
       () => null,
@@ -347,6 +323,7 @@ describe('guest metadata through the owner-published mirror (ADR-0628)', () => {
       () => null,
       PROJECT,
       PUBLIC,
+      true,
     );
     const roots = [globalThis, loadBuiltin('fs'), globalThis.process];
     expect(reachesBuffer(roots, buffer)).toBe(false);

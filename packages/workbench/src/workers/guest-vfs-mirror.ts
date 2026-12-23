@@ -1,19 +1,21 @@
-// ADR-0628: the owner's VFS metadata mirror, taken from the spawn spec before guest code runs.
-import { inheritVfsMirror } from '@riftydev/kernel/internal';
+// ADR-0628: the owner's VFS metadata mirrors, taken from the spawn spec before guest code runs.
+import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import type { WorkerSpawnSpec } from '@riftydev/kernel/worker-entry';
 import type { FsSync } from '@riftydev/vfs';
 import { mirrorReads } from '@riftydev/vfs/internal';
 
-let mirror: SharedArrayBuffer | null | undefined;
+let mirrors: readonly SharedArrayBuffer[] | undefined;
 
-/** Pre-entry: hold the buffer here, pass it to this realm's spawns, lock both. */
-export function adoptGuestVfsMirror(spec: WorkerSpawnSpec): void {
-  if (mirror !== undefined) return;
-  mirror = spec.vfsMirror ?? null;
-  inheritVfsMirror(mirror);
+/** Pre-entry: hold the buffers here, pass them to this realm's spawns, lock both. */
+export function adoptGuestVfsMirrors(spec: WorkerSpawnSpec): void {
+  if (mirrors !== undefined) return;
+  mirrors = spec.vfsMirrors ?? [];
+  inheritVfsMirrors(mirrors);
 }
 
-/** `relay` with metadata reads from the mirror; `relay` itself where no mirror reached this realm. */
+/** `relay` with metadata reads answered by each mirror under its root; `relay` where none reached. */
 export function guestMirrorReads<T extends FsSync>(relay: T): T {
-  return mirror ? mirrorReads(relay, mirror) : relay;
+  let view = relay;
+  for (const buffer of mirrors ?? []) view = mirrorReads(view, buffer);
+  return view;
 }
