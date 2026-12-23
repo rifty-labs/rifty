@@ -4,7 +4,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -71,6 +71,28 @@ const rows = programs(SEED, COUNT).map((line) =>
   line.replaceAll('! ! ', '! ').replaceAll('! { echo a; } >', '{ echo a; } >'),
 );
 
+/** Where a variable lives while a command runs, and what an error of a builtin ends. */
+const FIXED = [
+  'old=$IFS; IFS=,; IFS=$old; x="a b"; for i in $x; do echo "<$i>"; done',
+  'set -u; old=$IFS; echo "[$old]"; export IFS; env | /usr/bin/grep -c ^IFS',
+  'A=one B=$(env | /usr/bin/grep ^A=) env | /usr/bin/grep ^B=',
+  'set -a; A=one B=$(env | /usr/bin/grep ^A=); echo "$B"',
+  'A=one B=$(env | /usr/bin/grep ^A=); echo "[$B]"',
+  'X=keep; X=temp read X < g; echo "$X"; REPLY=keep; REPLY=temp read REPLY < g; echo "$REPLY"',
+  'X=keep; X=temp unset X; echo "[$X]"; X=keep; X=temp command unset X; echo "[$X]"',
+  'X=keep; X=temp export X; echo "[$X]"; env | /usr/bin/grep ^X=',
+  'X=keep; X=temp command export X; echo "[$X]"; env | /usr/bin/grep ^X=',
+  'X=keep; X=temp set -- a; X=temp command :; echo "$1"; X=temp exit 3',
+  'IFS=, read a b < g; echo "$a"; x="p,q"; set -- $x; echo $#',
+  'command export a-b=x || echo recovered; command unset a-b || echo recovered; echo done',
+  'command set -Z 2>/dev/null; echo $?; for i in 1 2; do command break; echo no; done',
+  'command exit 3; echo no',
+  'command -v source || echo fallback; command -v let || echo fallback',
+  'set -- a b; IFS=,; x=$*; echo "$x"; x="$@"; echo "$x"; IFS=; x=$*; echo "$x"; x=$@; echo "$x"',
+  'e=export; x="a b"; $e y=$x; echo "$y"; \\export z=$x; echo "$z"; export v=$x; echo "$v"',
+  'unset HOME; HOME=$PWD/d; cd; [ ../d -ef . ]; echo $?; unset HOME; cd 2>/dev/null; echo $?',
+];
+
 interface Answer {
   readonly status: number | null;
   readonly stdout: string;
@@ -82,6 +104,7 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
   try {
     writeFileSync(join(cwd, 'f'), 'x');
     writeFileSync(join(cwd, 'g'), '1\n2\n');
+    mkdirSync(join(cwd, 'd'));
     const run = spawn(path, ['-c', line], { argv0, cwd, env: ENV, timeout: 10_000 });
     run.stdin.end();
     const text = { stdout: '', stderr: '' };
@@ -102,6 +125,7 @@ async function own(dash: boolean, line: string): Promise<Answer> {
   const enc = new TextEncoder();
   fileSystem.writeFileSync('/w/f', enc.encode('x'));
   fileSystem.writeFileSync('/w/g', enc.encode('1\n2\n'));
+  fileSystem.mkdirSync('/w/d', { recursive: true });
   const shell = new Shell({ cwd: '/w', env: ENV, fileSystem, ...(dash ? { shName: 'sh' } : {}) });
   const signal = AbortSignal.timeout(2000);
   const run = await shell.run(line, { stdin: { read: async () => null }, signal });
@@ -120,6 +144,11 @@ const pipefail = answers('/bin/dash', ['-c', 'set -o pipefail; echo ok'], 'ok');
 
 for (const [name, path, present] of shells)
   describe.runIf(process.platform === 'linux' && present)(`control flow vs live ${name}`, () => {
+    it.each(FIXED)('%s', async (line) => {
+      const dash = name === 'dash';
+      expect(await own(dash, line)).toEqual(await live(path, dash ? 'sh' : 'bash', line));
+    });
+
     it(`seed ${SEED}: ${COUNT} programs`, async () => {
       const differ: unknown[] = [];
       const dash = name === 'dash';

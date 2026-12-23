@@ -6,7 +6,7 @@ import type { ProcessExit } from './types.ts';
 export class Exit {
   constructor(
     readonly code: number,
-    /** False: only the line ends, an interactive shell goes on. */
+    /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
   ) {}
 }
@@ -56,6 +56,26 @@ export class State {
   assign(name: string, value: string): void {
     this.vars.set(name, value);
     if (this.allexport) this.exported.add(name);
+  }
+
+  /**
+   * A builtin's own assignments, in force until the returned call takes them back; a name gone from
+   * `assigned` by then stays.
+   */
+  lend(assigned: ReadonlyMap<string, string>): () => void {
+    const before = [...assigned.keys()].map(
+      (name) => [name, this.vars.get(name), this.exported.has(name)] as const,
+    );
+    for (const [name, value] of assigned) this.vars.set(name, value);
+    return () => {
+      for (const [name, value, exported] of before) {
+        if (!assigned.has(name)) continue;
+        if (value === undefined) this.vars.delete(name);
+        else this.vars.set(name, value);
+        if (exported) this.exported.add(name);
+        else this.exported.delete(name);
+      }
+    };
   }
 
   clone(): State {

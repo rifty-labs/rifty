@@ -7,10 +7,10 @@ import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
-import { ABORTED, abortRace } from './abort-race.ts';
+import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
-import { LINE_BUILTIN_NAMES, isMissingBuiltin } from './command-names.ts';
+import { DASH_SH_BUILTINS, LINE_BUILTIN_NAMES, isMissingBuiltin } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
@@ -25,7 +25,7 @@ import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
 import { type Command, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
 import { runFile } from './sh-file.ts';
-import { Exit, State } from './shell-state.ts';
+import { Exit, Jump, State } from './shell-state.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -160,7 +160,7 @@ interface Scope {
   readonly options: RunOptions;
   readonly display: Display;
   readonly signal: AbortSignal;
-  readonly aborted: Promise<typeof ABORTED>;
+  readonly race: AbortRace['race'];
 }
 
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
@@ -220,7 +220,8 @@ export class Shell {
     const vars = Object.entries(this.vars(env));
     const exported = Object.keys(env);
     const cwd = normalizePath(options.cwd ?? '/');
-    this.start = () => new State(new Map(vars), new Set(exported), cwd);
+    // Every shell sets its own `IFS`, whatever the environment holds.
+    this.start = () => new State(new Map(vars).set('IFS', ' \t\n'), new Set(exported), cwd);
     this.state = this.start();
     this.commandResolver = new CommandResolver(
       this.commands,
@@ -233,6 +234,7 @@ export class Shell {
         state.vars.set('OLDPWD', state.vars.get('PWD') ?? state.cwd).set('PWD', path);
         state.cwd = path;
       },
+      (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
       this.shName === undefined,
       // `which` projects the same live result used by execution and discovery.
       (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
@@ -370,7 +372,7 @@ export class Shell {
       options,
       display,
       signal: controller.signal,
-      aborted: abort.promise,
+      race: abort.race,
     };
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
@@ -397,7 +399,7 @@ export class Shell {
   }
 
   private host(scope: Scope): RunnerHost {
-    const { signal, aborted } = scope;
+    const { signal, race } = scope;
     return {
       dialect: this.shName === undefined ? 'bash' : 'sh',
       name: this.name,
@@ -415,7 +417,7 @@ export class Shell {
       },
       background: (job, state, fds, main) => this.startJob(job, state, fds, main, scope),
       wait: async (jobs) => {
-        if ((await Promise.race([Promise.all(jobs), aborted])) === ABORTED) throw new Interrupted();
+        if ((await race(Promise.all(jobs))) === ABORTED) throw new Interrupted();
       },
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
@@ -444,6 +446,9 @@ export class Shell {
     };
     notify();
     const own = state.clone();
+    const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+    // As a pipeline's stage: `break` knows no loop outside it.
+    if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
     // A job never reads the terminal: its stdin is /dev/null.
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);
@@ -452,7 +457,7 @@ export class Shell {
       options: { ...options, awaitAbortSettlement: true },
       display,
       signal: controller.signal,
-      aborted: abort.promise,
+      race: abort.race,
     };
     // It holds the pipes it was given, to its end or until its lone command redirected them away.
     const holds = new Map<Fd, () => void>();
@@ -461,7 +466,6 @@ export class Shell {
     const letGo = (kept: readonly Fd[] = []): void => {
       for (const [fd, release] of holds) if (!kept.includes(fd)) release();
     };
-    const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     const host: RunnerHost = {
       ...this.host(scope),
       redirected: (redirects, made) => {
@@ -474,6 +478,7 @@ export class Shell {
         () => own.status,
         (error: unknown) => {
           if (error instanceof Exit) return error.code;
+          if (error instanceof Jump) return own.status;
           if (error instanceof Interrupted) return SIGINT_EXIT;
           writerOf(jobFds, 2).write(`${text}: ${(error as Error).message}\n`);
           return 1;
@@ -550,12 +555,15 @@ export class Shell {
           'shell.builtin-option',
           `\`${missing}\`: this use of a shell builtin is not implemented yet`,
         );
-      const result = await Promise.race([
-        builtin(call, this.builtinHost(scope, bash)),
-        scope.aborted,
-      ]);
-      if (result === ABORTED) throw new Interrupted();
-      return result;
+      const host = this.builtinHost(scope, bash);
+      // dash: a special builtin's own assignments stay.
+      if (!bash && SPECIAL.has(cmd)) return builtin(call, host);
+      const takeBack = state.lend(call.assigned);
+      try {
+        return await builtin(call, host);
+      } finally {
+        takeBack();
+      }
     }
     const { options, signal } = scope;
     const stdin = fds.get(0);
@@ -594,7 +602,7 @@ export class Shell {
 
     try {
       const running = handler(args, ctx);
-      const raced = await Promise.race([running, scope.aborted]);
+      const raced = await scope.race(running);
       if (raced !== ABORTED) {
         // Validate rich exits while command errors still use the shell's clean
         // diagnostic path rather than leaking a host stack.
@@ -628,12 +636,19 @@ export class Shell {
       bash,
       fs: this.activeFileSystem(),
       signal: scope.signal,
+      wait: async (work) => {
+        const result = await scope.race(work);
+        // A reader withdrawn by Ctrl+C reads as the end of its input.
+        if (result === ABORTED || scope.signal.aborted) throw new Interrupted();
+        return result;
+      },
       run: (call) => {
         this.assertCommand?.(call.name, call.args);
         return this.execute(call, scope);
       },
       find: (name, call) => {
-        if (LINE_BUILTIN_NAMES.has(name) || isMissingBuiltin(name, bash)) return name;
+        if (LINE_BUILTIN_NAMES.has(name) || isMissingBuiltin(name, bash))
+          if (bash || DASH_SH_BUILTINS.has(name)) return name;
         if (bash ? RESERVED_WORDS.has(name) : KEYWORDS.has(name)) return name;
         const resolution = found(name, call);
         if (resolution.kind === 'miss') return undefined;

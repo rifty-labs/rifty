@@ -2,4 +2,5 @@
 - **Behaviour change:** an assigned variable reaches a program only after `export` (or `set -a`), as in bash: `B=2; node x.js` no longer passes `B`.
 - `exit` typed at the terminal, or `set -e` ending a line, gives the line its status; the tab goes on with a fresh shell (starting directory, variables and options).
 - Unquoted `$VAR` and `$(…)` split on the current `IFS`.
-- What a builtin lacks refuses the line by name before anything runs: `set -x` and the other options, the `set` and `export` listings, `read -n -s -t -a …` (`shell.builtin-option`), `[ -N ]`, `[ -R ]` (`shell.test`).
+- What a builtin lacks refuses the line by name before anything runs: `set -x` and the other options, the `set` and `export` listings, `read -n -s -t -a …` (`shell.builtin-option`). `[ -N ]` and `[ -R ]` (`shell.test`) refuse when reached.
+- `cd` without an operand goes to the shell's `HOME`, exported or not; with none, bash's `cd: HOME not set` and status 1, and a `sh -c` line stays where it is (was: `/`).

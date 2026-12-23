@@ -255,13 +255,16 @@ export function loneOutput(
   redirects: readonly Redirect[],
   name: string,
   args: readonly string[],
+  nounset: boolean,
 ): readonly Redirect[] | undefined {
   const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
   const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
   if (output?.fd !== 1 || (output.op !== '>' && output.op !== '>|')) return undefined;
   if (others.length > 0 || input.length > 1) return undefined;
   const parts = redirects.flatMap(({ target }) => target.parts);
-  if (parts.some(({ kind }) => kind === 'substitution')) return undefined;
+  // Under `set -u` a parameter can end the line, the file opened.
+  if (parts.some(({ kind }) => kind === 'substitution' || (nounset && kind === 'parameter')))
+    return undefined;
   const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
   return reads ? undefined : input;
 }

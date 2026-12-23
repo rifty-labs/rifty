@@ -1,4 +1,7 @@
 /** What a terminal's shell keeps from line to line, and what ends it. */
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -36,7 +39,7 @@ describe('the terminal shell across lines', () => {
     expect((await sh.run('false; echo yes')).stdout).toBe('yes\n');
   });
 
-  it('an unset variable under `set -u` ends the line, not the shell (interactive bash)', async () => {
+  it('an unset variable under `set -u` ends the line, not the shell (status: `bash -c`)', async () => {
     const sh = shell();
     const ended = await sh.run('cd sub; B=2; set -u; echo $NOPE; echo no');
     expect([ended.exitCode, ended.stdout]).toEqual([127, '']);
@@ -91,8 +94,90 @@ describe('the terminal shell across lines', () => {
       read: (signal?: AbortSignal) =>
         new Promise<null>((resolve) => signal?.addEventListener('abort', () => resolve(null))),
     };
+    await sh.run('x=keep');
     const waiting = sh.run('read x; echo no', { stdin: never, signal: controller.signal });
     controller.abort();
     expect((await waiting).exitCode).toBe(130);
+    expect((await sh.run('echo $x')).stdout).toBe('keep\n');
+  });
+
+  it.each(['for i in 1 2; do break abc; done', 'for i in 1; do break 1 2; done', 'exit 1 2'])(
+    '%j, a wrong operand, ends the line and not the shell (interactive bash)',
+    async (line) => {
+      const sh = shell();
+      await sh.run('cd sub; B=2');
+      expect((await sh.run(`${line}; echo no`)).stdout).toBe('');
+      expect((await sh.run('echo $B; pwd')).stdout).toBe('2\n/p/sub\n');
+    },
+  );
+
+  it.each(['slow', 'command slow', 'command command slow'])(
+    'a supervised host waits for the end of a cancelled %j',
+    async (line) => {
+      const sh = shell();
+      const order: string[] = [];
+      let stop = (): void => {};
+      const stopped = new Promise<void>((resolve) => {
+        stop = resolve;
+      });
+      const controller = new AbortController();
+      sh.registerCommand('slow', async (_args, { stdout }) => {
+        controller.abort();
+        await stopped;
+        stdout.write('stopped\n');
+        order.push('program');
+        return 0;
+      });
+      const run = sh.run(line, { signal: controller.signal, awaitAbortSettlement: true });
+      const ended = run.then(({ stdout }) => order.push(`line: ${stdout}`));
+      // Every microtask of the cancelled run is done.
+      await new Promise((resolve) => setImmediate(resolve));
+      stop();
+      await ended;
+      expect(order).toEqual(['program', 'line: stopped\n']);
+    },
+  );
+
+  it('a long loop holds no memory of the commands it ran', async () => {
+    setFlagsFromString('--expose_gc');
+    const gc = runInNewContext('gc') as () => void;
+    const sh = shell();
+    const heap: number[] = [];
+    sh.registerCommand('heap', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      gc();
+      heap.push(process.memoryUsage().heapUsed);
+      return 0;
+    });
+    const loop = 'for i in $n; do for j in $n; do :; command :; done; done';
+    await sh.run(`n=$(seq 200); ${loop}; heap; ${loop}; heap`);
+    // 80,000 commands: 37 MB with a reaction kept for each.
+    // physical: observed 2 KB, margin 900× (linux-x64, WSL2, 2026-12-23)
+    expect(heap[1]! - heap[0]!).toBeLessThan(2_000_000);
+  }, 30_000);
+
+  it('`break` in a job of a loop ends the job alone, silently', async () => {
+    const sh = shell();
+    const run = await sh.run('for i in 1 2; do break & echo next; done');
+    await sh.dispose();
+    expect(run.stderr).toBe('');
+    expect(run.stdout.match(/next/gu)).toHaveLength(2);
+  });
+
+  it.each([
+    ['echo hi > f', 1],
+    ['set -u; echo hi > f', 1],
+    ["set -eu; cat > f <<'E'\nhi $NOPE\nE", 1],
+    // The text can end the line, the file emptied: as bash.
+    ['set -u; V=hi; cat > f <<E\n$V\nE', 2],
+  ])('%j changes the file %i time(s) behind a host guard', async (line, count) => {
+    const fileSystem = new MemoryFsSync();
+    let changes = 0;
+    const mutationGuard: VfsMutationGuard = async (_intents, apply) => {
+      changes++;
+      return apply();
+    };
+    await new Shell({ cwd: '/', env: {}, fileSystem, mutationGuard }).run(line);
+    expect(changes).toBe(count);
   });
 });

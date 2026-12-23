@@ -30,6 +30,8 @@ export interface BuiltinHost {
   readonly bash: boolean;
   readonly fs: FsSync;
   readonly signal: AbortSignal;
+  /** Ctrl+C ends the wait, and the line. */
+  wait<T>(work: Promise<T>): Promise<T>;
   /** Runs `command`'s operand. */
   run(call: Call): Promise<ShellCommandResult>;
   /** What `command -v` prints for a name that runs. */
@@ -62,7 +64,7 @@ function parse(
       report(
         `${name}: ${known ? 'No arg for' : 'Illegal option'} -${letter}${known ? ' option' : ''}`,
       );
-      if (name === 'export' || name === 'unset') throw new Exit(2);
+      if (name === 'export' || name === 'unset') throw new Exit(2, false);
       return 2;
     }
     report(`${name}: -${letter}: ${known ? 'option requires an argument' : 'invalid option'}`);
@@ -86,17 +88,20 @@ const exportCommand: Builtin = (call, { bash }) => {
     if (!NAME.test(name)) {
       if (!bash) {
         report(`export: ${name}: bad variable name`);
-        throw new Exit(2);
+        throw new Exit(2, false);
       }
       report(`export: \`${operand}': not a valid identifier`);
       status = 1;
       continue;
     }
-    const value = equals < 0 ? assigned.get(name) : operand.slice(equals + 1);
-    if (value !== undefined)
-      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + value);
+    if (equals >= 0)
+      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + operand.slice(equals + 1));
     if (parsed.flags.has('n')) state.exported.delete(name);
-    else state.exported.add(name);
+    else {
+      state.exported.add(name);
+      // bash: `X=1 export X` keeps it.
+      if (bash) assigned.delete(name);
+    }
   }
   return status;
 };
@@ -107,7 +112,7 @@ const unset: Builtin = (call, { bash }) => {
   for (const name of parsed.rest) {
     if (!bash && !NAME.test(name)) {
       call.report(`unset: ${name}: bad variable name`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     // No functions to unset (`shell.compound-command`).
     if (parsed.flags.has('f')) continue;
@@ -124,7 +129,7 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
     const option = `${on ? '-' : '+'}${word}`;
     if (!bash) {
       report(`set: Illegal option ${option}`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     report(`set: ${option}: invalid option`);
     writerOf(fds, 2).write(`set: usage: ${SET_USAGE}\n`);
@@ -164,7 +169,7 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
     const status = exitStatus(args, state.status);
     if (typeof status === 'number') throw new Exit(status);
     report(`exit: Illegal number: ${status.illegal}`);
-    throw new Exit(2);
+    throw new Exit(2, false);
   }
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
   if (word === undefined) throw new Exit(state.status);
@@ -174,7 +179,8 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
       `exit: ${n === undefined ? `${word}: numeric argument required` : 'too many arguments'}`,
     );
   // 5.3 goes on after a wrong number; 5.2 and dash end, as the line asks.
-  throw new Exit(n === undefined ? 2 : more === undefined ? Number(BigInt.asUintN(8, n)) : 1);
+  if (n === undefined) throw new Exit(2);
+  throw more === undefined ? new Exit(Number(BigInt.asUintN(8, n))) : new Exit(1, false);
 };
 
 const jump =
@@ -188,15 +194,15 @@ const jump =
     const n = word === undefined ? 1n : bashNumber(word);
     if (!bash && (n === undefined || n <= 0n || n > 2_147_483_647n)) {
       report(`${kind}: Illegal number: ${word}`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     if (n === undefined) {
       report(`${kind}: ${word}: numeric argument required`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     if (bash && more !== undefined) {
       report(`${kind}: too many arguments`);
-      throw new Exit(1);
+      throw new Exit(1, false);
     }
     if (state.loops === 0) return 0;
     state.status = 0;
@@ -207,11 +213,11 @@ const jump =
     throw new Jump('break', state.loops);
   };
 
-const read: Builtin = async (call, { bash, signal }) => {
+const read: Builtin = async (call, { bash, signal, wait }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   const { flags, rest } = parsed;
-  const { state, assigned, fds, report } = call;
+  const { state, fds, report } = call;
   if (!bash && rest.length === 0) {
     report('read: arg count');
     return 2;
@@ -222,8 +228,8 @@ const read: Builtin = async (call, { bash, signal }) => {
   const raw = flags.has('r');
   const delimiter = flags.has('d') ? (flags.get('d')!.codePointAt(0) ?? 0) : 10;
   if (delimiter > 127) throw new NotImplementedError('shell.read', '-d with a non-ASCII delimiter');
-  const { text, ended } = await readRecord(input?.reader, delimiter, raw, signal);
-  const ifs = assigned.get('IFS') ?? state.vars.get('IFS') ?? ' \t\n';
+  const { text, ended } = await wait(readRecord(input?.reader, delimiter, raw, signal));
+  const ifs = state.vars.get('IFS') ?? ' \t\n';
   // Without a name bash keeps the line whole.
   const names = rest.length > 0 ? rest : ['REPLY'];
   const values: readonly string[] =
@@ -247,7 +253,15 @@ const command: Builtin = (call, { bash, run, find }) => {
   if (typeof parsed === 'number') return parsed;
   const [name, ...args] = parsed.rest;
   if (name === undefined) return 0;
-  if (!parsed.flags.has('v')) return run({ ...call, name, args });
+  if (!parsed.flags.has('v')) {
+    const ran = run({ ...call, name, args });
+    if (bash) return ran;
+    // dash: behind `command` a special builtin's error is its status.
+    return ran.catch((error: unknown) => {
+      if (error instanceof Exit && !error.ends) return error.code;
+      throw error;
+    });
+  }
   let found = false;
   // dash looks at the first name only.
   for (const each of bash ? parsed.rest : [name]) {
