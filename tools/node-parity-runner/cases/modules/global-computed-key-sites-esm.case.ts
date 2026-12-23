@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0444 write sites beyond the vitest shapes (global-computed-key-writes-esm):
+// Global write sites beyond the vitest shapes (global-computed-key-writes-esm):
 // logical/update/for-in/pattern targets, tracked alias, comma key, nested key,
 // `__defineSetter__`, optional-chain `delete`, `yield`/`await`/unparenthesized
 // comma keys (top-level `await` = direct factory), with string and object keys,
