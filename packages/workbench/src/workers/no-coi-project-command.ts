@@ -28,7 +28,7 @@ import {
 import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
@@ -44,7 +44,11 @@ interface CommandHooks {
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
   flush(): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
-  install?(args: readonly string[], context: CommandContext): Promise<number>;
+  install?(
+    args: readonly string[],
+    context: CommandContext,
+    command: NpmInstallCommand,
+  ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
 }
@@ -296,9 +300,9 @@ export async function runNoCoiProjectCommand(
           },
           install === undefined
             ? undefined
-            : async (args, context) => {
+            : async (args, context, command) => {
                 try {
-                  return await install(args, context);
+                  return await install(args, context, command);
                 } catch (error) {
                   if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                     registryFailure = error;

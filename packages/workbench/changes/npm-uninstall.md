@@ -1,0 +1,2 @@
+- Terminal npm: `npm uninstall <pkg>…` (also `rm`, `remove`, `un`, `r`, `unlink`) takes packages out of `package.json`, `package-lock.json` and `node_modules`, as npm 11 does. A package that takes a command with it, its own (`eslint`) or of a dependency (`express@4`), is still refused with `npm-client.bin-collision-reify`.
+- Terminal npm: `npm install <pkg>` and `npm uninstall <pkg>` keep the indent and line ends of `package.json` and sort its dependency sections, as npm does.

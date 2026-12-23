@@ -104,6 +104,11 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /**
+   * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
+   * package needs them. The project's scripts do not run, and no resolver re-picks what stays.
+   */
+  uninstall?: readonly string[];
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -371,6 +376,7 @@ export async function install(
     opts.resolverUrl &&
     // Eddy resolves without this option: it leaves out optional packages with install scripts.
     opts.ignoreScripts !== true &&
+    opts.uninstall === undefined &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -547,7 +553,11 @@ export async function install(
       await removeReplacedPackages(
         opts.vfs,
         opts.cwd,
-        priorLockfile,
+        // Without a lock only the names tell what the user removed.
+        {
+          ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
+          ...priorLockfile?.packages,
+        },
         lockfile,
         preparedPackages,
         shadowPlan,

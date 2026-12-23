@@ -411,7 +411,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
     // 209 → 210: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
     // 210 → 211: glue/npm-log.ts, npm's `loglevel`.
-    expect(packageProductionFiles).toHaveLength(211);
+    // 211 → 212: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
+    expect(packageProductionFiles).toHaveLength(212);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

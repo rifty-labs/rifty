@@ -1,7 +1,7 @@
 import type { Vfs, VfsDirent } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import type { Lockfile, PreparedInstallPackage } from './linker.ts';
+import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
 
 const PACKAGE_PATH = /^node_modules\/(?!\.)/;
 const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
@@ -21,13 +21,12 @@ interface PackageIdentity {
 export async function removeReplacedPackages(
   vfs: Vfs,
   cwd: string,
-  prior: Lockfile | null,
+  before: Readonly<Record<string, Partial<LockfileEntry>>>,
   next: Lockfile,
   installing: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
   checkpoint: () => void,
 ): Promise<void> {
-  const before = prior?.packages ?? {};
   const after = next.packages;
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);

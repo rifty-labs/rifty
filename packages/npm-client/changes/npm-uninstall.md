@@ -1,0 +1,1 @@
+- `InstallOptions.uninstall`: an install after these names left `package.json`. They leave `node_modules` and the lock unless another package needs them, the project's scripts do not run, and Eddy does not pick new versions for what stays.

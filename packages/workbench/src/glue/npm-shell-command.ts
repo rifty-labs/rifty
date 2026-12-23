@@ -9,6 +9,13 @@ import {
   serializeProjectPackageJson,
   writePackageJson,
 } from './npm-package-json.ts';
+import {
+  UNINSTALL_ALIASES,
+  UNINSTALL_SAVE_FLAG,
+  uninstallArgumentError,
+  uninstallReport,
+  withoutPackages,
+} from './npm-uninstall.ts';
 /**
  * Shell npm commands use the existing installer and package mutation authority.
  * Without a registry, explicit install retains local replay; network misses fail.
@@ -275,17 +282,31 @@ async function npmPrefixMarker(
  * it with a plain `Shell` instance.
  */
 export function createNpmShellCommand(deps: NpmShellCommandDeps): ShellCommand {
-  return npmCommand(deps, (args, ctx) =>
-    runInstall(args, ctx, deps, deps.packageAcquisitionAuthority, deps.observeInitialInstall),
+  return npmCommand(deps, (args, ctx, command) =>
+    runInstall(
+      command,
+      args,
+      ctx,
+      deps,
+      deps.packageAcquisitionAuthority,
+      deps.observeInitialInstall,
+    ),
   );
 }
+
+export type NpmInstallCommand = 'install' | 'uninstall';
+export type NpmInstallHandler = (
+  args: string[],
+  ctx: CommandContext,
+  command: NpmInstallCommand,
+) => ShellCommandResult | Promise<ShellCommandResult>;
 
 type NpmScriptCommandDeps = Pick<NpmShellCommandDeps, 'vfs' | 'runScript' | 'mapInvocationContext'>;
 
 /** Existing npm parsing/lifecycles for hosts whose installation has a separate owner. */
 export function createNpmScriptShellCommand(
   deps: NpmScriptCommandDeps,
-  install?: ShellCommand,
+  install?: NpmInstallHandler,
 ): ShellCommand {
   return npmCommand(
     deps,
@@ -296,7 +317,7 @@ export function createNpmScriptShellCommand(
   );
 }
 
-function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCommand {
+function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
   return async (rawArgs, rawContext) => {
     const { flag, rest } = takeLogLevel(rawArgs);
     const invocation = npmPrefixInvocation(rest, rawContext);
@@ -326,9 +347,10 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
         `${args.slice(1).join(' ')} help is outside the browser npm subset`,
       );
     }
-    if (sub === 'install' || sub === 'i' || sub === 'add') {
+    const isUninstall = UNINSTALL_ALIASES.has(sub);
+    if (isUninstall || sub === 'install' || sub === 'i' || sub === 'add') {
       try {
-        return await install(args.slice(1), ctx);
+        return await install(args.slice(1), ctx, isUninstall ? 'uninstall' : 'install');
       } catch (error) {
         if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
         throw error;
@@ -353,6 +375,7 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
  *  (no fake separate `i`/`add` commands) so the list stays honest. */
 const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
+  { usage: 'npm uninstall <pkg>…', summary: 'remove dependencies (aliases: rm, remove, un, r)' },
   { usage: 'npm run <script>', summary: 'run a package.json script' },
   { usage: 'npm test', summary: 'run the "test" script' },
   { usage: 'npm start', summary: 'run the "start" script' },
@@ -473,6 +496,8 @@ function installFlagKind(
 }
 
 export interface ParsedNpmInstallRequest {
+  /** `npm uninstall`: `packageSpecs` leave package.json. */
+  readonly uninstall?: true;
   readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
@@ -484,13 +509,17 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
-export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInstallResult {
+export function parseNpmInstallRequest(
+  specs: readonly string[],
+  command: NpmInstallCommand = 'install',
+): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
   const { ignoreScripts, rest } = takeIgnoreScripts(specs);
   for (const spec of rest) {
+    if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -510,11 +539,12 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
         };
       }
       // -S/--save keeps npm's existing dependency section.
-
       continue;
     }
     pkgSpecs.push(spec);
   }
+  const refusal = command === 'uninstall' ? uninstallArgumentError(pkgSpecs) : null;
+  if (refusal !== null) return { status: 'rejected', message: refusal };
   return {
     status: 'ready',
     request: {
@@ -522,19 +552,21 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
       ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: pkgSpecs,
     },
   };
 }
 
 async function runInstall(
+  command: NpmInstallCommand,
   specs: string[],
   ctx: CommandContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
 ): Promise<number> {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, command);
   if (parsed.status === 'rejected') {
     ctx.stderr.write(parsed.message);
     return 1;
@@ -554,6 +586,7 @@ async function runInstall(
         };
       },
       argv: specs,
+      command,
       context: ctx,
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
@@ -621,7 +654,8 @@ export async function executeNpmInstallOperation(
     });
   }
 
-  const pkg = await readPackageJson(deps.vfs, ctx.cwd);
+  const original = await readPackageJson(deps.vfs, ctx.cwd);
+  const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;
   const hadPackageJson = await deps.vfs.exists(packageJsonPath);
   const previousPackageJson = hadPackageJson ? await deps.vfs.readFile(packageJsonPath) : null;
@@ -634,7 +668,7 @@ export async function executeNpmInstallOperation(
   if (pkgSpecs.length > 0) {
     for (const name of Object.keys(optionalDependencies)) delete dependencies[name];
   }
-  for (const spec of pkgSpecs) {
+  for (const spec of request.uninstall ? [] : pkgSpecs) {
     const parsed = parseSpec(spec);
     const { name } = parsed;
     if (!name) throw new Error(`malformed package spec '${spec}'`);
@@ -690,7 +724,7 @@ export async function executeNpmInstallOperation(
 
   let intendedSave: string | undefined;
   const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : 'all from package.json';
-  log.output(`npm: installing ${requested}…\n`);
+  log.output(`npm: ${request.uninstall ? 'removing' : 'installing'} ${requested}…\n`);
   const start = performance.now();
 
   const installFn = deps.install ?? realInstall;
@@ -733,6 +767,7 @@ export async function executeNpmInstallOperation(
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(request.uninstall ? { uninstall: pkgSpecs } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
@@ -859,8 +894,11 @@ export async function executeNpmInstallOperation(
       );
     }
     const via = result.source === 'eddy' ? ' via eddy (fast)' : '';
+    const done = request.uninstall
+      ? uninstallReport(original, pkgSpecs, result.lockfile)
+      : 'npm: installed';
     log.output(
-      `npm: installed ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
+      `${done} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
