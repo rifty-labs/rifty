@@ -90,7 +90,7 @@ export async function startResidentNodeEntry(
   const owner = Symbol('toolchain resident bin');
   const builtinOverrides = createNetBuiltinOverrides(owner);
   const process = riftyProcess as unknown as { argv: string[]; exitCode?: number };
-  process.argv = ['node', input.entryPath, ...input.args];
+  process.argv = [riftyProcess.execPath, input.entryPath, ...input.args];
   // ADR-0445: a reused in-process process starts unset and not exiting.
   resetNodeProcessExit(riftyProcess);
   setProcessCwd(input.cwd);

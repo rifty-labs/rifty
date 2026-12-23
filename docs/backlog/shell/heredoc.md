@@ -29,5 +29,5 @@ Seams to settle at pickup: a heredoc token variant changes the exported
 `Token` union (ADR-0091 dated line, no supersession); the stdin path reuses
 `<` (`bufferStdin`, rightmost stdin redirect wins); the terminal validator
 (ADR-0096) must report `incomplete` while a body is pending; command
-substitution inside an unquoted body stays loud. `node -` / bare `node` with
-piped stdin is a separate gap: `runtime-js/node-stdin-program`.
+substitution inside an unquoted body stays loud. `node -` runs its
+stdin as the program, so a heredoc body needs only to reach that stdin.

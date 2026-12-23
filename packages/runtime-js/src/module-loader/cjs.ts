@@ -130,11 +130,12 @@ function snippetForSource(source: string, stack: string): string {
 // `eval`: its literal text may spell `import` with an escape.
 const routingToken = /\b(?:Function|import|eval)\b/;
 
-function rewriteCjsSource(
+/** Without `functionConstructor` (`node -e` text) a `Function` in place stays the realm's. */
+export function rewriteCjsSource(
   source: string,
   id: string,
   dynamicImport: string,
-  functionConstructor: string,
+  functionConstructor?: string,
 ): string {
   if (!routingToken.test(source)) return source;
   let program: Program;
@@ -160,15 +161,10 @@ function rewriteCjsSource(
   return edits.length === 0 ? source : applyEdits(source, edits);
 }
 
-export function compileCjsSource(
-  moduleObject: CjsModule,
-  sourceText: string,
-  filename: string,
-  deps: CjsLoaderDeps,
-): unknown {
-  const require = deps.makeRequire(filename, moduleObject);
+/** `import()` of the CommonJS code in `filename`. */
+export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
+  return async (specifier: unknown): Promise<Record<string, unknown>> => {
     importStarted();
     try {
       const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
@@ -177,6 +173,16 @@ export function compileCjsSource(
       importSettled();
     }
   };
+}
+
+export function compileCjsSource(
+  moduleObject: CjsModule,
+  sourceText: string,
+  filename: string,
+  deps: CjsLoaderDeps,
+): unknown {
+  const require = deps.makeRequire(filename, moduleObject);
+  const dynamicImport = createDynamicImport(filename, deps);
 
   type CjsFactory = (
     exports: Record<string, unknown>,
