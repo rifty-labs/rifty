@@ -404,6 +404,7 @@ function createLockfileSource(
         dependencies,
         bin: entry.bin,
         peerDependencies,
+        peerDependenciesMeta: entry.peerDependenciesMeta,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(bundled.length === 0 ? {} : { bundled }),
@@ -698,6 +699,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? manifest.peerDependencies
             : { ...shadowProjection.peerDependencies },
+        peerDependenciesMeta: manifest.peerDependenciesMeta,
         optionalDependencies:
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})

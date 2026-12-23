@@ -350,7 +350,6 @@ export interface LockfileEntry {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
-  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** npm's: the package is reached only through edges of this kind. */
   dev?: boolean;
   optional?: boolean;
@@ -362,6 +361,7 @@ export interface LockfileEntry {
   os?: string[];
   bundleDependencies?: string[];
   inBundle?: boolean;
+  link?: boolean;
   bin?: NormalizedPackageBin;
   /**
    * Persisted so the fast path can run the post-install missing-peer warn
@@ -370,6 +370,8 @@ export interface LockfileEntry {
    * tooling (readers ignore unknown fields).
    */
   peerDependencies?: Record<string, string>;
+  /** Without it npm takes every peer above as required, and `npm ci` refuses the lock. */
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** Exact built-in recipe attested by `lockfile.rifty.shadowSubstitutions`. */
   riftyShadowRecipe?: string;
 }
@@ -379,6 +381,7 @@ type LockfilePackage = ResolvedPackage & {
   resolved?: string;
   integrity?: string;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
   hasInstallScript?: true;
   cpu?: string[];
@@ -462,6 +465,7 @@ function buildPreparedLockfile(
     if (p.peerDependencies && Object.keys(p.peerDependencies).length > 0) {
       entry.peerDependencies = p.peerDependencies;
     }
+    if (p.peerDependenciesMeta) entry.peerDependenciesMeta = p.peerDependenciesMeta;
     if (p.hasInstallScript) entry.hasInstallScript = true;
     if (p.cpu !== undefined) entry.cpu = p.cpu;
     if (p.os !== undefined) entry.os = p.os;

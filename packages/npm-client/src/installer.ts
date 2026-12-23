@@ -34,6 +34,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   lockfilePackageBinSources,
@@ -527,11 +528,38 @@ export async function install(
       source === 'eddy' ? existingLockfile! : writtenLockfile!,
       new Set(preparedPackages.map(({ relativePath }) => relativePath)),
     );
+  const installed = buildPreparedInstallLockfile(
+    rootName,
+    normalizedRootVersion,
+    preparedPackages,
+    shadowPlan,
+    embeddedSources,
+    rootLockfileDependencyMaps,
+  );
+  const lockfile =
+    writtenLockfile === null
+      ? installed
+      : updateSourceLockfile(
+          writtenLockfile,
+          installed,
+          plan.coveredPaths,
+          opts.frozenLockfile === true,
+          (name, version) => packumentCache.get(name)?.versions[version],
+        );
   throwIfAborted(opts.signal);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     if (opts.frozenLockfile === true)
       await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
+    else
+      await removeReplacedPackages(
+        opts.vfs,
+        opts.cwd,
+        priorLockfile,
+        withRecipePackages(lockfile),
+        preparedPackages,
+        checkpoint,
+      );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
@@ -555,24 +583,6 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const installed = buildPreparedInstallLockfile(
-    rootName,
-    normalizedRootVersion,
-    preparedPackages,
-    shadowPlan,
-    embeddedSources,
-    rootLockfileDependencyMaps,
-  );
-  const lockfile =
-    writtenLockfile === null
-      ? installed
-      : updateSourceLockfile(
-          writtenLockfile,
-          installed,
-          plan.coveredPaths,
-          opts.frozenLockfile === true,
-          (name, version) => packumentCache.get(name)?.versions[version],
-        );
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);

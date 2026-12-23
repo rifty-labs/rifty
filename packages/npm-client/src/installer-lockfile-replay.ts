@@ -215,13 +215,13 @@ function withNpmFacts(
   entry: LockfileEntry,
   manifest: Partial<VersionManifest> | undefined,
 ): LockfileEntry {
-  const { license, engines, deprecated, libc, peerDependenciesMeta } = manifest ?? {};
+  const { license, engines, deprecated, libc } = manifest ?? {};
   const funding =
     typeof manifest?.funding === 'string' ? { url: manifest.funding } : manifest?.funding;
   const dependencies = Object.keys(entry.dependencies ?? {}).length
     ? entry.dependencies
     : undefined;
-  const facts = { license, engines, deprecated, libc, peerDependenciesMeta, funding };
+  const facts = { license, engines, deprecated, libc, funding };
   return { ...entry, ...facts, dependencies };
 }
 
