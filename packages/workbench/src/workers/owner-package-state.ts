@@ -22,6 +22,7 @@ import {
   type NpmShellCommandDeps,
   createNpmShellCommand,
   executeNpmInstallOperation,
+  installNotKeptReason,
   parseNpmInstallRequest,
 } from '../glue/npm-shell-command.ts';
 import {
@@ -512,13 +513,6 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
-          // An open reports its own outcome; there is no session yet to tell.
-          if (
-            request.type === 'terminal-install' &&
-            installed.packageJsonText !== null &&
-            unrestored.delete(root)
-          )
-            options.onPackagesRestored?.();
           if ('status' in installed) return installed;
           return {
             ...installed,
@@ -632,6 +626,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   ): Promise<ProjectAcquisitionPlan | AcquisitionProvenance> {
     if (!hasFirstMaterialization(config)) {
       const { root } = config.cfg;
+      let notKept: string | undefined;
       return packages
         .dispatch({
           type: 'activate-and-ensure',
@@ -640,11 +635,22 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           to: packageProject(config),
           packageJsonText: config.cfg.packageJson,
           replaceTreeOnMiss: true,
+          onPromotion: (result) => {
+            notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
+          },
         })
         .then((acquired) => {
-          if (packageRestoreFailure(acquired) === undefined) unrestored.delete(root);
+          const outcome =
+            notKept === undefined
+              ? acquired
+              : Object.freeze({
+                  kind: 'install' as const,
+                  snapshotFailures: Object.freeze([]),
+                  failure: `Packages were not saved: ${notKept}. In the terminal: npm install, once that is fixed.`,
+                });
+          if (packageRestoreFailure(outcome) === undefined) unrestored.delete(root);
           else unrestored.add(root);
-          return acquired;
+          return outcome;
         });
     }
 
@@ -740,6 +746,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
+          onInstallKept: (root) => {
+            if (unrestored.delete(root)) options.onPackagesRestored?.();
+          },
           ...(commandOptions.mapInvocationContext === undefined
             ? {}
             : { mapInvocationContext: commandOptions.mapInvocationContext }),

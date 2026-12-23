@@ -67,7 +67,7 @@ export interface OwnerPackageStateOptions {
   readonly registry?: RegistryClient;
   /** Test seam at the external registry/install boundary. */
   readonly install?: InstallFn;
-  /** An install completed in a project that opened without its packages (ADR-0635). */
+  /** Storage kept an install in a project that opened without its packages (ADR-0635). */
   readonly onPackagesRestored?: () => void;
   /** Optional consumer finalization, settled within the first installation. */
   readonly finalizeFirstInstall?: (input: OwnerInitialInstall) => Promise<boolean>;

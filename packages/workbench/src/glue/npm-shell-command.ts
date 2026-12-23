@@ -106,6 +106,8 @@ export interface NpmShellCommandDeps {
    *  OPFS failed to hold); `undefined` means "no durability tier" (memory
    *  backend) and reads as clean. */
   readonly flush?: () => Promise<PersistFailureReport | undefined>;
+  /** An install completed and storage kept it. */
+  readonly onInstallKept?: (root: string) => void;
   /** Single owner-realm package mutation authority shared with boot/restore. */
   readonly packageAcquisitionAuthority: PackageAcquisitionAuthority;
   /** Root-aware project slug the install stamp is keyed on so the
@@ -531,7 +533,11 @@ async function runInstall(
       argv: specs,
       context: ctx,
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
-      onPromotion: (result) => reportInstallStampPromotion(ctx, result),
+      onPromotion: (result) => {
+        const reason = installNotKeptReason(result, ctx.cwd);
+        if (reason !== undefined) ctx.stderr.write(`npm: WARNING: ${reason}\n`);
+        if (result.status === 'trusted') deps.onInstallKept?.(root);
+      },
     });
     return 0;
   } catch (error) {
@@ -889,52 +895,36 @@ function persistFailureLine(report: PersistFailureReport): string {
 
 /** Translate the authority's structured durability verdict onto the terminal.
  * The authority owns drain gates, epochs, identity, and every stamp write. */
-function reportInstallStampPromotion(
-  ctx: CommandContext,
+/** Why an install that completed is not the next boot's, or undefined when nothing is lost. */
+export function installNotKeptReason(
   result: InstallStampPromotionResult,
-): void {
-  const notDurable = (cause: string): void => {
-    ctx.stderr.write(
-      `npm: WARNING: ${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)\n`,
-    );
-  };
-  if (result.status === 'trusted' || result.status === 'stale') return;
+  root: string,
+): string | undefined {
+  const notDurable = (cause: string): string =>
+    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)`;
+  if (result.status === 'trusted' || result.status === 'stale') return undefined;
   switch (result.reason) {
     case 'guarded-scope-not-durable': {
       const report = result.report;
-      if (!report) {
-        notDurable('node_modules failed to persist');
-        return;
-      }
-      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, ctx.cwd));
-      notDurable(persistFailureLine({ failures: example ? [example] : [], total: report.total }));
-      return;
+      if (!report) return notDurable('node_modules failed to persist');
+      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, root));
+      return notDurable(
+        persistFailureLine({ failures: example ? [example] : [], total: report.total }),
+      );
     }
     case 'claim-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: the install stamp failed to persist — the next boot re-installs\n',
-      );
-      return;
+      return 'the install stamp failed to persist — the next boot re-installs';
     case 'identity-drift':
-      ctx.stderr.write(
-        'npm: WARNING: package.json changed during the install — install stamp skipped; the next boot re-installs\n',
-      );
-      return;
+      return 'package.json changed during the install — install stamp skipped; the next boot re-installs';
     case 'tree-missing':
-      return;
+      return undefined;
     case 'claim-replaced':
     case 'write-failed':
-      ctx.stderr.write(
-        `npm: WARNING: install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs\n`,
-      );
-      return;
+      return `install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs`;
     case 'flush-failed':
-      notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
-      return;
+      return notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
     case 'revocation-not-durable':
-      ctx.stderr.write(
-        'npm: WARNING: trusted install stamp revocation failed after durability damage — browser storage must recover before reload\n',
-      );
+      return 'trusted install stamp revocation failed after durability damage — browser storage must recover before reload';
   }
 }
 

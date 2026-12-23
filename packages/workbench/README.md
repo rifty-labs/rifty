@@ -470,10 +470,12 @@ if (issue) showNotice(issue.summary);
 
 Causes: a lock written by a rifty with another substitution catalog (usual after an
 upgrade), a broken lock or manifest, an unreachable registry, a range no version
-satisfies, storage that refuses the write. The summary names the way out, for a lock
+satisfies, storage that refuses the write. When storage runs out while the packages are
+being written, they work in this session only and the old `node_modules` may be gone from
+disk; your own files stay. The summary names the way out, for a lock
 from another catalog `rm -f package-lock.json && npm install` in a project terminal;
 installed versions may change, so the Workbench never does it by itself. The issue
-clears when an `npm install` completes. Until the project is reopened, `project.run()`
+clears when storage keeps an `npm install`. Until the project is reopened, `project.run()`
 runs `npm install` before the dev server, in the run terminal (ADR-0635).
 
 ## Opening progress

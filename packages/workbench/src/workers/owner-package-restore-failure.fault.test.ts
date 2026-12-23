@@ -46,16 +46,32 @@ async function savedProject() {
     initialRoots: ['/'],
   });
   setSyncMirror(authority, { async: pair.vfs });
-  const faults: { offline: boolean; flush: PersistFailureReport | undefined } = {
+  const faults: { offline: boolean; flush: PersistFailureReport | undefined; full: boolean } = {
     offline: false,
     flush: undefined,
+    full: false,
   };
+  const fullStorage = (): PersistFailureReport => ({
+    failures: [
+      {
+        path: `${ROOT}/node_modules/ms/index.js`,
+        op: 'write',
+        message: 'QuotaExceededError: no space',
+      },
+    ],
+    total: 7,
+  });
   const onPackagesRestored = vi.fn();
   const state = createOwnerPackageState({
     vfs: new SyncMirrorVfs(),
     fsSync: authority,
     installStampClaims,
-    flush: async () => faults.flush ?? { failures: [], total: 0 },
+    // `full`: the claim fits, the new tree does not.
+    flush: async () =>
+      faults.flush ??
+      (faults.full && authority.existsSync(`${ROOT}/node_modules/ms`)
+        ? fullStorage()
+        : { failures: [], total: 0 }),
     nodeWorkerRuntimeEnv: {},
     log: () => {},
     registry: vendoredRegistry(undefined, () => faults.offline),
@@ -328,5 +344,36 @@ describe('a saved project whose packages cannot be restored', () => {
     project.faults.flush = undefined;
     expect((await project.shell.run('npm install')).exitCode).toBe(0);
     expect(project.tree()['/node_modules/kleur/stale.js']).toBeUndefined();
+  });
+
+  it('storage that takes the claim but not the new tree: opens, says so until an install is kept', async () => {
+    const project = await savedProject();
+    const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
+    project.write('/package.json', wanted);
+    project.faults.full = true;
+
+    const failure = packageRestoreFailure(await project.open());
+
+    expect(failure).toMatch(
+      /^Packages were not saved: .*QuotaExceededError.*\. In the terminal: npm install, once that is fixed\.$/,
+    );
+    expect(failure).not.toContain(ROOT);
+    expect(
+      JSON.parse(decode(project.authority.readFileBytesSync(installStampPath(ROOT)))),
+    ).toMatchObject({ durability: 'pending' });
+    expect(project.tree()['/package.json']).toBe(wanted);
+    expect(project.tree()['/src/main.js']).toBe('user source\n');
+
+    // As npm's, the command exits before storage has kept the tree; the notice waits for storage.
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onPackagesRestored).not.toHaveBeenCalled();
+
+    project.faults.full = false;
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
+    expect(project.claimsInstall()).toBe(true);
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
   });
 });

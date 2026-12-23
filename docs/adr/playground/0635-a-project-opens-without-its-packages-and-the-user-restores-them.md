@@ -21,12 +21,16 @@ companion's saved projects.
   the old `node_modules` stay byte for byte. The claim is demoted, so nothing reports a completed
   install, no runtime bindings attach (ADR-0602) and the next open tries again.
 - The cause is `workbench.health`: `degraded`, scope `packages`, `recovery: 'none'`, text that ends
-  in a terminal command. It clears when an npm install completes or the project closes.
+  in a terminal command. It clears when storage keeps an npm install or the project closes.
   `project.run()` runs `npm install` before the dev server in the same terminal, so a host that
   never reads health shows the cause too.
 - An old `node_modules` is replaced at the installer's `beforeLink`: everything resolved, fetched
   and checked, only writes left. An install that fails before that, at open or in the terminal,
   leaves the old tree. Before, both removed it first.
+- Storage that runs out during those writes: the packages work in this session, the disk may hold
+  neither tree, the claim stays pending. The open says so in the same `health` issue; the next open
+  or `npm install` with space restores them. Keeping the old tree for a rollback would need room for
+  both, on a full disk.
 - A manifest without packages needs no lock: the install empties the tree and replaces the lock,
   whatever catalog wrote it. If the installer refuses the manifest, both stay.
 - An open does not guess about files npm would read as absent: a `package-lock.json` that is not

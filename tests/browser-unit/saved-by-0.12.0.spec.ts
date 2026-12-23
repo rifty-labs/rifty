@@ -224,7 +224,13 @@ async function visit(input: {
     const command = /In the terminal: (.+?) \(/.exec(openedHealth.issues[0]!.summary)![1]!;
     const { code } = await terminal.run(command).exited;
     await terminal.close();
-    recovery = { command, blocked, code, out, health: workbench.health.snapshot() };
+    // The command exits before storage has kept the tree; the notice clears once it has.
+    const health = await new Promise((resolve) => {
+      workbench.health.subscribe((snapshot) => {
+        if (snapshot.issues.length === 0) resolve(snapshot);
+      });
+    });
+    recovery = { command, blocked, code, out, health };
   }
   const preview = await serve();
   const after = await read();

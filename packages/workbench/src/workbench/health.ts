@@ -8,7 +8,7 @@ export type WorkbenchHealthIssue =
       readonly recovery: 'none';
     }
   | {
-      /** The open project's packages could not be restored; an install that completes clears it. */
+      /** The open project's packages could not be restored or saved; an install that storage keeps clears it. */
       readonly kind: 'degraded';
       readonly scope: 'packages';
       readonly summary: string;
