@@ -669,11 +669,7 @@
       "exitCode": 1
     },
     "stack-hook-then-frozen-error": "node",
-    "stack-after-retired-realm": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\nlate-message\t\"Error: late\"\nfrozen\tfalse\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-after-retired-realm": "node",
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
@@ -1480,11 +1476,7 @@
       "exitCode": 1
     },
     "stack-hook-then-frozen-error": "node",
-    "stack-after-retired-realm": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\nlate-message\t\"Error: late\"\nfrozen\tfalse\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-after-retired-realm": "node",
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
@@ -2151,7 +2143,7 @@
     },
     "throw-line-one-hook-named": {
       "stdout": "",
-      "stderr": "Error: line one\n    at fail (<root>/main.js:1:65)\n    at Object.<anonymous> (<root>/main.js:1:90)\n    at [eval]:1:290\n\nNode.js v24.0.0\n",
+      "stderr": "Error: line one\n    at fail (<root>/main.js:1:65)\n    at Object.<anonymous> (<root>/main.js:1:90)\n    at [eval]:1:292\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
     "throw-node-error": "node",
@@ -2179,11 +2171,7 @@
       "exitCode": 1
     },
     "stack-hook-then-frozen-error": "node",
-    "stack-after-retired-realm": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\nlate-message\t\"Error: late\"\nfrozen\tfalse\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-after-retired-realm": "node",
     "stack-error-prevent-extensions": "node",
     "stack-frozen-error": "node",
     "stack-node-errors-slot-states": {
