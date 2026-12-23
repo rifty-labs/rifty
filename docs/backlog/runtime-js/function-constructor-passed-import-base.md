@@ -5,7 +5,7 @@ title: import() in source built through a passed or aliased Function resolves fr
 created: 2026-12-07
 why: since ADR-0171 §Corrections 2026-12-07 every module sees one `Function`; only a `Function` at exactly the shapes of parity `modules/function-import-base-across-modules` carries its module's import() base, so `import()` in source built through any other path rejects where Node resolves it
 user_story: As a developer whose package builds an importer through a `Function` held in a variable or received from another module, I want `import()` in it to load the module Node loads, but today that `import()` rejects with `NotImplementedError('module-loader.function-constructor-passed')`
-sources: [ADR-0171, ADR-0630, docs/public/compat/modules.md, tests/conformance/modules/function-identity-ceilings.test.ts]
+sources: [ADR-0171, ADR-0641, docs/public/compat/modules.md, tests/conformance/modules/function-identity-ceilings.test.ts]
 code: [packages/runtime-js/src/module-loader/function-import-routing.ts, packages/runtime-js/src/module-loader/realm-function.ts]
 ---
 
@@ -30,7 +30,7 @@ an `x.mjs` exporting its dir name; body `return import('./x.mjs')…`):
 | in a: `Function['call'](null, src)` | a-dir | same (equalled Node before) |
 | in a: `Function.call.call(Function, null, src)` | a-dir | same (equalled Node before) |
 
-Since ADR-0630 also every constructor reached without its name: `fn.constructor`,
+Since ADR-0641 also every constructor reached without its name: `fn.constructor`,
 `globalThis.Function`, a descriptor's value, a `Function` in a constructed function's body, the
 async and generator constructors (conformance rows `cjs N` / `esm N`). Refused at load before. And
 `new Function(…)` in `node -e` text, which the loader does not rewrite (before: the engine's `import()`).

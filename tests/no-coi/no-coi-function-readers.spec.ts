@@ -1,4 +1,4 @@
-// ADR-0630: packages that read the global `Function` at load run as in native Node.
+// ADR-0641: packages that read the global `Function` at load run as in native Node.
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

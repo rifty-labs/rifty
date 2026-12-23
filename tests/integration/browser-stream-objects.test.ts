@@ -22,7 +22,7 @@
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -119,6 +119,11 @@ function getBundledRunner(): string {
     target: 'node24',
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
+  // Beside the bundle that reads it, as every host serves it (ADR-0630).
+  copyFileSync(
+    join(repo, 'packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'),
+    join(bundledRunnerDir, 'node-crypto.wasm'),
+  );
   return bundledRunnerPath;
 }
 

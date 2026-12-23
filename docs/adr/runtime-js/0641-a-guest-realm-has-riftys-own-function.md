@@ -1,4 +1,4 @@
-# ADR 0630: A guest realm has rifty's own Function
+# ADR 0641: A guest realm has rifty's own Function
 
 Status: Accepted
 Date: 2026-12-23

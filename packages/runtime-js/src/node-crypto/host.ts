@@ -1,0 +1,337 @@
+/**
+ * The JS half of `tools/publishing/node-crypto/node-host.h`: Node's own `src/crypto/*.cc`, compiled
+ * to wasm, reads and builds JS values through the handle table here. Part of the on-demand asset
+ * (`asset.ts`), never of a base bundle.
+ */
+import type { NodeCryptoDeps } from './load.ts';
+
+type Fn = (this: unknown, ...args: unknown[]) => unknown;
+interface Exports {
+  readonly memory: WebAssembly.Memory;
+  readonly _initialize: () => void;
+  readonly initialize: (target: number) => void;
+  readonly invoke: (callback: number, args: number, length: number, construct: boolean) => number;
+  readonly run_work: (work: number) => void;
+  readonly release: (native: number) => void;
+}
+
+/** node.h `enum encoding`, in order. */
+const ENCODINGS = ['ascii', 'utf8', 'base64', 'utf16le', 'latin1', 'hex', 'buffer', 'base64url'];
+const BUFFER = 6;
+const NOTHING = new Uint8Array(0);
+const PERSISTENT = 0x80000000;
+const WASI_EBADF = 8;
+
+/** `internalBinding('crypto')` over one instance of the module. */
+export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCryptoDeps): object {
+  const { Buffer, types } = deps;
+  // node-host.h's first handles, same order; a call from JS truncates back to what it found.
+  const table: unknown[] = [undefined, undefined, null, true, false, Object.prototype];
+  const persistent: unknown[] = [];
+  const natives = new WeakMap<object, number>();
+  const wrappers = new Map<number, WeakRef<object>>();
+  let thrown: { readonly error: unknown } | undefined;
+  /** A trap or a failed CHECK: Node's process would be gone, so no later call reaches the module. */
+  let dead: { readonly error: unknown } | undefined;
+  let decoded: Uint8Array = NOTHING;
+  /** `this` of the innermost bound function: what a job scheduled by it keeps alive. */
+  let self: unknown;
+  /** That function: an error's stack starts at its caller, as one Node's C++ makes. */
+  let current: Fn | undefined;
+  let scheduled = 0;
+
+  let bytes = new Uint8Array(0);
+  let view = new DataView(bytes.buffer);
+  const memory = (): Uint8Array => {
+    if (bytes.buffer !== wasm.memory.buffer) {
+      bytes = new Uint8Array(wasm.memory.buffer);
+      view = new DataView(wasm.memory.buffer);
+    }
+    return bytes;
+  };
+  const at = (handle: number): unknown => {
+    const h = handle >>> 0;
+    return h >= PERSISTENT ? persistent[h - PERSISTENT] : table[h];
+  };
+  const fixed = (value: unknown): number =>
+    value === undefined || value === null || typeof value === 'boolean'
+      ? table.indexOf(value, 1)
+      : 0;
+  const push = (value: unknown): number => fixed(value) || table.push(value) - 1;
+  const list = (pointer: number, length: number): unknown[] => {
+    memory();
+    const values: unknown[] = [];
+    for (let i = 0; i < length; i++) values.push(at(view.getUint32(pointer + i * 4, true)));
+    return values;
+  };
+  const text = (pointer: number): string => {
+    const start = pointer >>> 0;
+    return Buffer.from(memory().slice(start, memory().indexOf(0, start))).toString('latin1');
+  };
+  const viewed = (value: unknown): Uint8Array => deps.viewBytes(value as ArrayBuffer);
+  /** JS called from the module: a throw waits for the outermost bound function to return. */
+  const guarded = (run: () => unknown): number => {
+    try {
+      return push(run());
+    } catch (error) {
+      thrown ??= { error };
+      return 0;
+    }
+  };
+  const rethrow = (): void => {
+    if (thrown === undefined) return;
+    const { error } = thrown;
+    thrown = undefined;
+    throw error;
+  };
+  const enter = <T>(run: () => T): T => {
+    if (dead !== undefined) throw dead.error;
+    try {
+      return run();
+    } catch (error) {
+      dead = { error };
+      throw error;
+    }
+  };
+
+  const bound = (
+    fn: Fn,
+    callback: number,
+    target: unknown,
+    args: unknown[],
+    construct: boolean,
+  ) => {
+    const mark = table.length;
+    const outer = self;
+    const caller = current;
+    self = target;
+    current = fn;
+    table.push(target, ...args);
+    let result: unknown;
+    try {
+      result = at(enter(() => wasm.invoke(callback, mark + 1, args.length, construct)));
+    } finally {
+      self = outer;
+      current = caller;
+      table.length = mark;
+    }
+    rethrow();
+    return result;
+  };
+  const method = (callback: number): Fn => {
+    const fn: Fn = function (...args) {
+      return bound(fn, callback, this, args, false);
+    };
+    return fn;
+  };
+  /** A job runs once; a synchronous one is over then, and frees its half without waiting for a GC. */
+  const jobRun = (callback: number): Fn => {
+    const fn: Fn = function () {
+      const waiting = scheduled;
+      const result = bound(fn, callback, this, [], false);
+      if (scheduled === waiting) enter(() => wasm.release(natives.get(this as object) as number));
+      return result;
+    };
+    return fn;
+  };
+  const registry = new FinalizationRegistry<number>((native) => {
+    if (dead === undefined) enter(() => wasm.release(native));
+  });
+
+  // A throw out of an import ends the module (`enter`). So none reads what a program can replace: the
+  // clock, random numbers and bytes come from `deps`, captured before it, and what does run its code
+  // is `guarded`.
+  const node = {
+    argument: (handle: number) => fixed(table[handle]) || handle,
+    kind(handle: number): number {
+      const value = at(handle);
+      if (typeof value === 'string') return 1;
+      if (typeof value === 'number') {
+        const int32 = (value | 0) === value && !Object.is(value, -0);
+        const uint32 = value >>> 0 === value && !Object.is(value, -0);
+        return 2 | (int32 ? 4 : 0) | (uint32 ? 8 : 0);
+      }
+      if (typeof value === 'boolean') return 1024;
+      if (typeof value === 'bigint') return 2048;
+      if (typeof value === 'function') return 16 | 32;
+      if (typeof value !== 'object' || value === null) return 0;
+      if (Array.isArray(value)) return 16 | 64;
+      if (ArrayBuffer.isView(value)) return 16 | 512;
+      if (types.isArrayBuffer(value)) return 16 | 128;
+      if (types.isSharedArrayBuffer(value)) return 16 | 256;
+      return 16;
+    },
+    number: (handle: number) => Number(at(handle)),
+    from_number: (value: number) => table.push(value) - 1,
+    from_bigint: (value: number) => push(BigInt(value)),
+    from_utf8: (pointer: number, length: number) => node.encode(pointer, length, 1),
+    encode(pointer: number, length: number, encoding: number): number {
+      const start = pointer >>> 0;
+      const copy = Buffer.from(memory().slice(start, start + length).buffer);
+      return push(encoding === BUFFER ? copy : copy.toString(ENCODINGS[encoding]));
+    },
+    decode(handle: number, encoding: number): number {
+      const value = at(handle);
+      // StringBytes::Write: `buffer` is utf8.
+      const from = encoding === BUFFER ? 'utf8' : ENCODINGS[encoding];
+      decoded = typeof value === 'string' ? Buffer.from(value, from) : viewed(value);
+      return decoded.length;
+    },
+    take(pointer: number): void {
+      memory().set(decoded, pointer >>> 0);
+      decoded = NOTHING;
+    },
+    byte_length: (handle: number) => viewed(at(handle)).length,
+    read_bytes(handle: number, pointer: number): void {
+      memory().set(viewed(at(handle)), pointer >>> 0);
+    },
+    new_array_buffer(pointer: number, length: number): number {
+      const start = pointer >>> 0;
+      return push(
+        start === 0 ? new ArrayBuffer(length) : memory().slice(start, start + length).buffer,
+      );
+    },
+    new_buffer: (buffer: number, offset: number, length: number) =>
+      push(Buffer.from(at(buffer) as ArrayBuffer, offset, length)),
+    new_array: (pointer: number, length: number) => push(list(pointer, length)),
+    new_object(proto: number, names: number, values: number, length: number): number {
+      const object = Object.create(at(proto) as object | null) as Record<string, unknown>;
+      const keys = list(names, length) as string[];
+      const items = list(values, length);
+      for (let i = 0; i < length; i++) object[keys[i] as string] = items[i];
+      return push(object);
+    },
+    get: (object: number, key: number) =>
+      guarded(() => (at(object) as Record<string, unknown>)[at(key) as string]),
+    set(object: number, key: number, value: number): void {
+      guarded(() => {
+        (at(object) as Record<string, unknown>)[at(key) as string] = at(value);
+      });
+    },
+    to_string: (handle: number) => guarded(() => String(at(handle))),
+    new_error(type: number, message: number): number {
+      const constructors = [Error, TypeError, RangeError, SyntaxError];
+      const error = new (constructors[type] as ErrorConstructor)(at(message) as string);
+      try {
+        if (current !== undefined) Error.captureStackTrace?.(error, current);
+        const { stack } = error;
+        // V8 keeps the wasm frames above `current`.
+        if (typeof stack === 'string') error.stack = stack.replace(/\n.*wasm:\/\/.*/g, '');
+      } catch {
+        // The read ran the program's `Error.prepareStackTrace`, and it threw: Node runs none here.
+      }
+      return push(error);
+    },
+    throw_error(handle: number): void {
+      thrown ??= { error: at(handle) };
+    },
+    has_caught: () => (thrown === undefined ? 0 : 1),
+    caught(): number {
+      const error = thrown?.error;
+      thrown = undefined;
+      return push(error);
+    },
+    new_class(callback: number): number {
+      const cls: Fn = function (...args) {
+        bound(cls, callback, this, args, true);
+      };
+      return push(cls);
+    },
+    new_method: (callback: number) => push(method(callback)),
+    set_method(target: number, name: number, callback: number): void {
+      (at(target) as Record<string, unknown>)[text(name)] = method(callback);
+    },
+    set_proto_method(cls: number, name: number, callback: number): void {
+      const key = text(name);
+      (at(cls) as { prototype: Record<string, unknown> }).prototype[key] =
+        key === 'run' ? jobRun(callback) : method(callback);
+    },
+    set_proto_getter(cls: number, name: number, getter: number): void {
+      Object.defineProperty((at(cls) as { prototype: object }).prototype, at(name) as string, {
+        get: at(getter) as () => unknown,
+      });
+    },
+    instance_of: (value: number, cls: number) => (at(value) instanceof (at(cls) as Fn) ? 1 : 0),
+    call(callee: number, target: number, pointer: number, length: number): number {
+      const args = list(pointer, length);
+      return guarded(() => Reflect.apply(at(callee) as Fn, at(target), args));
+    },
+    construct(callee: number, pointer: number, length: number): number {
+      const args = list(pointer, length);
+      return guarded(() => Reflect.construct(at(callee) as Fn, args));
+    },
+    persist: (handle: number) => PERSISTENT + persistent.push(at(handle)) - 1,
+    wrap(object: number, native: number): void {
+      const wrapper = at(object) as object;
+      natives.set(wrapper, native);
+      wrappers.set(native, new WeakRef(wrapper));
+      registry.register(wrapper, native, wrapper);
+    },
+    unwrap(native: number): void {
+      const wrapper = wrappers.get(native)?.deref();
+      wrappers.delete(native);
+      if (wrapper === undefined) return;
+      natives.delete(wrapper);
+      registry.unregister(wrapper);
+    },
+    native: (object: number) => natives.get(at(object) as object) ?? 0,
+    wrapper: (native: number) => push(wrappers.get(native)?.deref()),
+    schedule(work: number): void {
+      const job = self;
+      scheduled++;
+      deps.schedule(() => {
+        const mark = table.length;
+        self = job;
+        try {
+          enter(() => wasm.run_work(work));
+        } finally {
+          self = undefined;
+          table.length = mark;
+        }
+        rethrow();
+      });
+    },
+    deprecate(message: number, code: number): void {
+      guarded(() => deps.deprecate(text(message), text(code)));
+    },
+    fail(what: number, file: number, line: number): never {
+      throw new Error(`rifty: node:crypto assertion failed: ${text(what)} (${text(file)}:${line})`);
+    },
+  };
+
+  // OpenSSL asks a system for entropy, the time and, never successfully, its configuration files.
+  const wasi: Record<string, (...args: number[]) => number> = {
+    random_get(pointer = 0, length = 0) {
+      deps.randomFill(memory().subarray(pointer >>> 0, (pointer >>> 0) + length));
+      return 0;
+    },
+    clock_time_get(_id, _precision, pointer = 0) {
+      memory();
+      view.setBigUint64(pointer, BigInt(deps.now()) * 1000000n, true);
+      return 0;
+    },
+    environ_sizes_get(count = 0, size = 0) {
+      memory();
+      view.setUint32(count, 0, true);
+      view.setUint32(size, 0, true);
+      return 0;
+    },
+    environ_get: () => 0,
+  };
+  const imports: Record<string, Record<string, WebAssembly.ImportValue>> = {
+    node,
+    wasi_snapshot_preview1: {},
+  };
+  for (const { module: from, name } of WebAssembly.Module.imports(module))
+    if (from !== 'node')
+      (imports[from] as Record<string, unknown>)[name] = wasi[name] ?? (() => WASI_EBADF);
+
+  const wasm = new WebAssembly.Instance(module, imports).exports as unknown as Exports;
+  wasm._initialize();
+  const binding = {};
+  table.push(binding);
+  wasm.initialize(table.length - 1);
+  table.length = 6;
+  rethrow();
+  return binding;
+}

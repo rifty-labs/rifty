@@ -344,7 +344,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   `7b59d368b` (`results-routes.json`, states 16–17, `results[].note`): `pdf-forms`, `pdf-forms-save`
   `= Node`; `diag-function-identity` differs from Node only in `read globalThis.Function`
   (`NotImplementedError('module-loader.cjs-global-function-assignment')`, Node `true`) — the declared
-  ceiling then (gone with ADR-0630; `runtime-js/function-constructor-passed-import-base` stays
+  ceiling then (gone with ADR-0641; `runtime-js/function-constructor-passed-import-base` stays
   of #619's other declared ceilings; compat `modules.md` §Known limitations).
 
 **Declared loud**
@@ -478,7 +478,7 @@ master + notes + hyperlink: equal to node.
 Same probe, that branch (guest `zlib`/`child_process`/`worker_threads` load with Node's shape;
 compression, process and worker use a named gap), `xlsx` only: `require('exceljs')` passes row 1;
 its next stop is `module-loader.cjs-global-function-assignment` at
-`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`; loads since ADR-0630).
+`es-abstract/2025/IsDetachedBuffer.js:22` (`new global[k](…)`; loads since ADR-0641).
 Past it (diagnostic patches of a copied `node_modules`, not a route): `require` of a `module-sync`
 ESM entry, `generator-function`/`async-function` → `URLConstructor` (since 2026-11-24 their CommonJS entry, `isolate-host/tests/require-esm.test.ts`),
 then row 8 (`process.umask`). With `origin/t3/process-umask` merged locally and both patched,
