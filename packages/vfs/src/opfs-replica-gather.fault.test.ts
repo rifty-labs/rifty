@@ -426,9 +426,11 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
     await started;
     const waited = (disk.commits[0]?.at ?? 0) - t0;
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/b']]);
-    // Thresholds ≥ 2× from the real reading (~100 ms): not at once, not a stuck or longer window.
-    expect(waited).toBeGreaterThanOrEqual(REPLICA_GATHER_MS / 2);
-    expect(waited).toBeLessThan(REPLICA_GATHER_MS * 10);
+    // Not at once (a 0 ms window), not a stuck or longer one; the exact 100 is the supplied-clock row's.
+    // physical: observed 98.6 ms, margin 2.4× (linux-x64 WSL2, 30 runs at load average 10, 2026-12-23)
+    expect(waited).toBeGreaterThanOrEqual(40);
+    // physical: observed 109.5 ms, margin 9× (linux-x64 WSL2, 30 runs at load average 10, 2026-12-23)
+    expect(waited).toBeLessThan(1000);
     await disk.commits[0]?.landed;
     expect(tree(disk.reopen())).toEqual({ '/a': '1', '/b': '2' });
   });
