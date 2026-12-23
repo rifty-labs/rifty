@@ -226,7 +226,8 @@ export abstract class WordSyntax {
     const expression = this.word({ kind: 'arithmetic', quoted: true, stops: ')' });
     if (!this.char) this.unterminated('missing ))', ')', start);
     this.i++;
-    this.continuations();
+    // `((a)\⏎)` that starts a command is two subshells.
+    if (this.source[start] === '$') this.continuations();
     if (this.char === ')') {
       this.i++;
       return this.noElement(expression, start);

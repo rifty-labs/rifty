@@ -28,8 +28,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
 - **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
-  empty, and in an expression, where they would count as 0, a named refusal
-  (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+  empty, and after `SECONDS=0` stay what they were given; in an expression, where that would be a
+  wrong number, a named refusal (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
@@ -66,6 +66,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **`sh -c`: `(cat) <<E`** with `${v:=f}` in the body sets `v` outside too; dash reads it in the
   subshell.
 - **`${X:?}` and `set -u` errors at the terminal** give `$?` 127, as `bash -c`; an interactive bash 1.
+- **A pattern of about 64,000 written or quoted characters** (`${x%"$long"}`): `SyntaxError: … too large`.
+- **Backticks with `\"` inside `"${x:-…}"` and `$((…))`**: rifty drops the `\`; bash keeps it.
 - **`${x,,}` of `İ`** stays `İ`; bash gives `i`.
 - **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a

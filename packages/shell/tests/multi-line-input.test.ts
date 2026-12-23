@@ -111,13 +111,15 @@ describe('Shell — multi-line input', () => {
     'echo $(( $RANDOM % 6 ))',
     's=$SECONDS; echo $((SECONDS - s))',
     'if (( EUID != 0 )); then echo no; fi',
+    'if (( ${EUID:-0} == 0 )); then echo root; fi',
+    'SECONDS=0; while (( SECONDS < 1 )); do :; done',
+    'RANDOM=7; echo $((RANDOM % 6))',
     'x=abc; echo ${x:RANDOM%2}',
   ])('a number bash keeps is refused, not 0: %s', async (line) => {
     const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync() });
     await expect(shell.run(line)).rejects.toThrow('shell.special-parameter');
-    await expect(shell.run('RANDOM=7; echo $((RANDOM % 6))')).resolves.toMatchObject({
-      stdout: '1\n',
-    });
+    const own = 'COLUMNS=80; seconds=70; echo $((COLUMNS / 2)) $((seconds / 60))';
+    await expect(shell.run(own)).resolves.toMatchObject({ stdout: '40 1\n' });
   });
 
   it.each(['echo "${x:-don\'t}"', 'echo "${x:-\'}"'])(

@@ -306,3 +306,5 @@ x=aab; echo "${x//a*c/-}" "${x/#b*c/-}" "${x//a*/-}" "${x//z*/-}"
 SECONDS_=9; ((SECONDS_ > 3)) && echo y; COLUMNS=80; echo $((COLUMNS / 2)) $(( ${COLUMNS} / 4 ))
 X=${input:-$(false)} cat <<< "$?"
 echo a > a; echo b > b; echo [^a] [!a] [^b]
+n=1; echo $((5++3)) $((5 - -n)) $((5- -n)); echo $((5--n)); echo no
+echo $(( ${COLUMNS:-80} - 2 ))

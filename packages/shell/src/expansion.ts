@@ -44,11 +44,11 @@ type Piece =
   /** `$@`, `$*`. */
   | { readonly quoted: boolean; readonly list: readonly string[]; readonly star: boolean };
 
-const KEPT = new Set(
-  'BASHPID BASH_SUBSHELL COLUMNS EPOCHREALTIME EPOCHSECONDS EUID LINENO LINES PPID RANDOM SECONDS SHLVL SRANDOM UID'.split(
-    ' ',
-  ),
-);
+/** Numbers bash keeps itself, a value given to them or not. */
+const KEPT =
+  /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|LINENO|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
+/** Those it starts with, a line's own from then on. */
+const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 
 /** Reads parts, and waits where a substitution runs. */
 type Reader<T> = Generator<Promise<string>, T, string>;
@@ -115,7 +115,7 @@ export class Expansion {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
         const value = this.value(name, from.state);
-        if (value === undefined) this.lacks(name);
+        this.lacks(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
@@ -167,6 +167,9 @@ export class Expansion {
     const value = none ? '' : list ? undefined : this.value(name, state);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
+    // `${COLUMNS:-80}` has its answer.
+    const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
+    if (from.sum && !list && !asks) this.lacks(name, value);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -182,7 +185,6 @@ export class Expansion {
       if (op.test === '-' || op.test === '+') return yield* this.operand(op.word, quoted, from);
       return [{ quoted, text: yield* this.assignOrFail(name, op, from) }];
     }
-    if (from.sum && !list && value === undefined) this.lacks(name);
     if (!list && value === undefined && state.nounset) this.unset(name, from, op === undefined);
     if (op?.kind === 'length') {
       if (list && this.bash) return [{ quoted, text: String(list.length) }];
@@ -308,12 +310,12 @@ export class Expansion {
     return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
   }
 
-  /** A number bash itself keeps, asked for in an expression: an unset name would count as 0. */
-  private lacks(name: string): void {
-    if (this.bash && KEPT.has(name))
+  /** Asked for in an expression: they would count as 0, or stand still. */
+  private lacks(name: string, value: string | undefined): void {
+    if (this.bash && (KEPT.test(name) || (value === undefined && GIVEN.test(name))))
       throw new NotImplementedError(
         'shell.special-parameter',
-        `\`${name}\`: bash's own variables have no value here — set it, or use a node script`,
+        `\`${name}\`: bash's own variables have no value here — use a name of your own, or a node script`,
       );
   }
 
