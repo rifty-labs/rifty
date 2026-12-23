@@ -16,7 +16,7 @@ describe('FSWatcher ref/unref drive the keepalive refcount via the poll timer', 
     try {
       installTimerGlobals();
       const watcher = new FSWatcher();
-      watcher._start(() => {}, 1000);
+      watcher._start({ report() {} }, 1000);
 
       // The poll setInterval is keepalive-counted (an active watcher holds the realm).
       expect(activeRefs()).toBe(1);
@@ -365,18 +365,38 @@ describe('fs.watch watchers of one process share a poll', () => {
     resetSyncMirror();
   });
 
-  it('reads each path once a poll, from one timer', () => {
+  it('one timer: files and directories every 250 ms, watched files alone halfway', () => {
     const { seen, watchers } = setup(['/w', '/w/m', '/w/m']);
+    syncMirror().writeFileSync('/w/n', new Uint8Array(1));
+    vi.advanceTimersByTime(1000);
+    seen.length = 0;
     expect(vi.getTimerCount()).toBe(1);
     const lstat = vi.spyOn(syncMirror(), 'lstatSync');
     const stat = vi.spyOn(syncMirror(), 'statSync');
-    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
-    vi.advanceTimersByTime(250);
-    expect(seen).toEqual(['/w', '/w/m', '/w/m']);
-    expect(lstat).toHaveBeenCalledTimes(1);
+    const readdir = vi.spyOn(syncMirror(), 'readdirSync');
+    vi.advanceTimersByTime(1000);
+    const reads = lstat.mock.calls.map(([path]) => path);
+    expect(reads.filter((path) => path === '/w/m')).toHaveLength(8);
+    expect(reads.filter((path) => path === '/w/n')).toHaveLength(4);
+    expect(readdir).toHaveBeenCalledTimes(4);
     expect(stat).not.toHaveBeenCalled();
     for (const watcher of watchers) watcher.close();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a write to a watched file reaches every watcher in one turn, halfway too', () => {
+    const { seen, watchers } = setup(['/w', '/w/m', '/w/m']);
+    for (let n = 2; n < 10; n++) {
+      seen.length = 0;
+      syncMirror().writeFileSync('/w/m', new Uint8Array(n));
+      for (let ms = 0; seen.length === 0; ms++) {
+        expect(ms).toBeLessThan(125);
+        vi.advanceTimersByTime(1);
+      }
+      expect(seen).toEqual(['/w', '/w/m', '/w/m']);
+      vi.advanceTimersByTime(n * 10);
+    }
+    for (const watcher of watchers) watcher.close();
   });
 
   it('a watcher a listener adds reports no change it already read', () => {
@@ -400,8 +420,8 @@ describe('fs.watch watchers of one process share a poll', () => {
     try {
       installTimerGlobals();
       const [a, b] = [new FSWatcher(), new FSWatcher()];
-      a._start(() => {}, 1000);
-      b._start(() => {}, 1000);
+      a._start({ report() {} }, 1000);
+      b._start({ report() {} }, 1000);
       a.unref();
       expect(activeRefs()).toBe(1);
       b.close();

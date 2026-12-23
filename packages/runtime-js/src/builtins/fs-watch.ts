@@ -103,12 +103,17 @@ function invalidEncoding(value: string): TypeError {
 }
 
 type ReadEntry = (path: string) => FileSnapshot;
-type WatchTick = (entry: ReadEntry) => void;
+interface Watched {
+  report(entry: ReadEntry): void;
+  /** A watched file's own state differs from the one last reported. */
+  changed?(entry: ReadEntry): boolean;
+}
 
 /**
  * One timer for all `fs.watch` watchers of a process with one interval. They compare the same
  * state and report in one turn, as inotify events of one write arrive: chokidar watches a file
- * and its directory, and merges the two reports only within 5 ms.
+ * and its directory, and merges the two reports only within 5 ms. Halfway through the interval
+ * the watched files alone are read; one changed = everything reports then.
  */
 class WatchPoll {
   private static readonly byProcess = new WeakMap<object, Map<number, WatchPoll>>();
@@ -126,24 +131,27 @@ class WatchPoll {
 
   readonly timer: ReturnType<typeof setInterval>;
   private readonly watchers = new Set<FSWatcher>();
+  private halfway = false;
 
   private constructor(
     private readonly polls: Map<number, WatchPoll>,
     private readonly interval: number,
   ) {
-    this.timer = setInterval(() => this.run(), interval);
+    this.timer = setInterval(() => this.run(), interval / 2);
   }
 
   private run(): void {
+    this.halfway = !this.halfway;
     const read = new Map<string, FileSnapshot>();
     const entry: ReadEntry = (path) => {
       const snapshot = read.get(path) ?? snapshotFile(path, false);
       read.set(path, snapshot);
       return snapshot;
     };
+    if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
     // A copy: a watcher a listener adds now has read a newer state than this turn's.
     for (const watcher of [...this.watchers]) {
-      if (this.watchers.has(watcher)) watcher._tick(entry);
+      if (this.watchers.has(watcher)) watcher._watched?.report(entry);
     }
   }
 
@@ -171,11 +179,11 @@ export class FSWatcher extends EventEmitter {
   /** @internal */
   _refed = true;
   /** @internal */
-  _tick: WatchTick = () => {};
+  _watched: Watched | undefined;
 
   /** @internal — used by fs.watch */
-  _start(tick: WatchTick, interval: number, signal?: AbortSignal): void {
-    this._tick = tick;
+  _start(watched: Watched, interval: number, signal?: AbortSignal): void {
+    this._watched = watched;
     this.poll = WatchPoll.join(this, interval);
     this.detach.push(
       onTimerScopeDispose(this.poll.timer, () => {
@@ -366,11 +374,12 @@ export function watch(
   const interval = opts.interval ?? 250;
   assertInterval(interval);
 
+  let watched: Watched;
   if (isDir) {
     const recursive = opts.recursive ?? false;
     let prev = snapshotDir(target, recursive);
-    watcher._start(
-      (entry) => {
+    watched = {
+      report(entry) {
         const next = snapshotDir(target, recursive, entry);
         // additions / deletions
         for (const name of next.keys()) {
@@ -395,16 +404,21 @@ export function watch(
         }
         prev = next;
       },
-      interval,
-      opts.signal,
-    );
+    };
   } else {
     let prev = snapshotFile(target);
     const filename = basename(target);
-    watcher._start(
-      (entry) => {
-        const own = entry(target);
-        const next = own.isSymbolicLink ? snapshotFile(target) : own;
+    const read = (entry: ReadEntry): FileSnapshot => {
+      const own = entry(target);
+      return own.isSymbolicLink ? snapshotFile(target) : own;
+    };
+    watched = {
+      changed(entry) {
+        const next = read(entry);
+        return kindChanged(prev, next) || contentOrModeChanged(prev, next);
+      },
+      report(entry) {
+        const next = read(entry);
         if (kindChanged(prev, next)) {
           watcher.emit('change', 'rename', filename);
         } else if (next.exists && contentOrModeChanged(prev, next)) {
@@ -412,10 +426,9 @@ export function watch(
         }
         prev = next;
       },
-      interval,
-      opts.signal,
-    );
+    };
   }
+  watcher._start(watched, interval, opts.signal);
 
   // Node parity: persistent:false watchers don't keep the realm alive. The
   // poll timer's keepalive handle makes unref() real, not a stub (see FSWatcher).
