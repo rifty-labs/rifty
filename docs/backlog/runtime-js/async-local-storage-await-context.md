@@ -15,19 +15,24 @@ Measured against live Node 24.16.0 while building ADR-0636 (2026-12-22); compat 
 
 rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call that schedules:
 
-- `MessagePort` `'message'`, `AbortSignal.timeout`, web stream `pull`, an upgraded socket's data.
+- `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data,
+  `unhandledRejection` handlers (Node: the rejected promise's frame).
 
 Limits of the rewrite:
 
-- `enterWith` in an async generator body or a `for await` iterable stays with the consumer;
 - `enterWith` in a run nothing carries (a `MessagePort` handler): microtasks nothing carries, queued
   earlier in that run, read the entered store, because it is cleared by a microtask of its own;
+- a lazy thenable (a query builder) given to `resolve()` of `new Promise`/`Promise.withResolvers` or
+  returned from `finally`: the engine's own resolve function calls its `then`. TypeScript's
+  `__awaiter` (target below ES2017) awaits this way; only a replaced `Promise` could see it;
+- the mapper and iterator of `Array.fromAsync`;
 - a thenable in the array of a `for await`; the disposer of an `await using` once the function has
-  resumed; `await using` in a `switch`; a call in a destructuring default of a `for await` head or
-  `catch` parameter; a `for await` that began before the first read of `AsyncLocalStorage`;
+  resumed, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
+  an `await` or a call in a destructuring default of a `for await` head or `catch` parameter;
 - an async function whose top-level function shares its name with a `var` or another function (0 of
   15 754 in this repository's `node_modules`);
-- `eval` under another name (`const e = eval; e(text)`): its text runs unrewritten;
+- `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
+  unrewritten;
 - code of `vm.runInContext`/`runInNewContext` after an `await`;
 - a promise callback registered before the program first reads `AsyncLocalStorage`.
 

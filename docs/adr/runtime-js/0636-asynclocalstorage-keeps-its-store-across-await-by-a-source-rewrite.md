@@ -29,13 +29,18 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    the frame at its next suspension, on return and on throw; `run`/`enterWith` in a run nothing
    carries end with that run. So code rifty does not carry reads `undefined`, never the store of the
    request before it (parity `async_hooks/isolation`).
+   The body of an async generator runs in the frame of the `next()` that resumes it, as in V8, also
+   when several requests share one (`async_hooks/shared-generators`).
+   Node's stream, events and readline sources get the same rewrite when they are generated
+   (`tools/publishing/async-context.mjs`): they await too, and call the program after it.
 3. **Text compiled at run time** is rewritten when it runs: `Function` constructors, `eval(…)` and
    `(0, eval)(…)` written in a module, `node -e`, `node:vm` in this context. That text has no loader
    scope, so the cell is one hidden global, `ª` (longer when the source holds that letter), there
    before any program runs: no-COI replaces a Worker whose program leaves a slot that cannot go.
 4. **Everything else that schedules** (timers, immediates, `nextTick`, I/O completions, `deferral.ts`)
-   keeps the frame of the call that scheduled it; an HTTP client request keeps its creator's, and one
-   queued by an agent gets its socket there (Node's `QueuedRequest`).
+   keeps the frame of the call that scheduled it; an HTTP client request, a child process and a `Worker`
+   keep their creator's, and a request queued by an agent gets its socket there (Node's
+   `QueuedRequest`).
 5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
    async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
    as in Node.
@@ -44,9 +49,10 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    reads and writes the cell.
 7. **What a program sees stays the source's.** `Function.prototype.toString` strips the insertions.
    They are `new …(X).ª` and getters, not calls and assignments: V8 names an anonymous function after
-   the text around it, and those would take the name away or join it. V8's message for an awaited
-   value (`(await x)()`) then reads `(intermediate value).ª`; the stack hook puts the message back
-   before anything formats the error.
+   the text around it, and those would take the name away or join it. An awaited value stays V8's
+   `(intermediate value)` in its messages (`?.ª`); where V8 names the member all the same (`for…of`, a
+   spread, an array pattern, a template tag) the stack hook puts the message back before anything
+   formats the error.
    `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
    with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
    ends the moved columns of ADR-0594's site marker.
@@ -75,7 +81,9 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 - (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
 - (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads
   back as a wrapper. V8's `CallSite.prototype` is frozen, so columns cannot be corrected without one.
-- (-) `error.message` read before `error.stack` still holds the `ª` of an awaited value's message.
+- (-) `error.message` of the forms named in 7, read before `error.stack`, is not Node's.
+- (-) Frames in `eval`/`Function` text with a suspension have the rewritten text's column: V8 gives
+  such a script no name to find its column table by.
 - (-) A promise callback registered before the first read of `AsyncLocalStorage` keeps no frame.
 - (-) The remainder is silent, not loud: rifty cannot tell a lost frame from an empty one. Compat
   `modules.md` `AsyncLocalStorage` lists it; `backlog/runtime-js/async-local-storage-await-context`

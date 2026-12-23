@@ -14,7 +14,7 @@
 //                    {/*ª*/ªc.r;try{S}finally{ªc.p}};ªc.r}
 //   {await using a = X; …}
 //                  {/*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
-//   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}
+//   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}     `ª.g` in an async generator
 //   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the

@@ -6,7 +6,7 @@ interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `import.meta`, source maps, and the source rewrites module code runs through: `import()`
 routing, `Function`-constructor routing and the realm's `Function` (`function-*.ts`, `direct-eval-import.ts`,
 `realm-function.ts`; ADR-0171, ADR-0641) and the store of `AsyncLocalStorage` across
-suspensions (`async-context-rewrite.ts`, ADR-0636).
+suspensions (`async-context-rewrite.ts`; text compiled at run time: `script-rewrite.ts`; ADR-0636).
 
 Belongs here: what decides which module a specifier names, how its source (a file or `node -e`
 text, `node-eval-typescript.ts`) is compiled and evaluated, and what its code sees as module
