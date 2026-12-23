@@ -579,7 +579,7 @@ const CASES = [
   ],
   [
     'program-npm-function',
-    'npm run --silent all -- x',
+    'npm run all -- x 2> /dev/null | tail -n 1',
     {
       'package.json': JSON.stringify({
         name: 'app',

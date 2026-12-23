@@ -4644,7 +4644,7 @@
     },
     {
       "id": "program-npm-function",
-      "command": "npm run --silent all -- x",
+      "command": "npm run all -- x 2> /dev/null | tail -n 1",
       "setup": {
         "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"all\":\"run() { local n=$1; shift; node -p \\\"process.argv.slice(1).join()\\\" \\\"$n\\\" \\\"$@\\\"; }; run a b\"}}"
       },
