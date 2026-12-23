@@ -180,7 +180,7 @@ const viteCommandMatrix = {
     [
       'Project without a Vite config (`projects.vite()`, default Vite 8.4.1)',
       '⚠️',
-      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). A second start of the dev server (or of `vite preview`) in one project fails, with or without a config, also after a page reload of a durable project: Vite 8.4.1 exits 1 with `Found another Vite dev process for this project`. It asks `process.kill(pid, 0)` whether the owner of its lock (`node_modules/.vite/lock`) lives, and rifty has only the self-`SIGUSR2` form of `process.kill`. `vite --bypass-lock`, or deleting that directory, starts it; Vite 7.3.6 has no such lock.',
+      'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). Vite 8.4.1 does not start a second time in one project (exit 1, `Found another Vite`), with or without a config: its lock outlives the stopped server and a page reload. Deleting `node_modules/.vite/lock` lets it start; Vite 7.3.6 has no such lock.',
     ],
     [
       'Vite 8.4.1 esbuild isolation',

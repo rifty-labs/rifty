@@ -21,8 +21,9 @@ Found in the review of PR #1023. Workbench `projects.vite()`, no Vite config, Vi
 Real Vite 8.4.1 on Node 24.16.0, same files: the nested page reloads.
 
 Vite 8.4.1 `dist/client/client.mjs`, `full-reload`: an update whose path ends in `.html` reloads only
-if `location.pathname` is `base + path`, or `path` is `/index.html`. The preview's pathname is
-`/preview/5173/about/index.html`, so the comparison fails; `/index.html` passes by its own clause.
+if `location.pathname` is `base + path` (also as `…/` for its `index.html`), or `path` is
+`/index.html`. The preview's pathname is `/preview/5173/about/index.html`, so the comparison fails;
+`/index.html` passes by its own clause.
 
 ## Question
 

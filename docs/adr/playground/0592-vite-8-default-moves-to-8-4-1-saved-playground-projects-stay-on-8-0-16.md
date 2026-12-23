@@ -60,8 +60,8 @@ user; no notice or migration here.
 
 ## Corrections (active)
 
-- 2026-12-23 — `projects.vite()` generates no `/vite.config.js` any more. The generated one
-  (`optimizeDeps.noDiscovery`, `hmr: false`) dates from 2026-06: Vite 8's discovery then held the
+- 2026-12-23 — `projects.vite()` generates no `/vite.config.js` any more. The generated
+  one's policy (`optimizeDeps.noDiscovery`, `hmr: false`) dates from 2026-06: Vite 8's discovery then held the
   first request 30 s on the WASI binding, and its HMR socket was unproven. Both work on 8.4.1
   (`tests/browser-unit/vite-without-config.spec.ts`), and it left any CommonJS dependency (React)
   a blank page. Same unreleased step as the version move, so one identity change for embedders;
