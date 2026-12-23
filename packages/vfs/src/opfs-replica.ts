@@ -91,17 +91,11 @@ class ReplicaVfs implements Vfs {
     }
   }
 
-  /** A guest read (`fs.createReadStream`): the live tree, which a gathering or in-flight commit lags
-   * (ADR-0630 §7); proof and installer equality read the store (`readFile`, `stat`; ADR-0425). */
   async openReadable(
     path: string,
     options?: { chunkSize?: number; start?: number; end?: number },
   ): Promise<ReadableStream<Uint8Array>> {
-    const normalized = normalizeAbsolute(path);
-    const live = await this.native(normalized, 'file', async () =>
-      this.sync().readFileBytesSync(normalized),
-    );
-    return chunkedFileStream(new Blob([live.slice()]), options); // a snapshot at open
+    return chunkedFileStream(new Blob([await this.readFile(path)]), options);
   }
 }
 

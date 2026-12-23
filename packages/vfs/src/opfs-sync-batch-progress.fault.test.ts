@@ -3,7 +3,7 @@
  * snapshot per committed batch, counting what the disk really holds. A failed or watchdog-released
  * batch never advances `persisted`, a late success included; the ops queued behind a batch start
  * once, in one next batch. The OPFS native side is the absent browser API: a sink keeping what
- * each commit wrote. A batch waits out its gather (ADR-0630) unless a barrier is due: `start`
+ * each commit wrote. A batch waits out its gather (ADR-0643) unless a barrier is due: `start`
  * fences without waiting, so the batch is in flight at once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,7 +67,7 @@ async function turns(): Promise<void> {
   for (let turn = 0; turn < 50; turn++) await new Promise((r) => setTimeout(r, 0));
 }
 
-/** A barrier admits what was written at once (ADR-0630); the test keeps the batch in flight. */
+/** A barrier admits what was written at once (ADR-0643); the test keeps the batch in flight. */
 const start = (fs: OpfsFsSync) => void fs.fence();
 
 const write = (fs: OpfsFsSync, ...names: string[]) => {

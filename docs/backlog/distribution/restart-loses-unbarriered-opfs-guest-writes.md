@@ -4,19 +4,19 @@ status: draft
 title: restart() and dispose() drop unbarriered OPFS guest writes without a report
 created: 2026-12-23
 why: On OPFS storage a running resident bin's or `runtime.writeFile`'s write is lost by an SDK restart inside the replica gather window, and `restart().unflushedWrites` stays false
-sources: [docs/adr/vfs/0630-gather-opfs-replica-batches-for-a-bounded-window.md, docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, docs/backlog/distribution/no-coi-bin-memory-restart.md]
+sources: [docs/adr/vfs/0643-gather-opfs-replica-batches-for-a-bounded-window.md, docs/adr/distribution/0377-no-coi-resident-tool-and-restart-lifecycle.md, docs/backlog/distribution/no-coi-bin-memory-restart.md]
 code: [packages/rifty/src/sandbox.ts, packages/runtime-js/src/host.ts, packages/vfs/src/opfs-drain-scheduler.ts, packages/workbench/src/workers/no-coi-owner-core.ts]
 ---
 
 ## Context
 
-Found in the cross-review of PR #1083 (ADR-0630). `sandbox.ts` `restart()` (replace path,
+Found in the cross-review of PR #1083 (ADR-0643). `sandbox.ts` `restart()` (replace path,
 lines ~666-704) calls `current.dispose()` without a flush; `unflushedWrites` is set from
 `pendingWrites` and `recordEffects`, i.e. SDK operations only. A write no barrier covers — a still
 running resident bin's, or `runtime.writeFile` (`host.ts` sends `load-fixture`, no flush on that
 path) — is on OPFS only when
 its replica commit lands: admitted at most 100 ms after it is made, or when the commit then
-running lands if later (ADR-0630; before: when the commit then running landed). A `restart()`/`dispose()` before that loses it and reports
+running lands if later (ADR-0643; before: when the commit then running landed). A `restart()`/`dispose()` before that loses it and reports
 `unflushedWrites: false`. The rifty README states this since PR #1083. Command, `runBin`
 (`no-coi-owner-core.ts` `await flushMirror()` after the run) and install ends already flush.
 Today's `restart()` does not wait on storage. Same class on ephemeral storage:

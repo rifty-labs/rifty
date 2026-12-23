@@ -1,5 +1,5 @@
 /**
- * ADR-0630 acceptance on the persisted Workbench host (real OPFS replica, real Workers): the page
+ * ADR-0643 acceptance on the persisted Workbench host (real OPFS replica, real Workers): the page
  * is reloaded without cooperative close at chosen moments — mid write burst right after a guest
  * fsync, mid write stream right after a flush acknowledgement (ops are gathering when it is
  * asked), after a flushed install, mid `npm ci` — and the reopened project holds what each barrier
@@ -151,11 +151,12 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await test.step('mid write stream, right after a flush acknowledgement', async () => {
       await startUntil(page, 'node stream.cjs', 'STREAMING');
       // Files the owner holds when the flush is asked: the last ~100 ms of them are still gathering.
-      const seen = await page.evaluate(async (fixtureUrl) => {
+      const seen = Number(
+        await run(`node -e "console.log(require('node:fs').readdirSync('stream').length)"`),
+      );
+      await page.evaluate(async (fixtureUrl) => {
         const f = await import(/* @vite-ignore */ fixtureUrl);
-        const count = (await f.currentProject().files.readdir('/scratch/stream')).length;
         await f.awaitProjectDurability();
-        return count;
       }, sealedWorkbenchFixtureUrl);
       await reopen();
       const { count, torn } = JSON.parse(await run('node check.cjs stream'));

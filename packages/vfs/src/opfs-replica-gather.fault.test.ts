@@ -1,11 +1,11 @@
 /**
- * Replica batches gather (ADR-0630): an idle drain admits ready ops 100 ms after the first was
+ * Replica batches gather (ADR-0643): an idle drain admits ready ops 100 ms after the first was
  * enqueued, at once at 4096 ops or 16 MiB of capture, and at once on every barrier for the ops
  * before it. The OPFS native side is the absent browser API: commits encode real segments with the
  * replica codec, a gate stands for the native write, and HEAD (the committed segment list) moves
  * only when the gate opens — what a reopen replays with the codec's own `applyReplicaRecords`.
  * Supplied clock (the OS boundary: fake `setTimeout`/`performance`) for the three documented
- * numbers (ADR-0630, Workbench and SDK READMEs), tested at exactly those values; each property they
+ * numbers (ADR-0643, Workbench and SDK READMEs), tested at exactly those values; each property they
  * guard keeps a real-clock row below (a stream across windows with real-length commits, admission
  * behind a commit, both caps, the byte de-duplication at a path's last size, a barrier's watermark,
  * the batch behind a commit whole, every barrier, the realm's clock in either install order and
@@ -187,7 +187,7 @@ const supplied = (disk: ReturnType<typeof replicaDisk>) =>
     },
   });
 
-describe('replica batch gathering (ADR-0630)', () => {
+describe('replica batch gathering (ADR-0643)', () => {
   beforeEach(() => {
     vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -398,7 +398,7 @@ describe('replica batch gathering (ADR-0630)', () => {
   });
 });
 
-describe('replica batch gathering on the real clock (ADR-0630)', () => {
+describe('replica batch gathering on the real clock (ADR-0643)', () => {
   beforeEach(() => {
     vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
   });

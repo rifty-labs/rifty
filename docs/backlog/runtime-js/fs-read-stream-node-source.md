@@ -55,6 +55,6 @@ delivers both on browser hosts.
 Stale read, runtime Worker on OPFS files layout (no `storage`, `boot.ts`) — from code reading, not
 reproduced (2026-12-23, cross-review of PR #1083): today's stream reads `asyncVfs().openReadable`, there
 the native `OpfsVfs`, so a file the guest just wrote would stream from OPFS before its write-through lands
-(old bytes, or `ENOENT` for a new file); Node streams what `writeFileSync` left. The replica layout's paired surface streams the live tree since
-PR #1083 (ADR-0630 §7, `tests/browser-unit/runtime-worker-opfs-flush.spec.ts`); reading by fd here
-reads the live store on both layouts.
+(old bytes, or `ENOENT` for a new file); Node streams what `writeFileSync` left. On the replica layout the same guest read is
+shown live by a browser row (`tests/browser-unit/runtime-worker-opfs-flush.spec.ts`, ADR-0643 §7);
+reading by fd here reads the live store on both layouts.

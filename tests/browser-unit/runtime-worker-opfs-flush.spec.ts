@@ -41,8 +41,8 @@ test('runtime worker on OPFS reports a flushed fs receipt', async ({ page }) => 
   expect(effects).toEqual({ applied: 'yes', persistence: 'flushed' });
 });
 
-// A guest stream reads the tree its own writes made, as on Node: the replica's committed store
-// (ADR-0425's native proof) lags them by the gather window and the commit (ADR-0630).
+// A guest stream reads the tree its own writes made, as on Node, while those writes still gather
+// for the replica (ADR-0643 §7).
 test('runtime worker on OPFS: a guest stream reads the bytes the guest just wrote', async ({
   page,
 }) => {

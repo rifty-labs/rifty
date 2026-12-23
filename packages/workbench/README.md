@@ -172,7 +172,7 @@ its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
 owner shutdown, a guest `fsync`). Without one, a write is admitted into an OPFS
 commit at most 100 ms after it is made (while the owner's event loop is free),
-or when the commit then running lands if that is later, and is on OPFS when its own commit lands (ADR-0630): a tab closed,
+or when the commit then running lands if that is later, and is on OPFS when its own commit lands (ADR-0643): a tab closed,
 reloaded or crashed before that reopens without those writes, at the last
 committed state, never a torn file. A finished command is not a barrier
 (ADR-0261), but it admits what it wrote at once: back at the prompt, its writes

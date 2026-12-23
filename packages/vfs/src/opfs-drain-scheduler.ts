@@ -38,7 +38,7 @@
  *   SUCCESSFULLY — failure-settles and timed-out (watchdog-released) ops never
  *   advance it, so an unclean drain never mints `persisted === total`. One
  *   snapshot per settle: an op, or a whole replica batch.
- * - Replica batches gather (ADR-0630): an idle drain admits the ready ops
+ * - Replica batches gather (ADR-0643): an idle drain admits the ready ops
  *   {@link REPLICA_GATHER_MS} after the first of them was enqueued, at once
  *   when the gather reaches {@link REPLICA_GATHER_MAX_OPS} ops or
  *   {@link REPLICA_GATHER_MAX_BYTES} capture bytes, and at once on every
@@ -86,14 +86,14 @@ export interface DrainSchedulerHooks {
  * of hanging; the operation itself keeps its lane and fences. */
 export const PERSIST_OPERATION_REPORT_TIMEOUT_MS = 30_000;
 
-/** Replica: the longest an idle drain lets a ready op wait for company (ADR-0630). */
+/** Replica: the longest an idle drain lets a ready op wait for company (ADR-0643). */
 const REPLICA_GATHER_MS = 100;
-/** Replica: a gather of this many ops is admitted at once (ADR-0630). */
+/** Replica: a gather of this many ops is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_OPS = 4096;
-/** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0630). */
+/** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
-/** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0630). */
+/** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
   readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
@@ -102,7 +102,7 @@ export interface DrainTimers {
 
 /**
  * The realm's own clock, taken when this module loads — before any runtime installs Node's, in
- * whichever order it later opens storage (ADR-0630): a guest's timers hold its event loop open, die
+ * whichever order it later opens storage (ADR-0643): a guest's timers hold its event loop open, die
  * with its invocation scope (no-COI) and drop callbacks once its process exits (runtime Worker); a
  * guest may replace `performance` (fake timers).
  */

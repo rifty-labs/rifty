@@ -1,4 +1,4 @@
-# ADR 0630: Gather OPFS replica batches for a bounded window
+# ADR 0643: Gather OPFS replica batches for a bounded window
 
 Status: Accepted
 Date: 2026-12
@@ -110,13 +110,19 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    Worker and a kick there cannot be guaranteed to land; `restart()`/
    `dispose()` keep their behavior (no flush) — the deadline bounds that
    loss.
-7. **Guest streams read the live tree.** The replica's paired surface
-   streams (`openReadable`, a runtime Worker guest's `fs.createReadStream`)
-   from the owner's live tree, a snapshot at open; `readFile`/`stat` keep
-   reading the committed store (storage proof, installer equality,
-   ADR-0425 §5). Streaming the store showed a guest its own write only once
-   that write's commit landed — on main the commit then running, now its
-   gather window too. Files layout: backlog `runtime-js/fs-read-stream-node-source`.
+7. **Who reads the committed store.** The replica's async surface
+   (`readFile`, `stat`, `readdir`, `exists`, `openReadable`) reads the
+   committed store (ADR-0425 §5), which the window makes lag the live tree.
+   Its readers:
+   - Workbench owner storage proof: after its own `flush()`;
+   - no-COI installer equality (`InstallMirrorVfs`): only a path
+     `isPersistenceClean` reports with nothing pending (a gathered op is
+     pending);
+   - Workbench and no-COI guest realms: none — their async view is
+     `SyncMirrorVfs`, the live tree;
+   - a runtime Worker given `storage`: the realm's async view, read by a
+     guest `fs.createReadStream`; the browser row shows the guest streaming
+     its own fresh writes (`runtime-worker-opfs-flush.spec.ts`).
 
 ## Consequences
 

@@ -2914,7 +2914,7 @@ describe('Workbench project runtime', () => {
     await h.runtime.close();
   });
 
-  it('a command that wrote returns to the prompt with nothing still gathering for the OPFS replica (ADR-0630)', async () => {
+  it('a command that wrote returns to the prompt with nothing still gathering for the OPFS replica (ADR-0643)', async () => {
     // The real replica mirror; its native commit is the absent browser API: record what each carries.
     vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
     const committed: string[] = [];
