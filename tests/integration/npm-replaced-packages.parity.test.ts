@@ -1,6 +1,6 @@
 /**
  * What an install takes away: files of the version before, packages and nested copies the new tree
- * does not have, a link where a package goes. The host's npm and rifty's run the same steps over one
+ * does not have, a link where a package goes. npm 11.21.3 and rifty's npm run the same steps over one
  * local registry; every file below `node_modules` is compared.
  */
 import { execFile } from 'node:child_process';
@@ -19,6 +19,7 @@ import {
   gzip,
   padToBlock,
 } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
 // Hang guard: a row is up to four npm processes.
 vi.setConfig({ testTimeout: 60_000 });
@@ -104,6 +105,10 @@ beforeAll(async () => {
   if (!address || typeof address === 'string') throw new Error('no registry address');
   origin = `http://127.0.0.1:${address.port}`;
   scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-replaced-'));
+  // Not the host's: the npm in Node 24.16.0 is 11.13.0.
+  extractNpm(scratch);
+  await mkdir(join(scratch, 'bin'));
+  await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
 });
 
 afterAll(async () => {
@@ -128,7 +133,7 @@ const manifest = (dependencies: Dependencies) =>
 
 async function runNpm(cwd: string, ...command: string[]): Promise<void> {
   const env = {
-    PATH: process.env.PATH,
+    PATH: `${join(scratch, 'bin')}:${process.env.PATH}`,
     HOME: scratch,
     npm_config_registry: origin,
     npm_config_cache: join(scratch, 'cache'),
