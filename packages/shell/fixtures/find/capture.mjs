@@ -23,7 +23,13 @@ const files = {
   'd/.git/config': ['g', 60.5 * MINUTE],
   'd/w x': ['sp', 30.5 * MINUTE],
 };
-const directories = ['d/void'];
+/** path → age in ms, set last. On ext4: a directory's size is 4096. */
+const directories = {
+  'd/void': 0,
+  'd/s': 20.5 * DAY,
+  'd/node_modules': 100.5 * DAY,
+  'd/node_modules/m': 100.5 * DAY,
+};
 const links = { 'd/l': 'a.ts', 'd/ld': 's', 'd/dang': 'nope' };
 
 const words = (text) =>
@@ -87,6 +93,14 @@ const rows = [
     d -name *[[:upper:]]
     d -name [![:nope:]]*
     d -name [a[:nope:]]*
+    d -name [[:nope:]a]*
+    d -path d/s/
+    ./d -path ./d/s/ -prune -o -name c.ts -print
+    d -ipath D/S/
+    d -not -wholename d/s/ -name big
+    d/ -path d/
+    d extra -path extra/
+    d -path / -bogus
     d -iname *.js
     d -iname b.JS
     d -iname [A-B]*
@@ -108,7 +122,13 @@ const rows = [
     d -newer extra/
     d -newer d/a.ts/.
     d -newer d/ld/ -type f
+    d -size 0
+    d -size -1k
+    d -size 4k
+    d -size +7
+    d -size +8 -type d
     d -type d -mtime 0
+    d -depth -mtime +7
     d -type d -mtime +0
     d -type d -mmin -5
     d -true
@@ -189,6 +209,9 @@ const rows = [
     d -name big -exec echo + ;
     d -name big -exec echo a {} b + c ;
     d -name big -exec echo -n {} ;
+    d -name nope -exec {} +
+    d/void -exec {} +
+    d/void -exec {} ;
   `),
   // Removal.
   ...words(`
@@ -215,6 +238,13 @@ const rows = [
     d/s/t/../../../d -delete
     d/ld/.. -maxdepth 1 -name ld -delete , -name void -delete
     d -newer extra/ -delete
+    d -size 0 -delete
+    d/node_modules -mtime +7 -delete
+    d -mindepth 1 -mtime +7 -delete
+    d -mindepth 1 -depth -mtime -1 -exec rm -rf {} ;
+    d -mindepth 1 -mmin -5 -delete
+    d/void -exec mv {} old ; -exec mv d/ld {} ; -delete
+    d/s/t -type d -exec mv {} old ; -exec mv d/void {} ; -delete
     d/void -exec mv {} old ; -exec mv d/ld {} ; -print
     d/void -exec mv {} old ; -exec mv d/ld {} ; , -type f -exec rm {} ;
     d -depth -name s -prune -delete
@@ -274,6 +304,8 @@ const rows = [
     d -mtime 1x
     d -mtime +
     d -mmin 1,5
+    d -mmin -1e999
+    d -mtime +1e400
     d -maxdepth x
     d -maxdepth -1
     d -maxdepth +1
@@ -348,8 +380,10 @@ const plant = () => {
     fs.chmodSync(at(name), mode ?? 0o644);
     fs.utimesSync(at(name), (now - age) / 1000, (now - age) / 1000);
   }
-  for (const name of directories) fs.mkdirSync(at(name));
+  for (const name of Object.keys(directories)) fs.mkdirSync(at(name), { recursive: true });
   for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, at(name));
+  for (const [name, age] of Object.entries(directories))
+    fs.utimesSync(at(name), (now - age) / 1000, (now - age) / 1000);
 };
 const paths = (dir = '') =>
   fs.readdirSync(at(dir), { withFileTypes: true }).flatMap((entry) => {

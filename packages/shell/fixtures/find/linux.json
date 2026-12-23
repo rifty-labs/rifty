@@ -21,7 +21,12 @@
     "d/.git/config": ["g", 3630000],
     "d/w x": ["sp", 1830000]
   },
-  "directories": ["d/void"],
+  "directories": {
+    "d/void": 0,
+    "d/s": 1771200000,
+    "d/node_modules": 8683200000,
+    "d/node_modules/m": 8683200000
+  },
   "links": { "d/l": "a.ts", "d/ld": "s", "d/dang": "nope" },
   "rows": [
     [
@@ -180,6 +185,44 @@
     [["d", "-name", "*[[:upper:]]"], 0, "d/B.JS\n", ""],
     [["d", "-name", "[![:nope:]]*"], 0, "", ""],
     [["d", "-name", "[a[:nope:]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "[[:nope:]a]*"], 0, "", ""],
+    [
+      ["d", "-path", "d/s/"],
+      0,
+      "",
+      "find: warning: -path d/s/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["./d", "-path", "./d/s/", "-prune", "-o", "-name", "c.ts", "-print"],
+      0,
+      "./d/s/c.ts\n",
+      "find: warning: -path ./d/s/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-ipath", "D/S/"],
+      0,
+      "",
+      "find: warning: -ipath D/S/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-not", "-wholename", "d/s/", "-name", "big"],
+      0,
+      "d/big\n",
+      "find: warning: -wholename d/s/ will not match anything because it ends with /.\n"
+    ],
+    [["d/", "-path", "d/"], 0, "d/\n", ""],
+    [
+      ["d", "extra", "-path", "extra/"],
+      0,
+      "",
+      "find: warning: -path extra/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-path", "/", "-bogus"],
+      1,
+      "",
+      "find: unknown predicate `-bogus'\nfind: warning: -path / will not match anything because it ends with /.\n"
+    ],
     [["d", "-iname", "*.js"], 0, "d/B.JS\nd/b.js\nd/node_modules/m/i.js\n", ""],
     [["d", "-iname", "b.JS"], 0, "d/B.JS\nd/b.js\n", ""],
     [["d", "-iname", "[A-B]*"], 0, "d/B.JS\nd/a.ts\nd/b.js\nd/big\n", ""],
@@ -210,20 +253,36 @@
     ],
     [["d", "-newer", "extra/"], 1, "", "find: 'extra/': Not a directory\n"],
     [["d", "-newer", "d/a.ts/."], 1, "", "find: 'd/a.ts/.': Not a directory\n"],
-    [["d", "-newer", "d/ld/", "-type", "f"], 0, "", ""],
     [
-      ["d", "-type", "d", "-mtime", "0"],
+      ["d", "-newer", "d/ld/", "-type", "f"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-size", "0"], 0, "d/B.JS\n", ""],
+    [["d", "-size", "-1k"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-size", "4k"],
       0,
       "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
       ""
     ],
-    [["d", "-type", "d", "-mtime", "+0"], 0, "", ""],
     [
-      ["d", "-type", "d", "-mmin", "-5"],
+      ["d", "-size", "+7"],
       0,
       "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
       ""
     ],
+    [["d", "-size", "+8", "-type", "d"], 0, "", ""],
+    [["d", "-type", "d", "-mtime", "0"], 0, "d\nd/.git\nd/s/t\nd/void\n", ""],
+    [
+      ["d", "-depth", "-mtime", "+7"],
+      0,
+      "d/big\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-type", "d", "-mtime", "+0"], 0, "d/node_modules\nd/node_modules/m\nd/s\n", ""],
+    [["d", "-type", "d", "-mmin", "-5"], 0, "d\nd/.git\nd/s/t\nd/void\n", ""],
     [
       ["d", "-true"],
       0,
@@ -638,6 +697,9 @@
       ""
     ],
     [["d", "-name", "big", "-exec", "echo", "-n", "{}", ";"], 0, "d/big", ""],
+    [["d", "-name", "nope", "-exec", "{}", "+"], 0, "", ""],
+    [["d/void", "-exec", "{}", "+"], 1, "", "find: 'd/void': Permission denied\n"],
+    [["d/void", "-exec", "{}", ";"], 0, "", "find: 'd/void': Permission denied\n"],
     [["d", "-name", "*.ts", "-delete"], 0, "", "", ["d/a.ts", "d/s/c.ts", "d/s/t/é.ts"]],
     [
       ["d", "-name", "*.ts", "-print", "-delete"],
@@ -923,6 +985,77 @@
       ["d/ld", "d/void"]
     ],
     [["d", "-newer", "extra/", "-delete"], 1, "", "find: 'extra/': Not a directory\n"],
+    [["d", "-size", "0", "-delete"], 0, "", "", ["d/B.JS"]],
+    [
+      ["d/node_modules", "-mtime", "+7", "-delete"],
+      0,
+      "",
+      "",
+      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
+    ],
+    [
+      ["d", "-mindepth", "1", "-mtime", "+7", "-delete"],
+      1,
+      "",
+      "find: cannot delete 'd/s': Directory not empty\n",
+      ["d/big", "d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js", "d/s/t/[x]"]
+    ],
+    [
+      ["d", "-mindepth", "1", "-depth", "-mtime", "-1", "-exec", "rm", "-rf", "{}", ";"],
+      0,
+      "",
+      "",
+      [
+        "d/.git",
+        "d/.git/config",
+        "d/a.ts",
+        "d/dang",
+        "d/l",
+        "d/ld",
+        "d/s/c.ts",
+        "d/s/t",
+        "d/s/t/[x]",
+        "d/s/t/é.ts",
+        "d/void",
+        "d/w x"
+      ]
+    ],
+    [
+      ["d", "-mindepth", "1", "-mmin", "-5", "-delete"],
+      1,
+      "",
+      "find: cannot delete 'd/.git': Directory not empty\nfind: cannot delete 'd/s/t': Directory not empty\n",
+      ["d/dang", "d/l", "d/ld", "d/s/c.ts", "d/s/t/é.ts", "d/void"]
+    ],
+    [
+      ["d/void", "-exec", "mv", "{}", "old", ";", "-exec", "mv", "d/ld", "{}", ";", "-delete"],
+      1,
+      "",
+      "find: cannot delete 'd/void': Not a directory\n",
+      ["d/ld"]
+    ],
+    [
+      [
+        "d/s/t",
+        "-type",
+        "d",
+        "-exec",
+        "mv",
+        "{}",
+        "old",
+        ";",
+        "-exec",
+        "mv",
+        "d/void",
+        "{}",
+        ";",
+        "-delete"
+      ],
+      0,
+      "",
+      "",
+      ["d/s/t", "d/s/t/[x]", "d/s/t/é.ts", "d/void"]
+    ],
     [
       ["d/void", "-exec", "mv", "{}", "old", ";", "-exec", "mv", "d/ld", "{}", ";", "-print"],
       1,
@@ -1170,6 +1303,8 @@
     [["d", "-mtime", "1x"], 1, "", "find: invalid argument `1x' to `-mtime'\n"],
     [["d", "-mtime", "+"], 1, "", "find: invalid argument `+' to `-mtime'\n"],
     [["d", "-mmin", "1,5"], 1, "", "find: invalid argument `1,5' to `-mmin'\n"],
+    [["d", "-mmin", "-1e999"], 1, "", "find: invalid argument `-1e999' to `-mmin'\n"],
+    [["d", "-mtime", "+1e400"], 1, "", "find: invalid argument `+1e400' to `-mtime'\n"],
     [
       ["d", "-maxdepth", "x"],
       1,

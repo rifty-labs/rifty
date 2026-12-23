@@ -163,8 +163,8 @@ export class OpfsFsSync implements FsSync {
     for (const entry of options.initialImage ?? []) {
       this.index.set(entry.path, imageEntry(entry));
       if (entry.kind === 'link') this.links++;
-      // A directory's 0: stored before directories had times.
-      if (entry.kind !== 'dir' || entry.mtime !== 0)
+      // A directory's 0 and 0: stored before directories had times.
+      if (entry.kind !== 'dir' || entry.mtime !== 0 || entry.atime !== 0)
         this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
       if (entry.kind === 'file') this.content.set(entry.path, entry.bytes);
     }

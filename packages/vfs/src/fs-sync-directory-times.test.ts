@@ -115,11 +115,13 @@ describe('a reopened store', () => {
       { kind: 'dir', path: '/', atime: 0, mtime: 0, mode: 0o755 },
       { kind: 'dir', path: '/old', atime: 0, mtime: 0, mode: 0o755 },
       { kind: 'file', path: '/old/f', atime: 0, mtime: 0, mode: 0o644, bytes },
+      { kind: 'dir', path: '/set', atime: 1234, mtime: 0, mode: 0o755 },
     ]);
     vi.setSystemTime(START + 5000);
     expect(fs.statSync('/old').mtime).toBe(START);
     // A file's time is always stored: 0 was asked for.
     expect(fs.statSync('/old/f').mtime).toBe(0);
+    expect(fs.statSync('/set')).toMatchObject({ atime: 1234, mtime: 0 });
   });
 
   it('the per-file layout stores no times', async () => {

@@ -124,6 +124,8 @@ class Search {
       if (this.ended) return;
     }
     this.pruned = false;
+    // As it was before the walk changes what is in it: `-delete` moves its mtime.
+    if (depthFirst && file.kind === 'd' && !this.reporting(file.shown, file.stat)) return;
     if (!depthFirst && depth >= minDepth) await this.holds(expression, file);
     if (file.kind === 'd' && depth < maxDepth && !this.pruned && !this.ended) {
       for (const child of this.reporting(file.shown, () => this.entries(file, depth)) ?? []) {
@@ -139,7 +141,7 @@ class Search {
       case 'test':
         return this.reporting(file.shown, () => of.test(file)) ?? false;
       case 'not':
-        return !(await this.holds(of.of, file)) && !this.ended;
+        return !(await this.holds(of.of, file));
       case 'and':
         return (await this.holds(of.left, file)) && !this.ended && this.holds(of.right, file);
       case 'or':
@@ -177,12 +179,15 @@ class Search {
     try {
       // rmdir(2) of `d/.`, and of `link/`.
       if (/(?:^|\/)\.\/*$/u.test(file.shown)) throw new VfsError('EINVAL', file.shown);
-      const at = file.at.replace(/\/\.$/u, '');
+      // The host is asked for the file itself: a start path may go through a link.
+      const at = this.fs.canonical(file.at.replace(/\/\.$/u, ''), false);
       if (file.shown.endsWith('/') && this.fs.lstatSync(at).isSymbolicLink)
         throw new VfsError('ENOTDIR', file.shown);
       await guardVfsMutations(this.ctx.mutationGuard, [{ kind: 'rm', path: at }], () => {
-        if (file.kind === 'd' && this.fs.readdirSync(at).length > 0)
-          throw new VfsError('ENOTEMPTY', at);
+        if (file.kind === 'd') {
+          if (!this.fs.lstatSync(at).isDirectory) throw new VfsError('ENOTDIR', at);
+          if (this.fs.readdirSync(at).length > 0) throw new VfsError('ENOTEMPTY', at);
+        }
         this.fs.rmSync(at, { recursive: file.kind === 'd' });
       });
       return true;
@@ -207,16 +212,20 @@ class Search {
 export function findCmd(programs: EnvPrograms): ShellCommand {
   return async (args, ctx) => {
     let plan: FindPlan;
+    const warn = (message: string) => ctx.stderr.write(`find: warning: ${message}\n`);
     try {
-      plan = parseFind(args, commandFileSystem(ctx), ctx.cwd);
+      plan = parseFind(args, commandFileSystem(ctx), ctx.cwd, warn);
     } catch (error) {
       if (!(error instanceof FindUsageError)) throw error;
       ctx.stderr.write(`find: ${error.message}\n`);
       return 1;
     }
     for (const { words } of execs(plan.expression)) {
-      programs.assertCommand?.(words[0]!, words.slice(1));
-      assertProgram('find', words[0]!);
+      const [name, ...rest] = words;
+      // `-exec {} …`: each file is the program, asked when it runs.
+      if (name === undefined || name.includes('{}')) continue;
+      programs.assertCommand?.(name, rest);
+      assertProgram('find', name);
     }
     return new Search(plan, programs, ctx).run();
   };

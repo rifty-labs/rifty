@@ -13,7 +13,7 @@ const fixture = JSON.parse(
   readFileSync(new URL('../fixtures/find/linux.json', import.meta.url), 'utf8'),
 ) as {
   readonly files: Readonly<Record<string, readonly [text: string, age: number, mode?: number]>>;
-  readonly directories: readonly string[];
+  readonly directories: Readonly<Record<string, number>>;
   readonly links: Readonly<Record<string, string>>;
   readonly rows: readonly Row[];
 };
@@ -28,8 +28,11 @@ function tree(): MemoryFsSync {
     fs.chmodSync(path, mode ?? 0o644);
     fs.utimes(path, now - age, now - age);
   }
-  for (const name of fixture.directories) fs.mkdirSync(`/t/${name}`, {});
+  for (const name of Object.keys(fixture.directories))
+    fs.mkdirSync(`/t/${name}`, { recursive: true });
   for (const [name, target] of Object.entries(fixture.links)) fs.symlinkSync(target, `/t/${name}`);
+  for (const [name, age] of Object.entries(fixture.directories))
+    fs.utimes(`/t/${name}`, now - age, now - age);
   return fs;
 }
 
@@ -103,6 +106,13 @@ describe('what find leaves out is refused by name before any effect', () => {
     expect(paths(fs)).toEqual(before);
   });
 
+  it('the host is asked for the file `-exec {}` runs', async () => {
+    const asked: string[] = [];
+    const { sh } = shell({ assertCommand: (name) => void asked.push(name) });
+    for (const end of ["';'", '+']) await sh.run(`find d/a.ts -exec {} ${end}`);
+    expect(asked).toEqual(['find', 'd/a.ts', 'find', 'd/a.ts']);
+  });
+
   for (const [words, feature] of REFUSED) {
     it(words, async () => {
       const { fs, sh } = shell();
@@ -150,9 +160,12 @@ it('-delete through a link asks the host for the file itself', async () => {
     asked.push(...intents);
     return apply();
   };
-  const { sh } = shell({ mutationGuard });
-  expect(await sh.run('find d/ld/ -name c.ts -delete')).toMatchObject({ exitCode: 0, stderr: '' });
-  expect(asked).toEqual([{ kind: 'rm', path: '/t/d/s/c.ts' }]);
+  for (const line of ['find d/ld/ -name c.ts -delete', 'find d/ld/c.ts -delete']) {
+    asked.length = 0;
+    const { sh } = shell({ mutationGuard });
+    expect(await sh.run(line)).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(asked).toEqual([{ kind: 'rm', path: '/t/d/s/c.ts' }]);
+  }
 });
 
 describe('programs of -exec', () => {
@@ -224,7 +237,8 @@ describe('programs of -exec', () => {
         fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
         fs.chmodSync('/t/tool', 0o755);
         const before = paths(fs);
-        const got = await sh.run(line, { signal: stop.signal });
+        // As the terminal runs a line: until the command itself has ended.
+        const got = await sh.run(line, { signal: stop.signal, awaitAbortSettlement: true });
         expect(got).toMatchObject({ exitCode: 130, stdout: '' });
         expect(paths(fs)).toEqual(before);
         expect(runs).toBe(1);
@@ -239,7 +253,10 @@ describe('programs of -exec', () => {
         return done;
       };
       const { fs, sh } = shell({ mutationGuard });
-      const got = await sh.run("find d/a.ts -delete , -exec rm d/big ';'", { signal: stop.signal });
+      const got = await sh.run("find d/a.ts -delete , -exec rm d/big ';'", {
+        signal: stop.signal,
+        awaitAbortSettlement: true,
+      });
       expect(got.exitCode).toBe(130);
       expect([fs.existsSync('/t/d/a.ts'), fs.existsSync('/t/d/big')]).toEqual([false, true]);
     });
@@ -252,10 +269,15 @@ describe('programs of -exec', () => {
       });
       const stop = new AbortController();
       setTimeout(() => stop.abort());
-      const { sh } = shell();
-      const got = await sh.run('find d -exec true {} + -print', { signal: stop.signal });
+      const { fs, sh } = shell();
+      const before = paths(fs);
+      const got = await sh.run('find d -name "d*" -o -exec true ";" -name w* -delete', {
+        signal: stop.signal,
+        awaitAbortSettlement: true,
+      });
       vi.restoreAllMocks();
       expect(got.exitCode).toBe(130);
+      expect(paths(fs)).toEqual(before);
     });
   });
 });

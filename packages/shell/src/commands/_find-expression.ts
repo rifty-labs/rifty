@@ -88,6 +88,8 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
   M: 1024 ** 2,
   G: 1024 ** 3,
 };
+/** ext4's, until a directory has hundreds of entries: `-size 0 -delete` takes empty files only. */
+const DIRECTORY_SIZE = 4096;
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 
@@ -105,7 +107,12 @@ function inExpression(word: string, leading: boolean): boolean {
   return word === '(' || word === '!';
 }
 
-export function parseFind(args: readonly string[], fs: LinkResolvingFsSync, cwd: string): FindPlan {
+export function parseFind(
+  args: readonly string[],
+  fs: LinkResolvingFsSync,
+  cwd: string,
+  warn: (message: string) => void,
+): FindPlan {
   let i = 0;
   for (; i < args.length && /^-(?:[PHL]$|[DO]|-$)/u.test(args[i]!); i++) {
     if (args[i] === '--') {
@@ -174,7 +181,11 @@ export function parseFind(args: readonly string[], fs: LinkResolvingFsSync, cwd:
       case '-wholename':
       case '-ipath':
       case '-iwholename': {
-        const matches = fnmatch(value(), word.startsWith('-i'));
+        const pattern = value();
+        const matches = fnmatch(pattern, word.startsWith('-i'));
+        // Only a start path is shown with a final `/`.
+        if (pattern.endsWith('/') && !paths.some(matches))
+          warn(`${word} ${pattern} will not match anything because it ends with /.`);
         test((file) => matches(file.shown));
         break;
       }
@@ -383,13 +394,16 @@ function sizeTest(value: string): (file: Found) => boolean {
   if (count === null || BigInt(count[2]!) >= 1n << 64n)
     return fail(`Invalid argument \`${value}' to -size`);
   const n = Number(count[2]);
-  return (file) => compared(count[1]!, Math.ceil((file.stat().size ?? 0) / unit), n);
+  const bytes = (file: Found): number =>
+    (file.kind === 'd' ? DIRECTORY_SIZE : file.stat().size) ?? 0;
+  return (file) => compared(count[1]!, Math.ceil(bytes(file) / unit), n);
 }
 
 /** `-mtime N`: N whole days old (`-N` takes one second more, as GNU); `-mmin N`: in the Nth minute back. */
 function ageTest(word: '-mtime' | '-mmin', value: string, now: number): (file: Found) => boolean {
   const number = /^([+-]?)([\t\n\v\f\r ]*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/iu.exec(value);
-  if (number === null) return fail(`invalid argument \`${value}' to \`${word}'`);
+  if (number === null || !Number.isFinite(Number(number[2])))
+    return fail(`invalid argument \`${value}' to \`${word}'`);
   const days = word === '-mtime';
   const unit = days ? DAY : MINUTE;
   const n = Number(number[2]) * unit;

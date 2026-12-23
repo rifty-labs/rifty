@@ -53,10 +53,11 @@ function readSet(
   const code = (char: string): number => cased(char.codePointAt(0)!);
   const negate = chars[from] === '!' || chars[from] === '^';
   const first = negate ? from + 1 : from;
-  const tests: CharTest[] = [];
+  /** `null`: a class glibc does not know; it ends the match, `[!…]` too. */
+  const tests: (CharTest | null)[] = [];
   let i = first;
   /** A member: a character, or a class; `null`: the set ends inside it. */
-  const member = (): number | CharTest | null => {
+  const member = (): number | CharTest | 'unknown' | null => {
     const c = chars[i++];
     if (c === '\\') return chars[i] === undefined ? null : code(chars[i++]!);
     const type = chars[i];
@@ -65,8 +66,7 @@ function readSet(
       const name = chars.slice(i + 1, close).join('');
       if (close !== -1) {
         i = close + 2;
-        // glibc: a class it does not know, `[!…]` too, takes no character.
-        return type === ':' ? (charClass(name) ?? (() => negate)) : code(name);
+        return type === ':' ? (charClass(name) ?? 'unknown') : code(name);
       }
     }
     return c === undefined ? null : code(c);
@@ -74,7 +74,8 @@ function readSet(
   while (chars[i] !== ']' || i === first) {
     const low = member();
     if (low === null) return null;
-    if (typeof low !== 'number') tests.push(low);
+    if (low === 'unknown') tests.push(null);
+    else if (typeof low !== 'number') tests.push(low);
     else if (chars[i] === '-' && chars[i + 1] !== undefined && chars[i + 1] !== ']') {
       i++;
       const high = member();
@@ -83,5 +84,9 @@ function readSet(
       if (typeof high === 'number') tests.push((c) => cased(c) >= low && cased(c) <= high);
     } else tests.push((c) => cased(c) === low);
   }
-  return { negate, has: (c) => tests.some((test) => test(c)), end: i };
+  const has: CharTest = (c) => {
+    const first = tests.find((test) => test === null || test(c));
+    return first === null ? negate : first !== undefined;
+  };
+  return { negate, has, end: i };
 }
