@@ -51,22 +51,16 @@ function sliceOf(view: unknown, encoding: CanonicalEncoding, start: unknown, end
 /** Node checks these three in JS, so a bad range is another error and a long length is refused. */
 const CHECKED_IN_JS: ReadonlySet<CanonicalEncoding> = new Set(['ascii', 'latin1', 'utf8']);
 
-function writeTo(
-  view: unknown,
+/** Node's `utf8Write`, `latin1Write` and `asciiWrite` (`lib/internal/buffer.js`), verbatim. */
+function writeChecked(
+  view: ArrayBufferView,
   encoding: CanonicalEncoding,
   string: unknown,
-  offset: unknown,
-  length: unknown,
+  offset = 0,
+  length = view.byteLength - offset,
 ): number {
-  if (CHECKED_IN_JS.has(encoding)) {
-    const size = (view as ArrayBufferView).byteLength;
-    const from = (offset === undefined ? 0 : offset) as number;
-    if (from < 0 || from > size) throw bufferOutOfBounds('offset');
-    const room = size - from;
-    const count = (length === undefined ? room : length) as number;
-    if (count < 0 || count > room) throw bufferOutOfBounds('length');
-    return writeAt(view, encoding, string, from, count);
-  }
+  if (offset < 0 || offset > view.byteLength) throw bufferOutOfBounds('offset');
+  if (length < 0 || length > view.byteLength - offset) throw bufferOutOfBounds('length');
   return writeAt(view, encoding, string, offset, length);
 }
 
@@ -99,7 +93,9 @@ const slicer = (encoding: CanonicalEncoding) =>
   function (this: unknown, start: unknown, end: unknown): string {
     return sliceOf(this, encoding, start, end);
   };
-const writer = (encoding: CanonicalEncoding) =>
-  function (this: unknown, string: unknown, offset: unknown, length: unknown): number {
-    return writeTo(this, encoding, string, offset, length);
+const writer = (encoding: CanonicalEncoding) => {
+  const write = (CHECKED_IN_JS.has(encoding) ? writeChecked : writeAt) as typeof writeAt;
+  return function (this: unknown, string: unknown, offset: unknown, length: unknown): number {
+    return write(this, encoding, string, offset, length);
   };
+};

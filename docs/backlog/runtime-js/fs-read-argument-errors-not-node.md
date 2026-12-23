@@ -53,5 +53,12 @@ shows these differences:
     (`readFile(1.5, …)`) throws `ERR_INVALID_ARG_TYPE` (its path check first). `fs.promises.readFile`
     equals Node (`ERR_INVALID_ARG_TYPE` for `1.5`).
 
+13. Options given as `null`, a length given as `undefined`, an empty buffer (PR #1012 review, in-process and
+    Chromium vs Node v24.16.0; also on main): `readSync(fd, b, null)` reads in Node, rifty `TypeError`
+    without a code; `readSync(fd, b, 1, undefined, 0)` reads 0 bytes in Node, rifty to the buffer's end
+    (`fs.read` throws a code-less `RangeError`); a length above 0 into an empty view is Node's
+    `ERR_INVALID_ARG_VALUE`, rifty a code-less `RangeError`. `FileHandle.read([0, 0], 0, 2, 0)`: Node
+    `ERR_INVALID_ARG_TYPE` (`"options"`), rifty reads into a fresh buffer.
+
 Not decided: whether these are fixed as one validation pass (`fs-read-arguments.ts`, Node's
 `validateOffsetLengthRead`/`validateInteger`) or row by row.

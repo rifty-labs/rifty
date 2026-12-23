@@ -10,11 +10,12 @@ export interface FdReadOptions {
 }
 
 /** Node's `validateBuffer`: any view; its offset and length are bytes. */
-export function validatedReadBuffer(buffer: unknown): asserts buffer is ArrayBufferView {
+export function validatedReadBuffer(buffer: unknown): ArrayBufferView {
   if (!isView(buffer)) {
     const expected = 'an instance of Buffer, TypedArray, or DataView';
     throw invalidArgType('"buffer" argument', expected, buffer);
   }
+  return buffer;
 }
 
 /**

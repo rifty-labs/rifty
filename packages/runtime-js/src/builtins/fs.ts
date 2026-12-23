@@ -87,6 +87,7 @@ import {
   type ReadPosition,
   checkReadArguments,
   checkedSliceBounds,
+  validatedReadBuffer,
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { readdirRecursive } from './fs-readdir.ts';
@@ -666,17 +667,17 @@ export function read(fd: number, ...args: unknown[]): void {
     } else if (args.length === 2) {
       if (!isView(buffer)) {
         params = buffer as typeof params;
-        buffer = params?.buffer ?? Buffer.alloc(16384);
+        ({ buffer = Buffer.alloc(16384) } = (params ?? {}) as { buffer?: unknown });
       }
       callback = offset;
     } else {
       callback = buffer;
       buffer = Buffer.alloc(16384);
     }
-    const view = buffer as ArrayBufferView;
-    ({ offset = 0, length = view.byteLength - (offset as number), position = null } = params ?? {});
+    const size = (buffer as ArrayBufferView | null | undefined)?.byteLength as number;
+    ({ offset = 0, length = size - (offset as number), position = null } = params ?? {});
   }
-  const view = buffer as ArrayBufferView;
+  const view = validatedReadBuffer(buffer);
   const done = cbOf(callback) as ReadCallback;
   const options = {
     offset: typeof offset === 'number' ? offset : 0,

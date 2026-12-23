@@ -26,6 +26,13 @@ const c: ParityCase = {
     for (const bad of [new ArrayBuffer(4), [0, 0], 'text', null, undefined, 5]) {
       try { console.log(fs.readSync(fd, bad, 0, 2, 0)); }
       catch (e) { console.log(e.name, e.code, e.message); }
+      // fs.read checks it at the call, before the callback, in every argument form.
+      const cb = (e, n) => console.log('called back', e?.code, n);
+      for (const args of [[bad, 0, 2, 0, cb], [bad, 0, 0, 0, cb], [bad, 0, 2, 0], [bad, {}, cb],
+        [{ buffer: bad ?? null }, cb]]) {
+        try { fs.read(fd, ...args); }
+        catch (e) { console.log(e.name, e.code, e.message); }
+      }
     }
     const next = (name, view) => new Promise((done) => {
       const v = view();

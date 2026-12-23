@@ -40,6 +40,8 @@ const c: ParityCase = {
       t(codec + 'Write()', () => Buffer.alloc(4)[codec + 'Write']());
       t(codec + 'Slice on {}', () => P[codec + 'Slice'].call({}, 0, 2));
       t(codec + 'Write on {}', () => P[codec + 'Write'].call({}, 'a'));
+      t(codec + 'Write on null, bad offset', () => P[codec + 'Write'].call(null, 'a', -1, 0));
+      t(codec + 'Write(1n,-1)', () => Buffer.alloc(4)[codec + 'Write']('a', 1n, -1));
       t(codec + 'Slice empty', () => Buffer.alloc(0)[codec + 'Slice'](5));
     }
 
