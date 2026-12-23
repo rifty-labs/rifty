@@ -40,6 +40,38 @@ destination. `pino.transport({ target: 'pino-pretty' })` in a program that just 
 missing in 8 of 50 runs on a loaded machine; Node 0 of 40. `transport.end()` while the loop still
 turns loses nothing (a thread's output precedes its Worker's `'exit'`, ADR-0449).
 
+Red test, ready: files in the Workbench terminal, `node fd.js writeSync` and `node fd.js write`.
+Node prints `line <how>`, then `main <how> done`; rifty only the second. `node fd.js console` prints
+only the second in both.
+
+```js
+// fd.js
+const { Worker } = require('worker_threads');
+const how = process.argv[2];
+const state = new Int32Array(new SharedArrayBuffer(8));
+const w = new Worker('./w.cjs', { workerData: { state, how } });
+w.on('message', () => w.unref());
+process.on('exit', () => {
+  Atomics.store(state, 0, 1);
+  Atomics.notify(state, 0);
+  const r = Atomics.wait(state, 1, 0, 5000);
+  console.log('main', how, r === 'timed-out' ? r : 'done');
+});
+// w.cjs
+const { workerData: { state, how }, parentPort } = require('worker_threads');
+const fs = require('fs');
+parentPort.postMessage('ready');
+Atomics.wait(state, 0, 0);
+const done = () => { Atomics.store(state, 1, 1); Atomics.notify(state, 1); };
+if (how === 'writeSync') { fs.writeSync(1, 'line writeSync\n'); done(); }
+if (how === 'write') fs.write(1, 'line write\n', done);
+if (how === 'console') { console.log('line console'); done(); }
+```
+
+Acceptance: pino and pino-pretty transports without `transport.end()` (the program just ends, calls
+`process.exit()`, dies of an uncaught error); the order of the main thread's lines and the thread's;
+`new Worker(file, { stderr: true })` captures nothing of a thread's fd 2.
+
 ## Next
 
 The thread's fd write as a synchronous call to the realm that holds the process's output, which

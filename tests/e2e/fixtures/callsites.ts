@@ -65,7 +65,7 @@ export const JITI_LINE = 'jiti app 3000 x';
 
 /**
  * `log.js`: two pino transports, each in its own worker thread, so in no order (COI: they share
- * memory). It ends them itself: a line a thread writes to fd 1 while its process is ending can be
- * lost (backlog `worker-thread-fd-writes-bypass-capture`).
+ * memory). NOT covered here: the usual form without `transport.end()`, whose last line can be lost.
+ * Its red program is in backlog `worker-thread-fd-writes-bypass-capture`.
  */
 export const LOG_LINES = ['own {"level":30,"msg":"by path"}', 'INFO: by name'];
