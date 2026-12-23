@@ -13,6 +13,7 @@ import { type Hasher, Md5, Sha1, Sha256 } from './crypto-hash-cores.ts';
 import { call, secretKeyBytes } from './crypto-keys.ts';
 import { Sha512 } from './crypto-sha512.ts';
 import { publicNodeProcess } from './process-public.ts';
+import { isAnyArrayBuffer } from './view-bytes.ts';
 
 type Encoding = Parameters<Buffer['toString']>[0];
 interface Options {
@@ -59,12 +60,11 @@ function dataBytes(data: unknown, encoding: unknown, name = 'data'): Uint8Array 
   return bytes;
 }
 
-/** Node's digest output: a string for a Buffer encoding, else the bytes. */
-function encodeDigest(bytes: Uint8Array, encoding: unknown): Buffer | string {
-  const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const enc = encoding ? `${encoding}` : '';
-  return Buffer.isEncoding(enc) ? buf.toString(enc as Encoding) : buf;
-}
+/** Node's digest output: a string for a Buffer encoding, else the bytes, unpooled. */
+const encodeDigest = (bytes: Uint8Array, encoding: string): Buffer | string => {
+  const buf = unpooledCopy(bytes); // the program's own: the handle keeps its digest
+  return Buffer.isEncoding(encoding) ? buf.toString(encoding as Encoding) : buf;
+};
 
 /** What Node's native `Hash` and `Hmac` are to its JS. */
 export interface Handle {
@@ -85,6 +85,19 @@ function cloneState<T extends object>(core: T): T {
   return copy as T;
 }
 
+/** A copy of a context whose digest is out: OpenSSL lets it take and give nothing. */
+const SPENT: Handle = {
+  update: () => false,
+  digest() {
+    const library = 'digital envelope routines';
+    const error = new Error(`error:030000BC:${library}::final error`);
+    throw coded(
+      Object.assign(error, { library, reason: 'final error' }),
+      'ERR_OSSL_EVP_FINAL_ERROR',
+    );
+  },
+  copy: () => SPENT,
+};
 /** A digest is kept: a stream's end takes it, and `digest()` may ask again. */
 function handleOf(core: Hasher, copy: (options?: Options) => Handle): Handle {
   let digest: Uint8Array | undefined;
@@ -98,7 +111,7 @@ function handleOf(core: Hasher, copy: (options?: Options) => Handle): Handle {
       digest ??= core.digest();
       return digest;
     },
-    copy,
+    copy: (options) => (digest === undefined ? copy(options) : SPENT),
   };
 }
 /** `undefined`: the asset's. */
@@ -127,8 +140,7 @@ function hmacKeyBytes(key: unknown, encoding: string | undefined): Uint8Array {
     return Buffer.from(key, (encoding === 'buffer' ? 'utf8' : encoding) as Encoding);
   const secret = secretKeyBytes(key);
   if (secret !== undefined) return secret;
-  if (ArrayBuffer.isView(key) || key instanceof ArrayBuffer || key instanceof SharedArrayBuffer)
-    return viewBytes(key);
+  if (ArrayBuffer.isView(key) || isAnyArrayBuffer(key)) return viewBytes(key as ArrayBuffer);
   if (typeof CryptoKey === 'function' && key instanceof CryptoKey)
     throw new NotImplementedError('crypto.createHmac(CryptoKey)');
   const kinds = ['ArrayBuffer', 'Buffer', 'TypedArray', 'DataView', 'KeyObject', 'CryptoKey'];
@@ -241,16 +253,14 @@ export interface Hash extends Stream {
 type HashClass = (new (
   algorithm: unknown,
   options?: unknown,
-  copied?: Handle,
 ) => Hash) & {
   prototype: Hash;
 };
-function HashOf(this: Stream, algorithm: unknown, options?: unknown, copied?: Handle): unknown {
+function HashOf(this: Stream, algorithm: unknown, options?: unknown): unknown {
   if (new.target === undefined) return new (HashOf as unknown as HashClass)(algorithm, options);
-  if (copied === undefined && typeof algorithm !== 'string')
-    throw invalidType('algorithm', ['string'], algorithm);
+  if (typeof algorithm !== 'string') throw invalidType('algorithm', ['string'], algorithm);
   const settings = isObject(options) ? options : undefined;
-  start(this, copied ?? hashHandle(algorithm as string, settings), options);
+  start(this, hashHandle(algorithm, settings), options);
 }
 export interface Hmac extends Stream {
   update(data: string | ArrayBufferView, inputEncoding?: string): this;
@@ -300,7 +310,7 @@ const shared = {
     callback();
   },
   _flush: function _flush(this: Stream, callback: () => void): void {
-    this.push(encodeDigest(this[kHandle].digest().slice(), undefined)); // `digest()` may follow
+    this.push(unpooledCopy(this[kHandle].digest())); // `digest()` may follow
     callback();
   },
 };
@@ -311,14 +321,17 @@ for (const cls of [Hash, Hmac]) {
 Object.assign(Hash.prototype, {
   copy: function copy(this: Stream, options?: Options): Hash {
     if (this[kState][kFinalized]) throw finalized();
-    return new Hash(undefined, options, this[kHandle].copy(options));
+    const copied = Object.create(Hash.prototype) as Hash;
+    start(copied, this[kHandle].copy(options), options);
+    return copied;
   },
   _transform: shared._transform,
   _flush: shared._flush,
   update: shared.update,
   digest: function digest(this: Stream, encoding: unknown): Buffer | string {
     if (this[kState][kFinalized]) throw finalized();
-    const digest = encodeDigest(this[kHandle].digest(), encoding);
+    const enc = encoding ? `${encoding}` : '';
+    const digest = encodeDigest(this[kHandle].digest(), enc);
     this[kState][kFinalized] = true;
     return digest;
   },
@@ -328,7 +341,8 @@ Object.assign(Hmac.prototype, {
   digest: function digest(this: Stream, encoding: unknown): Buffer | string {
     // Node: a second digest() returns an empty result instead of throwing.
     if (this[kState][kFinalized]) return encoding && encoding !== 'buffer' ? '' : Buffer.alloc(0);
-    const digest = encodeDigest(this[kHandle].digest(), encoding);
+    const enc = encoding ? `${encoding}` : '';
+    const digest = encodeDigest(this[kHandle].digest(), enc);
     this[kState][kFinalized] = true;
     return digest;
   },
@@ -390,7 +404,7 @@ export function hash(algorithm: string, input: unknown, options?: unknown): stri
     const hasher = core();
     hasher.update(typeof input === 'string' ? new TextEncoder().encode(input) : viewBytes(input));
     const digest = hasher.digest();
-    return asBytes ? unpooledCopy(digest) : encodeDigest(digest, encoding); // Node: unpooled
+    return encodeDigest(digest, asBytes ? '' : (encoding as string));
   }
   if (!nodeCryptoAvailable) {
     if (core === undefined)

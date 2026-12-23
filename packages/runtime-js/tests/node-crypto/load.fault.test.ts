@@ -229,6 +229,23 @@ describe('node-crypto.wasm', () => {
     expect(run(crypto)).toEqual(run(native));
   });
 
+  it(
+    'a digest too long for a string fails its call; the next call runs',
+    { timeout: 60_000 },
+    () => {
+      const long = { outputLength: 2 ** 29, outputEncoding: 'latin1' };
+      const oneShot = crypto.hash as unknown as (
+        name: string,
+        data: string,
+        options: object,
+      ) => string;
+      expect(caught(() => oneShot('shake128', 'x', long)).name).toMatch(/Error$/u); // Node: ERR_STRING_TOO_LONG
+      expect(oneShot('shake128', 'x', { outputLength: 4 })).toBe(
+        native.createHash('shake128', { outputLength: 4 }).update('x').digest('hex'),
+      );
+    },
+  );
+
   it("a process.emitWarning that throws reaches the caller as Node's; the next call runs", async () => {
     const { riftyProcess } = await import('../../src/builtins/process');
     const key = Buffer.alloc(32);

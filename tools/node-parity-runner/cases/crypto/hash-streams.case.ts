@@ -58,6 +58,23 @@ const c: ParityCase = {
       const out = [];
       await piped(Readable.from([Buffer.from('a')]), createHash('sha1').setEncoding('hex'), async function* (source) { for await (const chunk of source) out.push(chunk); });
       console.log(out.join());
+      for (const name of ['sha256', 'sha512', 'sha3-256']) {
+        const ended = createHash(name);
+        ended.end('abc');
+        try { console.log(ended.copy().digest('hex')); } catch (e) { console.log('copy after the end', e.name, e.library, e.reason.endsWith('error')); } // which reason: OpenSSL's leftover queue
+        attempt('update a copy after the end', () => ended.copy().update('x').digest('hex'));
+        ended.read().fill(0);
+        attempt('digest after a changed chunk', () => ended.digest('hex'));
+        const taken = createHash(name).update('abc');
+        taken.digest().fill(0);
+        taken.end();
+        console.log('chunk after a changed digest', show(taken.read()));
+        for (const one of [createHash(name), createHmac(name, 'k')]) {
+          attempt('digest(Symbol())', () => one.digest(Symbol('s')));
+          attempt('update after it', () => one.update('abc').digest('hex'));
+        }
+        attempt('a third argument', () => new ended.constructor(name, {}, {}).update('abc').digest('hex'));
+      }
       const bad = createHash('sha256').on('error', (e) => console.log('error', e.code, e.message));
       bad.write(5);
     })().catch((e) => console.log('rejected', e.code, e.message));

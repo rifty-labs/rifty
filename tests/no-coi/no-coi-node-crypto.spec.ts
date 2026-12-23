@@ -69,6 +69,7 @@ console.log(typeof createSign, typeof KeyObject, typeof scrypt, typeof createECD
 console.log(crypto.getCiphers().includes('aes-256-gcm'), crypto.getCurves().join(), crypto.getHashes().join());
 console.log(crypto.createHash('sha256').update('a').digest('hex'));
 console.log(crypto.createHmac('sha256', 'k').update('a').digest('hex'));
+try { crypto.createHmac('sha256', process.env.NOT_SET); } catch (error) { console.log(error.code, error.message); }
 console.log(crypto.timingSafeEqual(crypto.randomBytes(4), crypto.randomBytes(5).subarray(1)));
 require('node:fs').createReadStream('rsa.pem').pipe(crypto.createHash('sha256').setEncoding('hex')).on('data', console.log);
 `,

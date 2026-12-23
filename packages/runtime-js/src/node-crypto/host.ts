@@ -174,8 +174,11 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     from_utf8: (pointer: number, length: number) => node.encode(pointer, length, 1),
     encode(pointer: number, length: number, encoding: number): number {
       const start = pointer >>> 0;
-      const copy = Buffer.from(memory().slice(start, start + length).buffer);
-      return push(encoding === BUFFER ? copy : copy.toString(ENCODINGS[encoding]));
+      // A string longer than the engine's limit throws.
+      return guarded(() => {
+        const copy = Buffer.from(memory().slice(start, start + length).buffer);
+        return encoding === BUFFER ? copy : copy.toString(ENCODINGS[encoding]);
+      });
     },
     decode(handle: number, encoding: number): number {
       const value = at(handle);
