@@ -142,6 +142,13 @@ for (const use of [
     lines.push(\`\${error.name} \${error.message}\`);
   }
 }
+// Node's gives a promise: the refusal is its rejection, never a throw at the call (goal I5).
+try {
+  const said = (error) => \`\${error.name} \${error.message}\`;
+  lines.push(await vm.measureMemory().then(() => 'resolved', (error) => \`rejects \${said(error)}\`));
+} catch (error) {
+  lines.push(\`throws \${error.name} \${error.message}\`);
+}
 writeFileSync(\`/absent/\${realm}.txt\`, lines.join('\\n'));
 `;
 const owner = `
@@ -162,6 +169,7 @@ const realmLines = [
   absent('https.request'),
   // Base's module, net's route: it names net too.
   "NotImplementedError Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
+  "rejects NotImplementedError Not implemented: vm.measureMemory (node:vm is not in this sandbox: add the 'vm' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */

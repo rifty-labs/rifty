@@ -48,17 +48,55 @@ const isConstructor = (fn: unknown) =>
   ) === 'value [object Object]';
 const sub = (feature: string, key: PropertyKey) =>
   typeof key === 'symbol' ? `${feature}[${String(key)}]` : `${feature}.${key}`;
+/**
+ * Node's functions whose call gives a promise, not being async (generator's `PROMISE_FUNCTIONS`),
+ * each with a call of Node's that does nothing (a missing cwd or directory: no program starts, no
+ * file is written): its stand-in's call and `new` reject by name (goal I5).
+ */
+const MISSING = '/rifty-absent-dir';
+const PROMISE_CALLS: Record<string, (node: Fn) => unknown> = {
+  'vm.measureMemory': (f) => f(),
+  'sqlite.backup': (f) => {
+    const { DatabaseSync } = getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
+    return f(new DatabaseSync(':memory:'), `${MISSING}/backup.db`);
+  },
+  'child_process.exec[Symbol(nodejs.util.promisify.custom)]': (f) => f('true', { cwd: MISSING }),
+  'child_process.execFile[Symbol(nodejs.util.promisify.custom)]': (f) =>
+    f('true', [], { cwd: MISSING }),
+};
+/** Node's call gives a promise: async, or listed and its call checked against Node here. */
+function givesPromise(node: Fn, feature: string): boolean {
+  const call = PROMISE_CALLS[feature];
+  if (call === undefined) return types.isAsyncFunction(node);
+  const made = call(node);
+  expect(made, feature).toBeInstanceOf(Promise);
+  // Settles on its own (`measureMemory` at a later GC): nothing waits on it.
+  (made as Promise<unknown>).catch(() => {});
+  return true;
+}
 const shape = ({ writable, enumerable, configurable }: PropertyDescriptor) => ({
   writable,
   enumerable,
   configurable,
 });
 
-/** A call's outcome; Node's async or promise-returning function's by what its promise settles to. */
+/**
+ * A call's outcome; Node's async or promise-returning function's by what its promise settles to,
+ * a throw at the call being none of Node's.
+ */
 async function called(run: () => unknown, promise: boolean): Promise<string> {
   if (!promise) return outcome(run);
+  let made: unknown;
   try {
-    return `value ${String(await run())}`;
+    made = run();
+  } catch (error) {
+    return `throws at the call: ${outcome(() => {
+      throw error;
+    })}`;
+  }
+  if (!(made instanceof Promise)) return `no promise: ${String(made)}`;
+  try {
+    return `value ${String(await made)}`;
   } catch (error) {
     return outcome(() => {
       throw error;
@@ -74,7 +112,7 @@ async function expectStandIn(
   node: Fn,
   absent: Fn,
   feature: string,
-  promise = types.isAsyncFunction(node),
+  promise = givesPromise(node, feature),
 ): Promise<void> {
   expect(typeof absent, feature).toBe('function');
   expect([absent.name, absent.length], feature).toEqual([node.name, node.length]);
@@ -200,7 +238,7 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
       ).toBe(outcome(() => Reflect.set(Object.create(node), name, 1)));
       expect(Reflect.deleteProperty(load(), name), feature).toBe(n.configurable);
       // An alias's stand-in names the first of Node's names for it (`net.Socket` for `Stream`).
-      expect(await called(() => standIn(), types.isAsyncFunction(value)), feature).toBe(
+      expect(await called(() => standIn(), givesPromise(value as Fn, feature)), feature).toBe(
         `gap ${module}.${firstName.get(value)}`,
       );
     }
