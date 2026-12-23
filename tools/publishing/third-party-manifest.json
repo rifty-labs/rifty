@@ -8,6 +8,15 @@
       "licenseFiles": ["tools/publishing/third-party-licenses/sqlite-wasm.LICENSE"],
       "changes": "SQLite 3.49.1 with sql.js extension functions, additional C exports for VFS registration and named open. Emscripten 4.0.5, tools/publishing/generate-sqlite-wasm.mjs (ADR-0615)."
     },
+    "packages/runtime-js/src/node-crypto/generated": {
+      "files": ["node-crypto.wasm", "node-crypto-lib.js", "LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT AND Apache-2.0",
+      "licenseFiles": ["packages/runtime-js/src/node-crypto/generated/LICENSE"],
+      "changes": "src/crypto/*.cc, deps/ncrypto and deps/openssl (OpenSSL 3.5.6, Apache-2.0) compiled unchanged to wasm32 (wasi-sdk-34, binaryen wasm-opt -Oz) over tools/publishing/node-crypto/node-host.{h,cc}, which port what they call of src/{util,string_bytes,node_errors}; statically links libc++ (Apache-2.0 WITH LLVM-exception) and wasi-libc (dlmalloc CC0, musl MIT); lib/internal/crypto/{hashnames,keys,sig,util}.js unedited in Node's builtin wrapper over rifty bindings, minified by esbuild, in the wasm's custom section, tools/publishing/generate-node-crypto.mjs (ADR-0630)",
+      "sourcesKey": "node.version"
+    },
     "tools/node-parity-runner/fixtures/npm/vendor": {
       "files": ["npm-11.21.3.tgz", "npm.LICENSE"],
       "name": "npm",
@@ -227,6 +236,9 @@
     "packages/runtime-js/src/internal/generated/proxy-identity.js",
     "packages/runtime-js/src/module-loader/generated/README.md",
     "packages/runtime-js/src/module-loader/generated/typescript-browser.d.ts",
+    "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
+    "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
+    "packages/runtime-js/src/node-crypto/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/zlib-wasm.d.ts",
     "packages/workbench/src/generated/install-artifact-identity.json",

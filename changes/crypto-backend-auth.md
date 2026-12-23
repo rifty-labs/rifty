@@ -1,0 +1,2 @@
+- `pnpm node-crypto:generate` builds `node-crypto.wasm` from Node v24.16.0's sources; `check:node-crypto-drift` (static) and `node-crypto:rebuild` (build stage) hold it to them.
+- Client bundle budget: the generic worker's gzip ceiling is 511,000 bytes (was 501,000).
