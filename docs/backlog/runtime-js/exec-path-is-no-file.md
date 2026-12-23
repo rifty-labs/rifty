@@ -25,4 +25,4 @@ Same day, PR #1044 review; Node runs each:
   only and splits at spaces, so the quoted path needs more than a second accepted word.
 
 No program of the 2026-12-23 ecosystem run stopped on it. Trigger: a program that stats
-`execPath` before starting it (`which`, `cross-spawn` on a `PATH` hit) or starts it by `execSync`, or the next machine-files unit.
+`execPath` before starting it (`which`) or starts it by `execSync`, or the next machine-files unit.
