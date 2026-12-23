@@ -1,3 +1,5 @@
+import { hostGlobals } from './host-globals.ts';
+
 // A Worker bootstrap and its entry can contain separate copies of io.
 const PAGE_LIMIT = Symbol.for('rifty.host.page-heap-limit.v1');
 
@@ -18,7 +20,7 @@ export function inheritedPageHeapSizeLimit(): number | undefined {
 /** Forward the page snapshot, never the spawning realm's explicit engine reader. */
 export function pageHeapSizeLimitForWorker(): number | undefined {
   const inherited = inheritedPageHeapSizeLimit();
-  if (inherited !== undefined || typeof WorkerGlobalScope !== 'undefined') return inherited;
+  if (inherited !== undefined || hostGlobals().WorkerGlobalScope !== undefined) return inherited;
   const performance = globalThis.performance as
     | { memory?: { jsHeapSizeLimit?: unknown } }
     | undefined;

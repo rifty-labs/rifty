@@ -1,5 +1,5 @@
 /** Node timers, scheduled one host turn at a time. */
-import { primordials } from '@riftydev/io';
+import { hostGlobals, primordials } from '@riftydev/io';
 import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
@@ -410,7 +410,7 @@ const channel: MessageChannel | null =
 // Native Node test/embedding hosts auto-ref onmessage. Chromium lifetime is
 // already owned by keepaliveRef; never invoke the guest MessagePort ref shim.
 const nativeImmediatePort =
-  typeof WorkerGlobalScope === 'undefined'
+  hostGlobals().WorkerGlobalScope === undefined
     ? (channel?.port1 as HostTimerRefHooks | undefined)
     : undefined;
 const refImmediateHost = nativeImmediatePort?.ref?.bind(nativeImmediatePort);

@@ -86,6 +86,8 @@ export function bootRuntimeWorker(
     readonly clearTimeout: typeof clearTimeout;
   };
 } {
+  // Bound now: the realm's guest runs without it (ADR-0634).
+  const postMessage = self.postMessage.bind(self);
   const startup = runtimeWorkerOptionsFromName(self.name);
   inheritGuestMaxCpus(startup.maxCpus);
   const selectedVmEngine = startup.vmEngine;
@@ -116,7 +118,7 @@ export function bootRuntimeWorker(
   };
 
   function post(msg: ToolchainWorkerMessage): void {
-    self.postMessage(msg);
+    postMessage(msg);
   }
 
   // Post a `diagnostic` telemetry snapshot only when it CHANGED since the last

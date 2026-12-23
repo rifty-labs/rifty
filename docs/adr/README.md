@@ -138,6 +138,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
+| 0634 | A guest Worker realm has Node's global names only; rifty reads the browser's from one parked record |
 
 ### runtime-wasi
 

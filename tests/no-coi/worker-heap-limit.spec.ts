@@ -11,6 +11,13 @@ for (const absent of [false, true]) {
     const result = await page.evaluate(
       async ({ root, source }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const names: unknown[] = [];
+        globalThis.Worker = new Proxy(Worker, {
+          construct(target, args: ConstructorParameters<typeof Worker>) {
+            names.push(args[1]?.name);
+            return Reflect.construct(target, args);
+          },
+        });
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
@@ -19,10 +26,7 @@ for (const absent of [false, true]) {
           },
         });
         try {
-          const name = await sandbox.runtime.eval(
-            'if (globalThis.name !== "rifty-vm-engine=rewrite") throw Error(globalThis.name)',
-          );
-          if (!name.ok) throw new Error(name.error.message);
+          if (names.join() !== 'rifty-vm-engine=rewrite') throw new Error(names.join());
           await sandbox.fs.mkdir('/app', { recursive: true });
           await sandbox.fs.writeFile('/app/heap.cjs', source);
           const outcome = await sandbox.project({ root: '/app' }).run('node heap.cjs').completion;
@@ -94,6 +98,13 @@ test('generic runtime reads the boot limit on immediate eval and reset', async (
   await page.evaluate(
     async ({ root, limit }) => {
       const { spawnRuntime } = await import(`/@fs${root}/packages/runtime-js/src/host.ts`);
+      const names: unknown[] = [];
+      globalThis.Worker = new Proxy(Worker, {
+        construct(target, args: ConstructorParameters<typeof Worker>) {
+          names.push(args[1]?.name);
+          return Reflect.construct(target, args);
+        },
+      });
       const runtime = spawnRuntime({
         workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
         vmEngine: 'rewrite',
@@ -102,11 +113,11 @@ test('generic runtime reads the boot limit on immediate eval and reset', async (
         for (const reset of [false, true]) {
           if (reset) await runtime.reset();
           const result = await runtime.eval(`
-          if (globalThis.name !== 'rifty-vm-engine=rewrite') throw Error(globalThis.name);
           if (require('node:v8').getHeapStatistics().heap_size_limit !== ${limit})
             throw Error('wrong limit');
         `);
           if (!result.ok) throw new Error(result.error.message);
+          if (names.pop() !== 'rifty-vm-engine=rewrite') throw new Error('the Worker name');
         }
       } finally {
         runtime.dispose();

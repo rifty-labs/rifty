@@ -10,6 +10,9 @@ code: [packages/runtime-js/src/ipc/worker-realm-compat.ts]
 
 ## Context
 
+2026-12-23, ADR-0634: the browser's globals below are hidden from a guest in a Worker, but the four it keeps.
+Open: rifty's own `__*` names (`__rifty`, `__riftyKernelSyncCall`, …), which a guest still sees.
+
 REV-12 discovery of the process brand fix (cross-review of PR #399): pdfjs-dist
 in Node mode polyfills `DOMMatrix`/`Path2D` from `@napi-rs/canvas` only when
 `globalThis` lacks them; in rifty they are already present, so its no-COI text

@@ -64,6 +64,8 @@ const afterOpening = new Promise<void>((resolve) => {
 let armDeadline!: (withinMs: number) => void;
 // The host's: Node's globals replace this realm's timers when it installs.
 const hostSetTimeout = globalThis.setTimeout;
+// Bound now: the realm's guest runs without it (ADR-0634).
+const postMessage = self.postMessage.bind(self);
 /** The startup deadline binds it still, as on main where ready waited for all of it. */
 const deadline = new Promise<number>((resolve) => {
   armDeadline = resolve;
@@ -107,7 +109,7 @@ function fetchProgram(): void {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
     const engine = ready.vmEngine?.catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
-      self.postMessage({
+      postMessage({
         type: 'stderr',
         chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
       });
@@ -173,7 +175,7 @@ function installationSlug(registryUrl: string): string {
 }
 
 function post(message: ToolchainResult): void {
-  self.postMessage({ type: 'toolchain-result', result: message });
+  postMessage({ type: 'toolchain-result', result: message });
 }
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
@@ -267,7 +269,7 @@ async function applySnapshot(
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
     onProgress: (progress) =>
-      self.postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
+      postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
   });
   return activationSnapshot(input.cwd, bindings);
 }
@@ -445,7 +447,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       controller,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
-    self.postMessage({ type: 'toolchain-command-started', id: request.id });
+    postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let unsettled = false;
     let release: (() => void) | undefined;
@@ -476,7 +478,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         cancelTwins: async () => twins?.cancel(),
         onOutput(chunk, stream) {
-          self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
+          postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
@@ -625,7 +627,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   self.addEventListener('message', onToolchainMessage);
   void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
-    self.postMessage({
+    postMessage({
       type: 'toolchain-ready',
       protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend,
@@ -640,7 +642,7 @@ function installToolchainCloseSignal() {
   const close = (error?: SerializedRuntimeError): void => {
     if (!signalled) {
       signalled = true;
-      self.postMessage({
+      postMessage({
         type: 'toolchain-terminal',
         reason: 'closed',
         ...(error === undefined ? {} : { error }),

@@ -3,14 +3,13 @@
  * realm runs registers a hook, and only a kernel Worker holds the bootstrap that calls them.
  */
 
+import { hostGlobals } from '@riftydev/io/internal/primitives';
 import type { WorkerSpawnSpec } from './worker-entry.ts';
-
-declare const WorkerGlobalScope: unknown;
 
 /** A dedicated Worker: has `postMessage`, lacks `window`. A Service or shared Worker has no parent. */
 export const isDedicatedWorker =
-  typeof WorkerGlobalScope !== 'undefined' &&
-  typeof (globalThis as { postMessage?: unknown }).postMessage === 'function' &&
+  hostGlobals().WorkerGlobalScope !== undefined &&
+  typeof hostGlobals().postMessage === 'function' &&
   typeof (globalThis as { window?: unknown }).window === 'undefined';
 
 /**

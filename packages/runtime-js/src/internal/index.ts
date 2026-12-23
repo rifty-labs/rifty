@@ -55,6 +55,7 @@ export {
 export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
+export { hideBrowserGlobals } from './browser-globals.ts';
 export { markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';

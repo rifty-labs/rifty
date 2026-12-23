@@ -131,6 +131,7 @@ export {
   inheritedGuestMaxCpus,
   validateGuestMaxCpus,
 } from './guest-max-cpus.ts';
+export { hostGlobals, parkHostGlobals, type HostGlobals } from './host-globals.ts';
 export {
   inheritPageHeapSizeLimit,
   inheritedPageHeapSizeLimit,

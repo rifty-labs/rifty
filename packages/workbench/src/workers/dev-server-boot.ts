@@ -10,7 +10,7 @@
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { Console } from '@riftydev/runtime-js/builtins/console';
 import { __setCreateRequireImpl } from '@riftydev/runtime-js/builtins/module';
-import { createModuleLoader } from '@riftydev/runtime-js/internal';
+import { createModuleLoader, hideBrowserGlobals } from '@riftydev/runtime-js/internal';
 import { dirname, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import type { DevServerHandle } from './dev-server-controller.ts';
@@ -60,6 +60,7 @@ async function bootNodeServer(
 
   // `cfg` carries guest paths (ADR-0531): the entry as `pwd`/diagnostics name it.
   log(`[workbench/worker] starting server ${cfg.entryPath} on port ${cfg.port}…\n`);
+  hideBrowserGlobals();
   await loader.import(cfg.entryPath, `${cfg.root}/__entry__.mjs`);
   await waitForListeningPort(cfg.port, 10_000);
   log(`[workbench/worker] server is listening on internal port ${cfg.port}\n`);

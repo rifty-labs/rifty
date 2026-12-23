@@ -1,0 +1,1 @@
+- Programs of the Workbench and of the no-COI toolchain see Node's global names only; a `bootNodeServer` server too. ADR-0634.

@@ -5,6 +5,7 @@
  * re-exported via `src/index.ts`: callers outside the kernel treat the
  * Worker boundary as opaque.
  */
+import { hostGlobals } from '@riftydev/io/internal/primitives';
 
 /**
  * Structural subset of DOM `Worker` that `spawnKernelWorker` touches.
@@ -40,5 +41,6 @@ export function clearWorkerFactoryForTests(): void {
  */
 export function makeKernelWorker(url: string | URL): WorkerLike {
   if (workerFactoryForTests !== null) return workerFactoryForTests(url);
+  const Worker = hostGlobals().Worker as typeof globalThis.Worker;
   return new Worker(url, { type: 'module' }) as unknown as WorkerLike;
 }

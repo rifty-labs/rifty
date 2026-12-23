@@ -12,6 +12,7 @@ import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
+import { hideBrowserGlobals } from './internal/browser-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
 import { installRealmStackHook } from './internal/error-stack-hook.ts';
 import { installMessagePortReference } from './internal/message-port-ref.ts';
@@ -59,19 +60,22 @@ export function createRuntimeProgram(): RuntimeProgram {
   const loader = createModuleLoader(syncMirror(), { cwd: '/' });
   setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
 
+  const postMessage = self.postMessage.bind(self);
+  hideBrowserGlobals();
+
   // Canonical home is `__rifty.require`/`__rifty.import`; also mirrored onto
-  // `self.require`/`self.__riftyImport` for Node-style REPL ergonomics (M2 e2e).
+  // `globalThis.require`/`globalThis.__riftyImport` for Node-style REPL ergonomics (M2 e2e).
   const replRequire = (specifier: string): unknown => loader.require(specifier, '/__repl__.js');
   const replImport = (specifier: string): Promise<unknown> =>
     loader.import(specifier, '/__repl__.js');
   publishRuntimeGlobal('require', replRequire);
   publishRuntimeGlobal('import', replImport);
-  (self as unknown as { require: typeof replRequire }).require = replRequire;
-  (self as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
+  (globalThis as unknown as { require: typeof replRequire }).require = replRequire;
+  (globalThis as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
 
   // Node's global console over the realm's stdout/stderr messages: what runs a program, which
   // ready never waits for (ADR-0620), installs it before the program's first line.
-  const post = (message: WorkerMessage) => self.postMessage(message);
+  const post = (message: WorkerMessage) => postMessage(message);
   installConsole({
     stdout: (chunk) => post({ type: 'stdout', chunk }),
     stderr: (chunk) => post({ type: 'stderr', chunk }),

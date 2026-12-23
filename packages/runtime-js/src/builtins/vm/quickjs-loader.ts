@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost, hostGlobals } from '@riftydev/io';
 /**
  * QuickJS-WASM engine loader for the `vm.*` sandbox membrane.
  *
@@ -81,16 +81,9 @@ function getConfiguredQuickjsWasmUrl(): string | undefined {
 function isNativeNodeRuntime(): boolean {
   const g = globalThis as {
     readonly window?: unknown;
-    readonly WorkerGlobalScope?: unknown;
-    readonly importScripts?: unknown;
   };
-  if (
-    typeof g.window !== 'undefined' ||
-    typeof g.WorkerGlobalScope !== 'undefined' ||
-    typeof g.importScripts === 'function'
-  ) {
+  if (typeof g.window !== 'undefined' || hostGlobals().WorkerGlobalScope !== undefined)
     return false;
-  }
   if (typeof process === 'undefined') return false;
   const versions = (process as { versions?: Record<string, string | undefined> }).versions;
   return typeof versions?.node === 'string';

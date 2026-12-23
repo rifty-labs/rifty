@@ -1,0 +1,1 @@
+- `hostGlobals()`/`parkHostGlobals()` (`internal/primitives`): the Worker globals rifty reads after a guest realm has lost them. ADR-0634.

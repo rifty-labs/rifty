@@ -12,6 +12,7 @@
  * (ADR-0039 — Node-API-free); the playground reads the `RIFTY_FALLBACK_NO_SAB`
  * override and passes the result via `forceFallback`.
  */
+import { hostGlobals } from '@riftydev/io/internal/primitives';
 
 type IpcMode = 'sab' | 'same-realm-fallback';
 
@@ -20,8 +21,7 @@ type IpcMode = 'sab' | 'same-realm-fallback';
  * (cross-origin isolated AND has SharedArrayBuffer + Atomics.waitAsync).
  */
 export function isSabIpcSupported(): boolean {
-  const g = globalThis as typeof globalThis & { crossOriginIsolated?: boolean };
-  if (g.crossOriginIsolated !== true) return false;
+  if (hostGlobals().crossOriginIsolated !== true) return false;
   if (typeof SharedArrayBuffer !== 'function') return false;
   // `Atomics.waitAsync` ships in ES2024 but lib target is ES2023 — probe via
   // structural cast rather than the typed name.

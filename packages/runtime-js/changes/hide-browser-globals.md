@@ -1,0 +1,1 @@
+- A program in a Worker sees Node v24.16.0's global names only: `XMLHttpRequest`, `Worker`, `importScripts`, `self`, `location`, `indexedDB`, `postMessage`, `addEventListener` and the browser's other globals are gone, so axios and other packages that look for them take their Node branch. `DOMMatrix`, `ImageData`, `Path2D` and `close` stay. ADR-0634.

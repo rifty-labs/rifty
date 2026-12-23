@@ -2,6 +2,7 @@ import {
   EventEmitter,
   type Readable,
   type Writable,
+  hostGlobals,
   inheritedPageHeapSizeLimit,
   retireEventEmitterListeners,
 } from '@riftydev/io';
@@ -76,6 +77,7 @@ export function spawnNoCoiChild(
           }
           let worker: Worker;
           try {
+            const Worker = hostGlobals().Worker as typeof globalThis.Worker;
             worker = new Worker(transport.workerUrl, { type: 'module', name: NO_COI_CHILD_NAME });
           } catch (error) {
             closePorts();

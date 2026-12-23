@@ -255,11 +255,12 @@ async function buildSet(
     );
     // The owner's buffer after built, before dispose ends the owner.
     const ownerRealm = await workers[0]?.evaluate(() => {
-      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
-      const timeline = native?.get?.call(self) as Performance;
+      // WorkerGlobalScope.prototype: a guest realm has not the name (ADR-0634).
+      const scope = Object.getPrototypeOf(Object.getPrototypeOf(globalThis));
+      const native = Object.getOwnPropertyDescriptor(scope, 'performance');
+      const timeline = native?.get?.call(globalThis) as Performance;
       const entries = timeline.getEntriesByType('resource');
       return {
-        name: self.name,
         requested: entries.map((entry) => entry.name),
         startTimes: entries.map((entry) => entry.startTime),
         // The worker's mark once the owner's static graph has loaded, before it starts.
@@ -279,7 +280,6 @@ async function buildSet(
   expect(result.dist).toEqual(set.node.dist);
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
 
-  expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
   const owner = (ownerRealm?.requested ?? []).map(repoPath);
   const pagePaths = result.page.map(repoPath);
   const wirePaths = wire.map(repoPath);

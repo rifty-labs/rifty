@@ -43,7 +43,7 @@ type NpmProject = ReturnType<typeof npmProject>;
 // Declared residuals: no `process.getBuiltinModule` (backlog:
 // runtime-js/process-module-loader-surface), so pdfjs warns and never loads
 // `@napi-rs/canvas`; it then finds the guest's browser `DOMMatrix`/`Path2D`
-// (Node: undefined; backlog: runtime-js/guest-browser-only-globals) and needs no polyfill.
+// (Node: undefined; kept, ADR-0634) and needs no polyfill.
 const NO_GET_BUILTIN_MODULE =
   'Warning: Cannot access the `require` function: "TypeError: process.getBuiltinModule is not a function".\n';
 

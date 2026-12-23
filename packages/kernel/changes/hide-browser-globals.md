@@ -1,0 +1,1 @@
+- Reads `Worker`, `WorkerGlobalScope`, `location` and `crossOriginIsolated` through io's `hostGlobals()`: a guest realm no longer has them. ADR-0634.

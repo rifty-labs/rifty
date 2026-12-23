@@ -77,7 +77,7 @@ not warn. Code reading of pdfjs-dist@6.5.438 `node_utils` (not observed by the
 spec): the warning means `createRequire` via `getBuiltinModule` failed, so
 `@napi-rs/canvas` is never loaded. The extracted text
 is byte-equal; rifty needs no polyfill only because the guest exposes the
-browser `DOMMatrix`/`Path2D` (`runtime-js/guest-browser-only-globals`). `tests/no-coi/no-coi-pdf-text.spec.ts`
+browser `DOMMatrix`/`Path2D` (kept: ADR-0634). `tests/no-coi/no-coi-pdf-text.spec.ts`
 pins the line as a declared residual (`NO_GET_BUILTIN_MODULE`; green locally on
 Chromium against Node v24.16.0); kill: when `getBuiltinModule` lands, drop it
 from the expected stderr. Next blockers on the same Node path (scratch no-COI

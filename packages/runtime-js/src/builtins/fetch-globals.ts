@@ -4,7 +4,13 @@
  * the streaming-Wasm ceiling (ADR-0541). The globals themselves are the composition's: Node's
  * (`fetch/install.ts`) or their absence (`fetchAbsent`, `@riftydev/io`).
  */
-import { HOST_FETCH, NotImplementedError, bindHostFetch, registerBuiltins } from '@riftydev/io';
+import {
+  HOST_FETCH,
+  NotImplementedError,
+  bindHostFetch,
+  hostGlobals,
+  registerBuiltins,
+} from '@riftydev/io';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { installWebStreams } from '../internal/web-stream-transfer.ts';
 import { baseBuiltins } from './groups/base.ts';
@@ -31,7 +37,7 @@ export function installFetchGlobals(part: NodeFetch, target: FetchTarget = globa
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
-  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
+  if (target === globalThis && hostGlobals().WorkerGlobalScope !== undefined) {
     registerBuiltins([baseBuiltins]);
     // Captures the host's `Response` for rifty's own resource I/O before `part` replaces it.
     installWebStreams(streamWeb);

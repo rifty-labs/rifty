@@ -20,6 +20,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
+import { hideBrowserGlobals } from '../internal/browser-globals.ts';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources } from '../internal/pending-imports.ts';
@@ -251,6 +252,7 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
+  hideBrowserGlobals();
   refreshRuntimeJsProcessBuiltin();
   installPerformance();
   // A reused in-process process (no-COI) starts without a previous run's main.

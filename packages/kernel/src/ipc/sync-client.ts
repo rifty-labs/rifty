@@ -10,7 +10,7 @@
  * surface that at construction rather than fall through to the in-realm path.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, hostGlobals } from '@riftydev/io/internal/primitives';
 import type { SabRing } from './sab-ring.ts';
 import { type SyncRpcReply, decodeReply, encodeBinaryRequest, encodeRequest } from './sync-rpc.ts';
 
@@ -138,13 +138,8 @@ function withCallContext(
  * predicate in `worker-entry.ts`.
  */
 function isWorkerRealm(): boolean {
-  const g = globalThis as unknown as {
-    WorkerGlobalScope?: unknown;
-    postMessage?: unknown;
-    window?: unknown;
-  };
-  if (typeof g.WorkerGlobalScope === 'undefined') return false;
-  if (typeof g.postMessage !== 'function') return false;
-  if (typeof g.window !== 'undefined') return false;
-  return true;
+  const host = hostGlobals();
+  if (host.WorkerGlobalScope === undefined) return false;
+  if (typeof host.postMessage !== 'function') return false;
+  return typeof (globalThis as { window?: unknown }).window === 'undefined';
 }

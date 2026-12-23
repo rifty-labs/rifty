@@ -1277,7 +1277,7 @@ test('actual Worker close emits one runtime exit event and settles pending work'
         if (event.type === 'exit') events.push(event);
       });
       const pending = sandbox.runtime.eval('await new Promise(() => {})');
-      void sandbox.runtime.eval('self.close()').catch(() => {});
+      void sandbox.runtime.eval('close()').catch(() => {});
       let failure: unknown;
       try {
         await pending;

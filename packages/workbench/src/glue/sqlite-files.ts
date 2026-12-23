@@ -1,3 +1,4 @@
+import { hostGlobals } from '@riftydev/io/internal/primitives';
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
 import { FS_METHODS } from '@riftydev/runtime-js/internal';
@@ -16,7 +17,7 @@ export function installSqliteFiles(
   publicRoot?: string,
   originalNpm = false,
 ) {
-  if (!globalThis.crossOriginIsolated) return;
+  if (!hostGlobals().crossOriginIsolated) return;
   const layout =
     remoteFsRoot && publicRoot
       ? createGuestLayout(publicRoot, remoteFsRoot, originalNpm)

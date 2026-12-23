@@ -56,6 +56,14 @@ export async function provePackedVmSelection(root, report) {
                       ),
                     )
                   : url;
+              // What each toolchain Worker starts with: a guest cannot read it (ADR-0634).
+              const metadata = [];
+              globalThis.Worker = new Proxy(Worker, {
+                construct(target, args) {
+                  metadata.push({ workerName: args[1]?.name, workerUrl: String(args[0]) });
+                  return Reflect.construct(target, args);
+                },
+              });
               const sandbox = await createSandbox({
                 requireCrossOriginIsolation: false,
                 skipServiceWorker: true,
@@ -64,7 +72,6 @@ export async function provePackedVmSelection(root, report) {
               });
               try {
                 const outputs = [];
-                const metadata = [];
                 let current = '';
                 sandbox.runtime.on((event) => {
                   if (event.type === 'stdout') current += event.chunk;
@@ -75,11 +82,6 @@ export async function provePackedVmSelection(root, report) {
                   const result = await sandbox.runtime.eval(program);
                   if (!result.ok) throw new Error(JSON.stringify(result));
                   outputs.push(JSON.parse(current.trim()));
-                  current = '';
-                  await sandbox.runtime.eval(
-                    'console.log(JSON.stringify({workerName:globalThis.name,workerUrl:globalThis.location.href}));void 0',
-                  );
-                  metadata.push(JSON.parse(current.trim()));
                 }
                 return {
                   outputs,
