@@ -86,16 +86,16 @@ export function npmMount(store: FsSync, image: FsSync, base = '') {
     },
     // Both stores name the destination on a missing parent. Only that miss precedes
     // creation: source, claim and backend refusals must leave the prefix virtual.
-    create(path: string, apply: () => void) {
+    create<T>(path: string, apply: () => T): T {
       try {
-        apply();
+        return apply();
       } catch (error) {
         if (!(error instanceof VfsError && error.code === 'ENOENT' && error.path === path))
           throw error;
         const dir = parents.has(path) ? path : dirname(path);
         if (!virtual(dir)) throw error;
         store.mkdirSync(dir, { recursive: true });
-        apply();
+        return apply();
       }
     },
     protect(path: string, destructive: boolean) {

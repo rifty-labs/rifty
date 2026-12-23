@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import type { OpenFile } from './fs-sync.ts';
 import { isCrswapArtifactName } from './opfs-errors.ts';
 import {
   DEFAULT_DIR_MODE,
@@ -20,6 +21,10 @@ export class OpfsPreloadError extends Error {
 }
 
 export interface IndexEntry {
+  /** Set by the first open, kept by a rename. */
+  path?: string;
+  /** An opened entry with no name left: the file itself (`open-file/opfs.ts`). */
+  unlinked?: OpenFile;
   readonly metadata: StatMetadata;
   readonly kind: 'file' | 'dir' | 'link';
   /** Permission bits (a link's: 0o777). */

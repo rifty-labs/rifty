@@ -503,7 +503,7 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // Pinned: an fd is a path (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-replaced-fd',
     files: { 'main.js': cpReplacedFd },
     argv: ['main.js'],
@@ -702,7 +702,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // Pinned: the fd table is the realm's (ADR-0576).
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
     name: 'fs-cp-other-process',
     files: { 'main.js': cpOtherProcess },
     argv: ['main.js'],

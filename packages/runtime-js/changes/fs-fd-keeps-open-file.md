@@ -1,0 +1,2 @@
+- A file descriptor, a `FileHandle` and a stream keep the file they opened after `rename`, `unlink`, an atomic replace or a removed directory, as in Node. Before, the next call was `ENOENT`, or read and overwrote another file put at the path. `fstat` of an unlinked file has `nlink` 0.
+- `fs.openSync` answers `EMFILE` at 524 288 open descriptors; a same-realm child's descriptors close at its end.

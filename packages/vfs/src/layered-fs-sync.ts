@@ -18,9 +18,10 @@
  * since it was materialized is untouched without a look. So a call that fails, or is undone,
  * leaves nothing behind, and reading never changes the state.
  */
-import type { FsSync } from './fs-sync.ts';
-import { type DirNode, FileNode, MemoryBackend, type Node } from './memory-backend.ts';
+import type { FsSync, OpenFile } from './fs-sync.ts';
+import { type DirNode, FileNode, MemoryBackend, type Node, place } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
+import { OpenNode } from './open-file/node.ts';
 import { normalizeAbsolute } from './path.ts';
 import { type FsStat, createStatMetadata } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
@@ -154,9 +155,8 @@ export class LayeredFsSync implements FsSync {
     const low = this.#origin.get(dir) as string;
     for (const name of this.#lower.children(low)) {
       const path = join(low, name);
-      dir.children.set(name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
+      place(dir, name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
     }
-    dir.sortedDirents = null;
   }
   /** Every existing directory above `p` materialized, `/` always; each handed to `visit`. */
   #touch(p: string, visit?: (dir: DirNode) => void): void {
@@ -206,6 +206,15 @@ export class LayeredFsSync implements FsSync {
   }
 
   // ---- FsSync: reads change nothing; a mutating call marks before it reaches the upper ----
+  openFileSync(path: string): OpenFile {
+    const node = this.#backend.open(this.#self(path));
+    // A write by handle passes no path: the directories above the file are looked at all the same.
+    const mark = () => {
+      for (let at: Node | undefined = node; at !== undefined; at = at.parent)
+        if (at.kind === 'dir') this.#dirty.add(at);
+    };
+    return new OpenNode(node, () => this.#backend.pathOf(node), mark);
+  }
   existsSync(path: string): boolean {
     return this.#upper.existsSync(this.#at(path));
   }
@@ -387,7 +396,7 @@ export class LayeredFsSync implements FsSync {
       }
     }
   }
-  /** A run boundary: an untouched directory is lazy again, so what was only read is not held. */
+  /** A run boundary, no file open: an untouched directory is lazy again, so what was only read is not held. */
   forgetReads(): void {
     const judged = this.#judge();
     const stack: DirNode[] = [this.#backend.root];
@@ -430,8 +439,7 @@ export class LayeredFsSync implements FsSync {
       const parent = L.#backend.resolve(parentOf(r.path));
       const name = r.path.slice(r.path.lastIndexOf('/') + 1);
       if (parent?.kind !== 'dir' || L.#origin.has(parent) || parent.children.has(name)) return null;
-      parent.children.set(name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
-      parent.sortedDirents = null;
+      place(parent, name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
     }
     for (const p of paths) {
       const st = explicit.lstatSync(p);

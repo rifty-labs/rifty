@@ -11,7 +11,8 @@
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
-import { type FsSync, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { type FsSync, type OpenFile, assertWriteRange, sliceReadRange } from './fs-sync.ts';
+import { openEntry, unlinkEntry } from './open-file/opfs.ts';
 import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
@@ -341,6 +342,7 @@ export class OpfsFsSync implements FsSync {
       this.handles.delete(path);
     }
     if (entry.kind === 'link') this.links--;
+    unlinkEntry(entry, this.content.get(path), this.times.get(path));
     this.index.delete(path);
     this.times.delete(path);
     // Drop cached content (ADR-0072) so a re-created path can't read stale
@@ -423,6 +425,11 @@ export class OpfsFsSync implements FsSync {
       }
     }
     return entry !== undefined;
+  }
+
+  openFileSync(path: string): OpenFile {
+    this.statSync(path);
+    return openEntry(this, this.index, normalizeAbsolute(path));
   }
 
   /** Index entries that are links: a miss looks for one above it only while any exist. */
@@ -530,24 +537,23 @@ export class OpfsFsSync implements FsSync {
   /** `bytes` become the file's content: times, index, the parent's dirents, then the write-through. */
   private stampContent(normalized: string, bytes: Uint8Array, mode?: number): void {
     this.content.set(normalized, bytes);
-    const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
     const now = Date.now();
-    const previousMtime = previousTimes?.mtime ?? 0;
-    const mtime = now <= previousMtime ? previousMtime + 1 : now;
+    const mtime = Math.max(now, (previousTimes?.mtime ?? 0) + 1);
     this.times.set(normalized, { atime: previousTimes?.atime ?? now, mtime });
     const previous = this.index.get(normalized);
-    const metadata = previous?.metadata ?? createStatMetadata(now);
-    metadata.ctime = now;
-    const kept = previous?.mode ?? (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS;
-    this.index.set(normalized, { kind: 'file', size: bytes.byteLength, mode: kept, metadata });
-    if (!wasKnown) {
-      this.attachChild(normalized); // attachChild invalidates the parent cache
+    if (previous) {
+      // The same entry, its mode kept: an open file sees the write.
+      previous.size = bytes.byteLength;
+      previous.metadata.ctime = now;
     } else {
-      // Already a known child: attachChild is skipped, but a parent cache may
-      // exist, so drop it conservatively on every overwrite.
-      const parentEntry = this.index.get(dirnameNormalized(normalized));
-      if (parentEntry?.kind === 'dir') parentEntry.sortedDirents = null;
+      this.index.set(normalized, {
+        kind: 'file',
+        size: bytes.byteLength,
+        mode: (mode ?? DEFAULT_FILE_MODE) & PERMISSION_BITS,
+        metadata: createStatMetadata(now),
+      });
+      this.attachChild(normalized);
     }
     this.enqueueWriteThrough(normalized, bytes);
   }
@@ -1079,6 +1085,7 @@ export class OpfsFsSync implements FsSync {
       if (entry) {
         this.index.set(newP, entry);
         this.index.delete(oldP);
+        entry.path &&= newP;
         if (entry.kind === 'dir') dirCreates.add(newP);
         if (entry.kind === 'link') linkMoves.add(newP);
       }

@@ -505,6 +505,9 @@ describe('Shell — redirect write failure surfaces loudly', () => {
     // shell must surface this as a non-zero exit + clear stderr line, not
     // silently swallow it.
     const failing: FsSync = {
+      openFileSync: () => {
+        throw new Error('no open');
+      },
       existsSync: () => false,
       readFileBytesSync: () => {
         throw new Error('no read');
@@ -648,6 +651,9 @@ describe('Shell — onChunk streaming writer', () => {
     // Redirect failure goes onto stderr; onChunk subscribers should see it
     // as a live stderr chunk, not only via the returned blob.
     const failing: FsSync = {
+      openFileSync: () => {
+        throw new Error('no open');
+      },
       existsSync: () => false,
       readFileBytesSync: () => {
         throw new Error('no read');

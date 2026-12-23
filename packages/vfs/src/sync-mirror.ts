@@ -16,14 +16,15 @@ import type { FsStat } from './stat-metadata.ts';
  * into an instance for a backend.
  */
 
-import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
+import { type FsSync, type OpenFile, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
+import { OpenNode } from './open-file/node.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 
-export type { FsSync };
+export type { FsSync, OpenFile };
 
 /** An entry of {@link MemoryFsSync.describe}: `LayeredFsSync.describe`'s explicit nodes, a directory naming its children. */
 export type MemoryNode =
@@ -59,6 +60,11 @@ export class MemoryFsSync implements FsSync {
 
   constructor(backend?: MemoryBackend) {
     this.#backend = backend ?? new MemoryBackend();
+  }
+
+  openFileSync(path: string): OpenFile {
+    const node = this.#backend.open(normalizeAbsolute(path));
+    return new OpenNode(node, () => this.#backend.pathOf(node));
   }
 
   existsSync(path: string): boolean {

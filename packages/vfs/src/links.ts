@@ -10,7 +10,7 @@
  * that realm's namespace (a guest path in a guest, wherever the store lives).
  */
 import { NotImplementedError, VfsError } from './errors.ts';
-import type { FsSync } from './fs-sync.ts';
+import type { FsSync, OpenFile } from './fs-sync.ts';
 import { type AskedPath, dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { type FsStat, LINK_HOPS } from './stat-metadata.ts';
 import type { Vfs, VfsDirent, VfsStat } from './types.ts';
@@ -559,6 +559,9 @@ export class LinkResolvingFsSync implements FsSync {
     };
   }
 
+  openFileSync(path: string): OpenFile {
+    return this.#one(path, (p) => this.store.openFileSync(p));
+  }
   existsSync(path: string): boolean {
     try {
       return this.#one(path, (p) => this.store.existsSync(p));

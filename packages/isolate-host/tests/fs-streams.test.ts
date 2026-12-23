@@ -19,7 +19,6 @@ import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import { closureFiles } from './closure-files.ts';
 import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
-import openFile from './fs-stream-open-file.json' with { type: 'json' };
 import { smallArtifact } from './small-template.ts';
 import { nodeRun } from './support.ts';
 
@@ -38,7 +37,7 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const STDIN = 'runtime-js/process-stdin-no-input-never-ends';
 const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
-const OPEN_FILE = 'runtime-js/fs-fd-keeps-the-opened-file';
+const CP_IDENTITY = 'runtime-js/fs-cp-replaced-file-identity';
 const SYNC_FLAGS = 'ADR-0153: O_SYNC is a loud gap';
 const FLAGS = 'runtime-js/fs-js-layer-from-node-sources (open flags)';
 
@@ -269,48 +268,12 @@ describe('the classes', () => {
   });
 });
 
-/** A change after which the path holds no file, and one after which it holds another. */
-const GONE = ['unlink', 'renameAway', 'rmDir', 'renameDir'];
-const REPLACED = [
-  'unlinkRecreate',
-  'renameAwayRecreate',
-  'renameOver',
-  'renameDirRecreate',
-  'unlinkDirectory',
-];
 const CP = ['cpOver', 'cpOverTimes', 'cpOverPromise'];
-/** A differing row is loud, by its change's gap. */
-function loud(row: string, value: string): string {
-  const change = row.slice(row.lastIndexOf(' ') + 1);
-  expect([...GONE, ...REPLACED, ...CP], `${row}: ${OPEN_FILE}`).toContain(change);
-  // No file there, another file, or one a `cp` replaced: the descriptor lost its file (`fs-fd.ts`).
-  const gap = 'ENOENT';
-  expect(value, row).toMatch(new RegExp(`(?:error|threw) ${gap};`));
-  return change;
-}
 describe('a descriptor whose file is changed under it', () => {
   const text = fixture('open-file');
-  it('in place: Node’s; no file there, or another: ENOENT', { timeout: 120_000 }, async () => {
-    // TODO(backlog: runtime-js/fs-fd-keeps-the-opened-file)
-    const { n, h } = await columns({ text, turns: true, rows: 272 });
-    const diff = differing(n, h);
-    // Whole: what was read or landed before the change, and the directory after.
-    expect(Object.fromEntries(diff.map(({ row, here: value }) => [row, value]))).toEqual(openFile);
-    expect([...new Set(diff.map(({ row, here: v }) => loud(row, v)))].sort()).toEqual(
-      [...GONE, ...REPLACED].sort(),
-    );
-    for (const { row, node, here: value } of diff) {
-      const [got = ''] = value.split(/ ?(?:error|threw) /);
-      if (row.startsWith('read stream')) expect(node.startsWith(got), row).toBe(true);
-      // The other file is untouched, as in Node (the whole directory: the pin).
-      const other = row.endsWith('unlinkDirectory') ? ' f/' : ' f=bbbb';
-      if (REPLACED.some((change) => row.endsWith(` ${change}`)))
-        expect([value, node], row).toEqual([
-          expect.stringContaining(other),
-          expect.stringContaining(other),
-        ]);
-    }
-  });
+  it('every change at every moment: the descriptor keeps its file', { timeout: 120_000 }, () =>
+    check({ text, turns: true, rows: 272 }),
+  );
   it('a file of a template layer: as one of the sandbox’s own', { timeout: 120_000 }, async () => {
     const rows = JSON.parse((await inNode(text, ['list'])).stdout) as string[];
     expect(rows).toHaveLength(320);
@@ -343,7 +306,8 @@ describe('a descriptor whose file is changed under it', () => {
     expect([...guest.keys()]).toEqual([...node.keys()]);
     expect(node.size).toBe(item.rows);
     for (const { row, node: value, here: h } of differing(node, guest)) {
-      loud(row, h);
+      // rifty's `cp` writes in place: the descriptor lost its file (`fs-fd.ts`), never the new one's bytes.
+      expect(h, `${row}: ${CP_IDENTITY}`).toMatch(/(?:error|threw) ENOENT;/);
       const f = (v: string) => / f=\S*/.exec(v)?.[0];
       expect(f(h), row).toBe(f(value));
     }
@@ -455,17 +419,7 @@ describe('repros', () => {
 
   // PR #437's parity case and PR #434's two, their programs with no clock (`<row>: <events>`).
   for (const [id, lines, pins] of [
-    [
-      'read-stream',
-      21,
-      [
-        {
-          owner: OPEN_FILE,
-          node: 'unlink-in-data: open:number | ready | data B4:abcd | exists=false | data B4:efgh | data B2:ij | end | close',
-          here: 'unlink-in-data: open:number | ready | data B4:abcd | exists=false | error:ENOENT:read | close',
-        },
-      ],
-    ],
+    ['read-stream', 21, []],
     ['read-stream-close', 42, []],
     ['write-stream-close', 27, []],
   ] as const)

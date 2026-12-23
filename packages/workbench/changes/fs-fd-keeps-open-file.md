@@ -1,0 +1,1 @@
+- Workbench and no-COI SDK guests' descriptors are files their owner holds: they survive a rename, an unlink and a replacement by any process, and close when the process exits or is killed. A read-only package's file opened by a guest refuses changes with `EROFS`.

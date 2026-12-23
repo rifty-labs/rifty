@@ -46,6 +46,9 @@ const subarray = uncurry(Uint8Array.prototype.subarray);
  */
 export class FileNode {
   readonly kind = 'file';
+  /** Where it was put last ({@link MemoryBackend.pathOf}). */
+  parent?: DirNode;
+  name?: string;
   #data: Uint8Array;
   /** `#data`'s backing (`#data` its prefix, zeros past it) while `#data` was never handed out. */
   #room: Uint8Array | undefined;
@@ -92,15 +95,37 @@ export class FileNode {
     setBytes(room, bytes, start);
     this.#data = subarray(room, 0, next);
     this.#room = room;
+    this.#written();
+    return end;
+  }
+  /** `bytes` in place of all of them, the file the same one; bytes read before stay as they were. */
+  replace(bytes: Uint8Array): void {
+    this.#data = bytes;
+    this.#room = undefined;
+    this.#written();
+  }
+  /** `ftruncate`: cut, or extended with zeros. */
+  truncate(size: number): void {
+    const bytes = new Uint8Array(size);
+    setBytes(bytes, subarray(this.#data, 0, Math.min(size, byteLength(this.#data))));
+    this.replace(bytes);
+  }
+  /**
+   * Strictly monotonic mtime: two writes within one clock tick must still bump it, else a same-size
+   * edit is invisible to an mtime-trusting stat cache (isomorphic-git's racy-clean index shortcut
+   * reports `git status` unchanged: silent data loss; ADR-0167).
+   */
+  #written(): void {
     const now = Date.now();
     this.mtime = now <= this.mtime ? this.mtime + 1 : now;
     this.metadata.ctime = now;
-    return end;
   }
 }
 type Dirent = { name: string; isFile: boolean; isDirectory: boolean; isSymbolicLink: boolean };
 export type DirNode = {
   kind: 'dir';
+  parent?: DirNode;
+  name?: string;
   metadata: StatMetadata;
   children: Map<string, Node>;
   mtime: number;
@@ -118,6 +143,8 @@ export type DirNode = {
 /** A symbolic link: its target text, verbatim; mode is always {@link LINK_MODE}. */
 export type LinkNode = {
   kind: 'link';
+  parent?: DirNode;
+  name?: string;
   target: string;
   mtime: number;
   atime: number;
@@ -126,6 +153,14 @@ export type LinkNode = {
 export type Node = FileNode | DirNode | LinkNode;
 
 const encoder = new TextEncoder();
+
+/** `node` is `dir`'s child `name`: the one way a node gets its place. */
+export function place(dir: DirNode, name: string, node: Node): void {
+  dir.children.set(name, node);
+  dir.sortedDirents = null;
+  node.parent = dir;
+  node.name = name;
+}
 
 function makeDir(mode = DEFAULT_DIR_MODE): DirNode {
   const now = Date.now();
@@ -159,8 +194,64 @@ export interface MemoryStat {
 
 const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
+export function statOf(node: Node): MemoryStat {
+  const common = { mtime: node.mtime, atime: node.atime, metadata: { ...node.metadata } };
+  if (node.kind === 'file') {
+    return {
+      isFile: true,
+      isDirectory: false,
+      isSymbolicLink: false,
+      size: node.size,
+      mode: node.mode,
+      nlink: 1,
+      ...common,
+    };
+  }
+  if (node.kind === 'link') {
+    return {
+      isFile: false,
+      isDirectory: false,
+      isSymbolicLink: true,
+      size: encoder.encode(node.target).byteLength,
+      mode: LINK_MODE,
+      nlink: 1,
+      ...common,
+    };
+  }
+  let dirs = 0;
+  for (const child of node.children.values()) if (child.kind === 'dir') dirs++;
+  return {
+    isFile: false,
+    isDirectory: true,
+    isSymbolicLink: false,
+    size: 0,
+    mode: node.mode,
+    nlink: 2 + dirs,
+    ...common,
+  };
+}
+
 export class MemoryBackend {
   readonly root: DirNode = makeDir();
+
+  /** The path `node` has now; `null`: none (removed, or a directory above it was). */
+  pathOf(node: Node): string | null {
+    let path = '';
+    for (let at: Node = node; at !== this.root; ) {
+      const { parent, name } = at;
+      if (parent === undefined || parent.children.get(name as string) !== at) return null;
+      path = `/${name}${path}`;
+      at = parent;
+    }
+    return path || '/';
+  }
+
+  /** The entry a following call at `path` acts on. */
+  open(path: string): FileNode | DirNode {
+    const node = this.followed(path);
+    if (!node) throw new VfsError('ENOENT', path);
+    return node;
+  }
 
   /** Lenient walk: `null` for a miss or a walk through a file; a link mid-path is `ELINK`. */
   resolve(path: string): Node | null {
@@ -242,25 +333,9 @@ export class MemoryBackend {
     const existing = parentNode.children.get(name);
     if (existing?.kind === 'link') throw linkAt(normalized);
     if (existing && existing.kind === 'dir') throw new VfsError('EISDIR', path);
-    const file = makeFile(bytes, mode);
-    if (existing?.kind === 'file') {
-      file.metadata = { ...existing.metadata, ctime: file.mtime };
-      file.atime = existing.atime;
-      // An existing file keeps its mode (open(2) applies `mode` only on create).
-      file.mode = existing.mode;
-    }
-    // Strictly-monotonic mtime on overwrite: two writes within one clock tick
-    // must still bump mtime, else a same-size content edit is invisible to an
-    // mtime-trusting stat cache — e.g. isomorphic-git's racy-clean index
-    // shortcut, which would silently report `git status`/`diff` as unchanged
-    // (silent data loss). See packages/git fs-adapter + ADR-0167.
-    if (existing && existing.kind === 'file' && file.mtime <= existing.mtime) {
-      file.mtime = existing.mtime + 1;
-    }
-    parentNode.children.set(name, file);
-    // Replacing a child node (even same name) can flip its dirent kind, so
-    // invalidate the dirent cache on every set (perf audit 2026-06-05).
-    parentNode.sortedDirents = null;
+    // The same file, its mode kept (open(2) applies `mode` only on create): an open one sees the write.
+    if (existing) existing.replace(bytes);
+    else place(parentNode, name, makeFile(bytes, mode));
     parentNode.mtime = Date.now();
   }
 
@@ -329,8 +404,7 @@ export class MemoryBackend {
           throw new VfsError('ENOENT', path);
         }
         const newDir = makeDir(options.mode);
-        node.children.set(part, newDir);
-        node.sortedDirents = null; // new child — invalidate dirent cache
+        place(node, part, newDir);
         node.mtime = Date.now();
         node = newDir;
         at = join(at, part);
@@ -391,53 +465,16 @@ export class MemoryBackend {
     parentNode.mtime = Date.now();
   }
 
-  private statOf(node: Node): MemoryStat {
-    const common = { mtime: node.mtime, atime: node.atime, metadata: { ...node.metadata } };
-    if (node.kind === 'file') {
-      return {
-        isFile: true,
-        isDirectory: false,
-        isSymbolicLink: false,
-        size: node.size,
-        mode: node.mode,
-        nlink: 1,
-        ...common,
-      };
-    }
-    if (node.kind === 'link') {
-      return {
-        isFile: false,
-        isDirectory: false,
-        isSymbolicLink: true,
-        size: encoder.encode(node.target).byteLength,
-        mode: LINK_MODE,
-        nlink: 1,
-        ...common,
-      };
-    }
-    let dirs = 0;
-    for (const child of node.children.values()) if (child.kind === 'dir') dirs++;
-    return {
-      isFile: false,
-      isDirectory: true,
-      isSymbolicLink: false,
-      size: 0,
-      mode: node.mode,
-      nlink: 2 + dirs,
-      ...common,
-    };
-  }
-
   stat(path: string): MemoryStat {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
-    return this.statOf(node);
+    return statOf(node);
   }
 
   lstat(path: string): MemoryStat {
     const node = this.resolveStrict(path);
     if (!node) throw new VfsError('ENOENT', path);
-    return this.statOf(node);
+    return statOf(node);
   }
 
   readlink(path: string): string {
@@ -453,14 +490,13 @@ export class MemoryBackend {
     const { dir, name } = this.parentOf(normalized, path);
     if (dir.children.has(name)) throw new VfsError('EEXIST', path);
     const now = Date.now();
-    dir.children.set(name, {
+    place(dir, name, {
       kind: 'link',
       target,
       mtime: now,
       atime: now,
       metadata: createStatMetadata(now),
     });
-    dir.sortedDirents = null;
     dir.mtime = now;
   }
 
@@ -566,14 +602,11 @@ export class MemoryBackend {
       if (srcNode.kind !== 'dir' && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
       if (srcNode.kind === 'dir' && dstNode.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
       if (dstNode.kind === 'dir' && dstNode.children.size > 0) throw new VfsError('ENOTEMPTY', dst);
-      dstParent.children.delete(dstName);
-      dstParent.sortedDirents = null;
     }
     // Move the live node reference — O(1) on the memory backend, mtime untouched.
     srcParent.children.delete(srcName);
     srcParent.sortedDirents = null;
-    dstParent.children.set(dstName, srcNode);
-    dstParent.sortedDirents = null;
+    place(dstParent, dstName, srcNode);
     const now = Date.now();
     srcParent.mtime = now;
     dstParent.mtime = now;

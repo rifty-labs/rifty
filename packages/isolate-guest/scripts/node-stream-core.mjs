@@ -16,11 +16,8 @@ const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
-const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
-const FS_FD_SYNC = `${ROOT}packages/runtime-js/src/builtins/fs-fd-sync.ts`;
 const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
 const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
-const OPEN_FILE = `${ROOT}packages/isolate-guest/src/guest/open-file.ts`;
 const GUEST_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-streams.ts`;
 
 const MARK = '__RIFTY_NODE_STREAM_CORE__';
@@ -35,21 +32,7 @@ function cut(text, anchor, where) {
   return parts;
 }
 
-/** Where `fs-fd-sync.ts` makes a descriptor's record. */
-const OPENED = '  fdTable.set(fd, {\n    path: real,\n';
-/** `fs-fd.ts`'s one point every operation on a descriptor's file passes, and its answer for a lost file. */
-const ON_FILE = "    if (record.replaced) throw new VfsError('ENOENT', record.path);\n";
-
-/** The record knows its file, not only its path (`open-file.ts`). */
-export const withOpenedFile = (text) =>
-  `${cut(text, OPENED, FS_FD_SYNC).join('  fdTable.set(fd, {\n    ino: inodeOf(real),\n    path: real,\n')}import { inodeOf } from '${OPEN_FILE}';\n`;
-/** A descriptor whose file is not at its path any more has lost it, as one a `cp` replaced. */
-export const withLostFile = (text) =>
-  `${cut(text, ON_FILE, FS_FD).join(`    if (lostItsFile(record)) record.replaced = true;\n${ON_FILE}`)}import { lostItsFile } from '${OPEN_FILE}';\n`;
-
 const LOADS = {
-  [FS_FD_SYNC]: (text) => ({ contents: withOpenedFile(text), loader: 'ts' }),
-  [FS_FD]: (text) => ({ contents: withLostFile(text), loader: 'ts' }),
   // The isolate's single process creates its core after setUp installed its globals.
   [STREAM]: () => ({
     contents: `

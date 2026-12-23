@@ -11,7 +11,6 @@ import { withSyscall } from './fs-errors.ts';
 import { readSync, writeSync } from './fs-fd-sync.ts';
 import { getFd, validatedFd } from './fs-fd.ts';
 import { ioTurn } from './fs-io-turn.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { byteLengthOf, bytesOf, isView } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
@@ -20,11 +19,11 @@ type Callback = (...args: unknown[]) => unknown;
 /** The store's durability for the fd's file: `undefined` = durable now; a promise = later. */
 function durability(fd: number, syscall: 'fsync' | 'fdatasync'): Promise<void> | undefined {
   const record = getFd(fd, syscall);
-  // Not `onFdFile`: a file gone from the fd's path still syncs in Node; the store drains anyway.
-  const later = withSyscall(syscall, record.path, () => syncMirror().syncFile(record.path));
+  // Not `onFdFile`: a file a `cp` replaced has nothing left to refuse.
+  const later = withSyscall(syscall, undefined, () => record.file.syncFile());
   // A store's later failure in Node's shape, named by the call (`EIO … fsync`).
   return later?.catch((error: unknown) =>
-    withSyscall(syscall, record.path, () => {
+    withSyscall(syscall, undefined, () => {
       throw error;
     }),
   );

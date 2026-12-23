@@ -46,7 +46,7 @@ function fchmodAt(fd: unknown, mode: unknown): () => void {
   return () => {
     const record = fdTable.get(n);
     if (!record) throw fsError('EBADF', undefined, 'fchmod');
-    onFdFile(record, 'fchmod', (path) => syncMirror().chmodSync(path, bits));
+    onFdFile(record, 'fchmod', (file) => file.chmodSync(bits));
   };
 }
 

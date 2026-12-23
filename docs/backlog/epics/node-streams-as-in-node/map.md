@@ -154,8 +154,8 @@ fs streams, split by side:
   merge adjacent. Ground: Node's core over rifty's fs classes gives false successes and hangs no accessor repair removes
   (#516's review; 262 hangs and 200 false successes of 4085 lifecycle cells). Stands on 8c-i, 1, 2, 4, 4b, 7; not on 4c, P
   (Workbench costs) nor 5 (`writev`/`fsync` are bound for these streams alone until it lands). The isolate rows of 9r and 9w
-  are its; the windows of §Regression risk close in the isolate with it. An fd whose file is replaced has lost it there, `ENOENT`
-  (`runtime-js/fs-fd-keeps-the-opened-file`). Stands on PR #520 (four bugs of the shared `fs` its streams reach). The manager,
+  are its; the windows of §Regression risk close in the isolate with it. An fd whose file is replaced had lost it there, `ENOENT`;
+  since ADR-FDX it keeps it, on every host. Stands on PR #520 (four bugs of the shared `fs` its streams reach). The manager,
   2026-12-05: it lands with 8c-i as one PR. → I4, I5, I7, I8 (isolate).
 
 The graph is derived from `results/ownership.txt` (`ownership.mjs`), not from this prose: a row with
@@ -300,7 +300,7 @@ Drafts that exist only on parked branches:
 - → 9r + 1: `fs-read-stream-utf16le-surrogate-split`; → 8: `stream-pipeline-callback-generator-stage`.
   These two live only in the local unpushed commit `397555c3d`.
 - 9-i (2026-12-01) ran every one of them, and both tables of PR #434 and PR #437, in the isolate as Node-oracle rows
-  (`isolate-host/tests/fixtures/fs-streams/{drafts,open-file,read-stream*,write-stream-close}.cjs`): Node's but the open-file rows.
+  (`isolate-host/tests/fixtures/fs-streams/{drafts,open-file,read-stream*,write-stream-close}.cjs`): Node's.
 - → outside (events): `events-listener-argument-validation`.
 
 ## Links
@@ -518,10 +518,7 @@ Each outcome must still be honest, never a silent truncation. Durability after `
 - Web adapters — settled: Node's `internal/webstreams/adapters` verbatim over the host globals
   (ADR-0575 §5). 13 of the 14 parity cases using them equal Node in product shape; the 14th
   (`writable-admission`) fails on `'UTF8'` (unit 2).
-- A read through an fd after unlink/rewrite of the file (Node keeps the inode; rifty's `FsSync`/`Vfs`
-  have no open-file handle) — probed in the isolate by 9-i: in place Node's, no file there `ENOENT`,
-  another file there `ENOENT` (the manager, 2026-12-01, 2026-12-06); the handle itself and the browser hosts:
-  `runtime-js/fs-fd-keeps-the-opened-file`, owner: agent.
+- A read through an fd after unlink/rewrite of the file — settled: Node's, by the store's open file (ADR-FDX).
 
 ## Out of scope
 

@@ -33,6 +33,7 @@ import {
   deferTickThenPool,
   unpooledCopy,
 } from '@riftydev/io';
+import type { OpenFile } from '@riftydev/vfs';
 import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
@@ -520,8 +521,8 @@ class FileWriteStream extends EventEmitter {
   private readonly defaultEncoding: string;
   /** True while open() runs — Node's write-dispatch boundary (see destroy). */
   private openTurn = false;
-  /** Resolved-at-open path — Node binds the fd at open; a later chdir must not retarget the file. */
-  private np: string | null = null;
+  /** The file, from the open on: a later chdir, rename or unlink does not retarget the stream. */
+  private file: OpenFile | null = null;
   /** Chunks not yet in the file, contiguous from {@link unflushedAt} (append: at the file's end). Not `pending`/`pos`: a field is a property a program reads, and those are Node's names. */
   private unflushed: Uint8Array[] = [];
   private unflushedAt = 0;
@@ -576,6 +577,7 @@ class FileWriteStream extends EventEmitter {
   private closeOnce(): void {
     if (this.closeEmitted) return;
     this.closeEmitted = true;
+    this.file?.closeSync();
     if (this.emitCloseOpt) this.emit('close');
   }
 
@@ -595,15 +597,12 @@ class FileWriteStream extends EventEmitter {
     try {
       // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
       openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
-      const np = resolvePath(this.path);
-      this.np = np;
+      this.file = syncMirror().openFileSync(resolvePath(this.path));
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];
       this.preOpen = null;
       for (const write of buffered) this.recordWrite(write.buf);
-      // The open binds the file a link names then: a link re-pointed later does not move it.
-      this.np = syncMirror().realpathSync(np);
       this.bufferedLength = 0;
       this.emit('open', 0);
       this.emit('ready');
@@ -755,7 +754,7 @@ class FileWriteStream extends EventEmitter {
   }
 
   /** One range write of the burst: its bytes, not the file's (ADR-0576 §2). */
-  private flushPending(np: string): void {
+  private flushPending(file: OpenFile): void {
     if (this.unflushed.length === 0) return;
     const joined = new Uint8Array(this.unflushed.reduce((n, chunk) => n + chunk.length, 0));
     let offset = 0;
@@ -764,7 +763,7 @@ class FileWriteStream extends EventEmitter {
       offset += chunk.length;
     }
     this.unflushed = [];
-    syncMirror().writeFileRangeSync(np, joined, this.flags.append ? null : this.unflushedAt);
+    file.writeRangeSync(joined, this.flags.append ? null : this.unflushedAt);
     this.unflushedAt += joined.length;
   }
 
@@ -796,12 +795,9 @@ class FileWriteStream extends EventEmitter {
   }
 
   private persist(): unknown | null {
-    // np bound at open (Node binds the fd there): persist never re-resolves,
-    // so a chdir mid-stream cannot retarget the file (review 2026-07-05).
-    const np = this.np;
-    if (np === null) return null;
+    if (this.file === null) return null;
     try {
-      this.flushPending(np);
+      this.flushPending(this.file);
       return null;
     } catch (err) {
       this.failed = true;

@@ -39,7 +39,28 @@ export const FS_METHODS = {
   chmod: 'fs.chmod',
   retainOwner: 'fs.retainOwner',
   lutimes: 'fs.lutimes',
+  open: 'fs.open',
+  fdRead: 'fs.fdRead',
+  fdWrite: 'fs.fdWrite',
+  fd: 'fs.fd',
 } as const;
+
+/** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-FDX). */
+export interface FsOpenRequest {
+  readonly path: string;
+  readonly closed: readonly number[];
+}
+export interface FsOpenReply {
+  readonly id: number;
+  readonly ino: number;
+}
+/** `fs.fd`: a call by handle that carries no file bytes. `fs.fdRead`/`fs.fdWrite`: the range bodies, the id as their path. */
+export type FsFdRequest = { readonly id: number } & (
+  | { readonly op: 'path' | 'stat' | 'sync' }
+  | { readonly op: 'truncate'; readonly size: number }
+  | { readonly op: 'utimes'; readonly atimeMs: number; readonly mtimeMs: number }
+  | { readonly op: 'chmod'; readonly mode: number }
+);
 
 export type FsStatShape = import('@riftydev/vfs').FsStat;
 

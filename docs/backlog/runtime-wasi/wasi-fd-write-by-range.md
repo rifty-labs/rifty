@@ -21,12 +21,10 @@ code, not run (`packages/runtime-wasi/src/syscalls/`):
   that does not grow the file writes into it in place — before `writeFileSync` runs, so also into the store's
   live cache. Once one fd grows the file (a new array) or another writer (node:fs, another fd) replaces it,
   the other fd's image is stale: its next write puts the old bytes back. Its reads are stale too.
-- Today's image is also what keeps an fd reading its file after an unlink (a later write recreates the path);
-  that fork is `runtime-js/fs-fd-keeps-the-opened-file` and the inode-bound fd question of
-  `vfs/fs-sync-fd-api-and-fsync-durability`.
+- Today's image is also what keeps an fd reading its file after an unlink; a later write recreates the path, or
+  overwrites the file put there. The store's open file (`FsSync.openFileSync`, ADR-FDX) is that file: the fork is closed.
 
 ## Question
 
-Should WASI fds stop keeping a per-fd image of their file, and what then answers an fd whose file was unlinked
-(the fork above)? Evidence first: a RED with two fds interleaved on one file, and a wasm guest's write loop
+WASI fds over `OpenFile`, as `node:fs`'s: no image. Evidence first: a RED with two fds interleaved on one file, and a wasm guest's write loop
 byte count at the `FsSync` seam.

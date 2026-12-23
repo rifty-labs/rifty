@@ -36,15 +36,22 @@ export function assertProjectCommand(
     throw Object.assign(new Error(`Command is prohibited: ${name}`), { code: 'EACCES' });
 }
 
-const callers = new Map<string, { callerPid: number }>();
+const callers = new Map<string, NoCoiCaller>();
+
+/** `detached` ends with the route: the top child's end, its descendants' (who share it) before it. */
+interface NoCoiCaller {
+  callerPid: number;
+  readonly detached: AbortSignal;
+}
 
 export function openNoCoiChildRoute(inherited: boolean): {
   transport: NoCoiChildTransport;
-  context: { callerPid: number };
+  context: NoCoiCaller;
   close(): void;
 } {
   const base = noCoiChildTransport();
-  const context = { callerPid: 0 };
+  const lifetime = new AbortController();
+  const context = { callerPid: 0, detached: lifetime.signal };
   if (inherited) return { transport: base, context, close() {} };
   const token = crypto.randomUUID();
   // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
@@ -56,6 +63,7 @@ export function openNoCoiChildRoute(inherited: boolean): {
     context,
     close: () => {
       callers.delete(token);
+      lifetime.abort();
     },
   };
 }

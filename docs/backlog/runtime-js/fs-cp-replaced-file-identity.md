@@ -16,7 +16,7 @@ every single file copied with `force` (`cpSync`, `promises.cp`), every overwritt
 `promises.cp` tree, of a `cpSync` tree with a `filter`. In place: `cpSync` of a directory without a
 `filter` (C++ walk), `copyFile*`.
 
-That unit did the loud half in the realm's fd table (`replacingFiles`, `fs-fd.ts`): once the store
+That unit did the loud half in the realm's fd table (`replacingFile`, `fs-fd.ts`): once the store
 is called, the held fds answer `ENOENT` permanently, never the new file (Decisions). Left, pinned beside
 Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.fault.test.ts`):
 
@@ -26,18 +26,13 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 | the old fd, same realm, sync and callback forms (`cpReplacedFd`) | the old bytes | `ENOENT` |
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` |
 | a copy the store refuses or fails (quota, a claim path's `EPERM`, a refused single file, a tree stopped midway, an owner that applied and then failed) | the fd keeps the old bytes (the files not reached: their fds) | every held fd `ENOENT` (main: kept reading the untouched file) |
-| an fd whose file was unlinked or renamed away before the copy | the old file | `ENOENT` (also for a `cpSync` tree without a filter, in place for existing files) |
 | an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` |
-| the file renamed back to the path after the copy | the fd is valid again | still `ENOENT`: the mark is permanent |
-| a source file that another process creates during the copy | its fd keeps the old file | the fd stays on the path: the new file |
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
 | a failed copy | has unlinked the destination | leaves the old file |
 
-Kill condition of these pins: fds bound to a file identity, not a path — the open-file handle owned by
-`vfs/fs-sync-fd-api-and-fsync-durability` (descriptors surviving unlink and replacement, every
-operation). This item is narrower: the `cp` destination's identity (`ino`, `birthtime`) on every store
-and the residue above; the cross-realm fd and the identical-bytes `ENOENT` close only with
-that owner.
+Since ADR-FDX an fd is the file, so every row here has one cause left: rifty's `cp` writes into the old file instead of
+making a new one. Kill condition: `cp` gives the destination a new identity on every store; the mark
+(`replacingFile`) and these pins then go.
 
 A spiked direction, run green over every store and dropped from that unit (a store-contract change):
 
@@ -53,12 +48,9 @@ A spiked direction, run green over every store and dropped from that unit (a sto
   no removal event), `InstallClaimFs`. Forwarders that pass the options on as they are:
   `LayeredFsSync`, `NoCoiProjectFs`, `ProjectTerminalFsSync`. An implementation that ignores `replace`
   is silently in place: it needs one shared suite.
-- The realm's fds could then be marked by a changed `ino`, exact also for a tree stopped midway.
+- Fds then keep the old file by themselves (ADR-FDX), another process's too.
 - Fault rows: a tree stopped midway, the owner failing before and after it applied, OPFS write-through
   quota (`persist report`), a claim in the source and in the target.
-
-Open: an fd of another realm stays on the new file unless each fd operation compares the `ino` (a
-round trip per call) or rifty gets open-file handles (ADR-0576's limit).
 
 Owner: runtime-js fs + vfs. Compat: `fs.md` «`cp` over an existing file». Dedup (2026-12-01): `cp`,
 «inode», «identity» in titles, `code:`, traps, ADR Declined concepts: no item.

@@ -45,6 +45,7 @@ export {
   mountedLinkRealm,
 } from '../links.ts';
 export { MemoryBackend } from '../memory-backend.ts';
+export { type OpenFileLayer, layeredFile, shownDirectory } from '../open-file/layer.ts';
 export {
   LayeredFsSync,
   type DescribedNode,
