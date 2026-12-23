@@ -66,6 +66,7 @@ import {
 } from './process-lifecycle-events.ts';
 
 const utf8 = new TextDecoder();
+const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 const reflectApplyPrimordial = Reflect.apply;
 const PromisePrimordial = Promise;
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
@@ -336,7 +337,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
-  const worker = startNodeProcess(opts.vfs, opts.cwd);
+  startNodeProcess(opts.vfs, opts.cwd);
   const options = nodeStartupOptions();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
@@ -455,9 +456,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           ...loaderOptions,
           vfs: opts.vfs,
           name: WORKER_EVAL,
-          explicitCommonJs: false,
+          explicitCommonJs: options.inputType === 'commonjs',
           imports: true,
-          compiler: await prepareNodeEvalCompiler(opts.source),
         })
       : undefined;
   const loader =
@@ -483,24 +483,33 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   };
   try {
     requirePreloads(loader, opts.cwd);
-    if (options.check && !worker) {
+    if (opts.kind === 'worker-eval') {
+      const { source } = opts;
+      const { inputType } = options;
+      // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
+      if (inputType?.endsWith('-typescript'))
+        throw new NotImplementedError('runtime-js.node-eval-typescript-context');
+      if (
+        inputType === 'module' ||
+        (inputType === undefined &&
+          !parsesAsJavaScriptScript(source) &&
+          detectJavaScriptKind(undefined, source, true) === 'esm')
+      )
+        throw evalModuleGap();
+      // No turn between the preloads and the program unless its compiler is still to load.
+      const preparation = prepareNodeEvalCompiler(source);
+      const compiler = preparation === undefined ? undefined : await preparation;
+      (evalRunner as NodeEvalScriptRunner).run(source, compiler);
+      return;
+    }
+    if (options.check) {
       if (options.inputType !== undefined) onEsm();
       const { id: path } = loader.resolver.resolve(opts.entryPath, {
         fromFile: opts.entryPath,
         esm: false,
       });
       const vfs = linkView(opts.vfs);
-      await checkNodeSyntax({ vfs, path }, utf8.decode(vfs.readFileBytesSync(path)));
-      return;
-    }
-    if (opts.kind === 'worker-eval') {
-      const { source } = opts;
-      if (
-        !parsesAsJavaScriptScript(source) &&
-        detectJavaScriptKind(undefined, source, true) === 'esm'
-      )
-        throw evalModuleGap();
-      (evalRunner as NodeEvalScriptRunner).run(source);
+      await checkNodeSyntax({ vfs, path }, utf8KeepingBom.decode(vfs.readFileBytesSync(path)));
       return;
     }
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {

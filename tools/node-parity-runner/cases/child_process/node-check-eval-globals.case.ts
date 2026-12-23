@@ -25,6 +25,15 @@ export default {
       'project/check/names.js': 'const a = 1,\n  bcd\n;',
       'project/check/pattern.mjs': 'export const { a, b: { c } };',
       'project/check/await.cjs': 'const f = () => {\n  await  fetch(1);\n};',
+      'project/check/using.cjs': 'const ok = 1;\nusing a;',
+      'project/check/lines.js': 'const {\n  a,\n  b\n};',
+      'project/check/crlf.js': 'foo();\r\nconst a = ;\r\n',
+      'project/check/tab.js': '\tconst a = ;',
+      'project/check/bom.js': '\uFEFFlet a = ;',
+      'project/check/bom-hashbang.ts': '\uFEFF#!/usr/bin/env node\nexport const a = 1;',
+      'project/check/broken/package.json': '{',
+      'project/check/broken/export.ts': 'export const a = 1',
+      'project/check/broken/export.mts': 'export const a = 1',
       'project/check/type.txt': 'x',
       'project/check/esm/package.json': '{"type":"module"}',
       'project/check/esm/bad.js': '#!/usr/bin/env node\nexport const a = 1; export const a = 2;',
@@ -50,7 +59,8 @@ export default {
   for (const file of ['ok.js', 'bad.js', 'bad.mjs', 'bad.json', 'ambiguous.js', 'tla.mjs',
     'await.mjs', 'import.mjs', 'end.mjs', 'esm/bad.js', 'esm', 'ok',
     'brace.js', 'object.cjs', 'call.js', 'list.js', 'value.js', 'extra.js', 'paren.js',
-    'names.js', 'pattern.mjs', 'await.cjs'])
+    'names.js', 'pattern.mjs', 'await.cjs', 'using.cjs', 'lines.js', 'crlf.js', 'tab.js',
+    'bom.js', 'broken/export.mts'])
     await run(['--check', 'check/' + file], { show: report });
   // TypeScript is compiled as written: a fault ES module syntax explains is none, a type is one.
   for (const file of ['export.mts', 'types.mts', 'tla.mts', 'tla-types.mts', 'bad.mts', 'import.ts',
@@ -60,6 +70,8 @@ export default {
   await run(['--check', 'check/cjs/import.js'],
     { show: (err) => report(err).filter((l) => !/^\\(node:|^\\(Use/.test(l)) });
   await run(['--check', 'check/type.txt'], { show: (err) => clean(err).match(/Unknown file.*$/m) });
+  for (const file of ['broken/export.ts', 'bom-hashbang.ts'])
+    await run(['--check', 'check/' + file], { show: (err) => clean(err).match(/^(Syntax)?Error.*$/m) });
   await run(['--check', 'nope.js'], { show: (err) => clean(err).match(/^Error.*$/m) });
   await run(['-c', '-r', './pre.js', 'check/ok.js']);
   await run(['-c'], { input: 'let a = ;', show: report });
@@ -75,5 +87,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 46,
+  expectedPhysicalWorkers: 54,
 } satisfies ParityCase;

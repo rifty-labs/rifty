@@ -133,7 +133,6 @@ function stringEndsWith(value: string, suffix: string): boolean {
 }
 
 export interface NodeEvalScriptRunner {
-  readonly loader: ModuleLoader;
   readonly registry: ModuleRegistry;
   /** Its cache is the program's: `--require` preloads go through it. */
   readonly loader: ModuleLoader;
@@ -709,7 +708,6 @@ export function createNodeEvalScriptRunner(opts: {
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
   });
   return {
-    loader: core.loader,
     registry: core.loader.registry,
     loader: core.loader,
     run: (source, compiler) =>

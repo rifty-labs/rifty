@@ -26,6 +26,22 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
+/** The nearest package.json's `type`; Node reads no format past one that is not JSON. */
+function scopeType(vfs: FsSync, path: string): unknown {
+  const scope = findPackageScope(vfs, new Map(), path);
+  if (scope === null) return undefined;
+  const file = `${scope.dir === '/' ? '' : scope.dir}/package.json`;
+  try {
+    JSON.parse(new TextDecoder().decode(vfs.readFileBytesSync(file)));
+  } catch {
+    // TODO(backlog: runtime-js/invalid-package-config): the module loader reads on.
+    throw Object.assign(new Error(`Invalid package config ${file}.`), {
+      code: 'ERR_INVALID_PACKAGE_CONFIG',
+    });
+  }
+  return scope.pkg.type;
+}
+
 /**
  * Node's `defaultGetFormat`; every other known extension compiles as CommonJS. TypeScript is not
  * stripped here, and Node reads its ES module syntax as it does an untyped `.js` file's.
@@ -33,11 +49,11 @@ const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirnam
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
   if (extension === '.mjs') return 'module';
-  if (extension === '.js' || extension === '') {
-    const type = findPackageScope(vfs, new Map(), path)?.pkg.type;
-    return type === 'module' || type === 'commonjs' ? type : undefined;
+  if (['.js', '', '.ts'].includes(extension)) {
+    const type = scopeType(vfs, path);
+    return extension !== '.ts' && (type === 'module' || type === 'commonjs') ? type : undefined;
   }
-  if (['.ts', '.mts', '.cts'].includes(extension)) return undefined;
+  if (extension === '.mts' || extension === '.cts') return undefined;
   if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
@@ -80,8 +96,7 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
   const parser = new Placing(
     {
       ecmaVersion: 'latest',
-      sourceType: module ? 'module' : 'script',
-      allowReturnOutsideFunction: !module,
+      sourceType: module ? 'module' : 'commonjs',
       allowHashBang: true,
     },
     source,
@@ -103,17 +118,22 @@ function placeOf(name: string, source: string, module: boolean, words = ''): Pla
       end: pos + (tokenAt(source, pos)?.length ?? Math.max(1, raisedAt - pos)),
     };
     if (message.includes('has already been declared')) marked.end = pos + 1;
-    else if (words.startsWith('Missing initializer')) marked = declared;
+    else if (words.startsWith('Missing initializer') && declared.end === before.end)
+      marked = declared;
     else if (
       words.startsWith('await is only') &&
       source.slice(before.start, before.end) === 'await'
     )
       marked = before;
     const { line: number, column } = getLineInfo(source, marked.start);
-    const line = source.split('\n')[number - 1] ?? '';
-    const underline = '^'.repeat(marked.end - marked.start);
+    const line = source.split(/\r?\n/u)[number - 1] ?? '';
+    const indent = line.slice(0, column).replace(/[^\t]/gu, ' ');
+    // Node draws none under what ends on a later line.
+    const underline = source.slice(marked.start, marked.end).includes('\n')
+      ? ''
+      : `${indent}${'^'.repeat(marked.end - marked.start)}\n`;
     return {
-      head: `${name}:${number}\n${line}\n${' '.repeat(column)}${underline}\n\n`,
+      head: `${name}:${number}\n${line}\n${underline}\n`,
       message: message.replace(/ \(\d+:\d+\)$/u, ''),
       pos,
     };

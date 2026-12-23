@@ -21,10 +21,11 @@ export default {
         const worker = new Worker(entry, { ...options, stderr: true });
         let message;
         let text = '';
+        let code;
         worker.stderr.on('data', (d) => { text += d; });
         worker.on('message', (m) => { message = m; });
-        worker.on('error', (e) => { text += e; });
-        worker.on('exit', () => resolve(JSON.stringify([message, /ExperimentalWarning: w/.test(text)])));
+        worker.on('error', (e) => { text += e; code = e.code; });
+        worker.on('exit', (exit) => resolve(JSON.stringify([message, /ExperimentalWarning: w/.test(text), code, exit])));
       } catch (e) { resolve(e.code + ' ' + e.message); }
     });
     (async () => {
