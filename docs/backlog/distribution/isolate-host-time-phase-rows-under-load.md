@@ -5,7 +5,7 @@ title: isolate-host suite rows that pin a wall-clock phase or bound red under ex
 created: 2026-11-22
 why: A flaky red in the isolate-host lane costs PRs a rerun and hides real reds; each needs a scenario redesign, not a bigger bound.
 sources: [docs/process/traps.md]
-code: [packages/isolate-host/tests/pool-faults.test.ts, packages/isolate-host/tests/corpus.ts, packages/isolate-host/tests/limits.test.ts, packages/isolate-host/tests/protocol.test.ts, packages/isolate-host/tests/pool.test.ts, packages/isolate-host/tests/child-trust.test.ts, packages/isolate-guest/tests/embedder.test.ts, packages/isolate-host/tests/crypto-subtle.test.ts]
+code: [packages/isolate-host/tests/pool-faults.test.ts, packages/isolate-host/tests/corpus.ts, packages/isolate-host/tests/limits.test.ts, packages/isolate-host/tests/protocol.test.ts, packages/isolate-host/tests/pool.test.ts, packages/isolate-host/tests/child-trust.test.ts, packages/isolate-guest/tests/embedder.test.ts]
 ---
 
 ## Context
@@ -71,16 +71,7 @@ isolate-host module imports): `pool-faults.test.ts` «a guest that never ends an
 (ADR-0563 §7, §6) > intervals created and cleared in a loop: its own end (memory alone), neighbours
 exact» red after 35966 ms — `expected [ { stdout: 'a0\nb0\n', …(2) }, …(2) ] to deeply equal […]`
 (a neighbour's record differed); 1 failed of 12630 tests. Attempt 2 (failed jobs only, no change): green.
-
-2026-12-23 — PR #1035 cross-review (fix of #1032, linux-x64 WSL, Node v24.16.0): `crypto-subtle` "shared-worker
-neighbour isolation: slow PBKDF2 retires synchronously before gone…" has #1032's shape. `slowP` `timeoutMs: 600` runs
-from the call; `until(outputs >= 2)` has no end but `SLOW_GO`, so a deadline before `SLOW_GO` spins to the 60 s test
-timeout (one fired before `deriveBits` also sends no `retire:0`). Under `taskset -c 0,1` + 8 `nice -n 1` busy loops a
-warm worker's `GO` lagged up to ~1 s; one reviewer's scratch copy of the row hung 1/3 (20 s bound), another's vitest
-runs 3/3 green. Unverified second wait: `until(gone:2)` after the retiring worker is ended (`settleWorker` → `end()`
-kills) once its other calls settle — a `gone:2` not yet sent is never read. Not red in CI yet. Fix shape as #1035: end
-the wait on the slow call settling too; the deadline row keeps a deadline only once the job is dispatched (an event).
-
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
+

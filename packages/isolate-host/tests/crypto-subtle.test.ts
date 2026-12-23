@@ -1468,8 +1468,10 @@ describe('Trust model and fault tests (ADR-0625)', () => {
            await Promise.all([p1, p2]);
          })();
        \`);
-       const execP = settle(sb.exec('slow.cjs', { timeoutMs: 30_000 }));
-       await until(() => (frames().some((f) => f.startsWith('output:')) ? true : undefined));
+       let execSettled = false;
+       const execP = settle(sb.exec('slow.cjs', { timeoutMs: 30_000 })).finally(() => { execSettled = true; });
+       // Also ends if the run settles first (its deadline before 'STARTED'): a loud red, never a hang.
+       await until(() => (execSettled || frames().some((f) => f.startsWith('output:')) ? true : undefined));
        await sb.destroy();
        const execRes = await execP;
        const after = await settle(runCode("crypto.subtle.digest('SHA-256', new Uint8Array([1])).then((b) => console.log(Buffer.from(b).toString('hex').slice(0, 16)))"));
@@ -1506,17 +1508,28 @@ describe('Trust model and fault tests (ADR-0625)', () => {
   it('shared-worker neighbour isolation: slow PBKDF2 retires synchronously before gone & never starves neighbour digest or oversized-node sibling', async () => {
     const { value } = await consumer(
       `${FRAMES}
-       // Keep 1 lightweight neighbour alive across Call A's timeout so the worker stays open until gone:1 arrives.
-       const keeperP = settle(runCode("console.log('KEEP'); setTimeout(() => console.log('KEEP_END'), 1500)", { timeoutMs: 10_000 }));
-       await until(() => (frames().some((f) => f.startsWith('output:')) ? true : undefined));
-       const slowP = settle(runCode(\`
+       // Every end here is an event: the keeper and the slow run end by abort, never by a deadline
+       // or a guest timer racing their start (#1032). Each wait also ends if its run settles first.
+       const keeperSb = await createSandbox();
+       await keeperSb.writeFile('keep.cjs', "console.log('KEEP'); setInterval(() => {}, 1000);");
+       const slowSb = await createSandbox();
+       await slowSb.writeFile('slow.cjs', \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           const job = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
            console.log('SLOW_GO');
-           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           await job;
          })();
-       \`, { timeoutMs: 600 }));
-       await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 2 ? true : undefined));
+       \`);
+       const keeperAc = new AbortController();
+       const slowAc = new AbortController();
+       let keeperSettled = false;
+       let slowSettled = false;
+       // Keeper (call 1): holds the worker open after the slow call's retire, so its gone:2 is read.
+       const keeperP = settle(keeperSb.exec('keep.cjs', { signal: keeperAc.signal })).finally(() => { keeperSettled = true; });
+       await until(() => (keeperSettled || frames().includes('output:1') ? true : undefined));
+       const slowP = settle(slowSb.exec('slow.cjs', { signal: slowAc.signal })).finally(() => { slowSettled = true; });
+       await until(() => (slowSettled || frames().includes('output:2') ? true : undefined));
        const abuserP = settle(runCode(\`
          (async () => {
            try { await crypto.subtle.importKey('raw', new Uint8Array(16), 'AES-GCM', false, new Array(70_000).fill('encrypt')); }
@@ -1528,39 +1541,52 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        \`, { timeoutMs: 5000 }));
        const pids = children();
        const [abuserRes, neighRes] = await Promise.all([abuserP, neighP]);
+       const slowInFlight = !slowSettled;
+       slowAc.abort();
        const slowRes = await slowP;
-       // Worker retires synchronously on cancel BEFORE emitting gone:2 (Call A is call id 2).
-       await until(() => (frames().includes('gone:2') ? true : undefined));
+       // The slow call has left (its gone, or its worker's end): retire:0 must precede gone:2.
+       await slowSb.destroy();
        const f = frames();
        const retireIdx = f.indexOf('retire:0');
        const goneSlowIdx = f.indexOf('gone:2');
+       const keeperInFlight = !keeperSettled;
        // Next probe lands on a fresh worker immediately (no 1 s wedged-worker window).
        const probeP = settle(runCode("console.log('fresh')"));
        const newWorker = children().some((p) => !pids.includes(p));
-       const [probeRes, keeperRes] = await Promise.all([probeP, keeperP]);
-       out({ sharedWorkers: pids.length, slowRes, abuserRes, neighRes, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes });`,
+       const probeRes = await probeP;
+       keeperAc.abort();
+       const keeperRes = await keeperP;
+       await keeperSb.destroy();
+       out({ sharedWorkers: pids.length, slowInFlight, slowRes, abuserRes, neighRes, keeperInFlight, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes, frames: f });`,
       { timeoutMs: 60_000 },
     );
     const out = value as {
       sharedWorkers: number;
-      slowRes: { termination?: string };
+      slowInFlight: boolean;
+      slowRes: unknown;
       abuserRes: { stdout: string; exitCode: number };
       neighRes: { stdout: string; exitCode: number };
-      keeperRes: { stdout: string; exitCode: number };
+      keeperInFlight: boolean;
+      keeperRes: unknown;
       retireIdx: number;
       goneSlowIdx: number;
       newWorker: boolean;
       probeRes: { stdout: string; exitCode: number };
     };
-    expect(out.sharedWorkers).toBe(1);
-    expect(out.slowRes.termination).toBe('timeout');
+    const aborted = { rejected: 'The operation was aborted', code: 'ABORT_ERR' };
+    expect(out.sharedWorkers, JSON.stringify(out)).toBe(1);
+    // The neighbours ran while the slow PBKDF2 held its libuv thread.
+    expect(out.slowInFlight).toBe(true);
+    expect(out.slowRes).toEqual(aborted);
     expect(out.abuserRes).toEqual({
       stdout: 'ERR_ISOLATE_HOST_SUBTLE_LIMIT\n',
       stderr: '',
       exitCode: 0,
     });
     expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
-    expect(out.keeperRes).toEqual({ stdout: 'KEEP\nKEEP_END\n', stderr: '', exitCode: 0 });
+    // The retire left the running keeper alone: still in flight until its own abort.
+    expect(out.keeperInFlight).toBe(true);
+    expect(out.keeperRes).toEqual(aborted);
     expect(out.retireIdx).toBeGreaterThanOrEqual(0);
     expect(out.goneSlowIdx).toBeGreaterThan(out.retireIdx);
     expect(out.newWorker).toBe(true);
