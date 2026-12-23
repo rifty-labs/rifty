@@ -19,8 +19,8 @@ export function attachCjsChild(parent: CjsModule | null | undefined, child: CjsM
   }
 }
 
-/** Modules whose `_compile` got ES module text (Node's `kRequiredModuleSymbol`). */
-export const esmTextModules = new WeakSet<object>();
+/** Modules whose `_compile` runs ES module text right now (Node's `kIsExecuting`). */
+export const runningEsmText = new WeakSet<object>();
 
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
@@ -44,9 +44,7 @@ export function cachedExports(
   if (visible === undefined || (visible === existing && existing.state === 'errored'))
     return CJS_CACHE_MISS;
   attachCjsChild(parent, visible);
-  // Node `getExportsForCircularRequire`: its ES module text is still running.
-  if (existing?.kind === 'esm' && existing.state === 'loading' && esmTextModules.has(visible)) {
-    throw requireCycleError(existing.id);
-  }
+  // Node `getExportsForCircularRequire`.
+  if (runningEsmText.has(visible)) throw requireCycleError(visible.filename);
   return visible.exports;
 }

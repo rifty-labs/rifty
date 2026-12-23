@@ -6,3 +6,4 @@
 - `require('./x/')`, `require('.')` and `require('..')` load a directory only: `x/index.js`, never `x.js`.
 - `module._compile` takes a CommonJS text with a `#!` line.
 - A hook in `require.extensions` also compiles the ES module files of its suffix: `.mjs`, a `.ts` or `.jsx` under `"type": "module"` (it threw or ran the file itself), `.test.js`.
+- `import()` and a default or namespace `import` of a `.ts` a hook compiles (ts-node) give its exports, also when the hook emits CommonJS.

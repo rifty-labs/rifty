@@ -58,7 +58,8 @@ Loud (throws where Node loads, or Node's error under another text):
   Node loads.
 - `import { q } from './dep.ts'` outside `"type": "module"` (ts-node with `"module": "ESNext"`, PR #1059
   review r3): `NotImplementedError('module-loader.cjs-static-named-exports')`; Node strips the types.
-  The names come before any hook runs. `import()` and `import * as ns` work.
+  The names come before any hook runs. `import()`, a default and a namespace `import` work, through the
+  hook: one that changes the values gives its own (Node never calls it for `import`).
 - `require.resolve('@types/node/index.d.ts')`, a `.d.ts` key of `require.extensions`: `MODULE_NOT_FOUND`
   (`isDeclarationFile` in `resolver.ts` hides the file from `require` too); Node: the path (same review).
 - `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.

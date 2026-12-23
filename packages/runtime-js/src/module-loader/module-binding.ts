@@ -9,7 +9,7 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
-import { CJS_CACHE_MISS, esmTextModules, tryLoadCachedCjs } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, runningEsmText, tryLoadCachedCjs } from './cjs-cache.ts';
 import {
   type CjsExtensions,
   type CjsLoaderDeps,
@@ -109,8 +109,12 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
           return undefined;
         }
         if (held?.kind !== 'esm') seams.registry.invalidate(esm.id);
-        esmTextModules.add(this);
-        this.exports = requireEsm(esm, { ...seams.deps() });
+        runningEsmText.add(this);
+        try {
+          this.exports = requireEsm(esm, { ...seams.deps() });
+        } finally {
+          runningEsmText.delete(this);
+        }
         return undefined;
       }
       const script = content.replace(/^#!.*/, '');
