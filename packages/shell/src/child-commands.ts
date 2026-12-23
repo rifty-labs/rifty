@@ -28,6 +28,12 @@ import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
+export {
+  freeRepositoryTurn,
+  queuedRepositoryTurn,
+  repositoryTurn,
+  setRepositoryLockScope,
+} from './repository-lock.ts';
 export type { CommandContext } from './types.ts';
 export type {
   ChildCommandExecutor,

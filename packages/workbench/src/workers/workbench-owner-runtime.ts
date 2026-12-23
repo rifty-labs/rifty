@@ -10,9 +10,9 @@ import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors, markSyncRequestRoot } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { installChildCommandExecutor } from '@riftydev/runtime-js/internal';
-import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import { createShellChildCommands, freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import {
   LinkResolvingFsSync,
   mirrorBuffer,
@@ -376,7 +376,16 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }),
     ...(config.playgroundUrlContext === undefined
       ? {}
-      : { finalizeFirstInstall: playgroundInitialInstallFinalizer(amendGeneratedBaseline) }),
+      : {
+          // Another git writes: the baseline is no longer the untouched one this amends.
+          finalizeFirstInstall: playgroundInitialInstallFinalizer((root, lockfile) =>
+            freeRepositoryTurn(
+              normalizePath(`${publicRoot}/.git`),
+              () => amendGeneratedBaseline(root, lockfile),
+              false,
+            ),
+          ),
+        }),
     onPackagesRestored: () => packagesRestored(),
     nodeWorkerRuntimeEnv,
     log: (line) => globalThis.process.stdout.write(line),

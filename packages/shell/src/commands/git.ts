@@ -32,6 +32,7 @@ import {
   normalizePath,
 } from '@riftydev/vfs/internal';
 import { physicalCwd } from '../program-dirs.ts';
+import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
   EmptyPathspecError,
@@ -50,9 +51,9 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { ifRepoFree, withRepoLock } from './_git-lock.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doRevParse } from './_git-rev-parse.ts';
+import { unwrittenConfig } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
 import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -83,10 +84,10 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
+function makeShellGit(dir: string, ctx: CommandContext, fs = gitFs(ctx)): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
-    return { client: makeGit({ fs: gitFs(ctx), dir }) };
+    return { client: makeGit({ fs, dir }) };
   }
 
   let accepted: Set<string> | undefined;
@@ -103,7 +104,7 @@ function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
     accepted = new Set(plan);
   };
   return {
-    client: makeGit({ fs: gitFs(ctx), dir, assertPortablePaths }),
+    client: makeGit({ fs, dir, assertPortablePaths }),
     assertPortablePaths,
   };
 }
@@ -1977,13 +1978,7 @@ function stashRefIndex(ref: string): number | undefined {
   return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
-async function doStash(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  vfs: Vfs,
-  root: string,
-): Promise<number> {
+async function doStash(g: Git, args: string[], ctx: CommandContext, root: string): Promise<number> {
   const first = args[1];
   const sub = first === undefined || first.startsWith('-') ? 'push' : first;
   const legacySave = sub === 'save';
@@ -2047,30 +2042,16 @@ async function doStash(
         .map(({ filepath }) => filepath);
       await assertRepoPaths(ctx.assertPortablePaths, root, tracked);
     }
-    const invoke = (): ReturnType<Git['stash']> =>
-      g.stash(op as Parameters<Git['stash']>[0], message, refIdx);
-    let result: Awaited<ReturnType<Git['stash']>>;
+    let client = g;
     if (op === 'push' || op === 'create') {
       const ident = await identityFrom(g, ctx.env);
-      const configPath = normalizePath(joinPath(root, '.git/config'));
-      const hadConfig = await vfs.exists(configPath);
-      const configBefore = hadConfig ? await vfs.readFile(configPath) : undefined;
-      try {
-        if ((await g.getConfig('user.name')) === undefined)
-          await g.setConfig('user.name', ident.name);
-        if ((await g.getConfig('user.email')) === undefined)
-          await g.setConfig('user.email', ident.email);
-        result = await invoke();
-      } finally {
-        if (configBefore !== undefined) {
-          await vfs.writeFile(configPath, configBefore);
-        } else if (!hadConfig) {
-          await vfs.rm(configPath, { force: true });
-        }
-      }
-    } else {
-      result = await invoke();
+      client = makeShellGit(root, ctx, unwrittenConfig(gitFs(ctx), root)).client;
+      if ((await g.getConfig('user.name')) === undefined)
+        await client.setConfig('user.name', ident.name);
+      if ((await g.getConfig('user.email')) === undefined)
+        await client.setConfig('user.email', ident.email);
     }
+    const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
     if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
     if (Array.isArray(result)) {
       for (const e of result) ctx.stdout.write(`stash@{${e.index}}: ${e.message}\n`);
@@ -2957,7 +2938,7 @@ async function runGit(
       case 'apply':
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
-        return doStash(g, args, portableCtx, vfs, root);
+        return doStash(g, args, portableCtx, root);
       case 'rev-parse':
         return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
@@ -2965,7 +2946,8 @@ async function runGit(
         return doNetwork(g, sub, args, ctx);
       case 'push': {
         const status = await doNetwork(g, sub, args, ctx);
-        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
+        const to = args.slice(1).find((arg) => !arg.startsWith('-')) ?? '';
+        if (status === 0) await warnSkippedHooks(isUrlLike(to) ? 'pushUrl' : 'push', g, root, ctx);
         return status;
       }
     }
@@ -2991,51 +2973,58 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
   );
 }
 
-/** A verb that writes, but for the network's, which may last: they add objects and refs only. */
+/** A verb that rewrites the index or the config; the others add objects and refs, or files only. */
 const writesAlone = (args: string[]): boolean =>
-  args[0] !== 'fetch' && args[0] !== 'push' && describeRepoMutation(args) !== null;
+  !['fetch', 'push', 'apply'].includes(args[0]!) && describeRepoMutation(args) !== null;
 
 export const git: ShellCommand = async (args, outer) => {
   // getcwd's: after `cd link` the repository is the one that holds the link's target.
-  const ctx = { ...outer, cwd: physicalCwd(commandFileSystem(outer), outer.cwd) };
+  const cwd = physicalCwd(commandFileSystem(outer), outer.cwd);
+  const ctx = { ...outer, cwd };
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
   try {
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
     const verb = () => runGit(args, ctx);
-    return await (root === null ? verb() : withRepoLock(root, ctx, verb));
+    return await (root === null ? verb() : repositoryTurn(gitDir(ctx, root), verb, ctx.signal));
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
-    throw error;
+    if (!(error instanceof RepositoryBusyError)) throw error;
+    ctx.stderr.write(`fatal: ${error.message}\n`);
+    return 128;
   }
 };
+
+const gitDir = (ctx: CommandContext, root: string): string =>
+  commandFileSystem(ctx).realpathSync(joinPath(root, '.git'));
 
 async function guardedGit(
   args: string[],
   ctx: CommandContext,
-  vfs: NonNullable<ReturnType<typeof commandVfs>>,
+  vfs: Vfs,
   guard: NonNullable<CommandContext['mutationGuard']>,
 ): Promise<number> {
-  for (;;) {
-    const plan = await gitMutationPlan(args, ctx, vfs);
-    if (plan === null) return runGit(args, ctx);
-    if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
-    const root = writesAlone(args) ? plan.expectedRepoRoot : null;
-    const status = await guardVfsMutations(guard, plan.intents, (preflight) => {
-      const verb = () => plannedGit(args, ctx, vfs, plan, preflight);
-      return root === null ? verb() : ifRepoFree(root, verb);
-    });
-    if (status !== null || root === null) return status ?? 0;
-    const refused = await withRepoLock(root, ctx, async () => 0);
-    if (refused !== 0) return refused;
-  }
+  let first = await gitMutationPlan(args, ctx, vfs);
+  const root = writesAlone(args) ? (first?.expectedRepoRoot ?? null) : null;
+  const enter = async <R>(
+    admit: (verb: () => Promise<number>) => Promise<number | R>,
+  ): Promise<number | R> => {
+    const plan = first ?? (await gitMutationPlan(args, ctx, vfs));
+    first = null; // entered again after a wait: planned anew
+    if (plan === null || plan.intents.length === 0) return runGit(args, ctx, plan?.prepared);
+    return await guardVfsMutations(guard, plan.intents, (preflight) =>
+      admit(() => plannedGit(args, ctx, vfs, plan, preflight)),
+    );
+  };
+  if (root === null) return enter((verb) => verb());
+  return queuedRepositoryTurn(gitDir(ctx, root), enter, ctx.signal);
 }
 
 async function plannedGit(
   args: string[],
   ctx: CommandContext,
-  vfs: NonNullable<ReturnType<typeof commandVfs>>,
+  vfs: Vfs,
   plan: GitMutationPlan,
   preflight: PortablePathAssertion | undefined,
 ): Promise<number> {

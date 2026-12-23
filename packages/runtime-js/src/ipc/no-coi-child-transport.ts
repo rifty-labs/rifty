@@ -73,6 +73,11 @@ export function noCoiChildTransport(): NoCoiChildTransport {
   return transport;
 }
 
+/** One value in the owner and its children, another in the next sandbox: the bridge's path. */
+export function noCoiSandboxId(): string {
+  return transport === null ? '' : new globalThis.URL(transport.endpoint).pathname;
+}
+
 /** The owner serves its current policy-wrapped FS, never a snapshot. */
 export function installNoCoiChildFsOwner(
   target: EventTarget,

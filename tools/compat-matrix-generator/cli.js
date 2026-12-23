@@ -658,7 +658,12 @@ const matrices = [
       [
         'Two writers at once',
         '⚠️',
-        'The second waits for the first, then runs; after 5 s it is refused, status 128. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. `fetch` and `push` do not wait. A killed verb writes nothing more. Browser spec `child-process-commands`, `git-lock.fault.test.ts`',
+        'The second waits for the first, then runs; after 5 s it is refused, status 128. Also between a program, the terminal and the Source Control panel. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. `pull` holds the repository while the network answers, git does not. `fetch`, `push` and `apply` do not wait. Two `clone`s into one directory at once can both report success. `git-lock.fault.test.ts`, `git-writers.contract.test.ts`, browser spec `child-process-commands`',
+      ],
+      [
+        'A killed git (`kill()`, `timeout`, Ctrl-C)',
+        '⚠️',
+        'The process ends for its parent; the verb finishes its writes, and a push is still sent. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',

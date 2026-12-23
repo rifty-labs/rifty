@@ -5,11 +5,11 @@
 
 ### Changed
 
-- Of two git processes that write one repository at once the second waits for the first, up to 5 s, then is refused with status 128. Before, one could lose the other's change. git refuses the second at once.
-- A killed git command (`kill()`, `timeout`, Ctrl-C) writes nothing more. Before, it finished its work.
+- Of two git commands that write one repository at once the second waits for the first, up to 5 s, then is refused with status 128. git refuses the second at once.
 - After `cd` through a link, git works on the repository that holds the link's target, as git does.
 
 ### Fixed
 
+- `git stash` no longer puts an author into `.git/config` while it works.
 - `git` started by a program or by an `npm run` script works on the project's files. Before, it answered `git: no filesystem`.
 - `cat` passes stdin on as it comes and reads it once for several `-`; before, it answered only at the end of stdin.
