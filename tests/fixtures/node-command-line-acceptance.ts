@@ -37,6 +37,12 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
   });
 });
 `,
+  // A preload that is not there; the frames under the error are not compared.
+  'untraced.js': `let err = '';
+const child = require('child_process').spawn('node', ['--import', './tracing.js', 'app.js']);
+child.stderr.on('data', (data) => { err += data; });
+child.on('close', (code) => console.log(code, err.replaceAll(__dirname, '').match(/^\\w*Error.*$/m)[0]));
+`,
 };
 
 const SOURCE_MAPS = 'rifty: --enable-source-maps: stack traces are not mapped yet';
@@ -81,7 +87,7 @@ export const COMMAND_LINES: readonly string[] = [
   'node --import ./tracing.mjs --env-file=.env app.js',
   'NODE_OPTIONS="--import ./tracing.mjs" node app.js',
   'node --import=./tracing.mjs -p instrumented',
-  "node --import ./tracing.js app.js 2>&1 | grep -c 'Error \\[ERR_MODULE_NOT_FOUND\\]: Cannot find module'",
+  'node untraced.js',
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',
