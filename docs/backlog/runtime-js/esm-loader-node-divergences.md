@@ -37,9 +37,18 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
+- `export default class{}` / anonymous function: `.name` of the class is `__default`; Node
+  `default` (PR #1044 review, 2026-12-23, class measured).
 
 Loud (throws where Node loads, or Node's error under another text):
 
+- an import after a statement with no semicolon, the next line starting with one (PR #1044 review,
+  2026-12-23): `const a = 1⏎import {n} from "./dep.mjs"⏎;[1].map(f)` → `TypeError: Cannot read
+  properties of undefined (reading 'map')`. The declaration's range takes that `;`, and its
+  replacement is empty (`esm-declaration-plan.ts` `handleImportDeclaration`), so the two
+  statements join.
+- `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
+  valid in async functions and the top level bodies of modules`; Node runs it.
 - `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `MODULE_NOT_FOUND`;
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
