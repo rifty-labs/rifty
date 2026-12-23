@@ -31,4 +31,5 @@ sends no READY. With `serviceWorkerScope` the children go to `registration.activ
 ## Acceptance
 
 A no-COI sandbox opened after a hard reload runs a child process and shows its preview, as after an ordinary
-one; red without the fix.
+one; red without the fix. While the page has no controller, `capabilityReport` does not say
+`toolchain.dev-hmr: working`.
