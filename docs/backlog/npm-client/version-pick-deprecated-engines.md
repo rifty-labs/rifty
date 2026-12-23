@@ -19,3 +19,6 @@ Reach on 2026-12-23: 676 dependency edges of `tests/registry-locks` against the 
 such difference (four came from `latest`, fixed in the PR). A wider sample of 4338 edges gave four, all by a
 deprecated version: `workbox-webpack-plugin@^6.4.1` (older CRA projects), `image-size@~0.5.0`, `pug@0`,
 `pug@^0.x`.
+
+Same function, `*` with no published `latest`: over 1.0.0, 1.1.0 and 2.0.0-rc.1 npm picks 1.1.0, rifty 2.0.0-rc.1;
+over prereleases alone npm fails with `ETARGET`, rifty installs. Not seen on the public registry.

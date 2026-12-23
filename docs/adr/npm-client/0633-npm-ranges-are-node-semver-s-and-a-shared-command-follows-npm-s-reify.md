@@ -42,7 +42,13 @@ Oracle: npm 11.21.3 / Node 24.16.0,
   directory is gone. A launcher that the lock of this install does not name (lock
   replaced or deleted) stays. A directory a removal left behind counts as installed
   once a restored lock names it. Asked for beside its host, a companion
-  (`@rollup/wasm-node` with `rollup`) does not take the host's command.
+  (`@rollup/wasm-node` with `rollup`) does not take the host's command. In a tree
+  real npm wrote, the link is known by the text behind it: claimants whose files are
+  equal (two `typescript` versions, one under an alias) go by path order.
+- rifty's lock entry for a substitution's twin (`esbuild-wasm`, `sass`) has no `bin`.
+  Asked for by its own name, the twin has it read from its archive: `bin`, else
+  `directories.bin`. No other package: npm reads neither when it installs
+  (`backlog/npm-client/twin-lock-entry-without-bin`).
 
 Candidates:
 
