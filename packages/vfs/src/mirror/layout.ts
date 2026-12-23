@@ -72,7 +72,12 @@ type Growable = new (
 /** Looked up per call: a realm without shared memory (no-COI) loads this module too. */
 export function growableBuffer(bytes: number, max: number): GrowableSharedArrayBuffer {
   const Ctor = (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer as Growable;
-  return new Ctor(bytes, { maxByteLength: max });
+  const buffer = typeof Ctor === 'function' ? new Ctor(bytes, { maxByteLength: max }) : undefined;
+  if (buffer?.growable !== true || typeof buffer.grow !== 'function')
+    throw new TypeError(
+      'no growable SharedArrayBuffer on this host: check mirrorSupported() first',
+    );
+  return buffer;
 }
 
 /**
@@ -80,11 +85,9 @@ export function growableBuffer(bytes: number, max: number): GrowableSharedArrayB
  * fixed-length one (a constructor that ignores `maxByteLength`) → false, no mirror.
  */
 export function mirrorSupported(): boolean {
-  if (typeof (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer !== 'function')
-    return false;
   try {
-    const probe = growableBuffer(4, 8);
-    return typeof probe.grow === 'function' && probe.growable === true;
+    growableBuffer(4, 8);
+    return true;
   } catch {
     return false;
   }

@@ -73,8 +73,9 @@ export class MirrorWriter {
   #reclaimQueued = false;
 
   constructor(bytes = INITIAL_BYTES, max = MAX_BYTES) {
-    this.buffer = growableBuffer(bytes, max);
-    this.#view = new Int32Array(this.buffer, 0, bytes >> 2);
+    // The header at least: a section writes it before anything grows the buffer.
+    this.buffer = growableBuffer(Math.max(bytes, HEADER_WORDS * 4), max);
+    this.#view = new Int32Array(this.buffer, 0, this.buffer.byteLength >> 2);
   }
 
   /** Changes when an entry may have left its path (remove, move, restart). */
@@ -105,8 +106,8 @@ export class MirrorWriter {
   }
 
   /**
-   * Inside a section with `STATE` 0: drop everything, start from `root` (a directory). Nothing a
-   * reader holds survives a section, so every block is free again at once.
+   * With `STATE` 0 committed, outside a section: drop everything, start from `root` (a directory).
+   * No reader reads the index while it is off, so every block is free again at once.
    */
   restart(root: string, stat: FsStat): void {
     this.#epoch++;
@@ -446,10 +447,10 @@ export class MirrorWriter {
     if (need <= this.buffer.byteLength) return;
     // Checked before growing: a grow the call cannot use would leave the view behind the buffer.
     if (need > this.buffer.maxByteLength) throw new MirrorFull('mirror reservation spent');
-    let next = this.buffer.byteLength;
-    while (next < need) next *= 2;
     try {
-      this.buffer.grow(Math.min(next, this.buffer.maxByteLength));
+      this.buffer.grow(
+        Math.min(Math.max(need, this.buffer.byteLength * 2), this.buffer.maxByteLength),
+      );
     } catch (error) {
       throw new MirrorFull(String(error));
     }

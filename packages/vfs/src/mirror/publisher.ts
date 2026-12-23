@@ -66,6 +66,9 @@ export class ShmMirrorPublisher implements FsSync {
   #root: string | null = null;
   #view: FsSync | null = null;
   #on = false;
+  /** A read-back through the view is running; a call through here meanwhile goes unpublished. */
+  #busy = false;
+  #stale = false;
   /** The directory the last walk ended in (calls run in one directory at a time). */
   #last: { dir: string; entry: number; epoch: number } | null = null;
 
@@ -116,6 +119,8 @@ export class ShmMirrorPublisher implements FsSync {
     const root = this.#root;
     const view = this.#view;
     if (root === null || view === null) return;
+    this.#busy = true;
+    this.#stale = false;
     try {
       for (let path = root; ; path = dirnameNormalized(path)) {
         if (lstatOrNull(view, path)?.isDirectory !== true) return;
@@ -125,12 +130,16 @@ export class ShmMirrorPublisher implements FsSync {
       for (const entry of view.readdirSync(root)) {
         this.#insertTree(writer.root, join(root, entry.name));
       }
+      // The view wrote through here while read back: what it wrote may sit in a walked directory.
+      if (this.#stale) return;
       writer.begin();
       writer.setState(true);
       writer.commit();
       this.#on = true;
     } catch {
       // Off until the next cover or resync: the buffer is full, or the view cannot be followed.
+    } finally {
+      this.#busy = false;
     }
   }
 
@@ -227,23 +236,33 @@ export class ShmMirrorPublisher implements FsSync {
       this.#refreshDirs(parent, dirnameNormalized(path), up);
       return;
     }
-    if (stat === null) return;
     if (writer.kind(entry) !== KIND_DIR) {
       // Published as a file or link on the way: what changed is that entry.
-      this.#sync(prefix, true, up);
+      if (stat !== null) this.#sync(prefix, true, up);
       return;
     }
     const top = join(prefix, names[depth] as string);
-    // The root's listing may omit what its lstat shows (an overlay's virtual parent): such a name
-    // stays unpublished and readers ask the owner below it.
-    if (entry === writer.root && !view.readdirSync(root).some((e) => e.name === nameOf(top)))
+    // A name the view does not show stays unpublished, and so does one the root's listing omits
+    // while its lstat shows it (an overlay's virtual parent: readers ask the owner below it). The
+    // store may still have restamped the directory above it.
+    if (
+      stat === null ||
+      (entry === writer.root && !view.readdirSync(root).some((e) => e.name === nameOf(top)))
+    ) {
+      this.#refreshDirs(entry, prefix, up);
       return;
+    }
     this.#insertTree(entry, top, top === path ? stat : undefined);
     this.#refreshDirs(entry, prefix, up);
   }
 
   /** One store call, then `publish` in one section; a call on the root or above starts over. */
   #after<T>(apply: () => T, touched: readonly string[], publish: () => void): T {
+    if (this.#busy) {
+      // The view writes while read back: the read-back under way cannot publish it.
+      this.#stale = true;
+      return apply();
+    }
     if (!this.#on) return apply();
     try {
       return apply();
@@ -257,13 +276,17 @@ export class ShmMirrorPublisher implements FsSync {
   #publish(publish: () => void): void {
     const writer = this.#writer;
     writer.begin();
+    this.#busy = true;
+    this.#stale = false;
     try {
       publish();
+      if (this.#stale) throw new Unfollowable('written while read back');
     } catch {
       // A view this index cannot follow, or a full buffer: off until the next cover or resync.
       writer.setState(false);
       this.#on = false;
     } finally {
+      this.#busy = false;
       writer.commit();
     }
     if (this.#on) writer.settle(this.#schedule);
@@ -329,7 +352,8 @@ export class ShmMirrorPublisher implements FsSync {
     );
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
-    this.#touch(() => this.#inner.rmSync(path, options), path);
+    // What the view still shows there (an image's directory) is read back whole.
+    this.#touch(() => this.#inner.rmSync(path, options), path, true);
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
     this.#touch(() => this.#inner.utimes(path, atimeMs, mtimeMs), path);
@@ -357,17 +381,20 @@ export class ShmMirrorPublisher implements FsSync {
   }
 
   /**
-   * A directory keeps its subtree when the view shows the same node (`metadata.ino`) at `dst`:
-   * the entry moves in O(1). Anything else republishes both names.
+   * The entry moves in O(1), subtree and all, when the view showed nothing at `dst` before the call
+   * and shows the same node (`metadata.ino`) there after it, nothing at `src`. Anything else
+   * republishes both names whole.
    */
   renameSync(src: string, dst: string): void {
     const from = normalized(src);
     const to = normalized(dst);
-    // Only for the O(1) move: a view that refuses the path must not stop the rename itself.
+    // Only for the O(1) move: a view that refuses a path must not stop the rename itself.
     let before: FsStat | null = null;
-    if (this.#on && from !== null && within(this.#root as string, from)) {
+    const root = this.#root as string;
+    if (this.#on && from !== null && to !== null && within(root, from) && within(root, to)) {
       try {
-        before = lstatOrNull(this.#view as FsSync, from);
+        const view = this.#view as FsSync;
+        if (lstatOrNull(view, to) === null) before = lstatOrNull(view, from);
       } catch {
         before = null;
       }
@@ -376,25 +403,25 @@ export class ShmMirrorPublisher implements FsSync {
       () => this.#inner.renameSync(src, dst),
       [from, to].filter((path): path is string => path !== null),
       () => {
-        if (from === null || to === null) return this.#paths([src, dst]);
+        if (from === null || to === null) return this.#paths([src, dst], true);
         if (!this.#move(from, to, before)) {
-          this.#sync(from);
+          this.#sync(from, true);
           this.#sync(to, true);
         }
       },
     );
   }
 
+  /** `before`: the view's node at `from` when it showed nothing at `to`, else null. */
   #move(from: string, to: string, before: FsStat | null): boolean {
-    const root = this.#root as string;
-    if (from === to || !within(root, from) || !within(root, to)) return false;
+    if (before === null || from === to) return false;
     const view = this.#view as FsSync;
     const after = lstatOrNull(view, to);
-    const ino = before?.metadata?.ino;
+    const ino = before.metadata?.ino;
     if (
       ino === undefined ||
       after?.metadata?.ino !== ino ||
-      kindOf(after) !== kindOf(before as FsStat) ||
+      kindOf(after) !== kindOf(before) ||
       lstatOrNull(view, from) !== null
     )
       return false;
@@ -409,8 +436,6 @@ export class ShmMirrorPublisher implements FsSync {
       writer.kind(source.entry) !== kindOf(after)
     )
       return false;
-    const replaced = writer.child(target.entry, nameOf(to));
-    if (replaced !== 0) writer.remove(replaced);
     const oldParent = writer.parent(source.entry);
     writer.move(source.entry, target.entry, nameOf(to));
     this.#refresh(source.entry, to);

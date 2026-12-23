@@ -5,6 +5,7 @@ import type { FsSync } from '../../fs-sync.ts';
 import { dirnameNormalized } from '../../path.ts';
 import type { VfsDirent } from '../../types.ts';
 
+const join = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 const byName = (a: VfsDirent, b: VfsDirent) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /**
@@ -12,25 +13,48 @@ const byName = (a: VfsDirent, b: VfsDirent) => (a.name < b.name ? -1 : a.name > 
  * does. `roots` (and below) are the image's, read-only. A write whose parent is still the image's
  * first creates it in the store (`mkdir -p`): every ancestor the view answered from the image
  * becomes a store node, with its own `ino` and times, and the one above it gains a link.
+ * `hidden` (and below): store paths the view answers ENOENT for and leaves out of listings.
  */
 export function overlay(
   store: FsSync,
   image: FsSync,
   parents: readonly string[],
   roots: readonly string[],
+  hidden: readonly string[] = [],
 ): FsSync {
   const dirs = new Set(parents);
-  const owns = (path: string) => roots.some((root) => path === root || path.startsWith(`${root}/`));
-  const held = (path: string) => {
+  const under = (list: readonly string[], path: string) =>
+    list.some((top) => path === top || path.startsWith(`${top}/`));
+  const owns = (path: string) => under(roots, path);
+  /** The store's node at `path`; null: none (or not reachable in the store). */
+  const stored = (path: string) => {
     try {
-      store.lstatSync(path);
-      return true;
+      return store.lstatSync(path);
     } catch {
-      return false;
+      return null;
     }
   };
-  const virtual = (path: string) => dirs.has(path) && !held(path);
-  const source = (path: string) => (owns(path) || virtual(path) ? image : store);
+  const virtual = (path: string) => dirs.has(path) && stored(path) === null;
+  // A tree: below a file or a link the view shows from the store, the store answers (ENOTDIR,
+  // ELINK).
+  const blocked = (path: string) => {
+    for (let at = path; at !== '/'; ) {
+      at = dirnameNormalized(at);
+      if (!owns(at) && !under(hidden, at) && stored(at)?.isDirectory === false) return true;
+    }
+    return false;
+  };
+  /** Who answers `path`: null = hidden. */
+  const answers = (path: string) => {
+    if (blocked(path)) return store;
+    if (under(hidden, path)) return null;
+    return owns(path) || virtual(path) ? image : store;
+  };
+  const source = (path: string) => {
+    const fs = answers(path);
+    if (fs === null) throw new VfsError('ENOENT', path);
+    return fs;
+  };
   const protect = (path: string, destructive: boolean) => {
     if (owns(path) || (destructive && dirs.has(path))) throw new VfsError('EROFS', path);
   };
@@ -47,9 +71,9 @@ export function overlay(
     }
   };
   return {
-    existsSync: (path) => source(path).existsSync(path),
+    existsSync: (path) => answers(path)?.existsSync(path) ?? false,
     statSync: (path) => source(path).statSync(path),
-    statSyncOrNull: (path) => source(path).statSyncOrNull(path),
+    statSyncOrNull: (path) => answers(path)?.statSyncOrNull(path) ?? null,
     lstatSync: (path) => source(path).lstatSync(path),
     readlinkSync: (path) => source(path).readlinkSync(path),
     realpathSync: (path) => source(path).realpathSync(path),
@@ -57,10 +81,13 @@ export function overlay(
     readFileRangeSync: (path, position, length) =>
       source(path).readFileRangeSync(path, position, length),
     readdirSync(path) {
-      if (!dirs.has(path) || virtual(path)) return source(path).readdirSync(path);
+      const shown = (entry: VfsDirent) => !under(hidden, join(path, entry.name)) || blocked(path);
+      if (!dirs.has(path) || virtual(path)) return source(path).readdirSync(path).filter(shown);
       const entries = new Map(image.readdirSync(path).map((entry) => [entry.name, entry]));
-      for (const entry of store.readdirSync(path)) entries.set(entry.name, entry);
-      return [...entries.values()].sort(byName);
+      // A name the image owns is the image's, whatever the store holds there (as its `lstat`).
+      for (const entry of store.readdirSync(path))
+        if (!owns(join(path, entry.name))) entries.set(entry.name, entry);
+      return [...entries.values()].filter(shown).sort(byName);
     },
     syncFile: (path) => store.syncFile(path),
     writeFileSync(path, data, mode) {

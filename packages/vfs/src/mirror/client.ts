@@ -356,33 +356,37 @@ export const MIRRORED_CALLS = [
 /**
  * `inner` (the RPC view of the owner's store) with its metadata calls answered from the
  * owner's mirror in `buffer` when it can (ADR-0628). Every other method and accessor of `inner`
- * runs on `inner` itself (its `#private` state stays its own). The client lives only here.
+ * runs on `inner` itself (its `#private` state stays its own); its own enumerable properties stay
+ * enumerable. The client lives only here.
  */
 export function mirrorReads<T extends FsSync>(inner: T, buffer: SharedArrayBuffer): T {
   const client = new ShmMirrorClient(buffer);
   const owner = inner as unknown as Record<PropertyKey, unknown>;
   const view = Object.create(inner) as Record<PropertyKey, unknown>;
+  const listed = (key: PropertyKey) => Object.getOwnPropertyDescriptor(inner, key)?.enumerable;
   for (const call of MIRRORED_CALLS) {
     const answer = (path: string) => {
       const local = client[call](path);
       return local === undefined ? inner[call](path) : local;
     };
-    Object.defineProperty(view, call, { value: answer });
+    Object.defineProperty(view, call, { value: answer, enumerable: listed(call) === true });
   }
   for (let at: object | null = inner; at !== null && at !== Object.prototype; ) {
     for (const key of Reflect.ownKeys(at)) {
       if (key === 'constructor' || Object.hasOwn(view, key)) continue;
       const member = Object.getOwnPropertyDescriptor(at, key) as PropertyDescriptor;
+      const enumerable = at === inner && member.enumerable === true;
       if (typeof member.value === 'function') {
         const call = (...args: unknown[]) =>
           (owner[key] as (...args: unknown[]) => unknown).apply(inner, args);
-        Object.defineProperty(view, key, { value: call });
-      } else if (member.get !== undefined || member.set !== undefined) {
+        Object.defineProperty(view, key, { value: call, enumerable });
+      } else if (member.get !== undefined || member.set !== undefined || at === inner) {
         Object.defineProperty(view, key, {
           get: () => owner[key],
           set: (value: unknown) => {
             owner[key] = value;
           },
+          enumerable,
         });
       }
     }
