@@ -159,6 +159,9 @@ export const serveRequest = Symbol('serveRequest');
 /** The server's port is routable (`true`) or was given up (`false`). */
 export const portChanged = Symbol('portChanged');
 
+/** Connections `'close'` waits for: those whose answer is not given. */
+const kHolding = Symbol('holding');
+
 type ServerEmitter = InstanceType<typeof EventEmitter>;
 
 /** Node's `net.Server`; `_handle`, `_connections` and `_unref` under Node's names. */
@@ -305,9 +308,6 @@ export function emitConnection(server: ServerEmitter, socket: Duplex, next: () =
   }
   next();
 }
-
-/** Connections `'close'` waits for: those whose answer is not given. */
-const kHolding = Symbol('holding');
 
 interface Connection {
   /** Its peer is gone: it holds the process no longer. */
