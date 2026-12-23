@@ -17,7 +17,7 @@ starts Chrome without Playwright, browser-level CDP only, the page reports ready
 Playwright's headless shell, not the full Chrome for Testing binary `pairs` starts), and Playwright
 sends `Runtime.enable` to the page's and every worker's session, so its `applyMs`, `installMs`,
 `buildMs` (and `bootMs`) include the capture for whatever errors those steps make. Counted on boot
-only, on the full binary: 3 whole-file re-parses per boot (~13 ms) under Playwright, 0 uninspected
+only, on the full binary: 3 whole-file re-parses per boot (8.7–11.5 ms) under Playwright, 0 uninspected
 (PR #1008, memory and OPFS); the build steps and the headless shell are not counted.
 
 At source (V8 `v8-runtime-agent-impl.cc`): only `Runtime.enable`, `disable`,
@@ -32,9 +32,10 @@ unless something else reports it.
 Times compare only within one machine and session (README, top), and each `run` executes its own
 tree's bench code (README §"Not slower"): until base is a commit with the change, every
 apply/install/build pair would compare base under Playwright with head uninspected.
-`perf/no-coi-build-baseline.json` holds no times. Unquiet A/B (PR #1008, memory, 10 pairs, none
-quiet, load 3–19; record outside the repo): base medians 137.6 ms with minimal switches, 110.1 with
-`--disable-field-trial-config` (`pairs`' launch), 81.5 under Playwright (full binary).
+`perf/no-coi-build-baseline.json` holds no times. Unquiet A/B (PR #1008, memory, same tree, 10
+pairs, load1 ≤ 3.5 before each and 4.1–5.8 after; record outside the repo): base medians 126.1 ms
+with minimal switches, 101.0 with `--disable-field-trial-config` (`pairs`' launch), 77.0 under
+Playwright (full binary).
 
 ## Question
 

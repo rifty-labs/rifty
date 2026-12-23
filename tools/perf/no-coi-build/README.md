@@ -49,9 +49,9 @@ Nothing is dropped for its ratio, the threshold is never raised. Each tree's `di
 the first pair and after the last: a series whose hashes differ is void. Keep the record where a
 reboot does not delete it (not `/tmp`).
 
-**Boot** takes ~110 ms on memory in `pairs` (unquiet: PR #1008's A/B; under Playwright ~90 memory,
-~149 OPFS: PR #997's series); a single-run boot row has twice read against a 5-run series on the same
-trees (PRs #979, #998). It is decided by boot pairs:
+**Boot** takes ~106 ms on memory and ~162 on OPFS in `pairs`, and a run strays from its side's
+median of 5 by −4 to +6 ms (10th–90th percentile; PR #1008's smoke series, quiet pairs): a single
+run cannot resolve 5%. It is decided by boot pairs:
 
 ```sh
 flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage memory --out <file>
@@ -64,22 +64,23 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
   200-frame stack with source positions for each error made, a whole-file re-parse for a module's
   frame (v8-debugger.cc `setMaxCallStackSizeToCapture`; v8-runtime-agent-impl.cc: `Runtime.enable`
   turns it on, so one session-level `Runtime.enable` here would bring it back). On 6614e72af's packages
-  it re-parsed 3 files per boot (~13 ms). A diff that moves such an error into a bigger chunk biases
-  the ratio: PR #997's 1.060 on OPFS boot went with one (22 ms in an 885 KB chunk, 1.3 in base's;
-  `map.md` item 2), its trees not taken uninspected. So
-  boot runs start Playwright's full Chrome for Testing binary themselves (`chromium.executablePath()`,
-  `--headless=new`, minimal switches; `run` gets Playwright's headless shell), speak only
-  browser-level CDP (`Target.*`), and the page reports ready in its title: no load re-parses for a
-  stack (PR #1008's probe, same binary, before `--disable-field-trial-config`: 0 of 8 loads per
-  storage, 8 of 8 under Playwright).
+  it re-parsed 3 files per boot (8.7–11.5 ms). A diff that moves such an error into a bigger chunk
+  biases the ratio: PR #997's 1.060 on OPFS boot went with one (22 ms in an 885 KB chunk, 1.3 in
+  base's; `map.md` item 2); the same trees (`e8016fffe` → `3e2937136`) uninspected: 0.998, control
+  1.000, not slower at 10 quiet pairs of 12 (PR #1008's series). So boot runs start Playwright's
+  full Chrome for Testing binary themselves (`chromium.executablePath()`, `--headless=new`, minimal
+  switches; `run` gets Playwright's headless shell), speak only browser-level CDP (`Target.*`), and
+  the page reports ready in its title: no load re-parses for a stack (PR #1008's count, same binary
+  and launch: 0 of 8 loads per storage, 8 of 8 under Playwright).
 - The launch. Both sides of a pair launch the same way; the absolute times are this launch's, not
   Playwright's and not a user's. `--disable-field-trial-config`: Chrome for Testing applies
   Chromium's test-only field-trial config by default and branded Chrome does not (Chromium
   `testing/variations/README.md`); a branded Chrome's server-delivered trials are not reproduced
-  either. The launch still adds time inside the measured window (memory, unquiet: base median
-  110.1 ms, 137.6 without the switch, 81.5 under Playwright; PR #1008's A/B); while that time does
-  not grow with the code, 1.05 here lets through ~5.5 ms where under Playwright it let through
-  ~4.1. Not established whether the overhead is additive.
+  either. The launch still adds time inside the measured window (memory, same tree,
+  PR #1008's A/B: base median 101.0 ms, 126.1 without the switch, 77.0 under Playwright; no pair
+  quiet, load1 ≤ 3.5 before each, 4.1–5.8 after); while that time does not grow with the code, 1.05
+  here lets through ~5.1 ms where under Playwright it let through ~3.9. Not established whether the
+  overhead is additive.
 - Quiet: load1 ≤ 4 before and after the pair, `uptime` recorded. Before a pair the command waits at
   most 5 min for load1 ≤ 3.5. A pair that is not quiet is kept in the record and not counted.
 - The readings give head/base and base2/base quartiles side by side: a control far from 1 says the
@@ -99,9 +100,12 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
 `pnpm bench:no-coi-build run --runs 1 --out <file>` in the base tree, then in the head tree; per
 scenario and step the head/base ratio of the two files' times; every pair counts (no quiet rule, no
 base2), under the same plan. Each `run` rebuilds its own tree (`build:libs`; byte-equal on a repeat
-so far, the hash shows whether it was) and runs its own tree's bench code. Hash each tree's `dist` (the files
-`pairs` hashes) before the first pair and after the last. Never take a series on a tree something
-else may rebuild meanwhile (`docs/process/traps.md` no-coi-bench-dist-rebuilt).
+so far, the hash shows whether it was) and runs its own tree's bench code: against a base before
+PR #1008 the page's start set carries 142 B min (+38 gzip) more, the ready mark (group
+`perf/no-coi-build`; `run --runs 1` and `0` on 6614e72af and on PR #1008, same dist). Hash each
+tree's `dist` (the files `pairs` hashes) before the first pair and after the last. Never take a
+series on a tree something else may rebuild meanwhile (`docs/process/traps.md`
+no-coi-bench-dist-rebuilt).
 
 ## What a number is
 
