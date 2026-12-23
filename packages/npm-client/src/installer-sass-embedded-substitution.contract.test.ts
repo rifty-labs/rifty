@@ -1690,6 +1690,21 @@ describe('sass-embedded acquisition/cache failure publication', () => {
   );
 });
 
+// npm 11.21.3 over the same two manifests: `.bin/sass` → `../sass/sass.js`.
+it('[fault: provenance-lie] the twin asked for by its own name brings its command', async () => {
+  const fixture = await scopeFixture('root');
+  const registry = new SassFixtureRegistry(fixture.entries);
+  const vfs = await project();
+  const run = (dependencies: Record<string, string>) =>
+    installFixture({ dependencies }, vfs, registry, new LedgerTarballCache(), []);
+  await run(fixture.dependencies);
+  for (const _ of ['replaced', 'again']) {
+    const { lockfile } = await run({ [SASS_SOURCE]: SASS_SOURCE_VERSION });
+    expect(await vfs.readFileText(`${ROOT}/${fixture.binPath}`)).toContain('../sass/sass.js');
+    expect(lockfile.packages[fixture.sourcePath]?.bin).toEqual({ sass: 'sass.js' });
+  }
+});
+
 describe('sass-embedded facade/bin VFS fault publication', () => {
   it('[fault: torn-state] aborts a parked facade write without lock/report and reconciles on retry', async () => {
     requireSassRecipe();
