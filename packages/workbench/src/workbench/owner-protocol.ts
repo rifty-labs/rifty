@@ -1,4 +1,5 @@
 import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
+import { type NpmImageMode, validateNpmImageMode } from '../glue/npm-image-mode.ts';
 import type { PtyPreview, PtyPreviewReq } from '../glue/pty-protocol.ts';
 import { assertPublicProjectRoot } from '../workers/guest-layout.ts';
 import {
@@ -73,6 +74,7 @@ export interface WorkbenchOwnerBootConfig {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  readonly npmImageMode?: NpmImageMode;
   /** Guests see min(host logical cores, this); omission = 4 (ADR-0629). */
   readonly maxCpus?: number;
   readonly playgroundUrlContext?: {
@@ -242,6 +244,7 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
         'legacyWorkspacePrefix',
         'publicProjectRoot',
         'npmImageUrl',
+        'npmImageMode',
         'maxCpus',
         'playgroundUrlContext',
       ],
@@ -354,6 +357,9 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
     ...(own(config, 'npmImageUrl')
       ? { npmImageUrl: absoluteHttpUrl(config.npmImageUrl, 'owner npm image URL') }
+      : {}),
+    ...(own(config, 'npmImageMode')
+      ? { npmImageMode: validateNpmImageMode(config.npmImageMode, own(config, 'npmImageUrl')) }
       : {}),
     ...(own(config, 'maxCpus')
       ? { maxCpus: validateGuestMaxCpus(config.maxCpus, 'owner boot maxCpus') }

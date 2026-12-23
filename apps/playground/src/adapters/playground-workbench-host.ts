@@ -45,6 +45,7 @@ export function playgroundWorkbenchOptions() {
   const resolverUrl = getResolverUrl();
   const bundleBaseUrl = getEddyBundleBaseUrl();
   const pins = presetPins(import.meta.env.VITE_RIFTY_EDDY_PINS);
+  const npmImageUrl: string | undefined = import.meta.env.VITE_RIFTY_NPM_IMAGE_URL;
   return Object.freeze({
     deployment: Object.freeze({
       workers: Object.freeze({
@@ -71,6 +72,8 @@ export function playgroundWorkbenchOptions() {
             }),
           }),
     }),
+    // rifty's npm installs; the original answers what it does not have, fetched by the first need.
+    ...(npmImageUrl === undefined ? {} : { npmImageUrl, npmImageMode: 'fallback' as const }),
     storage: Object.freeze({ persistence: 'preferred' as const }),
   }) satisfies PlaygroundWorkbenchOptions;
 }

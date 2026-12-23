@@ -4,6 +4,7 @@ import type { ToolchainCreateSandboxOptions } from './sandbox.ts';
 export function sandboxRegistry({
   registryUrl,
   npmImageUrl,
+  npmImageMode,
   registryOrigin: origin,
 }: ToolchainCreateSandboxOptions['toolchain']) {
   if (
@@ -14,9 +15,19 @@ export function sandboxRegistry({
   )
     throw new TypeError('toolchain.registryUrl must be a non-empty string without NUL');
 
-  const npm = npmImageUrl === undefined ? {} : { npmImageUrl: imageLocation(npmImageUrl) };
+  if (npmImageMode !== undefined && npmImageMode !== 'replace' && npmImageMode !== 'fallback')
+    throw new TypeError("toolchain.npmImageMode must be 'replace' or 'fallback'");
+  if (npmImageMode !== undefined && npmImageUrl === undefined)
+    throw new TypeError('toolchain.npmImageMode requires npmImageUrl');
+  const npm = (registry: string | null) =>
+    npmImageUrl === undefined
+      ? {}
+      : {
+          npmImageUrl: imageLocation(npmImageUrl),
+          ...(npmImageMode === 'fallback' ? { npmFallback: { registry } } : {}),
+        };
   if (origin === undefined && (npmImageUrl === undefined || registryUrl === undefined))
-    return { ...npm, ...(registryUrl === undefined ? {} : { registryUrl }) };
+    return { ...npm(null), ...(registryUrl === undefined ? {} : { registryUrl }) };
   if (!registryUrl) throw new TypeError('toolchain.registryOrigin requires registryUrl');
   const base = new URL(registryUrl, globalThis.location?.href);
   if (
@@ -31,13 +42,13 @@ export function sandboxRegistry({
       throw new TypeError(
         'Original npm needs toolchain.registryOrigin for a loopback registry proxy',
       );
-    return { ...npm, registryUrl: base.href };
+    return { ...npm(base.href), registryUrl: base.href };
   }
   const upstream = registryOrigin(origin);
   if (npmImageUrl !== undefined && isLoopbackHost(new URL(upstream).hostname))
     throw new TypeError('Original npm needs a non-loopback toolchain.registryOrigin');
   return {
-    ...npm,
+    ...npm(upstream),
     registryUrl: base.href,
     registryOrigin: upstream,
     httpRegistry: JSON.stringify({ origin: upstream, base: base.href }),

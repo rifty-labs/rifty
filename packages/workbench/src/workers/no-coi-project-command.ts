@@ -25,18 +25,27 @@ import {
   takeUnhandledRejection,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
-import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
+import {
+  type CommandContext,
+  Shell,
+  type ShellCommand,
+  ShellCommandLifecycleError,
+} from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import { NPM_CLI, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
-import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
+import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
+import { npmImageEnv, npmRefusal } from './npm-process.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
+  /** The npm image where rifty's own npm stays: mounted for a command it does not have. */
+  readonly npmImage?: { readonly registry: string | null; readonly mount: () => Promise<void> };
   cancelTwins?(): Promise<void>;
   prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
@@ -116,7 +125,7 @@ export async function runNoCoiProjectCommand(
   ): Promise<number> => {
     openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
-    const endHttp = hooks.externalNpm ? openCommandHttp() : undefined;
+    const endHttp = hooks.externalNpm || hooks.npmImage ? openCommandHttp() : undefined;
     const previous = {
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
@@ -262,6 +271,19 @@ export async function runNoCoiProjectCommand(
     return settled.exitCode;
   };
 
+  /** npm's own file from the image, on the registry this sandbox is connected to. */
+  const runNpmFile = async (
+    entryPath: string,
+    args: readonly string[],
+    ctx: CommandContext,
+  ): Promise<number> => {
+    const image = hooks.npmImage!;
+    await image.mount();
+    const env = { ...npmImageEnv(image.registry), ...ctx.env };
+    const entry = { vfs: hooks.fs, entryPath, cwd: ctx.cwd };
+    return executeNode(entry, [entryPath, ...args], [], { ...ctx, env });
+  };
+
   const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
     const shell = new Shell({
       shName,
@@ -270,6 +292,7 @@ export async function runNoCoiProjectCommand(
       fileSystem: hooks.fs,
       allowBackground: false,
       externalNpx: hooks.externalNpm,
+      ...(hooks.npmImage ? { npxPackages: (args, ctx) => runNpmFile(NPX_CLI, args, ctx) } : {}),
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
         registryFailure = undefined;
@@ -288,29 +311,32 @@ export async function runNoCoiProjectCommand(
           ctx,
         ),
     });
-    if (!hooks.externalNpm)
-      shell.registerCommand(
-        'npm',
-        createNpmScriptShellCommand(
-          {
-            vfs: new SyncMirrorVfs(),
-            runScript: (_name, command, ctx) =>
-              // A script line is npm's `sh -c` line.
-              runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
+    const ownNpm = createNpmScriptShellCommand(
+      {
+        vfs: new SyncMirrorVfs(),
+        runScript: (_name, command, ctx) =>
+          // A script line is npm's `sh -c` line.
+          runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
+      },
+      install === undefined
+        ? undefined
+        : async (args, context, command) => {
+            try {
+              return await install(args, context, command);
+            } catch (error) {
+              if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
+                registryFailure = error;
+              throw error;
+            }
           },
-          install === undefined
-            ? undefined
-            : async (args, context, command) => {
-                try {
-                  return await install(args, context, command);
-                } catch (error) {
-                  if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
-                    registryFailure = error;
-                  throw error;
-                }
-              },
-        ),
-      );
+    );
+    const npm: ShellCommand = async (args, ctx) => {
+      const route = routeNpm(args);
+      if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+      if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
+      return ownNpm(route.by === 'rifty' ? [...route.args] : args, ctx);
+    };
+    if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
@@ -346,6 +372,9 @@ export async function runNoCoiProjectCommand(
             throw new NotImplementedError('workbench.node.preload-context');
           }
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
+          // `npm_execpath`: the same npm as by name.
+          if (entryPath === NPM_CLI && !hooks.externalNpm)
+            return npm([...invocation.scriptArgs], ctx);
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
             [entryPath, ...invocation.scriptArgs],

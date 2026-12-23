@@ -7,6 +7,7 @@ export {
 export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   NO_COI_CHILD_NAME,
 } from '../ipc/no-coi-child-transport.ts';

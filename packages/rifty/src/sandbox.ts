@@ -95,6 +95,11 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
     readonly registryOrigin?: string;
     /** Provisional. Same-origin npm image for new project commands. */
     readonly npmImageUrl?: string | URL;
+    /**
+     * What the image answers: every npm and npx command (`'replace'`, omission), or only those
+     * rifty's own npm does not have (`'fallback'`), fetched by the first of them.
+     */
+    readonly npmImageMode?: 'replace' | 'fallback';
   };
 }
 
@@ -714,6 +719,7 @@ async function bootToolchainSandbox(
       return createSandboxProject(projectOptions, {
         registryUrl: options.registryUrl,
         npmImageUrl: options.npmImageUrl,
+        npmFallback: options.npmFallback,
         registryOrigin: options.registryOrigin,
         current() {
           assertOperable();

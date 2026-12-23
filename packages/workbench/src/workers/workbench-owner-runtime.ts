@@ -53,7 +53,7 @@ import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts'
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
-import { createProjectNpm } from './owner-npm-image.ts';
+import { createProjectNpm, installNpmMount } from './owner-npm-image.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import {
@@ -319,6 +319,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   const { authority, appliedMutations, installStampClaims } = ownerComposition;
   let terminalFs: FsSync = authority;
   const { npmImageUrl } = config;
+  const npmImageMode = config.npmImageMode ?? 'replace';
+  const originalNpm = !!npmImageUrl && npmImageMode === 'replace';
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
@@ -332,7 +334,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
-    ...(npmImageUrl && { npmImageUrl }),
+    ...(npmImageUrl && { npmImageUrl, npmImageMode }),
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
@@ -400,7 +402,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             packageJsonBytes: authority.readFileBytesSync(`${request.projectRoot}/package.json`),
           });
           // Original npm installs in the terminal at run time, as in the companion.
-          return npmImageUrl
+          return originalNpm
             ? packageState.activateAndEnsure({
                 ...project,
                 firstMaterialization: { kind: 'install' },
@@ -518,6 +520,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           : undefined,
       serialize: packageState.prepareNpmImage,
       mirror: npmImageMirror,
+      mode: npmImageMode,
     });
   }
 
@@ -653,6 +656,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         }
       }
       activeProjectVfs = projectVfs;
+      const closeNpm =
+        npm?.mode === 'fallback' ? installNpmMount(getKernelDispatcher(), npm) : undefined;
       const closeTwins = installProjectTwins(
         getKernelDispatcher(),
         projectRoot,
@@ -669,6 +674,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         async close() {
           const failures: unknown[] = [];
           npm?.close();
+          closeNpm?.();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {

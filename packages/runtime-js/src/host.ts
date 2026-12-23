@@ -23,6 +23,7 @@ import {
   captureRuntimeStartupOptions,
   runtimeWorkerName,
 } from './internal/worker-startup-options.ts';
+import type { NoCoiNpmFallback } from './ipc/no-coi-child-transport.ts';
 import type {
   EvalResult,
   FsRequest,
@@ -61,7 +62,11 @@ export interface RuntimeOptions {
 }
 
 export type ToolchainRuntimeOptions = RuntimeOptions &
-  RuntimeStartupOptions & { readonly httpRegistry?: string; readonly npmImageUrl?: string };
+  RuntimeStartupOptions & {
+    readonly httpRegistry?: string;
+    readonly npmImageUrl?: string;
+    readonly npmFallback?: NoCoiNpmFallback;
+  };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -399,6 +404,7 @@ function createRuntimeController(
               type: 'no-coi-http-registry',
               config: opts.httpRegistry,
               npmImageUrl: opts.npmImageUrl,
+              npmFallback: opts.npmFallback,
             });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;

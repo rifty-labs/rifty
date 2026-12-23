@@ -71,6 +71,7 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
+import { NPM_MOUNT, type NpmMountReply, enterNpm, npmNodePrograms } from './npm-process.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -133,7 +134,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
-    for (const method of ['twin.catalogue', 'twin.ensure'])
+    for (const method of ['twin.catalogue', 'twin.ensure', NPM_MOUNT])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
     installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
@@ -150,8 +151,14 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
+  const { npmImageUrl, npmImageMode } = nodeWorkerRuntimeConfig;
+  const npmFallback = !!npmImageUrl && npmImageMode === 'fallback';
+  const originalNpm = !!npmImageUrl && !npmFallback;
   installChildCommandExecutor(
-    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
+    createShellChildCommands({
+      externalNpx: () => originalNpm,
+      ...(originalNpm ? {} : { nodePrograms: () => npmNodePrograms(npmFallback) }),
+    }),
   );
 
   // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
@@ -161,6 +168,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
     startTtyMode(proc);
+  }
+
+  if (launch.kind === 'program' && !originalNpm) {
+    const code = await enterNpm(requiredEntryPath(entryPath), proc, {
+      ...(npmFallback
+        ? { mount: () => readKernelSyncApi()!.call(NPM_MOUNT, {}) as NpmMountReply }
+        : {}),
+    });
+    if (code !== undefined) return nodeExit(code);
   }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.

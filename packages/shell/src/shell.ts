@@ -72,6 +72,8 @@ export interface ShellOptions {
   shName?: string;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
+  /** npm's own npx, for what is not a bin of the project; without it those forms are refused. */
+  npxPackages?: ShellCommand;
 }
 
 export interface RunResult {
@@ -214,6 +216,7 @@ export class Shell {
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
   private readonly assertCommand?: ShellOptions['assertCommand'];
+  private readonly npxPackages?: ShellCommand;
   private readonly allowBackground: boolean;
   private readonly binSh: boolean;
   private readonly shName?: string;
@@ -232,6 +235,7 @@ export class Shell {
     this.mutationGuard = options.mutationGuard;
     this.assertPortablePaths = options.assertPortablePaths;
     this.assertCommand = options.assertCommand;
+    this.npxPackages = options.npxPackages;
     this.allowBackground = options.allowBackground ?? true;
     this.binSh = options.binSh ?? false;
     this.shName = options.shName;
@@ -280,6 +284,7 @@ export class Shell {
           (name, cwd) => this.commandResolver.resolveBin(name, cwd),
           this.execBin,
           this.assertCommand,
+          this.npxPackages,
         ),
       );
   }
@@ -626,6 +631,7 @@ export class Shell {
       allowBackground: this.allowBackground,
       binSh: this.binSh,
       externalNpx: !this.commands.has('npx'),
+      npxPackages: this.npxPackages,
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;

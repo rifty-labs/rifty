@@ -199,7 +199,8 @@ export function startBrowserWorkspaceOwner(
   });
   const silenceBudgetMs =
     deployment.ownerOperationSilenceTimeoutMs ?? OWNER_OPERATION_SILENCE_TIMEOUT_MS;
-  const { legacyWorkspacePrefix, publicProjectRoot, playgroundUrlContext, npmImageUrl } = input;
+  const { legacyWorkspacePrefix, publicProjectRoot, playgroundUrlContext } = input;
+  const { npmImageUrl, npmImageMode } = input;
   const companionMode = playgroundUrlContext !== undefined;
   const readyState = deferred<void>();
   const closedState = deferred<void>();
@@ -559,6 +560,7 @@ export function startBrowserWorkspaceOwner(
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
     ...(npmImageUrl && { npmImageUrl }),
+    ...(npmImageMode && { npmImageMode }),
     ...(input.maxCpus && { maxCpus: input.maxCpus }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
@@ -909,7 +911,7 @@ export function startBrowserWorkspaceOwner(
         createPreviewReadiness: previewReadiness,
         ...(companion
           ? { acquisition: companion.acquisition, decision: companion.runtime }
-          : npmImageUrl
+          : npmImageUrl && npmImageMode !== 'fallback'
             ? { acquisition: { kind: 'install' as const, snapshotFailures: [] } }
             : {}),
       }),

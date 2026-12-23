@@ -2,6 +2,7 @@
  * Who answers one `npm …`: rifty's own commands, the original npm of the image, or a named
  * refusal. The one table for a typed `npm` and for `npm` started by a program.
  */
+import { takeIgnoreScripts } from './npm-config.ts';
 import {
   NPM_ALIASES,
   NPM_COMMANDS,
@@ -12,12 +13,18 @@ import {
 } from './npm-names.ts';
 
 export type NpmRoute =
-  /** `args` start with the command; options typed before it follow it. */
+  /** `args`: `--prefix` if it came first, the command by its name, the other words in order. */
   | { readonly by: 'rifty'; readonly args: readonly string[] }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
 
-const OWN = new Set(['install', 'ci', 'uninstall', 'run', 'test', 'start', 'stop', 'restart']);
+/** npm's files, in the image. `npm …` is `node <NPM_CLI> …` here on every path to it. */
+export const NPM_ROOT = '/usr/local/lib/node_modules/npm';
+export const NPM_CLI = `${NPM_ROOT}/bin/npm-cli.js`;
+export const NPX_CLI = `${NPM_ROOT}/bin/npx-cli.js`;
+
+const INSTALLS = new Set(['install', 'ci', 'uninstall']);
+const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
 const REINSTALL = 'delete node_modules and package-lock.json, then run npm install';
 /** They change the installed tree, which rifty's own install keeps the record of. */
@@ -26,7 +33,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   dedupe: REINSTALL,
   prune: 'run npm install',
   rebuild: REINSTALL,
-  link: 'run npm install <folder> is not supported either; publish or copy the package',
+  link: 'publish the package, or copy its files into the project',
   shrinkwrap: 'package-lock.json already records the same versions',
   edit: 'edit the file under node_modules directly',
   'install-test': 'run npm install && npm test',
@@ -146,6 +153,19 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
   return { remain, rest, usage: said.usage, version: said.version || said.versions };
 }
 
+/**
+ * A script by its name, `-- <its arguments>`: what rifty's runner reads as npm does. `npm run`
+ * without a name lists the scripts; other options and operands are the original's.
+ */
+function plainScript(command: string, words: readonly string[]): boolean {
+  const { rest } = takeIgnoreScripts(words);
+  const named = command === 'run' ? rest.slice(1) : rest;
+  return (
+    (command !== 'run' || (rest[0] !== undefined && !rest[0].startsWith('-'))) &&
+    (named.length === 0 || named[0] === '--')
+  );
+}
+
 export function routeNpm(argv: readonly string[]): NpmRoute {
   const { remain, rest, usage, version } = parseNpmArguments(argv);
   // These print and stop, whatever the command.
@@ -155,7 +175,10 @@ export function routeNpm(argv: readonly string[]): NpmRoute {
   const refused = command === 'audit' && remain[1] === 'fix' ? 'audit fix' : command;
   if (Object.hasOwn(REFUSED, refused))
     return { by: 'refusal', command: refused, instead: REFUSED[refused]! };
-  // `npm run` without a name lists the scripts.
-  if (!OWN.has(command) || (command === 'run' && remain.length === 1)) return { by: 'original' };
-  return { by: 'rifty', args: [command, ...rest] };
+  const first = rest[0] ?? '';
+  const prefix = first === '--prefix' ? 2 : first.startsWith('--prefix=') ? 1 : 0;
+  const words = rest.slice(prefix);
+  if (!(SCRIPTS.has(command) ? plainScript(command, words) : INSTALLS.has(command)))
+    return { by: 'original' };
+  return { by: 'rifty', args: [...rest.slice(0, prefix), command, ...words] };
 }

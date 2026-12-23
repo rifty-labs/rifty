@@ -18,13 +18,14 @@ import {
   type ExecCommandOptions,
   type LookupAt,
   execCommands,
+  nodeProgram,
 } from './exec-commands.ts';
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { parseShInvocation } from './sh-invocation.ts';
-import type { CommandContext, ProcessExit } from './types.ts';
+import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export type { CommandContext } from './types.ts';
@@ -90,6 +91,17 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
       return { code: 2, signal: null };
     }
     const { Shell } = await import('./shell.ts');
+    const nodePrograms = options.nodePrograms?.() ?? {};
+    const runNode = async (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
+      const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
+      const found = { kind: 'node', argv: args, cwd } as const;
+      return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
+    };
+    const nodeCommand =
+      (entry: string): ShellCommand =>
+      (argv, ctx) =>
+        runNode([entry, ...argv], ctx);
+    const npxEntry = nodeProgram(nodePrograms, 'npx');
     const shell = new Shell({
       cwd: io.cwd,
       env: { ...io.env },
@@ -99,18 +111,16 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
       binSh: true,
       shName: argv0,
       externalNpx: externalNpx?.(),
+      ...(npxEntry === undefined ? {} : { npxPackages: nodeCommand(npxEntry) }),
       assertCommand,
-      execBin: async (path, argv, ctx) => {
-        const args = [path, ...argv];
-        const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
-        const found = { kind: 'node', argv: args, cwd } as const;
-        return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
-      },
+      execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
       execSh: async (path, argv, ctx) => {
         const args = [path, ...argv];
         return shellExit(await io.spawn('sh', args, { kind: 'sh', argv: args }, stdioOf(ctx)));
       },
     });
+    for (const [name, entry] of Object.entries(nodePrograms))
+      if (name !== 'npx') shell.registerCommand(name, nodeCommand(entry));
     // What this sh found starts as found: `sh` is this machine's sh again, `$0` its argv[0].
     for (const name of ['node', 'sh', ...io.programs]) {
       shell.registerCommand(name, async (argv, ctx) => {

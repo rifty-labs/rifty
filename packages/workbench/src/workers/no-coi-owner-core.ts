@@ -3,6 +3,7 @@ import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { NPM_MOUNT, type NpmMountReply } from './npm-process.ts';
 /// <reference lib="webworker" />
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
@@ -23,6 +24,7 @@ import {
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   invalidateRuntimeWorkerModules,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -166,6 +168,22 @@ let activeCommand: {
 // One link view for the lifetime of an opted-in sandbox, including before first mount.
 function projectFs() {
   return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
+}
+
+/** The npm image over the owner's store, fetched once per Worker. */
+let npmMounting: Promise<void> | undefined;
+function mountNpm(url: string, signal: AbortSignal): Promise<void> {
+  npmMounting ??= (async () => {
+    const commands = noCoiNpmFallback() === undefined;
+    const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
+    if (commands) assertFreshSandbox(installContext.fs);
+    const image = await fetchNpmImage(url, signal, '', commands);
+    projectContext.mount(npmMount(installContext.fs, image, '', commands));
+  })().catch((error) => {
+    npmMounting = undefined;
+    throw error;
+  });
+  return npmMounting;
 }
 
 function installationSlug(registryUrl: string): string {
@@ -448,6 +466,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     const input = validateCommandInput(request.input);
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
+    const fallback = noCoiNpmFallback();
     activeCommand = {
       id: request.id,
       controller,
@@ -467,16 +486,20 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         release = undefined;
         throw new Error('toolchain realm is already owned');
       }
-      if (imageUrl !== undefined && !projectContext.imageMounted) {
-        const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
-        assertFreshSandbox(installContext.fs);
-        const image = await fetchNpmImage(imageUrl, controller.signal);
-        projectContext.mount(npmMount(installContext.fs, image));
-      }
+      if (imageUrl !== undefined && fallback === undefined)
+        await mountNpm(imageUrl, controller.signal);
       const { runNoCoiProjectCommand } = await commandChunk;
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
-        externalNpm: imageUrl !== undefined,
+        externalNpm: imageUrl !== undefined && fallback === undefined,
+        ...(imageUrl === undefined || fallback === undefined
+          ? {}
+          : {
+              npmImage: {
+                registry: fallback.registry,
+                mount: () => mountNpm(imageUrl, controller.signal),
+              },
+            }),
         retirement,
         async prepareTwins(cwd, entry) {
           const owner = await ownerTwins();
@@ -537,7 +560,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     return { activationState: await applySnapshot(request.input, request.id) };
   if (request.op === 'open') return { activationState: await openInstallation(request.input) };
   if (request.op === 'install') {
-    if (noCoiNpmImageUrl() !== undefined)
+    if (noCoiNpmImageUrl() !== undefined && noCoiNpmFallback() === undefined)
       throw new Error(
         'toolchain.install uses npm-client and cannot be mixed with original npm. Run npm install in the project.',
       );
@@ -624,6 +647,12 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   getKernelHandlers().register('twin.prepare', async (request, caller) =>
     (twins ?? (await ownerTwins())).child(request, caller),
   );
+  getKernelHandlers().register(NPM_MOUNT, async (): Promise<NpmMountReply> => {
+    const url = noCoiNpmImageUrl();
+    if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
+    await mountNpm(url, activeCommand.controller.signal);
+    return { registry: noCoiNpmFallback()?.registry ?? null };
+  });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {
     installContext = createNoCoiInstallContext();
