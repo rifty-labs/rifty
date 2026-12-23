@@ -106,7 +106,9 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
     });
   });
 
-  it('a host whose locks refuse fails the request, once', async () => {
+  it('a host whose locks refuse fails the request and leaves no timer to throw', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.add(() => vi.useRealTimers());
     const request = vi.spyOn(navigator.locks, 'request').mockImplementation(() => {
       throw new TypeError('no locks here');
     });
@@ -118,8 +120,7 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
         { probeTimeoutMs: 10 },
       ),
     ).rejects.toThrow('no locks here');
-    // Vitest fails the run on what its timer would throw.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('emits an accept frame IMMEDIATELY on a request, before the (slow) reply', async () => {
