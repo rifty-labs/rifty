@@ -1,1 +1,0 @@
-- The kernel, no-COI owner and no-COI child worker entries list the zlib group (ADR-0616): behavior unchanged.

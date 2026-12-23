@@ -1,1 +1,0 @@
-- Packed consumer: the no-COI snapshot route must reach no installer file — statically from apply, a saved open and runBin, and at run time on a saved open, runBin and restore; npm-client sources outside what reads an installed tree count as installer. Twin preparation's own loads on a twin trigger are not covered.

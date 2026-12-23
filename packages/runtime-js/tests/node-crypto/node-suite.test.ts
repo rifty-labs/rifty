@@ -1,6 +1,6 @@
 /**
- * Node v24.16.0's own `test/parallel/test-crypto-*.js` for keys and signatures, each in its own Node
- * process over the product's (swap-crypto.cjs). Fixtures: Node's files, unedited; `test/common` is
+ * Node v24.16.0's own `test/parallel/test-crypto-*.js` for keys, signatures, ciphers, password hashing
+ * and key generation, each in its own Node process over the product's (swap-crypto.cjs). Fixtures: Node's files, unedited; `test/common` is
  * the one zlib-engine's suite carries.
  */
 // The child process loads this; imported here so `vitest --changed` relates this test to it.
@@ -25,9 +25,9 @@ cpSync(join(FIXTURES, 'node-crypto/test'), join(root, 'test'), { recursive: true
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const dir = join(root, 'test/parallel');
 
-describe("Node v24.16.0's test-crypto-*.js for keys and signatures over the product", () => {
+describe("Node v24.16.0's test-crypto-*.js over the product", () => {
   const files = readdirSync(dir).sort();
-  it('has the twelve files', () => expect(files.length).toBe(12));
+  it('has its 61 files', () => expect(files.length).toBe(61));
   it.concurrent.each(files)('%s', { timeout: 120_000 }, async (file) => {
     const flags =
       /^\/\/ Flags: (.*)$/m.exec(readFileSync(join(dir, file), 'utf8'))?.[1]?.split(' ') ?? [];

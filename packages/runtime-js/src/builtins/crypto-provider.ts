@@ -1,7 +1,6 @@
 const arrow = (): (() => string[]) => () => [];
-/** No curve: no ECDH/ECDSA here, as `getCiphers()` lists no cipher. openpgp 6.3.3 (in pnpm 11.29.1)
- * calls it at load and picks its JS curves. Node's shape: an arrow (no name, not constructible),
- * a new array per call. */
+/** No curve: no ECDH here. openpgp 6.3.3 (in pnpm 11.29.1) calls it at load and picks its JS
+ * curves. Node's shape: an arrow (no name, not constructible), a new array per call. */
 export const getCurves = arrow();
 
 /** 0: no FIPS provider, as Node without one. */

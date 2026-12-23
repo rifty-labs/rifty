@@ -3,14 +3,30 @@
 type Fn = (...args: never[]) => unknown;
 /** What the asset exports: Node's functions and classes by their `node:crypto` name. */
 export interface NodeCrypto {
+  readonly Cipheriv: Fn;
+  readonly Decipheriv: Fn;
   readonly KeyObject: Fn;
   readonly Sign: Fn;
   readonly Verify: Fn;
+  readonly createCipheriv: Fn;
+  readonly createDecipheriv: Fn;
   readonly createPrivateKey: Fn;
   readonly createPublicKey: Fn;
   readonly createSecretKey: Fn;
   readonly createSign: Fn;
   readonly createVerify: Fn;
+  readonly generateKey: Fn;
+  readonly generateKeyPair: Fn;
+  readonly generateKeyPairSync: Fn;
+  readonly generateKeySync: Fn;
+  readonly getCipherInfo: Fn;
+  readonly getCiphers: Fn;
+  readonly hkdf: Fn;
+  readonly hkdfSync: Fn;
+  readonly pbkdf2: Fn;
+  readonly pbkdf2Sync: Fn;
+  readonly scrypt: Fn;
+  readonly scryptSync: Fn;
   readonly sign: Fn;
   readonly verify: Fn;
   readonly isKeyObject: (value: unknown) => boolean;
