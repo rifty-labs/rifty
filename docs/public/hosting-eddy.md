@@ -277,7 +277,7 @@ the cacheable GET (browser HTTP cache / CDN edge) instead of a POST
 
 Re-pin whenever a template's dependencies change, or on a deliberate cadence to
 pick up new transitive releases. A stale pin never rots into a wrong install —
-the client takes a bundle only for the dependencies it was made for, verifies
+the client takes a bundle only for the request it was made for, verifies
 coverage + integrity and degrades to POST; unpinned presets
 simply keep POSTing.
 

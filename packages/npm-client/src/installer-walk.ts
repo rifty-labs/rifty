@@ -134,6 +134,8 @@ export interface ResolveContext {
   /** Only a request issued by the registry's same-version companion declaration. */
   readonly companionTriggerVersion?: string;
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
+  /** The version `node_modules/<name>` already holds in this walk. */
+  readonly versionAtRoot?: (name: string) => string | undefined;
 }
 
 /**
@@ -517,6 +519,7 @@ export async function walkAndPin(
                 { recordedPrefix: pin.installPath, actualPrefix: installPath },
               ]
             : ctx.lockfilePathTranslations,
+        versionAtRoot: (installed) => flatByName.get(installed)?.version,
       };
       const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
       prefetchDependencyEntries(requiredDependencies, childContext);

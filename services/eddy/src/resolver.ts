@@ -15,6 +15,7 @@ import {
   RegistryClient,
   type TarballCache,
   VfsTarballCache,
+  bundleLockfile,
   closureHashOf,
   install,
   packEddyBundle,
@@ -141,7 +142,8 @@ export async function resolveBundle(
   }
 
   throwIfAborted(deps.signal);
-  const closureHash = await closureHashOf(result.lockfile);
+  const lockfile = bundleLockfile(result.lockfile, req.overrides);
+  const closureHash = await closureHashOf(lockfile);
   throwIfAborted(deps.signal);
   const manifest: EddyBundleManifestV1 = {
     format: EDDY_BUNDLE_FORMAT,
@@ -155,7 +157,7 @@ export async function resolveBundle(
   };
   const bytes = packEddyBundle({
     manifest,
-    lockfileText: JSON.stringify(result.lockfile, null, 2),
+    lockfileText: JSON.stringify(lockfile, null, 2),
     tarballs,
   });
   return { kind: 'bundle', bytes, manifest };

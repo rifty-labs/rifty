@@ -1106,6 +1106,37 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
     }
   });
 
+  it('a bundle that does not name its request is declined', async () => {
+    const literal = await literalV2Fixture();
+    const contents = unpackEddyBundle(literal.bundle);
+    const lockfile = JSON.parse(contents.lockfileText);
+    delete lockfile.packages[''].overrides;
+    contents.lockfileText = JSON.stringify(lockfile);
+    contents.manifest.asOf.closureHash = await closureHashOf(lockfile);
+    const raw = await startRaw((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/x-tar' });
+      res.end(Buffer.from(packEddyBundle(contents)));
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const vfs = new LedgerVfs();
+      await writeProject(vfs, literal.dependencies);
+      const result = await installFixture(
+        vfs,
+        new LedgerRegistry(literal.entries),
+        literal.dependencies,
+        replayFaultCache('none').cache,
+        [],
+        raw.url,
+      );
+      expect(result.source).toBe('standard');
+      expect(result.provenance.eddyFallback?.reason).toContain('made for another request');
+    } finally {
+      warnSpy.mockRestore();
+      await closeServer(raw.server);
+    }
+  });
+
   it('[fault: false-fallback / provenance-lie] literal v2 incompleteness declines before adoption and runs standard', async () => {
     const literal = await literalV2Fixture();
     const controlServer = await startRaw((_req, res) => {

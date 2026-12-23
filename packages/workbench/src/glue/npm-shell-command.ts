@@ -664,6 +664,7 @@ export async function executeNpmInstallOperation(
   // Documented inert without `resolverUrl` — so the getters must not even RUN
   // (a throwing/warning pin store or prefetch handle must not touch an
   // eddy-disabled install).
+  const envPin = deps.resolverUrl ? deps.resolverClosureHash?.() : undefined;
   const prefetchCandidate = deps.resolverUrl ? deps.resolverPrefetch?.() : undefined;
   // Pin selection (ADR-0194). requestKey is the EXACT post-merge dep set —
   // computed AFTER the package.json write above, so `npm i kleur` keys {…+kleur},
@@ -679,9 +680,6 @@ export async function executeNpmInstallOperation(
     eddyRequest && deps.learnedPins
       ? await deps.learnedPins.get(eddyRequest.key).catch(() => undefined)
       : undefined;
-  // A bundle records the ranges it was made for, not the overrides: with any, the env pin is out.
-  const envPin =
-    eddyRequest && !eddyRequest.body.overrides ? deps.resolverClosureHash?.() : undefined;
   const resolverClosureHash = learnedPin?.closureHash ?? envPin;
   // A PINNED boot prefetch (handle carries a closureHash) is forwarded only
   // while that hash IS the current pin decision: the handle was primed at

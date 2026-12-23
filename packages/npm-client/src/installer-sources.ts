@@ -510,7 +510,13 @@ function createRegistrySource(
           recipe?.admission.unsupportedFeature ?? `${name}.version`,
           `${name}@${pin} is pinned by package-lock.json; its twin ${effectiveName}@${pin} is not published`,
         );
-      const pick = pin ?? pickPackumentVersion(packument, effectiveRange);
+      // `*` picks no prerelease afresh, yet admits the one the project has, as npm's `depValid`.
+      const atRoot = ctx.versionAtRoot?.(installName);
+      const kept =
+        atRoot !== undefined && packument.versions[atRoot] && matchesRange(atRoot, effectiveRange)
+          ? atRoot
+          : undefined;
+      const pick = pin ?? pickPackumentVersion(packument, effectiveRange) ?? kept;
       if (!pick) {
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.

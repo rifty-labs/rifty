@@ -442,15 +442,17 @@ async function consumeEddyResponse(
         manifest?.tarballs ?? [],
       );
       if (gap) return gap;
-      // `latest` and `*` admit any version, so coverage alone would take a bundle made for
-      // another range: a template's `^1` for the user's `pkg@latest`.
-      const madeFor = eddyRequestFromPackageJson(JSON.stringify(parsed.packages['']));
+      // Coverage reads the bundle's versions, and `latest` or `*` admits any: a template's `^1`
+      // would answer the user's `pkg@latest`. So the whole request has to be the same.
+      const root = parsed.packages[''];
+      const madeFor = root?.overrides ? eddyRequestFromPackageJson(JSON.stringify(root)) : null;
+      const { overrides = {} } = opts;
       if (
         madeFor === null ||
         canonicalEddyRequestKey(madeFor) !==
-          canonicalEddyRequestKey({ dependencies, optionalDependencies })
+          canonicalEddyRequestKey({ dependencies, optionalDependencies, overrides })
       ) {
-        return 'bundle was made for other dependencies';
+        return 'bundle was made for another request';
       }
       lockfile = parsed;
       shadowPlan = requestAnalysis.shadowPlan;
