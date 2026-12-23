@@ -60,7 +60,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   runs; bash fails that command and runs the next.
 - **`sh -c`: part of a character**: dash's `?` is one byte, and rifty keeps values as characters, so
   `x=é; echo "${x%?}"` prints `�`, not the byte `c3`.
-- **`<<E` or `0> f` alone** reads its words in a process of its own, as bash 5.3; 5.2 in the shell.
+- **`<<E` or `0> f` alone** reads its words in a process of its own, as bash 5.3; 5.2 in the shell. `< ${u:?no}` alone: status 1 as 5.3; 5.2: 127.
 - **`echo a | < nofile`**, a redirect alone as the last stage: 1; bash 0. `X=a export X > ${X:=b}`
   leaves `a`; bash `b`.
 - **`sh -c`: `(cat) <<E`** with `${v:=f}` in the body sets `v` outside too; dash reads it in the
