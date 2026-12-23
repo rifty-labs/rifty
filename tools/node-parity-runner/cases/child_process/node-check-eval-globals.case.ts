@@ -12,6 +12,9 @@ export default {
       'project/check/bad.json': '{"a":1}',
       'project/check/ambiguous.js': 'import "nope"; let a = ;',
       'project/check/tla.mjs': 'import "./nope.mjs"; await 1; console.log("ran");',
+      'project/check/await.mjs': 'import "x"; export default 1;\nfunction f() { await 1; }',
+      'project/check/import.mjs': 'import fs from "fs";\nimport { a b } from "x";',
+      'project/check/end.mjs': 'export const a = 1;\nif (a) {',
       'project/check/type.txt': 'x',
       'project/check/esm/package.json': '{"type":"module"}',
       'project/check/esm/bad.js': '#!/usr/bin/env node\nexport const a = 1; export const a = 2;',
@@ -24,7 +27,7 @@ export default {
 (async () => {
   // --check compiles, never runs.
   for (const file of ['ok.js', 'bad.js', 'bad.mjs', 'bad.json', 'ambiguous.js', 'tla.mjs',
-    'esm/bad.js', 'esm', 'ok'])
+    'await.mjs', 'import.mjs', 'end.mjs', 'esm/bad.js', 'esm', 'ok'])
     await run(['--check', 'check/' + file], { show: report });
   // Node warns first (backlog runtime-js/cjs-esm-syntax-load-warning).
   await run(['--check', 'check/cjs/import.js'],
@@ -44,5 +47,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 21,
+  expectedPhysicalWorkers: 24,
 } satisfies ParityCase;

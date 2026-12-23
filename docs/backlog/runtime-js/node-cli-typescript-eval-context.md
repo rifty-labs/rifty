@@ -39,8 +39,8 @@ admitted physical eval child, then throws
 `NotImplementedError('runtime-js.node-eval-typescript-context')` in the runtime
 loader; an explicit TypeScript input type throws it as the child starts. Neither path executes partially stripped
 JavaScript or changes source into a file module. Residual: TypeScript with a
-top-level `await` and no `import`/`export` gives a plain `SyntaxError`, not the
-named gap. Explicit
+top-level `await` or `import.meta` gives a `SyntaxError` or `ModuleLoadError`
+(`Failed to parse ESM source`), not the named gap. Explicit
 `--input-type=commonjs` is outside this gap: Node disables implicit stripping
 there, so Rifty preserves the resulting JavaScript `SyntaxError`.
 

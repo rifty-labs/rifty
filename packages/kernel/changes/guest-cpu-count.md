@@ -1,0 +1,1 @@
+- A spawned Worker inherits its parent realm's guest CPU cap (ADR-0629).

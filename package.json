@@ -33,6 +33,7 @@
     "check:dir-owner": "node tools/checks/dir-owner.mjs",
     "check:file-size": "node tools/checks/file-size.mjs",
     "check:install-stamp-writers": "node tools/checks/install-stamp-writers.mjs",
+    "check:no-coi-start-streams": "node tools/checks/no-coi-start-streams.mjs",
     "check:runtime-adapter-boundary": "node tools/checks/runtime-adapter-boundary.mjs",
     "check:esbuild-legacy-retirement": "node tools/checks/esbuild-legacy-retirement.mjs",
     "check:lockfile-registry": "node tools/checks/lockfile-registry.mjs",

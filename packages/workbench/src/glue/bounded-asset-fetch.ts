@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 /** One static-asset boundary for header/body stalls and runaway bytes. */
 
 export const DEFAULT_ASSET_STALL_MS = 10_000;

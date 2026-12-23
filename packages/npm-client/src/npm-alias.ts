@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Registry identity of an npm alias; placement keeps the dependency key. */
 export function parseNpmAlias(spec: string | null): { name: string; range: string } | null {

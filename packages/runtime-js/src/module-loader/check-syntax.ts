@@ -3,7 +3,7 @@
  * never run or linked. V8 judges and words a fault; acorn, reading the same source, places it.
  */
 import type { FsSync } from '@riftydev/vfs';
-import { parse } from 'acorn';
+import { type Node as AcornNode, type Options, Parser, parse, tokTypes, tokenizer } from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -36,6 +36,17 @@ interface Place {
   /** The `<name>:<line>`, source line and caret Node prints before the error. */
   readonly head: string;
   readonly message: string;
+  readonly pos: number;
+}
+
+/** The token at `pos`: '' at the end, null for what acorn cannot read as one. */
+function tokenAt(source: string, pos: number): string | null {
+  try {
+    const { start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
+    return source.slice(pos + start, pos + end);
+  } catch {
+    return null;
+  }
 }
 
 function placeOf(name: string, source: string, module: boolean): Place | null {
@@ -57,37 +68,106 @@ function placeOf(name: string, source: string, module: boolean): Place | null {
     if (loc === undefined) throw fault;
     const line = source.split('\n')[loc.line - 1] ?? '';
     // V8 underlines the token it stopped at, but only the start of a repeated declaration.
-    const width = message.includes('has already been declared') ? 1 : Math.max(1, raisedAt - pos);
+    const width = message.includes('has already been declared')
+      ? 1
+      : (tokenAt(source, pos)?.length ?? Math.max(1, raisedAt - pos));
     return {
       head: `${name}:${loc.line}\n${line}\n${' '.repeat(loc.column)}${'^'.repeat(width)}\n\n`,
       message: message.replace(/ \(\d+:\d+\)$/u, ''),
+      pos,
     };
   }
 }
 
-/** The engine's own `import()`, which no bundler of this file reads as a dependency. */
-// biome-ignore lint/security/noGlobalEval: fixed text.
-const nativeImport = globalThis.eval('(url) => import(url)') as (url: string) => Promise<unknown>;
+const AsyncFunction = (async () => {}).constructor as new (body: string) => unknown;
+/** acorn's words for what only a module, not a function body, refuses, and V8's. */
+const MODULE_ONLY: readonly (readonly [RegExp, string])[] = [
+  [/^'return' outside of function$/u, 'Illegal return statement'],
+  [/^Duplicate export '(.*)'$/u, "Duplicate export of '$1'"],
+  [/^(Export '.*' is not defined)$/u, '$1 in module'],
+];
 
-/** V8's reading of module source: only a fault is asked for, so the leading import never resolves. */
-async function moduleFault(source: string): Promise<unknown> {
-  const url = `data:text/javascript,${encodeURIComponent(`import "-";${source}`)}`;
-  try {
-    await nativeImport(url);
-  } catch (fault) {
-    return fault;
-  }
-  return undefined;
+/** V8's words for a token it did not expect. */
+function unexpected(source: string, pos: number): string {
+  const { type, start, end } = tokenizer(source.slice(pos), { ecmaVersion: 'latest' }).getToken();
+  if (type === tokTypes.eof) return 'Unexpected end of input';
+  if (type === tokTypes.string) return 'Unexpected string';
+  if (type === tokTypes.num) return 'Unexpected number';
+  const kind = type === tokTypes.name ? 'identifier' : 'token';
+  return `Unexpected ${kind} '${source.slice(pos + start, pos + end)}'`;
 }
 
-async function faultOf(source: string, format: Format): Promise<unknown> {
+interface ModuleParser {
+  readonly input: string;
+  parse(): unknown;
+  parseImport(node: AcornNode): AcornNode;
+  parseExport(node: AcornNode, exports: unknown): AcornNode & { declaration?: unknown };
+}
+
+/**
+ * V8's words for the fault of a module acorn refuses. No host compiles module source without
+ * running it, so V8 reads it as a strict async body, `import` and `export` blanked up to the fault.
+ */
+function moduleFault(source: string, { message, pos }: Place): string {
+  for (const [acorn, v8] of MODULE_ONLY) if (acorn.test(message)) return message.replace(acorn, v8);
+  if (message.startsWith("'import' and 'export' may only"))
+    return unexpected(source, source.startsWith('import', pos) ? pos + 6 : pos);
+  const cuts: { readonly start: number; end: number; text: string }[] = [];
+  const Base = Parser as unknown as new (options: Options, input: string) => ModuleParser;
+  class Recorder extends Base {
+    override parseImport(node: AcornNode): AcornNode {
+      const cut = { start: node.start, end: node.start, text: '' };
+      cuts.push(cut);
+      const done = super.parseImport(node);
+      cut.end = done.end;
+      cut.text = ';';
+      return done;
+    }
+    override parseExport(node: AcornNode, exports: unknown) {
+      const [word, value] = /^export(\s+default\b)?/u.exec(this.input.slice(node.start)) ?? [''];
+      const cut = { start: node.start, end: node.start + word.length, text: value ? ';0,' : ';' };
+      cuts.push(cut);
+      const done = super.parseExport(node, exports);
+      if (!done.declaration) cut.end = done.end;
+      return done;
+    }
+  }
+  try {
+    new Recorder({ ecmaVersion: 'latest', sourceType: 'module' }, source).parse();
+  } catch {
+    // The caller's own parse has the fault; this one is read for `cuts`.
+  }
+  const last = cuts.at(-1);
+  if (message === 'Unexpected token' && last !== undefined) {
+    if (last.text === '') return unexpected(source, pos);
+    if (/^export\s*$/u.test(source.slice(last.start, pos))) return "Unexpected token 'export'";
+  }
+  let body = '';
+  let from = 0;
+  for (const { start, end, text } of cuts) {
+    body += source.slice(from, start) + text;
+    from = end;
+  }
+  try {
+    new AsyncFunction(`"use strict";${body}${source.slice(from)}`);
+  } catch (fault) {
+    const words = (fault as Error).message;
+    // Neither a stray `}` nor the end of the source is what closes the body V8 compiles.
+    const closes = source[pos] === '}' || !source.slice(pos).trim();
+    if (closes && message === 'Unexpected token' && words.startsWith('Unexpected'))
+      return unexpected(source, pos);
+    if (words.startsWith('await is only valid')) return 'Unexpected reserved word';
+    if (!MODULE_SYNTAX.includes(words)) return words;
+  }
+  return message;
+}
+
+function faultOf(source: string, format: Format): unknown {
   // A hashbang line is a comment to V8 at the start of input only.
-  const body = source.startsWith('#!') ? `//${source}` : source;
+  const body = source.replace(/^#!/u, '//');
   if (format === 'module') {
     const place = placeOf('', source, true);
-    if (place === null) return undefined;
-    const fault = await moduleFault(body);
-    return fault instanceof SyntaxError ? fault : new SyntaxError(place.message);
+    return place === null ? undefined : new SyntaxError(moduleFault(body, place));
   }
   try {
     new Function(...COMMONJS_PARAMS, body);
@@ -113,7 +193,7 @@ export async function checkNodeSyntax(
     : program.module
       ? 'module'
       : 'commonjs';
-  const fault = await faultOf(source, format);
+  const fault = faultOf(source, format);
   if (fault === undefined) return;
   if (fault instanceof SyntaxError)
     fault.stack = `${placeOf(name, source, format === 'module')?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;

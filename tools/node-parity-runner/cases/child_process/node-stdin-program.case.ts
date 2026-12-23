@@ -73,7 +73,7 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
   await run('esm throw', [], 'import "fs";\\nthrow new Error("esm boom")', (err) => /^Error: esm boom$/m.test(err));
   await run('esm handled', [], 'import "fs";\\nprocess.on("uncaughtException", (e, o) => console.log(e.message, o));\\nthrow new Error("handled")');
   await run('stdin at end', ['-'], 'const { stdin } = process;\\n' +
-    'console.log(stdin.readableEnded, JSON.stringify(require("fs").readFileSync(0, "utf8")));\\n' +
+    'console.log(stdin.listenerCount("error"), stdin.readableEnded, JSON.stringify(require("fs").readFileSync(0, "utf8")));\\n' +
     'stdin.on("data", () => console.log("data")).on("end", () => console.log("end"));\\n' +
     '(async () => { let n = 0; for await (const c of stdin) n += c.length; console.log("read", n); })()');
   await run('-p', ['-p'], '1 + 2');
@@ -92,7 +92,7 @@ setTimeout(() => import('./nope.mjs').catch((e) => console.log('miss', e instanc
   await run('import() commonjs', ['--input-type=commonjs', '-'], dynamic);
   await run('-e import()', ['-e', dynamic], '');
   // A broken module is reported as a module, not as an import outside one.
-  await run('esm typo', [], 'import fs from "node:fs";\\nconsole.log(fs.existsSync("x");', (err) => /outside a module/.test(err));
+  await run('esm typo', [], '#!/usr/bin/env node\\nimport fs from "node:fs";\\nconsole.log(fs.existsSync("x");', (err) => /outside a module/.test(err));
   await run('esm then export', [], 'export function then() { throw new Error("not called") }\\nconsole.log("then")');
   // --input-type among the options in any order, its value attached or not.
   await run('input-type value', ['--input-type', 'module', '-', 'a'], 'console.log(typeof require, process.argv.slice(1), process.execArgv)');

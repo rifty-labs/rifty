@@ -578,6 +578,7 @@ describe('classifyNodeInvocation', () => {
     [['--input-type=module', '-e', '1', '--input-type=commonjs'], 4, []],
     [['-e', '', '--input-type=module'], 3, []],
     [['-e', '1', '--', '--input-type=module'], 2, ['--input-type=module']],
+    [['--input-type=foo', '--input-type=commonjs', '-'], 2, ['-']],
   ])('--input-type among the options: %j', (args, options, scriptArgs) => {
     expect(classifyNodeInvocation(args)).toMatchObject({
       kind: 'eval',
@@ -589,6 +590,7 @@ describe('classifyNodeInvocation', () => {
   it.each([
     [['--input-type'], '--input-type requires an argument'],
     [['-e', '--input-type=module'], '-e requires an argument'],
+    [['-e', '--input-type=module', '7'], '-e requires an argument'],
     [['--input-type='], '--input-type= requires an argument'],
     [['--input-type', '-e', '1'], '--input-type requires an argument'],
     [
@@ -599,6 +601,19 @@ describe('classifyNodeInvocation', () => {
     expect(classifyNodeInvocation(args)).toEqual({
       kind: 'usageError',
       message: `node: ${message}\n`,
+    });
+  });
+
+  // Node takes the word for a file, not for the source of `-p`.
+  it.each([
+    [['-p', '--input-type=commonjs', '6*7']],
+    [['--print', '--input-type', 'commonjs', 'dep.cjs']],
+  ])('a print option and a file after --input-type: %j', (args) => {
+    expect(classifyNodeInvocation(args)).toEqual({
+      kind: 'entry',
+      arg: args.at(-1),
+      scriptArgs: [],
+      execArgv: args.slice(0, -1),
     });
   });
 });

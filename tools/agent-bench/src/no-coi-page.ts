@@ -33,6 +33,7 @@ const bench = {
     const { thinking, temperature, envKey: _envKey, ...model } = options.endpoint;
     host = await openReferenceHost({
       workerUrl: '/rifty/no-coi-toolchain-worker.js',
+      serviceWorkerUrl: '/rifty/sw.js',
       probeBaseUrl: '/rifty/',
       storage: { namespace: 'bench', persistence: 'required' },
       root: '/bench',
