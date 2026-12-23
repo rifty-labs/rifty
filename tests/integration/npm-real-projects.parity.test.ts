@@ -192,7 +192,7 @@ async function tarballOf(manifest: Published): Promise<Uint8Array> {
   for (const bundled of bundleDependencies)
     files.set(
       `node_modules/${bundled}/package.json`,
-      JSON.stringify({ name: bundled, version: '1.1.3' }),
+      JSON.stringify({ name: bundled, version: version === '1.33.0' ? '1.2.0' : '1.1.3' }),
     );
   const parts = [...files].flatMap(([path, text]) => {
     const bytes = new TextEncoder().encode(text);
@@ -1493,6 +1493,7 @@ it.each([
     for (const [field, names] of [
       ['dependencies', [name, twin]],
       ['dependencies', [twin, name]],
+      ['devDependencies', [twin, name]],
       ['optionalDependencies', [name, twin]],
       ['optionalDependencies', [twin, name]],
     ] as const) {
@@ -1517,6 +1518,17 @@ it.each([
         trees.push({ installed: ours.installed, versions, own });
         files = { ...files, 'package-lock.json': ours.lock as string };
       }
+      files = { ...files, 'package-lock.json': real.lock as string };
+      for (const line of ['npm install', 'npm install', 'npm ci']) {
+        const run = `${line} --ignore-scripts`;
+        const ours = await rifty(files, run, {}, undefined, 'coi');
+        expect(ours.ok, `${field} ${names} ${line}: ${ours.output}`).toBe(true);
+        expect(ours.installed).toContain(`node_modules/${name}`);
+        expect(ours.bins, `${field} ${names} ${line}`).toEqual(real.bins);
+        const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
+        expect(npms).toEqual(JSON.parse(real.lock as string));
+        files = { ...files, 'package-lock.json': ours.lock as string };
+      }
     }
     for (const tree of trees) expect(tree).toEqual(trees[0]);
   },
@@ -1537,14 +1549,16 @@ it("a substituted package an optional peer's substitute precedes installs from n
   }
 });
 
-it.each([
-  ['lightningcss-wasm alone', { 'lightningcss-wasm': '1.32.0' }],
-  ['both', { lightningcss: '1.32.0', 'lightningcss-wasm': '1.32.0' }],
-])(
-  'the substitute installed for lightningcss becomes a package of the project: %s',
-  async (_, dependencies) => {
-    const before = manifest({ dependencies: { lightningcss: '1.32.0' } });
-    const after = manifest({ dependencies });
+it.each(
+  ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((field) => [
+    [field, 'lightningcss-wasm alone', { 'lightningcss-wasm': '1.32.0' }] as const,
+    [field, 'both', { lightningcss: '1.32.0', 'lightningcss-wasm': '1.32.0' }] as const,
+  ]),
+)(
+  'the substitute installed for lightningcss becomes a package of the project: %s, %s',
+  async (field, _, dependencies) => {
+    const before = manifest({ [field]: { lightningcss: '1.32.0' } });
+    const after = manifest({ [field]: dependencies });
     const theirs = await npm({ 'package.json': before }, 'npm install --package-lock-only');
     const first = await rifty(
       { 'package.json': before, 'package-lock.json': theirs.lock as string },
@@ -1565,6 +1579,43 @@ it.each([
     }
   },
 );
+
+it("npm's marks on a bundled package of a substitute do not break its lock", async () => {
+  const dependencies = { lightningcss: '1.32.0', 'lightningcss-wasm': '1.32.0' };
+  const packageJson = manifest({ devDependencies: dependencies });
+  const theirs = await npm({ 'package.json': packageJson }, 'npm install --package-lock-only');
+  const lock = JSON.parse(theirs.lock as string);
+  // npm records it from the bundled package.json; the tarballs here have none.
+  lock.packages['node_modules/lightningcss-wasm/node_modules/napi-wasm'].license = 'MIT';
+  let files: Files = { 'package.json': packageJson, 'package-lock.json': JSON.stringify(lock) };
+  for (const line of ['npm install', 'npm install', 'npm ci']) {
+    const ours = await rifty(files, line);
+    expect(ours.ok, `${line}: ${ours.output}`).toBe(true);
+    files = { ...files, 'package-lock.json': ours.lock as string };
+    const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
+    expect(npms).toEqual(lock);
+  }
+});
+
+it('another version of a substitute asked for by name does not get the old bundled packages', async () => {
+  const before = manifest({ dependencies: { lightningcss: '1.32.0' } });
+  const theirs = await npm({ 'package.json': before }, 'npm install --package-lock-only');
+  const first = await rifty(
+    { 'package.json': before, 'package-lock.json': theirs.lock as string },
+    'npm install',
+  );
+  expect(first.lock).toContain('"1.1.3"');
+  const files = {
+    'package.json': manifest({ dependencies: { 'lightningcss-wasm': '1.33.0' } }),
+    'package-lock.json': first.lock as string,
+  };
+  const ours = await rifty(files, 'npm install');
+  expect(ours.ok, ours.output).toBe(true);
+  // TODO(backlog: npm-client/lock-differs-from-npm-after-a-change) — npm records 1.2.0 there.
+  expect(JSON.parse(ours.lock as string).packages).not.toHaveProperty([
+    'node_modules/lightningcss-wasm/node_modules/napi-wasm',
+  ]);
+});
 
 it('a substitute met before the package it replaces costs no second look at an optional one', async () => {
   for (const names of [

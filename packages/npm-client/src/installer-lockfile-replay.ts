@@ -166,7 +166,8 @@ export function updateSourceLockfile(
           | undefined),
     );
     // A substitute the project now asks for itself brings the bundled packages rifty recorded.
-    for (const name of source.packages[path] ? [] : (packages[path].bundleDependencies ?? [])) {
+    if (before || !recorded[path] || !samePackage(recorded[path], entry)) continue;
+    for (const name of packages[path].bundleDependencies ?? []) {
       const nested = `${path}/node_modules/${name}`;
       if (recorded[nested]?.inBundle) packages[nested] = recorded[nested];
     }

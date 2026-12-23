@@ -918,11 +918,8 @@ export function registryShadowEmbeddedSourcesFromLockfile(
           );
         }
         const installPath = `${acquisitionInstallPath}/node_modules/${name}`;
-        const child = exact(
-          packages[installPath],
-          ['inBundle', 'version'],
-          `lockfile package ${installPath}`,
-        );
+        // npm adds its marks (`dev`, `optional`, `license`, …).
+        const child = plain(packages[installPath], `lockfile package ${installPath}`);
         if (
           child.inBundle !== true ||
           typeof child.version !== 'string' ||
