@@ -419,6 +419,10 @@ const makeOps = (log, heardStreams) => {
 };
 const OPS = makeOps(activeL);
 
+/** An operation whose `fs.open`, read, write or `fs.close` still waits in libuv's pool is not hung. */
+const fileRequestInFlight = () =>
+  process.getActiveResourcesInfo?.().includes('FSReqCallback') === true;
+
 function runChildStdioOp(opName, objName, prop) {
   return new Promise((resolve) => {
     const resFile = `child-op-${prop}-${opName}-${Math.random().toString(36).slice(2, 8)}.txt`;
@@ -560,17 +564,21 @@ if (op === 'list') {
         await Promise.race([
           runOne.finally(() => clearTimeout(hangTimer)),
           new Promise((resolve) => {
-            hangTimer = setTimeout(() => {
+            hangTimer = setTimeout(function hung() {
+              if (fileRequestInFlight()) {
+                hangTimer = setTimeout(hung, OP_HANG_MS);
+                return;
+              }
               timedOut = true;
               resolve();
             }, OP_HANG_MS);
           }),
         ]);
         if (!timedOut) {
-          // Deterministically await close on any destroyed `heard(d)` stream (e.g. `composeRead
-          // fs.WriteStream` whose libuv `fs.open` + `ABORT_ERR` + `close` can arrive after a fixed
-          // 50 ms tail under load) before reading `opLog`.
-          const closing = heardStreams.filter((d) => d.destroyed && !d.closed);
+          // A destroyed stream's 'error' and 'close' wait for its `fs.open` and `fs.close` in libuv's
+          // pool, past any fixed tail under load: await 'close' of every `heard(d)` stream and of the
+          // object itself (`pairRead fs.WriteStream`: its unheard ABORT_ERR) before reading `opLog`.
+          const closing = [target, ...heardStreams].filter((d) => d?.destroyed && !d.closed);
           if (closing.length > 0) {
             await Promise.race([
               Promise.all(
