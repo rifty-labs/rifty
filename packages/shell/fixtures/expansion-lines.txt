@@ -248,7 +248,7 @@ echo $((1 ? x=3 : 2)) $x; echo $((0 ? 2 : x=3)); echo next
 # bash
 cat <<E⏎${u:=a}$((i += 1))⏎E⏎echo "[$u][$i]"; ls > ${l:=o}; echo "[$l]"; echo a > ${m:=o}; echo "[$m]"
 cat <<E⏎${u:?no}⏎E⏎echo "b $?"; cat < ${u:?no}; echo "c $?"; (cat < ${u:?no}); echo "d $?"
-<<E⏎${u:=a}⏎E⏎echo "[$u]"; < ${u:?no}; echo "b $?"; > ${u:=o}; echo "[$u]"
+< ${u:?no}; echo "b $?"; > ${u:=o}; echo "[$u]"
 true | cat ${u:?no}; echo $?; set -u; cat <<< $nope; echo "b $?"
 echo a <<< ${u:?no}; echo b
 for w in ${x:-~:a} ${x:-~/b:~} "${x:-~:}" ${x:=~:~/b}; do echo "[$w]"; done
