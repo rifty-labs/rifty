@@ -21,8 +21,9 @@ What remains:
 - Absent (`typeof` `undefined`, a call `TypeError: … is not a function`, not loud: ADR-0623). Their C++
   is in `node-crypto.wasm` already; each needs Node's `lib/internal/crypto` file in the generated set
   (`tools/publishing/generate-node-crypto.mjs`), a wrapper in `crypto-keys.ts` and its rows. In order:
-  1. pbkdf2, scrypt, hkdf, `createCipheriv`/`createDecipheriv`, `getCiphers`, `getCipherInfo`;
-  2. `generateKeyPair(Sync)`, `generateKey(Sync)`, `createECDH`, `ECDH`, `getCurves`,
+  1. pbkdf2, scrypt, hkdf, `generateKeyPair(Sync)`, `generateKey(Sync)`, `createCipheriv`/`createDecipheriv`,
+     `getCiphers`, `getCipherInfo`;
+  2. `createECDH`, `ECDH`, `getCurves`,
      `createDiffieHellman(Group)`, `getDiffieHellman`, `DiffieHellman`, `diffieHellman`,
      `publicEncrypt`/`privateDecrypt`/`privateEncrypt`/`publicDecrypt`;
   3. the isolate host: it has no file or network for the asset.
@@ -43,8 +44,8 @@ What remains:
 
 ## Options or Next
 
-Item 1 of the list, then 2: jose 4 and 5 (jwks-rsa 3, openid-client 5 over them) load only with both,
-`pbkdf2` and `generateKeyPair` being promisified at import. A program that only hashes must not read the asset.
+Item 1 of the list, then 2: jose 4 and 5 (jwks-rsa 3, openid-client 5 over them) load only with item 1,
+which brings `pbkdf2` and `generateKeyPair`: both are promisified at import. A program that only hashes must not read the asset.
 
 ## Reversibility
 

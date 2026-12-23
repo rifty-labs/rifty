@@ -132,26 +132,55 @@ describe('node-crypto.wasm', () => {
   });
 
   // What a program gives a call must not end the module for the calls after it.
-  it("a transferred buffer and the 'buffer' encoding are Node's, and so is the next call", () => {
+  it("a transferred or shrunk buffer and the 'buffer' encoding are Node's, and so is the next call", () => {
     const run = (c: Crypto) => {
       const gone = new Uint8Array(8);
+      const goneView = new DataView(gone.buffer);
       structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const resizable = new ArrayBuffer(8, { maxByteLength: 8 });
+      const outside = [new Uint8Array(resizable, 4, 4), new DataView(resizable, 4, 4)];
+      resizable.resize(2);
       const verify = (update: (verifier: native.Verify) => void, signed: string) => {
         const verifier = c.createVerify('sha256');
         update(verifier);
         return verifier.verify(PUBLIC_PEM, native.sign('sha256', Buffer.from(signed), PEM));
       };
       return [
-        c.createSecretKey(gone).symmetricKeySize,
-        c.createSecretKey(gone.buffer).symmetricKeySize,
+        ...[gone, gone.buffer, goneView, ...outside].map((bytes) => [
+          c.createSecretKey(bytes as never).symmetricKeySize,
+          c.timingSafeEqual(bytes, new Uint8Array(0)),
+        ]),
         c.verify('sha256', gone, PUBLIC_PEM, native.sign('sha256', Buffer.alloc(0), PEM)),
-        c.timingSafeEqual(gone, new Uint8Array(0)),
         verify((verifier) => verifier.update('aé', 'buffer' as never), 'aé'),
         c.createPrivateKey(PEM).type,
       ];
     };
     expect(run(crypto)).toEqual(run(native));
   });
+
+  it.each([
+    ['returns the frames', (_error: Error, frames: NodeJS.CallSite[]) => frames],
+    [
+      'throws',
+      () => {
+        throw new Error('mine');
+      },
+    ],
+  ])(
+    'an Error.prepareStackTrace that %s keeps an OpenSSL error and the next call',
+    (_name, hook) => {
+      const run = (c: Crypto) => {
+        const { prepareStackTrace } = Error;
+        Error.prepareStackTrace = hook;
+        try {
+          return [caught(() => c.createPrivateKey('not a key')).code, c.createPrivateKey(PEM).type];
+        } finally {
+          Error.prepareStackTrace = prepareStackTrace;
+        }
+      };
+      expect(run(crypto)).toEqual(run(native));
+    },
+  );
 
   it('argument errors name what Node’s source names', () => {
     for (const name of ['createPrivateKey', 'createPublicKey'] as const)

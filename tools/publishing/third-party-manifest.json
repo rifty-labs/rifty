@@ -10,7 +10,7 @@
     },
     "packages/runtime-js/src/node-crypto/generated": {
       "files": ["node-crypto.wasm", "node-crypto-lib.js", "LICENSE"],
-      "name": "node",
+      "name": "node/crypto",
       "version": "v24.16.0",
       "license": "MIT AND Apache-2.0",
       "licenseFiles": ["packages/runtime-js/src/node-crypto/generated/LICENSE"],
