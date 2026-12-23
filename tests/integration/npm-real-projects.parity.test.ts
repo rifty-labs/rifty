@@ -51,6 +51,18 @@ const PUBLISHED: readonly Published[] = [
   ]),
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
+  { name: 'needs-scripted', version: '1.0.0', dependencies: { scripted: '1.0.0' } },
+  {
+    name: 'a-tries-scripted',
+    version: '1.0.0',
+    optionalDependencies: { 'needs-scripted': '1.0.0' },
+  },
+  {
+    name: 'peer-scripted',
+    version: '1.0.0',
+    peerDependencies: { 'needs-scripted': '1.0.0' },
+    peerDependenciesMeta: { 'needs-scripted': { optional: true } },
+  },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
   {
     name: 'bcrypt',
@@ -413,6 +425,36 @@ it("a package beside npm's lock takes the place of one only a skipped platform p
     expect(again.installed).toEqual(ours.installed);
     expect(again.lock).toBe(ours.lock);
   }
+});
+
+it('an optional package left incomplete stays so where another package names it as a peer', async () => {
+  const dependencies = { 'a-tries-scripted': '1.0.0', 'peer-scripted': '1.0.0' };
+  for (const run of [npm, rifty]) {
+    let files: Files = { 'package.json': manifest({ dependencies }) };
+    for (const line of ['npm install', 'npm install', 'npm install plain']) {
+      const result = await run(files, line);
+      expect(result.ok, `${line}: ${result.output}`).toBe(true);
+      files = {
+        'package.json': JSON.stringify(result.manifest),
+        'package-lock.json': result.lock as string,
+      };
+    }
+  }
+});
+
+it('a package dropped from package.json leaves the lock, where a skipped package needs another version', async () => {
+  const kept = { 'tries-aix-tree': '1.0.0' };
+  const files = await locked({ dependencies: { ...kept, common: '2.0.0' } });
+  const project = { ...files, 'package.json': manifest({ dependencies: kept }) };
+  const node = await npm(project, 'npm install');
+  const ours = await rifty(project, 'npm install');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(ours.installed).toEqual(node.installed);
+  const versions = (lock: string | null) =>
+    Object.values(JSON.parse(lock as string).packages as Record<string, { version: string }>)
+      .map(({ version }) => version)
+      .sort();
+  expect(versions(ours.lock)).toEqual(versions(node.lock));
 });
 
 it('--ignore-scripts with Eddy configured installs the optional package Eddy leaves out', async () => {

@@ -24,7 +24,7 @@
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
  * metadata without discarding compatible retained subgraphs. `pinToPackage`
- * (installer-walk.ts) is the shared materialization seam. This module keeps
+ * (installer-pin-package.ts) is the shared materialization seam. This module keeps
  * only the `install` overloads and their orchestration.
  */
 

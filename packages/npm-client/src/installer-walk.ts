@@ -304,7 +304,8 @@ export async function walkAndPin(
     {
       readonly identity: string;
       ordinaryBinDemand: boolean;
-      readonly requireChildren: () => Promise<void>;
+      /** Null once its children were visited as required. */
+      requireChildren: (() => Promise<void>) | null;
     }
   >();
   /** Paths reached by at least one non-optional edge; demand only strengthens. */
@@ -408,6 +409,7 @@ export async function walkAndPin(
     optional: OptionalEdge | null,
     linksCommands = true,
     preparedPin?: ResolvedPin,
+    isPeer = false,
   ): Promise<void> {
     const pin = preparedPin ?? (await source.resolve(name, range, ctx));
     const ordinaryBinDemand = linksCommands && !pin.linksNoCommands;
@@ -443,8 +445,7 @@ export async function walkAndPin(
     if (installPath === `node_modules/${pin.name}` && !flatByName.has(pin.name)) {
       flatByName.set(pin.name, { version: pin.version, identity: key });
     }
-    const newlyRequired = optional === null && !requiredDemandPaths.has(installPath);
-    if (newlyRequired) requiredDemandPaths.add(installPath);
+    if (optional === null) requiredDemandPaths.add(installPath);
     const scheduledPackage = scheduled.get(installPath);
     if (scheduledPackage !== undefined) {
       if (scheduledPackage.identity !== key) {
@@ -456,8 +457,13 @@ export async function walkAndPin(
         );
       }
       if (ordinaryBinDemand) scheduledPackage.ordinaryBinDemand = true;
-      // An optional edge came first: what its subtree could skip is required now.
-      if (newlyRequired) await scheduledPackage.requireChildren();
+      // An optional edge came first: what its subtree could skip is required now. Not for a peer:
+      // an install without a lock does not visit it, and its lock has to replay.
+      const { requireChildren } = scheduledPackage;
+      if (optional === null && !isPeer && requireChildren !== null) {
+        scheduledPackage.requireChildren = null;
+        await requireChildren();
+      }
       // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
       return;
     }
@@ -481,7 +487,7 @@ export async function walkAndPin(
     scheduled.set(installPath, {
       identity: key,
       ordinaryBinDemand,
-      requireChildren: () => visitChildren(pin, childContext, null),
+      requireChildren: optional === null ? null : () => visitChildren(pin, childContext, null),
     });
     const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 
@@ -559,7 +565,7 @@ export async function walkAndPin(
     if (pin.origin === 'lockfile' && source.hasLockEntry) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
         if (source.hasLockEntry(peerName, childContext)) {
-          await visit(peerName, peerRange, childContext, optional);
+          await visit(peerName, peerRange, childContext, optional, true, undefined, true);
         }
       }
     }
