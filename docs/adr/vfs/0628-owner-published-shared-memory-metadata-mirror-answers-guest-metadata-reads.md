@@ -58,6 +58,16 @@ Contents (`readFile*`) and every mutation stay on RPC; no waiting on the writer;
 - Guest **can** read through the mirror what it may read over RPC anyway; **cannot**, as an ordinary program, obtain the buffer, write metadata others read, or mutate without the owner.
 - Declared (guest-replaced intrinsics, same bar as `syncRing`): replacing `Worker.prototype.postMessage` before a spawn sees the spec, buffer included, and could write fake metadata other Workers of this project read. Contents and mutations stay owner-checked.
 
+## Open (parked for 2b, cross-review round 3 on cac996e4f)
+
+This branch (`t3/speed-vfs-mirror-store`) keeps the write-following publisher; layer 1 (#1036) ships only the snapshot. Before 2b ships it, settle:
+- A store call that throws other than `VfsError` (a `RangeError` mid-`rmSync`) can leave the store disagreeing with itself (`readdir` vs `lstat`): candidate defense, such a throw turns the mirror off until `cover`/`resync` (the reverse case, `lstat` sees a name `readdir` lacks, is not cheap to detect).
+- `#after` while off: no retry of the rebuild when the last `#reset` stopped on `MirrorFull`/`Unfollowable` (today each call at or above the root re-walks: 1.3 s per call at 400k entries, and grows the buffer); a root created by a call below it (`mkdir -p root/x`, cp, `rm -rf root && mkdir -p root/src`) should come on.
+- Wide-directory writes are quadratic: each insert refreshes the parent's stat and `MemoryBackend` counts `nlink` by walking children (20k files: 1316 ms vs 25 ms). Store fix, prerequisite of 2b.
+- Rows: a rename from inside the root to outside (mutant "dst only" passes today); the SAB scanner must call getters (fixed on #1036).
+- A failed rename/cp onto a large directory rebuilds its subtree (`fresh`) though nothing changed.
+- OPFS `rmSync` mid-recursion: `docs/backlog/vfs/opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree.md` (≈6 500 deep fails on the default Node stack).
+
 ## Consequences
 
 - Metadata reads inside the project container cost one in-place walk from a process's first call, up to the limit.

@@ -27,6 +27,7 @@ then `rmSync('/d', { recursive: true })`:
 |---|---|---|---|---|---|
 | `--stack-size=144` | 1 000 | `RangeError` | `[]` | directory | directory, `['a']` |
 | default | 2 000 | ok | `[]` | ENOENT | not probed |
+| default | 6 500 | `RangeError` | `[]` | directory | not probed |
 
-No user-action path known: at the default Node stack 2 000 levels remove fine; deeper not measured (building the
-chain with `mkdirSync` is quadratic in path length); Chromium not measured.
+The 6 500 row (13 `mkdirSync(…, { recursive: true })` calls of 500 levels each, then `rmSync`) is reachable by a
+program at the default Node stack, no flags; Chromium not measured.
