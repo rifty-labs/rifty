@@ -115,12 +115,15 @@ const shells = [
   ['dash', '/bin/dash', answers('/bin/dash', ['-c', 'echo ok'], 'ok')],
 ] as const;
 
+/** Ubuntu 24.04's dash 0.5.12 has no `pipefail`; a newer build of it has, and rifty's `sh -c` too. */
+const pipefail = answers('/bin/dash', ['-c', 'set -o pipefail; echo ok'], 'ok');
+
 for (const [name, path, present] of shells)
   describe.runIf(process.platform === 'linux' && present)(`control flow vs live ${name}`, () => {
     it(`seed ${SEED}: ${COUNT} programs`, async () => {
       const differ: unknown[] = [];
-      const queue = [...rows];
       const dash = name === 'dash';
+      const queue = rows.filter((line) => !dash || pipefail || !line.includes('pipefail'));
       const worker = async (): Promise<void> => {
         for (let line = queue.pop(); line !== undefined; line = queue.pop()) {
           const [mine, theirs] = [
