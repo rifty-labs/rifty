@@ -50,16 +50,13 @@ const NON_PROD_RE = /\.(?:test|spec|fault|contract)\.[cm]?[jt]sx?$|\.d\.ts$/;
  *  `docs/backlog/toolchain-build/oversized-source-burndown.md`. */
 export const BASELINE = [
   { file: 'packages/shell/src/commands/git.ts', max: 3064 },
-  { file: 'packages/runtime-js/src/module-loader/function-import-routing.ts', max: 2806 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
   { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2064 },
-  { file: 'packages/runtime-js/src/module-loader/cjs.ts', max: 2052 },
   { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1985 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
   { file: 'packages/io/src/streams/readable.ts', max: 1667 },
-  { file: 'packages/runtime-js/src/module-loader/esm.ts', max: 1568 },
   { file: 'packages/kernel/src/process-manager.ts', max: 1473 },
   { file: 'apps/playground/src/glue/ts-ls-monaco-providers.ts', max: 1414 },
   { file: 'packages/ts-language-service/src/service.ts', max: 1377 },

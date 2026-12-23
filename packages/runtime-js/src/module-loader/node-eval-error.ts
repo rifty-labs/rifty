@@ -1,6 +1,7 @@
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { stripLeadingHashbang } from './resolver-profile.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, or the one stdin delivers. */
@@ -32,15 +33,13 @@ export function parsesAsJavaScriptScript(source: string): boolean {
   }
 }
 
-const compile = Function;
-
 /**
  * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
  * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
  */
 export function isBrokenEsModule(source: string): boolean {
   try {
-    compile(stripLeadingHashbang(source));
+    new HostFunction(stripLeadingHashbang(source));
     return false;
   } catch (error) {
     return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(

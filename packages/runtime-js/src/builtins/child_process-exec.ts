@@ -24,6 +24,7 @@ import {
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -655,7 +656,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         },
       });
     }
-    const validatedFunction = new Function(
+    const validatedFunction = new HostFunction(
       '__stdout_write',
       '__stderr_write',
       '__process',
@@ -672,7 +673,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'require',
       `${code}\n//# sourceURL=${scriptPath}`,
     ) as (...args: unknown[]) => unknown;
-    const createChildFunction = new Function(
+    const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,

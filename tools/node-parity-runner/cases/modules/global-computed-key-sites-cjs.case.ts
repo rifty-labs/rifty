@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// CJS twin of global-computed-key-sites-esm (ADR-0444) through `global` and
+// CJS twin of global-computed-key-sites-esm through `global` and
 // `globalThis`, plus the object-key coercion order of the operations the
 // global-computed-key-writes-cjs case leaves ESM-only (`++`, `Reflect.set`,
 // `delete`, a `Symbol.toPrimitive` key yielding a Symbol). Names are prefixed so

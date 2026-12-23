@@ -1,0 +1,1 @@
+- `pnpm node-crypto:generate` takes Node's `cipher`, `hkdf`, `keygen`, `pbkdf2`, `scrypt` and `lazy_transform` too; the compiled code is unchanged.
