@@ -67,6 +67,9 @@ const LOCATION_INERT: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':
     'import.meta.resolve: in a comment and a string',
+  // ADR-0631: the transform code's identity in the store key, not a location; bundled it names the
+  // bundle, which is that code.
+  'packages/runtime-js/src/module-loader/esm-transform-store.ts': 'import.meta.url: code identity',
 };
 
 /** Non-builtin externals the bundle may load at runtime, each with why it is no CJS-from-ESM. */
