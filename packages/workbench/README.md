@@ -216,6 +216,15 @@ retained storage remains intact. Preservation copies files independently of
 these export allocation limits. See ADR-0406/0407.
 
 
+## Guest CPU count
+
+Guest programs see `min(host logical cores, maxCpus)` CPUs: `os.availableParallelism()`,
+`os.cpus().length` and `navigator.hardwareConcurrency` agree, in every program, child process
+and `worker_threads` Worker. Omission keeps 4, so a pool sized by cores (pnpm's: cores − 1) does
+not start a cold Web Worker per host core. `maxCpus` caps, never inflates: a value above the
+host's count reads the host's. Any positive integer; anything else rejects before deployment
+effects. Both `openWorkbench` and `openPlaygroundWorkbench` take it at the top level. See ADR-0629.
+
 ## Original npm and npx (provisional)
 
 For a fresh project in Chromium, pass `npmImageUrl: '/assets/npm-11.21.3.bin'`

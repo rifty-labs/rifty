@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 export type PackageBin = string | readonly string[] | Readonly<Record<string, unknown>>;
 

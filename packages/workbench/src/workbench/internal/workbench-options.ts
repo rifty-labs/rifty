@@ -4,7 +4,7 @@
  * Split out of open-workbench.ts under the file-size ratchet; keeping it whole
  * keeps a second, drifting option parser from appearing beside it.
  */
-import { normalizePreviewPrefix } from '@riftydev/io';
+import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
 import { isLoopbackHost } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
@@ -73,6 +73,11 @@ export interface WorkbenchOptions {
   readonly publicProjectRoot?: string;
   /** Provisional. Serve original npm and npx from the matching same-origin asset. */
   readonly npmImageUrl?: string;
+  /**
+   * Guest programs see min(host logical cores, this) CPUs (ADR-0629): a positive integer;
+   * omission keeps 4.
+   */
+  readonly maxCpus?: number;
 }
 
 export interface ValidatedOptions {
@@ -158,6 +163,8 @@ export function validateWorkbenchOptions(
       );
     }
   }
+  const maxCpus =
+    root.maxCpus === undefined ? undefined : validateGuestMaxCpus(root.maxCpus, 'maxCpus');
   const publicProjectRoot =
     root.publicProjectRoot === undefined
       ? undefined
@@ -228,6 +235,7 @@ export function validateWorkbenchOptions(
       }),
       packageAcquisition,
       ...(npmImageUrl && { npmImageUrl: npmImageUrl.href }),
+      ...(maxCpus === undefined ? {} : { maxCpus }),
       ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     }),
     storage: Object.freeze({

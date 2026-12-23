@@ -8,6 +8,11 @@ import {
 // `/npm-registry` for this lane (ADR-0586): its tests install from committed locks.
 registryLaneEnv('lock', { tier: 'no-coi' });
 
+// Chromium crashes when the trace recorder reads a stopped SW's body (crbug 573662744).
+// Keep native SWs and page/DOM tracing; omit only SW network instrumentation.
+// TODO(backlog: toolchain-build/restore-service-worker-network-traces)
+process.env.PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK = '1';
+
 const noCoiPort = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
 const resourcePort = Number(process.env.RIFTY_NO_COI_RESOURCE_PORT ?? 5413);

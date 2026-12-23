@@ -9,7 +9,7 @@
  * and integrity-verified cache closure that produced the tree (ADR-0346).
  * V4 tar envelopes normalize to v3; frozen v5 omits replay archives explicitly.
  */
-import { decompressHost } from '@riftydev/io';
+import { decompressHost } from '@riftydev/io/internal/primitives';
 import {
   TARBALL_CACHE_ROOT,
   computeIntegrity,

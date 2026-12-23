@@ -3,7 +3,7 @@
  * groups and net (in `program`'s module) and every optional part. An op whose part is left out
  * refuses by name. Each loader is that module's `import()`, called where the core called it before.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 

@@ -28,9 +28,33 @@ export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
  * Its own graph: no realm holds it beside the workers above, and a chunk shared with them would
  * bring their SharedArrayBuffer code (a chunk keeps a file whole).
  */
-const NO_COI_WORKER_ENTRIES = Object.freeze({
+export const NO_COI_WORKER_ENTRIES = Object.freeze({
   'no-coi-toolchain-worker': '@riftydev/workbench/no-coi-toolchain-worker',
 });
+
+/** The no-COI owner's start graph: the worker and the owner's start, before it asks for a program (ADR-0620). */
+export const NO_COI_START_ENTRIES = Object.freeze([
+  'no-coi-toolchain-worker',
+  'no-coi-toolchain-owner',
+]);
+
+/**
+ * The generated esbuild runtime takes `NotImplementedError` from io's root, and its bytes are
+ * install-artifact identity; here that one import resolves to io's primitives (the same binding),
+ * so no realm splits io into one more file. The built assets thus resolve one specifier unlike the
+ * source text. TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): at the next identity
+ * regeneration move the generator's template line and delete this.
+ */
+const generatedRuntimeIoPrimitives = {
+  name: 'generated-esbuild-runtime-io-primitives',
+  setup(b) {
+    b.onResolve({ filter: /^@riftydev\/io$/ }, ({ importer, kind, resolveDir }) =>
+      importer.endsWith('tools/shadow-registry/src/runtime/generated/esbuild-runtime.js')
+        ? b.resolve('@riftydev/io/internal/primitives', { importer, kind, resolveDir })
+        : undefined,
+    );
+  },
+};
 
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
@@ -71,6 +95,7 @@ export async function buildWorkbenchWorkerGraph({
   minify = false,
   sourcemap = false,
   footer = LINK,
+  plugins = [],
 } = {}) {
   const rawEntries = {
     ...entries,
@@ -109,6 +134,7 @@ export async function buildWorkbenchWorkerGraph({
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
     ...(footer ? { footer: { js: footer } } : {}),
+    plugins: [generatedRuntimeIoPrimitives, ...plugins],
     metafile: true,
     write: false,
   });
@@ -116,12 +142,9 @@ export async function buildWorkbenchWorkerGraph({
   // The no-COI entry boots through an import() of the owner's or the child's graph; the owner
   // asks for what runs a program from its start, beside opening.
   const bootEntries = rawEntries['no-coi-toolchain-worker']
-    ? [
-        'no-coi-toolchain-worker',
-        'no-coi-toolchain-owner',
-        'no-coi-owner-program',
-        'no-coi-child-entry',
-      ].map((name) => `packages/workbench/src/workers/${name}.ts`)
+    ? [...NO_COI_START_ENTRIES, 'no-coi-owner-program', 'no-coi-child-entry'].map(
+        (name) => `packages/workbench/src/workers/${name}.ts`,
+      )
     : [];
   for (const path of eagerOutputs(workerResult.metafile, bootEntries)) {
     assert(
