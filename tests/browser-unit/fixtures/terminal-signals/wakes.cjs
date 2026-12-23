@@ -86,6 +86,9 @@ if (role === 'leaf') {
     fs.rmSync(name, { force: true });
   const held = fs.openSync('held.txt', 'w');
   const stream = fs.createWriteStream('held.txt', { fd: held });
+  // The test's own server, beyond this machine for a program in the browser.
+  const outside = fs.readFileSync('outside.txt', 'utf8');
+  new WebSocket(outside);
   // One for each bridge a program's code has to the world outside it.
   const ways = [
     // The filesystem.
@@ -117,6 +120,7 @@ if (role === 'leaf') {
     () => http.createServer((_, res) => res.end()).listen(LATE),
     () => http.get({ port: CHILD, path: '/leak' }),
     () => fetch('https://leak.test/'),
+    () => new WebSocket(outside),
     () => new BroadcastChannel('leak').postMessage('leak'),
     // Its own end.
     () => process.exit(7),

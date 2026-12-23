@@ -2,7 +2,10 @@
  * Ctrl-C and Ctrl-\ in the Workbench terminal reach the programs, which decide (ADR-0651).
  * Readings: Node 24.16.0 and the same lines typed into interactive bash 5.3 on a PTY, 2026-12-23.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -344,6 +347,30 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
     requests.push(route.request().url());
     return route.abort();
   });
+  // The WebSockets of a run.
+  const sockets: { closed?: number }[] = [];
+  const outside = createServer().on('upgrade', ({ headers }, socket) => {
+    const opened: (typeof sockets)[number] = {};
+    sockets.push(opened);
+    const accept = createHash('sha1')
+      .update(`${headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    // The first bytes are the close frame.
+    socket.once('data', () => {
+      opened.closed ??= Date.now();
+      socket.end();
+    });
+    socket
+      .on('error', () => {})
+      .on('close', () => {
+        opened.closed ??= Date.now();
+      });
+  });
+  await new Promise<void>((resolve) => outside.listen(0, '127.0.0.1', resolve));
+  const { port } = outside.address() as AddressInfo;
   const program = new URL('./fixtures/terminal-signals/wakes.cjs', import.meta.url);
   const children = ['child runs leaf', 'child stopped', 'child stops', 'leaf'];
   const steps = [
@@ -352,6 +379,7 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
   ];
   try {
     await writeOwnerFile(page, '/scratch/wakes.cjs', readFileSync(program, 'utf8'));
+    await writeOwnerFile(page, '/scratch/outside.txt', `ws://127.0.0.1:${port}`);
     const alive = await execLineKeys(page, 'node wakes.cjs alive', steps);
     expect
       .soft(lines(alive.out).filter((line) => line.startsWith('parent woke')))
@@ -367,7 +395,11 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
     ] as const) {
       // A second Ctrl-C would drop the line typed before it.
       const again = over.length === 0 ? [{ after: 'child runs', key: CTRL_C }] : [];
+      sockets.length = 0;
       const { out, exit } = await execLineKeys(page, run, [...steps, ...again]);
+      // The one it opened alive, closed as it died: its child went on for a second and a half.
+      expect.soft(sockets, run).toHaveLength(1);
+      expect.soft(sockets[0]?.closed, run).toBeLessThan(Date.now() - 1_000);
       expect
         .soft(
           lines(out.replace(/(\^C.*)\^C/s, '$1')).filter((line) => line !== 'typed'),
@@ -385,6 +417,7 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
     }
     expect(requests).toEqual([]);
   } finally {
+    outside.close();
     await closeOwner(page);
   }
 });

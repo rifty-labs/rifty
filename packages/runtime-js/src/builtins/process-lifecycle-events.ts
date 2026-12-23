@@ -97,8 +97,7 @@ export interface NodeProcessExitHost {
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
- * - `afterReport`: Node reads the status after its report, whose own guest code (a
- *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
+ * - `afterReport`: the status is read after the report, whose `prepareStackTrace` hook may set it.
  */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
