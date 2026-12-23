@@ -4,6 +4,7 @@
  * same way; each launcher then maps a kind to what it can start or a named
  * refusal. Only a non-flag argument becomes an entry path.
  */
+import type { RunNodeEvalEntryOptions } from './builtins/node-entry.ts';
 
 /**
  * Classification of a `node …` argv (ADR-0155 + frictionless-first-poke). The
@@ -12,11 +13,9 @@
  * flag is parsed first: only a non-flag arg becomes an entry path.
  */
 export type NodeInvocation =
-  | { readonly kind: 'missing' }
   | { readonly kind: 'version' }
   | { readonly kind: 'usageError'; readonly message: string }
   | { readonly kind: 'badOption'; readonly flag: string }
-  | { readonly kind: 'evalModule' }
   | { readonly kind: 'evalModulePrintError' }
   | { readonly kind: 'evalTypeScript' }
   | { readonly kind: 'preloadContext' }
@@ -25,7 +24,10 @@ export type NodeInvocation =
       readonly kind: 'eval';
       readonly source: string;
       readonly print: boolean;
-      /** `-p` with no source: Node reads the program from stdin (`source` is ''). */
+      /**
+       * No file and no source: the program is what stdin delivers (`source` is ''). On a
+       * terminal stdin Node opens its REPL instead, for `-` and `-p` too: the launcher's gap.
+       */
       readonly fromStdin?: true;
       readonly execArgv: readonly string[];
       readonly scriptArgs: readonly string[];
@@ -37,6 +39,10 @@ export type NodeInvocation =
       /** Leading `-r`/`--require`/`-C`/`--conditions` tokens (ADR-0449); absent when none. */
       readonly execArgv?: readonly string[];
     };
+
+/** Why a launcher refuses a `fromStdin` program on a terminal. */
+export const NODE_REPL_GAP =
+  'node reading a terminal is an interactive REPL; give it a file, -e, or a program on stdin (a pipe or <)';
 
 function isEvalOption(arg: string | undefined): boolean {
   return (
@@ -50,8 +56,23 @@ function isEvalOption(arg: string | undefined): boolean {
   );
 }
 
+/** `node`, `node -`, `node -p`: the program arrives on stdin; `-` stays in `process.argv`. */
+function stdinProgram(
+  print: boolean,
+  execArgv: readonly string[],
+  scriptArgs: readonly string[],
+): NodeInvocation {
+  return { kind: 'eval', source: '', print, fromStdin: true, execArgv, scriptArgs };
+}
+
 function argsAfterOptionalTerminator(args: readonly string[], start: number): readonly string[] {
   return args.slice(args[start] === '--' ? start + 1 : start);
+}
+
+/** The args after `--input-type=…` name no file (with one, Node refuses the option). */
+function readsStdin(args: readonly string[]): boolean {
+  const program = args[0] === '--' ? args[1] : args[0];
+  return program === undefined || program === '' || program === '-';
 }
 
 /** Node keeps parsing options after the eval source until `--` or a non-option. */
@@ -96,17 +117,18 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   if (startup.length === 0) return classifyAfterStartupOptions(args);
   const rest = classifyAfterStartupOptions(args.slice(index));
   if (rest.kind === 'entry') return { ...rest, execArgv: startup };
-  // An eval launch carries no preloads; the bare REPL is the ceiling either way.
+  // An eval launch carries no preloads.
   if (rest.kind === 'eval' || rest.kind === 'printProgram') return { kind: 'preloadContext' };
   return rest;
 }
 
 function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   const first = args[0];
-  if (first === undefined || first === '') return { kind: 'missing' };
+  if (first === undefined || first === '' || first === '-') return stdinProgram(false, [], args);
   if (first === '--') {
     const entry = args[1];
-    if (entry === undefined || entry === '') return { kind: 'missing' };
+    if (entry === undefined || entry === '' || entry === '-')
+      return stdinProgram(false, [], args.slice(1));
     return { kind: 'entry', arg: entry, scriptArgs: args.slice(2) };
   }
   if (first === '-v' || first === '--version') return { kind: 'version' };
@@ -116,7 +138,7 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
       first === '--input-type=module' ||
       first === '--input-type=commonjs-typescript' ||
       first === '--input-type=module-typescript') &&
-    isEvalOption(args[1])
+    (isEvalOption(args[1]) || readsStdin(args.slice(1)))
   ) {
     const nested = classifyAfterStartupOptions(args.slice(1));
     if (
@@ -129,16 +151,11 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
     if (nested.kind !== 'eval') {
       throw new Error('node input-type eval classifier reached an impossible nested outcome');
     }
-    if (first === '--input-type=commonjs') {
-      return {
-        ...nested,
-        execArgv: [first, ...nested.execArgv],
-      };
-    }
-    if (first !== '--input-type=commonjs-typescript' && nested.print) {
+    if (first.startsWith('--input-type=module') && nested.print) {
       return { kind: 'evalModulePrintError' };
     }
-    return { kind: first === '--input-type=module' ? 'evalModule' : 'evalTypeScript' };
+    if (first.endsWith('-typescript')) return { kind: 'evalTypeScript' };
+    return { ...nested, execArgv: [first, ...nested.execArgv] };
   }
 
   if (first === '-e' || first === '--eval' || first === '-pe') {
@@ -172,21 +189,14 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   if (first === '-p' || first === '--print' || first.startsWith('--print=')) {
     // `--print` is a flag: the next token is its source unless it is an option.
     const source = args[1];
-    const fromStdin = (scriptArgs: readonly string[]): NodeInvocation => ({
-      kind: 'eval',
-      source: '',
-      print: true,
-      fromStdin: true,
-      execArgv: [first],
-      scriptArgs,
-    });
+    const fromStdin = (scriptArgs: readonly string[]) => stdinProgram(true, [first], scriptArgs);
     if (source === undefined) return fromStdin([]);
     if (source === '--') {
       const entry = args[2];
-      if (entry !== undefined && entry !== '') return { kind: 'printProgram' };
+      if (entry !== undefined && entry !== '' && entry !== '-') return { kind: 'printProgram' };
       return fromStdin(args.slice(2));
     }
-    if (source === '' || source === '-') return fromStdin(args.slice(source === '' ? 1 : 2));
+    if (source === '' || source === '-') return fromStdin(args.slice(1));
     if (source.startsWith('-')) {
       // `-p -e <src>`: the eval option's source, printed.
       if (isEvalOption(source)) {
@@ -234,4 +244,25 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   if (first.startsWith('-')) return { kind: 'badOption', flag: first };
 
   return { kind: 'entry', arg: first, scriptArgs: args.slice(1) };
+}
+
+/** The entry options of a classified or launched eval, by its startup options. */
+export function nodeEvalEntryOptions(launch: {
+  readonly source: string;
+  readonly fromStdin?: true;
+  readonly print: boolean;
+  readonly execArgv: readonly string[];
+}): Omit<RunNodeEvalEntryOptions, 'vfs' | 'cwd' | 'twinSubstitution'> {
+  const inputType = launch.execArgv[0];
+  const explicitCommonJs = inputType === '--input-type=commonjs';
+  return {
+    kind: 'eval',
+    source: launch.source,
+    ...(launch.fromStdin === undefined ? {} : { fromStdin: launch.fromStdin }),
+    print: launch.print,
+    explicitCommonJs,
+    ...(explicitCommonJs
+      ? {}
+      : { esModule: inputType === '--input-type=module' ? 'always' : 'detect' }),
+  };
 }

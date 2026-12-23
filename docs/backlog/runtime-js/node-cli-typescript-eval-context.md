@@ -40,7 +40,9 @@ admitted physical eval child, then throws
 `NotImplementedError('runtime-js.node-eval-typescript-context')` in the runtime
 loader. Explicit TypeScript input-type forms throw the same named gap in
 Workbench before child allocation. Neither path executes partially stripped
-JavaScript or changes source into a file module. Explicit
+JavaScript or changes source into a file module. Residual: TypeScript with a
+top-level `await` and no `import`/`export` gives a plain `SyntaxError`, not the
+named gap. Explicit
 `--input-type=commonjs` is outside this gap: Node disables implicit stripping
 there, so Rifty preserves the resulting JavaScript `SyntaxError`.
 
