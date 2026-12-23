@@ -22,10 +22,12 @@ else if (role === 'logged') {
   setInterval(() => {}, 1000);
   fs.writeFileSync('logged.up', '');
 } else if (role === 'child') {
+  // Its parent is gone, or is about to be: Node says so of a message it could not send.
+  process.on('error', () => {});
   process.on('SIGINT', () => {
     fs.writeFileSync('dead.txt', '');
     http.get({ port: HTTP }).on('error', () => {});
-    process.send('stops', () => {});
+    if (process.connected) process.send('stops');
     console.log('child stops');
     setTimeout(() => {
       // All of it goes through the realm its dead parent leaves behind.
