@@ -44,7 +44,7 @@ import {
   assertLockfileReplayCoverage,
   expandReplaySkipClosure,
   lockfileRootMatchesRequest,
-  preserveSkippedLockfileEntries,
+  preserveSourceLockfileFacts,
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
@@ -106,8 +106,8 @@ export interface InstallOptions {
   ignoreScripts?: boolean;
   /**
    * `npm ci`: the lock must exist and cover package.json (`EUSAGE`), `node_modules` is replaced
-   * whole, and the lock is not rewritten — except to record a substitution it does not carry,
-   * which a reopened project reads from the lock.
+   * whole, and the lock is not rewritten — except to record a recipe substitution (esbuild) it does
+   * not carry, which a reopened project reads from the lock.
    */
   frozenLockfile?: boolean;
   overrides?: OverrideMap;
@@ -375,6 +375,8 @@ export async function install(
   if (
     opts.resolverUrl &&
     opts.frozenLockfile !== true &&
+    // Eddy resolves without this option: it leaves out optional packages with install scripts.
+    opts.ignoreScripts !== true &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -500,13 +502,15 @@ export async function install(
     shadowPlan,
     resolved.companionOnlyBinInstallPaths,
   );
-  // A fresh checkout's lock names launchers no install here has written: npm reifies an empty tree.
-  const hasInstalledTree =
-    opts.frozenLockfile !== true && (await opts.vfs.exists(joinPath(opts.cwd, 'node_modules')));
+  // `npm ci` reifies an empty tree.
+  const installedLockfile =
+    priorLockfile === null || opts.frozenLockfile === true
+      ? null
+      : await withoutAbsentPackages(opts.vfs, opts.cwd, priorLockfile);
   const binClaims = preflightPackageBins(
     currentBinSources,
     lockfilePackageBinSources(
-      hasInstalledTree ? priorLockfile : null,
+      installedLockfile,
       priorShadowPlan,
       resolved.companionOnlyBinInstallPaths,
       currentBinSources,
@@ -515,8 +519,9 @@ export async function install(
   );
   // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
   // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
+  if (existingLockfile !== null)
+    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   if (fullLockfileReplay) {
-    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
       existingLockfile!,
       resolved.replayAccounting.reachedLockfilePaths,
@@ -560,15 +565,16 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
+  preserveSourceLockfileFacts(
+    lockfile,
+    existingLockfile,
+    resolved.replayAccounting.skippedLockfilePaths,
+  );
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (opts.frozenLockfile !== true || plan.resolution() === 'metadata')
+  if (
+    opts.frozenLockfile !== true ||
+    (plan.resolution() === 'metadata' && shadowPlan.substitutions.length > 0)
+  )
     await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
   substitutions.flush();
@@ -596,4 +602,13 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   return result;
+}
+
+/** A checked-out lock names launchers of packages no install here has written yet. */
+async function withoutAbsentPackages(vfs: Vfs, cwd: string, lockfile: Lockfile): Promise<Lockfile> {
+  const packages: Lockfile['packages'] = {};
+  for (const [path, entry] of Object.entries(lockfile.packages)) {
+    if (entry.bin === undefined || (await vfs.exists(joinPath(cwd, path)))) packages[path] = entry;
+  }
+  return { ...lockfile, packages };
 }

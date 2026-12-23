@@ -121,12 +121,13 @@ function isPlainRedirect(
 
 export function isPlainBakedRedirect(
   name: string,
+  range: string,
   parent: string | undefined,
   opts: { readonly overrides?: OverrideMap; readonly runtimeTier?: ShadowRuntimeTier },
 ): boolean {
   const { override } = resolveEffectivePackageRequest(
     name,
-    null,
+    range,
     parent,
     opts.overrides,
     opts.runtimeTier,
@@ -157,13 +158,16 @@ export function resolveEffectivePackageRequest(
   runtimeTier?: ShadowRuntimeTier,
 ): EffectivePackageRequest {
   const spec = userOverrideSpec(name, parent, userOverrides);
-  const override = resolveOverride(
+  const target = resolveOverride(
     name,
     parent,
     spec === null ? userOverrides : undefined,
     runtimeTier,
   );
   const alias = parseNpmAlias(spec ?? range);
+  // A project's own `"bcrypt": "npm:bcryptjs@2.4.3"` already names its package.
+  const override =
+    alias && alias.name !== name && isPlainRedirect(name, target, runtimeTier) ? null : target;
   const effectiveName = override?.name ?? alias?.name ?? name;
   const effectiveRange = override?.range ?? (spec === null ? alias?.range : spec) ?? range;
   const installName =

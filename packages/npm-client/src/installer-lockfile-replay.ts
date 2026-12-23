@@ -163,12 +163,19 @@ function sameStringRecord(
   );
 }
 
-export function preserveSkippedLockfileEntries(
+/** What rifty does not model but npm reads back: skipped entries, and which peers are optional
+ * (without it npm counts Vite's `less` as missing and refuses `npm ci`). */
+export function preserveSourceLockfileFacts(
   lockfile: Lockfile,
   sourceLockfile: Lockfile | null,
   skippedLockfilePaths: ReadonlySet<string>,
 ): void {
   if (sourceLockfile === null) return;
+  for (const [installPath, entry] of Object.entries(lockfile.packages)) {
+    const source = sourceLockfile.packages[installPath];
+    if (source?.peerDependenciesMeta !== undefined && source.version === entry.version)
+      entry.peerDependenciesMeta = source.peerDependenciesMeta;
+  }
   for (const installPath of skippedLockfilePaths) {
     const entry = sourceLockfile.packages[installPath];
     if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {

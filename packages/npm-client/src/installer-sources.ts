@@ -38,7 +38,11 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
+import {
+  isPlainBakedRedirect,
+  resolveEffectivePackageRequest,
+  userOverrideSpec,
+} from './overrides.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { matchesRange, pickBestVersion } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -105,8 +109,8 @@ function createIncrementalSource(
     );
     if (decision.kind !== 'miss') return false;
     // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
-    if (opts.frozenLockfile === true && !decision.policyFrontier)
-      throw lockfileOutOfSync(lockfile, name, range, ctx, decision.reason);
+    if (opts.frozenLockfile === true && !substitutesLockedPackage(lockfile, name, range, ctx, opts))
+      throw lockfileOutOfSync(lockfile, name, range, ctx, decision.reason, opts.overrides);
     return registryOwnsIncrementalMiss(decision, ctx);
   };
 
@@ -140,6 +144,31 @@ function createIncrementalSource(
   };
 }
 
+/** rifty's own substitution over a request npm's lock does cover, or a companion it adds itself. */
+function substitutesLockedPackage(
+  lockfile: Lockfile,
+  name: string,
+  range: string | null,
+  ctx: ResolveContext,
+  opts: InstallOptions,
+): boolean {
+  if (ctx.companionTriggerVersion !== undefined) return true;
+  const entry = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry;
+  if (entry === undefined || (entry.name ?? name) !== name) return false;
+  const { override } = resolveEffectivePackageRequest(
+    name,
+    range,
+    ctx.parentName,
+    opts.overrides,
+    opts.runtimeTier,
+  );
+  const spec = userOverrideSpec(name, ctx.parentName, opts.overrides) ?? range;
+  return (
+    override?.source !== 'user' &&
+    (rangeIsUnconstrained(spec) || matchesRange(entry.version, spec))
+  );
+}
+
 /** npm ci's refusal. An optional edge the lock itself records but could not install is a skip. */
 function lockfileOutOfSync(
   lockfile: Lockfile,
@@ -147,6 +176,7 @@ function lockfileOutOfSync(
   range: string | null,
   ctx: ResolveContext,
   reason: 'missing-entry' | 'range-drift',
+  overrides: InstallOptions['overrides'],
 ): Error {
   const root = lockfile.packages[''];
   const recorded =
@@ -155,11 +185,11 @@ function lockfileOutOfSync(
       (edges) => edges?.[name] === range,
     );
   const locked = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry.version;
-  const spec = `${name}@${range ?? '*'}`;
+  const spec = `${name}@${userOverrideSpec(name, ctx.parentName, overrides) ?? range ?? '*'}`;
   return Object.assign(
     new Error(
       `\`npm ci\` can only install packages when your package.json and package-lock.json are in sync. Please update your lock file with \`npm install\` before continuing. ${
-        reason === 'range-drift'
+        locked !== undefined
           ? `Invalid: lock file's ${name}@${locked} does not satisfy ${spec}`
           : `Missing: ${spec} from lock file`
       }`,
@@ -628,7 +658,9 @@ function createRegistrySource(
           shadowProjection === undefined
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
-        bin: manifest.bin,
+        // At another package's name a substitute brings no launchers: bcrypt has none, bcryptjs does.
+        bin:
+          override?.source === 'baked' && installName !== effectiveName ? undefined : manifest.bin,
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies
@@ -674,7 +706,7 @@ export async function resolveSubstitutedVersions(
   const versions: Record<string, string> = {};
   for (const name of opts.updateNames ?? []) {
     const range = requests[name];
-    if (range === undefined || !isPlainBakedRedirect(name, rootName, opts)) continue;
+    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
     const signal = opts.signal === undefined ? {} : { signal: opts.signal };
     const packument =
       opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));

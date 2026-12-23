@@ -1,6 +1,7 @@
 - A package listed in both `dependencies` and `optionalDependencies` is optional, as npm reads it: a project with `typescript@7` installs.
 - `install({ ignoreScripts: true })` installs packages with install scripts without running them; the refusal without it names the package and `--ignore-scripts`. The lock records `hasInstallScript`.
 - `install({ frozenLockfile: true })` is `npm ci`: the lock as it is, `node_modules` replaced, `EUSAGE` on a missing or out-of-sync lock.
-- `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save.
+- `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save. A project's own alias for `bcrypt` is kept.
 - Optional packages for another `os` (`fsevents`) are skipped.
-- A checked-out lock without `node_modules` no longer counts as an earlier install's launchers (`npm-client.bin-collision-reify`).
+- A locked package that `node_modules` does not have owns no launcher (`npm-client.bin-collision-reify`).
+- An install over npm's lock keeps the entries of skipped optional packages and `peerDependenciesMeta`, so real `npm ci` still takes the lock (Vite, chokidar).

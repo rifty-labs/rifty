@@ -25,21 +25,25 @@ export async function npmIgnoreScripts(
   return npmrcBoolean(await vfs.readFileText(path), 'ignore-scripts', env);
 }
 
-/** One top-level key of an ini file, last one wins; a bare key is true. */
+/** One top-level key of an ini file, last one wins; a bare key and an empty value are true. */
 function npmrcBoolean(text: string, key: string, env: Readonly<Record<string, string>>): boolean {
   let result = false;
   for (const raw of text.split(/[\r\n]+/u)) {
     const line = raw.trim();
     if (line.startsWith('[')) break;
-    const [name, ...rest] = line.split('=');
-    if (name?.trim() !== key) continue;
-    const value = rest
-      .join('=')
-      .replace(/[;#].*$/u, '')
-      .trim()
-      .replace(/^(["'])(.*)\1$/u, '$2')
-      .replace(/\$\{([^}]+)\}/gu, (reference, variable: string) => env[variable] ?? reference);
-    result = rest.length === 0 || npmBoolean(value);
+    const [name = '', ...rest] = line.split('=');
+    if (iniText(name) !== key) continue;
+    const value = iniText(rest.join('=')).replace(
+      /\$\{([^}]+)\}/gu,
+      (reference, variable: string) => env[variable] ?? reference,
+    );
+    result = value === '' || npmBoolean(value);
   }
   return result;
+}
+
+/** Without its quotes, or without the comment an unquoted text ends in. */
+function iniText(text: string): string {
+  const quoted = /^(["'])(.*)\1$/u.exec(text.trim());
+  return quoted ? quoted[2]! : text.replace(/[;#].*$/u, '').trim();
 }

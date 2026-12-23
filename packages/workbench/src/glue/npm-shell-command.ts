@@ -397,10 +397,11 @@ async function readPackageScripts(vfs: Vfs, cwd: string): Promise<Record<string,
 }
 
 async function runPackageScript(
-  args: string[],
+  rawArgs: string[],
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
+  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const scriptName = args[0];
   if (!scriptName) {
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
@@ -422,7 +423,7 @@ async function runPackageScript(
     return 1;
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
-  const hooks = (await npmIgnoreScripts(deps.vfs, ctx)) ? {} : packageScripts;
+  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
@@ -490,17 +491,9 @@ export function parseNpmInstallRequest(
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
   let saveExact = false;
-  let ignoreScripts: boolean | undefined;
   const pkgSpecs: string[] = [];
-  for (const [index, spec] of specs.entries()) {
-    const ignore = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(spec);
-    if (ignore) {
-      const value = ignore[2] ?? (isBooleanWord(specs[index + 1]) ? specs[index + 1] : undefined);
-      ignoreScripts = (value === undefined || npmBoolean(value)) !== (ignore[1] !== undefined);
-      continue;
-    }
-    // nopt: `--ignore-scripts false` is the flag's value, not a package.
-    if (isBooleanWord(spec) && /^--(?:no-)?ignore-scripts$/.test(specs[index - 1] ?? '')) continue;
+  const { ignoreScripts, rest } = takeIgnoreScripts(specs);
+  for (const spec of rest) {
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -538,8 +531,30 @@ export function parseNpmInstallRequest(
   };
 }
 
-function isBooleanWord(value: string | undefined): boolean {
-  return value === 'true' || value === 'false';
+/** npm reads its flags anywhere before `--`; nopt takes a following `true`/`false` as the value. */
+function takeIgnoreScripts(args: readonly string[]): {
+  readonly ignoreScripts?: boolean;
+  readonly rest: readonly string[];
+} {
+  let ignoreScripts: boolean | undefined;
+  const rest: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === '--') return { ignoreScripts, rest: [...rest, ...args.slice(index)] };
+    const flag = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(arg);
+    if (!flag) {
+      rest.push(arg);
+      continue;
+    }
+    let value = flag[2];
+    const next = args[index + 1];
+    if (value === undefined && (next === 'true' || next === 'false')) {
+      value = next;
+      index += 1;
+    }
+    ignoreScripts = (value === undefined || npmBoolean(value)) !== (flag[1] !== undefined);
+  }
+  return { ignoreScripts, rest };
 }
 
 async function runInstall(
