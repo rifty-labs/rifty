@@ -10,7 +10,15 @@ const registryOrigin = new URL(registryUpstream({})).origin;
 const ROOT = '/guest/usr/local/lib/node_modules/npm/';
 // Outside the mirror root: the owner still answers it, which proves the counter counts.
 const BIN = '/guest/usr/local/bin/npm';
-const METHODS = ['fs.exists', 'fs.stat', 'fs.statOrNull', 'fs.lstat', 'fs.readdir', 'fs.readlink', 'fs.realpath'];
+const METHODS = [
+  'fs.exists',
+  'fs.stat',
+  'fs.statOrNull',
+  'fs.lstat',
+  'fs.readdir',
+  'fs.readlink',
+  'fs.realpath',
+];
 
 /** Every realm serving fs requests (the owner; a Node realm relaying its worker_threads): zero is zero in each. */
 type Counts = { under: number; bin: number; all: number };
@@ -23,7 +31,9 @@ async function countOwnerRequests(page: Page): Promise<() => Promise<Counts>> {
         async ({ methods, root, bin, url }) => {
           // The realm's own module instance (vite serves each source module at one URL).
           const { getKernelHandlers } = await import(/* @vite-ignore */ url);
-          const table = (getKernelHandlers() as { handlers: Map<string, { handler: (p: unknown) => unknown }> }).handlers;
+          const table = (
+            getKernelHandlers() as { handlers: Map<string, { handler: (p: unknown) => unknown }> }
+          ).handlers;
           const state = { under: 0, bin: 0, all: 0 };
           (globalThis as { __mirrorProof?: typeof state }).__mirrorProof = state;
           for (const method of methods) {
@@ -33,14 +43,19 @@ async function countOwnerRequests(page: Page): Promise<() => Promise<Counts>> {
             registration.handler = (payload: unknown) => {
               const path = (payload as { path?: unknown } | null)?.path;
               state.all++;
-              if (typeof path === 'string' && (path + '/').includes(root)) state.under++;
+              if (typeof path === 'string' && `${path}/`.includes(root)) state.under++;
               if (typeof path === 'string' && path.endsWith(bin)) state.bin++;
               return handler(payload);
             };
           }
           return true;
         },
-        { methods: METHODS, root: ROOT, bin: BIN, url: `/@fs${process.cwd()}/packages/kernel/src/ipc/kernel-dispatcher.ts` },
+        {
+          methods: METHODS,
+          root: ROOT,
+          bin: BIN,
+          url: `/@fs${process.cwd()}/packages/kernel/src/ipc/kernel-dispatcher.ts`,
+        },
       )
       .catch(() => false);
     if (installed) counters.push(worker);
@@ -63,16 +78,25 @@ async function countOwnerRequests(page: Page): Promise<() => Promise<Counts>> {
   };
 }
 
-test('npm, its script children and worker_threads read the npm image from the mirror', async ({ page }) => {
+test('npm, its script children and worker_threads read the npm image from the mirror', async ({
+  page,
+}) => {
   await gotoHarness(page);
   const image = buildNpmImage();
-  await page.context().route('**/assets/npm.bin', (route) =>
-    route.fulfill({ body: image, contentType: 'application/octet-stream' }),
-  );
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) =>
+      route.fulfill({ body: image, contentType: 'application/octet-stream' }),
+    );
   await page
     .context()
     .route('**/npm-registry/npm', (route) => route.fulfill({ status: 404, body: '{}' }));
-  await bootOwner(page, { workspaceId: 'npm-mirror', template: 'hidden-empty', registryOrigin, npmImageUrl });
+  await bootOwner(page, {
+    workspaceId: 'npm-mirror',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
   try {
     const probe = `const fs = require('node:fs');
 let n = 0;
@@ -109,14 +133,25 @@ console.log(String(n));`,
     const first = await execLine(page, 'node exists.cjs');
     expect(first).toEqual({ exit: 0, out: '50\n' });
     const control = await take();
-    expect(control.bin, 'the counter sees the owner answer lstat outside the root').toBeGreaterThanOrEqual(50);
+    expect(
+      control.bin,
+      'the counter sees the owner answer lstat outside the root',
+    ).toBeGreaterThanOrEqual(50);
     expect(control.under, 'exists under the root, counted').toBe(0);
-    for (const line of ['node exists.cjs', 'node probe.cjs', 'node thread.cjs', 'npm --version', 'npm run probe']) {
+    for (const line of [
+      'node exists.cjs',
+      'node probe.cjs',
+      'node thread.cjs',
+      'npm --version',
+      'npm run probe',
+    ]) {
       const run = await execLine(page, line);
       expect(run.exit, `${line}: ${run.out}`).toBe(0);
       if (line === 'npm --version') expect(run.out).toContain('11.21.3');
       const counts = await take();
-      expect(counts.under, `${line}: owner requests under the image root (of ${counts.all})`).toBe(0);
+      expect(counts.under, `${line}: owner requests under the image root (of ${counts.all})`).toBe(
+        0,
+      );
       expect(counts.all, `${line}: the counter saw this command`).toBeGreaterThan(0);
     }
   } finally {

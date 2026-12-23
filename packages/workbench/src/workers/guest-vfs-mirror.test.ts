@@ -186,9 +186,10 @@ const OUTSIDE = [
 function expectSameAnswers(rpc: FsSync, mirrored: FsSync, paths: readonly string[]) {
   for (const path of paths) {
     for (const call of METADATA) {
-      expect(outcome(() => mirrored[call](path)), `${call} ${path}`).toStrictEqual(
-        outcome(() => rpc[call](path)),
-      );
+      expect(
+        outcome(() => mirrored[call](path)),
+        `${call} ${path}`,
+      ).toStrictEqual(outcome(() => rpc[call](path)));
     }
   }
 }
@@ -208,7 +209,10 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
       for (const call of METADATA) {
         const expected = outcome(() => rpc[call](path));
         const before = o.metadataRpcs(mirrored);
-        expect(outcome(() => mirrored[call](path)), `${call} ${path}`).toStrictEqual(expected);
+        expect(
+          outcome(() => mirrored[call](path)),
+          `${call} ${path}`,
+        ).toStrictEqual(expected);
         expect(o.metadataRpcs(mirrored) - before, `asked: ${call} ${path}`).toBe(0);
       }
     }
@@ -304,7 +308,11 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     const guest = o.guest(PROJECT, true);
     guest.existsSync(ROOT);
     const before = o.metadataRpcs(guest);
-    expectSameAnswers(o.guest(PROJECT, false), guest, [ROOT, `${ROOT}/package.json`, `${ROOT}/missing`]);
+    expectSameAnswers(o.guest(PROJECT, false), guest, [
+      ROOT,
+      `${ROOT}/package.json`,
+      `${ROOT}/missing`,
+    ]);
     expect(o.metadataRpcs(guest) - before).toBe(3 * METADATA.length);
   });
 
