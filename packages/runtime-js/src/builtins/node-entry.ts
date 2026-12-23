@@ -287,6 +287,10 @@ function readStdinProgram(): Promise<string> {
   });
 }
 
+function nodeError(code: string, message: string): Error {
+  return Object.assign(new Error(message), { stack: `Error [${code}]: ${message}`, code });
+}
+
 /**
  * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
  * loop running. The fatal report prints the loader's error in Node's shape itself, frames
@@ -428,14 +432,21 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
     origin = 'unhandledRejection';
+    // Node's ES module resolver refuses the main one; a CommonJS file never meets it.
+    if (options.inputType !== undefined)
+      throw nodeError(
+        'ERR_INPUT_TYPE_NOT_ALLOWED',
+        '--input-type can only be used with string input via --eval, --print, or STDIN',
+      );
   };
   try {
     requirePreloads(loader, opts.cwd);
     if (options.check) {
-      const path = loader.resolver.resolve(opts.entryPath, {
+      const { id: path, kind } = loader.resolver.resolve(opts.entryPath, {
         fromFile: opts.entryPath,
         esm: false,
-      }).id;
+      });
+      if (kind === 'esm' && options.inputType !== undefined) onEsm();
       const vfs = linkView(opts.vfs);
       await checkNodeSyntax({ vfs, path }, utf8.decode(vfs.readFileBytesSync(path)));
       return;
@@ -483,10 +494,8 @@ async function runNodeEvalModule(
   source: string,
 ): Promise<void> {
   if (opts.print) {
-    const stack = 'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input';
-    const error = new Error('--print cannot be used with ESM input');
     return entryFailed(
-      Object.assign(error, { stack, code: 'ERR_EVAL_ESM_CANNOT_PRINT' }),
+      nodeError('ERR_EVAL_ESM_CANNOT_PRINT', '--print cannot be used with ESM input'),
       'uncaughtException',
     );
   }

@@ -25,8 +25,9 @@ import { wait } from './util.mjs';
 console.log(await wait(5), JSON.parse(await readFile('package.json', 'utf8')).version, typeof require);
 `,
   'dynamic.txt': `const module = 'a script: no wrapper redeclares';
-import('./util.mjs').then(({ wait }) => wait(5)).then((ms) => console.log(module, ms));
+const waited = import('./util.mjs').then(({ wait }) => wait(5));
 (async () => {
+  console.log(module, await waited);
   const { readFile } = await import('node:fs/promises');
   console.log(process.argv[0] === process.execPath, (await readFile('lib.cjs', 'utf8')).length);
 })();

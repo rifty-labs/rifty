@@ -408,7 +408,13 @@ export function createWorkbenchProjectRuntime(
             throw new NotImplementedError('workbench.node.repl', NODE_REPL_GAP);
           }
           const { scriptArgs, ...execution } = invocation;
-          return spawnNodeEntry(execution, scriptArgs, ctx);
+          // No input at all (`node &`): the empty program, as from sh's /dev/null.
+          const noInput = invocation.fromStdin && ctx.stdin === undefined;
+          return spawnNodeEntry(
+            execution,
+            scriptArgs,
+            noInput ? { ...ctx, stdin: { read: async () => null } } : ctx,
+          );
         }
         case 'entry': {
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);

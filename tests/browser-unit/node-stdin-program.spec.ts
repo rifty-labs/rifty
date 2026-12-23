@@ -37,6 +37,11 @@ test('node runs the program on stdin as Node does on a terminal line', async ({ 
       `echo 'console.log(JSON.stringify(require("fs").readFileSync(0,"utf8")))' | node`,
     );
     expect.soft(read.out.trim()).toBe('""');
+    // A background job has no stdin: the empty program, as sh gives it /dev/null.
+    await execLine(page, 'node &');
+    await expect
+      .poll(async () => (await execLine(page, 'jobs')).out, { timeout: 20_000 })
+      .not.toContain('Running');
     // On the terminal itself Node opens its REPL: refused by name, also for an inheriting child.
     for (const [line, feature] of [
       ['node', 'workbench.node.repl'],

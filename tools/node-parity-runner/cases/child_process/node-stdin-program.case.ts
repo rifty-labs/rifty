@@ -84,9 +84,10 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
   await run('-e redeclare', ['-e', redeclare], '');
   await run('-p redeclare', ['-p', redeclare], '');
   // import() of a CommonJS program: from the cwd, in an async function, late, a miss.
-  const dynamic = \`import('./dep.mjs').then((m) => console.log(m.default, m.n));
-(async () => { console.log(Object.keys(await import('./dep.cjs')), typeof (await import('node:fs')).readFileSync); })();
-setTimeout(() => import('./nope.mjs').catch((e) => console.log('miss', e instanceof Error)), 5);\`;
+  const dynamic = \`import('./dep.mjs').then((m) => console.log(m.default, m.n)).then(async () => {
+  console.log(Object.keys(await import('./dep.cjs')), typeof (await import('node:fs')).readFileSync);
+  setTimeout(() => import('./nope.mjs').catch((e) => console.log('miss', e instanceof Error)), 5);
+});\`;
   await run('import()', ['-'], dynamic);
   await run('import() at a throw', [], 'import("./dep.mjs"); throw new Error("after import")', report);
   await run('import() commonjs', ['--input-type=commonjs', '-'], dynamic);

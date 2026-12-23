@@ -10,6 +10,7 @@ export default {
       'project/show.js': `console.log(JSON.stringify([process.execArgv, process.argv.slice(2),
         globalThis.PRE, process.title === process.argv0 || process.title, Error.stackTraceLimit]));`,
       'project/pre.js': 'globalThis.PRE = (globalThis.PRE ?? 0) + 1;',
+      'project/main.mjs': 'console.log("ran");',
       'project/-x.js': 'globalThis.PRE = "dash";',
       'project/cond.js': "console.log(require('pkg'));",
       'project/node_modules/pkg/package.json':
@@ -36,6 +37,13 @@ export default {
   await run(['-e', 'console.log(1)', '-e', 'console.log(2)']);
   await run(['-C', 'custom', 'cond.js']);
   await run(['cond.js'], { env: { NODE_OPTIONS: '--conditions=custom' } });
+  // A file's own format stands: a CommonJS one runs, an ES module is refused before it does
+  // (the report's \`code:\` line: compat process.md "Fatal error stderr bytes").
+  const inputType = { show: (err) => clean(err).match(/^\\S*Error.*$/gm) };
+  await run(['--input-type=module', 'show.js'], inputType);
+  await run(['--input-type=module', 'main.mjs'], inputType);
+  await run(['main.mjs'], { ...inputType, env: { NODE_OPTIONS: '--input-type=commonjs' } });
+  await run(['--input-type=module', '--check', 'main.mjs'], inputType);
   // Refused.
   for (const args of [['--bogus=1', '-z', 'show.js'], ['-r'], ['-r', '-x', 'show.js'], ['--require='],
     ['-r=./pre.js', 'show.js'], ['--no-require', 'show.js'], ['-pe'], ['--bogus', '-r'], ['-v', '--bogus'],
@@ -62,5 +70,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 30,
+  expectedPhysicalWorkers: 34,
 } satisfies ParityCase;
