@@ -333,3 +333,6 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
   owner `runtime-js/inspect-long-typed-array-extra-keys`. The item both name is deleted.
 - 2026-12-12 — Public inspect now follows Node for the 18 Date rows (15 changed,
   parity `util/inspect-date`). The other 256 rows and `emitterName` are unchanged.
+- 2026-12-23 — Declared rows, host `EventTarget`: «(Node `10`)» holds for a plain `EventTarget` (Node reads
+  `defaultMaxListeners` at construction); for an `AbortSignal` Node gives `0` (parity
+  `events/get-max-listeners-event-targets`).

@@ -1,11 +1,16 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // `events.getMaxListeners` on targets that are not EventEmitters. Node: 0 for an `AbortSignal`,
-// `defaultMaxListeners` (read at construction) for an `EventTarget`. rifty throws
-// ERR_INVALID_ARG_TYPE for both, in-process and on browser hosts. Declared: owner
-// docs/backlog/runtime-js/stream-core-abort-listeners-host-event-target.md (remainder 1).
+// `defaultMaxListeners` (read at construction) for an `EventTarget`; rifty throws
+// ERR_INVALID_ARG_TYPE. Declared: owner
+// docs/backlog/runtime-js/stream-core-abort-listeners-host-event-target.md (remainder 1). Each
+// declared line is Node's exact line; another Node line stays and reds the row.
 // After `setMaxListeners` both agree.
-const DECLARED = ['AbortController signal', 'AbortSignal.abort()', 'EventTarget'];
+const DECLARED: ReadonlyMap<string, string> = new Map([
+  ['AbortController signal 0', 'AbortController signal throws ERR_INVALID_ARG_TYPE'],
+  ['AbortSignal.abort() 0', 'AbortSignal.abort() throws ERR_INVALID_ARG_TYPE'],
+  ['EventTarget 10', 'EventTarget throws ERR_INVALID_ARG_TYPE'],
+]);
 
 const c: ParityCase = {
   code: `
@@ -27,12 +32,7 @@ const c: ParityCase = {
   nodeDeclared: (stdout) =>
     stdout
       .split('\n')
-      .map((line) => {
-        const name = DECLARED.find(
-          (n) => line.startsWith(`${n} `) && !line.startsWith(`${n} after`),
-        );
-        return name === undefined ? line : `${name} throws ERR_INVALID_ARG_TYPE`;
-      })
+      .map((line) => DECLARED.get(line) ?? line)
       .join('\n'),
 };
 

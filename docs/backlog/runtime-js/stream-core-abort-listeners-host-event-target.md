@@ -647,16 +647,16 @@ specs, owner 8c-b), `events-add-abort-listener-throw` (`node-file-parity`). Move
 Remainder 1's `getMaxListeners` row, measured (Node 24.16.0). Node: 0 for an `AbortSignal`
 (`new AbortController().signal`, `AbortSignal.abort()`, `AbortSignal.timeout()`; stays 0 after
 `defaultMaxListeners` changes); for an `EventTarget`, `defaultMaxListeners` read at construction.
-rifty throws `ERR_INVALID_ARG_TYPE` for both, in-process and on browser hosts (Workbench/SDK row
-`test-events-getmaxlisteners.js` in `packages/isolate-host/tests/node-events-suite.ts`); the isolate
-has Node's own `EventTarget`. After `setMaxListeners(n, t)` both give `n`; rifty writes its events
-realm's `kMaxEventTargetListeners` pair on the host object beside the host's own, and no
-`MaxListenersExceededWarning` follows (Node warns). Declared row:
-`tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts`. undici's
-`getMaxListeners(new AbortController().signal) > 0` probe takes the same branch on both (false).
-A wrapper answering 0 for host signals before Node's function was prototyped (not shipped): it reads
-`getMaxListeners`, `kMaxEventTargetListeners` and the prototype of a non-signal argument before
-Node's code reads them again, so a Proxy argument's traps run twice.
+rifty throws `ERR_INVALID_ARG_TYPE` for both: in-process (declared row
+`tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts`), on Workbench/SDK
+for an `EventTarget` (row `test-events-getmaxlisteners.js` in
+`packages/isolate-host/tests/node-events-suite.ts`; it stops there) and for a signal by the same
+code (`packages/io/src/events/generated/node-events.js` `getMaxListeners`: a host target has
+neither `getMaxListeners` nor the symbol); the isolate has Node's own `EventTarget`. In-process,
+after `setMaxListeners(n, t)` both give `n`; rifty writes its events realm's
+`kMaxEventTargetListeners` pair on the object beside Node's own, and no `MaxListenersExceededWarning`
+follows (Node warns). undici's `getMaxListeners(new AbortController().signal) > 0` probe takes the
+same branch on both (false: rifty's throw is caught).
 
 ## Not verified
 
