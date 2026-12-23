@@ -19,9 +19,9 @@ ADR-0189's generic HTML injection, guest-port remap, and upgrade bridge are deli
 
 DELIVERED (acceptance 1–3 + 5): generic marker-guarded HTML injection in `serveCrossRealmPreview`; guest-port remap in the injected client; foreign-URL-port upgrades; stock Vite HMR; and non-Vite socket-lab echo/close parity. Vite HMR rewrite/plugin env and curated dev-server invalidation are deleted; installed Vite observes the owner VFS through polling `fs.watch`.
 
-RETIRED 2026-07-13: hidden Vite config wrappers and direct curated Vite boot are gone. Template policy is visible in user-editable `vite.config.js`; Vite args/config semantics belong to installed `.bin/vite`.
+RETIRED 2026-07-13: hidden Vite config wrappers and direct curated Vite boot are gone. Vite args/config semantics belong to installed `.bin/vite`.
 
-REMAINING: browser-prove fallback-port publication; diagnose the user-config host-rejection hang; add an external-`wss:` egress case. Template `optimizeDeps.noDiscovery` is visible policy, not hidden wrapper glue.
+REMAINING: browser-prove fallback-port publication; diagnose the user-config host-rejection hang; add an external-`wss:` egress case.
 
 ## Acceptance
 

@@ -36,7 +36,7 @@ Observed 2026-09-02 on `origin/main@1a851d7bc`:
   one number behind the README rewrite). Swapping the tile changes what that
   number measures: the PR's seed resolves 71 packages against the current 12
   (top-level package count, PR snapshot vs main snapshot).
-- Template `vite` (vanilla, `optimizeDeps.noDiscovery`) is a shared base, not a
+- Template `vite` (vanilla) is a shared base, not a
   tile: instant presets `project-files` + `node-worker`, `DEFAULT_TEMPLATE_ID`
   fallback in `playground-app.tsx`/`playground-project-plan.ts`, the
   browser-unit fixture union, the opt-in `m10-hmr` spec (boots

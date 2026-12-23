@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
-import { DEFAULT_VITE8_CONFIG_JS } from '../../apps/playground/src/vite-project-policy.ts';
 import {
   ESBUILD_CONTRACT_ROW_IDS,
   ESBUILD_GUEST_POLICY_EXPECTATIONS,
@@ -1515,7 +1514,6 @@ test(
           }),
           // No lock: fresh resolution honouring the override is the subject (ADR-0586: nightly).
           '/index.html': '<div id="app"></div>',
-          '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
         },
         viteVersion: '8.0.16',
         firstMaterialization: { kind: 'install' },
@@ -1631,10 +1629,7 @@ for (const ordinary of [false, true]) {
           ...registryLockFile('/package-lock.json', 'bu-vite-8.4.1'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
-          '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(
-            'export default {',
-            "export default {\n  base: './',",
-          ),
+          '/vite.config.js': "export default { base: './' };\n",
         },
         firstMaterialization: { kind: 'install' },
       },
