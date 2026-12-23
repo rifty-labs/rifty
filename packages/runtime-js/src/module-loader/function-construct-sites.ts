@@ -346,8 +346,9 @@ function evalWrap(argument: SiteNode, source: string): EsmWrap {
   const mark = markOf(source);
   const { start, end } = argument;
   // A comma operand stays one argument.
-  const [open, close] = argument.type === 'SequenceExpression' ? ['(', ')'] : ['', ''];
-  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}/*${mark}*/).ª` };
+  const [open, close] =
+    argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
+  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}).ª` };
 }
 
 /** A direct `eval` (a local one too) whose literal text names `Function`: it may declare one. */

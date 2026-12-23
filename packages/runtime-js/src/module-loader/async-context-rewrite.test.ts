@@ -14,12 +14,15 @@ const FORMS: Record<string, string> = {
   'await using': 'async function f(x) { { await using a = x; a } await using b = x; }',
   'its names in the source': 'async function f(ª, ªª) { const ªc = "1ª"; await ªc; return ª }',
   'for await, sequence, yield* call':
-    'async function* f(x) { for await (const a of (1, x)); yield* (1, x); yield* x.y("\\""); for await (await using a of x) a; for (await using a of x) { } for (await using a = x; ;) break }',
+    'async function* f(x) { for await (const a of (1, x)); yield* (1, x); yield* x.y("\\""); for await (await using a of x) a; for (await using a of x) { } }',
   'awaited callees':
     'async function f(a) { (await a)(); (await a)`x`; (0,await a)(); (await a).b(); new (await a)() }',
   'minified try':
     'async()=>{try{await 1}catch(e){try{f()}catch{}}finally{try{g()}finally{}}for await(a of b){try{a()}finally{}}}',
   minified: 'x={async f(){await 1;g()},h:async()=>{await g()},i:async()=>(0,await g())}',
+  eval: 'async function f(x) { eval(x); eval(g(x)); eval((0, x)); eval((0, g(x)), 1); return await eval("1") }',
+  labels:
+    'async function f(x) { l: for (;;) for await (const a of x) { if (a) break l; else continue l } l: { for await (const a of x) break l } }',
   directives:
     'async function f() { "use strict"; await 1 } async function g() { "use strict"\n await 1 }',
   'comments at the end': 'async function f() { await 1 // x\n } async () => await 1 // y',
@@ -38,8 +41,13 @@ describe('the async context rewrite', () => {
     },
   );
 
-  it('leaves text without a suspension, or that does not parse, alone', () => {
-    for (const source of ['function f() { return 1 }', '// await', 'async function f( {'])
+  it('leaves alone text without a suspension, that does not parse, or that V8 crashes on', () => {
+    for (const source of [
+      'function f() { return 1 }',
+      '// await',
+      'async function f( {',
+      'async function f(x) { await x; { for (await using a = x; ;) break } }',
+    ])
       expect(rewriteScript(source)).toEqual({ source, shifts: [] });
   });
 

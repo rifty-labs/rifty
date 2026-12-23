@@ -36,6 +36,12 @@ const c: ParityCase = {
       it = outer('yield* of a generator', plain('inner')); await by('a', it); await by('b', it); await by('c', it, 'return');
       it = outer('yield* of an array', [0]); await by('a', it); await by('b', it); await by('c', it, 'return');
 
+      it = outer('yield* of an array, throw', [0]); await by('a', it); await by('b', it, 'throw', 1).catch((e) => log(e.name, g()));
+      it = plain('return of a frozen promise'); await by('a', it); await by('b', it, 'return', Object.freeze(Promise.resolve(1)));
+      it = (async function* () { for (let i = 0; i < 4; i++) { log('queued', i, g()); await 1; log('queued', i, g()); yield i; } })();
+      await Promise.all([by('a', it), by('b', it), by('c', it)]); await by('d', it);
+      it = outer('yield* of an array, queued', [0, 1, 2]); await Promise.all([by('a', it), by('b', it)]); await by('c', it); await by('d', it);
+
       const enters = {
         first: async function* () { S.enterWith('G'); yield 1; yield 2; },
         'after an await': async function* () { await 1; S.enterWith('G'); yield 1; await 1; yield 2; },

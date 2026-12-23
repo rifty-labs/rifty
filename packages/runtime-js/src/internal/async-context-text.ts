@@ -1,42 +1,44 @@
-/** Every insertion of the async context rewrite, recognisable by its `ª` (a longer run: `ª+`). */
+/**
+ * Every insertion of the async context rewrite, recognisable by its `ª`: a longer run in a source that
+ * holds one, `\u00AA` in Node's own modules (`tools/publishing/async-context.mjs`).
+ */
 const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
-const DONE = '(?:,ªc)?\\)\\??\\.ª';
+const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
 const LEAVE = '\\}finally\\{ªc\\.x\\}';
 const STATE = 'const ªc=new ª\\.[sg];try\\{';
 const INSERTED = new RegExp(
   [
-    ' new\\(ª\\.w\\)\\(void 0,ªc\\)\\.ª',
+    ' new\\(ª\\.w\\)\\(void 0,ªc,1\\)\\.ª',
     ' (?:new\\(ª\\.w\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
-    '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª(?:\\?\\.a|\\.e)\\)\\(',
+    '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:\\/\\*ª\\*\\/\\()?',
     `\\)\\/\\*ª\\*\\/(?:${DONE}|${TEXT})`,
     `\\/\\*ª\\*\\/${DONE}`,
     TEXT,
     `${DONE}(?:\\/\\*ª\\*\\/\\))?`,
     `\\{\\/\\*ª\\*\\/${RECOVER};try\\{`,
     '\\}finally\\{ªc\\.[pq]\\}\\}',
-    `finally\\{${RECOVER}\\}\\}`,
-    `;${RECOVER}\\}`,
+    `(?:\\}\\/\\*ª\\*\\/)?finally\\{${RECOVER}\\}\\}`,
     `${RECOVER};`,
     `;using ${GUARD};`,
-    `,${GUARD}`,
     `\\{${STATE}return\\(`,
     `\\)\\/\\*ª\\*\\/${LEAVE}\\}`,
     LEAVE,
     `;?${STATE}\\/\\*ª\\*\\/`,
-    '\\{\\/\\*ª\\*\\/(?:try)?',
+    '\\{\\/\\*ª\\*\\/(?:try(?:\\{\\/\\*ª\\*\\/)?)?',
+    'ª\\.t\\((PromisePrototypeThen)\\)',
   ]
     .join('|')
-    .replace(/(?<!\\\.)\u00AA/g, 'ª+'),
+    .replace(/(?<!\\\.)\u00AA/g, '(?:ª|\\\\u00AA)+'),
   'g',
 );
 const { apply } = Reflect;
 const { replace, includes } = String.prototype;
 /** A function's own text back. */
 export function withoutInsertions(text: string): string {
-  if (!apply(includes, text, ['ª'])) return text;
-  return apply(replace, text, [INSERTED, '']) as string;
+  if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
+  return apply(replace, text, [INSERTED, '$1']) as string;
 }
 
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;

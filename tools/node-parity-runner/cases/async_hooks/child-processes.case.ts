@@ -5,7 +5,7 @@ import { files, program } from './child-processes.ts';
 // listens, writes to it or ends it. Here each child has a Worker of its own.
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 5,
+  expectedPhysicalWorkers: 6,
   patchesSharedRealm: true,
   cwd: '/project',
   setup: { files },

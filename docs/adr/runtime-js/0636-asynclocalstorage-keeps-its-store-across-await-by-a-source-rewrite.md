@@ -73,11 +73,13 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 - (+) Inquirer, OpenTelemetry and a request store in Express run as in Node (COI and no-COI).
 - (+) 600 seeded random programs read the store Node reads at every step (parity
   `async_hooks/random-programs`).
-- (-) Every program pays for the rewrite, with or without `node:async_hooks` (loaded machine,
-  alternating runs): 12–16 ns on a call and `await` of 55 ns; loading a package again in a warm
-  process, CPU: typescript 920 → 934 ms, undici 86 → 91, fastify 29 → 36, express and Inquirer no
-  difference. Express under 200 concurrent requests +0.4 % ± 1, a Vite build in Chromium
-  +1.4 % ± 1.7 of CPU: neither differs from none. Generic client bundle +7.5 KB gzip.
+- (-) Every program pays for the rewrite, with or without `node:async_hooks`. Without it, main and this
+  side by side, CPU of a warm process, median of the pairs (95 %): `pipeline` of a 16 MB file +1.8 %
+  (−0.5…+4.6), of 4 MB in 1 KB chunks −1.6 % (−2.8…0), Express under 200 concurrent requests −1.6 %
+  (−3.2…+2.4); an empty `for await` over a `Readable` +14 % (+6…+21), 22 ns an object; a bare call and
+  `await` 55 → 67–72 ns. With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
+  `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
+  undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Generic client bundle +SIZE.
 - (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
 - (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads
   back as a wrapper. V8's `CallSite.prototype` is frozen, so columns cannot be corrected without one.

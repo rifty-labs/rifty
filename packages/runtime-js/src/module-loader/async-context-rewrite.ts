@@ -5,13 +5,14 @@
 // `ªc` is the function's state (`State` there); a function that has resumed runs in a job of its
 // own and clears the frame wherever that job ends: at its next suspension and when it is over.
 //
-//   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª    `yield X` of an async generator too
+//   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª
+//   yield X        new(ª?.a)(yield new(ª.w)(X,ªc,1).ª,ªc)?.ª  async generators
 //   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
 //   return X       return new(ª.w)(X).ª                       async functions
 //   catch {…}      catch {ªc.r;…}                             when the try can suspend
 //   for await (a of X) S
-//                  {/*ª*/for await (a of ª.i(X,"…",ªc))
-//                    {/*ª*/ªc.r;try{S}finally{ªc.p}};ªc.r}
+//                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
+//                    {/*ª*/ªc.r;try{S}finally{ªc.p}}}/*ª*/finally{ªc.r}}
 //   {await using a = X; …}
 //                  {/*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
 //   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}     `ª.g` in an async generator
@@ -118,8 +119,12 @@ interface Scope {
   readonly skipped?: boolean;
 }
 
-/** A top-level function of the body shares its name with a `var` or another: no block holds both. */
-function clashes(body: readonly Node[]): boolean {
+/**
+ * A body the engine takes no rewrite of. A top-level function shares its name with a `var` or another:
+ * no block holds both. `for (await using a = x;;)`: V8 13.6 crashes on some programs with
+ * one, on more with a rewritten one.
+ */
+function unfit(body: readonly Node[], disposes: boolean): boolean {
   const names = new Set<string>();
   for (const node of body) {
     if (node.type !== 'FunctionDeclaration') continue;
@@ -127,7 +132,7 @@ function clashes(body: readonly Node[]): boolean {
     if (names.has(name)) return true;
     names.add(name);
   }
-  if (names.size === 0) return false;
+  if (names.size === 0 && !disposes) return false;
   const binds = (node: Node | null): boolean => {
     switch (node?.type) {
       case 'Identifier':
@@ -149,6 +154,8 @@ function clashes(body: readonly Node[]): boolean {
     if (Array.isArray(value)) return value.some(search);
     const node = value as Node;
     if (typeof node.type === 'string' && /Function|^Class/.test(node.type)) return false;
+    if (node.type === 'ForStatement' && (node.init as Node | null)?.kind === 'await using')
+      return true;
     if (node.type === 'VariableDeclaration' && node.kind === 'var') {
       if ((node.declarations as Node[]).some((d) => binds(d.id as Node))) return true;
     }
@@ -258,7 +265,14 @@ export function collectAsyncContextWraps(
   const wrap = (start: number, end: number, open: string, close: string): void => {
     if (start < end) wraps.push({ start, end, open, close });
   };
-  const top: Scope = { async: false, generator: false, suspends: false };
+  const disposes = /\bawait\s+using\b/.test(source);
+  const program = suspending[0] as Node | undefined;
+  const top: Scope = {
+    async: false,
+    generator: false,
+    suspends: false,
+    skipped: disposes && program?.type === 'Program' && unfit(program.body as Node[], true),
+  };
   let guards = 0;
   let callee: unknown;
   let iterable: unknown;
@@ -268,7 +282,7 @@ export function collectAsyncContextWraps(
   function func(node: Node): void {
     const body = node.body as Node;
     const block = body.type === 'BlockStatement';
-    const skipped = node.async === true && block && clashes(body.body as Node[]);
+    const skipped = node.async === true && block && unfit(body.body as Node[], disposes);
     const scope: Scope = {
       async: node.async === true && !skipped,
       generator: node.generator === true,
@@ -352,9 +366,9 @@ export function collectAsyncContextWraps(
           const argument = node.argument as Node | null;
           resumed(node);
           if (node.delegate === true) iterated(argument as Node, true);
-          else if (argument) wrap(node.start + 5, node.end, OPERAND, ',ªc).ª');
+          else if (argument) wrap(node.start + 5, node.end, OPERAND, ',ªc,1).ª');
           // `yield` alone: nothing to hang the operand on but the wrap's end.
-          else wrap(node.start, node.end, '', `${OPERAND}void 0,ªc).ª`);
+          else wrap(node.start, node.end, '', `${OPERAND}void 0,ªc,1).ª`);
         }
         break;
       case 'ReturnStatement': {
@@ -399,17 +413,6 @@ export function collectAsyncContextWraps(
           wrap(node.start, node.end, '', `;using ${guarded()};`);
         }
         break;
-      case 'ForStatement': {
-        const init = node.init as Node | null;
-        if (init?.kind !== 'await using' || scope.skipped) break;
-        suspend(scope);
-        wrap(label ?? node.start, node.end, '{/*ª*/', `;${RECOVER}}`);
-        // Of the same `await using`, so one job more than the engine's own.
-        wrap(init.start, init.end, '', `,${guarded()}`);
-        for (const key of ['declarations', 'test', 'update', 'body'])
-          walk(key === 'declarations' ? init[key] : node[key], scope);
-        return;
-      }
       case 'ArrayExpression':
         for (const element of node.elements as (Node | null)[]) {
           if (element?.type === 'SpreadElement') iterable = element.argument;
@@ -423,7 +426,7 @@ export function collectAsyncContextWraps(
         if ((node.await !== true && !using) || scope.skipped) break;
         suspend(scope);
         const body = node.body as Node;
-        wrap(label ?? node.start, node.end, '{/*ª*/', `;${RECOVER}}`);
+        wrap(label ?? node.start, node.end, '{/*ª*/try{/*ª*/', `}/*ª*/finally{${RECOVER}}}`);
         if (node.await === true) iterated(node.right as Node, false);
         wrap(body.start, body.end, `{/*ª*/${RECOVER};try{`, `}finally{ªc.${using ? 'q' : 'p'}}}`);
         walk(using ? left.declarations : left, scope);

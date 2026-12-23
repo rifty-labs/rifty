@@ -81,24 +81,53 @@ class State {
   }
 }
 
-/** The async generator whose first `next()` runs now, until its body takes it. */
-let starting: object | undefined;
-const generators = new primordials.SafeWeakMap<object, State>();
-/** An async generator's state: `return()` reaches it from outside. */
+/**
+ * An async generator's state. As in V8, one suspended at a `yield` holds no frame: whoever resumes it
+ * gives one. Its methods run the body at once, in the caller's frame, or have the engine await first
+ * (`given`), or wait behind the calls before them, where the generator's own frame goes on (`queued`).
+ * Resumed by anything else the body reads no store, never the last caller's.
+ */
 class GeneratorState extends State {
+  /** Suspended at a `yield` of its own, not at an `await`. */
+  yields = false;
+  given = false;
+  queued = 0;
   constructor() {
     super();
-    if (starting === undefined) return;
-    generators.set(starting, this);
-    starting = undefined;
+    taken(this);
   }
 }
+/** The async generator whose method runs now, until its body takes the call. */
+let calling: object | undefined;
+const generators = new primordials.SafeWeakMap<object, GeneratorState>();
+function taken(state: State): void {
+  if (calling === undefined) return;
+  generators.set(calling, state as GeneratorState);
+  calling = undefined;
+}
+/** Resumed at a `yield` in a job of its own. */
+function resumedBy(state: GeneratorState): void {
+  if (!state.given && state.queued === 0) state.f = null;
+  else if (!state.given) state.queued--;
+  state.given = false;
+}
 
-/** An async generator resumed by `next()` runs in the caller's frame. */
+function yielded(state: GeneratorState, value: unknown): void {
+  state.yields = true;
+  // Rejected, it resumes the body as a call nobody saw would. This reaction runs before the engine's.
+  if (cell.active && isPromise(value) && value.constructor === NativePromise)
+    primordials.PromisePrototypeThen(value, undefined, () => {
+      state.given = true;
+    });
+}
+
 function recover(state: State): void {
-  const { f } = state;
-  if (f === undefined || f === 0) return;
-  if (cell.n === 0) cell.c = f;
+  if (state.f === undefined || state.f === 0) return;
+  if (cell.n === 0) {
+    if ((state as GeneratorState).yields) resumedBy(state as GeneratorState);
+    cell.c = state.f;
+  } else taken(state); // a generator, in its caller's frame
+  (state as GeneratorState).yields = false;
   state.f = cell.n;
 }
 
@@ -124,9 +153,10 @@ function leave(state: State): void {
  */
 class Operand {
   ª: unknown;
-  constructor(value: unknown, state?: State) {
+  constructor(value: unknown, state?: State, yields?: 1) {
     this.ª = cell.active ? inFrame(value) : value;
     if (state !== undefined) suspend(state);
+    if (yields) yielded(state as GeneratorState, this.ª);
   }
 }
 
@@ -138,7 +168,6 @@ class Resumed {
     recover(state);
   }
 }
-
 /**
  * The operand of `for await` and of an async generator's `yield*`: the engine suspends right after
  * each call of its iterator, so the job ends there. `message` is the engine's for this operand.
@@ -171,12 +200,20 @@ function iterate(
       const { next } = iterator;
       if (typeof next !== 'function') return { next };
       let inCaller = state.f === undefined;
+      let first = true;
       park(state);
       const step = (fn: unknown): unknown =>
         typeof fn !== 'function'
           ? fn
           : (...args: unknown[]) => {
-              if (delegate && cell.n === 0) cell.c = state.f as object | null;
+              if (delegate) {
+                if (cell.n !== 0) taken(state);
+                else {
+                  if (!first && fn === next) resumedBy(state as GeneratorState);
+                  cell.c = state.f as object | null;
+                }
+              }
+              first = false;
               let threw = true;
               try {
                 const result = apply(fn as Callback, iterator, args);
@@ -191,13 +228,22 @@ function iterate(
                 inCaller = false;
               }
             };
+      // Where the iterator has no such method the engine goes on without a call.
+      const read = (name: 'return' | 'throw'): unknown => {
+        if (delegate && cell.n === 0) resumedBy(state as GeneratorState);
+        else if (delegate) {
+          taken(state);
+          park(state);
+        }
+        return step(iterator[name]);
+      };
       return {
         next: step(next),
         get return() {
-          return step(iterator.return);
+          return read('return');
         },
         get throw() {
-          return step(iterator.throw);
+          return read('throw');
         },
       };
     },
@@ -390,15 +436,24 @@ export function activateAsyncContext(): void {
   const returned = (native: Callback, generator: object, value: unknown): unknown => {
     const state = generators.get(generator);
     if (state === undefined) return apply(native, generator, [value]);
-    const promise = apply(resolve as Callback, NativePromise, [inFrame(value)]) as object;
+    let promise = apply(resolve as Callback, NativePromise, [inFrame(value)]) as object;
     const prototype = getPrototypeOf(promise);
-    setPrototypeOf(promise, probe);
+    // A frozen one takes no probe; one job more, then.
+    if (!setPrototypeOf(promise, probe)) {
+      const given = promise;
+      promise = new NativePromise((resolve) => resolve(given));
+      setPrototypeOf(promise, probe);
+    }
     awaited = false;
     try {
       return apply(native, generator, [promise]);
     } finally {
       // What the body still runs then runs in the caller's frame.
-      if (awaited) park(state);
+      if (awaited) {
+        park(state);
+        state.given = true;
+        calling = undefined;
+      }
       setPrototypeOf(promise, prototype);
     }
   };
@@ -410,16 +465,20 @@ export function activateAsyncContext(): void {
       {
         [name](this: unknown, value: unknown) {
           const previous = cell.n;
-          const outer = starting;
+          const outer = calling;
           cell.n = undefined;
-          starting = name === 'next' ? (this as object) : undefined;
+          calling = this as object;
           try {
             return name === 'return'
               ? returned(native, this as object, value)
               : apply(native, this, [value]);
           } finally {
+            if (calling !== undefined) {
+              const state = generators.get(calling);
+              if (state !== undefined) state.queued++;
+            }
             cell.n = previous;
-            starting = outer;
+            calling = outer;
           }
         },
       }[name],
