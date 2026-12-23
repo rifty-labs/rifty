@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import type { ParityCase } from '../../src/types.ts';
 
-const root = new URL('../../fixtures/register-hooks/', import.meta.url);
+const root = new URL('../../../../tests/fixtures/register-hooks/', import.meta.url);
 const files: Record<string, string> = {};
 for (const [from, to] of [
   ['', 'project/'],
