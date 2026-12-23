@@ -1,6 +1,10 @@
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
+import { stripLeadingHashbang } from './resolver-profile.ts';
+
+/** Node's file name of a program with no file: `-e`/`-p` source, or the one stdin delivers. */
+export type NodeEvalName = '[eval]' | '[stdin]';
 
 export type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
 
@@ -25,6 +29,23 @@ export function parsesAsJavaScriptScript(source: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+const compile = Function;
+
+/**
+ * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
+ * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
+ */
+export function isBrokenEsModule(source: string): boolean {
+  try {
+    compile(stripLeadingHashbang(source));
+    return false;
+  } catch (error) {
+    return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(
+      (error as Error).message,
+    );
   }
 }
 
@@ -106,6 +127,7 @@ function nodeEvalThrowLocation(
 function nodeEvalSyntaxPrelude(
   source: string,
   error: SyntaxError,
+  name: NodeEvalName,
   compiler?: NodeEvalCompiler,
 ): string | null {
   let parsed: AcornSyntaxFailure | null = null;
@@ -142,18 +164,18 @@ function nodeEvalSyntaxPrelude(
       : error.message.startsWith('Unexpected token') && lineText[column] === ';'
         ? 'Expression expected\n'
         : '';
-  return `[eval]:${line}\n${lineText}\n${' '.repeat(column)}${'^'.repeat(width)}\n${explanation}\n`;
+  return `${name}:${line}\n${lineText}\n${' '.repeat(column)}${'^'.repeat(width)}\n${explanation}\n`;
 }
 
 function nodeEvalStackThroughUserFrame(stack: string): string | null {
   const lines = stack.split('\n');
   const frameIndex = lines.findIndex((line) =>
-    /^\s+at (?:eval \()?\[eval\]:\d+:\d+\)?$/u.test(line),
+    /^\s+at (?:eval \()?\[(?:eval|stdin)\]:\d+:\d+\)?$/u.test(line),
   );
   if (frameIndex === -1) return null;
-  const frame = /(?:eval \()?\[eval\]:(\d+):(\d+)\)?/u.exec(lines[frameIndex] ?? '');
+  const frame = /\[(?:eval|stdin)\]:\d+:\d+/u.exec(lines[frameIndex] ?? '');
   if (frame === null) return null;
-  lines[frameIndex] = `    at [eval]:${frame[1]}:${frame[2]}`;
+  lines[frameIndex] = `    at ${frame[0]}`;
   return lines.slice(0, frameIndex + 1).join('\n');
 }
 
@@ -161,8 +183,9 @@ function nodeEvalFirstCallbackFrame(stack: string): string | null {
   return (
     stack
       .split('\n')
-      .find((line) => /^\s+at (?:[A-Za-z0-9_$.[\]<> ]+ \()?\[eval\]:\d+:\d+\)?$/u.test(line)) ??
-    null
+      .find((line) =>
+        /^\s+at (?:[A-Za-z0-9_$.[\]<> ]+ \()?\[(?:eval|stdin)\]:\d+:\d+\)?$/u.test(line),
+      ) ?? null
   );
 }
 
@@ -176,12 +199,13 @@ function nodeEvalHasTimerWrapperFrame(stack: string): boolean {
     );
 }
 
-/** Project the host eval frame to Node's sole claimed `[eval]` user frame. */
+/** Project the host eval frame to Node's sole claimed `[eval]` (`[stdin]`) user frame. */
 export function projectNodeEvalError(
   error: unknown,
   source: string,
   origin: 'sync' | 'unhandled' | 'uncaught' = 'sync',
   compiler?: NodeEvalCompiler,
+  name: NodeEvalName = '[eval]',
 ): unknown {
   if (!(error instanceof Error)) return error;
   // `stack` is read once. The isolate's report reads a throwing `stack` as Node
@@ -195,7 +219,7 @@ export function projectNodeEvalError(
   }
   const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
   if (error instanceof SyntaxError) {
-    const prelude = nodeEvalSyntaxPrelude(source, error, compiler);
+    const prelude = nodeEvalSyntaxPrelude(source, error, name, compiler);
     if (prelude !== null) {
       error.stack = `${prelude}${firstLine}`;
       markFatalDecorated(error);
@@ -206,7 +230,7 @@ export function projectNodeEvalError(
   // A file's frame leads (a required module threw): the isolate's report heads it.
   if (nodeFatalReportInstalled() && !(firstGuestFrame(stack)?.includes('[eval]') ?? true))
     return error;
-  const frame = /(?:eval \()?\[eval\]:(\d+):(\d+)\)?/u.exec(stack);
+  const frame = /\[(?:eval|stdin)\]:(\d+):(\d+)/u.exec(stack);
   if (frame === null) return error;
   const frameLine = Number(frame[1]);
   const frameColumn = Number(frame[2]);
@@ -224,10 +248,10 @@ export function projectNodeEvalError(
   const caretColumn = useThrowLocation ? thrown.column : Math.max(0, frameColumn - 1);
   const callbackFrame = origin === 'uncaught' ? nodeEvalFirstCallbackFrame(stack) : null;
   error.stack =
-    `[eval]:${String(preludeLine)}\n${lineText}\n${' '.repeat(caretColumn)}^\n\n` +
+    `${name}:${String(preludeLine)}\n${lineText}\n${' '.repeat(caretColumn)}^\n\n` +
     `${firstLine}${
       callbackFrame === null
-        ? `\n    at [eval]:${String(frameLine)}:${String(frameColumn)}`
+        ? `\n    at ${name}:${String(frameLine)}:${String(frameColumn)}`
         : `\n${callbackFrame}`
     }`;
   return error;
