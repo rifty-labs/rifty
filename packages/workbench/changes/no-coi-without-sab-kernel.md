@@ -1,1 +1,0 @@
-- `./no-coi-toolchain-worker` no longer carries code that only runs with SharedArrayBuffer (ADR-0617), in `dist/assets` too, where it has its own chunks.
