@@ -5,7 +5,7 @@ title: The lock entry of a substitution's twin is written without its `bin`
 created: 2026-12-23
 why: for `esbuild-wasm` and `sass` installed as a substitute (`lightningcss-wasm` has no command), rifty writes a lock entry that leaves out `bin`; once package.json asks for that package by name the entry is reused as an ordinary one, so the installer has to recover the command from the archive (`twinBin`)
 sources: [PR #1045 review 2026-12-23, ADR-0343, ADR-0633]
-code: [packages/npm-client/src/installer-walk.ts, packages/npm-client/src/internal/shadow/twin-bin.ts]
+code: [packages/npm-client/src/installer-walk.ts, packages/npm-client/src/twin-bin.ts]
 ---
 
 ## Context

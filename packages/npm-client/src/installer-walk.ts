@@ -41,12 +41,12 @@ import {
   replayedShadowFact,
   shadowMaterializationInstallPath,
 } from './internal/shadow/substitution.ts';
-import { twinBin } from './internal/shadow/twin-bin.ts';
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
