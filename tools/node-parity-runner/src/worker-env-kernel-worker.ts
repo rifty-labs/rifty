@@ -34,13 +34,13 @@ import {
   workerOutputAttestation,
 } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
-import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
 import {
