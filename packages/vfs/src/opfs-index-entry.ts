@@ -1,7 +1,7 @@
 import { VfsError, linkAt } from './errors.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaImage } from './opfs-replica-types.ts';
-import { dirnameNormalized } from './path.ts';
+import { basenameNormalized, dirnameNormalized } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
   DEFAULT_FILE_MODE,
@@ -20,6 +20,14 @@ export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
+/** `at`: the entry's times; 0 = read back from the disk. */
+export const fileEntry = (size: number, mode = DEFAULT_FILE_MODE, at = 0): IndexEntry => ({
+  kind: 'file',
+  size,
+  mode: mode & PERMISSION_BITS,
+  metadata: createStatMetadata(at),
+});
+
 export const linkEntry = (target: string): IndexEntry => ({
   kind: 'link',
   size: encoder.encode(target).byteLength,
@@ -28,16 +36,19 @@ export const linkEntry = (target: string): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
+/** Put the indexed `path` (normalized) in its parent's child set; its dirent cache is dropped. */
+export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (path === '/' || parent?.kind !== 'dir') return;
+  parent.children?.add(basenameNormalized(path));
+  parent.sortedDirents = null;
+}
+
 /** The index entry a stored replica image is. */
 export function imageEntry(image: ReplicaImage): IndexEntry {
   if (image.kind === 'dir') return dirEntry(image.mode);
   if (image.kind === 'link') return linkEntry(image.target);
-  return {
-    kind: 'file',
-    size: image.bytes.length,
-    mode: image.mode,
-    metadata: createStatMetadata(0),
-  };
+  return fileEntry(image.bytes.length, image.mode);
 }
 
 /** The replica image of an index entry (`bytes` read only for a file). */

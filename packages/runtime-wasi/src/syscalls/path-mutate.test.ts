@@ -1,10 +1,10 @@
 /**
  * Unit tests for mutating path syscalls: `path_create_directory`,
  * `path_unlink_file`, `path_remove_directory`, `path_rename`, plus `path_link`
- * (`E_NOSYS`). Symbolic links: {@link ./path-links.test.ts}.
+ * (`E_PERM`). Symbolic links: {@link ./path-links.test.ts}.
  */
 import { VfsError } from '@riftydev/vfs';
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setupPathCtx } from './path-test-fixture.ts';
 import {
@@ -14,8 +14,8 @@ import {
   E_INVAL,
   E_LOOP,
   E_NOENT,
-  E_NOSYS,
   E_NOTEMPTY,
+  E_PERM,
   E_SUCCESS,
   errToWasiErrno,
 } from './shared.ts';
@@ -176,11 +176,15 @@ describe('path_link', () => {
   });
   afterEach(() => resetSyncMirror());
 
-  it('returns E_NOSYS — VFS does not model hard links', () => {
+  // Live reading: `node:wasi` with `/dev/mqueue` (no hard links) preopened answers 63.
+  it('a file: E_PERM, as uvwasi on a filesystem without hard links; nothing made', () => {
     const t = setupPathCtx();
+    syncMirror().mkdirSync('/work', {});
+    syncMirror().writeFileSync('/work/src', new Uint8Array(1));
     const srcLen = t.writePath(100, 'src');
     const dstLen = t.writePath(200, 'dst');
     const rc = t.ns.path_link(3, 0, 100, srcLen, 3, 200, dstLen);
-    expect(rc).toBe(E_NOSYS);
+    expect(rc).toBe(E_PERM);
+    expect(syncMirror().existsSync('/work/dst')).toBe(false);
   });
 });

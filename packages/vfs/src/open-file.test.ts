@@ -289,4 +289,14 @@ describe('OPFS: writes already queued', () => {
     expect(code(() => fs.openFileSync('/t/a'))).toBe('EIO');
     expect(code(() => f.readRangeSync(0, 1))).toBe('EIO');
   });
+
+  it('a file read back from the disk, no time recorded: the same time after the unlink', () => {
+    const fs = seeded(opfs('files')) as OpfsFsSync;
+    (fs as unknown as { times: Map<string, unknown> }).times.delete('/t/a');
+    const f = fs.openFileSync('/t/a');
+    const { atime, mtime } = f.statSync();
+    fs.rmSync('/t/a', {});
+    expect(f.statSync()).toMatchObject({ atime, mtime, nlink: 0 });
+    expect(mtime).toBeGreaterThan(0);
+  });
 });

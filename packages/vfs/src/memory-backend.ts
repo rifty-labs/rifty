@@ -335,8 +335,10 @@ export class MemoryBackend {
     if (existing && existing.kind === 'dir') throw new VfsError('EISDIR', path);
     // The same file, its mode kept (open(2) applies `mode` only on create): an open one sees the write.
     if (existing) existing.replace(bytes);
-    else place(parentNode, name, makeFile(bytes, mode));
-    parentNode.mtime = Date.now();
+    else {
+      place(parentNode, name, makeFile(bytes, mode));
+      parentNode.mtime = Date.now();
+    }
   }
 
   /** ADR-0576 §2: an existing file only (`ENOENT`/`EISDIR`/`ENOTDIR`), never truncated. */

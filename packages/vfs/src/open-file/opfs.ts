@@ -52,7 +52,7 @@ export function openEntry(
 export function unlinkEntry(
   entry: IndexEntry,
   bytes: Uint8Array | undefined,
-  { atime, mtime }: { atime: number; mtime: number } = { atime: 0, mtime: 0 },
+  { atime, mtime }: { readonly atime: number; readonly mtime: number },
 ): void {
   if (entry.path === undefined) return;
   const { metadata, mode } = entry;

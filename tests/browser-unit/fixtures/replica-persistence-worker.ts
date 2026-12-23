@@ -13,6 +13,7 @@ interface Input {
     | 'roundtrip'
     | 'rename-links'
     | 'stat-modes'
+    | 'no-directory-times'
     | 'quota'
     | 'hold'
     | 'contend'
@@ -516,6 +517,40 @@ async function run(input: Input) {
     current.closeAll();
     const fresh = await open(input.namespace);
     return { clean: report(clean), sync, before, after: await asyncModes(fresh.vfs) };
+  }
+  if (input.kind === 'no-directory-times') {
+    // As a store before directories had times wrote them: 0 and 0 in the same records.
+    current.mkdirSync('/tree/src/deep', { recursive: true });
+    current.writeFileSync('/tree/src/deep/f', encoder.encode('kept'));
+    current.symlinkSync('src', '/tree/link');
+    const directories = ['/', '/tree', '/tree/src', '/tree/src/deep'];
+    for (const path of directories) current.utimes(path, 0, 0);
+    const clean = await current.flush();
+    const stored = async () => {
+      const files: string[] = [];
+      const replica = await pair.root.getDirectoryHandle('.rifty-replica-v1');
+      for await (const [name, handle] of replica) {
+        if (handle.kind !== 'file' || !/^(?:HEAD|segment-)/u.test(name)) continue;
+        const bytes = await (await (handle as FileSystemFileHandle).getFile()).arrayBuffer();
+        files.push(`${name} ${[...new Uint8Array(bytes)].join()}`);
+      }
+      return files.sort();
+    };
+    const tree = linkSnapshot(current);
+    const disk = await stored();
+    current.closeAll();
+    const from = Date.now();
+    const { fsSync: fresh } = await open(input.namespace);
+    await fresh.flush();
+    const times = directories.map((path) => fresh.statSync(path).mtime ?? 0);
+    return {
+      clean: report(clean),
+      tree,
+      after: linkSnapshot(fresh),
+      segments: disk.length,
+      rewritten: JSON.stringify(await stored()) !== JSON.stringify(disk),
+      old: times.filter((time) => time < from).length,
+    };
   }
   if (input.kind === 'quota') {
     let failed = false;
