@@ -96,6 +96,9 @@ const manifest = (dependencies: Dependencies) =>
   JSON.stringify({ name: 'app', version: '1.0.0', dependencies });
 const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
 
+// Hang guard: a row is up to five npm processes, five rows at once.
+const ROW = { timeout: 60_000 };
+
 let projects = 0;
 async function npm(): Promise<Client> {
   const cwd = join(scratch, String(projects++));
@@ -223,7 +226,7 @@ const HISTORIES: readonly {
   },
 ];
 
-it.concurrent.each(HISTORIES)('$name', async ({ steps }) => {
+it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
   const clients = [await npm(), await rifty()] as const;
   for (const step of steps) {
     if (step === 'rm -rf node_modules') {
@@ -242,7 +245,7 @@ it.each([
   ['the owner removed', cli('1.0.0'), 'jest-cli'],
   ['the other claimant removed', jest('1.0.0'), 'jest'],
   ['the other claimant without the command', { ...jest('1.0.0'), ...cli('2.0.0') }, 'jest'],
-] as const)('the survivor of two claimants: %s', async (_name, rest, survivor) => {
+] as const)('the survivor of two claimants: %s', ROW, async (_name, rest, survivor) => {
   const [real, ours] = [await npm(), await rifty()];
   await Promise.all([real.run(both), ours.run(both)]);
   expect(await real.run(rest)).not.toHaveProperty('jest');

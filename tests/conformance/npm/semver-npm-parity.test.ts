@@ -1,21 +1,29 @@
-import { realpathSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { matchesRange, pickBestVersion } from './semver.ts';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { matchesRange, pickBestVersion } from '@riftydev/npm-client';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { extractNpm } from '../../browser-unit/fixtures/npm-express/oracle.ts';
 
-// The oracle is the semver inside the npm that ships with the running Node.
-const npmRequire = createRequire(
-  join(dirname(realpathSync(process.execPath)), '../lib/node_modules/npm/package.json'),
-);
-const npmSemver = npmRequire('semver') as {
+interface Semver {
   satisfies(version: string, range: string, options: { loose: true }): boolean;
   maxSatisfying(
     versions: readonly string[],
     range: string,
     options: { loose: true },
   ): string | null;
-};
+}
+
+// npm 11.21.3's own semver: the npm beside the running Node may be older and read `1.x.3` as `1.x`.
+let npmSemver: Semver;
+const dir = mkdtempSync(join(tmpdir(), 'rifty-npm-semver-'));
+beforeAll(() => {
+  extractNpm(dir);
+  npmSemver = createRequire(join(dir, 'package/package.json'))('semver');
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
 const loose = { loose: true } as const;
 
 const VERSIONS = [
@@ -181,7 +189,7 @@ const RANGES: Record<string, readonly string[]> = {
   ],
 };
 
-describe('npm version ranges against the installed npm', () => {
+describe('npm version ranges against npm 11.21.3', () => {
   for (const [family, ranges] of Object.entries(RANGES)) {
     it.each(ranges.map((range) => [range]))(`${family}: %j`, (range) => {
       expect(VERSIONS.filter((version) => matchesRange(version, range))).toEqual(
