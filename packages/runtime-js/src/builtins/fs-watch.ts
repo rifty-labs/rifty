@@ -20,7 +20,7 @@ import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { onTimerScopeDispose, timerOwner } from './timers.ts';
+import { onTimerScopeDispose, queuePollCallback, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -107,7 +107,7 @@ type ReadEntry = (path: string) => FileSnapshot;
 type WatchReport = readonly [event: WatchEvent, filename: string];
 interface Watched {
   /** The events since the last call. */
-  take(entry: ReadEntry): readonly WatchReport[];
+  take(entry: ReadEntry): WatchReport[];
   /** A watched file's own state differs from the one last reported. */
   changed?(entry: ReadEntry): boolean;
 }
@@ -157,30 +157,30 @@ class WatchPoll {
       return snapshot;
     };
     if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
-    for (const watcher of this.watchers) {
-      const reports = watcher._watched?.take(entry) ?? [];
-      if (reports.length > 0) this.deliver(watcher, reports.values());
+    // A directory hears of a write before the file itself does (inotify).
+    for (const files of [false, true]) {
+      for (const watcher of this.watchers) {
+        const watched = watcher._watched;
+        if (watched && files === !!watched.changed) this.deliver(watcher, watched.take(entry));
+      }
     }
   }
 
   /**
    * As inotify's, a callback for each watcher: its microtasks and its throw come before the next
-   * one's. One watcher's own events stay together, as a poll cannot tell their order; after a throw
-   * the rest follow.
+   * one's. One watcher's own events stay together, as a poll cannot tell their order.
    */
-  private deliver(watcher: FSWatcher, reports: Iterable<WatchReport>): void {
-    const { owner } = this;
+  private deliver(watcher: FSWatcher, reports: WatchReport[]): void {
+    if (reports.length === 0) return;
     const emit = () => {
-      try {
-        for (const report of reports) {
-          if (this.watchers.has(watcher)) watcher.emit('change', ...report);
-        }
-      } catch (error) {
-        this.deliver(watcher, reports);
-        throw error;
+      // What a throw leaves is due before anything the listener queued.
+      if (reports.length > 1) this.deliver(watcher, reports);
+      for (let report = reports.shift(); report; report = reports.shift()) {
+        if (this.watchers.has(watcher)) watcher.emit('change', ...report);
       }
     };
-    setImmediate(owner ? () => owner.invoke(emit) : emit);
+    const { owner } = this;
+    queuePollCallback(owner ? () => owner.invoke(emit) : emit);
   }
 
   leave(watcher: FSWatcher): void {

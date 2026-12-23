@@ -494,6 +494,35 @@ export function queueIoCompletion(run: () => void): () => void {
   };
 }
 
+type PostTask = (run: () => void, options: { priority: 'user-blocking' }) => unknown;
+const scheduler = (globalThis as { scheduler?: { postTask?: PostTask } }).scheduler;
+const postTask = scheduler?.postTask?.bind(scheduler);
+
+/**
+ * @internal A callback of the poll phase: before every timer and immediate an earlier one queued.
+ * Chromium runs a due timer between two messages, a `user-blocking` task before both.
+ */
+export function queuePollCallback(run: () => void): void {
+  if (!postTask) {
+    globalThis.setImmediate(run);
+    return;
+  }
+  keepaliveRef();
+  postTask(
+    () => {
+      keepaliveUnref();
+      if (isActiveProcessExiting()) return;
+      try {
+        run();
+      } catch (error) {
+        // A task's throw would be a rejection.
+        reportError(error);
+      }
+    },
+    { priority: 'user-blocking' },
+  );
+}
+
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
   if (!handle) return;
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
