@@ -27,5 +27,5 @@ Earlier review reproduced the same miss on main 92efd5ea6 with a separate fixtur
 
 `nodeModulesPaths` in [resolver.ts](../../../packages/runtime-js/src/module-loader/resolver.ts)
 walks ancestor node_modules directories. The adjacent
-`require.resolve` (parity `modules/require-resolve-paths`) covers explicit
+[require.resolve item](require-resolve-paths-module-require.md) covers explicit
 lookup options and APIs. This case uses plain `require` with the startup environment.

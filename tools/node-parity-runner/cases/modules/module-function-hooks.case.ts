@@ -63,7 +63,10 @@ const c: ParityCase = {
       throw new Error(`Node's reading changed: ${stdout}`);
     }
     out.fileRequire = ['MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'MODULE_NOT_FOUND'];
-    out.gaps[0] = 'Not implemented: module._resolveFilename';
+    out.gaps = [
+      'Not implemented: module._resolveFilename',
+      'Not implemented: module._resolveFilename.options',
+    ];
     return `${JSON.stringify(out)}\n`;
   },
 };

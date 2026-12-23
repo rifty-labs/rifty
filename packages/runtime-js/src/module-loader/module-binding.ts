@@ -17,10 +17,10 @@ import {
   type CjsRequire,
   compileCjsSource,
 } from './cjs.ts';
+import { ModuleLoadError } from './errors.ts';
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
-import { isMiss, isRelativeLookup, resolveFromOptions, resolvedId } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
 import { type Resolver, moduleNotFound } from './resolver.ts';
 
@@ -118,7 +118,8 @@ function ownFile(own: unknown): string | undefined {
  * request resolves from the parent's file (Node: its directory when the parent has an `id` and
  * a `filename`, else the cwd), an absolute one as is, a `#` import from the parent's file. A
  * bare request needs a parent whose `paths` search the same existing directories as its file's (the
- * cwd's without a filename) own node_modules chain (the loader's records, promzard): any other list is a named gap.
+ * cwd's without a filename) own node_modules chain (the loader's records, promzard): any other list is a named gap,
+ * as is `options.paths`.
  */
 function resolveModuleFilename(
   { resolver, vfs }: LoaderModuleSeams,
@@ -126,8 +127,13 @@ function resolveModuleFilename(
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
-  const elsewhere = resolveFromOptions(resolver, request, fileOf(parent), options);
-  if (elsewhere !== undefined) return elsewhere;
+  const given = options as { readonly paths?: unknown; readonly conditions?: unknown } | null;
+  if (given?.paths !== undefined || given?.conditions !== undefined) {
+    throw new NotImplementedError(
+      'module._resolveFilename.options',
+      'options.paths and options.conditions are not read: rifty resolves from the parent module with its own conditions',
+    );
+  }
   const own = dataFilename(parent);
   if (own === GETTER || (own != null && typeof own !== 'string')) {
     throw new NotImplementedError(
@@ -145,12 +151,14 @@ function resolveModuleFilename(
     try {
       return resolvedId(resolver, spelled, from);
     } catch (error) {
-      if (file === undefined && parent?.id && isMiss(error))
-        throw moduleNotFound(request, parent.id, false);
+      // No file found, not a package that refuses the request.
+      const miss = error instanceof ModuleLoadError && error.requireStack !== undefined;
+      if (file === undefined && parent?.id && miss) throw moduleNotFound(request, parent.id, false);
       throw error;
     }
   };
-  const relative = isRelativeLookup(request); // `..x` is bare to the resolver
+  // Node `_resolveLookupPaths`: `.`, `..`, `./…`, `..…` are relative (`..x` is bare to the resolver).
+  const relative = request[0] === '.' && (request.length === 1 || /^\.[./]/.test(request));
   if (relative || request[0] === '/' || request.startsWith('node:')) {
     const from =
       anchor !== undefined && parent?.id ? anchor : joinPath(getProcessCwd(), '[module]');
@@ -178,6 +186,13 @@ function dataFilename(parent: unknown): unknown {
     if (own) return Object.hasOwn(own, 'value') ? own.value : GETTER;
   }
   return undefined;
+}
+
+/** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */
+function resolvedId(resolver: Resolver, request: string, fromFile: string): string {
+  const target = resolver.resolvePath(request, { fromFile, esm: false });
+  if (target.kind === 'builtin') return target.id;
+  return target.canonical ? target.path : resolver.readResolved(target.path).id;
 }
 
 /** Whether `paths` names the same existing directories, in order, as `file`'s own chain (Node searches only those). */

@@ -45,7 +45,6 @@ import {
   projectNodeEvalError,
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
-import { createRequireResolve } from './require-resolve.ts';
 import { hasUnmappedExtension } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
@@ -501,7 +500,11 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = createRequireResolve(resolver, from);
+    req.resolve = (specifier: string): string => {
+      const { id } = resolver.resolve(specifier, { fromFile: from, esm: false });
+      // Node answers a builtin's request as written; only the resolver's own ids are prefixed.
+      return id === `node:${specifier}` ? specifier : id;
+    };
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.

@@ -29,7 +29,10 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 2. `module.paths`: `module.paths.unshift(other)` (or `= [other].concat(module.paths)`), then
    `require('pkg')` with `pkg` in both → `'other'` (appending keeps `'app'`). Rifty: the file's
    chain (`'app'`).
-3. `options.paths`: delivered (parity `modules/require-resolve-paths`).
+3. `options.paths`: `require.resolve('pkg', {paths: [lib]})` → `lib/node_modules/pkg`; an
+   absolute or `#` request ignores them; a first base whose `exports` target is missing throws.
+   Rifty: `require.resolve` ignores `options` (pre-existing), `_resolveFilename` is the
+   `module._resolveFilename.options` gap.
 4. `_compile`: its `require` follows the module, not the compiled name (`module._compile("return require('./dep')", 'alt/fake.js')` → `./dep` beside the
    module, rifty: beside `alt/fake.js`); a `new M(f)` without `paths` finds no bare package
    (`MODULE_NOT_FOUND`; rifty resolves from `f`).
