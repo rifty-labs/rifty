@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12-23
 
-> TL;DR: `process.kill` is kill(2) over the owner's process table; the owner starts that table's pids from the clock, so a number a stored project kept names no process of a later session
+> TL;DR: `process.kill` is kill(2) over the owner's process table; the owner starts that table's pids from the clock, so a number a stored project kept names no process of a later session (limits: Consequences)
 
 ## Context
 
@@ -17,7 +17,8 @@ Vite tells the two apart by `/proc/<pid>/stat`, on Linux only when it can read i
 
 1. `process.kill(pid, signal)` asks the realm that owns the table (`process.signal` RPC from a nested
    realm): `ESRCH` for no such process, `EPERM` for the host and the processes it runs for itself
-   (`hostOwned`), else the signal is delivered. `ChildProcess.kill` takes the same path.
+   (`hostOwned`), else the signal is delivered. `ChildProcess.kill` has its child's handle: no lookup in
+   the table, the same delivery.
 2. Delivery is Node's: the listener runs, else the default action, which ends the process with its
    descendants. A process publishes the set of signals it listens for on its control port, before the
    output and messages that follow. So the owner ends a busy process that has no listener, and never

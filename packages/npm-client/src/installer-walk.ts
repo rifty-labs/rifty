@@ -46,6 +46,7 @@ import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -133,6 +134,8 @@ export interface ResolveContext {
   /** Only a request issued by the registry's same-version companion declaration. */
   readonly companionTriggerVersion?: string;
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
+  /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
+  readonly versionAtRoot?: (name: string) => string | undefined;
 }
 
 /**
@@ -248,9 +251,8 @@ export function registryOwnsIncrementalMiss(
 }
 
 /**
- * "No-constraint" ranges that match every version. Mirrors `matchesRange`'s
- * special-cases so the `dist-tags.latest` fallback in `createRegistrySource`
- * stays symmetric with the matcher.
+ * "No-constraint" ranges, which any installed version satisfies, as in `matchesRange`.
+ * A fresh pick is narrower (`pickPackumentVersion`).
  */
 export function rangeIsUnconstrained(range: string | null | undefined): boolean {
   return !range || range === '*' || range === 'latest' || range === '';
@@ -517,6 +519,7 @@ export async function walkAndPin(
                 { recordedPrefix: pin.installPath, actualPrefix: installPath },
               ]
             : ctx.lockfilePathTranslations,
+        versionAtRoot: (installed) => flatByName.get(installed)?.version,
       };
       const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
       prefetchDependencyEntries(requiredDependencies, childContext);
@@ -721,7 +724,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,

@@ -184,8 +184,34 @@ offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
-❌ QuickJS: a context object that refers to itself (`w.window = w`, happy-dom's `new Window()`) throws
-`RangeError: Maximum call stack size exceeded` (`backlog/runtime-js/vm-context-self-reference-overflows`).
+QuickJS: a context object may refer to itself at any depth (parity `vm/quickjs-context-cycles`;
+happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
+
+- The context object read off a nested object is the context's global (`a.up === globalThis`; Node:
+  the object itself).
+- ❌ An accessor in a context object, or in an object it holds, is read once before the run and its value
+  assigned back after it: without a setter the run ends in `TypeError`
+  (`backlog/runtime-js/vm-context-live-boundary`). A getter that returns a new object with such a
+  getter on every read is a `RangeError`, as is data more than 50,000 links deep.
+- A key the host deletes from the context object between runs comes back with the next run
+  (`backlog/runtime-js/vm-quickjs-stale-host-fields`).
+- ❌ An object handed to a context function as an argument, or returned to the context by a host function,
+  is a copy there, the context object included. What the function writes to it does not reach the host unless
+  a global also leads to that object: `(function (window) { window.x = 1 })` called with the context object,
+  or a module wrapper that sets `module.exports`. jest 29 calls every module that way, so a module it loads
+  exports nothing, in any test environment. A copy of the context object kept in a
+  global puts its old values back over the context's writes once (`backlog/runtime-js/vm-context-live-boundary`).
+- While the context object is copied in, a getter that calls into the context sees the object being copied
+  with the keys before that getter only. An object under two keys is written back once.
+- ❌ Only own enumerable string keys cross. A context object's inherited, non-enumerable or
+  symbol-keyed members are no globals, and `this.Array = globalThis.Array` in a context does not reach
+  the object, so a happy-dom `Window` has no `window.Array` or `window.eval`. The same holds for objects
+  it holds: a class instance has no methods there, so `document.createElement` in the context of a
+  happy-dom window is not a function
+  (`backlog/runtime-js/vm-context-own-enumerable-keys-only`).
+- A context object reachable from a value it holds (`w.a.up = w`, a closure over `w`) is not collected
+  before the process ends.
+- `rewrite`: cycles work, but the object read off itself is not `globalThis`.
 
 QuickJS contexts share both disposal symbols with the outer runtime, including
 registry keys on Chromium 108 and unique preloads. Passed plain objects carry own

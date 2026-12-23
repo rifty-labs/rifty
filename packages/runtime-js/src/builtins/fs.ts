@@ -60,6 +60,9 @@ import {
 } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
+  link,
+  linkOperation,
+  linkSync,
   lstatImpl,
   lstatSync,
   realpathNative as nativeRealpath,
@@ -97,7 +100,7 @@ import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
-import { link, linkSync, statfsSync } from './loud-members.ts';
+import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
@@ -562,9 +565,7 @@ export const promises = {
     op.stat(at.stat(path, options, true, true)),
   ),
   symlink: promiseSymlink,
-  async link(...args: unknown[]): Promise<never> {
-    return link(...args);
-  },
+  link: promised((existing: unknown, path: unknown) => linkOperation(existing, path)),
   readlink: promised((path: unknown, options?: unknown) =>
     (
       (r) => () =>
@@ -1015,6 +1016,7 @@ for (const [target, lengths] of [
       utimes: 3,
       lutimes: 3,
       symlink: 3,
+      link: 2,
       chmod: 2,
       lchmod: 2,
     },

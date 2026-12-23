@@ -175,13 +175,13 @@ export function isInsideInstallTree(path: string): boolean {
   return index !== -1 && index < segments.length - 1;
 }
 
-/** True iff `path` is inside the stamped tree AND is not the stamp file itself
- * (a stamp-file failure is not a torn TREE: no stamp on disk simply re-runs
+/** True iff `path` is the lock the stamp vouches for, or is inside the stamped tree AND is not the
+ * stamp file itself (a stamp-file failure is not a torn TREE: no stamp on disk simply re-runs
  * arrival; a stamp about to be rewritten heals). */
 export function isStampedTreeDamage(path: string, root: string): boolean {
   if (path === installStampPath(root)) return false;
   const dir = installTreeDir(root);
-  return path === dir || path.startsWith(`${dir}/`);
+  return path === dir || path.startsWith(`${dir}/`) || path === lockfilePath(root);
 }
 
 /** Ask a {@link PersistFailureReport} whether ANY unhealed path matches, over

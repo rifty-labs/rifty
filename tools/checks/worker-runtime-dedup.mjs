@@ -315,6 +315,8 @@ const SDK_EXTERNALS = new Set([
   'isomorphic-git',
   'isomorphic-git/managers',
   'isomorphic-git/models',
+  'semver/functions/compare.js',
+  'semver/functions/parse.js',
   'semver/functions/satisfies.js',
   'semver/functions/valid.js',
   'semver/ranges/subset.js',

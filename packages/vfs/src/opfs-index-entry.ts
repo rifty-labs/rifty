@@ -1,7 +1,7 @@
 import { VfsError, linkAt } from './errors.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaImage } from './opfs-replica-types.ts';
-import { dirnameNormalized } from './path.ts';
+import { basenameNormalized, dirnameNormalized } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
   DEFAULT_FILE_MODE,
@@ -27,6 +27,14 @@ export const linkEntry = (target: string): IndexEntry => ({
   target,
   metadata: createStatMetadata(),
 });
+
+/** Put the indexed `path` (normalized) in its parent's child set; its dirent cache is dropped. */
+export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+  const parent = index.get(dirnameNormalized(path));
+  if (path === '/' || parent?.kind !== 'dir') return;
+  parent.children?.add(basenameNormalized(path));
+  parent.sortedDirents = null;
+}
 
 /** The index entry a stored replica image is. */
 export function imageEntry(image: ReplicaImage): IndexEntry {

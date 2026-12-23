@@ -24,15 +24,3 @@ export function cpuUsage(_previous: unknown): never {
 export function getHeapSpaceStatistics(): never {
   throw new NotImplementedError('v8.getHeapSpaceStatistics');
 }
-
-/**
- * Hard links (`fs.link*`): the OPFS index keys a file by its path, so one file under two names
- * has no store (ADR-0596; symbolic links are real). Named-loud for model-written programs in the
- * isolate sandbox (ADR-0568), so a call names the gap instead of `TypeError: … is not a function`.
- */
-export function linkSync(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.linkSync', 'the rifty VFS has no hard links, ADR-0596');
-}
-export function link(..._args: unknown[]): never {
-  throw new NotImplementedError('fs.link', 'the rifty VFS has no hard links, ADR-0596');
-}

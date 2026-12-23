@@ -139,6 +139,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
+| 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
 | 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
@@ -231,6 +232,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0533 | Vite runs upstream bytes at every project root; root policies removed |
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
+| 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 
 ### playground
 
@@ -289,6 +291,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
+| 0635 | A project opens without its packages, and the user restores them |
 
 ### toolchain-build
 
@@ -713,6 +716,8 @@ superseded.
 | 0359 plumbing "existing owner→page durability channel" clause | 0359 note 2026-08-16 (#256 first-open unit) | that channel is per-project token-gated — mute for the first-open materialization drain; progress rides an owner-level `workbench:durability-progress` control message on the same ipc; per-project vfs frame hop removed; shape/surface/reach/honesty stand |
 | 0311 manager/capability/CAS runtime-source clauses | 0371 / note 2026-08-31 | exact installed esbuild-wasm twin + local size/hash verification; no-host and single-authority clauses stand |
 | 0346 separate runtime-asset CAS clause | 0371 / note 2026-08-31 | exact member rides ordinary snapshot node_modules; replay tarball cache stands |
+| 0361 collision-settlement and collision-free-boundary clauses; 0364 / 0343 `bin-collision-reify` clauses | 0633 / note 2026-12-23 | a shared command is linked as npm 11 links it; recipe, provenance and normalization clauses remain |
+| 0451 "matcher is not changed", its range divergence and ported recognizer | 0633 / note 2026-12-23 | ranges are read by `semver` 7.8.4; override decisions remain |
 | 0361 concrete esbuild/runtime-binding and unchanged-kernel-port clauses | 0371 / note 2026-08-31 | registry twin + package-path binding; runtime asset and capability-port surfaces removed |
 | 0194 §8 learned-pin 30-min hard-TTL clause | 0261 | freshness is SWR: fresh <1800s, stale from 1800s to <24h, dropped at 24h |
 | 0261 every copied project reinstalls consequence | 0329 | ordinary copies stay untrusted; authority-mediated destructive Save rebinds exact trust after destination proof |

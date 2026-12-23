@@ -200,13 +200,14 @@ describe('public producer admits only actual declared companion acquisitions', R
     );
   });
 
-  it('keeps unsupported ordinary Rollup/companion bin co-demand loud', async () => {
+  it('links the `rollup` command npm gives a project with both Rollup and its companion', async () => {
     const state = await prepare('root');
     const input = await inputFixture('retained');
-    // Real npm permits both root dependencies. Existing rifty bin-claim policy
-    // rejects their shared rollup command; this is no new companion capability.
-    await expect(produceDependencySnapshot({ ...state.options, ...input })).rejects.toThrow(
-      /bin-collision-reify/,
+    const output = await extract(
+      (await produceDependencySnapshot({ ...state.options, ...input })).archive,
+    );
+    expect(await readFile(join(output.root, 'payload/node_modules/.bin/rollup'), 'utf8')).toBe(
+      "#!/usr/bin/env node\nimport('../@rollup/wasm-node/dist/bin/rollup');\n",
     );
   });
 
