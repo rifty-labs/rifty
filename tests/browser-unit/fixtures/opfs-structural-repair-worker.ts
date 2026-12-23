@@ -32,11 +32,21 @@ async function run(input: Input) {
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const fail = () => new DOMException('structural-quota', 'QuotaExceededError');
+  // A phase ends only after its fault fired: the report bound can expire before the native call.
+  let reached!: () => void;
+  const nextFault = () =>
+    new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+  const fail = () => {
+    reached();
+    return new DOMException('structural-quota', 'QuotaExceededError');
+  };
   FileSystemDirectoryHandle.prototype.removeEntry = async function (name, options) {
     if (input.layout === 'files' && phase === 'remove' && name === 'a') {
-      if (input.scenario === 'late-rm') await held;
-      else throw fail();
+      if (input.scenario !== 'late-rm') throw fail();
+      reached();
+      await held;
     }
     return remove.call(this, name, options);
   };
@@ -51,6 +61,7 @@ async function run(input: Input) {
       const stream = await writable.call(this, options);
       const close = stream.close.bind(stream);
       stream.close = async () => {
+        reached();
         await held;
         await close();
       };
@@ -59,13 +70,17 @@ async function run(input: Input) {
     return writable.call(this, options);
   };
   try {
+    let fault = nextFault();
     if (input.scenario === 'rename') fs.renameSync('/a', '/b');
     else fs.rmSync('/a', { recursive: true });
+    await fault;
     const failed = await fs.flush();
+    fault = nextFault();
     phase = input.scenario === 'rm-mkdir-fails' ? 'mkdir' : 'off';
     fs.mkdirSync('/a');
     if (phase === 'mkdir') {
-      if ((await fs.flush()).total === 0) throw new Error('mkdir quota did not fire');
+      await fault;
+      await fs.flush();
       phase = 'off';
     }
     fs.writeFileSync('/a/new', bytes('new'));

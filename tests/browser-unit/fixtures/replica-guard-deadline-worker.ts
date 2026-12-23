@@ -9,7 +9,15 @@ const describe = (error: unknown): string =>
   error instanceof AggregateError
     ? `${String(error)} [${error.errors.map(describe).join('; ')}]`
     : String(error);
-async function run(namespace: string) {
+interface Input {
+  readonly namespace: string;
+  /** `held`: the deadline is delivered only once the native handle is open. `real`: untouched. */
+  readonly clock: 'real' | 'held';
+  readonly release?: boolean;
+}
+const rootCause = (error: unknown): string =>
+  error instanceof Error && error.cause ? rootCause(error.cause) : String(error);
+async function run({ namespace, clock }: Input) {
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -17,10 +25,12 @@ async function run(namespace: string) {
   const nativeOpen = new Promise<void>((resolve) => {
     opened = resolve;
   });
+  let opening: Promise<FileSystemSyncAccessHandle> | undefined;
   let closed = false;
   const create = FileSystemFileHandle.prototype.createSyncAccessHandle;
   FileSystemFileHandle.prototype.createSyncAccessHandle = async function () {
-    const handle = await create.call(this);
+    opening = create.call(this);
+    const handle = await opening;
     opened();
     await held;
     return new Proxy(handle, {
@@ -35,21 +45,25 @@ async function run(namespace: string) {
       },
     });
   };
-  // The clock stands until the native handle is open: OPFS slower than the deadline would end the
-  // acquisition before there is a late handle to close.
   const { now } = performance;
-  const start = now.call(performance);
-  performance.now = () => start;
   const arm = self.setTimeout;
-  self.setTimeout = ((fire: () => void, ms?: number) =>
-    arm(
-      ms === DEADLINE_MS ? () => void nativeOpen.then(fire) : fire,
-      ms,
-    )) as typeof self.setTimeout;
-  void nativeOpen.then(() => {
-    performance.now = now;
-    self.setTimeout = arm;
-  });
+  let deadlineFired = false;
+  if (clock === 'held') {
+    // OPFS slower than the deadline would end the acquisition before there is a late handle.
+    const start = performance.now();
+    performance.now = () => start;
+    self.setTimeout = ((fire: () => void, ms?: number) =>
+      arm(
+        ms === DEADLINE_MS
+          ? () =>
+              void nativeOpen.then(() => {
+                deadlineFired = true;
+                fire();
+              })
+          : fire,
+        ms,
+      )) as typeof self.setTimeout;
+  }
   try {
     await installWorkbenchOwnerStorageAuthority('preferred', {
       namespace,
@@ -60,22 +74,27 @@ async function run(namespace: string) {
     self.postMessage({
       phase: 'reported',
       name: error instanceof Error ? error.name : '',
-      message: String(error),
+      cause: rootCause(error),
+      ...(clock === 'held' ? { deadlineFired, lateHandle: opening !== undefined } : {}),
     });
+  } finally {
+    performance.now = now;
+    self.setTimeout = arm;
   }
   await held;
+  await opening;
   // The refused acquisition closes the handle as it receives it, within this turn.
   await new Promise((resolve) => setTimeout(resolve));
-  if (!closed) throw new Error('The refused acquisition left its late handle open');
+  if (opening && !closed) throw new Error('The refused acquisition left its late handle open');
   FileSystemFileHandle.prototype.createSyncAccessHandle = create;
   // No deadline here: a short one would judge the owner's real writes, not the guard.
   const authority = await installWorkbenchOwnerStorageAuthority('required', { namespace });
   self.postMessage({ phase: 'reacquired', storage: authority.snapshot });
 }
-self.onmessage = ({ data }: MessageEvent<{ namespace: string; release?: boolean }>) => {
+self.onmessage = ({ data }: MessageEvent<Input>) => {
   if (data.release) {
     release();
     return;
   }
-  void run(data.namespace).catch((error: unknown) => self.postMessage({ error: describe(error) }));
+  void run(data).catch((error: unknown) => self.postMessage({ error: describe(error) }));
 };

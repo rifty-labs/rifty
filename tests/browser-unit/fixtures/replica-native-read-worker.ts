@@ -149,19 +149,23 @@ async function run(input: Input) {
       await blocked;
       if (input.kind === 'close') {
         fs.closeAll();
+        // The first admission event tells whether the admitted reader still owns the native guard.
         let acquiredBeforeRead = false;
-        try {
-          const competing = await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 40 });
-          acquiredBeforeRead = true;
-          competing.fsSync.closeAll();
-        } catch {
-          /* Native guard must still be owned by the admitted reader. */
-        }
+        let competing!: ReturnType<typeof installOpfsFs>;
+        const judged = new Promise<void>((resolve) => {
+          competing = installOpfsFs(root, {
+            layout: 'replica',
+            onAdmission: ({ phase }) => {
+              if (!released) acquiredBeforeRead = phase === 'storage-admitted';
+              resolve();
+            },
+          });
+        });
+        await Promise.race([judged, competing]);
         released = true;
         release();
         const read = await reading;
-        const fresh = await installOpfsFs(root, { layout: 'replica' });
-        fresh.fsSync.closeAll();
+        (await competing).fsSync.closeAll();
         return { acquiredBeforeRead, read, reacquired: true };
       }
       fs.writeFileSync('/b', new TextEncoder().encode('compacted'));
