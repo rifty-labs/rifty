@@ -37,6 +37,13 @@ const LOGINS = [
     installed: 'npm: + passport-local@',
     lines: 11,
   },
+  {
+    name: 'npm-installed web-push, ssri and object-hash seal a push message and checksum uploads',
+    scenario: 'e2e-push-uploads',
+    files: [path('../fixtures/push-uploads/server.mjs')],
+    installed: 'npm: + web-push@',
+    lines: 10,
+  },
 ];
 
 /** The same files under real Node and npm. */

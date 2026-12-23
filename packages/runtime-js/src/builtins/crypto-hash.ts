@@ -6,6 +6,7 @@
  */
 import { NotImplementedError, Transform, unpooledCopy, unpooledFromString } from '@riftydev/io';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { viewBytes } from '../node-crypto/bytes.ts';
 import { nodeCryptoAvailable } from '../node-crypto/load.ts';
 import { Buffer } from './buffer.ts';
 import { type Hasher, Md5, Sha1, Sha256 } from './crypto-hash-cores.ts';
@@ -51,7 +52,7 @@ function dataBytes(data: unknown, encoding: unknown, name = 'data'): Uint8Array 
       );
     bytes = unpooledFromString(data, enc); // Node: native (an HMAC string key: pooled)
   } else if (ArrayBuffer.isView(data)) {
-    bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    bytes = viewBytes(data);
   } else throw invalidType(name, ['string', 'Buffer', 'TypedArray', 'DataView'], data);
   if (bytes.length > 2 ** 31 - 1)
     throw coded(new RangeError('data is too long'), 'ERR_OUT_OF_RANGE');
@@ -100,17 +101,23 @@ function handleOf(core: Hasher, copy: (options?: Options) => Handle): Handle {
     copy,
   };
 }
-const coreHandle = (core: Hasher): Handle => handleOf(core, () => coreHandle(cloneState(core)));
+/** `undefined`: the asset's. */
+const coreOf = (name: string, options: Options | undefined): (() => Hasher) | undefined => {
+  const length = options?.outputLength;
+  return length === undefined || length === (SIZES[name] ?? 64) ? CORES[name] : undefined;
+};
+const coreHandle = (name: string, core: Hasher): Handle =>
+  handleOf(core, (options) =>
+    coreOf(name, options) ? coreHandle(name, cloneState(core)) : hashHandle(name, options),
+  );
 type AssetHash = Hasher & { copy(options?: Options): AssetHash };
 const assetHandle = (hash: AssetHash): Handle =>
   handleOf(hash, (options) => assetHandle(hash.copy(options)));
 
 function hashHandle(algorithm: string, options: Options | undefined): Handle {
   const name = plainName(algorithm);
-  const core = CORES[name];
-  const length = options?.outputLength;
-  if (core !== undefined && (length === undefined || length === (SIZES[name] ?? 64)))
-    return coreHandle(core());
+  const core = coreOf(name, options);
+  if (core !== undefined) return coreHandle(name, core());
   if (!nodeCryptoAvailable) throw new NotImplementedError(`crypto.createHash('${name}')`);
   return assetHandle(call('createHash', [algorithm, options]) as AssetHash);
 }
@@ -120,8 +127,8 @@ function hmacKeyBytes(key: unknown, encoding: string | undefined): Uint8Array {
     return Buffer.from(key, (encoding === 'buffer' ? 'utf8' : encoding) as Encoding);
   const secret = secretKeyBytes(key);
   if (secret !== undefined) return secret;
-  if (ArrayBuffer.isView(key)) return new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
-  if (key instanceof ArrayBuffer || key instanceof SharedArrayBuffer) return new Uint8Array(key);
+  if (ArrayBuffer.isView(key) || key instanceof ArrayBuffer || key instanceof SharedArrayBuffer)
+    return viewBytes(key);
   if (typeof CryptoKey === 'function' && key instanceof CryptoKey)
     throw new NotImplementedError('crypto.createHmac(CryptoKey)');
   const kinds = ['ArrayBuffer', 'Buffer', 'TypedArray', 'DataView', 'KeyObject', 'CryptoKey'];
@@ -257,7 +264,7 @@ function HmacOf(this: Stream, algorithm: unknown, key: unknown, options?: unknow
   if (!(this instanceof HmacOf))
     return new (HmacOf as unknown as HmacClass)(algorithm, key, options);
   if (typeof algorithm !== 'string') throw invalidType('hmac', ['string'], algorithm);
-  const encoding = isObject(options) ? options.encoding : undefined;
+  const encoding = isObject(options) ? (options.encoding ?? undefined) : undefined;
   if (encoding !== undefined && typeof encoding !== 'string')
     throw invalidType('options.encoding', ['string'], encoding);
   start(this, hmacHandle(algorithm, key, encoding), options);
@@ -289,7 +296,7 @@ const shared = {
     callback();
   },
   _flush: function _flush(this: Stream, callback: () => void): void {
-    this.push(encodeDigest(this[kHandle].digest(), undefined));
+    this.push(encodeDigest(this[kHandle].digest().slice(), undefined)); // `digest()` may follow
     callback();
   },
 };
@@ -377,11 +384,7 @@ export function hash(algorithm: string, input: unknown, options?: unknown): stri
   const asBytes = typeof encoding === 'string' && encoding.toLowerCase() === 'buffer';
   if (core !== undefined && (asBytes || Buffer.isEncoding(encoding))) {
     const hasher = core();
-    hasher.update(
-      typeof input === 'string'
-        ? new TextEncoder().encode(input)
-        : new Uint8Array(input.buffer, input.byteOffset, input.byteLength),
-    );
+    hasher.update(typeof input === 'string' ? new TextEncoder().encode(input) : viewBytes(input));
     const digest = hasher.digest();
     return asBytes ? unpooledCopy(digest) : encodeDigest(digest, encoding); // Node: unpooled
   }

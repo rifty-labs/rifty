@@ -145,6 +145,8 @@ const PROMOTED = new Set([
   'child.process.stderr (same-realm)',
   'fs.ReadStream',
   'fs.WriteStream',
+  'crypto.Hash',
+  'crypto.Hmac',
 ]);
 
 const INPROC_OTHERS: Readonly<
@@ -162,16 +164,13 @@ const INPROC_OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/stream-core-node-sources',
   },
-  // Hash and Hmac lack Node's Transform interface. Both throw on pipe.
-  // Duplex.from(pair) recurses on the non-stream without an argument name,
-  // so Node's own ERR_INVALID_ARG_TYPE constructor raises ERR_INTERNAL_ASSERTION.
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hmac': {
     entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],

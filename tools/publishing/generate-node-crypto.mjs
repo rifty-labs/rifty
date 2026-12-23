@@ -1,7 +1,7 @@
 // ADR-0630: Node v24.16.0's own crypto as one on-demand file → runtime-js
 // `node-crypto/generated/node-crypto.wasm`. Its code: deps/openssl, deps/ncrypto and src/crypto/*.cc,
 // unedited, over `node-crypto/node-host.{h,cc}` in place of V8, by the pinned wasi-sdk. Its
-// `rifty:lib` section: lib/internal/crypto/{keys,sig,util,hashnames}.js and what they read (the
+// `rifty:lib` section: lib/internal/crypto's {keys,sig,cipher,hash,…}.js and what they read (the
 // ADR-0580 conveyor) with runtime-js `node-crypto/{asset,host}.ts`, by the pinned esbuild, names kept.
 //   --write    the committed code with a new `rifty:lib` section (no toolchain)
 //   --check    the same bytes, and nothing drifted (no toolchain)

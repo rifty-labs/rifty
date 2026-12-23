@@ -37,18 +37,11 @@ const OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/process-stdio-writable-end-surface (stdin, its pull-API gap)',
   },
-  'crypto.Hash': {
-    entries: ['crypto Hash', "crypto.createHash('sha256')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
-  },
-  'crypto.Hmac': {
-    entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
-  },
 };
 
 /**
- * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`):
+ * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`,
+ * runtime-js `builtins/crypto-hash.ts`):
  * `core` in the inventory, still in the operation table, and the owner of what is not Node's.
  */
 const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
@@ -56,6 +49,12 @@ const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
     owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
   'process.stderr': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'crypto.Hash': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'crypto.Hmac': {
     owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
 };
