@@ -10,6 +10,8 @@
  * byte-equivalent to what a worker-side install produces, shims included.
  */
 // TODO(backlog: playground/baked-snapshot-regeneration)
+// TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): before a full bake, move the
+// generated esbuild runtime's io import; its identity changes with it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

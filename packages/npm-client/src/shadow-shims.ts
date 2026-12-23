@@ -9,7 +9,7 @@
  * eddy-seeded path alike (all converge on `install()`'s post-link step).
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { type InternalsShim, internalsShims } from '@riftydev/shadow-registry';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';

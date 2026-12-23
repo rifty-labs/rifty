@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Registry client. Pluggable fetcher so tests can mock.
  *

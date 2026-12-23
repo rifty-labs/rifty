@@ -633,17 +633,36 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
         resolvePromise = resolve;
         rejectPromise = reject;
       }) as ExecPromise;
-      promise.child = invoke(
-        ...args,
-        (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
-          if (error !== null) {
-            Object.assign(error, { stdout, stderr });
-            rejectPromise(error);
-            return;
-          }
-          resolvePromise({ stdout, stderr });
-        },
-      );
+      try {
+        promise.child = invoke(
+          ...args,
+          (
+            error: Error | null,
+            stdout: BufferedExecutionOutput,
+            stderr: BufferedExecutionOutput,
+          ) => {
+            if (error !== null) {
+              Object.assign(error, { stdout, stderr });
+              rejectPromise(error);
+              return;
+            }
+            resolvePromise({ stdout, stderr });
+          },
+        );
+      } catch (error) {
+        // Node's gives a promise past its argument checks: a launch's refusal (an uncomposed shell,
+        // goal I5) is its rejection; argument errors still throw.
+        if (!(error instanceof NotImplementedError)) throw error;
+        rejectPromise(error);
+        // Node's always sets `child`: here its read throws the refusal, by name.
+        Object.defineProperty(promise, 'child', {
+          get() {
+            throw error;
+          },
+          enumerable: true,
+          configurable: true,
+        });
+      }
       return promise;
     };
     Object.defineProperty(promisified, 'name', { value: name });

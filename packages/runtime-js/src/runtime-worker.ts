@@ -6,6 +6,7 @@ import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
  * builtin list wants); `bootRuntimeWorker` with a `load` source leaves it for later.
  */
 import type { NodeFetch } from './builtins/fetch-globals.ts';
+import { installGuestHardwareConcurrency } from './builtins/guest-cpus.ts';
 import { writeProcessStdin } from './builtins/process.ts';
 import { createRuntimeProgram, installRuntimeGlobals } from './runtime-program.ts';
 import { bootRuntimeWorker } from './runtime-worker-boot.ts';
@@ -41,7 +42,11 @@ export function startRuntimeWorker(
     );
   return bootRuntimeWorker(
     {
-      installGlobals: () => installRuntimeGlobals(fetch),
+      installGlobals: () => {
+        installRuntimeGlobals(fetch);
+        // The generic Worker's realm is the guest's (ADR-0629); the no-COI toolchain's is shared.
+        installGuestHardwareConcurrency();
+      },
       writeStdin: writeProcessStdin,
       create: createRuntimeProgram,
     },

@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { readRuntimeEsbuild } from './realm.ts';
 const EXACT_ESBUILD_VITE_VERSION = '7.3.6';

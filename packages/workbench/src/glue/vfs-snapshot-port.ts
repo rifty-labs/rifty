@@ -1,4 +1,4 @@
-import { channelNameFor, openHostBroadcastChannel } from '@riftydev/io';
+import { channelNameFor, openHostBroadcastChannel } from '@riftydev/io/internal/primitives';
 /**
  * Worker → Page VFS snapshot bridge (ADR-0076).
  *

@@ -105,3 +105,31 @@ Hazards found on the way:
   a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
   before guest code). Rows `rpc-handlers-rest.test.ts`,
   `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
+- 2026-12-23 (cut S1, PR #1034): of io the start graph imports `@riftydev/io/internal/primitives`:
+  the root's exports less Node's stream stack (`streams/host.ts` and the generated stream core);
+  the root re-exports it, same values. The stream stack is fetched with what runs a program, beside
+  opening; nothing before a program reads a Node stream. Stock start set −230.3 KB min / −68.0
+  gzip, same files per stage; until built −1.6 KB min / +0.9 gzip. Held in the static stage
+  (`check:no-coi-start-streams`: also no root import where a closure takes no stream value, else
+  io splits into one more file per stage) and on the served graph (set spec, packed proof). The
+  generated esbuild runtime keeps the root import (its bytes are install-artifact identity; moving it is a
+  ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
+  so no realm splits io. Both move at the next identity regeneration
+  (`distribution/coi-realms-io-one-file-at-rebake`).
+
+## Corrections
+
+- 2026-12-23 (cut E1) — §Consequences Hazard (K1): its 22 ms, traced end cost and guest-function
+  re-parse were measured under Playwright, which enables the inspector's `Runtime` domain on every
+  worker. Only then does V8 take a detailed stack for an error constructed (default 200 frames,
+  source positions of each, so the top-level frame's whole file): `isolate.cc`
+  `CaptureAndSetErrorStack`, flag set at `Runtime.enable` by `v8-debugger.cc`
+  `setMaxCallStackSizeToCapture`; Blink's `v8_initializer.cc` does not set it; Chrome 108 has the
+  same gate (its detailed stack is built later, on use; not measured there). Chrome 148, 8 loads
+  each, no inspector / Playwright: in a 1.18 MB module an `Error` constructed at the top-level frame
+  (base's form) or inside a function it calls re-parses 0 / 8; the COI kernel worker bundled from
+  `d09ec74de` 0 / 8. Without an inspector the top-level frame still re-parses for an uncaught throw
+  there, formatting `.stack` of an error constructed there and `try { null.x } catch {}` there (8 /
+  8), not for a caught `throw new Error()` there (0 / 8). DevTools not measured. The reason stays
+  made at the first end: correct, tested, and it keeps its load-time re-parse out of
+  Playwright-measured rows; that, not user cost, is its reason. traps `inspector-only-reparse`.
