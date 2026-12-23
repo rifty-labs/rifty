@@ -1,0 +1,13 @@
+{
+  "name": "app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sinclair/typebox": "0.34.41",
+    "elysia": "1.4.34",
+    "node-fetch": "3.3.2",
+    "puppeteer-core": "26.3.0",
+    "zx": "8.8.5"
+  }
+}
