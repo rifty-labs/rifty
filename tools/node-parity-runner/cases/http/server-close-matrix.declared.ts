@@ -9,11 +9,11 @@ export interface Declared {
   readonly applies: (cell: Cell, node: string, rifty: string) => boolean;
 }
 
-/** The connection ended: which code, and how often, is the transport's. */
+/** The connection ended: which code, how often, and what was read before it is heard, is the transport's. */
 export const LOST = 'lost';
 
 export function clientText(log: string): string {
-  return log.replace(/(ECONNRESET|EPIPE)( (ECONNRESET|EPIPE))*/, LOST);
+  return log.replace(/(ECONNRESET|EPIPE)( (data|ECONNRESET|EPIPE))*/, LOST);
 }
 
 /** What came before the end. */

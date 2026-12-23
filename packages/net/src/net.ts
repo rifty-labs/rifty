@@ -504,7 +504,9 @@ function defineServer(): ServerConstructor {
       const isWhole = wholeReply(request.method);
       socket.on('write', (chunk) => {
         writes.push(chunk as Uint8Array);
-        if (isWhole(chunk as Uint8Array)) resolve(writes);
+        // One given by `end(data)` goes out with its 'finish'.
+        if (isWhole(chunk as Uint8Array))
+          queueMicrotask(() => socket.writableEnded || resolve(writes));
       });
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
@@ -544,8 +546,7 @@ function defineServer(): ServerConstructor {
       })();
       const reply = await response;
       if (broke) throw broke;
-      // The client leaves with the reply: after the program's `end()` that gave it.
-      void fed.then(() => socket.writableEnded && over).then(() => peerEOF(socket));
+      void fed.then(() => peerEOF(socket));
       return Array.isArray(reply) ? framedReply(reply) : reply;
     } finally {
       connection.close();
