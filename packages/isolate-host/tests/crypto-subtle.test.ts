@@ -3,7 +3,7 @@
  * (ADR-0625): parity against live Node v24.16.0 across `-e` (`runCode`) and file (`createSandbox`),
  * real consumers (`jose` 6.3.1 CJS/ESM across HS256/RS256/ES256/EdDSA/JWE, `exceljs` browser
  * bundle), and trust-model fault tests (unextractable key refusal, cross-sandbox key handle
- * isolation, timeout/destroy mid-op, prototype tampering, resource bounds, no host stack leak).
+ * isolation, abort/destroy mid-op, prototype tampering, resource bounds, no host stack leak).
  */
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -1462,14 +1462,17 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        await sb.writeFile('slow.cjs', \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
-           console.log('STARTED');
+           // Dispatched (PBKDF2 on libuv, digest queued behind it) before 'STARTED'.
            const p1 = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 50_000_000, hash: 'SHA-512' }, pw, 256);
            const p2 = crypto.subtle.digest('SHA-256', new Uint8Array([1]));
+           console.log('STARTED');
            await Promise.all([p1, p2]);
          })();
        \`);
-       const execP = settle(sb.exec('slow.cjs', { timeoutMs: 30_000 }));
-       await until(() => (frames().some((f) => f.startsWith('output:')) ? true : undefined));
+       let execSettled = false;
+       const execP = settle(sb.exec('slow.cjs', { timeoutMs: 30_000 })).finally(() => { execSettled = true; });
+       // Also ends if the run settles first (its deadline before 'STARTED'): a loud red, never a hang.
+       await until(() => (execSettled || frames().some((f) => f.startsWith('output:')) ? true : undefined));
        await sb.destroy();
        const execRes = await execP;
        const after = await settle(runCode("crypto.subtle.digest('SHA-256', new Uint8Array([1])).then((b) => console.log(Buffer.from(b).toString('hex').slice(0, 16)))"));
@@ -1506,17 +1509,28 @@ describe('Trust model and fault tests (ADR-0625)', () => {
   it('shared-worker neighbour isolation: slow PBKDF2 retires synchronously before gone & never starves neighbour digest or oversized-node sibling', async () => {
     const { value } = await consumer(
       `${FRAMES}
-       // Keep 1 lightweight neighbour alive across Call A's timeout so the worker stays open until gone:1 arrives.
-       const keeperP = settle(runCode("console.log('KEEP'); setTimeout(() => console.log('KEEP_END'), 1500)", { timeoutMs: 10_000 }));
-       await until(() => (frames().some((f) => f.startsWith('output:')) ? true : undefined));
-       const slowP = settle(runCode(\`
+       // Every end here is an event: the keeper and the slow run end by abort, never by a deadline
+       // or a guest timer racing their start (#1032). Each wait also ends if its run settles first.
+       const keeperSb = await createSandbox();
+       await keeperSb.writeFile('keep.cjs', "setInterval(() => console.log('TICK'), 50); console.log('KEEP');");
+       const slowSb = await createSandbox();
+       await slowSb.writeFile('slow.cjs', \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           const job = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
            console.log('SLOW_GO');
-           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           await job;
          })();
-       \`, { timeoutMs: 600 }));
-       await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 2 ? true : undefined));
+       \`);
+       const keeperAc = new AbortController();
+       const slowAc = new AbortController();
+       let keeperSettled = false;
+       let slowSettled = false;
+       // Keeper (call 1): holds the worker open after the slow call's retire, so its gone:2 is read.
+       const keeperP = settle(keeperSb.exec('keep.cjs', { signal: keeperAc.signal })).finally(() => { keeperSettled = true; });
+       await until(() => (keeperSettled || frames().includes('output:1') ? true : undefined));
+       const slowP = settle(slowSb.exec('slow.cjs', { signal: slowAc.signal })).finally(() => { slowSettled = true; });
+       await until(() => (slowSettled || frames().includes('output:2') ? true : undefined));
        const abuserP = settle(runCode(\`
          (async () => {
            try { await crypto.subtle.importKey('raw', new Uint8Array(16), 'AES-GCM', false, new Array(70_000).fill('encrypt')); }
@@ -1528,41 +1542,117 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        \`, { timeoutMs: 5000 }));
        const pids = children();
        const [abuserRes, neighRes] = await Promise.all([abuserP, neighP]);
+       const slowInFlight = !slowSettled;
+       slowAc.abort();
        const slowRes = await slowP;
-       // Worker retires synchronously on cancel BEFORE emitting gone:2 (Call A is call id 2).
-       await until(() => (frames().includes('gone:2') ? true : undefined));
+       // The slow call has left (its gone, or its worker's end): retire:0 must precede gone:2.
+       await slowSb.destroy();
        const f = frames();
        const retireIdx = f.indexOf('retire:0');
        const goneSlowIdx = f.indexOf('gone:2');
+       // The retire left the running keeper alone: on this worker, it still prints after gone:2.
+       // Two frames: one flush may carry a tick written before the retire (5 ms batching).
+       const ticks = () => frames().filter((x) => x === 'output:1').length;
+       const ticksTarget = ticks() + 2;
+       await until(() => (keeperSettled || poolReruns() > 0 || ticks() >= ticksTarget ? true : undefined));
+       const keeperTicked = ticks() >= ticksTarget;
+       const keeperInFlight = !keeperSettled;
        // Next probe lands on a fresh worker immediately (no 1 s wedged-worker window).
        const probeP = settle(runCode("console.log('fresh')"));
        const newWorker = children().some((p) => !pids.includes(p));
-       const [probeRes, keeperRes] = await Promise.all([probeP, keeperP]);
-       out({ sharedWorkers: pids.length, slowRes, abuserRes, neighRes, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes });`,
+       const probeRes = await probeP;
+       keeperAc.abort();
+       const keeperRes = await keeperP;
+       await keeperSb.destroy();
+       out({ sharedWorkers: pids.length, reruns: poolReruns(), slowInFlight, slowRes, abuserRes, neighRes, keeperTicked, keeperInFlight, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes, frames: f });`,
       { timeoutMs: 60_000 },
     );
     const out = value as {
       sharedWorkers: number;
-      slowRes: { termination?: string };
+      reruns: number;
+      slowInFlight: boolean;
+      slowRes: unknown;
       abuserRes: { stdout: string; exitCode: number };
       neighRes: { stdout: string; exitCode: number };
-      keeperRes: { stdout: string; exitCode: number };
+      keeperTicked: boolean;
+      keeperInFlight: boolean;
+      keeperRes: unknown;
       retireIdx: number;
       goneSlowIdx: number;
       newWorker: boolean;
       probeRes: { stdout: string; exitCode: number };
     };
-    expect(out.sharedWorkers).toBe(1);
-    expect(out.slowRes.termination).toBe('timeout');
+    const aborted = { rejected: 'The operation was aborted', code: 'ABORT_ERR' };
+    expect(out.sharedWorkers, JSON.stringify(out)).toBe(1);
+    expect(out.reruns).toBe(0);
+    // The neighbours ran while the slow PBKDF2 held its libuv thread.
+    expect(out.slowInFlight).toBe(true);
+    expect(out.slowRes).toEqual(aborted);
     expect(out.abuserRes).toEqual({
       stdout: 'ERR_ISOLATE_HOST_SUBTLE_LIMIT\n',
       stderr: '',
       exitCode: 0,
     });
     expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
-    expect(out.keeperRes).toEqual({ stdout: 'KEEP\nKEEP_END\n', stderr: '', exitCode: 0 });
+    // The retire left the running keeper alone: it kept printing there until its own abort.
+    expect(out.keeperTicked).toBe(true);
+    expect(out.keeperInFlight).toBe(true);
+    expect(out.keeperRes).toEqual(aborted);
     expect(out.retireIdx).toBeGreaterThanOrEqual(0);
     expect(out.goneSlowIdx).toBeGreaterThan(out.retireIdx);
+    expect(out.newWorker).toBe(true);
+    expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
+  }, 60_000);
+
+  it('a runCode call that exits with its PBKDF2 still on libuv retires the shared worker before its gone', async () => {
+    const { value } = await consumer(
+      `${FRAMES}
+       // No short deadline, no wait on output: the run ends by its own process.exit with its job still on libuv.
+       const keeperSb = await createSandbox();
+       await keeperSb.writeFile('keep.cjs', "setInterval(() => console.log('TICK'), 50); console.log('KEEP');");
+       const keeperAc = new AbortController();
+       let keeperSettled = false;
+       // Keeper (call 1): holds the worker open after the retire, so the exiting call's gone:2 is read.
+       const keeperP = settle(keeperSb.exec('keep.cjs', { signal: keeperAc.signal })).finally(() => { keeperSettled = true; });
+       await until(() => (keeperSettled || frames().includes('output:1') ? true : undefined));
+       const exitP = settle(runCode(\`
+         (async () => {
+           const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           void crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           process.exit(0);
+         })();
+       \`));
+       const pids = children();
+       const exitRes = await exitP;
+       // gone:2 must come while the keeper holds the worker; the keeper's own end bounds the wait.
+       await until(() => (keeperSettled || frames().includes('gone:2') ? true : undefined));
+       const f = frames();
+       const probeP = settle(runCode("console.log('fresh')"));
+       const newWorker = children().some((p) => !pids.includes(p));
+       const probeRes = await probeP;
+       const keeperInFlight = !keeperSettled;
+       keeperAc.abort();
+       await keeperP;
+       await keeperSb.destroy();
+       out({ sharedWorkers: pids.length, reruns: poolReruns(), exitRes, retireIdx: f.indexOf('retire:0'), goneIdx: f.indexOf('gone:2'), keeperInFlight, newWorker, probeRes, frames: f });`,
+      { timeoutMs: 60_000 },
+    );
+    const out = value as {
+      sharedWorkers: number;
+      reruns: number;
+      exitRes: unknown;
+      retireIdx: number;
+      goneIdx: number;
+      keeperInFlight: boolean;
+      newWorker: boolean;
+      probeRes: unknown;
+    };
+    expect(out.sharedWorkers, JSON.stringify(out)).toBe(1);
+    expect(out.reruns).toBe(0);
+    expect(out.exitRes).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+    expect(out.keeperInFlight).toBe(true);
+    expect(out.retireIdx).toBeGreaterThanOrEqual(0);
+    expect(out.goneIdx).toBeGreaterThan(out.retireIdx);
     expect(out.newWorker).toBe(true);
     expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
   }, 60_000);
@@ -1573,29 +1663,44 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        const slowCode = \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           // Dispatched (host job on libuv, synchronously) before 'GO': 3 GOs = 3 jobs queued.
+           const job = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
            console.log('GO');
-           await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           await job;
          })();
        \`;
-       const slows = [0, 1, 2].map(() => settle(runCode(slowCode, { timeoutMs: 700 })));
-       await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 3 ? true : undefined));
+       // Slow runs end on an event (abort once the neighbour settled), never on a deadline that
+       // runs from the call, worker start included: under load it ended them before 'GO' (#1032).
+       const sbs = [];
+       for (let i = 0; i < 3; i++) { const sb = await createSandbox(); await sb.writeFile('slow.cjs', slowCode); sbs.push(sb); }
+       const ac = new AbortController();
+       let settled = 0;
+       const slows = sbs.map((sb) => settle(sb.exec('slow.cjs', { signal: ac.signal })).finally(() => settled++));
+       await until(() => (settled > 0 || frames().filter((f) => f.startsWith('output:')).length >= 3 ? true : undefined));
        const neighP = settle(runCode(\`
          crypto.subtle.digest('SHA-256', new Uint8Array([1])).then((b) => console.log(Buffer.from(b).toString('hex').slice(0, 16)));
        \`, { timeoutMs: 5000 }));
        const pids = children();
        const neighRes = await neighP;
+       const inFlight = 3 - settled;
+       ac.abort();
        const slowRes = await Promise.all(slows);
-       out({ sharedWorkers: pids.length, neighRes, slowTerms: slowRes.map((r) => r.termination) });`,
+       for (const sb of sbs) await sb.destroy();
+       out({ sharedWorkers: pids.length, neighRes, inFlight, slowRes });`,
       { timeoutMs: 60_000 },
     );
     const out = value as {
       sharedWorkers: number;
       neighRes: { stdout: string; stderr: string; exitCode: number };
-      slowTerms: (string | undefined)[];
+      inFlight: number;
+      slowRes: unknown[];
     };
+    // The neighbour's digest settled while all 3 PBKDF2s held their libuv threads.
+    expect(out.inFlight, JSON.stringify(out)).toBe(3);
     expect(out.sharedWorkers).toBe(1);
     expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
-    expect(out.slowTerms).toEqual(['timeout', 'timeout', 'timeout']);
+    const aborted = { rejected: 'The operation was aborted', code: 'ABORT_ERR' };
+    expect(out.slowRes).toEqual([aborted, aborted, aborted]);
   }, 60_000);
 
   it('live key handle cap (4096) refuses cleanly with atomic pair rollback and no host crash', async () => {

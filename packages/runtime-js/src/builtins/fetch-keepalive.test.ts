@@ -18,7 +18,7 @@ import { installFetchKeepalive } from './fetch-keepalive.ts';
 
 afterEach(() => resetKeepalive());
 
-/** The loopback server as the outside: a guest request to a loopback host never leaves the project (ADR-0631). */
+/** The loopback server as the outside: a guest request to a loopback host never leaves the project (ADR-0633). */
 const OUTSIDE = 'outside.test';
 
 /** A loopback server we control — the deterministic network boundary. */

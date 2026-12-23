@@ -2,7 +2,7 @@
  * One plain HTTP exchange, for `node:http`'s client and, through io's seam (`registerHttpExchange`),
  * Node's `fetch`.
  */
-import { type HttpExchange, type HttpExchangeRequest, isLoopbackHost } from '@riftydev/io';
+import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
@@ -42,12 +42,11 @@ export async function exchangeWithPort(
   return requestSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused);
 }
 
-/** rifty serves no TLS: `https:` is never a port of the project. */
 export const exchangeHttp: HttpExchange = async (request) => {
   const { url, method, headers, body, signal } = request;
-  const { protocol, hostname, port } = new URL(url);
-  if (protocol === 'http:' && isLoopbackHost(hostname))
-    return exchangeWithPort(Number(port || 80), loopbackAddress(hostname), request);
+  const target = new URL(url);
+  if (isLoopbackUrl(target))
+    return exchangeWithPort(Number(target.port || 80), loopbackAddress(target.hostname), request);
   const response = await fetchHttp(url, {
     method,
     headers: headers as [string, string][],

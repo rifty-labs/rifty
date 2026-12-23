@@ -25,6 +25,11 @@ export function isLoopbackHost(hostname: string): boolean {
   return /^127(\.\d{1,3}){3}$/.test(lower);
 }
 
+/** `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. */
+export function isLoopbackUrl(url: URL): boolean {
+  return url.protocol === 'http:' && isLoopbackHost(url.hostname);
+}
+
 export interface HttpExchangeRequest {
   readonly url: string;
   readonly method: string;

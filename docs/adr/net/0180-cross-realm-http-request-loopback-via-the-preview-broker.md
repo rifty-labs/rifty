@@ -1,6 +1,6 @@
 # ADR 0180: Cross-realm http.request loopback via the preview broker
 
-Status: Accepted (D1–D3's wire superseded by ADR-0631)
+Status: Accepted (D1–D3's wire superseded by ADR-0633)
 Date: 2026-06
 
 > TL;DR: in-sandbox `http.request`/`get` to a loopback port with no LOCAL handler probes the per-port preview `BroadcastChannel`; a realm that owns the port emits an `accept` frame and serves the reply (streaming via ADR-0048 v2); no `accept` within a bounded window → Node-shaped `ECONNREFUSED`. Kernel port-table rejected.

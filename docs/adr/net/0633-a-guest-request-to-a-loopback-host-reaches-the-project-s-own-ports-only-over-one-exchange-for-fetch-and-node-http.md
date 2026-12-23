@@ -1,4 +1,4 @@
-# ADR 0631: A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http
+# ADR 0633: A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http
 
 Status: Accepted
 Date: 2026-12
@@ -20,8 +20,9 @@ flattened to an object, a server process's death unseen.
    `0.0.0.0`, `::1`, mapped IPv4) names the project; `*.localhost` does not. `fetch` gets it through io's seam
    (`registerHttpExchange`): runtime-js imports no net, and an entry without net names the
    capability (ADR-0622).
-2. **undici's algorithm, not ours.** The generated class graph (ADR-0541) now includes undici's
-   `fetch`; `dispatcher.ts` is the only rifty part: it plays undici's `Dispatcher`. Redirects,
+2. **undici's algorithm, not ours.** Generated beside the class graph (ADR-0541), over its
+   modules, and loaded with `dispatcher.ts` by the first request that takes it: 10 KB gzip no boot
+   pays. `dispatcher.ts` is the only rifty part: it plays undici's `Dispatcher`. Redirects,
    decoding, CORS mode, errors (`fetch failed`, `terminated` and their causes) and body rules are
    upstream's. Its dispatcher sits in undici's global slots (`undici.globalDispatcher.1`/`.2`), so
    npm `undici` uses it and does not replace it with sockets rifty lacks.

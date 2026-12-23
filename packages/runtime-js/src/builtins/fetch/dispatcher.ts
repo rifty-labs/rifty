@@ -1,31 +1,44 @@
 /**
- * The realm's undici dispatcher (ADR-0631) over `node:http`'s transport (`httpExchange`): to a server
- * of the project, or out through the browser. Undici above it keeps what a browser transport would
- * take over: the headers sent, redirects, content codings, streaming.
+ * Undici's fetch algorithm and dispatcher (ADR-0633) over `node:http`'s transport (`httpExchange`): to
+ * a server of the project, or out through the browser. Undici keeps what a browser transport would
+ * take over: the headers sent, redirects, content codings, streaming. `network.ts` imports it by the
+ * first request that takes it, off the boot graph.
  */
 import {
   type HttpExchange,
   type HttpExchangeAnswer,
   NotImplementedError,
   httpExchange,
-  isLoopbackHost,
+  isLoopbackUrl,
 } from '@riftydev/io';
-import { commandHttpEnd } from '../../internal/command-http.ts';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
-import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
-import type { DispatchRequest, Dispatcher, FetchClasses } from './generated/classes.js';
+import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';
+import createFetchAlgorithm, {
+  type DispatchHandler,
+  type DispatchOptions,
+  type DispatchRequest,
+  type FetchAlgorithm,
+} from './generated/algorithm.js';
+import type { UndiciBindings } from './generated/classes.js';
 
-/** `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. */
-export function isLoopbackUrl(url: URL): boolean {
-  return url.protocol === 'http:' && isLoopbackHost(url.hostname);
+/** The process a request is made in. */
+export interface FetchCaller {
+  readonly owner: SameRealmCallbacks | undefined;
+  readonly end: AbortSignal | undefined;
+}
+
+export interface FetchTransport {
+  fetch(caller: FetchCaller, request: Request): Promise<Response>;
+  dispatch(caller: FetchCaller, options: DispatchOptions, handler: DispatchHandler): boolean;
 }
 
 /** `outsideHeaders`: what a browser request can carry of undici's. */
-export function createDispatcher(
-  classes: FetchClasses,
+export function createTransport(
+  bindings: UndiciBindings,
   outsideHeaders: (sent: [string, string][]) => [string, string][],
-): Dispatcher {
+): FetchTransport {
+  const algorithm = createFetchAlgorithm(...bindings);
   const send: HttpExchange = (request) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
@@ -35,19 +48,24 @@ export function createDispatcher(
       headers: outsideHeaders([...request.headers] as [string, string][]),
     });
   };
+  const dispatch: FetchTransport['dispatch'] = (caller, options, handler) => {
+    let request: DispatchRequest;
+    const driven = algorithm.unwrapHandler(handler);
+    try {
+      request = new algorithm.DispatchRequest(options.origin, options, driven);
+    } catch (error) {
+      driven.onError(error);
+      return false;
+    }
+    void new Exchange(algorithm.errors, request, caller).run(send);
+    return true;
+  };
   return {
-    dispatch(options, handler) {
-      let request: DispatchRequest;
-      const driven = classes.unwrapHandler(handler);
-      try {
-        request = new classes.DispatchRequest(options.origin, options, driven);
-      } catch (error) {
-        driven.onError(error);
-        return false;
-      }
-      void new Exchange(classes, request).run(send);
-      return true;
-    },
+    dispatch,
+    fetch: (caller, request) =>
+      algorithm.dispatchFetch(request, {
+        dispatch: (options, handler) => dispatch(caller, options, handler),
+      }),
   };
 }
 
@@ -55,16 +73,18 @@ export function createDispatcher(
 const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'PROPPATCH']);
 
 class Exchange {
-  readonly #classes: FetchClasses;
+  readonly #errors: FetchAlgorithm['errors'];
   readonly #request: DispatchRequest;
-  readonly #owner = sameRealmCallbacks();
-  readonly #processEnd = commandHttpEnd() ?? this.#owner?.end;
+  readonly #owner: FetchCaller['owner'];
+  readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
   #uploading = false;
 
-  constructor(classes: FetchClasses, request: DispatchRequest) {
-    this.#classes = classes;
+  constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
+    this.#errors = errors;
     this.#request = request;
+    this.#owner = caller.owner;
+    this.#processEnd = caller.end;
   }
 
   async run(send: HttpExchange): Promise<void> {
@@ -74,9 +94,7 @@ class Exchange {
     // As a socket: the loop is held while the server's answer is awaited, not its reader.
     const release = holdHostIo(this.#owner);
     try {
-      request.onConnect((error) =>
-        this.#fail(error ?? new this.#classes.errors.RequestAbortedError()),
-      );
+      request.onConnect((error) => this.#fail(error ?? new this.#errors.RequestAbortedError()));
       if (request.aborted) return;
       if (request.upgrade || request.method === 'CONNECT')
         throw new NotImplementedError('undici.upgrade');
@@ -96,7 +114,7 @@ class Exchange {
       if (this.#uploading) close();
     } catch (error) {
       const reset = (error as { code?: unknown } | null)?.code === 'ECONNRESET';
-      this.#fail(reset ? new this.#classes.errors.SocketError('other side closed') : error);
+      this.#fail(reset ? new this.#errors.SocketError('other side closed') : error);
     } finally {
       release();
       this.#processEnd?.removeEventListener('abort', close);
@@ -136,7 +154,7 @@ class Exchange {
       } while (chunk?.byteLength === 0);
       written += chunk?.byteLength ?? 0;
       if (length !== null && (chunk === undefined ? written !== length : written > length))
-        throw new this.#classes.errors.RequestContentLengthMismatchError();
+        throw new this.#errors.RequestContentLengthMismatchError();
       if (chunk === undefined || written === length) this.#uploading = false;
       return chunk;
     };

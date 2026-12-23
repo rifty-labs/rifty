@@ -76,7 +76,6 @@ export const BASELINE = [
   { file: 'packages/npm-client/src/internal/shadow/planner.ts', max: 1123 },
   { file: 'packages/git/src/git.ts', max: 1118 },
   { file: 'packages/workbench/src/workbench/internal/typescript-relay-client.ts', max: 1083 },
-  { file: 'packages/net/src/cross-realm/preview-port.ts', max: 848 },
   { file: 'apps/playground/src/components/FileExplorer.tsx', max: 1043 },
   { file: 'packages/workbench/src/glue/npm-shell-command.ts', max: 1042 },
   { file: 'packages/runtime-js/src/builtins/vm/rewrite-engine.ts', max: 1021 },
@@ -87,6 +86,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
+  { file: 'packages/net/src/cross-realm/preview-port.ts', max: 848 },
   { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 811 },
 ];
 

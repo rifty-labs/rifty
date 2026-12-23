@@ -1,3 +1,3 @@
-- Guest `fetch` and npm `undici` reach the project's own servers on `localhost`: openai, @anthropic-ai/sdk, ai, tRPC and MCP clients work against a server in the same or another process, streamed answers included, on COI and no-COI hosts. Refused, cut and aborted requests fail as in Node. `localhost` no longer leaves the project. ADR-0631.
+- Guest `fetch` and npm `undici` reach the project's own servers on `localhost`: openai, @anthropic-ai/sdk, ai, tRPC and MCP clients work against a server in the same or another process, streamed answers included, on COI and no-COI hosts. Refused, cut and aborted requests fail as in Node. `localhost` no longer leaves the project. ADR-0633.
 - Outside requests no longer reject `user-agent`, `accept-encoding`, `accept-charset`, `connection`, `content-length` or `dnt`: the browser sends its own, and a `RIFTY_FETCH_HEADER` process warning says so once per name.
 - A no-COI child process with a listening server stays alive, as in Node.

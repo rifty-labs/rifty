@@ -6,7 +6,7 @@
  * absorbing this group would breach the 800-line threshold.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';

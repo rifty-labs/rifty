@@ -94,7 +94,7 @@ export const httpMatrix = {
     [
       '`http.request` to a server in another process of the project',
       '✅',
-      'COI and no-COI. Both bodies stream with backpressure, every header arrives; a killed server process is `ECONNRESET`; no server on the port → `ECONNREFUSED` after a 500 ms probe (Node: at once). Guest `fetch` takes the same route ([process.md](process.md)). ADR-0180, ADR-0631',
+      'COI and no-COI. Both bodies stream with backpressure, every header arrives; a killed server process is `ECONNRESET`; no server on the port → `ECONNREFUSED` after a 500 ms probe (Node: at once). Guest `fetch` takes the same route ([process.md](process.md)). ADR-0180, ADR-0633',
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',

@@ -1,5 +1,5 @@
 /**
- * One HTTP exchange with a sibling realm (ADR-0180, ADR-0631), both ends in this Node realm over the
+ * One HTTP exchange with a sibling realm (ADR-0180, ADR-0633), both ends in this Node realm over the
  * `BroadcastChannel` the playground uses. A realm's death: `tests/browser-unit/fetch-loopback.spec.ts` (Node
  * keeps the Web Locks of a terminated thread).
  */

@@ -35,6 +35,7 @@
       "tests/browser-unit/fixtures/vite-css-build/src/**",
       "tools/shadow-registry/src/runtime/generated/**",
       "packages/runtime-js/src/module-loader/generated/typescript-browser.js",
+      "packages/runtime-js/src/builtins/fetch/generated/algorithm.js",
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
       "packages/runtime-js/src/builtins/path-node/generated/**",

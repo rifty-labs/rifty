@@ -1,5 +1,5 @@
 /**
- * One HTTP exchange between two realms of a project (ADR-0180, ADR-0631): the request goes out on the
+ * One HTTP exchange between two realms of a project (ADR-0180, ADR-0633): the request goes out on the
  * port's channel; the owner answers on the exchange's own channel, where every later frame goes.
  * Each side sends one body and receives one, so the body frames need no direction. A chunk goes
  * only on the reader's `pull`: the backpressure of both bodies.

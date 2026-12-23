@@ -1,0 +1,59 @@
+# ADR 0628: Owner-published shared-memory metadata mirror answers guest metadata reads
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: with shared memory the Workbench owner publishes a store's subtree into one in-place shared index (entries keyed by parent + name, one growable SAB ≤ 64 MiB, one writer, one version word); each guest Worker answers `exists`/`stat`/`statOrNull`/`lstat`/`readdir`/`readlink`/`realpath` under it by walking it in place. A snapshot: published whole at `cover`/`resync`, never following a mutation. Every other call, and every call it cannot answer exactly, stays on sync-RPC. Layer 1 (`packages/vfs/src/mirror`) = structure, publisher, reader; first caller = 2a (the npm image: immutable after mount).
+
+## Context
+
+npm installs and module resolution are dominated by metadata calls; each is one sync-RPC round trip to the owner (ADR-0011). Contents and all mutations stay on the owner (`mutationGuard`, `EROFS`, install trust).
+
+Measured (Chromium 148, `npm install express`, per-call medians): metadata RPC `statOrNull` 80 µs, `lstat` 100, `stat` 120, `realpath` 85, `readdir` 90; 170–445 µs in `npm run` children on a busy owner. From shared memory: 5 µs.
+
+Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply rings (ADR-0084), no single-writer/many-reader shared state. New mechanism.
+
+## Decision
+
+1. **Layout** (`layout.ts`). One growable `SharedArrayBuffer` (1 MiB initial, `maxByteLength` 64 MiB), fixed-length `Int32Array` views recreated after `grow` (length-tracking views: 4–5× slower reads). Header `VER`, `STATE` (1 = answer locally), `ROOT`, root path text, `TABLE`, `CAP`, `GEN`. Table: `CAP` (power of 2) slots `[hash, entry]`, key = (parent entry, name), FNV-1a over parent + UTF-16 units, linear probing, load ≤ ½. Entry (30 words): kind, parent, first child, next sibling, name, link target, stat template + ≤ 10 float64 numbers. Texts are UTF-16 code units (lone surrogates kept; no encoder). Bump allocation, nothing freed: a restart starts over.
+2. **Stat encoding.** The `lstat` as the RPC encodes it: per-shape JSON template (`template.ts`, `JSON.stringify` order, numbers cut out; ≤ 64 shapes per generation, interned once) + the numbers in binary. The reader rebuilds the text and `JSON.parse`s it inside its section: answers equal the RPC's by construction. No shape / > 10 numbers / > 64 shapes → entry opaque, its stat asked of the owner.
+3. **Every buffer access is an `Atomics` op**, both sides. Seq-cst = the version check is sound on ARM64 too.
+4. **Writer** (`ShmMirrorPublisher(store, { buffer })`, not an `FsSync`: reads the store, never wraps it). `cover(root)` / `resync()`: `STATE` 0 and `VER` +1, then `GEN` +1, the index rebuilt from the store's subtree (`lstat`/`readdir`/`readlink`, depth-first), then `STATE` 1 and `VER` +1. The index is written only while `STATE` is 0 and never while 1. `uncover()`: `STATE` 0, `VER` +1.
+5. **Claim.** Answers under `root` equal the store's as of the last `cover`/`resync`. A store that changes after it is the caller's error: the caller covers only a tree with no writer after the cover (2a: the npm image after mount), or resyncs after each change. A `cover` is one synchronous call on the owner: no owner mutation interleaves it; another writer on the same backend (a second realm on one OPFS directory) is the same caller's error. Where the owner answers through an overlay that differs from the store, the caller covers only a root under which it answers as the store (readers ask the owner outside it).
+6. **Reader** (`client.ts`, template pieces cached per `GEN`, kept only from a section whose `VER` held). Section: `STATE` ≠ 1 → owner; walk; `VER` again: equal → answer, changed → retry once, then owner. Any throw inside (a `RangeError`, a `JSON.parse` of torn text) = torn section, never surfaced; every offset/length is bounds-checked, every loop bounded by `CAP`/buffer length; no `Atomics.wait`, no spin. Errors are built after validation. A buffer shorter than the header → owner.
+7. **Absent ≠ ENOENT unless authoritative.** Owner when: path outside the root, not normalized (empty, `.`, `..` names), containing NUL, or not well-formed UTF-16 (a lone surrogate: a binary request carries the path as UTF-8, U+FFFD); an opaque stat. Authoritative: a miss under a published directory, the root's included (`ENOENT`); a file on the way (`ENOTDIR`); a link on the way (`ELINK` at its prefix, as the raw store: links are resolved above it); `readlink` of a non-link `EINVAL`. `readdir` sorts by UTF-16 code unit (every store's order).
+8. **Off.** `STATE` 0: before `cover`, after `uncover`, a root not a directory reached through directories, the store throws or cannot be followed (lists a name its `lstat` misses), or the tree does not fit (reservation spent: checked before growing, so the buffer never outgrows its view; memory refused: `MirrorFull`). Back on: the next `cover`/`resync` that succeeds. Off = main's RPC path, never a throw.
+9. **Buffer before store** (`mirrorBuffer()`, exported). The list of buffers Workers inherit is fixed at owner start; a store may appear later (the npm image, first use per project). A buffer from `mirrorBuffer` is all zero: off. `new ShmMirrorPublisher(store, { buffer })` attaches to it; after `uncover` another publisher may cover in it; one covers at a time (a second `cover` throws until the first uncovers; one buffer object per memory, a structured clone is not guarded). Each writer continues the buffer's own `VER`/`GEN` and follows its length (another writer may have grown it): no reader sees two stores in one answer.
+10. **Hosts without shared memory or growable SAB** (`mirrorSupported()`, exported: no-COI, isolate host, browsers before growable SAB, ADR-0469 tiers without it) → no mirror, main's RPC path: the caller checks `mirrorSupported()` before `mirrorBuffer()`/`new ShmMirrorPublisher` (they throw `TypeError` naming the check). The modules read `SharedArrayBuffer` only when called: they load where it is absent.
+
+### Limit: 64 MiB
+
+~165 B per entry (node_modules-like tree, ≥ 100k entries, Node 24): 100k entries = 16.5 MB, ~400k at the limit → off. A reservation commits nothing (Node 24: sixteen 64 MiB reservations +0 MiB RSS; one grown to 64 MiB and touched +63). Why not 1 GiB: V8 accounts the reservation as external memory → more GC (Chromium, write generator: 4.15–4.38 s vs 3.6–3.8 without; 64 MiB: 3.73–3.79). A buffer never shrinks.
+
+Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a name, link target or template over 64k code units (`MAX_TEXT`); a torn `readdir` walks at most `buffer words / 30` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
+
+A store whose `readdir` omits a name its `lstat` finds is published as listed (ENOENT where the store's `lstat` answers): OPFS after an `rmSync` that threw mid-recursion (`vfs/opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree`, a store bug on main).
+
+Cost: `cover`/`resync` is a full walk, readers on RPC meanwhile (Node 24, `MemoryFsSync`): 180 ms at 40k entries, 365 ms at 100k, 1.45 s at 400k.
+
+### Parked: the write-following publisher
+
+A publisher that wraps the store as an `FsSync` and publishes each mutation before it returns (O(1) rename relink, retirement, block reuse) is parked on branch `t3/speed-vfs-mirror-store` for 2b (the project tree, written while guests read). Why not here: 2a's tree has no writer after mount, so that path has no caller in what lands; three review rounds found every gap in it (a non-`VfsError` throw, retries while off, quadratic wide-directory writes in `MemoryBackend` — a store fix 2b needs first, rename out of the root, a failed rename/cp rebuilding a large subtree, OPFS `rmSync` throwing mid-recursion). Its open list sits in that branch's copy of this ADR.
+
+### Not done
+
+Contents (`readFile*`) and every mutation stay on RPC; no waiting on the writer; nothing persisted across reloads.
+
+### Trust model (wiring, 2a)
+
+- Owner: publisher held by the owner; buffer handed to `inheritVfsMirror` (kernel internal entry) at owner start, before any guest code.
+- Kernel: `inheritVfsMirror(buffer | null)` — first call per realm wins, no getter; the buffer leaves a realm only inside a spawn spec, like `syncRing`.
+- Guest realm: pre-entry hook takes it from the spec, locks the setter, keeps it module-local; Node entry, `worker_threads` and the dev-server child wrap the relay with `mirrorReads`; the reader keeps its views in `#private` fields. No property path from `globalThis`/`fs`/`process`.
+- Guest **can** read through the mirror what it may read over RPC anyway; **cannot**, as an ordinary program, obtain the buffer, write metadata others read, or mutate without the owner.
+- Declared (guest-replaced intrinsics, same bar as `syncRing`): replacing `Worker.prototype.postMessage` before a spawn sees the spec, buffer included, and could write fake metadata other Workers of this project read. Contents and mutations stay owner-checked.
+
+## Consequences
+
+- Metadata reads under a covered root cost one in-place walk from a process's first call, up to the limit.
+- Owner pays one full walk per `cover`/`resync`, nothing per mutation.
+- Owner gone: readers keep the last published snapshot.

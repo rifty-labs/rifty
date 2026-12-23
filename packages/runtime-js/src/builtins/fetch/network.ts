@@ -1,11 +1,17 @@
-import { type NodeNetworkFetch, NotImplementedError, primordials } from '@riftydev/io';
+import {
+  type NodeNetworkFetch,
+  NotImplementedError,
+  isLoopbackUrl,
+  primordials,
+} from '@riftydev/io';
 import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import { createDispatcher, isLoopbackUrl } from './dispatcher.ts';
-import type { BodyState, Dispatcher, FetchClasses, RequestState } from './generated/classes.js';
+import type { FetchCaller, FetchTransport } from './dispatcher.ts';
+import type { Dispatcher } from './generated/algorithm.js';
+import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
 /** The browser sends its own, or none: a server answers the same without the caller's. */
@@ -95,9 +101,40 @@ function outsideHeaders(sent: [string, string][]): [string, string][] {
   return browserHeaders(asked);
 }
 
+const fetchCaller = (): FetchCaller => {
+  const owner = sameRealmCallbacks();
+  return { owner, end: commandHttpEnd() ?? owner?.end };
+};
+
+/** What takes undici's algorithm: a loopback `fetch`, npm `undici`. The first of them loads it. */
+function lazyTransport(bindings: UndiciBindings) {
+  let transport: FetchTransport | undefined;
+  return async <T>(caller: FetchCaller, run: (transport: FetchTransport) => T): Promise<T> => {
+    if (transport !== undefined) return run(transport);
+    const release = holdHostIo(caller.owner);
+    try {
+      const { createTransport } = await import('./dispatcher.ts');
+      transport ??= createTransport(bindings, outsideHeaders);
+      if (!caller.end?.aborted) return await run(transport);
+    } finally {
+      release();
+    }
+    return new Promise(() => {}); // Its process ended meanwhile.
+  };
+}
+
 /** The realm's default dispatcher, where npm `undici` (7, 8) looks for one before it makes its own. */
-function createRealmDispatcher(classes: FetchClasses, realm: object): Dispatcher {
-  const dispatcher = createDispatcher(classes, outsideHeaders);
+function createRealmDispatcher(
+  viaTransport: ReturnType<typeof lazyTransport>,
+  realm: object,
+): Dispatcher {
+  const dispatcher: Dispatcher = {
+    dispatch(options, handler) {
+      const caller = fetchCaller();
+      void viaTransport(caller, (transport) => transport.dispatch(caller, options, handler));
+      return true;
+    },
+  };
   for (const version of [1, 2])
     Object.defineProperty(realm, Symbol.for(`undici.globalDispatcher.${version}`), {
       value: dispatcher,
@@ -216,10 +253,12 @@ function networkBody(
 /** One network body, owned by the JS Response; consumers never get a second view. */
 export function createGuestFetch(
   classes: FetchClasses,
+  bindings: UndiciBindings,
   nativeFetch: typeof fetch,
   realm: object,
 ): typeof fetch {
-  const dispatcher = createRealmDispatcher(classes, realm);
+  const viaTransport = lazyTransport(bindings);
+  const dispatcher = createRealmDispatcher(viaTransport, realm);
   const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
   const guestFetch = async function fetch(
     input: RequestInfo | URL,
@@ -245,7 +284,10 @@ export function createGuestFetch(
       (realm as { [dispatcherKey]?: unknown })[dispatcherKey];
     if (chosen !== dispatcher) throw new NotImplementedError('fetch.dispatcher');
     const url = request.urlList[request.urlList.length - 1] as URL;
-    if (isLoopbackUrl(url)) return classes.dispatchFetch(requestObject, dispatcher);
+    if (isLoopbackUrl(url)) {
+      const caller = fetchCaller();
+      return viaTransport(caller, (transport) => transport.fetch(caller, requestObject));
+    }
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(request.headersList.entriesList);
     const referrer = transportReferrer(request);
