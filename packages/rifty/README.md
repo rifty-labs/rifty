@@ -163,6 +163,17 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+If the bin ends before it listens on `port`, `startBin` rejects at once with
+`SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
+printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
+`NotImplementedError`, with the same output). A bin that lives on without the port rejects after
+10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
+them within 10 s. Fix the files in
+`sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
+bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+`restart`.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
 without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`) → `no-cache`, or an
