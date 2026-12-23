@@ -58,6 +58,7 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   resolved?: string;
   integrity?: string;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
   hasInstallScript?: true;
   cpu?: string[];
@@ -89,6 +90,7 @@ export interface ResolvedPin {
   readonly dependencies: Record<string, string>;
   readonly bin?: PackageBin;
   readonly peerDependencies?: Record<string, string>;
+  readonly peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** Optional edges (lock entry or manifest). The writer re-emits them on every
    * origin: a recorded optional subtree must stay reachable through its
    * parent's edges or the replay coverage gate refuses the written lock. */

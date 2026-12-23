@@ -37,8 +37,9 @@ import {
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
-import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
+import { type Packument, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
+import { manifestIntegrity } from './tarball-integrity.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -299,6 +300,7 @@ function createLockfileSource(
         dependencies,
         bin: entry.bin,
         peerDependencies,
+        peerDependenciesMeta: entry.peerDependenciesMeta,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
@@ -594,6 +596,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? manifest.peerDependencies
             : { ...shadowProjection.peerDependencies },
+        peerDependenciesMeta: manifest.peerDependenciesMeta,
         optionalDependencies:
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})
@@ -644,20 +647,4 @@ export async function resolveSubstitutedVersions(
     versions[name] = version;
   }
   return versions;
-}
-
-/**
- * npm metadata's SHA-1 shasum is an acquisition proof when SRI is absent. pacote
- * (`registry.js`) selects `dist.integrity ? … : dist.shasum ? … : null` by truthiness:
- * an empty/null SRI never disarms a declared shasum, an empty shasum declares nothing.
- */
-function manifestIntegrity(manifest: VersionManifest, name: string): string | undefined {
-  if (manifest.dist.integrity) return manifest.dist.integrity;
-  const shasum = manifest.dist.shasum;
-  if (!shasum) return undefined;
-  if (typeof shasum !== 'string' || !/^[a-f\d]{40}$/i.test(shasum)) {
-    throw new TypeError(`Invalid SHA-1 shasum for ${name}@${manifest.version}`);
-  }
-  const bytes = Uint8Array.from(shasum.match(/../g)!, (pair) => Number.parseInt(pair, 16));
-  return `sha1-${btoa(String.fromCharCode(...bytes))}`;
 }

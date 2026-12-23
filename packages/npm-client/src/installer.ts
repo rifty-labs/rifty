@@ -34,6 +34,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
+import { removeReplacedPackages } from './installed-tree-cleanup.ts';
 import {
   installPackageBinSources,
   packageLinkTargets,
@@ -541,6 +542,17 @@ export async function install(
   opts.beforeLink?.();
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
+    // `beforeLink` has replaced the whole tree.
+    if (!opts.replacesTree)
+      await removeReplacedPackages(
+        opts.vfs,
+        opts.cwd,
+        priorLockfile,
+        lockfile,
+        preparedPackages,
+        shadowPlan,
+        checkpoint,
+      );
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
