@@ -16,7 +16,6 @@ import {
   type ResolveContext,
   type ResolvedPin,
   lockfileReuseDecision,
-  rangeIsUnconstrained,
   registryOwnsIncrementalMiss,
 } from './installer-walk.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
@@ -511,7 +510,8 @@ function createRegistrySource(
       const latest = packument['dist-tags']?.latest;
       const latestTag =
         latest !== undefined &&
-        (rangeIsUnconstrained(effectiveRange) || matchesRange(latest, effectiveRange))
+        packument.versions[latest] !== undefined &&
+        matchesRange(latest, effectiveRange)
           ? latest
           : undefined;
       if (pin !== undefined && !packument.versions[pin])

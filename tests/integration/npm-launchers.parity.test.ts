@@ -8,7 +8,8 @@ import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
-import { MemoryVfs } from '@riftydev/vfs';
+import { MemoryVfs, type Vfs, syncMirror } from '@riftydev/vfs';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   TAR_TRAILER,
@@ -17,6 +18,7 @@ import {
   gzip,
   padToBlock,
 } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { SyncMirrorVfs } from '../../packages/workbench/src/glue/sync-mirror-vfs.ts';
 
 type Commands = readonly string[];
 const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = {
@@ -28,11 +30,16 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = 
   single: { '1.0.0': ['single', 'second'], '2.0.0': ['single'] },
   plain: { '1.0.0': [] },
   broken: { '1.0.0': ['broken'] },
+  gone: { '1.0.0': [], '1.1.0': [] },
   tagged: { '1.0.0': [], '1.1.0': [], '1.2.0': [], '2.0.0': [] },
 };
 /** Its one command names a file the tarball lacks. */
 const NO_TARGET = 'broken';
-const LATEST: Readonly<Record<string, string>> = { tagged: '1.1.0' };
+const LATEST: Readonly<Record<string, string>> = {
+  tagged: '1.1.0',
+  // Not among the published ones.
+  gone: '1.9.0',
+};
 
 function makeTarball(files: Readonly<Record<string, string>>): Promise<Uint8Array> {
   const entries = Object.entries(files).flatMap(([path, text]) => {
@@ -57,7 +64,9 @@ beforeAll(async () => {
       const bytes = await makeTarball({
         'package/package.json': JSON.stringify({ name, version, bin }),
         ...Object.fromEntries(
-          commands.filter(() => name !== NO_TARGET).map((command) => [`package/${command}.js`, '']),
+          commands
+            .filter(() => name !== NO_TARGET)
+            .map((command) => [`package/${command}.js`, `// ${name}`]),
         ),
       });
       const path = `/${name}/-/${version}.tgz`;
@@ -149,15 +158,14 @@ async function npm(): Promise<Client> {
   };
 }
 
-async function rifty(): Promise<Client> {
-  const vfs = new MemoryVfs();
+async function rifty(vfs: Vfs = new MemoryVfs(), signal?: AbortSignal): Promise<Client> {
   await vfs.mkdir('/project', { recursive: true });
   const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
   const bin = '/project/node_modules/.bin';
   return {
     async run(dependencies) {
       await vfs.writeFile('/project/package.json', manifest(dependencies));
-      await install({ vfs, cwd: '/project', registry });
+      await install({ vfs, cwd: '/project', registry, ...(signal ? { signal } : {}) });
       const commands = (await vfs.exists(bin)) ? await vfs.readdir(bin) : [];
       return Object.fromEntries(
         await Promise.all(
@@ -306,24 +314,69 @@ it.each([
 });
 
 it('`latest` wins over a higher version of the range, as npm picks', ROW, async () => {
-  for (const [range, version] of [
-    ['^1', '1.1.0'],
-    ['1 - 2', '1.1.0'],
-    ['>=1.2', '2.0.0'],
-    ['~1.2', '1.2.0'],
-  ] as const) {
-    for (const client of [await npm(), await rifty()]) {
-      await client.run({ tagged: range });
-      const lock = JSON.parse(await client.read('package-lock.json'));
-      expect(lock.packages['node_modules/tagged'].version, range).toBe(version);
-    }
-  }
+  await Promise.all(
+    (
+      [
+        ['tagged', '^1', '1.1.0'],
+        ['tagged', '1 - 2', '1.1.0'],
+        ['tagged', '>=1.2', '2.0.0'],
+        ['tagged', '~1.2', '1.2.0'],
+        ['gone', '^1', '1.1.0'],
+        ['gone', '*', '1.1.0'],
+      ] as const
+    ).map(async ([name, range, version]) => {
+      for (const client of [await npm(), await rifty()]) {
+        await client.run({ [name]: range });
+        const lock = JSON.parse(await client.read('package-lock.json'));
+        expect(lock.packages[`node_modules/${name}`].version, `${name}@${range}`).toBe(version);
+      }
+    }),
+  );
 });
 
-it('[fault: torn-state] an install that fails or is aborted keeps the launchers it would delete', async () => {
+it('a tree npm wrote: its link names the holder', ROW, async () => {
+  const real = await npm();
+  await real.run(jest('1.0.0'));
+  await real.run(both);
+  resetSyncMirror();
+  const fs = syncMirror();
+  const packages = ['jest', 'jest-cli'].map((name) => `node_modules/${name}`);
+  for (const dir of packages) fs.mkdirSync(`/project/${dir}`, { recursive: true });
+  const files = packages.flatMap((dir) => [`${dir}/package.json`, `${dir}/jest.js`]);
+  for (const path of ['package-lock.json', ...files]) {
+    fs.writeFileSync(`/project/${path}`, new TextEncoder().encode(await real.read(path)));
+  }
+  fs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+  fs.symlinkSync('../jest-cli/jest.js', '/project/node_modules/.bin/jest');
+  const ours = await rifty(new SyncMirrorVfs());
+  expect(await real.run(both)).toEqual({ jest: 'jest-cli' });
+  expect(await ours.run(both)).toEqual({ jest: 'jest-cli' });
+  expect(await ours.read('node_modules/jest-cli/jest.js')).toBe('// jest-cli');
+});
+
+it('[fault: torn-state] an install that fails keeps the launchers it would delete', async () => {
   const client = await rifty();
   const before = await client.run({ single: '1.0.0' });
   await expect(client.run({ broken: '1.0.0' })).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await client.read('node_modules/.bin/single')).toContain('../single/single.js');
   expect(await client.run({ single: '1.0.0' })).toEqual(before);
+});
+
+it('[fault: torn-state] an abort stops the deletion of launchers; the next install finishes it', async () => {
+  const controller = new AbortController();
+  class AbortingVfs extends MemoryVfs {
+    armed = false;
+    override async rm(path: string, options?: { recursive?: boolean; force?: boolean }) {
+      await super.rm(path, options);
+      if (this.armed) controller.abort();
+    }
+  }
+  const vfs = new AbortingVfs();
+  await (await rifty(vfs)).run({ single: '1.0.0' });
+  vfs.armed = true;
+  await expect((await rifty(vfs, controller.signal)).run({})).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(await vfs.readdir('/project/node_modules/.bin')).toHaveLength(1);
+  expect(await (await rifty(vfs)).run({})).toEqual({});
 });

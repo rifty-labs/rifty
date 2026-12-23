@@ -37,14 +37,17 @@ Oracle: npm 11.21.3 / Node 24.16.0,
 - A launcher the prior lock names and no installed package claims is deleted, last.
 - Divergences. When a claimant goes, npm also drops the launcher and links a
   survivor on its next install, the first by path; rifty links at once, and the
-  holder stays if it is among the survivors. npm counts a package with a deleted
-  launcher as changed; rifty does not. A launcher of a package that only a replaced
-  lock dropped stays, as its directory does.
+  holder stays if it is among the survivors. npm counts every claimant of a deleted
+  launcher, or of a deleted holder, as changed; rifty only a package whose own
+  directory is gone. A launcher that the lock of this install does not name (lock
+  replaced or deleted) stays. A directory a removal left behind counts as installed
+  once a restored lock names it. Asked for beside its host, a companion
+  (`@rollup/wasm-node` with `rollup`) does not take the host's command.
 
 Candidates:
 
 - Keep the refusal until npm's whole reify is modelled (ADR-0361) — killed: the
-  rule above gives npm's launcher in every measured history but the declared one.
+  rule above gives npm's launcher in every measured history but the declared ones.
 - Path order alone — killed: npm gives the command to the package installed last.
 - Extend the hand-written matcher — killed: a second node-semver to keep in step.
   ADR-0451 rejected the dependency for one predicate; now it replaces two files.

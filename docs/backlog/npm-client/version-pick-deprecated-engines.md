@@ -16,4 +16,6 @@ npm-pick-manifest of npm 11.21.3 picks 1.0.0 and rifty 1.1.0. A deprecated `late
 loses the same way. Order in npm: not deprecated and engine ok, engine ok, not deprecated, semver.
 
 Reach on 2026-12-23: 676 dependency edges of `tests/registry-locks` against the live registry gave no
-such difference (four came from `latest`, fixed in the PR).
+such difference (four came from `latest`, fixed in the PR). A wider sample of 4338 edges gave four, all by a
+deprecated version: `workbox-webpack-plugin@^6.4.1` (older CRA projects), `image-size@~0.5.0`, `pug@0`,
+`pug@^0.x`.

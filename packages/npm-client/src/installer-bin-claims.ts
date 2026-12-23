@@ -119,11 +119,16 @@ export async function settlePackageBins(
     let owner = group[0];
     if (group.length > 1) {
       const unchanged = await Promise.all(group.map(isUnchanged));
-      const path = joinPath(root, launcher);
-      const shim = (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+      const held = await textIfExists(vfs, joinPath(root, launcher));
+      const targets = await Promise.all(
+        group.map((claim) =>
+          textIfExists(vfs, joinPath(root, claim.nodeModulesDir, claim.owner, claim.target)),
+        ),
+      );
       owner =
         group.find((_, index) => !unchanged[index]) ??
-        group.find((claim) => packageBinShim(claim) === shim) ??
+        // Real npm leaves a link, which reads as the holder's own file.
+        group.find((claim, i) => held === packageBinShim(claim) || held === targets[i]) ??
         owner;
     }
     links.push(owner);
@@ -134,10 +139,13 @@ export async function settlePackageBins(
   return { links, removed: [...new Set(removed)] };
 }
 
+async function textIfExists(vfs: Vfs, path: string): Promise<string | null> {
+  return (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+}
+
 async function installedVersion(vfs: Vfs, packageRoot: string): Promise<unknown> {
-  const path = joinPath(packageRoot, 'package.json');
-  if (!(await vfs.exists(path))) return null;
-  const text = await vfs.readFileText(path);
+  const text = await textIfExists(vfs, joinPath(packageRoot, 'package.json'));
+  if (text === null) return null;
   try {
     return (JSON.parse(text) as { version?: unknown } | null)?.version;
   } catch {

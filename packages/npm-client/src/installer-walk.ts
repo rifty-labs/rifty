@@ -700,6 +700,12 @@ function choosePlacement(
   return `${parentInstallPath}/node_modules/${pin.name}`;
 }
 
+/** A lock entry written for a substitution's twin has no `bin`; asked for by name, it has one. */
+function manifestBin(files: Readonly<Record<string, Uint8Array>>): PackageBin | undefined {
+  const manifest = files['package.json'];
+  return manifest && (JSON.parse(new TextDecoder().decode(manifest)) as { bin?: PackageBin }).bin;
+}
+
 /**
  * Adapter: `ResolvedPin × tarballBytes × actualIntegrity → PinnedPackage`. The
  * single assembly point for both sources — before D-F this was copy-pasted and
@@ -721,7 +727,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? (pin.origin === 'lockfile' ? manifestBin(files) : undefined)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,
