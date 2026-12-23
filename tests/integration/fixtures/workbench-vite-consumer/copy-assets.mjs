@@ -15,6 +15,7 @@ for (const name of [
   'sw.js',
   'quickjs.wasm',
   'sql-wasm.wasm',
+  'amaro.wasm',
   'node-crypto.wasm',
   'zlib.wasm',
 ]) {

@@ -14,6 +14,7 @@ const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
 const CORE_ZLIB = `${ROOT}packages/io/src/streams/node/generated/node-zlib.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
+const AMARO = `${ROOT}packages/runtime-js/src/typescript/amaro.ts`;
 const NODE_CRYPTO = `${ROOT}packages/runtime-js/src/node-crypto/load.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
@@ -65,6 +66,15 @@ const LOADS = {
   // No file or network to read `node-crypto.wasm` from: keys and signatures are absent here.
   [NODE_CRYPTO]: () => ({
     contents: 'export const nodeCryptoAvailable = false;\nexport const nodeCrypto = undefined;\n',
+    loader: 'ts',
+  }),
+  // Nor `amaro.wasm`: TypeScript is refused by name (ADR-0643).
+  [AMARO]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const typeScriptAvailable = false;
+      export const amaro = () => {
+        throw new NotImplementedError('module-loader.typescript', 'this host has no file to read the type stripper from');
+      };\n`,
     loader: 'ts',
   }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.

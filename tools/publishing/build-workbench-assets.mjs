@@ -60,6 +60,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
   // Beside every chunk: the module that reads it asks for its sibling (ADR-0640).
+  'amaro.wasm': requireRuntime.resolve('@riftydev/runtime-js/amaro.wasm'),
   'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
 });

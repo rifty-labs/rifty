@@ -125,7 +125,8 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
     bytes: 3_002_493,
     sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
   },
-  // ADR-0640: the generated files, as `check:{node-crypto,zlib-wasm}-drift` pin them.
+  // ADR-0640: the generated files, as `check:{amaro,node-crypto,zlib-wasm}-drift` pin them.
+  'amaro.wasm': generatedPin('typescript'),
   'node-crypto.wasm': generatedPin('node-crypto'),
   'zlib.wasm': generatedPin('zlib-engine'),
   'quickjs.wasm': {

@@ -28,7 +28,7 @@ apps/playground/dist                              # publish dir
 `pnpm build` builds all libraries then the playground (`vite build`). Output
 includes the hashed worker chunks (`kernel-worker-*.js`, `owner-worker-*.js`,
 `node-worker-*.js`, `dev-server-worker-*.js`, `typescript-worker-*.js`, plus
-their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `node-crypto.wasm`, `zlib.wasm`), emitted through
+their shared `chunk-*.js` modules and siblings `quickjs.wasm`, `amaro.wasm`, `node-crypto.wasm`, `zlib.wasm`), emitted through
 the shared Workbench esbuild splitting graph (`buildWorkbenchWorkerGraph`) via
 the playground's build plugin so `?worker&url` entries share one runtime per
 realm (ADR-0073). The `.wasm` files are unhashed: `netlify.toml` and

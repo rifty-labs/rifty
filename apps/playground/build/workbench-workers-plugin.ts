@@ -132,8 +132,8 @@ export function workbenchWorkersPlugin(): Plugin {
         });
       }
       // `tools/publishing/workbench-kernel-asset.ts` resolves `./quickjs.wasm` next to `kernel-worker-*.js`.
-      // runtime-js reads the other two next to its own chunk (`internal/asset-file.ts`, ADR-0640).
-      for (const name of ['quickjs.wasm', 'node-crypto.wasm', 'zlib.wasm'] as const) {
+      // runtime-js reads the others next to its own chunk (`internal/asset-file.ts`, ADR-0640).
+      for (const name of ['quickjs.wasm', 'amaro.wasm', 'node-crypto.wasm', 'zlib.wasm'] as const) {
         this.emitFile({
           type: 'asset',
           fileName: posix.join(config.build.assetsDir, name),

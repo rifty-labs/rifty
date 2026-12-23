@@ -42,6 +42,7 @@
       "packages/isolate-guest/src/guest/exodus-bytes/generated/**",
       "packages/runtime-js/src/zlib-engine/generated/**",
       "packages/runtime-js/src/node-crypto/generated/**",
+      "packages/runtime-js/src/typescript/generated/**",
       "packages/runtime-js/tests/fixtures/node-crypto/**",
       "tools/publishing/node-crypto/vendor/**",
       "packages/runtime-js/tests/fixtures/url-legacy/*-calls.json",
