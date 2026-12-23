@@ -603,7 +603,7 @@ describe('install — partial lockfile reuse', () => {
     expect(result.lockfile.packages['/node_modules/shared']).toBeUndefined();
   });
 
-  it('relocates a replayed pin when a changed root subtree claims its old flat path first', async () => {
+  it('keeps a replayed pin at its lockfile path when a changed root subtree wants another version there', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(
       'wrapper',
@@ -639,10 +639,54 @@ describe('install — partial lockfile reuse', () => {
       { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
     );
 
-    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('2.0.0');
-    expect(result.lockfile.packages['node_modules/wrapper/node_modules/shared']?.version).toBe(
-      '1.0.0',
+    // npm 11.21.3's tree; compared live in tests/integration/npm-placement.parity.test.ts.
+    expect(result.lockfile.packages['node_modules/shared']?.version).toBe('1.0.0');
+    expect(result.lockfile.packages['node_modules/new-parent/node_modules/shared']?.version).toBe(
+      '2.0.0',
     );
+    expect(result.lockfile.packages['node_modules/wrapper/node_modules/shared']).toBeUndefined();
+  });
+
+  it('leaves no file of the version or the nested copy an install replaced', async () => {
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    db.set(
+      'tool',
+      new Map([
+        ['1.0.0', await makeEntry('tool', '1.0.0', { dep: '1.0.0' })],
+        ['2.0.0', await makeEntry('tool', '2.0.0', { dep: '2.0.0' })],
+      ]),
+    );
+    db.set(
+      'dep',
+      new Map([
+        ['1.0.0', await makeEntry('dep', '1.0.0')],
+        ['2.0.0', await makeEntry('dep', '2.0.0')],
+      ]),
+    );
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj/src', { recursive: true });
+    const at = (tool: string) =>
+      install(
+        'root',
+        '1.0.0',
+        { tool, dep: '2.0.0' },
+        { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) },
+      );
+    await at('1.0.0');
+    await vfs.writeFile('/proj/node_modules/tool/only-in-1.js', '');
+    await vfs.writeFile('/proj/node_modules/dep/kept.js', '');
+    // A lock entry outside node_modules is a workspace: the user's own files.
+    const lock = JSON.parse(await vfs.readFileText('/proj/package-lock.json'));
+    lock.packages.src = { version: '9.0.0' };
+    await vfs.writeFile('/proj/package-lock.json', JSON.stringify(lock));
+
+    await at('2.0.0');
+
+    expect(await vfs.exists('/proj/node_modules/tool/package.json')).toBe(true);
+    expect(await vfs.exists('/proj/node_modules/tool/only-in-1.js')).toBe(false);
+    expect(await vfs.exists('/proj/node_modules/tool/node_modules/dep')).toBe(false);
+    expect(await vfs.exists('/proj/node_modules/dep/kept.js')).toBe(true);
+    expect(await vfs.exists('/proj/src')).toBe(true);
   });
 
   it('rebases retained descendants under the actual path of a relocated parent', async () => {

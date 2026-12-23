@@ -1,0 +1,15 @@
+{
+  "NestJS 11": [
+    {
+      "@nestjs/common": "^11",
+      "@nestjs/core": "^11",
+      "@nestjs/platform-express": "^11",
+      "reflect-metadata": "^0.2.0",
+      "rxjs": "^7"
+    }
+  ],
+  "eslint-config-next, then ESLint 8": [
+    { "eslint": "^9", "eslint-config-next": "^16" },
+    { "eslint": "^8", "eslint-config-next": "^16", "minimatch": "^3" }
+  ]
+}

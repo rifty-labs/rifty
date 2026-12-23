@@ -2,10 +2,7 @@
  * Top-level installer: resolve a name+range, walk transitive deps, fetch
  * tarballs, unpack into the VFS.
  *
- * Placement (ADR-0042): first-wins-flat + nest-on-conflict. A package lives at
- * `node_modules/<name>` when it wins the hoisted slot, else at
- * `<parentInstallPath>/node_modules/<name>`. The walk nests conflicts instead
- * of aborting (`EVERSIONCONFLICT` is dead).
+ * Placement (ADR-0042): `installer-placement.ts`.
  *
  * ADR-0023: subsequent invocations replay the existing `package-lock.json` and
  * skip network calls when the pin still satisfies the range. Tarballs are
@@ -30,6 +27,7 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -496,9 +494,25 @@ export async function install(
       existingShadowPlan!,
     );
   }
+  const lockfile = buildPreparedInstallLockfile(
+    rootName,
+    normalizedRootVersion,
+    preparedPackages,
+    shadowPlan,
+    embeddedSources,
+    rootLockfileDependencyMaps,
+  );
+  if (fullLockfileReplay) {
+    preserveSkippedLockfileEntries(
+      lockfile,
+      existingLockfile!,
+      resolved.replayAccounting.skippedLockfilePaths,
+    );
+  }
   throwIfAborted(opts.signal);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
+    await removeReplacedPackages(opts.vfs, opts.cwd, priorLockfile, lockfile, checkpoint);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
@@ -522,21 +536,6 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const lockfile = buildPreparedInstallLockfile(
-    rootName,
-    normalizedRootVersion,
-    preparedPackages,
-    shadowPlan,
-    embeddedSources,
-    rootLockfileDependencyMaps,
-  );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
@@ -564,4 +563,23 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   return result;
+}
+
+/**
+ * Removes directories the last install filled with another version or with a package now gone from
+ * there, as npm does: a nested copy left behind hides the one the new tree means to be found.
+ */
+async function removeReplacedPackages(
+  vfs: Vfs,
+  cwd: string,
+  prior: Lockfile | null,
+  next: Lockfile,
+  checkpoint: () => void,
+): Promise<void> {
+  for (const [path, { version }] of Object.entries(prior?.packages ?? {})) {
+    if (!path.startsWith('node_modules/') || normalizePath(path) !== path) continue;
+    if (next.packages[path]?.version === version) continue;
+    checkpoint();
+    await vfs.rm(joinPath(cwd, path), { recursive: true, force: true });
+  }
 }

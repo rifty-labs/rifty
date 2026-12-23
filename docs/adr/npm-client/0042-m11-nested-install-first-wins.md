@@ -9,6 +9,13 @@ Date: 2026-05-27
 > root-visible flat slots before traversal. First-wins-flat remains the serial,
 > request-ordered rule among descendants; all other nested-placement clauses stand.
 
+> Correction (2026-12-23): step 2 looked at the flat slot only, so a nested copy between the
+> package and the root could hide it (NestJS 11: `type-is` found `content-type` 1). Now
+> (`installer-placement.ts`): the copy Node would find from the package, if it is the same one;
+> else the lockfile's path when nothing nearer is there and it hides no other package's copy; else
+> root; else nested. A package's own dependencies are all placed before any of theirs. Directories
+> the prior lockfile names and the new tree does not are removed before linking.
+
 ## Context
 
 ADR-0023 ratified lockfile-reuse for `@riftydev/npm-client.install` but deferred *nested* installs to M11. Pre-M11 the linker was flat-only: every (name, version) lived at `node_modules/<name>/`, and any second version of a name aborted with `EVERSIONCONFLICT` (A-031). Fine for M9's small fixtures; the 2026-05-27 opt-in live `express@^4` install proved it insufficient for real transitive graphs:
