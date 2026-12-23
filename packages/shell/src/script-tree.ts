@@ -18,7 +18,7 @@ export type ParameterOp =
   | { kind: 'default'; test: '-' | '=' | '?' | '+'; empty: boolean; word: Word }
   | { kind: 'trim'; side: '#' | '%'; longest: boolean; pattern: Word }
   | { kind: 'substring'; offset: Word; length?: Word }
-  | { kind: 'replace'; where: '' | '/' | '#' | '%'; pattern: Word; by?: Word }
+  | { kind: 'replace'; all: boolean; pattern: Word; by?: Word }
   | { kind: 'case'; upper: boolean; all: boolean; pattern: Word };
 export interface Word {
   at: number;

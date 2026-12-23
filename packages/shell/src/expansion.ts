@@ -19,6 +19,8 @@ export interface Reading {
   readonly at: number;
   /** Set by a substitution. */
   readonly track?: { status: number };
+  /** In an expression. */
+  readonly sum?: true;
 }
 
 export interface ExpansionHost {
@@ -41,6 +43,12 @@ type Piece =
     }
   /** `$@`, `$*`. */
   | { readonly quoted: boolean; readonly list: readonly string[]; readonly star: boolean };
+
+const KEPT = new Set(
+  'BASHPID BASH_SUBSHELL COLUMNS EPOCHREALTIME EPOCHSECONDS EUID LINENO LINES PPID RANDOM SECONDS SHLVL SRANDOM UID'.split(
+    ' ',
+  ),
+);
 
 /** Reads parts, and waits where a substitution runs. */
 type Reader<T> = Generator<Promise<string>, T, string>;
@@ -94,7 +102,7 @@ export class Expansion {
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
   async compute(expression: Word, from: Reading): Promise<bigint> {
-    return this.evaluate(expression, await this.read(expression, from), from);
+    return this.evaluate(expression, await this.read(expression, { ...from, sum: true }), from);
   }
 
   private pattern(word: Word, pieces: readonly Piece[], state: State): string {
@@ -107,6 +115,7 @@ export class Expansion {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
         const value = this.value(name, from.state);
+        if (value === undefined) this.lacks(name);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
@@ -114,13 +123,13 @@ export class Expansion {
     });
   }
 
-  private *number(expression: Word, from: Reading): Reader<bigint> {
-    const pieces = yield* this.pieces(expression, from);
+  private *number(expression: Word, from: Reading, of = ''): Reader<bigint> {
+    const pieces = yield* this.pieces(expression, { ...from, sum: true });
     try {
       return this.evaluate(expression, pieces, from);
     } catch (error) {
       if (!(error instanceof ArithmeticError)) throw error;
-      return this.host.fail(error.message, this.bash ? 1 : 2, from);
+      return this.host.fail(of + error.message, this.bash ? 1 : 2, from);
     }
   }
 
@@ -151,26 +160,30 @@ export class Expansion {
     from: Reading,
   ): Reader<readonly Piece[]> {
     const { state } = from;
-    const list = name === '@' || name === '*' ? state.params : undefined;
-    const value = list ? undefined : this.value(name, state);
+    const all = name === '@' || name === '*';
+    // dash: `${@…}` without parameters is an empty text.
+    const none = all && !this.bash && op !== undefined && state.params.length === 0;
+    const list = all && !none ? state.params : undefined;
+    const value = none ? '' : list ? undefined : this.value(name, state);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
-      // dash: `$@` is set without parameters too.
-      const set = list ? !this.bash || list.length > 0 : value !== undefined;
+      const set = list ? list.length > 0 : value !== undefined;
       const has = set && !(op.empty && text === '');
       if (has !== (op.test === '+')) {
         // `"${@:+x}"`: no field without parameters, an empty one with an empty parameter.
-        const none = this.bash && list?.length === 0;
         if (op.test === '+')
-          return [none ? { quoted, list: [], star: name === '*' } : { quoted, text: '' }];
+          return [
+            list?.length === 0 ? { quoted, list: [], star: name === '*' } : { quoted, text: '' },
+          ];
         return [list ? { quoted, list, star: name === '*' } : { quoted, text: value! }];
       }
       if (op.test === '-' || op.test === '+') return yield* this.operand(op.word, quoted, from);
       return [{ quoted, text: yield* this.assignOrFail(name, op, from) }];
     }
-    if (!list && value === undefined && state.nounset) this.unset(name, from);
+    if (from.sum && !list && value === undefined) this.lacks(name);
+    if (!list && value === undefined && state.nounset) this.unset(name, from, op === undefined);
     if (op?.kind === 'length') {
       if (list && this.bash) return [{ quoted, text: String(list.length) }];
       const text = list ? list.join(joint(true)) : (value ?? '');
@@ -179,10 +192,13 @@ export class Expansion {
       return [{ quoted, text: String(length) }];
     }
     // Nothing to edit: the operands are not read.
-    if (op && !list && value === undefined) return [{ quoted, text: '' }];
+    const text = list && !quoted ? list.join(' ') : value;
+    const trims = this.bash && op?.kind === 'trim' && text === '';
+    if (op && (trims || (!list && text === undefined)))
+      return [list ? { quoted, list, star: name === '*' } : { quoted, text: '' }];
     if (op?.kind === 'substring') {
-      const all = list ? [this.host.name, ...list] : [...(value ?? '')];
-      const cut = yield* this.slice(all, op, list !== undefined, from);
+      const items = list ? [this.host.name, ...list] : [...(value ?? '')];
+      const cut = yield* this.slice(name, items, op, list !== undefined, from);
       return [list ? { quoted, list: cut, star: name === '*' } : { quoted, text: cut.join('') }];
     }
     if (op && list?.length === 0) return [{ quoted, list, star: name === '*' }];
@@ -217,11 +233,10 @@ export class Expansion {
     { test, empty, word }: Extract<ParameterOp, { kind: 'default' }>,
     from: Reading,
   ): Reader<string> {
-    if (test === '=' && !/^[a-zA-Z_]/u.test(name))
-      return this.bash
-        ? this.host.fail(`$${name}: cannot assign in this way`, 1, from)
-        : this.host.fail(`${name}: bad variable name`, 2, from);
+    const fixed = test === '=' && !/^[a-zA-Z_]/u.test(name);
+    if (fixed && this.bash) this.host.fail(`$${name}: cannot assign in this way`, 1, from);
     const pieces = yield* this.operand(word, false, from);
+    if (fixed) this.host.fail(`${name}: bad variable name`, 2, from);
     const text = this.join(word, pieces, from.state);
     if (test === '=') {
       from.state.assign(name, text);
@@ -241,17 +256,18 @@ export class Expansion {
 
   /** `${x:offset:length}`, over characters or, for `$@`, `$0` and the parameters. */
   private *slice(
+    name: string,
     all: readonly string[],
     { offset, length }: Extract<ParameterOp, { kind: 'substring' }>,
     list: boolean,
     from: Reading,
   ): Reader<readonly string[]> {
     const clamp = (n: bigint): number => Number(n > 2n ** 31n ? 2n ** 31n : n);
-    const given = clamp(yield* this.number(offset, from));
+    const given = clamp(yield* this.number(offset, from, `${name}: `));
     const start = given < 0 ? all.length + given : given;
     if (start < 0 || start > all.length) return [];
     if (length === undefined) return all.slice(start);
-    const count = clamp(yield* this.number(length, from));
+    const count = clamp(yield* this.number(length, from, `${name}: `));
     const end = count < 0 ? all.length + count : start + count;
     if (count < 0 && (list || end < start))
       this.host.fail(`${length.raw}: substring expression < 0`, 1, from);
@@ -286,22 +302,34 @@ export class Expansion {
             : text.replace(/\\([&\\])|&/gu, (_, escaped?: string) => escaped ?? match);
         })
         .join('');
-    return (text) => replace(text, pattern, op.where, replacement);
+    if (op.all) return (text) => replace(text, pattern, '/', replacement);
+    // An unquoted first `#` or `%`, written or a variable's: the match is at that end.
+    const [, anchor, body] = /^([#%]?)(.*)$/su.exec(pattern)!;
+    return (text) => replace(text, body!, anchor as '' | '#' | '%', replacement);
+  }
+
+  /** A number bash itself keeps, asked for in an expression: an unset name would count as 0. */
+  private lacks(name: string): void {
+    if (this.bash && KEPT.has(name))
+      throw new NotImplementedError(
+        'shell.special-parameter',
+        `\`${name}\`: bash's own variables have no value here — set it, or use a node script`,
+      );
   }
 
   /** `undefined`: unset. */
   private value(name: string, state: State): string | undefined {
     if (name === '?') return String(state.status);
     if (name === '#') return String(state.params.length);
-    if (name === '0') return this.host.name;
+    if (/^0+$/u.test(name)) return this.host.name;
     if (/^\d+$/u.test(name)) return state.params[Number(name) - 1];
     // A shell always has its cwd in PWD.
     return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : undefined);
   }
 
   /** `set -u`: the line ends; an interactive shell goes on. */
-  private unset(name: string, from: Reading): never {
-    const positional = this.bash && /^\d/u.test(name) ? '$' : '';
+  private unset(name: string, from: Reading, plain = false): never {
+    const positional = plain && this.bash && /^\d/u.test(name) ? '$' : '';
     const why = this.bash ? 'unbound variable' : 'parameter not set';
     return this.host.fail(`${positional}${name}: ${why}`, this.unsetStatus(from.state), from);
   }

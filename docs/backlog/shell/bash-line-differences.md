@@ -28,7 +28,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
 - **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
-  empty; `~+` and `~user` stay text. `differs-shell-variables`.
+  empty, and in an expression, where they would count as 0, a named refusal
+  (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
   `differs-job-stdin`.
 - **`$(…)` drops NUL bytes** without bash's warning.
@@ -59,6 +60,12 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   runs; bash fails that command and runs the next.
 - **`sh -c`: part of a character**: dash's `?` is one byte, and rifty keeps values as characters, so
   `x=é; echo "${x%?}"` prints `�`, not the byte `c3`.
+- **`echo a | < nofile`**, a redirect alone as the last stage: 1; bash 0. `X=a export X > ${X:=b}`
+  leaves `a`; bash `b`.
+- **`sh -c`: `(cat) <<E`** with `${v:=f}` in the body sets `v` outside too; dash reads it in the
+  subshell.
+- **`${X:?}` and `set -u` errors at the terminal** give `$?` 127, as `bash -c`; an interactive bash 1.
+- **`${x,,}` of `İ`** stays `İ`; bash gives `i`.
 - **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».

@@ -43,7 +43,10 @@ export interface Heredoc {
 }
 
 const boundary = /[ \t\n;|&<>()]/u;
-const NAME = /^(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])/u;
+// For `lexeme`: each start of a match is one too.
+const BARE_NAME = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])$/u;
+const NAME = /^(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])$/u;
+const OPERATOR = /^(?::?[-=?+]|##?|%%?|:|\/\/?|\^\^?|,,?|[@~])$/u;
 const FILE_NAME = /^(?:[a-zA-Z_]\w*|0|[1-9]\d{0,8}|[@?#*])$/u;
 
 /** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
@@ -103,6 +106,16 @@ export abstract class WordSyntax {
   }
   protected continuations(): void {
     while (this.source.startsWith('\\\n', this.i)) this.i += 2;
+  }
+  /** The longest text `pattern` matches here, read past it; a `\\⏎` in it is not there. */
+  private lexeme(pattern: RegExp): string {
+    let text = '';
+    for (;;) {
+      this.continuations();
+      if (!this.char || !pattern.test(text + this.char)) return text;
+      text += this.char;
+      this.i++;
+    }
   }
 
   protected word(inside?: Inside): Word {
@@ -183,7 +196,12 @@ export abstract class WordSyntax {
         const expression = this.char === '(' ? this.arithmetic(start) : undefined;
         if (expression) parts.push({ kind: 'arithmetic', quoted: double, expression });
         else parts.push({ kind: 'substitution', quoted: double, body: this.substitution() });
-      } else if (c === '$' && !double && this.dialect === 'bash' && this.char === "'") {
+      } else if (
+        c === '$' &&
+        (!double || (hides && !inner && hidden < 0)) &&
+        this.dialect === 'bash' &&
+        this.char === "'"
+      ) {
         this.gap('ansi-c', "$'", start);
       } else if (c === '$' && !double && this.dialect === 'bash' && this.char === '"') {
         // A locale string: untranslated, it is the double-quoted text.
@@ -207,7 +225,9 @@ export abstract class WordSyntax {
     const from = this.i++;
     const expression = this.word({ kind: 'arithmetic', quoted: true, stops: ')' });
     if (!this.char) this.unterminated('missing ))', ')', start);
-    if (this.source[++this.i] === ')') {
+    this.i++;
+    this.continuations();
+    if (this.char === ')') {
       this.i++;
       return this.noElement(expression, start);
     }
@@ -237,17 +257,9 @@ export abstract class WordSyntax {
         ? { kind: 'parameter', name: this.fileName(start), quoted }
         : this.braced(start, quoted);
     }
-    let name = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])/u.exec(this.source.slice(this.i))?.[0];
+    const name = this.lexeme(BARE_NAME);
     if (!name) return;
-    this.i += name.length;
     const bare = /^[a-zA-Z_]/u.test(name);
-    while (bare && this.source.startsWith('\\\n', this.i)) {
-      this.continuations();
-      const rest = /^\w+/u.exec(this.source.slice(this.i))?.[0];
-      if (!rest) break;
-      name += rest;
-      this.i += rest.length;
-    }
     this.special(name, `$${name}`, start);
     return { kind: 'parameter', name, quoted, bare };
   }
@@ -277,11 +289,18 @@ export abstract class WordSyntax {
     const rest = this.source.slice(this.i);
     if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
     if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
-    const length = /^#(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])\}/u.test(rest);
-    if (length) this.i++;
-    const name = NAME.exec(this.source.slice(this.i))?.[0] ?? '';
-    this.i += name.length;
-    this.continuations();
+    // `${#x}`; not `${#}`, `${#-x}`.
+    const from = this.i;
+    let name = '';
+    if (this.char === '#') {
+      this.i++;
+      name = this.lexeme(NAME);
+    }
+    const length = name !== '' && this.char === '}';
+    if (!length) {
+      this.i = from;
+      name = this.lexeme(NAME);
+    }
     if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
     if (bash && name && this.char === '[') this.lacks(start, 'array');
     const op = length ? ({ kind: 'length' } as const) : name ? this.operation(start, quoted) : null;
@@ -306,12 +325,9 @@ export abstract class WordSyntax {
   /** What follows the name, its `}` left; `null`: no expansion of this shell's. */
   private operation(start: number, quoted: boolean) {
     if (this.char === '}') return undefined;
-    const token = /^(?::?[-=?+]|##?|%%?|:|\/[/#%]?|\^\^?|,,?|[@~])/u.exec(
-      this.source.slice(this.i),
-    )?.[0];
+    const token = this.lexeme(OPERATOR);
     if (!token || (this.dialect !== 'bash' && !/[-=?+#%]/u.test(token))) return null;
     if (this.dialect !== 'bash' && token.startsWith('/')) return null;
-    this.i += token.length;
     if (token === ':' && this.char === '}') return null;
     const operand = (stops = '}', slash = false): Word =>
       this.word({ kind: 'operand', quoted: false, stops, slash });
@@ -325,12 +341,12 @@ export abstract class WordSyntax {
           pattern: operand(),
         } as const;
       case '/': {
-        const where = token.slice(1) as '' | '/' | '#' | '%';
+        const all = token === '//';
         // `${x////.}`: the pattern is `/`.
-        const pattern = operand('/}', where === '/');
-        if (this.char !== '/') return { kind: 'replace', where, pattern } as const;
+        const pattern = operand('/}', all);
+        if (this.char !== '/') return { kind: 'replace', all, pattern } as const;
         this.i++;
-        return { kind: 'replace', where, pattern, by: operand() } as const;
+        return { kind: 'replace', all, pattern, by: operand() } as const;
       }
       case '^':
       case ',':
