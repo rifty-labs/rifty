@@ -19,7 +19,7 @@ const env = { ...process.env,
   console.log('sh', JSON.stringify((await promisify(exec)('git log --format=%s | cat')).stdout));
   const child = spawn('cat', ['note one.txt', '-']);
   child.stdout.on('data', (chunk) => console.log('cat', JSON.stringify(String(chunk))));
-  child.on('close', (code) => console.log('close', code));
+  child.on('close', (code) => console.log('close', String(code)));
   child.stdin.end();
 })();
 `;

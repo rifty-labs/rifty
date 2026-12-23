@@ -74,8 +74,9 @@ const git = require('simple-git')();
     expect(await run('node simple.cjs')).toBe(
       `${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\n')}\n${JSON.stringify('T\n')}\n`,
     );
+    // The template's own first commit holds package.json.
     expect(await run('npm run --silent changed')).toBe(
-      'A  .gitignore\nA  .npmrc\nA  package.json\nA  simple.cjs\n',
+      'A  .gitignore\nA  .npmrc\nM  package.json\nA  simple.cjs\n',
     );
     await writeOwnerFile(page, '/scratch/program/note one.txt', 'note\n');
     await writeOwnerFile(page, '/scratch/program/program.cjs', GIT_PROGRAM);
