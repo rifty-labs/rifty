@@ -18,6 +18,10 @@ consumer — 5 ticks (0.05 s, on the threshold) on a contended runner. Now an ev
 0.1 s after the result (bound: 3 s of consumer CPU), asserted > 0.05. Still blind to the too-slow
 case below: a worker held to ~8 % of a CPU from its spawn (0.31 s CPU at the 4 s deadline, its
 isolate gone at once: `destroy()` resolved in < 1 ms) still burned 0.11 s after the result.
+`destroyed` (unchanged: 300 ms consumer window, < 0.075) misses a `destroy()` that does not wait
+when the worker gets < 1/4 of the consumer's CPU (review of #996: worker nice +7 beside one busy
+loop). Not an event wait like `after`: that would count the teardown of an isolate that stopped
+by itself (seen: 0.10 s), a red on an unchanged tree.
 
 Steadied 2026-11-23: 5e6 doubles (first sort ~9 s on an M3) and a 4 s deadline. The row
 is timing-based in both directions. Too fast: a host that finishes the first sort before
