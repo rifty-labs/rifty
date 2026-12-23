@@ -286,12 +286,22 @@ const STREAM_STACK = {
   'streams/node/generated/node-webstreams.js': /"internal\/webstreams\/util"/u,
 };
 
+/** Node's builtin export names and the absence groups, each by a string only it has in io's `dist`. */
+const NAMES_AND_ABSENCES = {
+  'generated/node-builtin-exports.ts': /AssertionError CallTracker ok fail/u,
+  // Every group's refusal: the factory's template (eight groups), `fetchAbsent`'s own words. Other
+  // packages refuse in plain words of their own, never these.
+  'absent-builtins.ts':
+    /node:\$\{[\w$]+\} is not in this sandbox|Node's fetch is not in this sandbox/u,
+};
+
 /**
- * Nothing before a Node program runs uses a stream: Node's stream stack comes with what runs one,
- * never in the no-COI owner's start set (ADR-0620). Over the packed consumer's toolchain row: not in
- * its start set (`eager`), in its runner, in one served file (one instance). And what that start graph
- * imports of io, its packed `internal/primitives` entry, reaches none of it in io's `dist`: a host
- * loading it unbundled fetches it with the program too.
+ * Nothing before a Node program runs uses a stream, a builtin's Node names or an absence: Node's
+ * stream stack and the names come with what runs one, never in the no-COI owner's start set
+ * (ADR-0620). Over the packed consumer's toolchain row: not in its start set (`eager`), in its runner,
+ * in one served file (one instance; stock lists no absence). And what that start
+ * graph imports of io, its packed `internal/primitives` entry, reaches none of them in io's `dist`: a
+ * host loading it unbundled fetches them with the program too.
  */
 export async function provePackedStreamsOutOfStartSet(root, report) {
   const dist = resolve(root, 'node_modules/@riftydev/io/dist');
@@ -306,7 +316,7 @@ export async function provePackedStreamsOutOfStartSet(root, report) {
       pending.push(resolve(dirname(file), specifier));
   }
   const row = report.rows.find(({ name }) => name === 'toolchain');
-  for (const [module, pattern] of Object.entries(STREAM_STACK)) {
+  for (const [module, pattern] of Object.entries({ ...STREAM_STACK, ...NAMES_AND_ABSENCES })) {
     const held = [];
     for (const file of reached) if (pattern.test(await readFile(file, 'utf8'))) held.push(file);
     assert.deepEqual(
@@ -319,6 +329,8 @@ export async function provePackedStreamsOutOfStartSet(root, report) {
       [],
       `io's ${module} is in the no-COI owner's start set`,
     );
+    // Stock lists no absence: its runner has none.
+    if (module === 'absent-builtins.ts') continue;
     assert.equal(
       (await servedHolding(root, row.runner.eager, pattern)).length,
       1,
