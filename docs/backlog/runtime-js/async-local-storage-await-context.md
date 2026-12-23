@@ -40,7 +40,7 @@ Limits of the rewrite:
   unrewritten;
 - code of `vm.runInContext`/`runInNewContext` after an `await`;
 - a promise callback registered before the program first reads `AsyncLocalStorage`; an async
-  generator's `next`/`throw`/`return` taken off it before that, its call queued behind another; a lazy
+  generator's `next`/`throw`/`return` taken off it before that, and its caller after the call; a lazy
   thenable given to a queued `return()`; a yielded thenable that rejects.
 
 ## Next

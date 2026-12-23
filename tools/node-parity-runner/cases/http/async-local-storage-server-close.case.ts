@@ -10,6 +10,8 @@ export default {
     const http = require('node:http');
     const S = new AsyncLocalStorage(), g = () => S.getStore();
     const get = (port, path) => new Promise((r) => http.get({ host: '127.0.0.1', port, path, agent: false }, (m) => m.on('end', r).resume()));
+    class Service extends require('node:net').Server { open() { return 'own'; } }
+    console.log(new Service().open());
     const server = http.createServer((q, s) => S.run(q.url, async () => {
       if (q.url === '/a') await get(server.address().port, '/b');
       else server.on('close', () => console.log('the closer', g() === '/b')).close(() => console.log('the closer', g() === '/b'));

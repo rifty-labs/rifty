@@ -34,23 +34,23 @@ const isBlock = (node: Tree): boolean => node.type === 'BlockStatement';
 const declares = (node: Tree, name: RegExp): boolean =>
   node.type === 'VariableDeclaration' &&
   name.test(String(field((node.declarations as Tree[])[0], 'id').name));
-/** What a `try` of the rewrite holds, when it ends in `finally{ªc.<name>}`. */
+/** What a `try` of the rewrite holds: no `catch`, and `finally{ªc.<name>}` alone. */
 function guarded(node: Tree | undefined, name: string): Tree[] | undefined {
-  if (node?.type !== 'TryStatement' || !node.finalizer) return undefined;
+  if (node?.type !== 'TryStatement' || node.handler || !node.finalizer) return undefined;
   const last = field(node, 'finalizer').body as unknown as Tree[];
-  return last.length === 1 && marker(last[0] as Tree) === name
+  return last.length === 1 && marker(last[0]) === name
     ? (field(node, 'block').body as unknown as Tree[])
     : undefined;
 }
 
 function statements(list: readonly Tree[]): Tree[] {
   const kept = list.filter(
-    (node) =>
-      node.type !== 'EmptyStatement' && marker(node) === undefined && !declares(node, /^ª+g\d+$/),
+    (node) => node.type !== 'EmptyStatement' && marker(node) !== 'r' && !declares(node, /^ª+g\d+$/),
   );
   const state = kept.findIndex((node) => declares(node, /^ª+c$/));
-  if (state === -1) return kept;
-  return [...kept.slice(0, state), ...statements(guarded(kept[state + 1], 'x') as Tree[])];
+  // The state, then the guard to the end of the body, or it is no insertion.
+  const held = state === kept.length - 2 ? guarded(kept[state + 1], 'x') : undefined;
+  return held ? [...kept.slice(0, state), ...statements(held)] : kept;
 }
 
 function plain(node: Tree): Tree {
@@ -59,17 +59,18 @@ function plain(node: Tree): Tree {
   if (node.type === 'CallExpression' && helper(field(node, 'callee')) === 'i')
     return plain((node.arguments as Tree[])[0] as Tree);
   if (node.type === 'SequenceExpression') {
-    const [zero, value] = node.expressions as Tree[];
-    if (zero?.value === 0 && wrapped(value as Tree)?.[0] === 'a') return plain(value as Tree);
+    const [zero, value, more] = node.expressions as Tree[];
+    if (!more && zero?.value === 0 && wrapped(value as Tree)?.[0] === 'a')
+      return plain(value as Tree);
   }
   if (isBlock(node)) {
     const body = node.body as unknown as Tree[];
     const held = body.length === 1 ? guarded(body[0], 'r') : undefined;
     // The braces are the source's where they hold an `await using`, else the rewrite's.
     if (held?.some((n) => n.kind === 'await using')) return { ...node, body: held as never };
-    if (held) return plain(statements(held)[0] as Tree);
-    const turn = marker(body[0]) === 'r' ? guarded(body[1], 'p') : undefined;
-    if (turn) return plain((turn[0] ?? { type: 'EmptyStatement' }) as Tree);
+    if (held?.length === 1) return plain(held[0] as Tree);
+    const turn = body.length === 2 && marker(body[0]) === 'r' ? guarded(body[1], 'p') : undefined;
+    if (turn?.length === 1) return plain(turn[0] as Tree);
   }
   // `=> X` and `=> { return X }` are one: the rewrite makes the first the second.
   if (node.type === 'ArrowFunctionExpression' && node.expression === true)
@@ -101,7 +102,9 @@ function difference(a: unknown, b: unknown, at: string): string | undefined {
     return undefined;
   }
   if (isTree(a) && isTree(b)) {
-    const [left, right] = [plain(a), plain(b)];
+    // `(0, await x)` of the source's own.
+    const own = a.type === 'SequenceExpression' && b.type === 'SequenceExpression';
+    const [left, right] = own ? [a, b] : [plain(a), plain(b)];
     if (left.type !== right.type) return `${at}: ${left.type} and ${right.type}`;
     for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
       if (key === 'start' || key === 'end') continue;

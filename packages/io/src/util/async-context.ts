@@ -116,16 +116,12 @@ function yielded(state: GeneratorState, value: unknown): void {
 
 function recover(state: State): void {
   if (state.f === undefined || state.f === 0) return;
-  const { yields, given, queued } = state as GeneratorState;
-  let own = cell.n;
-  // A method taken off before the first store, called in a frame: no job begins in one.
-  if (yields && !given && queued === 0 && cell.c !== null) own = undefined;
-  if (own === 0) {
-    if (yields) resumedBy(state as GeneratorState);
+  if (cell.n === 0) {
+    if ((state as GeneratorState).yields) resumedBy(state as GeneratorState);
     cell.c = state.f;
   } else taken(state); // a generator, in its caller's frame
   (state as GeneratorState).yields = false;
-  state.f = own;
+  state.f = cell.n;
 }
 
 function park(state: State): void {

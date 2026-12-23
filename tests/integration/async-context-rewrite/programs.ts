@@ -15,7 +15,7 @@ export function* programs(seed: number, count: number): Generator<string> {
   let literals = 0;
   let generator = false;
   const literal = () => String(++literals);
-  const name = () => one('g', 'g', 'h', 'x', 'arguments');
+  const name = () => one('g', 'g', 'g', 'h', 'x', 'my_yield', '$await', 'arguments');
   const declared = () =>
     one(
       () => `var ${name()} = ${literal()}`,
@@ -77,6 +77,7 @@ export function* programs(seed: number, count: number): Generator<string> {
       () => `try { ${block()} } finally { ${block()} }`,
       () => `for (${one('var', 'let')} ${name()} of [1, 2]) { ${block()} }`,
       () => `for await (${one('var', 'let', 'const')} ${name()} of [1, 2]) { ${block()} }`,
+      () => `for (${one('var', 'let')} ${name()} in { a: 1 }) { ${block()} }`,
       () => `for (let i = 0; i < 2; i++) { if (i) ${one('continue', 'break')}; ${block()} }`,
       () => `l${literal()}: { ${block()} }`,
       () => `{ using u = D('${literal()}'); ${block()} }`,

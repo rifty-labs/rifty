@@ -6,8 +6,6 @@ const c: ParityCase = {
   patchesSharedRealm: true,
   drainCapMs: 30_000,
   code: `
-    async function* early() { yield 1; log('early', g()); await 1; log('early', g()); yield 2; }
-    early.next = early.prototype.__proto__.next;
     const { AsyncLocalStorage } = require('node:async_hooks');
     const S = new AsyncLocalStorage();
     const g = () => S.getStore() ?? '-';
@@ -46,8 +44,6 @@ const c: ParityCase = {
 
       // Only that no other caller's store is read: rifty has none for this one.
       it = plain('return of a lazy value, queued'); by('a', it); await by('b', it, 'return', { then(r) { log('b', g() === 'b'); r(1); } });
-      it = early(); const next = early.next.bind(it); await S.run('a', () => next());
-      await S.run('b', () => { const r = next(); log('bound before the store', g()); return r; }); log('after', g());
 
       const enters = {
         first: async function* () { S.enterWith('G'); yield 1; yield 2; },

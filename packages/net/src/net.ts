@@ -159,7 +159,7 @@ export interface NetListenOptions {
 export class Server extends EventEmitter {
   private boundAddress: AddressInfo | null = null;
   private pendingPort: number | null = null;
-  private open = 0;
+  #open = 0;
   private readonly connectionHandler?: (socket: HttpFramedSocket) => void;
 
   constructor(connectionHandler?: (socket: HttpFramedSocket) => void) {
@@ -204,7 +204,7 @@ export class Server extends EventEmitter {
           socket.once('finish', settle);
           socket.once('close', settle);
         });
-        this.open++;
+        this.#open++;
         this.emit('connection', socket);
         this.connectionHandler?.(socket);
         // Feed raw request bytes through the socket for the HTTP server to parse.
@@ -216,7 +216,7 @@ export class Server extends EventEmitter {
         socket.push(UTF8_ENCODER.encode(head));
         if (body.byteLength > 0) socket.push(body);
         const result = await response;
-        this.open--;
+        this.#open--;
         peerEOF(socket);
         return Array.isArray(result) ? framedReply(result) : result;
       };
@@ -265,7 +265,7 @@ export class Server extends EventEmitter {
       cb?.();
     };
     // As the HTTP server's.
-    runInFrame(this.open > 0 ? null : asyncContext.c, queueMicrotask, undefined, [closed]);
+    runInFrame(this.#open > 0 ? null : asyncContext.c, queueMicrotask, undefined, [closed]);
     return this;
   }
 }

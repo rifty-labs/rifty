@@ -155,6 +155,10 @@ function* randomPrograms(): Generator<Program> {
     yield { name: `seed ${1 + Number(part)}, program ${i++}`, source, harness: [], async: false };
 }
 
+/** What else than insertions the rewrite made: the text without them, then the tree. */
+const inserted = (source: string, text: string, options: Options): string | undefined =>
+  withoutInsertions(text) === source ? treeDifference(source, text, options) : 'text';
+
 /** Every distinct file of real packages: it compiles, and its tree is the source's. */
 function* packageFiles(): Generator<[name: string, source: string]> {
   const seen = new Set<string>();
@@ -188,9 +192,8 @@ function checkFile(name: string, source: string): void {
   if (wraps.length === 0) return;
   report.rewritten++;
   const text = applyEdits(source, [wraps]).body;
-  const moved = treeDifference(source, text, options);
+  const moved = inserted(source, text, options);
   if (moved) report.differ.push(`${name}, tree ${moved}`);
-  if (withoutInsertions(text) !== source) report.differ.push(`${name}, text`);
   try {
     if (options.sourceType === 'module') new vm.SourceTextModule(text);
     else vm.compileFunction(text.replace(/^#!/, '//'));
@@ -212,9 +215,9 @@ else
     report.rewritten++;
     const expected = await printed(program, program.source, 'source');
     // What V8 refuses has no tree; it must refuse both.
-    const moved =
-      !expected.startsWith('threw SyntaxError') &&
-      treeDifference(program.source, rewritten, SLOPPY);
+    const moved = expected.startsWith('threw SyntaxError')
+      ? undefined
+      : inserted(program.source, rewritten, SLOPPY);
     if (moved) report.differ.push(`${program.name}, tree ${moved}\n${program.source.slice(-1500)}`);
     for (const mode of ['rewritten', 'rewritten, with a store'] as const) {
       const actual = await printed(program, rewritten, mode);

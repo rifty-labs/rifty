@@ -274,7 +274,7 @@ export function collectAsyncContextWraps(
   const wrap = (start: number, end: number, open: string, close: string): void => {
     if (start < end) wraps.push({ start, end, open, close });
   };
-  const disposes = /\bawait\s*(?:\/\*[\s\S]*?)?\busing\b/.test(source);
+  const disposes = /\busing\b/.test(source); // may hold an `await using`: `unfit` tells
   const program = suspending[0] as Node | undefined;
   const top: Scope = {
     async: false,
@@ -286,6 +286,8 @@ export function collectAsyncContextWraps(
   let callee: unknown;
   let iterable: unknown;
   let head: unknown;
+  /** Where the last bare `yield` ends. */
+  let bare = -1;
   walk(suspending, top);
   return marked(source, wraps, top.suspends);
 
@@ -344,19 +346,15 @@ export function collectAsyncContextWraps(
     }
     const node = value as Node;
     if (typeof node.type !== 'string') return;
-    // Ended by the line's end after a bare `yield`, which the helper's member read is not.
-    if (
-      scope.generator &&
-      node !== head &&
-      /^(?:Expression|Return|Throw)Statement$|^VariableDeclaration$/.test(node.type) &&
-      source.startsWith('yield', node.end - 5)
-    )
-      wrap(node.start, node.end, '', ';');
     switch (node.type) {
       case 'ForStatement':
       case 'ForInStatement':
         head = node.init ?? node.left;
         break;
+      case 'ExpressionStatement':
+      case 'ThrowStatement':
+        ended(node, scope);
+        return;
       case 'FunctionDeclaration':
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
@@ -391,7 +389,10 @@ export function collectAsyncContextWraps(
           if (node.delegate === true) iterated(argument as Node, true);
           else if (argument) wrap(node.start + 5, node.end, OPERAND, ',ªc,1).ª');
           // `yield` alone: nothing to hang the operand on but the wrap's end.
-          else wrap(node.start, node.end, '', `${OPERAND}void 0,ªc,1).ª`);
+          else {
+            wrap(node.start, node.end, '', `${OPERAND}void 0,ªc,1).ª`);
+            bare = node.end;
+          }
         }
         break;
       case 'ReturnStatement': {
@@ -402,7 +403,8 @@ export function collectAsyncContextWraps(
             returned(node, argument, ',ªc).ª');
           } else if (!neverThenable(argument)) returned(node, argument, ').ª');
         }
-        break;
+        ended(node, scope);
+        return;
       }
       case 'TryStatement': {
         const block = node.block as Node;
@@ -435,7 +437,9 @@ export function collectAsyncContextWraps(
           suspend(scope);
           wrap(node.start, node.end, '', `;using ${guarded()};`);
         }
-        break;
+        if (node === head) break;
+        ended(node, scope);
+        return;
       case 'ArrayExpression':
         for (const element of node.elements as (Node | null)[]) {
           if (element?.type === 'SpreadElement') iterable = element.argument;
@@ -458,11 +462,25 @@ export function collectAsyncContextWraps(
         return;
       }
     }
+    children(node, scope);
+  }
+
+  function children(node: Node, scope: Scope): void {
     for (const key in node) {
       if (key !== 'type' && key !== 'start' && key !== 'end' && hasOwn(node, key)) {
         walk(node[key], scope);
       }
     }
+  }
+
+  /** A statement: one that a line's end closed after a bare `yield` is not closed after the helper. */
+  function ended(node: Node, scope: Scope): void {
+    const at = wraps.length;
+    const { start, end } = node;
+    if (scope.async && scope.generator) wraps.push({ start, end, open: '', close: '' });
+    children(node, scope);
+    if (scope.async && scope.generator && bare === end)
+      wraps[at] = { start, end, open: '', close: '/*ª*/;' };
   }
 
   /** The state set right at a block's start: after an empty one the function goes on too. */

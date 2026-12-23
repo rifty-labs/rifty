@@ -61,7 +61,7 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | Kept in | Given by | Resumed or called in a way rifty does not see |
 |---|---|---|
 | a function suspended at an `await`, `for await`, `await using` | itself, at the suspension | none: only the engine resumes it |
-| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store: a method taken off the prototype before the first read of `AsyncLocalStorage`, its call queued behind another; the `then` of a lazy value in a queued `return()` |
+| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store: a method taken off the prototype before the first read of `AsyncLocalStorage` (its caller has none after the call either); the `then` of a lazy value in a queued `return()` |
 | a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
 | a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
 | an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |

@@ -3,7 +3,8 @@
 Each program runs in fresh realms of one V8, as it is and rewritten (`rewriteScript`, ADR-0636), the
 latter without and with an active store; what it prints must be the same, and no frame may be left
 between jobs. The syntax tree of the rewritten text less the insertions must be the source's
-(`tree.ts`): text alone does not show a line the insertion joined to the one before it. Opt-in
+(`tree.ts`, itself tested in
+`async-context-rewrite-tree.test.ts`): text alone does not show a line the insertion joined to the one before it. Opt-in
 (about a minute):
 
     RIFTY_ASYNC_CONTEXT_DIFFERENTIAL=1 pnpm exec vitest run --project integration tests/integration/async-context-rewrite.opt-in.test.ts

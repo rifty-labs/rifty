@@ -13,6 +13,15 @@ const c: ParityCase = {
     show('twice', async () => { await 1; function g() { return 1; } function g() { return 2; } return g(); });
     show('var', async () => { await 1; function g() { return 1; } var g; return g(); });
     const all = async (it) => { const out = []; for await (const x of it) out.push(x); return out.join(); };
+    show('names that end in yield', () => all((async function* () {
+      for (const crop_yield of [42]) yield crop_yield;
+      for await (const crop_yield of [43]) yield crop_yield;
+      for (var my_yield in { a: 1 }) yield my_yield;
+      const last = my_yield
+      yield last
+    })()));
+    show('text', async () => String(async function* () { if (1) yield
+      [1].map(String) }));
     show('yield, an array below', () => all((async function* () {
       yield
       [1, 2].forEach((n) => console.log('below', n))

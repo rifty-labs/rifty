@@ -27,6 +27,7 @@ const INSERTED = new RegExp(
     LEAVE,
     `;?${STATE}\\/\\*ª\\*\\/`,
     '\\{\\/\\*ª\\*\\/(?:try(?:\\{\\/\\*ª\\*\\/)?)?',
+    '\\/\\*ª\\*\\/;',
     'ª\\.t\\((PromisePrototypeThen)\\)',
   ]
     .join('|')
