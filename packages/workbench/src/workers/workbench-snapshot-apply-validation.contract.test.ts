@@ -45,21 +45,23 @@ let frozenApplication: SavedSnapshotFixture;
 /** The COI owner's projection of the no-COI-produced lightningcss fact: same pins, COI recipe id. */
 function coiProjection(lockfile: string): unknown {
   const lock = JSON.parse(lockfile) as {
-    packages: Record<string, Record<string, unknown>>;
-    rifty: { shadowSubstitutions: { applied: Record<string, unknown>[] } };
+    rifty: {
+      packages: Record<string, Record<string, unknown>>;
+      shadowSubstitutions: { applied: Record<string, unknown>[] };
+    };
   };
   const coi = 'rifty.shadow-substitution.lightningcss.wasm.v1';
   return {
     ...lock,
-    packages: {
-      ...lock.packages,
-      'node_modules/lightningcss': {
-        ...lock.packages['node_modules/lightningcss'],
-        riftyShadowRecipe: coi,
-      },
-    },
     rifty: {
       ...lock.rifty,
+      packages: {
+        ...lock.rifty.packages,
+        'node_modules/lightningcss': {
+          ...lock.rifty.packages['node_modules/lightningcss'],
+          riftyShadowRecipe: coi,
+        },
+      },
       shadowSubstitutions: {
         ...lock.rifty.shadowSubstitutions,
         applied: lock.rifty.shadowSubstitutions.applied.map((fact) => ({

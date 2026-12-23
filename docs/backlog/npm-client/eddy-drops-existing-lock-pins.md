@@ -20,6 +20,12 @@ Found reviewing PR #667 (2026-12-08):
 
 ADR-0182 targets the cold no-lockfile run; `installer.ts` runs Eddy whenever no covering lock exists (`installer-lockfile.test.ts` asserts the attempt on a drifted lock); no row asserts what an adopted bundle does to the lock's still-valid pins. `npm install <name>` sets `updateNames`, which skips Eddy when a lock exists; only a package.json edit plus bare `npm install` reaches it.
 
+PR #1016, round 3 (2026-12-23), after ADR-0639: `plain` locked at 1.0.0 under `^1.0.0` moves to 1.1.0
+when another dependency is added. The bundle carries no `peerDependenciesMeta`, so real `npm ci`
+refuses the lock when a new package has an optional peer (`Missing: zod`); without Eddy it takes it.
+Option (a) reds at least two rows of `installer-lockfile.test.ts` ("re-resolves only a transitive range-drifted
+lock entry", "does not call an override-drifted lock zero-network").
+
 ## Question
 
 Which behaviour for a lock that Eddy cannot fully replay?

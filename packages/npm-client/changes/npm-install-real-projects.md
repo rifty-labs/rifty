@@ -6,3 +6,6 @@
 - A locked package that `node_modules` does not have owns no launcher (`npm-client.bin-collision-reify`).
 - **Lock format:** an install over an existing lock keeps `packages` as npm writes it; the substitutes rifty installs (`esbuild-wasm`, `@rollup/wasm-node`, …) are in the new `rifty.packages`. Locks with them inside `packages` still install and move over with their first change. An older rifty refuses the new form with `EBROKENLOCK`. ADR-0639.
 - A lock that matches `package.json` outranks Eddy also when it lacks only a substitute or companion of rifty's.
+- An upgraded package no longer leaves its old version nested under the packages that depend on it when they accept the new one (`webpack` under `webpack-cli`); npm keeps one copy.
+- A lock with packages bundled in a tarball (`inBundle`: Tailwind 4) installs; it was refused with `EBROKENLOCK … missing resolved`.
+- Two versions of a substituted package (`vite` and `tsx` with different esbuild) stay where the lock has them.

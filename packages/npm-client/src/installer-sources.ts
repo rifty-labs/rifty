@@ -158,8 +158,13 @@ function createIncrementalSource(
       async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
         if (useRegistry(name, range, ctx)) {
           metadataUsed = true;
-          const pin = lockedTriggerPin(lockfile, name, range, ctx, opts);
-          return await registry.resolve(name, range, ctx, onSelection, pin);
+          const version = lockedTriggerPin(lockfile, name, range, ctx, opts);
+          const pin = await registry.resolve(name, range, ctx, onSelection, version);
+          // A substitute goes beside the package the lock has it for.
+          const covered = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.installPath;
+          return covered !== undefined && coveredPaths.has(covered)
+            ? { ...pin, installPath: covered.slice(0, -name.length) + pin.name }
+            : pin;
         }
         return await locked.resolve(name, range, ctx, onSelection);
       },
@@ -318,6 +323,9 @@ function createLockfileSource(
         installPath,
       );
       const dependencies = requiredDependencyEdges(declaredDependencies, optionalDependencies);
+      const bundled = Object.keys(declaredDependencies).filter(
+        (dep) => pinnedEntryForParent(lockfile, dep, installPath)?.entry.inBundle,
+      );
       const cpu = lockfileStringArray(entry.cpu, 'cpu', effectiveName, installPath);
       const os = lockfileStringArray(entry.os, 'os', effectiveName, installPath);
       if (!override) assertNativeSupported(registryName, entry.version, { cpu, os }, installPath);
@@ -398,6 +406,7 @@ function createLockfileSource(
         peerDependencies,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
+        ...(bundled.length === 0 ? {} : { bundled }),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),
         installPath,

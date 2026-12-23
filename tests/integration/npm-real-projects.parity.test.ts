@@ -75,6 +75,25 @@ const PUBLISHED: readonly Published[] = [
       peerDependencies: { peered: `^${version}` },
     },
   ]),
+  ...['1.0.0', '2.0.0'].flatMap((version): Published[] => [
+    { name: 'platformed', version, optionalDependencies: { 'platformed-aix': version } },
+    { name: 'platformed-aix', version, os: ['aix'] },
+    { name: 'aliaser', version, optionalDependencies: { ali: 'npm:plain@1.0.0' } },
+  ]),
+  {
+    name: 'bundler',
+    version: '1.0.0',
+    dependencies: { plain: '^1.0.0', peered: '1.0.0' },
+    bundleDependencies: ['plain'],
+  } as Published,
+  { name: 'loose', version: '1.0.0', dependencies: { plain: '^1.0.0' } },
+  { name: 'loose-peer', version: '1.0.0', peerDependencies: { plain: '^1.0.0' } },
+  { name: 'middle', version: '1.0.0', dependencies: { 'maybe-peer': '1.0.0' } },
+  { name: 'middle', version: '2.0.0' },
+  { name: 'outer', version: '1.0.0', dependencies: { middle: '1.0.0' } },
+  { name: 'maybe-peer', version: '2.0.0' },
+  { name: 'uses-a', version: '1.0.0', dependencies: { esbuild: '0.28.0' } },
+  { name: 'uses-b', version: '1.0.0', dependencies: { esbuild: '0.25.12' } },
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
@@ -857,6 +876,155 @@ it('npm install <name> moves dev and optional marks in the lock as npm does', as
   expect(node.packages['node_modules/plain'].dev).toBeUndefined();
   expect(node.packages['node_modules/scripted'].devOptional).toBe(true);
   expect(JSON.parse(ours.lock as string)).toEqual(node);
+});
+
+const one = '1.0.0';
+/** What `package.json` was when npm wrote the lock, and what it is at the install compared. */
+const MOVED_ON: readonly (readonly [string, object, object])[] = [
+  [
+    'an override over a nested copy',
+    { dependencies: { outer: one, middle: '2.0.0' } },
+    { dependencies: { outer: one, middle: '2.0.0' }, overrides: { middle: '2.0.0' } },
+  ],
+  [
+    'a package in devDependencies and peerDependencies',
+    { devDependencies: { plain: one }, peerDependencies: { plain: one } },
+    {
+      devDependencies: { plain: one },
+      peerDependencies: { plain: one },
+      dependencies: { scripted: one },
+    },
+  ],
+  [
+    'a dev package becomes an optional peer of a dependency',
+    { devDependencies: { scripted: one } },
+    { devDependencies: { scripted: one }, dependencies: { 'maybe-peer': one } },
+  ],
+  [
+    'a package leaves package.json and stays as a peer',
+    { dependencies: { 'peered-dom': one, peered: one } },
+    { dependencies: { 'peered-dom': one } },
+  ],
+  [
+    'an install beside an override of a skipped platform package',
+    { dependencies: { platformed: one }, overrides: { 'platformed-aix': '2.0.0' } },
+    {
+      dependencies: { platformed: one, scripted: one },
+      overrides: { 'platformed-aix': '2.0.0' },
+    },
+  ],
+  [
+    'an upgrade of a package with an optional alias',
+    { dependencies: { aliaser: one } },
+    { dependencies: { aliaser: '2.0.0' } },
+  ],
+  [
+    'an upgrade of a package others have as a peer',
+    { dependencies: { 'loose-peer': one, plain: one } },
+    { dependencies: { 'loose-peer': one, plain: '1.1.0' } },
+  ],
+  [
+    'an upgrade of a package others depend on',
+    { dependencies: { loose: one, plain: one } },
+    { dependencies: { loose: one, plain: '1.1.0' } },
+  ],
+];
+
+it.each(MOVED_ON)(
+  'npm install after %s writes the lock npm writes',
+  async (_name, before, after) => {
+    const { lock } = await npm(
+      { 'package.json': manifest(before) },
+      'npm install --ignore-scripts',
+    );
+    const files = { 'package.json': manifest(after), 'package-lock.json': lock as string };
+    const node = await npm(files, 'npm install --ignore-scripts');
+    expect(node.lock, node.output).not.toBe(lock);
+    const ours = await rifty(files, 'npm install --ignore-scripts');
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(node.installed);
+    expect(JSON.parse(ours.lock as string).packages).toEqual(
+      JSON.parse(node.lock as string).packages,
+    );
+    const again = await rifty(
+      { ...files, 'package-lock.json': ours.lock as string },
+      'npm ci --ignore-scripts',
+    );
+    expect(again.ok, again.output).toBe(true);
+  },
+);
+
+it("a package that moves keeps npm's record of its optional peers", async () => {
+  const dependencies = { outer: one, 'maybe-peer': '2.0.0' };
+  const before = manifest({ dependencies });
+  const { lock } = await npm({ 'package.json': before }, 'npm install');
+  expect(lock).toContain('node_modules/middle/node_modules/maybe-peer');
+  const files = { 'package.json': before, 'package-lock.json': lock as string };
+  const ours = await rifty(files, 'npm install middle@2');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(ours.lock).toContain('node_modules/outer/node_modules/middle/node_modules/maybe-peer');
+  // Real npm asks for a peer the lock does not call optional.
+  const project = { 'package.json': JSON.stringify(ours.manifest), 'package-lock.json': ours.lock };
+  const real = await npm(project as Files, 'npm ci');
+  expect(real.ok, real.output).toBe(true);
+});
+
+it('an upgraded package leaves no lock entry of its old platform package', async () => {
+  const before = manifest({ dependencies: { platformed: one } });
+  const { lock } = await npm({ 'package.json': before }, 'npm install');
+  expect(JSON.parse(lock as string).packages).toHaveProperty(['node_modules/platformed-aix']);
+  const files = { 'package.json': before, 'package-lock.json': lock as string };
+  const ours = await rifty(files, 'npm install platformed@2');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(Object.keys(JSON.parse(ours.lock as string).packages)).toEqual([
+    '',
+    'node_modules/platformed',
+  ]);
+  const again = await rifty(
+    { 'package.json': JSON.stringify(ours.manifest), 'package-lock.json': ours.lock as string },
+    'npm ci',
+  );
+  expect(again.ok, again.output).toBe(true);
+});
+
+it("two versions of a substituted package stay where npm's lock has them", async () => {
+  const packageJson = manifest({ dependencies: { 'uses-b': one, 'uses-a': one } });
+  const { lock } = await npm({ 'package.json': packageJson }, 'npm install --ignore-scripts');
+  const { packages } = JSON.parse(lock as string);
+  expect(packages['node_modules/esbuild'].version).toBe('0.28.0');
+  const files = { 'package.json': packageJson, 'package-lock.json': lock as string };
+  for (const line of ['npm install --ignore-scripts', 'npm ci --ignore-scripts']) {
+    const ours = await rifty(files, line, {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    const written = JSON.parse(ours.lock as string);
+    expect(written.packages, line).toEqual(packages);
+    expect(ours.entries['node_modules/esbuild']).toMatchObject({ version: '0.28.0' });
+    expect(written.rifty.packages['node_modules/uses-b/node_modules/esbuild'].version).toBe(
+      '0.25.12',
+    );
+  }
+});
+
+it('a lock with bundled packages installs them from the tarball of their owner', async () => {
+  const packageJson = manifest({ dependencies: { bundler: one, plain: one } });
+  const { lock } = await npm({ 'package.json': packageJson }, 'npm install');
+  const bundled = 'node_modules/bundler/node_modules/plain';
+  expect(JSON.parse(lock as string).packages[bundled]).toMatchObject({ inBundle: true });
+  const files = { 'package.json': packageJson, 'package-lock.json': lock as string };
+  for (const line of ['npm install', 'npm ci']) {
+    const ours = await rifty(files, line);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual([
+      'node_modules/bundler',
+      'node_modules/peered',
+      'node_modules/plain',
+    ]);
+    expect(ours.lock).toBe(lock);
+  }
+  const node = await npm(files, 'npm install scripted --ignore-scripts');
+  const ours = await rifty(files, 'npm install scripted --ignore-scripts');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(JSON.parse(ours.lock as string)).toEqual(JSON.parse(node.lock as string));
 });
 
 it('npm ci that records a recipe adds nothing to the lock but its `rifty`', async () => {

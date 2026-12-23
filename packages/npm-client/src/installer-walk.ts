@@ -95,10 +95,12 @@ export interface ResolvedPin {
    * parent's edges or the replay coverage gate refuses the written lock. */
   readonly optionalDependencies: Record<string, string>;
   readonly hasInstallScript?: true;
+  /** Dependencies a lock records inside the tarball. */
+  readonly bundled?: readonly string[];
   readonly cpu?: string[];
   readonly os?: string[];
-  /** Preferred recorded install path (lockfile-source only). The mixed walk
-   *  may relocate it when another identity owns that path. */
+  /** Preferred recorded install path. The mixed walk may relocate it when another identity owns
+   *  that path. */
   readonly installPath?: string;
   readonly shadow?: Readonly<{
     recipe: BuiltinShadowSubstitutionRecipe;
@@ -337,7 +339,7 @@ export async function walkAndPin(
       pin.shadow?.recipe.acquisition.kind === 'registry'
         ? ((pin.shadow.recipe.acquisition.dependencyProjection ?? pin.shadow.projection)
             ?.bundledDependencies ?? [])
-        : [];
+        : (pin.bundled ?? []);
     return Object.entries(dependencies).filter(([name]) => !bundled.includes(name));
   }
 
@@ -420,17 +422,18 @@ export async function walkAndPin(
         pin.installPath === undefined
           ? undefined
           : translateRecordedInstallPath(pin.installPath, ctx.lockfilePathTranslations);
+      let answered = false;
       if (installPath === undefined) {
         installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
       } else {
         const preferredIdentity = scheduled.get(installPath)?.identity;
         const flat =
           installPath === `node_modules/${pin.name}` ? flatByName.get(pin.name) : undefined;
-        if (
-          (preferredIdentity !== undefined && preferredIdentity !== key) ||
-          (flat !== undefined && flat.identity !== key)
-        ) {
-          installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
+        const taken = flat !== undefined && flat.identity !== key;
+        // npm keeps no old copy where the package that took its slot answers this edge too.
+        answered = taken && pin.name === name && matchesRange(flat.version, range);
+        if ((preferredIdentity !== undefined && preferredIdentity !== key) || taken) {
+          if (!answered) installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
         }
       }
       // Record the flat slot so a later live-source visit honours first-wins.
@@ -440,7 +443,7 @@ export async function walkAndPin(
       if (optional === null) requiredDemandPaths.add(installPath);
       const scheduledPackage = scheduled.get(installPath);
       if (scheduledPackage !== undefined) {
-        if (scheduledPackage.identity !== key) {
+        if (!answered && scheduledPackage.identity !== key) {
           throw Object.assign(
             new Error(
               `EINSTALLPATHCONFLICT: '${installPath}' was assigned to two different package identities`,
@@ -452,6 +455,7 @@ export async function walkAndPin(
         // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
         return;
       }
+      if (answered) return;
       scheduled.set(installPath, { identity: key, ordinaryBinDemand });
       const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 

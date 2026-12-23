@@ -32,29 +32,30 @@ export function translateRecordedInstallPath(
 
 type EdgeKind = 'dev' | 'optional' | 'peer';
 
-/** Paths the lock's own edges reach from the project, as npm walks them; `skipping` leaves out the
- * edges of those kinds. Bundled copies are reached with their owner. */
+/** Paths the lock's own edges reach from the project, as npm walks them, but for the edges
+ * `skips` names. Bundled copies are reached with their owner. */
 function reachableLockfilePaths(
   lockfile: Lockfile,
-  skipping: readonly EdgeKind[] = [],
+  skips: (kinds: readonly EdgeKind[], parentPath: string, range: string, hit: string) => boolean,
 ): ReadonlySet<string> {
   const reached = new Set(['']);
   for (const parentPath of reached) {
     const entry = lockfile.packages[parentPath];
     if (entry === undefined) continue;
-    const kinds = new Map<string, readonly EdgeKind[]>();
-    for (const name of Object.keys(entry.devDependencies ?? {})) kinds.set(name, ['dev']);
-    for (const name of Object.keys(entry.peerDependencies ?? {}))
-      kinds.set(
-        name,
-        entry.peerDependenciesMeta?.[name]?.optional ? ['peer', 'optional'] : ['peer'],
-      );
-    for (const name of Object.keys(entry.dependencies ?? {})) kinds.set(name, []);
-    for (const name of Object.keys(entry.optionalDependencies ?? {})) kinds.set(name, ['optional']);
-    for (const [name, edge] of kinds) {
-      if (edge.some((kind) => skipping.includes(kind))) continue;
-      const hit = pinnedEntryForParent(lockfile, name, parentPath);
-      if (hit !== undefined) reached.add(hit.installPath);
+    const edges = new Map<string, readonly [string, readonly EdgeKind[]]>();
+    const add = (map: Readonly<Record<string, string>> | undefined, ...kinds: EdgeKind[]) => {
+      for (const [name, range] of Object.entries(map ?? {})) edges.set(name, [range, kinds]);
+    };
+    // npm's order: the last map to name a package wins.
+    add(entry.peerDependencies, 'peer');
+    for (const [name, { optional }] of Object.entries(entry.peerDependenciesMeta ?? {}))
+      if (optional && edges.has(name)) edges.set(name, [edges.get(name)![0], ['peer', 'optional']]);
+    add(entry.dependencies);
+    add(entry.optionalDependencies, 'optional');
+    add(entry.devDependencies, 'dev');
+    for (const [name, [range, kinds]] of edges) {
+      const hit = pinnedEntryForParent(lockfile, name, parentPath)?.installPath;
+      if (hit !== undefined && !skips(kinds, parentPath, range, hit)) reached.add(hit);
     }
   }
   return reached;
@@ -65,7 +66,7 @@ export function assertLockfileReplayCoverage(
   lockfile: Lockfile,
   installedPaths: ReadonlySet<string>,
 ): void {
-  const reachable = reachableLockfilePaths(lockfile);
+  const reachable = reachableLockfilePaths(lockfile, () => false);
   const unreachedEntries = Object.entries(lockfile.packages)
     .filter(
       ([path, entry]) =>
@@ -124,6 +125,11 @@ export function updateSourceLockfile(
     const covered = coveredPaths.has(path);
     // A plain redirect (bcrypt) is planned anew each time; a recipe's trace needs its entry.
     if (path === '' || (covered && !entry.riftyShadowRecipe)) continue;
+    for (const name of Object.keys(covered ? {} : (entry.dependencies ?? {}))) {
+      const nested = `${path}/node_modules/${name}`;
+      const hit = pinnedEntryForParent(installed, name, path)?.installPath;
+      if (hit && hit !== nested && !packages[nested]?.inBundle) delete packages[nested];
+    }
     if (before && (covered || samePackage(before, entry))) {
       // A recipe installs the package without the optional ones npm records.
       if (
@@ -135,24 +141,25 @@ export function updateSourceLockfile(
     }
     packages[path] = withNpmFacts(
       entry,
-      manifestOf(entry.name ?? lockfilePathBareName(path), entry.version),
+      manifestOf(entry.name ?? lockfilePathBareName(path), entry.version) ??
+        // A package that only moved keeps what npm recorded of it.
+        (Object.values(source.packages).find(
+          ({ resolved }) => resolved && resolved === entry.resolved,
+        ) as Partial<VersionManifest> | undefined),
     );
-    for (const [name, range] of Object.entries({
-      ...entry.optionalDependencies,
-      ...entry.dependencies,
-    })) {
-      // The old copy stays only as a skipped optional's record.
-      const nested = `${path}/node_modules/${name}`;
-      const pin = installed.packages[nested] ? undefined : packages[nested]?.version;
-      if (pin && (entry.dependencies?.[name] !== undefined || !matchesRange(pin, range)))
-        delete packages[nested];
-    }
   }
   const lockfile = { ...source, packages };
-  const reachable = reachableLockfilePaths(lockfile);
-  const changed = Object.keys(packages).some(
-    (path) => reachable.has(path) && packages[path] !== source.packages[path],
-  );
+  // An old version of an optional package skipped here is no record of the one its upgraded parent
+  // names.
+  const isStale = (kinds: readonly EdgeKind[], parent: string, range: string, hit: string) =>
+    kinds.includes('optional') &&
+    packages[parent] !== source.packages[parent] &&
+    !Object.hasOwn(installed.packages, hit) &&
+    !matchesRange(packages[hit]!.version, range);
+  const reachable = reachableLockfilePaths(lockfile, isStale);
+  const changed =
+    Object.keys(source.packages).some((path) => !(path in packages)) ||
+    [...reachable].some((path) => packages[path] !== source.packages[path]);
   for (const [path, entry] of Object.entries(installed.packages)) {
     if (!(path in packages) || reachable.has(path)) continue;
     // A lock an earlier rifty wrote has it here until the lock changes.
@@ -166,11 +173,11 @@ export function updateSourceLockfile(
   ) as Lockfile['rifty'];
   if (!changed) return asWritten({ ...source, packages, rifty });
 
-  const without = (...kinds: EdgeKind[]) => reachableLockfilePaths(lockfile, kinds);
+  const without = (...skipped: EdgeKind[]) =>
+    reachableLockfilePaths(lockfile, (kinds) => kinds.some((kind) => skipped.includes(kind)));
   const [notDev, notOptional, notPeer] = [without('dev'), without('optional'), without('peer')];
   const production = without('dev', 'optional');
   for (const [path, entry] of Object.entries(packages)) {
-    if (installed.packages[path]?.inBundle) continue;
     if (!reachable.has(path)) {
       if (!Object.hasOwn(installed.packages, path)) delete packages[path];
       continue;
@@ -184,7 +191,8 @@ export function updateSourceLockfile(
       peer: !notPeer.has(path) || undefined,
     };
   }
-  return asWritten({ ...lockfile, version, rifty });
+  const sorted = Object.entries(packages).sort(([a], [b]) => a.localeCompare(b, 'en'));
+  return asWritten({ ...source, packages: Object.fromEntries(sorted), version, rifty });
 }
 
 /** A field set to `undefined` above is an absent one. */
@@ -203,7 +211,10 @@ function samePackage(before: LockfileEntry, entry: LockfileEntry): boolean {
 }
 
 /** What npm records of a package beside the facts rifty resolves by. */
-function withNpmFacts(entry: LockfileEntry, manifest: VersionManifest | undefined): LockfileEntry {
+function withNpmFacts(
+  entry: LockfileEntry,
+  manifest: Partial<VersionManifest> | undefined,
+): LockfileEntry {
   const { license, engines, deprecated, libc, peerDependenciesMeta } = manifest ?? {};
   const funding =
     typeof manifest?.funding === 'string' ? { url: manifest.funding } : manifest?.funding;

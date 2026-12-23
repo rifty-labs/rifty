@@ -27,7 +27,11 @@ Oracle: npm 11.21.3 leaves a lock untouched on `npm install` when package.json m
 - **`npm ci`** writes only a recipe the lock does not name.
 - **The lock outranks Eddy.** A lock that covers the request preempts a fresh bundle also where only
   rifty's own substitute or companion is missing. Eddy resolves from the dependency set and has no
-  request by lock, so it cannot serve that lock's versions. Extends the trigger-pin rule of ADR-0361.
+  request by lock, so it cannot serve that lock's versions. Extends the trigger-pin rule of ADR-0361;
+  replaces "Eddy is asked for a missing companion" of ADR-0399. Any other uncovered edge still goes to
+  Eddy: `backlog/npm-client/eddy-drops-existing-lock-pins.md`.
+- **A substitute sits where the lock has its package**: with two esbuild versions each stays under
+  the parent npm gave it.
 - **Fresh lock (no lock on disk): as before.** Eddy hashes and serves that form; there is no npm
   record to protect.
 
