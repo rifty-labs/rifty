@@ -45,6 +45,8 @@ const LEVELS = [
   ['*', '/', '%'],
 ] as const;
 const ASSIGN = /^(?:[*/%+\-&^|]|<<|>>)?=(?!=)/u;
+/** `5--n`: no minus and a sign, an error. */
+const STEP = /^(?:\+\+|--)\s*[a-zA-Z_]/u;
 const OPERATOR = /^(?:<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%<>&^|])/u;
 
 export function evaluate(text: string, bash: boolean, variables: Variables, depth = 0): bigint {
@@ -70,7 +72,7 @@ class Evaluation {
       if (!this.bash) this.fail('expecting EOF');
       if (this.rest.startsWith('=')) this.fail('attempted assignment to non-variable');
       this.fail(
-        /^[\w()]/u.test(this.rest)
+        /^[\w()]/u.test(this.rest) || STEP.test(this.rest)
           ? 'arithmetic syntax error in expression'
           : 'arithmetic syntax error: invalid arithmetic operator',
       );
@@ -148,6 +150,7 @@ class Evaluation {
     for (;;) {
       const op = OPERATOR.exec(this.rest)?.[0];
       if (op === undefined || !operators.includes(op) || ASSIGN.test(this.rest)) return left;
+      if (this.bash && STEP.test(this.rest)) return left;
       this.advance(op.length);
       if (op === '&&' || op === '||') {
         const right = this.binary(level + 1, live && (left !== 0n) === (op === '&&'));
