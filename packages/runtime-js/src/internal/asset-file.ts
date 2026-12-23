@@ -20,9 +20,10 @@ const HostXhr = typeof XMLHttpRequest === 'function' ? XMLHttpRequest : undefine
 const readNodeFile = ((): ReadFile | undefined => {
   if (typeof process === 'undefined') return undefined;
   const { getBuiltinModule } = process as unknown as {
-    getBuiltinModule?: (id: string) => { readFileSync: ReadFile };
+    getBuiltinModule?: (id: string) => { readFileSync: ReadFile } | undefined;
   };
-  return getBuiltinModule?.('node:fs').readFileSync;
+  // unenv's `process` in a browser bundle has the method; it answers undefined.
+  return getBuiltinModule?.('node:fs')?.readFileSync;
 })();
 const HostURL = URL;
 /** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
