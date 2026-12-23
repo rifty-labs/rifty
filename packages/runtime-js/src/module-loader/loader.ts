@@ -490,8 +490,11 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = (specifier: string): string =>
-      resolver.resolve(specifier, { fromFile: from, esm: false }).id;
+    req.resolve = (specifier: string): string => {
+      const { id } = resolver.resolve(specifier, { fromFile: from, esm: false });
+      // Node answers a builtin's request as written; only the resolver's own ids are prefixed.
+      return id === `node:${specifier}` ? specifier : id;
+    };
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.

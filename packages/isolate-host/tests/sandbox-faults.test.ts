@@ -718,7 +718,7 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
         "require('fs').writeFileSync('w', '1'); setTimeout(() => require('vm').runInThisContext(\"import('./x.js')\"), 5)",
       'x.js': 'module.exports = 7',
     },
-    'a passed Function (ADR-0630)': {
+    'a passed Function (ADR-0641)': {
       'i.js':
         "require('fs').writeFileSync('w', '1'); const F = Function; new F(\"return import('./x.js')\")()",
       'x.js': 'module.exports = 7',

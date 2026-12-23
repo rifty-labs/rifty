@@ -1,6 +1,6 @@
 /**
  * The engine's own `Function`. Once a guest loads, `globalThis.Function` is rifty's
- * (`module-loader/realm-function.ts`, ADR-0630), and the guest may replace that one: code rifty
+ * (`module-loader/realm-function.ts`, ADR-0641), and the guest may replace that one: code rifty
  * compiles takes this. A second runtime-js copy in the realm finds the first copy's record.
  */
 export interface RealmFunctionRecord {

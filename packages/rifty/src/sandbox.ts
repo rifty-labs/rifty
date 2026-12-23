@@ -129,10 +129,7 @@ export interface SandboxResidentBin {
   readonly previewUrl: string;
 }
 
-export interface SandboxStartBinInput {
-  readonly cwd: string;
-  readonly binPath: string;
-  readonly args: readonly string[];
+export interface SandboxStartBinInput extends ToolchainRunBinRequest {
   readonly port: number;
 }
 
@@ -148,6 +145,7 @@ export interface SandboxToolchain {
   /** Explicitly validate/apply the published producer archive; default conflicts reject. */
   applySnapshot(input: SandboxApplySnapshotInput): Promise<void>;
   runBin(input: ToolchainRunBinRequest): Promise<{ readonly exitCode: number }>;
+  /** Rejects with `SandboxResidentExitError` if the bin ends before it listens (README). */
   startBin(input: SandboxStartBinInput): Promise<SandboxResidentBin>;
 }
 
