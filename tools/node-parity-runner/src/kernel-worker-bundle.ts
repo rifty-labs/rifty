@@ -59,6 +59,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   'packages/net/src/sqlite/engine.ts': 'import.meta.url',
   // `new URL('./node-crypto.wasm', import.meta.url)` — the wasm beside it.
   'packages/runtime-js/src/node-crypto/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/zlib-engine/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',
 };

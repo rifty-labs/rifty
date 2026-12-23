@@ -1,0 +1,1 @@
+- The no-COI SDK starts with 35 KB (gzipped) less: `zlib.wasm` is read by a program's first compression. Serve it with `node-crypto.wasm`; README names the one step for the Vite 5 and 7 dev servers.

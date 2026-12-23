@@ -128,7 +128,7 @@ test('a file the host does not serve fails the call by its URL; the next program
   const missing = await run(page, 'node missing.cjs');
   expect(missing).toMatchObject({ exitCode: 0 });
   expect(missing.stdout).toMatch(
-    /^rifty: node:crypto could not load http:\S+\/node-crypto\.wasm: HTTP 404\n64\n$/u,
+    /^rifty: node:crypto could not load node-crypto\.wasm \(http:\S+\/node-crypto\.wasm\): HTTP 404\. .*\n64\n$/u,
   );
   await page.context().unroute(ASSET);
   expect(await run(page, 'node sign.cjs')).toMatchObject({

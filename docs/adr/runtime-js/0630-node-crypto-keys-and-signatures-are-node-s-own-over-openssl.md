@@ -84,3 +84,8 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
 - Host files of `node-crypto.wasm` are the embedder's to serve, as `quickjs.wasm` is (README).
 - Order of the rest: password hashing, HKDF, key generation and ciphers; then DH/ECDH, `publicEncrypt`,
   hash streams and names; the isolate guest.
+
+## Corrections
+
+- 2026-12-23 — §5 `__RIFTY_NODE_CRYPTO_WASM_URL`: replaced before any release by `__RIFTY_ASSETS_URL`, the
+  directory of every file read on first use; the reader and its failure text are shared (ADR-0640).

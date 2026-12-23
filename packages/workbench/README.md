@@ -40,9 +40,9 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `node-crypto.wasm` sibling, read by a
-program's first `node:crypto` key or signature (0.7 MB gzipped; a call without it
-fails naming its URL). Copy one complete package build and do not serve these
+sibling, and every worker its unhashed `zlib.wasm` and `node-crypto.wasm` siblings, read by a
+program's or a git commit's first compression (35 KB gzipped) and first `node:crypto` key or signature (0.7 MB
+gzipped; a call without its file fails naming it, its URL and what to do). Copy one complete package build and do not serve these
 unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
 No host Worker/SW bundling or builtin aliases.
@@ -71,11 +71,11 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). `node-crypto.wasm` needs a step only where your bundler does not emit
-`new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the dev servers of
-Vite 5 and 7 do not for a pre-bundled worker): serve
-`@riftydev/runtime-js/node-crypto.wasm` beside the emitted worker files, or set
-`globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in the worker to its URL (ADR-0630). In the rifty source repository (not inside the npm tarball),
+(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`) need a step only where your bundler
+does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
+dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
+copy every `.wasm` of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+`globalThis.__RIFTY_ASSETS_URL` in the worker to the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`, and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
