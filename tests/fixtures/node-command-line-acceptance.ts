@@ -36,13 +36,18 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
 };
 
 const SOURCE_MAPS = 'rifty: --enable-source-maps: stack traces are not mapped yet';
-/** Lines that ask for a diagnostic rifty does not give: Node's result, and these lines told. */
+/** Lines that ask for what a program runs without: Node's result, and these lines told. */
 export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map([
   ['NODE_OPTIONS="--max-old-space-size=4096 --enable-source-maps" node app.js', [SOURCE_MAPS]],
   [
     'node --enable-source-maps --cpu-prof --cpu-prof-dir=prof app.js',
     [SOURCE_MAPS, 'rifty: --cpu-prof: no profile is written yet'],
   ],
+  [
+    'NODE_OPTIONS=--experimental-vm-modules node app.js',
+    ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented'],
+  ],
+  ['node --expose-gc app.js', ['rifty: --expose-gc: gc is not defined']],
   // The parent and its child.
   ['NODE_OPTIONS=--enable-source-maps node mapped.js', [SOURCE_MAPS, SOURCE_MAPS]],
 ]);

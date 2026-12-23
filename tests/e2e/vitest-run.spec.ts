@@ -322,11 +322,13 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
     await expectCeiling('vitest run --coverage', 'Not implemented: inspector/promises.Session');
     await expectCeiling(
       'vitest run --pool=vmThreads',
-      /Not implemented: [^\n]*experimental-vm-modules/u,
+      'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
+      'Not implemented: process.memoryUsage',
     );
     await expectCeiling(
       'vitest run --pool=vmForks',
-      /Not implemented: [^\n]*experimental-vm-modules/u,
+      'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented',
+      'Not implemented: process.memoryUsage',
     );
 
     const browserConfig = writeFile('vitest.config.ts', [

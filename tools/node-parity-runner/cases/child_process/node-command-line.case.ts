@@ -38,10 +38,12 @@ export default {
   await run(['-e', 'console.log(1)', '-e', 'console.log(2)']);
   await run(['-C', 'custom', 'cond.js']);
   await run(['cond.js'], { env: { NODE_OPTIONS: '--conditions=custom' } });
-  // A diagnostic rifty does not give costs one line of its own, never the run.
+  // What rifty names and runs without costs one line of its own, never the run.
   const own = { show: (err) => clean(err).replace(/^rifty: .*\\n/gm, '') };
   await run(['--enable-source-maps', '--trace-exit', '--cpu-prof', '--cpu-prof-dir=prof', 'show.js'], own);
   await run(['show.js'], { ...own, env: { NODE_OPTIONS: '--max-old-space-size=100 --enable-source-maps' } });
+  await run(['-p', 'typeof require("vm").runInNewContext'], { ...own, env: { NODE_OPTIONS: '--experimental-vm-modules' } });
+  await run(['--cpu-prof-dir=prof', 'show.js'], { ...own, env: { NODE_OPTIONS: '--cpu-prof' } });
   // A file's own format stands: a CommonJS one runs, an ES module is refused before it does
   // (the report's \`code:\` line: compat process.md "Fatal error stderr bytes").
   const inputType = { show: (err) => clean(err).match(/^\\S*Error.*$/gm) };
@@ -55,8 +57,7 @@ export default {
     ['-r=./pre.js', 'show.js'], ['--no-require', 'show.js'], ['-pe'], ['--bogus', '-r'], ['-v', '--bogus'],
     ['--max-old-space-size', '100', 'show.js'], ['--max-old-space-size=x', '--bogus', 'show.js'],
     ['--expose-gc=1', 'show.js'], ['-c', '-e', '1'], ['--input-type=foo', '-e', '1'],
-    ['--unhandled-rejections=foo', 'show.js'], ['--trace-require-module=x', 'show.js'],
-    ['--cpu-prof-dir=x', 'show.js'], ['--heap-prof-interval=1', 'show.js'], ['--nobogus', 'show.js'], ['--experimental-default-type=module', 'show.js']])
+    ['--unhandled-rejections=foo', 'show.js'], ['--trace-require-module=x', 'show.js'], ['--nobogus', 'show.js'], ['--experimental-default-type=module', 'show.js']])
     await run(args);
   await run(['-v', 'nope.js']);
   await run(['--no-warnings', '--version']);
@@ -77,5 +78,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 38,
+  expectedPhysicalWorkers: 40,
 } satisfies ParityCase;

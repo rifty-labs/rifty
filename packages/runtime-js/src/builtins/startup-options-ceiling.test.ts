@@ -139,7 +139,7 @@ afterEach(() => {
 describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', () => {
   it.each([
     [['--require', './pre.cjs', '--import', './hook.mjs'], '--import'],
-    [['--experimental-vm-modules'], '--experimental-vm-modules'],
+    [['--preserve-symlinks'], '--preserve-symlinks'],
   ])('names unsupported execArgv %j before allocating a thread', async (execArgv, token) => {
     const spawnWorker = kernelCapableRealm();
     const [thrown, after] = await withParentProcess(async () => [
@@ -171,11 +171,11 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     },
   );
 
-  it('tells the parent once of a diagnostic its Workers run without', async () => {
+  it('tells the parent once what its Workers run without', async () => {
     const spawnWorker = kernelCapableRealm();
     await withParentProcess(async (parent) => {
       const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
-      const env = { NODE_OPTIONS: '--trace-exit --enable-source-maps' };
+      const env = { NODE_OPTIONS: '--trace-exit --trace-tls --enable-source-maps' };
       for (const options of [{ execArgv: ['--enable-source-maps'] }, { env }, { env }])
         await workerError(() => new Worker('/worker.cjs', options));
       expect(told.mock.calls.map(([text]) => text)).toEqual([
@@ -250,10 +250,10 @@ describe('child_process.fork startup-option ceilings (ADR-0449)', () => {
   it('names an inherited parent flag it cannot carry', async () => {
     const spawn = vi.spyOn(globalProcessManager, 'spawn');
     const thrown = await withParentProcess((parent) => {
-      parent.execArgv.push('--expose-gc');
+      parent.execArgv.push('--preserve-symlinks');
       return forkError(() => fork('/child.cjs'));
     });
-    expect(thrown).toEqual(namedGap('node.option.--expose-gc'));
+    expect(thrown).toEqual(namedGap('node.option.--preserve-symlinks'));
     expect(spawn).not.toHaveBeenCalled();
   });
 

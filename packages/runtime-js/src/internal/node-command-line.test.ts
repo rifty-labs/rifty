@@ -93,17 +93,23 @@ it('names what it cannot deliver, and only where it is asked for', () => {
   expect(gap('--unhandled-rejections', 'warn')).toBe('--unhandled-rejections=warn');
   expect(gap('--dns-result-order=ipv4first')).toBeNull();
   expect(gap('--dns-result-order=ipv6first')).toBe('--dns-result-order=ipv6first');
+  for (const option of [
+    '--permission',
+    '--experimental-print-required-tla',
+    '--experimental-config-file=x',
+  ])
+    expect(gap(option)).toBe(option);
   expect(gap('--lite-mode')).toBe('--lite-mode');
   expect(gap('--random-seed=1')).toBe('--random-seed=1');
   expect(gap('--noexpose-gc')).toBeNull();
   expect(parseNodeCommandLine(['main.js'], '--import=./hook.mjs').gap).toBe('--import=./hook.mjs');
 });
 
-it('runs without a diagnostic it cannot give, and says which one option asked for', () => {
+it('runs without what no program loses silently, and says which option asked for it', () => {
   const undelivered = (args: string[], nodeOptions?: string) => {
     const parsed = parseNodeCommandLine([...args, 'main.js'], nodeOptions);
     expect([parsed.error, parsed.gap]).toEqual([null, null]);
-    return [...parsed.undelivered].map(([missing, option]) => `${option}: ${missing}`);
+    return [...parsed.undelivered].map(([option, missing]) => `${option}: ${missing}`);
   };
   expect(undelivered(['--enable_source_maps'], '--enable-source-maps')).toEqual([
     '--enable-source-maps: stack traces are not mapped yet',
@@ -113,10 +119,27 @@ it('runs without a diagnostic it cannot give, and says which one option asked fo
     '--cpu-prof: no profile is written yet',
     '--trace-gc: nothing is traced yet',
   ]);
+  expect(undelivered([], '--experimental-vm-modules')).toEqual([
+    '--experimental-vm-modules: vm.SourceTextModule is not implemented',
+  ]);
+  expect(undelivered(['--expose_gc'])).toEqual(['--expose-gc: gc is not defined']);
+  // Taking one back leaves another that misses the same.
+  expect(undelivered(['--trace-exit', '--trace-gc-verbose', '--no-trace-exit'])).toEqual([
+    '--trace-gc-verbose: nothing is traced yet',
+  ]);
+  expect(undelivered(['--max-http-header-size=65536', '--tls-min-v1.0'])).toEqual([
+    '--max-http-header-size: http.maxHeaderSize stays 16384 and is not enforced',
+    '--tls-min-v1.0: the browser decides TLS versions and ciphers',
+  ]);
+  expect(undelivered(['--allow-worker', '--allow-fs-read=x'])).toEqual([]);
+  expect(undelivered(['--no-enable-source-maps'], '--enable-source-maps')).toEqual([]);
+  // NODE_OPTIONS may give the flag this belongs to; a launcher does not read it.
+  expect(undelivered(['--cpu-prof-dir=x'])).toEqual([]);
+  expect(undelivered(['--experimental-eventsource', '--experimental-transform-types'])).toEqual([]);
   expect(undelivered(['--no-extra-info-on-fatal-exception'])).toHaveLength(1);
   expect(undelivered(['--no-enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
-  // Every listed diagnostic is an option of the table.
+  // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(38);
+  expect(missing).toHaveLength(73);
   for (const option of missing) expect(option.support).toBe('gap');
 });

@@ -6,7 +6,7 @@ Date: 2026-12
 > TL;DR: every `node …` line — terminal, `spawn`, `fork`, `#!`, sh `exec`, `NODE_OPTIONS`, a Worker's
 > `execArgv` — goes through one parser over Node 24.16.0's own option table. A launcher only asks what
 > the line starts; the started process reads its options itself. An option whose effect rifty cannot
-> deliver is `NotImplementedError('node.option.<--name>')` everywhere; a missing diagnostic is one stderr line.
+> deliver is `NotImplementedError('node.option.<--name>')` everywhere; one the program can run without is a stderr line.
 
 ## Context
 
@@ -20,9 +20,11 @@ fork/Worker compiler of ADR-0449 (three flags, all else a named gap) and the sh 
 1. **The table** (`internal/node-option-table.ts`) is Node's `getCLIOptionsInfo()`: name, type, admitted in
    `NODE_OPTIONS`, per-process, aliases — plus the V8 flags people type. Each option also has one of three
    supports: honoured, accepted without effect (engine tuning, caches, a browser's own TLS store), gap.
-   A gap that costs only a diagnostic (`--enable-source-maps`, `--inspect`, `--cpu-prof`, `--trace-*`)
-   never stops the program: `NODE_OPTIONS=--enable-source-maps node dist/server.js` is an ordinary
-   production line. The program names it once on stderr. `--inspect-brk` waits in Node, so it stays a gap.
+   A gap stops the program only where running on would change its result without a word (`--import`,
+   `--lite-mode`; `--inspect-brk` waits in Node). A missing diagnostic (`--enable-source-maps`,
+   `--inspect`, `--cpu-prof`), a feature whose own use fails (`--experimental-vm-modules`) and a limit
+   rifty does not hold (`--max-http-header-size`) are named once on stderr and the program runs: `NODE_OPTIONS=--enable-source-maps node dist/server.js` and
+   `NODE_OPTIONS=--experimental-vm-modules jest` are ordinary lines.
    `node-command-line.test.ts` compares it with live Node.
 2. **The parser** (`internal/node-command-line.ts`) follows `node_options-inl.h`: `_` = `-`, aliases, `--`,
    operands, negation, Node's and V8's refusals in their words (exit 9).
@@ -40,7 +42,7 @@ fork/Worker compiler of ADR-0449 (three flags, all else a named gap) and the sh 
 - One place to turn a gap into a feature (`--import`, `--enable-source-maps`, `--watch` follow).
 - That line is on the child's stderr: a parent that takes any stderr for a failure sees one.
 - An "accepted without effect" option is a claim about programs, not about V8: `--max-old-space-size` sets
-  no limit, `--expose-gc` stays a gap because `gc()` would be missing.
+  no limit. `--expose-gc` is named and `gc` stays absent: programs guard it (`if (global.gc) gc()`).
 - V8 has hundreds of flags; one outside the table is reported as Node reports an unknown one.
 - Corrects ADR-0449 §Decision 2 (the three-flag compiler) and its explicit gaps, ADR-0595 §5 and
   ADR-0618's refusal of `exec node <option>`.

@@ -18,7 +18,7 @@ export interface NodeStartupOptions {
   readonly inputType: string | undefined;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
-  /** The missing diagnostics this program was told of. */
+  /** What this program was told it runs without. */
   readonly toldUndelivered: Set<string>;
 }
 
@@ -49,13 +49,13 @@ export function nodeStartupOptions(): NodeStartupOptions {
   return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
 }
 
-/** Names, once a program, each option it runs without: what the option would have shown. */
+/** Names, once a program, what it runs without and the option that asked for it. */
 export function tellUndelivered(
   undelivered: NodeCommandLine['undelivered'],
   write: (text: string) => unknown,
 ): void {
   const { toldUndelivered } = nodeStartupOptions();
-  for (const [missing, option] of undelivered) {
+  for (const [option, missing] of undelivered) {
     if (toldUndelivered.has(missing)) continue;
     toldUndelivered.add(missing);
     write(`rifty: ${option}: ${missing}\n`);

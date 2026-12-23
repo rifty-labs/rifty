@@ -19,7 +19,7 @@ export interface NodeCommandLine {
   readonly error: string | null;
   /** The first given option whose effect rifty cannot deliver, as spelled. */
   readonly gap: string | null;
-  /** Diagnostics the program runs without: what is missing, and the first option that asked. */
+  /** The options that asked for what the program runs without, and what that is. */
   readonly undelivered: ReadonlyMap<string, string>;
 }
 
@@ -130,11 +130,12 @@ function read(
       fail(`${token} is an invalid negation because it is not a boolean option`);
       break;
     }
-    if (option.support === 'gap' && negated === (type === 'bool+')) {
-      if (option.missing === undefined) into.gap ??= token;
-      else if (!into.undelivered.has(option.missing))
-        into.undelivered.set(option.missing, negated ? `--no-${name.slice(2)}` : name);
-    }
+    const asked = negated === (type === 'bool+');
+    if (option.missing !== undefined) {
+      const told = type === 'bool+' ? `--no-${name.slice(2)}` : name;
+      if (asked) into.undelivered.set(told, option.missing);
+      else into.undelivered.delete(told);
+    } else if (option.support === 'gap' && asked) into.gap ??= token;
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
@@ -177,12 +178,6 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
   const traced = values.get('--trace-require-module') as string | undefined;
   if (traced !== undefined && traced !== 'all' && traced !== 'no-node-modules')
     return 'invalid value for --trace-require-module';
-  for (const profile of ['--cpu-prof', '--heap-prof']) {
-    if (values.get(profile) === true) continue;
-    for (const setting of ['name', 'dir', 'interval'])
-      if (values.has(`${profile}-${setting}`))
-        return `${profile}-${setting} must be used with ${profile}`;
-  }
   if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
   if (values.get('--check') === true && values.has('--eval'))
     return 'either --check or --eval can be used, not both';

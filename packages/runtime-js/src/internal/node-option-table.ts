@@ -4,9 +4,9 @@
  *
  * A name's marks: `!` not allowed in NODE_OPTIONS; `^` per process, so a Worker's
  * `execArgv` may not carry it; `*` honoured; `.` accepted and without effect here
- * (engine tuning, caches, a browser's own TLS store, a setting of a diagnostic below). No mark:
- * the program runs without a diagnostic listed in `UNDELIVERED_DIAGNOSTICS`, stderr naming it; any
- * other option changes what rifty cannot deliver, so using it is a named `NotImplementedError`.
+ * (engine tuning, caches, a browser's own TLS store, a setting of an option refused or named below). No mark:
+ * the program runs without what `RUNS_WITHOUT` lists, stderr naming it; any other option would
+ * change the program's result without a word, so using it is a named `NotImplementedError`.
  */
 
 export type NodeOptionType =
@@ -27,12 +27,29 @@ export interface NodeOption {
   readonly inNodeOptions: boolean;
   readonly perProcess: boolean;
   readonly support: 'honoured' | 'inert' | 'gap';
-  /** A gap that costs only a diagnostic: what is missing. The program runs. */
+  /** A gap the program runs with: what is missing. */
   readonly missing: string | undefined;
 }
 
-/** Options that change nothing the program does, by what rifty does not give for them. */
-const UNDELIVERED_DIAGNOSTICS: Readonly<Record<string, string>> = {
+/**
+ * By what is missing, the options a program runs without: a diagnostic, a feature whose own use
+ * fails where the program asks for it, a limit rifty does not hold.
+ */
+const RUNS_WITHOUT: Readonly<Record<string, string>> = {
+  'vm.SourceTextModule is not implemented': 'experimental-vm-modules',
+  'gc is not defined': 'expose-gc',
+  'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
+  'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
+  'native addons are not loaded': 'experimental-addon-modules',
+  'http.maxHeaderSize stays 16384 and is not enforced': 'max-http-header-size',
+  'the browser decides TLS versions and ciphers': `tls-min-v1.0 tls-min-v1.1 tls-min-v1.2
+    tls-min-v1.3 tls-max-v1.2 tls-max-v1.3 tls-cipher-list`,
+  'node:test is not implemented': `experimental-test-module-mocks experimental-test-coverage
+    test-only test-randomize test-random-seed test-rerun-failures test-isolation test-shard
+    test-global-setup test-concurrency test-timeout test-force-exit test-update-snapshots
+    test-name-pattern test-skip-pattern test-reporter test-reporter-destination
+    test-coverage-include test-coverage-exclude test-coverage-functions test-coverage-lines
+    test-coverage-branches`,
   'stack traces are not mapped yet': 'enable-source-maps',
   'no debugger can attach yet': `inspect experimental-network-inspection
     experimental-worker-inspection experimental-storage-inspection
@@ -48,10 +65,10 @@ const UNDELIVERED_DIAGNOSTICS: Readonly<Record<string, string>> = {
   'a fatal error still ends with the version of Node': 'extra-info-on-fatal-exception',
   'nothing is traced yet': `trace-env trace-env-js-stack trace-env-native-stack trace-exit
     trace-promises trace-require-module trace-sigint trace-sync-io trace-tls trace-uncaught
-    experimental-print-required-tla trace-gc trace-gc-verbose trace-opt trace-deopt print-bytecode`,
+    trace-gc trace-gc-verbose trace-opt trace-deopt print-bytecode`,
 };
 const MISSING = new Map(
-  Object.entries(UNDELIVERED_DIAGNOSTICS).flatMap(([missing, names]) =>
+  Object.entries(RUNS_WITHOUT).flatMap(([missing, names]) =>
     names.split(/\s+/u).map((name) => [name, missing] as const),
   ),
 );
@@ -62,10 +79,10 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-top-level-await. experimental-json-modules. experimental-global-webcrypto.
     node-memory-debug^. experimental-specifier-resolution. experimental-global-customevent.
     experimental-worker. experimental-wasm-modules. napi-modules. experimental-test-snapshots!.`,
-  bool: `tls-max-v1.3 use-env-proxy experimental-addon-modules trace-env allow-addons
-    trace-promises force-context-aware disable-sigusr1. allow-wasi trace-tls permission
-    allow-inspector preserve-symlinks-main allow-child-process allow-worker
-    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types
+  bool: `tls-max-v1.3 use-env-proxy experimental-addon-modules trace-env allow-addons.
+    trace-promises force-context-aware. disable-sigusr1. allow-wasi. trace-tls permission
+    allow-inspector. preserve-symlinks-main allow-child-process. allow-worker.
+    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types.
     track-heap-objects. enable-source-maps test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
@@ -74,9 +91,9 @@ const NAMES: Record<NodeOptionType, string> = {
     debug-arraybuffer-allocations^. report-compact^. tls-min-v1.3 enable-fips^
     report-on-fatalerror^ trace-uncaught experimental-import-meta-resolve*
     experimental-print-required-tla use-bundled-ca^. tls-min-v1.1 use-system-ca^.
-    verify-base-objects. experimental-eventsource trace-warnings* inspect use-openssl-ca^.
+    verify-base-objects. experimental-eventsource. trace-warnings* inspect use-openssl-ca^.
     heap-prof trace-exit node-snapshot^. frozen-intrinsics report-exclude-env.
-    force-node-api-uncaught-exceptions-policy watch-preserve-output insecure-http-parser
+    force-node-api-uncaught-exceptions-policy. watch-preserve-output insecure-http-parser
     tls-max-v1.2 tls-min-v1.2 pending-deprecation report-uncaught-exception
     test-udp-no-try-send! expose-internals! experimental-inspector-network-resource! debug!
     build-snapshot! print!* interactive! test-force-exit! inspect-brk-node! help!^
@@ -96,12 +113,12 @@ const NAMES: Record<NodeOptionType, string> = {
   string: `inspect-port. heapsnapshot-signal test-rerun-failures diagnostic-dir.
     inspect-publish-uid. cpu-prof-dir. input-type* max-old-space-size-percentage. dns-result-order*
     report-signal. heap-prof-dir. snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
-    localstorage-file trace-event-file-pattern^. trace-event-categories^ report-dir^.
+    localstorage-file. trace-event-file-pattern^. trace-event-categories^ report-dir^.
     test-global-setup openssl-config^ report-filename^. tls-cipher-list^ trace-require-module
     test-shard use-largepages^. watch-kill-signal redirect-warnings icu-data-dir^ heap-prof-name.
     title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
-  list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read allow-fs-write
+  list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read. allow-fs-write.
     conditions* test-coverage-include import test-reporter-destination watch-path
     test-name-pattern test-reporter require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
