@@ -24,6 +24,7 @@ import {
   E_TMPL,
   E_TMPL_LEN,
   GEN,
+  HEADER_WORDS,
   KIND_DIR,
   KIND_LINK,
   MARK,
@@ -88,10 +89,12 @@ export class ShmMirrorClient {
   #section<T>(read: (view: Int32Array) => T | typeof ASK): T | undefined {
     for (let attempt = 0; attempt < 2; attempt++) {
       // The buffer grew: a fixed-length view over all of it (length-tracking views are slow).
-      if (this.#buffer.byteLength !== this.#view.byteLength) {
+      if (this.#buffer.byteLength >> 2 !== this.#view.length) {
         this.#view = new Int32Array(this.#buffer, 0, this.#buffer.byteLength >> 2);
       }
       const view = this.#view;
+      // Not a mirror buffer (shorter than its header): off.
+      if (view.length < HEADER_WORDS) return undefined;
       const ver = Atomics.load(view, VER);
       if ((ver & 1) !== 0 || Atomics.load(view, STATE) !== 1) return undefined;
       let result: T | typeof ASK | typeof TORN;

@@ -14,7 +14,7 @@ import { MemoryFsSync } from '../sync-mirror.ts';
 import type { VfsDirent } from '../types.ts';
 import { ShmMirrorClient, mirrorReads } from './client.ts';
 import { METADATA, mirrored } from './fixtures/mirrored.ts';
-import { CAP, STATE, VER, mirrorBuffer } from './layout.ts';
+import { CAP, E_FIRST, E_TMPL, ROOT as ROOT_SLOT, STATE, VER, mirrorBuffer } from './layout.ts';
 import { ShmMirrorPublisher } from './publisher.ts';
 
 function stubRoot(): FileSystemDirectoryHandle {
@@ -447,6 +447,31 @@ describe('one reader racing the owner inside a single call', () => {
     expect(client.existsSync(`${ROOT}/d/a`)).toBe(true);
   });
 
+  it('a template read torn by a section is not kept for the next read', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(ROOT, {});
+    store.writeFileSync(`${ROOT}/f`, new Uint8Array(10));
+    const publisher = new ShmMirrorPublisher(store);
+    publisher.cover(ROOT);
+    const client = new ShmMirrorClient(publisher.buffer);
+    const load = Atomics.load;
+    const view = new Int32Array(publisher.buffer, 0, publisher.buffer.byteLength >> 2);
+    const template = load(view, load(view, load(view, ROOT_SLOT) + E_FIRST) + E_TMPL);
+    let armed = true;
+    vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
+      if (armed && array.buffer === publisher.buffer && index === template) {
+        // The template's first word as a reader overlapping a section might see it.
+        armed = false;
+        publisher.writeFileSync(`${ROOT}/f`, new Uint8Array(20));
+        return 0x00210021;
+      }
+      return load(array, index);
+    }) as typeof Atomics.load);
+    client.lstatSync(`${ROOT}/f`);
+    vi.restoreAllMocks();
+    expect(client.lstatSync(`${ROOT}/f`)?.size).toBe(20);
+  });
+
   it('statSyncOrNull answers from one look: a removal between its parts is before or after', () => {
     const store = new MemoryFsSync();
     store.mkdirSync(`${ROOT}/d`, { recursive: true });
@@ -755,4 +780,73 @@ it('rm -rf of the root itself: the mirror answers as the store', () => {
   expect(store.existsSync('/d')).toBe(false);
   expect(client.existsSync('/d') ?? false).toBe(false);
   expect(client.readdirSync('/') ?? store.readdirSync('/')).toEqual(store.readdirSync('/'));
+});
+
+it('a sibling of the root sharing its prefix is outside it, for reads and writes', () => {
+  const store = new MemoryFsSync();
+  // `/r/b` is what `/r-b` would name if the boundary were a bare prefix.
+  store.mkdirSync(`${ROOT}/b`, { recursive: true });
+  store.mkdirSync(`${ROOT}-b`, { recursive: true });
+  store.writeFileSync(`${ROOT}-b/f`, new Uint8Array(9));
+  const { fs, client } = mirrored(store, ROOT);
+  expect(client.existsSync(`${ROOT}-b`)).toBeUndefined();
+  expect(client.lstatSync(`${ROOT}-b/f`)).toBeUndefined();
+  fs.writeFileSync(`${ROOT}-b/x`, new Uint8Array(1));
+  fs.rmSync(`${ROOT}-b`, { recursive: true });
+  expect(client.readdirSync(ROOT)?.map((entry) => entry.name)).toEqual(['b']);
+});
+
+it.each([
+  ['a raw store', () => new MemoryFsSync()],
+  ['a store that follows links', () => new LinkResolvingFsSync(new MemoryFsSync())],
+] as const)('a root that is a link is not covered (%s): readers ask the owner', (_kind, make) => {
+  const store = make();
+  store.mkdirSync('/t/d', { recursive: true });
+  store.symlinkSync('/t', '/l');
+  const { client } = mirrored(store, '/l');
+  for (const call of METADATA) expect(client[call]('/l/d'), call).toBeUndefined();
+});
+
+it('a stat number JSON writes as null (non-finite) reads back as null', () => {
+  class Odd extends MemoryFsSync {
+    override lstatSync(path: string) {
+      return { ...super.lstatSync(path), odd: Number.POSITIVE_INFINITY };
+    }
+  }
+  const store = new Odd();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  const { client } = mirrored(store, ROOT);
+  expect(JSON.parse(JSON.stringify(client.lstatSync(`${ROOT}/d`) ?? null))).toEqual(
+    JSON.parse(JSON.stringify(store.lstatSync(`${ROOT}/d`))),
+  );
+});
+
+it('a buffer shorter than the header is read as off', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(ROOT, {});
+  const fs = mirrorReads(store, new SharedArrayBuffer(4));
+  expect(fs.existsSync(ROOT)).toBe(true);
+});
+
+it('nothing reachable from the object mirrorReads returns is shared memory', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(ROOT, {});
+  const { publisher } = mirrored(store, ROOT);
+  const seen = new Set<unknown>();
+  const shared: string[] = [];
+  const scan = (value: unknown, at: string): void => {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return;
+    if (seen.has(value)) return;
+    seen.add(value);
+    if (value instanceof SharedArrayBuffer) shared.push(at);
+    if (ArrayBuffer.isView(value) && value.buffer instanceof SharedArrayBuffer) shared.push(at);
+    for (const key of Reflect.ownKeys(value)) {
+      const member = Object.getOwnPropertyDescriptor(value, key) as PropertyDescriptor;
+      scan(member.value, `${at}.${String(key)}`);
+      scan(member.get, `${at}.get ${String(key)}`);
+    }
+    scan(Object.getPrototypeOf(value), `${at}.__proto__`);
+  };
+  scan(mirrorReads(store, publisher.buffer), 'view');
+  expect(shared).toEqual([]);
 });
