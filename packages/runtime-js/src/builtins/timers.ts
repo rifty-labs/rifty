@@ -123,6 +123,12 @@ export function clearTimersSince(boundary: number): void {
   root.retire(boundary);
 }
 
+/** @internal — one key per process: what retires the timers it arms now. */
+export function timerOwner(): object {
+  const scope = sameRealmCallbacks()?.timers ?? root;
+  return scope.boundary ?? scope;
+}
+
 /** @internal — a watcher can add a new listener to a pre-invocation timer. */
 export function onTimerScopeDispose(handle: unknown, dispose: () => void): () => void {
   const timer = timeoutOf(handle);

@@ -3,8 +3,8 @@
  *
  * Browsers have no native filesystem event source for our in-memory / OPFS
  * mirror, so we sample the sync-mirror state on a timer and synthesise `change`
- * / `rename` events that match Node's semantics. Tracking lives entirely in the
- * watcher — closing the watcher detaches the interval.
+ * / `rename` events that match Node's semantics. A process's `fs.watch` watchers
+ * share one poll per interval ({@link WatchPoll}).
  *
  * Default poll interval (Node uses 5007 ms for `watchFile`) is overrideable
  * via options so dev-server use cases can choose tighter loops.
@@ -19,7 +19,7 @@ import { followedPath, pathToString } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
-import { onTimerScopeDispose } from './timers.ts';
+import { onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -102,57 +102,124 @@ function invalidEncoding(value: string): TypeError {
   );
 }
 
+type ReadEntry = (path: string) => FileSnapshot;
+type WatchTick = (entry: ReadEntry) => void;
+
+/**
+ * One timer for all `fs.watch` watchers of a process with one interval. They compare the same
+ * state and report in one turn, as inotify events of one write arrive: chokidar watches a file
+ * and its directory, and merges the two reports only within 5 ms.
+ */
+class WatchPoll {
+  private static readonly byProcess = new WeakMap<object, Map<number, WatchPoll>>();
+
+  static join(watcher: FSWatcher, interval: number): WatchPoll {
+    const owner = timerOwner();
+    const polls = WatchPoll.byProcess.get(owner) ?? new Map<number, WatchPoll>();
+    WatchPoll.byProcess.set(owner, polls);
+    const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
+    polls.set(interval, poll);
+    poll.watchers.add(watcher);
+    poll.updateRef();
+    return poll;
+  }
+
+  readonly timer: ReturnType<typeof setInterval>;
+  private readonly watchers = new Set<FSWatcher>();
+
+  private constructor(
+    private readonly polls: Map<number, WatchPoll>,
+    private readonly interval: number,
+  ) {
+    this.timer = setInterval(() => this.run(), interval);
+  }
+
+  private run(): void {
+    const read = new Map<string, FileSnapshot>();
+    const entry: ReadEntry = (path) => {
+      const snapshot = read.get(path) ?? snapshotFile(path, false);
+      read.set(path, snapshot);
+      return snapshot;
+    };
+    // A copy: a watcher a listener adds now has read a newer state than this turn's.
+    for (const watcher of [...this.watchers]) {
+      if (this.watchers.has(watcher)) watcher._tick(entry);
+    }
+  }
+
+  leave(watcher: FSWatcher): void {
+    if (!this.watchers.delete(watcher)) return;
+    if (this.watchers.size > 0) this.updateRef();
+    else {
+      clearInterval(this.timer);
+      this.polls.delete(this.interval);
+    }
+  }
+
+  /** The timer holds the realm while any watcher does (keepalive-counted by `installTimerGlobals`). */
+  updateRef(): void {
+    const timer = this.timer as { ref?: () => unknown; unref?: () => unknown };
+    if ([...this.watchers].some((watcher) => watcher._refed)) timer.ref?.();
+    else timer.unref?.();
+  }
+}
+
 export class FSWatcher extends EventEmitter {
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private poll: WatchPoll | null = null;
   private closed = false;
-  private detachAbort: (() => void) | undefined;
+  private detach: (() => void)[] = [];
+  /** @internal */
+  _refed = true;
+  /** @internal */
+  _tick: WatchTick = () => {};
 
   /** @internal — used by fs.watch */
-  _start(tick: () => void, interval: number, signal?: AbortSignal): void {
-    this.timer = setInterval(tick, interval);
-    onTimerScopeDispose(this.timer, () => {
-      this.closed = true;
-      this.timer = null;
-      this.detachAbort?.();
-      this.detachAbort = undefined;
-      retireEventEmitterListeners(this);
-    });
+  _start(tick: WatchTick, interval: number, signal?: AbortSignal): void {
+    this._tick = tick;
+    this.poll = WatchPoll.join(this, interval);
+    this.detach.push(
+      onTimerScopeDispose(this.poll.timer, () => {
+        this.stop();
+        retireEventEmitterListeners(this);
+      }),
+    );
     if (signal) {
       if (signal.aborted) this.close();
       else {
         const abort = () => this.close();
         signal.addEventListener('abort', abort, { once: true });
-        this.detachAbort = () => signal.removeEventListener('abort', abort);
+        this.detach.push(() => signal.removeEventListener('abort', abort));
       }
     }
   }
 
+  private stop(): void {
+    this.closed = true;
+    for (const detach of this.detach.splice(0)) detach();
+    this.poll?.leave(this);
+    this.poll = null;
+  }
+
   close(): void {
     if (this.closed) return;
-    this.closed = true;
-    this.detachAbort?.();
-    this.detachAbort = undefined;
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+    this.stop();
     deferTick(() => this.emit('close'));
   }
 
-  // Delegate to the poll timer's handle: after installTimerGlobals the poll
-  // `setInterval` returns a keepalive-counted handle whose ref()/unref() opt the
-  // realm in/out of staying alive for the watcher — Node parity, not a no-op.
   ref(): this {
-    (this.timer as { ref?: () => unknown } | null)?.ref?.();
+    this._refed = true;
+    this.poll?.updateRef();
     return this;
   }
   unref(): this {
-    (this.timer as { unref?: () => unknown } | null)?.unref?.();
+    this._refed = false;
+    this.poll?.updateRef();
     return this;
   }
 }
 
 interface FileSnapshot {
+  isSymbolicLink?: boolean;
   metadata?: import('@riftydev/vfs').StatMetadata;
   atime?: number;
   nlink?: number;
@@ -213,7 +280,11 @@ function kindChanged(a: FileSnapshot, b: FileSnapshot): boolean {
  * root — one name deep without `recursive`, the whole subtree with it (the
  * relative key is exactly the `filename` Node hands recursive listeners).
  */
-function snapshotDir(root: string, recursive: boolean): Map<string, FileSnapshot> {
+function snapshotDir(
+  root: string,
+  recursive: boolean,
+  entry: ReadEntry = (path) => snapshotFile(path, false),
+): Map<string, FileSnapshot> {
   const out = new Map<string, FileSnapshot>();
   const walk = (abs: string, rel: string): void => {
     let entries: readonly { name: string; isDirectory: boolean }[];
@@ -225,7 +296,7 @@ function snapshotDir(root: string, recursive: boolean): Map<string, FileSnapshot
     for (const { name, isDirectory } of entries) {
       const childAbs = joinPath(abs, name);
       const childRel = rel === '' ? name : `${rel}/${name}`;
-      out.set(childRel, snapshotFile(childAbs, false));
+      out.set(childRel, entry(childAbs));
       if (recursive && isDirectory) walk(childAbs, childRel);
     }
   };
@@ -299,8 +370,8 @@ export function watch(
     const recursive = opts.recursive ?? false;
     let prev = snapshotDir(target, recursive);
     watcher._start(
-      () => {
-        const next = snapshotDir(target, recursive);
+      (entry) => {
+        const next = snapshotDir(target, recursive, entry);
         // additions / deletions
         for (const name of next.keys()) {
           if (!prev.has(name)) {
@@ -331,8 +402,9 @@ export function watch(
     let prev = snapshotFile(target);
     const filename = basename(target);
     watcher._start(
-      () => {
-        const next = snapshotFile(target);
+      (entry) => {
+        const own = entry(target);
+        const next = own.isSymbolicLink ? snapshotFile(target) : own;
         if (kindChanged(prev, next)) {
           watcher.emit('change', 'rename', filename);
         } else if (next.exists && contentOrModeChanged(prev, next)) {

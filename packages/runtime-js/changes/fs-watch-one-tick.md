@@ -1,0 +1,1 @@
+- `fs.watch`: a process's watchers with one interval share one poll and report a write in one turn, as inotify on Linux (parity `fs/watch-one-turn`). Was: one timer per watcher, so chokidar saw a file's change and its directory's up to 250 ms apart and Vite hot-updated one save twice. Each path is read once per poll.

@@ -344,3 +344,74 @@ describe('fs.watchFile / fs.watch existence and kind transitions', () => {
     watcher.close();
   });
 });
+
+describe('fs.watch watchers of one process share a poll', () => {
+  const setup = (paths: readonly string[]) => {
+    vi.useFakeTimers();
+    resetSyncMirror();
+    syncMirror().mkdirSync('/w', { recursive: true });
+    syncMirror().writeFileSync('/w/m', new Uint8Array(1));
+    const seen: string[] = [];
+    const watchers = paths.map((path) => {
+      const watcher = watch(path, () => seen.push(path));
+      vi.advanceTimersByTime(90);
+      return watcher;
+    });
+    return { seen, watchers };
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetSyncMirror();
+  });
+
+  it('reads each path once a poll, from one timer', () => {
+    const { seen, watchers } = setup(['/w', '/w/m', '/w/m']);
+    expect(vi.getTimerCount()).toBe(1);
+    const lstat = vi.spyOn(syncMirror(), 'lstatSync');
+    const stat = vi.spyOn(syncMirror(), 'statSync');
+    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
+    vi.advanceTimersByTime(250);
+    expect(seen).toEqual(['/w', '/w/m', '/w/m']);
+    expect(lstat).toHaveBeenCalledTimes(1);
+    expect(stat).not.toHaveBeenCalled();
+    for (const watcher of watchers) watcher.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a watcher a listener adds reports no change it already read', () => {
+    const { watchers } = setup(['/w', '/w/m']);
+    const late: string[] = [];
+    watchers[0]!.once('change', () => {
+      syncMirror().writeFileSync('/w/m', new Uint8Array(3));
+      watchers.push(watch('/w/m', () => late.push('late')));
+    });
+    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
+    vi.advanceTimersByTime(1000);
+    expect(late).toEqual([]);
+    for (const watcher of watchers) watcher.close();
+  });
+
+  it('holds the realm while one watcher of the poll does', () => {
+    const original = {
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval,
+    };
+    try {
+      installTimerGlobals();
+      const [a, b] = [new FSWatcher(), new FSWatcher()];
+      a._start(() => {}, 1000);
+      b._start(() => {}, 1000);
+      a.unref();
+      expect(activeRefs()).toBe(1);
+      b.close();
+      expect(activeRefs()).toBe(0);
+      a.ref();
+      expect(activeRefs()).toBe(1);
+      a.close();
+      expect(activeRefs()).toBe(0);
+    } finally {
+      Object.assign(globalThis, original);
+    }
+  });
+});
