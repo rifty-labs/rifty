@@ -148,6 +148,8 @@ export function updateSourceLockfile(
         !sameStringRecord(before.optionalDependencies, entry.optionalDependencies)
       )
         own[path] = entry;
+      // rifty's entry of a twin has no `bin`; asked for by its own name it is npm's package.
+      else if (!covered && !before.bin && entry.bin) packages[path] = { ...before, bin: entry.bin };
       continue;
     }
     if (manifest && entry.riftyShadowRecipe) {

@@ -36,8 +36,8 @@ import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
 import {
   installPackageBinSources,
-  lockfilePackageBinSources,
   packageLinkTargets,
+  settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import {
@@ -45,13 +45,10 @@ import {
   lockfileRootMatchesRequest,
   updateSourceLockfile,
 } from './installer-lockfile-replay.ts';
+import { loadSubstitutedPackuments, resolveSubstitutedVersions } from './installer-packument.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import {
-  chooseSource,
-  loadSubstitutedPackuments,
-  resolveSubstitutedVersions,
-} from './installer-sources.ts';
+import { chooseSource } from './installer-sources.ts';
 import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
 import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -72,7 +69,6 @@ import {
   buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
-  preflightPackageBins,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
@@ -509,23 +505,7 @@ export async function install(
     shadowPlan,
     resolved.companionOnlyBinInstallPaths,
   );
-  // `npm ci` reifies an empty tree.
-  const installedLockfile =
-    priorLockfile === null || opts.frozenLockfile === true
-      ? null
-      : await withoutAbsentPackages(opts.vfs, opts.cwd, priorLockfile);
-  const binClaims = preflightPackageBins(
-    currentBinSources,
-    lockfilePackageBinSources(
-      installedLockfile,
-      priorShadowPlan,
-      resolved.companionOnlyBinInstallPaths,
-      currentBinSources,
-      preparedPackages,
-    ),
-  );
-  // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
-  // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
+  // Refuses BEFORE any mutation/linking/lock rewrite.
   if (fullLockfileReplay)
     assertLockfileReplayCoverage(
       source === 'eddy' ? existingLockfile! : writtenLockfile!,
@@ -537,34 +517,6 @@ export async function install(
       ...opts,
       packumentCache,
     });
-  throwIfAborted(opts.signal);
-  try {
-    const checkpoint = () => throwIfAborted(opts.signal);
-    if (opts.frozenLockfile === true)
-      await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
-    await materializeRegistryShadowSubstitutions(
-      opts.vfs,
-      opts.cwd,
-      shadowPlan,
-      substitutions.line,
-      checkpoint,
-    );
-    await linkInstallPackageBins(opts.vfs, opts.cwd, binClaims, checkpoint);
-    // ADR-0188: install-time internals shims into the actual installed dirs —
-    // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(
-      opts.vfs,
-      opts.cwd,
-      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
-      substitutions.line,
-      checkpoint,
-    );
-  } catch (error) {
-    throwIfAborted(opts.signal);
-    throw error;
-  }
-  throwIfAborted(opts.signal);
   const installed = buildPreparedInstallLockfile(
     rootName,
     declaredVersion ?? '0.0.0',
@@ -583,6 +535,48 @@ export async function install(
           { frozen: opts.frozenLockfile === true, version: declaredVersion },
           (name, version) => packumentCache.get(name)?.versions[version],
         );
+  throwIfAborted(opts.signal);
+  // `npm ci` reifies an empty tree.
+  if (opts.frozenLockfile === true)
+    await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
+  const bins = await settlePackageBins(
+    opts.vfs,
+    opts.cwd,
+    currentBinSources,
+    opts.frozenLockfile === true ? null : priorLockfile,
+    withRecipePackages(lockfile),
+  );
+  throwIfAborted(opts.signal);
+  try {
+    const checkpoint = () => throwIfAborted(opts.signal);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
+    await materializeRegistryShadowSubstitutions(
+      opts.vfs,
+      opts.cwd,
+      shadowPlan,
+      substitutions.line,
+      checkpoint,
+    );
+    await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
+    // ADR-0188: install-time internals shims into the actual installed dirs —
+    // AFTER package files, aliases, and bins. Both paths (+ eddy).
+    await applyInternalsShims(
+      opts.vfs,
+      opts.cwd,
+      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
+      substitutions.line,
+      checkpoint,
+    );
+    // Last: an install that fails above keeps every launcher it found.
+    for (const path of bins.removed) {
+      checkpoint();
+      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+    }
+  } catch (error) {
+    throwIfAborted(opts.signal);
+    throw error;
+  }
+  throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
@@ -611,13 +605,4 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   return result;
-}
-
-/** A checked-out lock names launchers of packages no install here has written yet. */
-async function withoutAbsentPackages(vfs: Vfs, cwd: string, lockfile: Lockfile): Promise<Lockfile> {
-  const packages: Lockfile['packages'] = {};
-  for (const [path, entry] of Object.entries(lockfile.packages)) {
-    if (entry.bin === undefined || (await vfs.exists(joinPath(cwd, path)))) packages[path] = entry;
-  }
-  return { ...lockfile, packages };
 }

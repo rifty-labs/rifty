@@ -7,6 +7,7 @@ import {
   shadowMaterializationInstallPath,
 } from './internal/shadow/substitution.ts';
 import { normalizePackageBin } from './package-bin.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 
 export type PinAcquisitionResult =
@@ -34,7 +35,7 @@ export async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,

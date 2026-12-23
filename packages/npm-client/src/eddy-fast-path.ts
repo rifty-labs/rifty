@@ -593,7 +593,7 @@ function analyzeLockfileRequest(
       return;
     }
     const registryName = hit.entry.name ?? installName;
-    assertShimSupported(registryName, hit.entry.version);
+    assertShimSupported({ ...hit.entry, name: registryName });
     if (reachablePaths.has(hit.installPath)) return;
     reachablePaths.add(hit.installPath);
     const childContext: ResolveContext = {

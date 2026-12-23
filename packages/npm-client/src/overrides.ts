@@ -12,7 +12,7 @@
 import { bakedOverrides } from '@riftydev/shadow-registry';
 import { type ShadowRuntimeTier, builtinRecipeForTier } from '@riftydev/shadow-registry/internal';
 import { parseNpmAlias } from './npm-alias.ts';
-import { isLooseSemverRange } from './semver-loose-range.ts';
+import { isLooseSemverRange } from './semver.ts';
 
 export interface OverrideMap {
   /** Map from package name (or `parent>child`) to replacement target. */

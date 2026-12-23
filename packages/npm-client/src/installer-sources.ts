@@ -7,6 +7,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
 import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
+import { pickPackumentVersion } from './installer-packument.ts';
 import {
   assertNoPackageInstallScripts,
   hasInstallScript,
@@ -18,7 +19,6 @@ import {
   type ResolveContext,
   type ResolvedPin,
   lockfileReuseDecision,
-  rangeIsUnconstrained,
   registryOwnsIncrementalMiss,
 } from './installer-walk.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
@@ -38,13 +38,9 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import {
-  isPlainBakedRedirect,
-  resolveEffectivePackageRequest,
-  userOverrideSpec,
-} from './overrides.ts';
+import { resolveEffectivePackageRequest, userOverrideSpec } from './overrides.ts';
 import type { Packument, VersionManifest } from './registry.ts';
-import { matchesRange, pickBestVersion } from './semver.ts';
+import { matchesRange } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -191,9 +187,7 @@ export function substitutesLockedPackage(
     opts.runtimeTier,
   );
   const spec = userOverrideSpec(name, ctx.parentName, opts.overrides) ?? range;
-  return (
-    override?.source !== 'user' && (rangeIsUnconstrained(spec) || matchesRange(entry.version, spec))
-  );
+  return override?.source !== 'user' && matchesRange(entry.version, spec);
 }
 
 /** npm ci's refusal. An optional edge the lock itself records but could not install is a skip. */
@@ -614,16 +608,12 @@ function createRegistrySource(
       );
 
       const packument = await loadPackument(effectiveName);
-      const versions = Object.keys(packument.versions);
-      const latestTag = rangeIsUnconstrained(effectiveRange)
-        ? packument['dist-tags']?.latest
-        : undefined;
       if (pin !== undefined && !packument.versions[pin])
         throw new NotImplementedError(
           recipe?.admission.unsupportedFeature ?? `${name}.version`,
           `${name}@${pin} is pinned by package-lock.json; its twin ${effectiveName}@${pin} is not published`,
         );
-      const pick = pin ?? latestTag ?? pickBestVersion(versions, effectiveRange);
+      const pick = pin ?? pickPackumentVersion(packument, effectiveRange);
       if (!pick) {
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.
@@ -728,57 +718,6 @@ function createRegistrySource(
       };
     },
   };
-}
-
-/** The version npm would have saved for each named request that a plain baked redirect replaced. */
-export async function resolveSubstitutedVersions(
-  requests: Record<string, string>,
-  rootName: string,
-  opts: InstallOptions,
-): Promise<Record<string, string>> {
-  const versions: Record<string, string> = {};
-  for (const name of opts.updateNames ?? []) {
-    const range = requests[name];
-    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
-    const signal = opts.signal === undefined ? {} : { signal: opts.signal };
-    const packument =
-      opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));
-    const latest = rangeIsUnconstrained(range) ? packument?.['dist-tags']?.latest : undefined;
-    const version = latest ?? pickBestVersion(Object.keys(packument?.versions ?? {}), range);
-    if (!version) throw new Error(`No matching version for ${name}@${range}`);
-    versions[name] = version;
-  }
-  return versions;
-}
-
-/** Packuments of the packages a recipe stands in for that `lockfile` does not record: npm's entry of
- * each is written from its own manifest. Without it real `npm ci` would take a lock that lacks the
- * package's platform binary, so there is no install without it. */
-export async function loadSubstitutedPackuments(
-  plan: ShadowSubstitutionPlan,
-  lockfile: Lockfile,
-  coveredPaths: ReadonlySet<string>,
-  opts: InstallOptions & Required<Pick<InstallOptions, 'packumentCache'>>,
-): Promise<void> {
-  const signal = opts.signal === undefined ? {} : { signal: opts.signal };
-  for (const { trigger, materialization } of plan.substitutions) {
-    const { installPath, version } = materialization;
-    if (coveredPaths.has(installPath) || lockfile.packages[installPath]?.version === version)
-      continue;
-    const packument =
-      opts.packumentCache.get(trigger.name) ??
-      (await opts.registry?.getPackument(trigger.name, signal));
-    if (packument === undefined)
-      throw new NotImplementedError(
-        'npm-client.registry.packument',
-        `registry unavailable for ${trigger.name}; required packument is not cached`,
-      );
-    const manifest = packument.versions[version];
-    if (!manifest) throw new Error(`No matching version for ${trigger.name}@${version}`);
-    if (!manifest.dist?.tarball)
-      throw new Error(`Invalid package manifest ${trigger.name}@${version}: no dist.tarball field`);
-    opts.packumentCache.set(trigger.name, packument);
-  }
 }
 
 /**

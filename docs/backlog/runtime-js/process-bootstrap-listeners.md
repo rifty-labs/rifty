@@ -27,8 +27,8 @@ Node's `startListeningIfSignal`/`stopListeningIfSignal` (`lib/internal/process/s
 bootstrap) start a native signal watcher when a signal name gets its first listener; the anonymous
 one per event is the `multipleResolves` tracker (`lib/internal/process/promises.js`,
 `hasMultipleResolvesListener` in its source), not about signals: `process.on('multipleResolves')`
-still fires in v24.16.0 (DEP0160 warning), and rifty has no such event. Related, not a duplicate:
-`runtime-js/process-self-signal-listener`. Other hosts (Workbench, SDK, `node`
+still fires in v24.16.0 (DEP0160 warning), and rifty has no such event. Since 2026-12-23 (ADR-0634) a
+`process` has one listener of each, which tells the kernel what signals it catches. Other hosts (Workbench, SDK, `node`
 in-process kernel Worker) share `process.ts`: not measured.
 
 ## Question
