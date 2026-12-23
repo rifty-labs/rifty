@@ -128,7 +128,7 @@ async function readText(vfs: MemoryVfs, path: string): Promise<string> {
 }
 
 const REAL_ROLLUP_NATIVE = 'throw new Error("REAL-NATIVE-SENTINEL");';
-/** No published version yet; like every rollup since 4 it names its native builds. */
+/** Every rollup since 4 names its native builds. */
 const rollup5 = () =>
   makeEntry('rollup', '5.0.0', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE }, undefined, {
     '@rollup/rollup-linux-x64-gnu': '5.0.0',
@@ -235,13 +235,25 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(lines).toContain('npm: rollup@4.62.2 internals patched from shadow registry');
   });
 
-  // The optional dependencies are the registry's: rollup is plain JavaScript before 4.0.0.
-  it.each(['2.80.0', '3.0.0', '3.29.5'])(
+  // As the registry has them: most rollups before 4 name fsevents in both dependency maps.
+  it.each([
+    ['2.79.1', { fsevents: '~2.3.2' }],
+    ['2.80.0', {}],
+    ['3.0.0', { fsevents: '~2.3.2' }],
+    ['3.29.4', { fsevents: '~2.3.2' }],
+    ['3.29.5', {}],
+  ])(
     'installs rollup %s as published: it has no native build to replace',
-    async (version) => {
+    async (version, dependencies) => {
+      const fsevents = await makeEntry('fsevents', '2.3.3');
+      fsevents.manifest.scripts = { install: 'node-gyp rebuild' };
       const entries = db(
-        ['rollup', await cliEntry('rollup', version, {}, 'rollup', { fsevents: '~2.3.2' })],
+        [
+          'rollup',
+          await cliEntry('rollup', version, dependencies, 'rollup', { fsevents: '~2.3.2' }),
+        ],
         ['host', await makeEntry('host', '1.0.0', { rollup: version })],
+        ['fsevents', fsevents],
       );
       const installed = async (dependencies: Record<string, string>, vfs?: MemoryVfs) => {
         const run = await installFixture(entries, dependencies, vfs);
@@ -532,6 +544,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         'node_modules/rollup': {
           version: '5.0.0',
           dependencies: {},
+          optionalDependencies: unsupported.manifest.optionalDependencies,
           resolved: unsupported.manifest.dist.tarball,
           integrity: await computeIntegrity(unsupported.tarball),
         },
@@ -617,6 +630,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         'node_modules/rollup': {
           version: '5.0.0',
           dependencies: {},
+          optionalDependencies: unsupported.manifest.optionalDependencies,
           resolved: unsupported.manifest.dist.tarball,
           integrity: await computeIntegrity(unsupported.tarball),
         },
