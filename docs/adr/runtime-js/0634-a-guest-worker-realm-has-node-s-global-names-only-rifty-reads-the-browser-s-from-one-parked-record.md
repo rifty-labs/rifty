@@ -38,6 +38,8 @@ of an uncaught error.
 - `navigator` stays the browser's object (`backlog/runtime-js/browser-host-guest-navigator`).
 - A no-COI toolchain realm runs one command after another: a global a program defined is still there
   for the next (`backlog/distribution/no-coi-node-process-realm`).
+- An embedder's own Worker script shares the realm: what it uses after its first program it binds at
+  load.
 - New rifty code that reads a browser global after boot takes it from `hostGlobals()` or binds it at
   load; `guest-globals` specs name what a program sees, not what rifty reads.
 

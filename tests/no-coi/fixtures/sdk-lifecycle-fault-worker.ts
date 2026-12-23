@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 declare const self: DedicatedWorkerGlobalScope;
+// Bound at load: the realm's guest runs without them (ADR-0634).
+const postMessage = self.postMessage.bind(self);
 const fault = new URL(import.meta.url).searchParams.get('fault');
 const nativeAcquire = FileSystemFileHandle.prototype.createSyncAccessHandle;
 FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...args) {
@@ -12,14 +14,14 @@ FileSystemFileHandle.prototype.createSyncAccessHandle = async function (...args)
     return await Reflect.apply(nativeAcquire, this, args);
   } catch (error) {
     if ((error as DOMException).name === 'NoModificationAllowedError')
-      self.postMessage({ type: 'native-contention-observed' });
+      postMessage({ type: 'native-contention-observed' });
     throw error;
   }
 };
 const nativeRead = FileSystemFileHandle.prototype.getFile;
 FileSystemFileHandle.prototype.getFile = async function (...args) {
   if (this.name === 'HEAD' && fault === 'wait-hydrate') {
-    self.postMessage({ type: 'native-hydrate-held' });
+    postMessage({ type: 'native-hydrate-held' });
     await new Promise<void>(() => {});
   }
   return Reflect.apply(nativeRead, this, args);

@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { OpfsFsSync } from '../../../packages/vfs/src/index.ts';
 declare const self: DedicatedWorkerGlobalScope;
+// Bound at load: the realm's guest runs without them (ADR-0634).
+const postMessage = self.postMessage.bind(self);
 const nativeFlush = OpfsFsSync.prototype.flush;
 OpfsFsSync.prototype.flush = async function (options) {
   const counts: { persisted: number; total: number }[] = [];
@@ -11,7 +13,7 @@ OpfsFsSync.prototype.flush = async function (options) {
       options?.onProgress?.(count);
     },
   });
-  self.postMessage({ type: 'native-flush-receipt', counts, failed: report.total });
+  postMessage({ type: 'native-flush-receipt', counts, failed: report.total });
   return report;
 };
 await import('../../../packages/workbench/src/workers/no-coi-toolchain-worker.ts');

@@ -8,9 +8,10 @@ export {};
 declare const self: DedicatedWorkerGlobalScope;
 
 // A realm without OPFS storage never opens OPFS: each open is told to the page and refused.
+const { name } = self;
 const opened = new BroadcastChannel('no-coi-base-composition/opfs-opened');
 StorageManager.prototype.getDirectory = () => {
-  opened.postMessage(self.name);
+  opened.postMessage(name);
   return Promise.reject(
     new DOMException('a realm without OPFS storage opened OPFS', 'SecurityError'),
   );

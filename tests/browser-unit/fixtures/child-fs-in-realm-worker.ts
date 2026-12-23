@@ -30,6 +30,8 @@ import {
 } from '../../../tools/shadow-registry/src/runtime/vite-cli-prep.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
+// Bound at load: the realm's guest runs without them (ADR-0634).
+const postMessage = self.postMessage.bind(self);
 
 type Phase =
   | 'unbooted'
@@ -56,7 +58,7 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 function post(value: unknown): void {
-  self.postMessage(value);
+  postMessage(value);
 }
 
 function command(value: unknown, kind: string, keys: readonly string[] = []) {
@@ -372,7 +374,7 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
         reply !== null &&
         Reflect.get(reply, 'kind') === 'finished'
       ) {
-        self.close();
+        close();
       }
     },
     (error: unknown) => {

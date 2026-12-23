@@ -3,6 +3,9 @@ import { createModuleLoader, preloadTsconfigPaths } from '@riftydev/runtime-js/l
 import { runtimeWorkerBackend } from '@riftydev/runtime-js/worker';
 import { syncMirror } from '@riftydev/vfs';
 
+// The DOM-only consumer fixture uses the common postMessage method shape. Bound at load: programs
+// run without it (ADR-0634).
+const post = (self as unknown as Worker).postMessage.bind(self);
 self.addEventListener('message', async (event: MessageEvent) => {
   if (event.data?.type !== 'compiler-probe') return;
   await runtimeWorkerBackend;
@@ -63,6 +66,5 @@ self.addEventListener('message', async (event: MessageEvent) => {
       code: Reflect.get(error, 'code'),
     };
   }
-  // The DOM-only consumer fixture uses the common postMessage method shape.
-  (self as unknown as Worker).postMessage({ type: 'compiler-result', result });
+  post({ type: 'compiler-result', result });
 });
