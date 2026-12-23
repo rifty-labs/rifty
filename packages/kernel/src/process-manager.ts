@@ -261,7 +261,12 @@ export class ProcessManager {
       manager.finishSettlement(
         record,
         errors,
-        federation === null ? undefined : () => federation.settle(exitCode, signalCode),
+        federation === null
+          ? undefined
+          : options.remoteControl === undefined
+            ? () => federation.settle(exitCode, signalCode)
+            : // Its realm is gone, with the descendants only that realm would report.
+              () => federation.peerDeath(endedReason()),
       );
       return true;
     };
@@ -862,12 +867,6 @@ export class ProcessManager {
     record.exitCode = code;
     record.signalCode = signal;
     record.terminationRequested = true;
-    try {
-      // They ended with its realm, which reports no more.
-      this.retireOwnerDescendants(record, endedReason());
-    } catch (error) {
-      errors.push(error);
-    }
     try {
       record.abortController.abort();
     } catch (error) {
