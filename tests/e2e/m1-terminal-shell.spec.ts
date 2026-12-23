@@ -118,6 +118,18 @@ test.describe('M1 - terminal shell', () => {
     expect(await terminalBuffer(page)).not.toContain('[worker ready]');
   });
 
+  test('the lines agents type to trim output run: head -N, tail -N, echo "---"', async ({
+    page,
+  }) => {
+    await bootProjectFiles(page);
+    await expectDefaultViteReady(page);
+    await openShellTerminal(page);
+
+    await runTerminalLine(page, 'seq 1 40 | head -7 | tail -2; echo "---"; seq 1 40 | tail -1');
+
+    await expectTerminalContains(page, /\n6\s+7\s+---\s+40\s+>/u);
+  });
+
   test('new terminal receives keyboard focus immediately', async ({ page }) => {
     await bootProjectFiles(page);
     await expectDefaultViteReady(page);
