@@ -110,7 +110,7 @@ const BUNDLERS = {
 };
 
 /**
- * The ready files of `dist/assets`, for hosts without a bundler (minified, no source maps): a build
+ * The ready files of `dist/assets`, for hosts without a bundler (whitespace-minified, no source maps): a build
  * of this tree emits each one byte for byte, and its metafile names the bytes of every source.
  */
 async function publishedGraph(root) {
@@ -125,7 +125,7 @@ async function publishedGraph(root) {
         published.equals(built.get(name).contents),
         `published ${name} is not what a build of this tree emits`,
       );
-      outputs.set(name, output);
+      outputs.set(name, { inputs: output.inputs, code: published.toString('utf8') });
     }
   }
   return outputs;
@@ -135,9 +135,10 @@ function publishedSources(outputs, entry) {
   const held = {};
   const queue = [`${entry.split('/').at(-1)}.js`];
   for (const name of queue) {
-    const { imports, inputs } = outputs.get(name);
-    for (const { path } of imports) {
-      if (!queue.includes(basename(path))) queue.push(basename(path));
+    const { inputs, code } = outputs.get(name);
+    // Every `./x.js` the file names, `new URL()` Worker URLs included: the metafile lists imports only.
+    for (const [, next] of code.matchAll(/["']\.\/([\w.-]+\.js)["']/gu)) {
+      if (outputs.has(next) && !queue.includes(next)) queue.push(next);
     }
     for (const [input, { bytesInOutput }] of Object.entries(inputs)) {
       const source = /(?:^|\/)packages\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(input)?.[1];

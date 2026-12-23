@@ -494,24 +494,32 @@ describe('esbuild carrier retirement', () => {
   });
 });
 
-describe('published Workbench worker assets stay minified', () => {
+describe('published Workbench worker assets stay whitespace-minified', () => {
   // Real code through real esbuild: this gate's own source, as the published build emits it.
   const source = readFileSync(new URL('./esbuild-legacy-retirement.mjs', import.meta.url), 'utf8');
-  const emit = (minify: boolean) =>
-    Buffer.from(transformSync(source, { minify, format: 'esm', target: 'es2022' }).code);
+  const emit = (minifyWhitespace: boolean) =>
+    Buffer.from(transformSync(source, { minifyWhitespace, format: 'esm', target: 'es2022' }).code);
   const minifiedViolations = (name: string, bytes: Buffer) =>
     evaluateWorkbenchAssetsMinified(ROOT, [`${ASSETS}${name}`], () => bytes);
 
-  it('admits minified worker assets and rejects unminified ones', () => {
+  it('admits whitespace-minified worker assets and rejects unminified ones', () => {
     expect(minifiedViolations('chunk-ABCDEFGH.js', emit(true))).toEqual([]);
     expect(minifiedViolations('node-worker.js', emit(false))).toEqual([
-      expect.stringContaining(`${ASSETS}node-worker.js: published worker asset is not minified`),
+      expect.stringContaining(
+        `${ASSETS}node-worker.js: published worker asset is not whitespace-minified`,
+      ),
     ]);
     expect(minifiedViolations('chunk-ABCDEFGH.js', emit(false))).toHaveLength(1);
   });
 
   it('leaves the page-side probes, the classic SW and other package outputs alone', () => {
-    for (const name of ['sw.js', 'support-worker.js', 'support-service-worker.js'])
+    for (const name of [
+      'sw.js',
+      'support-worker.js',
+      'support-child.js',
+      'support-module.js',
+      'support-service-worker.js',
+    ])
       expect(minifiedViolations(name, emit(false))).toEqual([]);
     expect(
       evaluateWorkbenchAssetsMinified(ROOT, ['packages/workbench/dist/index.js'], () =>
@@ -523,7 +531,8 @@ describe('published Workbench worker assets stay minified', () => {
   it('ignores a file whose whole minifiable rest is under 1 KiB', () => {
     const small = Buffer.from(`export const value = ${'1 + '.repeat(200)}1;\n`);
     const saved =
-      small.byteLength - Buffer.byteLength(transformSync(small.toString(), { minify: true }).code);
+      small.byteLength -
+      Buffer.byteLength(transformSync(small.toString(), { minifyWhitespace: true }).code);
     expect(saved).toBeGreaterThan(small.byteLength * 0.1);
     expect(saved).toBeLessThan(1_024);
     expect(minifiedViolations('chunk-ABCDEFGH.js', small)).toEqual([]);

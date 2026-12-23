@@ -93,6 +93,8 @@ export async function buildWorkbenchWorkerGraph({
   entryNames,
   chunkNames,
   minify = false,
+  // Whitespace and comments only: every binding keeps its name.
+  minifyWhitespace = false,
   sourcemap = false,
   footer = LINK,
   plugins = [],
@@ -118,6 +120,7 @@ export async function buildWorkbenchWorkerGraph({
     bundle: true,
     splitting: true,
     minify,
+    ...(minifyWhitespace ? { minifyWhitespace } : {}),
     sourcemap,
     format: 'esm',
     platform: 'browser',
@@ -197,13 +200,14 @@ export async function buildWorkbenchWorkerGraph({
 }
 
 /**
- * The published worker graphs (COI, no-COI), minified: hosts serve `dist/assets` as published,
- * and every guest process starts from it.
+ * The published worker graphs (COI, no-COI), whitespace-minified: hosts serve `dist/assets` as
+ * published and every guest process starts from it. Not `minify`: renamed bindings reach guests
+ * (`Stats` → `In`), and with `keepNames` renamed parameters and locals still show in `String(fn)`.
  */
 export function buildPublishedWorkerGraphs(outdir = resolve(workbench, 'dist/assets')) {
   return Promise.all([
-    buildWorkbenchWorkerGraph({ outdir, minify: true }),
-    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES, minify: true }),
+    buildWorkbenchWorkerGraph({ outdir, minifyWhitespace: true }),
+    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES, minifyWhitespace: true }),
   ]);
 }
 

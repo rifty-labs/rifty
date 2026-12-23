@@ -44,12 +44,13 @@ longer re-pin. No ADR is superseded.
 - 2026-10-20 — file-stdout imports refresh that same 10,022,664-byte worker to SHA-256 `03b5b25a62685f215f32e2173a028bb04ec1d1e0a7ae4ee16e17dfd23f085725`; packed toolchain surface and exact retirement gate pass.
 ## Corrections
 
-- 2026-12-23 — published `dist/assets` worker graphs are minified (`node -e ""` from them:
-  190 → 163 ms median, Chromium). Admitted header form is now esbuild's minified one only
+- 2026-12-23 — published `dist/assets` worker graphs are whitespace-minified (`minifyWhitespace`;
+  `minify` renames guest-visible names). `node -e ""` from them: 202 → 182 ms median, Chromium.
+  Admitted header form is now esbuild's whitespace-minified one only
   (`import"./chunk-X.js";`, `import{a as b,c}from"./chunk-X.js";`); the unminified form is
-  rejected. Pins: compiler chunk `chunk-HK3UEVMG.js` 3,559,514 B whole-file, worker body
-  3,604,464 B. Fact: one-char edits in runtime-js, vfs, kernel plus a new io export used by
-  runtime-js leave both pins unchanged. Same gate also reds an unminified published worker asset.
+  rejected. Pins: compiler chunk `chunk-WY3NFZHN.js` 3,606,865 B whole-file, worker body
+  6,785,960 B. Fact: one-char edits in runtime-js, vfs, kernel plus a new io export used by
+  runtime-js leave both pins unchanged. The same gate also reds an unminified published worker asset.
 
 - 2026-12-17 — ADR-0612 adds one binary pin for the npm 11.21.3 image. Only its exact
   Workbench asset path, compressed size and SHA-256 pass the gzip and 2 MB checks.
