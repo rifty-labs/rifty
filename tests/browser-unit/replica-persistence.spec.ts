@@ -237,7 +237,7 @@ test('a replica stored before directories had times opens as it is, its director
   expect(result.after).toEqual(result.tree);
   expect(result.segments).toBeGreaterThan(1);
   expect(result.rewritten).toBe(false);
-  // `find -mtime +7 -delete` takes none of them.
+  // `find -mtime +7` takes none of them.
   expect(result.old).toBe(0);
 });
 

@@ -647,25 +647,6 @@
       "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
       ""
     ],
-    [
-      ["d", "-name", "big", "-exec", "nosuch", "{}", ";"],
-      0,
-      "",
-      "find: 'nosuch': No such file or directory\n"
-    ],
-    [
-      ["d", "-name", "big", "-exec", "nosuch", "{}", ";", "-print"],
-      0,
-      "",
-      "find: 'nosuch': No such file or directory\n"
-    ],
-    [
-      ["d", "-name", "big", "-exec", "nosuch", "{}", "+"],
-      1,
-      "",
-      "find: 'nosuch': No such file or directory\n"
-    ],
-    [["d", "-name", "big", "-exec", "d/s", "{}", ";"], 0, "", "find: 'd/s': Permission denied\n"],
     [["d", "-name", "big", "-exec", "echo", "{}", "+"], 0, " d/big", ""],
     [
       ["d", "-type", "f", "-exec", "echo", "{}", "+"],
@@ -708,631 +689,6 @@
       ""
     ],
     [["d", "-name", "big", "-exec", "echo", "-n", "{}", ";"], 0, "d/big", ""],
-    [["d", "-name", "nope", "-exec", "{}", "+"], 0, "", ""],
-    [["d/void", "-exec", "{}", "+"], 1, "", "find: 'd/void': Permission denied\n"],
-    [["d/void", "-exec", "{}", ";"], 0, "", "find: 'd/void': Permission denied\n"],
-    [["d", "-name", "*.ts", "-delete"], 0, "", "", ["d/a.ts", "d/s/c.ts", "d/s/t/é.ts"]],
-    [
-      ["d", "-name", "*.ts", "-print", "-delete"],
-      0,
-      "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n",
-      "",
-      ["d/a.ts", "d/s/c.ts", "d/s/t/é.ts"]
-    ],
-    [
-      ["d", "-type", "f", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [["d", "-type", "d", "-empty", "-delete"], 0, "", "", ["d/void"]],
-    [
-      ["d", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d",
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d/", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d",
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["./d", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d",
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      [".", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d",
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x",
-        "extra"
-      ]
-    ],
-    [
-      ["./", "-delete"],
-      1,
-      "",
-      "find: cannot delete './': Invalid argument\n",
-      [
-        "d",
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x",
-        "extra"
-      ]
-    ],
-    [["d/.", "-name", ".", "-delete"], 1, "", "find: cannot delete 'd/.': Invalid argument\n"],
-    [["d", "-name", "s", "-delete"], 1, "", "find: cannot delete 'd/s': Directory not empty\n"],
-    [
-      ["d", "-type", "d", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd': Directory not empty\nfind: cannot delete 'd/.git': Directory not empty\nfind: cannot delete 'd/node_modules': Directory not empty\nfind: cannot delete 'd/node_modules/m': Directory not empty\nfind: cannot delete 'd/s': Directory not empty\nfind: cannot delete 'd/s/t': Directory not empty\n",
-      ["d/void"]
-    ],
-    [["d/l", "-delete"], 0, "", "", ["d/l"]],
-    [["d/ld", "-delete"], 0, "", "", ["d/ld"]],
-    [["d/ld/", "-name", "ld", "-delete"], 1, "", "find: cannot delete 'd/ld/': Not a directory\n"],
-    [
-      ["d", "-mindepth", "1", "-delete"],
-      0,
-      "",
-      "",
-      [
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-maxdepth", "1", "-type", "f", "-delete"],
-      0,
-      "",
-      "",
-      ["d/B.JS", "d/a.ts", "d/b.js", "d/big", "d/w x"]
-    ],
-    [["d", "-name", "nope", "-delete"], 0, "", ""],
-    [
-      ["d/s/..", "-exec", "rm", "-rf", "d/s", ";", "-print"],
-      1,
-      "d/s/..\n",
-      "find: 'd/s/..': No such file or directory\n",
-      ["d/s", "d/s/c.ts", "d/s/t", "d/s/t/[x]", "d/s/t/é.ts"]
-    ],
-    [
-      ["d/s/..", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/s/..': No such file or directory\n",
-      [
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d/s/t/../../../d", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/s/t/../../../d': No such file or directory\n",
-      [
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [["d", "-newer", "extra/", "-delete"], 1, "", "find: 'extra/': Not a directory\n"],
-    [
-      [
-        "d",
-        "-mindepth",
-        "1",
-        "-type",
-        "d",
-        "-exec",
-        "rm",
-        "-f",
-        "{}/c.ts",
-        ";",
-        "!",
-        "-newer",
-        "d/a.ts",
-        "-print"
-      ],
-      0,
-      "d/node_modules\nd/node_modules/m\nd/s\n",
-      "",
-      ["d/s/c.ts"]
-    ],
-    [
-      ["d", "-type", "f", "!", "-name", "*[![:alnum:]_.-]*", "-delete"],
-      0,
-      "",
-      "",
-      ["d/.git/config", "d/B.JS", "d/a.ts", "d/b.js", "d/big", "d/node_modules/m/i.js", "d/s/c.ts"]
-    ],
-    [["d", "-size", "0", "-delete"], 0, "", "", ["d/B.JS"]],
-    [
-      ["d/node_modules", "-mtime", "+7", "-delete"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d", "-mindepth", "1", "-mtime", "+7", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/s': Directory not empty\n",
-      ["d/big", "d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js", "d/s/t/[x]"]
-    ],
-    [
-      ["d", "-mindepth", "1", "-depth", "-mtime", "-1", "-exec", "rm", "-rf", "{}", ";"],
-      0,
-      "",
-      "",
-      [
-        "d/.git",
-        "d/.git/config",
-        "d/a.ts",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-mindepth", "1", "-mmin", "-5", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/.git': Directory not empty\nfind: cannot delete 'd/s/t': Directory not empty\n",
-      ["d/dang", "d/l", "d/ld", "d/s/c.ts", "d/s/t/é.ts", "d/void"]
-    ],
-    [
-      ["d", "-depth", "-name", "s", "-prune", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/s': Directory not empty\n"
-    ],
-    [["d", "-name", "a.ts", "-delete", "-name", "nope"], 0, "", "", ["d/a.ts"]],
-    [
-      ["d", "-name", "node_modules", "-exec", "rm", "-rf", "{}", "+"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d/ld/..", "-maxdepth", "1", "-name", "ld", "-delete", ",", "-name", "void", "-print"],
-      0,
-      "d/ld/../void\n",
-      "",
-      ["d/ld"]
-    ],
-    [
-      ["d", "(", "-name", "*.js", "-o", "-name", "*.ts", ")", "-type", "f", "-delete"],
-      0,
-      "",
-      "",
-      ["d/a.ts", "d/b.js", "d/node_modules/m/i.js", "d/s/c.ts", "d/s/t/é.ts"]
-    ],
-    [
-      ["d", "-type", "f", "-mtime", "+7", "-delete", "-print"],
-      0,
-      "d/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
-      "",
-      ["d/big", "d/node_modules/m/i.js", "d/s/t/[x]"]
-    ],
-    [
-      ["d", "-type", "d", "-name", "node_modules", "-prune", "-exec", "rm", "-rf", "{}", "+"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      [
-        "d",
-        "-path",
-        "*/node_modules/*",
-        "-prune",
-        "-o",
-        "-type",
-        "f",
-        "-name",
-        "*.js",
-        "-exec",
-        "rm",
-        "{}",
-        "+"
-      ],
-      0,
-      "",
-      "",
-      ["d/b.js"]
-    ],
-    [
-      [
-        "d",
-        "-mindepth",
-        "1",
-        "-maxdepth",
-        "1",
-        "-not",
-        "-name",
-        ".git",
-        "-exec",
-        "rm",
-        "-rf",
-        "{}",
-        "+"
-      ],
-      0,
-      "",
-      "",
-      [
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "{}", ";"],
-      0,
-      "",
-      "",
-      [
-        "d/.git",
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/dang",
-        "d/l",
-        "d/ld",
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/void",
-        "d/w x"
-      ]
-    ],
-    [["d", "-type", "d", "-empty", "-print", "-delete"], 0, "d/void\n", "", ["d/void"]],
-    [
-      ["d", "-name", "big", "-exec", "true", "{}", ";", "-exec", "echo", "{}", ";"],
-      0,
-      "d/big\n",
-      ""
-    ],
-    [["d", "-name", "big", "-delete", "-quit"], 0, "", "", ["d/big"]],
-    [
-      ["d", "-name", "node_modules", "-exec", "rm", "-rf", "{}", ";"],
-      1,
-      "",
-      "find: 'd/node_modules': No such file or directory\n",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d", "-name", "node_modules", "-prune", "-exec", "rm", "-rf", "{}", ";"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d", "-name", "node_modules", "-exec", "rm", "-rf", "{}", ";", "-prune"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d", "-depth", "-name", "node_modules", "-exec", "rm", "-rf", "{}", ";"],
-      0,
-      "",
-      "",
-      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
-    ],
-    [
-      ["d", "-type", "f", "-exec", "rm", "{}", ";"],
-      0,
-      "",
-      "",
-      [
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-type", "f", "-exec", "rm", "-f", "{}", ";", "-print"],
-      0,
-      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
-      "",
-      [
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-type", "f", "-exec", "rm", "-f", "{}", ";", "-prune"],
-      1,
-      "",
-      "find: 'd/.git/config': No such file or directory\nfind: 'd/B.JS': No such file or directory\nfind: 'd/a.ts': No such file or directory\nfind: 'd/b.js': No such file or directory\nfind: 'd/big': No such file or directory\nfind: 'd/node_modules/m/i.js': No such file or directory\nfind: 'd/s/c.ts': No such file or directory\nfind: 'd/s/t/[x]': No such file or directory\nfind: 'd/s/t/é.ts': No such file or directory\nfind: 'd/w x': No such file or directory\n",
-      [
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-type", "f", "-exec", "rm", "-f", "{}", ";", "-size", "0"],
-      1,
-      "",
-      "find: 'd/.git/config': No such file or directory\nfind: 'd/B.JS': No such file or directory\nfind: 'd/a.ts': No such file or directory\nfind: 'd/b.js': No such file or directory\nfind: 'd/big': No such file or directory\nfind: 'd/node_modules/m/i.js': No such file or directory\nfind: 'd/s/c.ts': No such file or directory\nfind: 'd/s/t/[x]': No such file or directory\nfind: 'd/s/t/é.ts': No such file or directory\nfind: 'd/w x': No such file or directory\n",
-      [
-        "d/.git/config",
-        "d/B.JS",
-        "d/a.ts",
-        "d/b.js",
-        "d/big",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-size", "1", "-type", "f", "-exec", "rm", "-f", "{}", ";", "-size", "1", "-print"],
-      0,
-      "d/.git/config\nd/a.ts\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
-      "",
-      [
-        "d/.git/config",
-        "d/a.ts",
-        "d/node_modules/m/i.js",
-        "d/s/c.ts",
-        "d/s/t/[x]",
-        "d/s/t/é.ts",
-        "d/w x"
-      ]
-    ],
-    [
-      ["d", "-type", "l", "-exec", "rm", "{}", ";", "-empty"],
-      1,
-      "",
-      "find: 'd/dang': No such file or directory\nfind: 'd/l': No such file or directory\nfind: 'd/ld': No such file or directory\n",
-      ["d/dang", "d/l", "d/ld"]
-    ],
-    [
-      ["d", "-type", "l", "-exec", "rm", "{}", ";", "-executable"],
-      0,
-      "",
-      "",
-      ["d/dang", "d/l", "d/ld"]
-    ],
-    [
-      ["d", "-name", "*.ts", "-exec", "rm", "{}", "+"],
-      0,
-      "",
-      "",
-      ["d/a.ts", "d/s/c.ts", "d/s/t/é.ts"]
-    ],
     [["d", "-bogus"], 1, "", "find: unknown predicate `-bogus'\n"],
     [["d", "-print", "-bogus"], 1, "", "find: unknown predicate `-bogus'\n"],
     [["d", "-name"], 1, "", "find: missing argument to `-name'\n"],
@@ -1555,21 +911,48 @@
     ],
     [["d", ")", "-name", "big"], 1, "d/big\n", "find: ')': No such file or directory\n"],
     [["d", "-", "-name", "big"], 1, "d/big\n", "find: '-': No such file or directory\n"],
-    [
-      ["d", "-name", "s", "-prune", "-o", "-name", "big", "-delete"],
-      1,
-      "",
-      "find: The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.\n"
-    ],
-    [
-      ["d", "-name", "s", "-prune", ")", "-delete"],
-      1,
-      "",
-      "find: The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.\n"
-    ],
     [["d", "-P"], 1, "", "find: unknown predicate `-P'\n"],
     [["!", "-name", "d", "-maxdepth", "1"], 0, ".\n./extra\n", ""],
     [["(", "-name", "d", ")"], 0, "./d\n", ""],
+    [["d", "-name", "[![.]*"], 0, "", ""],
+    [["d", "-name", "*[[.]*"], 0, "", ""],
+    [["d", "-name", "[[.]*"], 0, "", ""],
+    [["d", "-name", "[a[.]*"], 0, "", ""],
+    [["d", "-name", "[[.a.]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "[[..]]*"], 0, "", ""],
+    [["d", "-name", "[[.ab.]]*"], 0, "", ""],
+    [["d", "-name", "[[=a=]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "[[=]*"], 0, "d/s/t/[x]\n", ""],
+    [
+      ["d", "-name", "[[.b.]-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[[.b.]-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-name", "[b-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[b-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [["d", "-name", "[^z-[:space:]]*"], 0, "", ""],
+    [["d", "-iname", "[^z-[:space:]]*"], 0, "", ""],
+    [["d", "-name", "[[:]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-iname", "[[:]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-name", "[[=B=]]*"], 0, "d/B.JS\n", ""],
+    [["d", "-iname", "[[=B=]]*"], 0, "d/B.JS\n", ""],
     [["", "-name", "x"], 1, "", "find: '': No such file or directory\n"],
     [["d", "-size", ""], 1, "", "find: invalid null argument to -size\n"],
     [["d", "-type", ""], 1, "", "find: Arguments to -type should contain at least one letter\n"],
@@ -1601,12 +984,6 @@
     [["d", "-type", "f,,d"], 1, "", "find: Unknown argument to -type: ,\n"],
     [["d", "-type", "f d"], 1, "", "find: Must separate multiple arguments to -type using: ','\n"],
     [
-      ["d", "-type", "f,f", "-delete"],
-      1,
-      "",
-      "find: Duplicate file type 'f' in the argument list to -type.\n"
-    ],
-    [
       ["d", "-type", "d,f,l,p,s,b,c"],
       0,
       "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
@@ -1621,12 +998,6 @@
       "find: Expected a positive decimal integer argument to -maxdepth, but got ''\n"
     ],
     [["d", "-newer", ""], 1, "", "find: '': No such file or directory\n"],
-    [["d", "-name", "a.ts", ""], 1, "", "find: paths must precede expression: `'\n"],
-    [
-      ["d", "-exec", "", ";"],
-      0,
-      "",
-      "find: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\nfind: '': No such file or directory\n"
-    ]
+    [["d", "-name", "a.ts", ""], 1, "", "find: paths must precede expression: `'\n"]
   ]
 }

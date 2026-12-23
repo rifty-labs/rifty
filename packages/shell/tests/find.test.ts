@@ -6,7 +6,7 @@
  * path is exit 1. Against GNU's own output: `find-gnu.test.ts`.
  */
 
-import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { findCmd } from '../src/commands/find.ts';
 import { makeCtx } from './_ctx.ts';
@@ -15,7 +15,6 @@ const enc = new TextEncoder();
 const find = findCmd({
   host: () => undefined,
   shell: () => undefined,
-  fileSystem: () => syncMirror(),
 });
 
 /** Expected stdout: each line terminated by '\n' (GNU prints one path per line). */

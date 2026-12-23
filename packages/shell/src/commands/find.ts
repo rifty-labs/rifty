@@ -1,11 +1,14 @@
 /**
  * `find [-P] [PATH…] [EXPRESSION]` as GNU findutils 4.10 (`_find-expression.ts` reads it). Files come
- * sorted by name; links are never followed. `-exec` runs programs as `env` does.
+ * sorted by name; links are never followed. No line changes a file: `-delete` is refused, `-exec`
+ * runs rifty's own reading programs only.
  */
 
+import { NotImplementedError } from '@riftydev/io';
 import type { FsStat } from '@riftydev/vfs';
-import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
-import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
+import { DEFAULT_PATH } from '../executable-file.ts';
+import { programDirName, reach, spellings } from '../program-dirs.ts';
+import type { CommandContext, ShellCommand } from '../types.ts';
 import {
   type ExecAction,
   type Expression,
@@ -16,7 +19,7 @@ import {
   parseFind,
 } from './_find-expression.ts';
 import { childName, commandFileSystem, isWalkErrno, readPath, strerror } from './_shared.ts';
-import { type EnvPrograms, assertProgram, execvp } from './env.ts';
+import type { EnvPrograms } from './env.ts';
 
 const kindOf = (entry: { isDirectory: boolean; isSymbolicLink?: boolean }): FileKind =>
   entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
@@ -34,6 +37,33 @@ function execs(of: Expression): ExecAction[] {
   return 'left' in of ? [...execs(of.left), ...execs(of.right)] : [];
 }
 
+/**
+ * The programs `-exec` runs: they only read. What a changed tree does to the rest of the walk is
+ * GNU's own order of reading it, and a mistake there removes a user's files.
+ */
+const READS =
+  'basename cat dirname echo false grep head ls printf pwd realpath tail true wc which'.split(' ');
+
+export type FindPrograms = Pick<EnvPrograms, 'host' | 'shell' | 'assertCommand'>;
+
+/** rifty's own reader `name` is on this `PATH`; a file, a link or a host's program there is refused. */
+function reader(programs: FindPrograms, name: string, ctx: CommandContext): ShellCommand {
+  const fs = commandFileSystem(ctx);
+  for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
+    const reached = reach(fs, ctx.cwd, spelled);
+    if (reached.kind !== 'missing' || (reached.path && programs.host(reached.path))) break;
+    const own = programDirName(reached.path ?? '');
+    if (own === undefined) continue;
+    const command = READS.includes(own) && !programs.host(own) ? programs.shell(own) : undefined;
+    if (command) return command;
+    break;
+  }
+  throw new NotImplementedError(
+    'shell.find.-exec',
+    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')}); to change files, print the paths with -print and give them to the program`,
+  );
+}
+
 /** How long the walk may hold the event loop, ms: a cancel arrives as an event. */
 const TURN = 50;
 
@@ -48,7 +78,8 @@ class Search {
 
   constructor(
     private readonly plan: FindPlan,
-    private readonly programs: EnvPrograms,
+    private readonly programs: ReadonlyMap<string, ShellCommand>,
+    private readonly assertCommand: EnvPrograms['assertCommand'],
     private readonly ctx: CommandContext,
   ) {
     this.fs = commandFileSystem(ctx);
@@ -98,25 +129,19 @@ class Search {
     });
   }
 
-  /** What is in the directory now: `-exec` may have removed it, or put a link in its place. */
   private entries(file: Found, depth: number): Found[] {
-    if (!this.fs.lstatSync(file.at).isDirectory) throw new VfsError('ENOTDIR', file.at);
-    // The start's own path: `d/sub/..` outlives `d/sub`. Below it names are appended to it.
+    // The start's own path: a link is followed only there. Below it names are appended to it.
     const dir = depth === 0 ? this.fs.realpathSync(file.at) : file.at;
-    const { fs } = this;
-    const entries = [...fs.readdirSync(dir)].sort((a, b) => (a.name < b.name ? -1 : 1));
+    const entries = [...this.fs.readdirSync(dir)].sort((a, b) => (a.name < b.name ? -1 : 1));
     return entries.map((entry) => {
       const at = childName(dir, entry.name);
       let known: FsStat | undefined;
-      const shown = childName(file.shown, entry.name);
-      const found: Found = { shown, name: entry.name, at, kind: kindOf(entry), stat };
-      // As GNU: what it is by then, and by the directory's list until it is asked.
-      function stat(this: void): FsStat {
-        known ??= fs.lstatSync(at);
-        found.kind = kindOf(known);
+      const stat = (): FsStat => {
+        known ??= this.fs.lstatSync(at);
         return known;
-      }
-      return found;
+      };
+      const shown = childName(file.shown, entry.name);
+      return { shown, name: entry.name, at, kind: kindOf(entry), stat };
     });
   }
 
@@ -128,12 +153,8 @@ class Search {
       if (this.ended) return;
     }
     this.pruned = false;
-    // A directory is asked at its visit: an action may have put something else in its place, and
-    // what is done in it moves its mtime.
-    if (file.kind === 'd' && !this.reporting(file.shown, file.stat)) return;
-    const enters = file.kind === 'd';
     if (!depthFirst && depth >= minDepth) await this.holds(expression, file);
-    if (enters && depth < maxDepth && !this.pruned && !this.ended) {
+    if (file.kind === 'd' && depth < maxDepth && !this.pruned && !this.ended) {
       for (const child of this.reporting(file.shown, () => this.entries(file, depth)) ?? []) {
         await this.visit(child, depth + 1);
         if (this.ended) return;
@@ -160,15 +181,11 @@ class Search {
         this.ctx.stdout.write(`${file.shown}${of.kind === 'print' ? '\n' : '\0'}`);
         return true;
       case 'prune':
-        // GNU stats a file here, not a directory: one that `-exec rm` took is reported.
-        if (file.kind !== 'd') return this.reporting(file.shown, file.stat) !== undefined;
         this.pruned = true;
         return true;
       case 'quit':
         this.quit = true;
         return true;
-      case 'delete':
-        return this.delete(file);
       case 'exec': {
         if (!of.all)
           return this.exec(of.words.map((word) => word.replaceAll('{}', () => file.shown)));
@@ -180,40 +197,15 @@ class Search {
     }
   }
 
-  private async delete(file: Found): Promise<boolean> {
-    if (file.shown === '.') return true;
-    try {
-      // rmdir(2) of `d/.`, and of `link/`.
-      if (/(?:^|\/)\.\/*$/u.test(file.shown)) throw new VfsError('EINVAL', file.shown);
-      // The host is asked for the file itself: a start path may go through a link.
-      const at = this.fs.canonical(file.at.replace(/\/\.$/u, ''), false);
-      if (file.shown.endsWith('/') && this.fs.lstatSync(at).isSymbolicLink)
-        throw new VfsError('ENOTDIR', file.shown);
-      await guardVfsMutations(this.ctx.mutationGuard, [{ kind: 'rm', path: at }], () => {
-        if (file.kind === 'd' && this.fs.readdirSync(at).length > 0)
-          throw new VfsError('ENOTEMPTY', at);
-        this.fs.rmSync(at, { recursive: file.kind === 'd' });
-      });
-      return true;
-    } catch (error) {
-      if (!(error instanceof VfsError)) throw error;
-      this.report(`cannot delete '${file.shown}': ${strerror(error)}`);
-      return false;
-    }
-  }
-
-  /** Whether the program ran and exited with 0. */
+  /** Whether the program exited with 0. */
   private async exec([name, ...args]: string[]): Promise<boolean> {
-    const result: ShellCommandResult = await execvp(this.programs, 'find', name!, args, this.ctx);
-    if (!this.ctx.signal?.aborted && typeof result !== 'number' && result.signal !== null)
-      this.ctx.stderr.write(
-        `find: '${name}' terminated by signal ${result.signal === 'SIGINT' ? 2 : 15}\n`,
-      );
+    this.assertCommand?.(name!, args);
+    const result = await this.programs.get(name!)!(args, { ...this.ctx, argv0: name });
     return (typeof result === 'number' ? result : result.code) === 0;
   }
 }
 
-export function findCmd(programs: EnvPrograms): ShellCommand {
+export function findCmd(programs: FindPrograms): ShellCommand {
   return async (args, ctx) => {
     let plan: FindPlan;
     const warn = (message: string) => ctx.stderr.write(`find: warning: ${message}\n`);
@@ -224,13 +216,12 @@ export function findCmd(programs: EnvPrograms): ShellCommand {
       ctx.stderr.write(`find: ${error.message}\n`);
       return 1;
     }
+    const readers = new Map<string, ShellCommand>();
     for (const { words } of execs(plan.expression)) {
-      const [name, ...rest] = words;
-      // `-exec {} …`: each file is the program, asked when it runs.
-      if (name === undefined || name.includes('{}')) continue;
+      const [name = '{}', ...rest] = words;
       programs.assertCommand?.(name, rest);
-      assertProgram('find', name);
+      readers.set(name, reader(programs, name, ctx));
     }
-    return new Search(plan, programs, ctx).run();
+    return new Search(plan, readers, programs.assertCommand, ctx).run();
   };
 }

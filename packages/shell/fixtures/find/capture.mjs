@@ -1,6 +1,7 @@
-// Records GNU find over the argument lists below: exit status, stdout, stderr and the paths it removed.
-// find prints in directory order, so stdout (by line or NUL, a `+` run's by word) and stderr are sorted. `find`'s programs are GNU's (`BIN`: a directory with echo, rm,
-// true, false; not as root). On Linux: `BIN=… node capture.mjs > linux.json`, then `biome format`.
+// Records GNU find over the argument lists below: exit status, stdout and stderr. find prints in
+// directory order, so stdout (by line or NUL, a `+` run's by word) and stderr are sorted. `find`'s
+// programs are GNU's (`BIN`: a directory with echo, true, false; not as root). On Linux:
+// `BIN=… node capture.mjs > linux.json`, then `biome format`.
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -201,10 +202,6 @@ const rows = [
     d -type f -exec true ; -name *.ts -print
     d -type f -exec false ; -print
     d -type f ! -exec false ; -print
-    d -name big -exec nosuch {} ;
-    d -name big -exec nosuch {} ; -print
-    d -name big -exec nosuch {} +
-    d -name big -exec d/s {} ;
     d -name big -exec echo {} +
     d -type f -exec echo {} +
     d -name nope -exec echo {} +
@@ -215,66 +212,6 @@ const rows = [
     d -name big -exec echo + ;
     d -name big -exec echo a {} b + c ;
     d -name big -exec echo -n {} ;
-    d -name nope -exec {} +
-    d/void -exec {} +
-    d/void -exec {} ;
-  `),
-  // Removal.
-  ...words(`
-    d -name *.ts -delete
-    d -name *.ts -print -delete
-    d -type f -delete
-    d -type d -empty -delete
-    d -delete
-    d/ -delete
-    ./d -delete
-    . -delete
-    ./ -delete
-    d/. -name . -delete
-    d -name s -delete
-    d -type d -delete
-    d/l -delete
-    d/ld -delete
-    d/ld/ -name ld -delete
-    d -mindepth 1 -delete
-    d -maxdepth 1 -type f -delete
-    d -name nope -delete
-    d/s/.. -exec rm -rf d/s ; -print
-    d/s/.. -delete
-    d/s/t/../../../d -delete
-    d -newer extra/ -delete
-    d -mindepth 1 -type d -exec rm -f {}/c.ts ; ! -newer d/a.ts -print
-    d -type f ! -name *[![:alnum:]_.-]* -delete
-    d -size 0 -delete
-    d/node_modules -mtime +7 -delete
-    d -mindepth 1 -mtime +7 -delete
-    d -mindepth 1 -depth -mtime -1 -exec rm -rf {} ;
-    d -mindepth 1 -mmin -5 -delete
-    d -depth -name s -prune -delete
-    d -name a.ts -delete -name nope
-    d -name node_modules -exec rm -rf {} +
-    d/ld/.. -maxdepth 1 -name ld -delete , -name void -print
-    d ( -name *.js -o -name *.ts ) -type f -delete
-    d -type f -mtime +7 -delete -print
-    d -type d -name node_modules -prune -exec rm -rf {} +
-    d -path */node_modules/* -prune -o -type f -name *.js -exec rm {} +
-    d -mindepth 1 -maxdepth 1 -not -name .git -exec rm -rf {} +
-    d -mindepth 1 -maxdepth 1 -exec rm -rf {} ;
-    d -type d -empty -print -delete
-    d -name big -exec true {} ; -exec echo {} ;
-    d -name big -delete -quit
-    d -name node_modules -exec rm -rf {} ;
-    d -name node_modules -prune -exec rm -rf {} ;
-    d -name node_modules -exec rm -rf {} ; -prune
-    d -depth -name node_modules -exec rm -rf {} ;
-    d -type f -exec rm {} ;
-    d -type f -exec rm -f {} ; -print
-    d -type f -exec rm -f {} ; -prune
-    d -type f -exec rm -f {} ; -size 0
-    d -size 1 -type f -exec rm -f {} ; -size 1 -print
-    d -type l -exec rm {} ; -empty
-    d -type l -exec rm {} ; -executable
-    d -name *.ts -exec rm {} +
   `),
   // The command line's mistakes: said before anything runs.
   ...words(`
@@ -360,12 +297,25 @@ const rows = [
     d ! -o -name x
     d ) -name big
     d - -name big
-    d -name s -prune -o -name big -delete
-    d -name s -prune ) -delete
     d -P
     ! -name d -maxdepth 1
     ( -name d )
   `),
+  ...[
+    '[![.]*',
+    '*[[.]*',
+    '[[.]*',
+    '[a[.]*',
+    '[[.a.]]*',
+    '[[..]]*',
+    '[[.ab.]]*',
+    '[[=a=]]*',
+    '[[=]*',
+  ].map((glob) => ['d', '-name', glob]),
+  ...['[[.b.]-[.s.]]*', '[b-[.s.]]*', '[^z-[:space:]]*', '[[:]*', '[[=B=]]*'].flatMap((glob) => [
+    ['d', '-name', glob],
+    ['d', '-iname', glob],
+  ]),
   ['', '-name', 'x'],
   ['d', '-size', ''],
   ...[
@@ -384,14 +334,12 @@ const rows = [
     'F',
     'f d',
   ].map((kinds) => ['d', '-type', kinds]),
-  ['d', '-type', 'f,f', '-delete'],
   ['d', '-type', 'd,f,l,p,s,b,c'],
   ['d', '-type'],
   ['d', '-mtime', ''],
   ['d', '-maxdepth', ''],
   ['d', '-newer', ''],
   ['d', '-name', 'a.ts', ''],
-  ['d', '-exec', '', ';'],
 ];
 
 const top = fs.mkdtempSync(join(tmpdir(), 'find-'));
@@ -403,7 +351,6 @@ const run = (argv) => {
   return r;
 };
 const plant = () => {
-  for (const name of fs.readdirSync(top)) fs.rmSync(at(name), { recursive: true });
   const now = Date.now();
   for (const [name, [text, age, mode]] of Object.entries(files)) {
     fs.mkdirSync(dirname(at(name)), { recursive: true });
@@ -416,11 +363,6 @@ const plant = () => {
   for (const [name, age] of Object.entries(directories))
     fs.utimesSync(at(name), (now - age) / 1000, (now - age) / 1000);
 };
-const paths = (dir = '') =>
-  fs.readdirSync(at(dir), { withFileTypes: true }).flatMap((entry) => {
-    const name = join(dir, entry.name);
-    return entry.isDirectory() ? [name, ...paths(name)] : [name];
-  });
 const lines = (text) =>
   text
     .split(/(?<=[\n\0])/)
@@ -432,17 +374,12 @@ const listed = (text, args) =>
 try {
   const recorded = run(['--version']).stdout.split('\n')[0];
   if (!recorded.includes('GNU findutils')) throw new Error(recorded);
+  plant();
   const recordedRows = rows.map((args) => {
-    plant();
-    const before = paths();
     const r = run(args);
-    const left = new Set(paths());
-    const gone = before.filter((path) => !left.has(path)).sort();
     // C.UTF-8 quotes a name ‘so’; the message itself is what is compared.
     const stderr = r.stderr.replaceAll(/[‘’]/g, "'");
-    const row = [args, r.status, listed(r.stdout, args), lines(stderr)];
-    if (gone.length > 0) row.push(gone);
-    return `    ${JSON.stringify(row)}`;
+    return `    ${JSON.stringify([args, r.status, listed(r.stdout, args), lines(stderr)])}`;
   });
   const tree = JSON.stringify({ files, directories, links }).slice(1, -1);
   process.stdout.write(

@@ -150,9 +150,9 @@ test.describe('M1 - terminal shell', () => {
 
     await runTerminalLine(
       page,
-      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find g -name node_modules -exec rm -rf {} +; find . -type d -mtime +0; find g',
+      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find . -type d -mtime +0; find g -type d',
     );
-    await expectTerminalContains(page, /\ng\/a\.ts\s+g\s+g\/a\.ts\s+>/u);
+    await expectTerminalContains(page, /\ng\/a\.ts\s+g\s+g\/node_modules\s+>/u);
   });
 
   test('new terminal receives keyboard focus immediately', async ({ page }) => {

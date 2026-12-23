@@ -6,8 +6,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsStat } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
-import { programDirName } from '../program-dirs.ts';
-import { fnmatch, rangesBeyondAscii } from './_fnmatch.ts';
+import { fnmatch } from './_fnmatch.ts';
 import { isWalkErrno, present, readPath, resolve, strerror } from './_shared.ts';
 
 export type FileKind = 'f' | 'd' | 'l';
@@ -19,15 +18,12 @@ export interface Found {
   readonly name: string;
   /** Where the file system has it (a start path: as given, its last link followed if it asks). */
   readonly at: string;
-  /** By its directory's list, then by `stat`. */
-  kind: FileKind;
+  readonly kind: FileKind;
   /** Its own (a link's) stat, taken once; a vanished file throws. */
   readonly stat: () => FsStat;
 }
 
-export type Action =
-  | { readonly kind: 'print' | 'print0' | 'prune' | 'quit' | 'delete' }
-  | ExecAction;
+export type Action = { readonly kind: 'print' | 'print0' | 'prune' | 'quit' } | ExecAction;
 export interface ExecAction {
   readonly kind: 'exec';
   /** Program and arguments; for `+` without its `{}`. */
@@ -60,31 +56,20 @@ export class FindUsageError extends Error {}
 const fail = (message: string): never => {
   throw new FindUsageError(message);
 };
-const refuse = (word: string, message = `find ${word} is not implemented`): never => {
-  throw new NotImplementedError(`shell.find.${word}`, message);
+const refuse = (word: string): never => {
+  throw new NotImplementedError(`shell.find.${word}`, `find ${word} is not implemented`);
 };
 
 /** GNU's own words that rifty's find lacks. */
 const LEFT_OUT = new Set(
   (
-    '-amin -anewer -atime -cmin -cnewer -context -ctime -d -daystart -execdir -files0-from -fls -follow ' +
+    '-amin -anewer -atime -cmin -cnewer -context -ctime -d -daystart -delete -execdir -files0-from -fls -follow ' +
     '-fprint -fprint0 -fprintf -fstype -gid -group -help --help -ignore_readdir_race -ilname -inum ' +
     '-iregex -links -lname -ls -mount -nogroup -noignore_readdir_race -noleaf -nouser -nowarn -ok -okdir ' +
     '-perm -printf -readable -regex -regextype -samefile -show-control-chars -uid -used -user ' +
     '-version --version -warn -writable -xdev -xtype'
   ).split(' '),
 );
-/** Programs that only read. */
-const READS = new Set(
-  'basename cat dirname echo false grep head ls printf pwd realpath tail true wc which'.split(' '),
-);
-/** Whether the action may change the tree the walk is in: `-delete`, `-exec` of any other program. */
-function changes(of: Action): boolean {
-  if (of.kind !== 'exec') return of.kind === 'delete';
-  const name = of.words[0] ?? '{}';
-  return !READS.has(programDirName(name) ?? name);
-}
-
 const OPERATORS: Readonly<Record<string, 'and' | 'or' | 'list'>> = {
   '-a': 'and',
   '-and': 'and',
@@ -101,7 +86,7 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
   M: 1024 ** 2,
   G: 1024 ** 3,
 };
-/** ext4's, until a directory has hundreds of entries: `-size 0 -delete` takes empty files only. */
+/** ext4's, until a directory has hundreds of entries: `-size 0` takes empty files only. */
 const DIRECTORY_SIZE = 4096;
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -140,12 +125,7 @@ export function parseFind(
   const now = Date.now();
   const plan = { minDepth: 0, maxDepth: Number.POSITIVE_INFINITY, depthFirst: false };
   let depthAsked = false;
-  let prunes = false;
-  let deletes = false;
   let acts = false;
-  /** Every `-delete` and `-exec`. */
-  const runs: Action[] = [];
-  let ranges = false;
   const tokens: Token[] = [];
   /** The predicate or operator before a word. */
   let last = '';
@@ -159,9 +139,7 @@ export function parseFind(
   const test = (of: (file: Found) => boolean) =>
     add({ kind: 'primary', of: { kind: 'test', test: of } });
   const action = (of: Action): void => {
-    if (of.kind === 'prune') prunes = true;
-    else if (of.kind !== 'quit') acts = true;
-    if (of.kind === 'delete' || of.kind === 'exec') runs.push(of);
+    if (of.kind !== 'prune' && of.kind !== 'quit') acts = true;
     add({ kind: 'primary', of });
   };
 
@@ -190,9 +168,7 @@ export function parseFind(
         break;
       case '-name':
       case '-iname': {
-        const pattern = value();
-        ranges ||= rangesBeyondAscii(pattern);
-        const matches = fnmatch(pattern, word === '-iname');
+        const matches = fnmatch(value(), word === '-iname');
         test((file) => matches(file.name));
         break;
       }
@@ -201,7 +177,6 @@ export function parseFind(
       case '-ipath':
       case '-iwholename': {
         const pattern = value();
-        ranges ||= rangesBeyondAscii(pattern);
         const matches = fnmatch(pattern, word.startsWith('-i'));
         // Only a start path is shown with a final `/`.
         if (pattern.endsWith('/') && !paths.some(matches))
@@ -228,9 +203,8 @@ export function parseFind(
       }
       case '-empty':
         test((file) => {
-          const { size } = file.stat();
           if (file.kind === 'd') return fs.readdirSync(file.at).length === 0;
-          return size === 0 && file.kind === 'f';
+          return file.stat().size === 0 && file.kind === 'f';
         });
         break;
       case '-executable':
@@ -255,10 +229,6 @@ export function parseFind(
       case '-quit':
         action({ kind: word.slice(1) as 'print' | 'print0' | 'prune' | 'quit' });
         break;
-      case '-delete':
-        deletes = true;
-        action({ kind: 'delete' });
-        break;
       case '-exec': {
         const { exec, end } = execAction(args, i + 1);
         action(exec);
@@ -270,11 +240,6 @@ export function parseFind(
         fail(`unknown predicate \`${word}'`);
     }
   }
-  if (deletes && prunes && !depthAsked)
-    fail(
-      'The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  ' +
-        'If you want to carry on anyway, just explicitly use the -depth option.',
-    );
   const print: Token = { kind: 'primary', of: { kind: 'print' } };
   const whole: Token[] = acts
     ? tokens
@@ -287,25 +252,11 @@ export function parseFind(
           { kind: 'binary', op: 'and', word: '-a' },
           print,
         ];
-  const expression = tree(whole);
-  // What a changed tree does to the rest of the line is GNU's own order of reading it: not copied,
-  // and a mistake removes a user's files.
-  const change = runs.find(changes);
-  if (change && runs.length > 1)
-    refuse(
-      `-${change.kind}`,
-      `find -${change.kind}: an action that may change files with another -exec or -delete in the same line is not implemented; use one find for each`,
-    );
-  if (change && ranges)
-    refuse(
-      `-${change.kind}`,
-      `find -${change.kind}: an action that may change files with a range like [а-я] in a name pattern is not implemented`,
-    );
   return {
     ...plan,
     paths: paths.length === 0 ? ['.'] : paths,
-    expression,
-    depthFirst: depthAsked || deletes,
+    expression: tree(whole),
+    depthFirst: depthAsked,
   };
 }
 

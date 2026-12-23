@@ -27,13 +27,6 @@ export function fnmatch(glob: string, ignoreCase = false): (name: string) => boo
   };
 }
 
-/**
- * Whether `glob` may hold a range with an end beyond ASCII. `[а-я]` takes here what a reader expects;
- * glibc in `C.UTF-8` takes nothing.
- */
-export const rangesBeyondAscii = (glob: string): boolean =>
-  /\[.*(?:[^\0-\x7f](?:[.=]\])?-|-(?:\\|\[[.=])?[^\0-\x7f])/su.test(glob);
-
 /** `bytes`: the characters are bytes; one above ASCII is in no class and has no case. */
 function matcher(glob: string, ignoreCase: boolean, bytes: boolean): (name: string) => boolean {
   const chars = [...glob];
@@ -55,6 +48,7 @@ function matcher(glob: string, ignoreCase: boolean, bytes: boolean): (name: stri
       plain(quoted);
     } else if (c === '[') {
       const set = readSet(chars, i + 1, cased, known);
+      if (set === 'nothing') return () => false;
       if (set === null) plain('[');
       else {
         char((x) => set.has(x) !== set.negate);
@@ -74,48 +68,71 @@ interface CharSet {
   readonly end: number;
 }
 
-/** The set whose `[` stands before `from`; `null`: it has no end, so the `[` is a plain character. */
+/**
+ * The set whose `[` stands before `from`; `null`: it has no end, so the `[` is a plain character;
+ * `nothing`: a `[.` in it has no end, and glibc matches no name.
+ */
 function readSet(
   chars: readonly string[],
   from: number,
   cased: (c: number) => number,
   known: CharTest,
-): CharSet | null {
+): CharSet | 'nothing' | null {
   const code = (char: string): number => cased(char.codePointAt(0)!);
   const negate = chars[from] === '!' || chars[from] === '^';
   const first = negate ? from + 1 : from;
-  /** `null`: a class glibc does not know; it ends the match, `[!…]` too. */
+  /** `null`: a class or `[.ab.]` glibc does not know; it ends the match, `[!…]` too. */
   const tests: (CharTest | null)[] = [];
   let i = first;
-  /** A member: a character, or a class; `null`: the set ends inside it. */
-  const member = (): number | CharTest | 'unknown' | null => {
+  /** What stands before `type]` from `i`, `i` moved past it; `undefined`: no such end. */
+  const inside = (type: string): string | undefined => {
+    const close = chars.findIndex((x, at) => at > i && x === type && chars[at + 1] === ']');
+    if (close === -1) return undefined;
+    const name = chars.slice(i + 1, close).join('');
+    i = close + 2;
+    return name;
+  };
+  /** An end of a range: a character or `[.x.]`; a name of more is `unknown`. */
+  const end = (): { readonly c: number; readonly raw?: number } | 'unknown' | 'nothing' | null => {
     const c = chars[i++];
-    if (c === '\\') return chars[i] === undefined ? null : code(chars[i++]!);
-    const type = chars[i];
-    if (c === '[' && type !== undefined && ':.='.includes(type)) {
-      const close = chars.findIndex((x, at) => at > i && x === type && chars[at + 1] === ']');
-      const name = chars.slice(i + 1, close).join('');
-      if (close !== -1) {
-        i = close + 2;
-        if (type !== ':') return code(name);
-        const test = charClass(name);
-        return test ? (c) => known(c) && test(c) : 'unknown';
-      }
+    if (c === '\\') return chars[i] === undefined ? null : { c: code(chars[i++]!) };
+    if (c === '[' && chars[i] === '.') {
+      const name = inside('.');
+      if (name === undefined) return 'nothing';
+      const raw = name.codePointAt(0);
+      return raw === undefined || [...name].length > 1 ? 'unknown' : { c: raw, raw };
     }
-    return c === undefined ? null : code(c);
+    return c === undefined ? null : { c: code(c) };
   };
   while (chars[i] !== ']' || i === first) {
-    const low = member();
-    if (low === null) return null;
+    if (chars[i] === '[' && (chars[i + 1] === ':' || chars[i + 1] === '=')) {
+      const start = i;
+      const type = chars[++i]!;
+      const name = inside(type);
+      if (type === ':' && name !== undefined && /^[a-z]*$/u.test(name)) {
+        const test = charClass(name);
+        tests.push(test ? (c) => known(c) && test(c) : null);
+        continue;
+      }
+      if (type === '=' && name !== undefined && [...name].length === 1) {
+        tests.push((c) => c === name.codePointAt(0));
+        continue;
+      }
+      i = start;
+    }
+    const low = end();
+    if (low === null || low === 'nothing') return low;
+    const ranges = chars[i] === '-' && chars[i + 1] !== undefined && chars[i + 1] !== ']';
     if (low === 'unknown') tests.push(null);
-    else if (typeof low !== 'number') tests.push(low);
-    else if (chars[i] === '-' && chars[i + 1] !== undefined && chars[i + 1] !== ']') {
-      i++;
-      const high = member();
-      if (high === null) return null;
-      // `[z-a]`: no character is in it.
-      if (typeof high === 'number') tests.push((c) => cased(c) >= low && cased(c) <= high);
-    } else tests.push((c) => cased(c) === low);
+    else if (!ranges)
+      tests.push((c) => (low.raw === undefined ? cased(c) === low.c : c === low.raw));
+    if (!ranges) continue;
+    i++;
+    const high = end();
+    if (high === null || high === 'nothing') return high;
+    if (high === 'unknown') tests.push(null);
+    // `[z-a]`: no character is in it.
+    else if (low !== 'unknown') tests.push((c) => cased(c) >= low.c && cased(c) <= high.c);
   }
   const has: CharTest = (c) => {
     const first = tests.find((test) => test === null || test(c));

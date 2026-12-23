@@ -33,19 +33,9 @@ export interface EnvPrograms {
 /** Builtins the shell lacks that a POSIX machine also has as program files (coreutils). */
 const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
 
-/** `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md). */
-export function assertProgram(caller: string, name: string): void {
-  if (PROGRAM_FILE_BUILTINS.has(programDirName(name) ?? name))
-    throw new NotImplementedError(
-      'shell.builtin',
-      `${caller} ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
-    );
-}
-
-/** `execvp` of `caller` (`env`, `find`): shell-only builtins (`cd` …) are no programs; a miss is 127. */
-export async function execvp(
+/** env's `execvp`: shell-only builtins (`cd` …) are no programs; a miss is 127. */
+async function execvp(
   programs: EnvPrograms,
-  caller: 'env' | 'find',
   name: string,
   args: string[],
   ctx: CommandContext,
@@ -59,14 +49,20 @@ export async function execvp(
       const file = { path, spelled };
       return runFile(fs, execBin, execSh, node, name, file, args, ctx, !programs.shell('npx'));
     }
-    ctx.stderr.write(`${caller}: '${name}': no Node executor configured\n`);
+    ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
   // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (file: string): ShellCommand | undefined =>
     programs.host(file) ??
     (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);
-  assertProgram(caller, name);
+  if (PROGRAM_FILE_BUILTINS.has(name)) {
+    // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
+    throw new NotImplementedError(
+      'shell.builtin',
+      `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
+    );
+  }
   // In PATH order (a name with `/`: as is), each candidate walked as execve walks it.
   let denied = false;
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
@@ -82,11 +78,7 @@ export async function execvp(
       if (own) return own(args, { ...ctx, argv0: name });
     }
   }
-  ctx.stderr.write(
-    caller === 'env'
-      ? envMissMessage(name, denied, 'env')
-      : `find: '${name}': ${denied ? 'Permission denied' : 'No such file or directory'}\n`,
-  );
+  ctx.stderr.write(envMissMessage(name, denied, 'env'));
   return denied ? 126 : 127;
 }
 
@@ -140,6 +132,6 @@ export function envCmd(programs: EnvPrograms): ShellCommand {
       for (const [k, v] of Object.entries(env)) ctx.stdout.write(`${k}=${v}\n`);
       return 0;
     }
-    return execvp(programs, 'env', name, args.slice(i + 1), { ...ctx, env });
+    return execvp(programs, name, args.slice(i + 1), { ...ctx, env });
   };
 }

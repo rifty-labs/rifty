@@ -17,8 +17,9 @@ GNU coreutils on Linux, `l -> a`, `a/b/f`, `a/g`:
 - `rm -rf l/`: the same, silent, status 0.
 
 rifty prints the same message and status, but removes nothing (`planOne` answers for the operand
-before it looks inside). Found by the table of `find` removals, whose lists leave this one out:
-`find l/ -exec rm -rf {} \;` gives rm exactly `l/`. `find l/ -delete` is right.
+before it looks inside).
+
+`rm link/.` without `-r`: GNU says `Is a directory` and keeps the link, rifty removes it.
 
 ## Next
 

@@ -22,7 +22,7 @@ test('no-COI project command: grep and find as GNU', async ({ page }) => {
         'grep -rnE "foo\\(|TODO" . --include="*.ts" --exclude-dir=node_modules; ' +
         'cat src/a.ts | grep -A1 "a\\|zz" | grep -v bar; ' +
         'find . -name node_modules -prune -o -type f -exec grep -c foo {} \\; -print; ' +
-        'find . -name node_modules -exec rm -rf {} +; find . -type d -mtime +0; find . -mindepth 1 -not -name "*.json"';
+        'find . -type d -mtime +0; find . -mindepth 1 -not -path "*/node_modules*" -not -name "*.json"';
       return await sandbox.project({ root: '/p' }).run(line).completion;
     } finally {
       sandbox.dispose();
