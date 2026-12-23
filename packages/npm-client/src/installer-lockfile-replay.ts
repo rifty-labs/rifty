@@ -105,7 +105,7 @@ export function assertLockfileReplayCoverage(
 export function updateSourceLockfile(
   source: Lockfile,
   installed: Lockfile,
-  coveredPaths: ReadonlySet<string>,
+  coveredPaths: ReadonlyMap<string, string>,
   { frozen, version }: { readonly frozen: boolean; readonly version: string | undefined },
   manifestOf: (name: string, version: string) => VersionManifest | undefined,
 ): Lockfile {
@@ -128,7 +128,7 @@ export function updateSourceLockfile(
     if (entry.riftyShadowRecipe && !installed.packages[path]) delete packages[path];
   for (const [path, entry] of Object.entries(installed.packages)) {
     const before = source.packages[path];
-    const covered = coveredPaths.has(path);
+    const covered = coveredPaths.get(path) === entry.version;
     // A plain redirect (bcrypt) is planned anew each time; a recipe's trace needs its entry.
     if (path === '' || (covered && !entry.riftyShadowRecipe)) continue;
     const same = before !== undefined && (covered || samePackage(before, entry));
@@ -137,8 +137,7 @@ export function updateSourceLockfile(
     for (const name of Object.keys(covered ? {} : (entry.dependencies ?? {}))) {
       const nested = `${path}/node_modules/${name}`;
       const hit = pinnedEntryForParent(installed, name, path)?.installPath;
-      const bundled =
-        packages[nested]?.inBundle && (same || manifest?.bundleDependencies?.includes(name));
+      const bundled = packages[nested]?.inBundle && (same || bundledNames(manifest).includes(name));
       if (hit && hit !== nested && !bundled) delete packages[nested];
     }
     if (same) {
@@ -172,7 +171,7 @@ export function updateSourceLockfile(
     const facts =
       manifest ?? (from === undefined ? undefined : (recorded[from] as Partial<VersionManifest>));
     packages[path] = withNpmFacts(entry, facts);
-    for (const name of facts?.bundleDependencies ?? []) {
+    for (const name of bundledNames(facts)) {
       const bundled = recorded[`${from}/node_modules/${name}`];
       if (bundled?.inBundle) packages[`${path}/node_modules/${name}`] = bundled;
     }
@@ -264,16 +263,23 @@ function withNpmFacts(
   entry: LockfileEntry,
   manifest: Partial<VersionManifest> | undefined,
 ): LockfileEntry {
-  const { license, engines, deprecated, libc, peerDependenciesMeta, bundleDependencies } =
-    manifest ?? {};
+  const { license, engines, deprecated, libc, peerDependenciesMeta } = manifest ?? {};
   const funding =
     typeof manifest?.funding === 'string' ? { url: manifest.funding } : manifest?.funding;
   const dependencies = Object.keys(entry.dependencies ?? {}).length
     ? entry.dependencies
     : undefined;
   const facts = { license, engines, deprecated, libc, peerDependenciesMeta, funding };
+  const bundled = bundledNames(manifest);
+  const bundleDependencies = bundled.length > 0 ? bundled : undefined;
   return { ...entry, ...facts, bundleDependencies, dependencies } as LockfileEntry;
 }
+
+/** As npm reads the field: `true` is every dependency, `false` (ethjs-util 0.1.6) is none. */
+const bundledNames = (manifest: Partial<VersionManifest> = {}): readonly string[] => {
+  const { bundleDependencies, dependencies = {} } = manifest;
+  return bundleDependencies === true ? Object.keys(dependencies) : bundleDependencies || [];
+};
 
 /** What rifty writes in a new lock for a project without a version. */
 const NO_VERSION = '0.0.0';

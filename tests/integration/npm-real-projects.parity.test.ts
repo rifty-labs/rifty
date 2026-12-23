@@ -92,6 +92,15 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { plain: '^1.0.0', peered: '1.0.0' },
     bundleDependencies: ['plain'],
   } as Published,
+  ...([false, true] as const).map(
+    (bundleDependencies) =>
+      ({
+        name: `bundles-${bundleDependencies}`,
+        version: '1.0.0',
+        dependencies: { plain: '^1.0.0' },
+        bundleDependencies,
+      }) as Published,
+  ),
   { name: 'bundler', version: '3.0.0', dependencies: { plain: '^1.0.0', peered: '1.0.0' } },
   // eslint-config-next beside eslint 10: npm leaves the peer of its plugins out of range.
   {
@@ -150,9 +159,11 @@ const PUBLISHED: readonly Published[] = [
   { name: 'bcryptjs', version: '2.4.3' },
   { name: 'bcryptjs', version: '3.0.3', bin: { bcrypt: 'package.json' } },
   // Substitutes of the packages in REAL_LOCKS.
-  { name: 'esbuild-wasm', version: '0.21.5' },
-  { name: 'esbuild-wasm', version: '0.25.12' },
-  { name: 'esbuild-wasm', version: '0.28.0' },
+  ...['0.21.5', '0.25.12', '0.28.0'].map((version) => ({
+    name: 'esbuild-wasm',
+    version,
+    bin: { esbuild: 'bin/esbuild' },
+  })),
   ...['1.32.0', '1.33.0'].map(
     (version) =>
       ({
@@ -183,7 +194,8 @@ const tarballPath = ({ name, version }: Published) => `/${name}/-/${name}-${vers
 /** The manifest, a file for each launcher and `node` export, and the packages it bundles. */
 async function tarballOf(manifest: Published): Promise<Uint8Array> {
   const { name, version, exports, bin = {} } = manifest;
-  const { bundleDependencies = [] } = manifest as { bundleDependencies?: readonly string[] };
+  const { bundleDependencies } = manifest as { bundleDependencies?: readonly string[] | boolean };
+  const all = bundleDependencies === true ? Object.keys(manifest.dependencies ?? {}) : [];
   const files = new Map([['package.json', JSON.stringify({ name, version, exports, bin })]]);
   const entries = (exports as { '.'?: { node?: Record<string, string> } })?.['.']?.node ?? {};
   for (const file of [
@@ -191,7 +203,7 @@ async function tarballOf(manifest: Published): Promise<Uint8Array> {
     ...Object.values(entries).map((path) => path.slice('./'.length)),
   ])
     if (!files.has(file)) files.set(file, '');
-  for (const bundled of bundleDependencies)
+  for (const bundled of Array.isArray(bundleDependencies) ? bundleDependencies : all)
     files.set(
       `node_modules/${bundled}/package.json`,
       JSON.stringify({ name: bundled, version: version === '1.33.0' ? '1.2.0' : '1.1.3' }),
@@ -1712,3 +1724,53 @@ it('two versions of a substitute, one asked for by name, replay from the lock ri
   const real = await npm({ ...files, 'package-lock.json': ours.lock as string }, 'npm ci');
   expect(real.ok, real.output).toBe(true);
 });
+
+it('a package whose `bundleDependencies` is a boolean is added over a lock', async () => {
+  const files = await locked({ dependencies: { peered: '1.0.0' } });
+  for (const name of ['bundles-false', 'bundles-true']) {
+    const line = `npm install ${name}@1.0.0 && npm install && npm ci`;
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect(real.ok, real.output).toBe(true);
+    expect(ours.ok, ours.output).toBe(true);
+    const [theirs, written] = [real, ours].map(({ lock }) => JSON.parse(lock as string));
+    // TODO(backlog: npm-client/lock-differs-from-npm-after-a-change) — a bundled package is also
+    // installed beside its parent.
+    if (name === 'bundles-false') expect(written).toEqual(theirs);
+    const at = `node_modules/${name}`;
+    expect(written.packages[at]).toEqual(theirs.packages[at]);
+    const again = {
+      'package.json': JSON.stringify(ours.manifest),
+      'package-lock.json': ours.lock!,
+    };
+    const ci = await npm(again, 'npm ci');
+    expect(ci.ok, ci.output).toBe(true);
+  }
+});
+
+it.each([
+  ['esbuild', '0.28.0', { 'uses-b': '1.0.0' }],
+  ['lightningcss', '1.32.0', { 'uses-css': '1.0.0' }],
+])(
+  '%s@%s asked for beside a package that has another version of it: the lock names both',
+  async (name, version, dependencies) => {
+    const packageJson = { 'package.json': manifest({ dependencies }) };
+    const line = [`npm install ${name}@${version}`, 'npm install', 'npm ci']
+      .map((step) => `${step} --ignore-scripts`)
+      .join(' && ');
+    const versions = (lock: string | null) =>
+      Object.entries<{ version?: string }>(JSON.parse(lock as string).packages)
+        .filter(([path]) => path.endsWith(`node_modules/${name}`))
+        .map(([path, entry]) => [path, entry.version]);
+    const installed = await rifty(packageJson, 'npm install', {}, undefined, 'coi');
+    const real = await npm(packageJson, line);
+    expect(real.ok, real.output).toBe(true);
+    const { lock } = await npm(packageJson, 'npm install --package-lock-only');
+    for (const before of [installed.lock, lock]) {
+      const files = { ...packageJson, 'package-lock.json': before as string };
+      const ours = await rifty(files, line, {}, undefined, 'coi');
+      expect(ours.ok, ours.output).toBe(true);
+      expect(versions(ours.lock)).toEqual(versions(real.lock));
+      expect(ours.bins).toEqual(real.bins);
+    }
+  },
+);

@@ -22,7 +22,8 @@ and changes package.json. A lock that matches package.json stays as npm wrote it
 | `@biomejs/biome` 2.0.0 → 2.1.0 | no `@biomejs/cli-*` | `Missing: @biomejs/cli-darwin-arm64@2.1.0` |
 | `ms` → + `sass-embedded@1.100.0` | 49 entries less: its dependencies, platform packages, `@parcel/watcher-*` | `Missing: @bufbuild/protobuf@2.17.0` |
 | `ms` → + `vite@7.3.6`; `vite` 7.1.12 → 7.3.6 | no new `@esbuild/*`, `@rollup/rollup-*` | `Missing: @esbuild/aix-ppc64@0.28.2` |
-| `vite@7.3.6` → + `esbuild@0.25.12` or `0.28.0` | root `esbuild` stays 0.28.2, npm moves it under `vite` | `Invalid: lock file's esbuild@0.28.2 does not satisfy esbuild@0.25.12` |
+| `vite@7.3.6` → + `esbuild@0.25.12`; `vite@7.1.0` → + `esbuild@0.28.0` | no `@esbuild/*` of the added version | `Missing: @esbuild/aix-ppc64@0.25.12` |
+| no COI, npm's lock: `vite@8.0.16` → + `lightningcss@1.32.0` | stays 1.33.0: the tier installs 1.32.0 for both requests | `Invalid: lock file's lightningcss@1.33.0 does not satisfy lightningcss@1.32.0` |
 | `@tailwindcss/postcss` 4.3.3 → 4.3.5 | no new `oxide-*`; bundled `@emnapi/*` keep the old versions | `Missing: @tailwindcss/oxide-android-arm64@4.3.5` |
 | `jsonwebtoken@9.0.2`, `semver` 6.3.1 → latest | the nested `semver@7.8.6` stays, npm drops it | passes |
 | `tsconfck@3.1.6`, `typescript` 5.9.3 → 6.0.3 | 5.9.3 goes under `tsconfck`, npm keeps none | passes |
@@ -34,7 +35,10 @@ cannot be installed here (native, install script, 404). npm gives `x` the projec
 resolves the newest one and the install fails, naming `y@1.1.0`. Loud, nothing is written.
 
 A package that bundles others (`@tailwindcss/oxide-wasm32-wasi`) also gets them installed from the
-registry: extra copies, in `rifty.packages`.
+registry: extra copies.
+
+`vite@8.0.16` → + `esbuild@0.28.0`: the next `npm install` rewrites `requestedRange` in rifty's own
+trace (`0.28.0` → vite's peer range), once; `packages` stays.
 
 Beside a substituted package its substitute asked for by name installs as the substitute does: `sass`
 with `sass-embedded` has no `@parcel/watcher` (optional; its native parts do not run here). Where the

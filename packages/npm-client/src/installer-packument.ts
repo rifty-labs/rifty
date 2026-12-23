@@ -45,13 +45,13 @@ export async function resolveSubstitutedVersions(
 export async function loadSubstitutedPackuments(
   plan: ShadowSubstitutionPlan,
   lockfile: Lockfile,
-  coveredPaths: ReadonlySet<string>,
+  coveredPaths: ReadonlyMap<string, string>,
   opts: InstallOptions & Required<Pick<InstallOptions, 'packumentCache'>>,
 ): Promise<void> {
   const signal = opts.signal === undefined ? {} : { signal: opts.signal };
   for (const { trigger, materialization } of plan.substitutions) {
     const { installPath, version } = materialization;
-    if (coveredPaths.has(installPath) || lockfile.packages[installPath]?.version === version)
+    if ([coveredPaths.get(installPath), lockfile.packages[installPath]?.version].includes(version))
       continue;
     const packument =
       opts.packumentCache.get(trigger.name) ??

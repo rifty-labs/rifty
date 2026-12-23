@@ -46,8 +46,9 @@ import { Semaphore } from './utils/semaphore.ts';
 export interface SourcePlan {
   readonly source: ResolutionSource;
   readonly resolution: () => InstallResolution;
-  /** Lock entries this install substitutes for without replacing the request they answer. */
-  readonly coveredPaths: ReadonlySet<string>;
+  /** Lock entries this install substitutes for without replacing the request they answer, each with
+   * the version installed for it. */
+  readonly coveredPaths: ReadonlyMap<string, string>;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
 }
@@ -82,7 +83,7 @@ export function chooseSource(
   return {
     source: createRegistrySource(opts, substitutions),
     resolution: () => 'metadata',
-    coveredPaths: new Set(),
+    coveredPaths: new Map(),
     dependencies,
     optionalDependencies,
   };
@@ -99,10 +100,11 @@ function createIncrementalSource(
   const locked = createLockfileSource(lockfile, shadowPlan, opts, substitutions);
   const registry = createRegistrySource(opts, substitutions);
   let metadataUsed = false;
-  const coveredPaths = new Set<string>();
-  const useRegistry = (name: string, range: string | null, ctx: ResolveContext): boolean => {
-    if (!opts.frozenLockfile && ctx.parentOrigin === 'root' && opts.updateNames?.includes(name))
-      return true;
+  const coveredPaths = new Map<string, string>();
+  const isUpdated = (name: string, ctx: ResolveContext) =>
+    !opts.frozenLockfile && ctx.parentOrigin === 'root' && !!opts.updateNames?.includes(name);
+  const coveredPath = (name: string, range: string | null, ctx: ResolveContext) => {
+    if (writtenLockfile === null || isUpdated(name, ctx)) return undefined;
     const { override } = resolveEffectivePackageRequest(
       name,
       range,
@@ -110,14 +112,13 @@ function createIncrementalSource(
       opts.overrides,
       opts.runtimeTier,
     );
-    if (
-      writtenLockfile !== null &&
-      override?.source === 'baked' &&
+    return override?.source === 'baked' &&
       substitutesLockedPackage(writtenLockfile, name, range, ctx, opts)
-    )
-      coveredPaths.add(
-        pinnedEntryForParent(writtenLockfile, name, ctx.parentLockfilePath)!.installPath,
-      );
+      ? pinnedEntryForParent(writtenLockfile, name, ctx.parentLockfilePath)?.installPath
+      : undefined;
+  };
+  const useRegistry = (name: string, range: string | null, ctx: ResolveContext): boolean => {
+    if (isUpdated(name, ctx)) return true;
     const decision = lockfileReuseDecision(
       lockfile,
       shadowPlan,
@@ -150,17 +151,22 @@ function createIncrementalSource(
         }
       },
       async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
-        if (useRegistry(name, range, ctx)) {
-          metadataUsed = true;
-          const version = lockedTriggerPin(lockfile, name, range, ctx, opts);
-          const pin = await registry.resolve(name, range, ctx, onSelection, version);
-          // A substitute goes beside the package the lock has it for.
-          const covered = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.installPath;
-          return covered !== undefined && coveredPaths.has(covered)
-            ? { ...pin, installPath: covered.slice(0, -name.length) + pin.name }
-            : pin;
-        }
-        return await locked.resolve(name, range, ctx, onSelection);
+        const covered = coveredPath(name, range, ctx);
+        const isFresh = useRegistry(name, range, ctx);
+        if (isFresh) metadataUsed = true;
+        const pin = isFresh
+          ? await registry.resolve(
+              name,
+              range,
+              ctx,
+              onSelection,
+              lockedTriggerPin(lockfile, name, range, ctx, opts),
+            )
+          : await locked.resolve(name, range, ctx, onSelection);
+        if (covered === undefined) return pin;
+        coveredPaths.set(covered, pin.shadow?.trigger.version ?? pin.version);
+        // A substitute goes beside the package the lock has it for.
+        return isFresh ? { ...pin, installPath: covered.slice(0, -name.length) + pin.name } : pin;
       },
     },
     resolution: () => (metadataUsed ? 'metadata' : 'lockfile'),
