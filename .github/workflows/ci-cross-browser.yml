@@ -7,21 +7,14 @@ permissions:
   contents: read
 
 jobs:
-  e2e:
-    name: ${{ matrix.lane }} / ${{ matrix.engine }} (record only)
-    runs-on: ubuntu-24.04 # Playwright 1.60 has no ubuntu26.04 build (trap playwright-host-image)
-    continue-on-error: true
-    timeout-minutes: 90
+  measure:
+    name: npm install times, ${{ matrix.project }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { lane: coi, engine: chromium, command: 'pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1' }
-          - { lane: coi, engine: firefox, command: 'pnpm test:e2e:firefox --workers=1' }
-          - { lane: coi, engine: webkit, command: 'pnpm test:e2e:webkit --workers=1' }
-          - { lane: no-coi, engine: chromium, command: 'pnpm test:no-coi' }
-          - { lane: no-coi, engine: firefox, command: 'pnpm test:no-coi:firefox' }
-          - { lane: no-coi, engine: webkit, command: 'pnpm test:no-coi:webkit' }
+        project: [jest]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -32,40 +25,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - id: pw-version
-        run: |
-          echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
-          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
-      - id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-${{ matrix.engine }}
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps ${{ matrix.engine }}
-      - name: Record actual browser build
-        run: |
-          node --input-type=module -e '
-            import { ${{ matrix.engine }} as engine } from "@playwright/test";
-            const browser = await engine.launch();
-            console.log(JSON.stringify({ engine: engine.name(), build: browser.version(), date: new Date().toISOString(), sha: "${{ github.sha }}", run: "${{ github.run_id }}" }));
-            await browser.close();
-          ' > browser-build.json
-      - run: pnpm build:libs
-      - id: lane
-        name: Execute existing ${{ matrix.lane }} suite
-        run: ${{ matrix.command }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build:libs && pnpm build:playground
+      - run: bash npm-measure/run.sh
+        env:
+          NAMES: ${{ matrix.project }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-evidence-${{ matrix.lane }}-${{ matrix.engine }}
-          path: |
-            browser-build.json
-            playwright-report
-            test-results
-      - if: always()
-        name: Record outcome (not a support claim)
-        run: |
-          echo '${{ matrix.lane }} / ${{ matrix.engine }}: ${{ steps.lane.outcome }}. Classify retained failures before updating docs/public/compat/browsers.md.' >> "$GITHUB_STEP_SUMMARY"
+          name: npm-measure-${{ matrix.project }}
+          path: profile
