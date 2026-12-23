@@ -118,7 +118,12 @@ export async function createReplicaPair(
   let fsSync: OpfsFsSync;
   const vfs = new ReplicaVfs(store, () => fsSync);
   try {
-    fsSync = new OpfsFsSync(root, vfs, { ...options, replica: store, initialImage: images });
+    fsSync = new OpfsFsSync(root, vfs, {
+      ...options,
+      replica: store,
+      initialImage: images,
+      coalesceMs: 150,
+    });
   } catch (error) {
     store.closeAfter(Promise.resolve());
     throw error;

@@ -119,6 +119,7 @@ export class OpfsFsSync implements FsSync {
       readonly ioReportTimeoutMs?: number;
       readonly replica?: ReplicaPersistence;
       readonly initialImage?: readonly ReplicaImage[];
+      readonly coalesceMs?: number;
     } = {},
   ) {
     if (!OpfsFsSync.isSupported()) {
@@ -154,6 +155,7 @@ export class OpfsFsSync implements FsSync {
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
+      options.coalesceMs,
     );
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
