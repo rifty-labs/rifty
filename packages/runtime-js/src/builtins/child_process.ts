@@ -559,6 +559,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     return child;
   }
 
+  // TODO(backlog: runtime-js/child-process-exec-options-not-node): the command unchecked; `uid`, `gid`,
+  // `argv0` ignored; a `URL` cwd throws.
   function exec(
     cmd: string,
     optsOrCb?: ExecOptions | BufferedExecutionCallback,

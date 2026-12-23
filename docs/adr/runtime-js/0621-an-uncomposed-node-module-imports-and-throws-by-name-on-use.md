@@ -50,8 +50,8 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
 > settles (`promisify(vm.measureMemory)`; Node: TypeError, `measureMemory`'s options check). Composed
 > `child_process` on a set without the shell: rifty's `[util.promisify.custom]` of `execFile` and `exec` takes a
-> launch's `NotImplementedError` (the shell's absence; also rifty's own `uid`/`gid`/`argv0`/
-> `killSignal` gaps, options Node refuses at the call among them: an unknown `killSignal`, `uid:
+> launch's `NotImplementedError` (the shell's absence; also rifty's own `killSignal` gap and
+> `execFile`'s `uid`/`gid`/`argv0`, options Node refuses at the call among them: an unknown `killSignal`, `uid:
 > 'abc'`) as its rejection, its `child` a getter throwing it (Node's always set); rifty's other
 > argument errors still throw. Rows: unit `absent-builtins-node.test.ts` (each
 > listed function's promise checked on live Node), `absent-builtins.test.ts`,
