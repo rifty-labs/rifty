@@ -6,4 +6,4 @@ export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
 export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';
 export { isIgnoredByDefault, signalBit } from '../process-signals.ts';
 /** ADR-0628: the VFS metadata mirror a realm's spawns inherit (Workbench owner and guests). */
-export { inheritVfsMirrors } from '../spawn-worker.ts';
+export { inheritVfsMirrors, markSyncRequestRoot } from '../spawn-worker.ts';

@@ -46,6 +46,7 @@ import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -721,7 +722,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,
