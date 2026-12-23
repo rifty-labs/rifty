@@ -15,6 +15,12 @@ export default {
       'project/typed/package.json': '{"type":"module"}',
       'project/typed/main.js':
         "console.log('esm', import.meta.main, process.mainModule === undefined);\n",
+      'project/commonjs.js': "module.exports = 'raw';\n",
+      'project/view.tsx': 'raw;\n',
+      'project/typed/main.foo': "console.log('never');\n",
+      'project/typed/dep.cjs':
+        "console.log('dep', require.main === undefined, process.mainModule === undefined);\n",
+      'project/imports.js': "import './typed/dep.cjs';\n",
       'project/runner.cjs': `
 const M = require('module');
 const own = require.extensions['.js'];
@@ -29,18 +35,27 @@ if (how === 'pirates') require.extensions['.js'] = (m, name) => {
   m._compile = function (text, name) { console.log('patched', m.id); return compile.call(this, text.replace('raw', 'compiled'), name); };
   own(m, name);
 };
+// The hook's text is an ES module: Node reads the main's file anew.
+if (how === 'compiled') {
+  require.extensions['.js'] = require.extensions['.tsx'] = (m, name) => {
+    console.log('compiled', m.id);
+    m._compile("console.log('ran'); export {};", name);
+  };
+  process.on('uncaughtExceptionMonitor', (e) => console.log(e.name, e.code));
+}
 if (how === 'load' || how === 'default') show('load', () => {
   const value = M._load(f, null, true);
   return [value, value === require(f), f in require.cache, process.mainModule === undefined];
 });
 else show('runMain', () => M.runMain(file));
+if (how === 'default') console.log(M.createRequire(__filename).main === undefined, require.main === module);
 console.log('sync end');
 `,
     },
   },
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 9,
+  expectedPhysicalWorkers: 13,
   code: `
 const { spawn } = require('node:child_process');
 const run = (...args) => new Promise((resolve) => {
@@ -57,6 +72,10 @@ const run = (...args) => new Promise((resolve) => {
     ['default', './plain.js'],
     ['default', './entry.mjs'],
     ['runMain', 'plain.js'],
+    ['compiled', './commonjs.js'],
+    ['compiled', './view.tsx'],
+    ['compiled', './typed/main.foo'],
+    ['default', './imports.js'],
   ]) console.log(await run(...args));
 })();
 `,

@@ -406,19 +406,21 @@ function resolveSpecifierToFile(
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
 ): string | null {
+  // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
+  const find = (base: string) =>
+    !hasTrailingDirectorySegment(specifier)
+      ? resolveAsFileOrDir(vfs, pkgCache, base, order)
+      : vfs.statSyncOrNull(base)?.isDirectory
+        ? resolveAsDirectory(vfs, pkgCache, base, order)
+        : null;
   if (isRelativeSpecifier(specifier)) {
     for (const dir of lookup ?? [fromDir]) {
-      const base = joinPath(dir, specifier);
-      // Node: `.` in an entry that is no directory is a miss; `../y` from it is looked up.
-      if (lookup && base === dir && vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
-      const found = resolveAsFileOrDir(vfs, pkgCache, base, order);
+      const found = find(joinPath(dir, specifier));
       if (found !== null) return found;
     }
     return null;
   }
-  if (isAbsolute(specifier)) {
-    return resolveAsFileOrDir(vfs, pkgCache, normalizePath(specifier), order);
-  }
+  if (isAbsolute(specifier)) return find(normalizePath(specifier));
   return resolveBareSpecifier(
     vfs,
     pkgCache,

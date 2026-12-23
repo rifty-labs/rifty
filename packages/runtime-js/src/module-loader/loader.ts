@@ -278,22 +278,33 @@ function createModuleLoaderCore(
       } catch {
         return false; // `_load` reports it.
       }
-      const typed = main.packageType === 'module' || stringEndsWith(main.id, '.mjs');
-      if (main.kind !== 'wasm' && !(main.kind === 'esm' && typed)) return false;
+      // By name and package type alone: the ES module loader refuses an extension it does not know.
+      const typed =
+        main.packageType === 'module'
+          ? !stringEndsWith(main.id, '.cjs') && !stringEndsWith(main.id, '.cts')
+          : stringEndsWith(main.id, '.mjs');
+      if (main.kind !== 'wasm' && !typed) return false;
       void runEsmMain(() => importMain(() => main, publishMainModule));
       return true;
     },
     importCompiledMain: (module, compiled) => {
       if ((module as object) !== mainModule) return false;
+      mainModule = undefined;
       publishMainModule(undefined);
-      // Node imports the file anew; a TypeScript one, which only the hook can read here, as compiled.
+      // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        // The ES module takes the name from the CommonJS record, `Module._cache` keeps that one.
-        if (registry.get(id)?.kind !== 'esm') registry.invalidate(id);
-        cjsInterop.invalidate(id);
-        const main = resolver.resolve(id, { fromFile: id, esm: true, main: true });
-        return main.kind === 'cjs' ? compiled : main;
+        let main = resolver.resolve(id, { fromFile: id, esm: true, main: true });
+        // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
+        if (main.kind === 'cjs' && stringEndsWith(id, '.ts')) main = compiled;
+        else if (stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx'))
+          main = { ...main, kind: 'unknown' };
+        if (main.kind === 'esm') {
+          // The ES module takes the name from the CommonJS record, `Module._cache` keeps that one.
+          if (registry.get(id)?.kind !== 'esm') registry.invalidate(id);
+          cjsInterop.invalidate(id);
+        }
+        return main;
       };
       // Once the record's own load has ended: an entry's import job reads it there.
       void Promise.resolve().then(() => runEsmMain(() => importMain(read, publishMainModule)));
@@ -302,12 +313,7 @@ function createModuleLoaderCore(
     isEsmText: (text) => {
       const known = detected?.source === text ? detected.kind : undefined;
       detected = undefined;
-      if (known !== undefined) return known === 'esm';
-      // Every ES module syntax has one of these words: compiled CommonJS is not parsed twice.
-      return (
-        /\b(?:import|export|await)\b/.test(text) &&
-        detectJavaScriptKind(undefined, text, true) === 'esm'
-      );
+      return (known ?? detectJavaScriptKind(undefined, text, true)) === 'esm';
     },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
   });
@@ -336,8 +342,8 @@ function createModuleLoaderCore(
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
     const text = source ?? resolved.source;
-    // The read has looked for ES module syntax already: `_compile` need not parse again.
-    detected = { ...resolved, source: text };
+    // The read of a file this handler owns has looked for ES module syntax: no second parse.
+    detected = viaJsHook(filename) ? { ...resolved, source: text } : undefined;
     module._compile(text, filename, formatOf(resolved));
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
@@ -478,8 +484,9 @@ function createModuleLoaderCore(
         return loadDefaultEsm(resolved);
       }
       // Its `import` is an ES module job of the primary registry; this is the CJS projection.
-      const registry = resolved.besideImport ? customJsRegistry : deps.registry;
-      return executeCjs(resolved, { ...deps, registry }, parent, stagePendingResolved);
+      const beside = resolved.besideImport || registry.get(resolved.id)?.kind === 'esm';
+      const target = beside ? customJsRegistry : registry;
+      return executeCjs(resolved, { ...deps, registry: target }, parent, stagePendingResolved);
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));

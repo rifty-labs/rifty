@@ -3,3 +3,4 @@
 - `Module._preloadModules` runs the modules of a `--require` list from the working directory; `Module.runMain()` and `Module._load(file, null, true)` start a file as the process's main module, through its hook; an ES module main that fails ends the process with 1. `npx ts-node script.ts` uses both.
 - `createRequire('/dir/')` resolves from a file in the directory: `resolve.paths` and the `requireStack` are Node's.
 - `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions` (`node -r ts-node/register script.ts`).
+- `require('./x/')`, `require('.')` and `require('..')` load a directory only: `x/index.js`, never `x.js`.

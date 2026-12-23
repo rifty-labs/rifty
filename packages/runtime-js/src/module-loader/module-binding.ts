@@ -102,8 +102,13 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         };
         if (seams.importCompiledMain(this, esm)) return undefined;
         // `Module._cache` keeps the file's CommonJS record, the ES module takes the name in the
-        // registry (Node: two caches).
-        if (seams.registry.get(esm.id)?.kind !== 'esm') seams.registry.invalidate(esm.id);
+        // registry (Node: two caches), unless an `import` of the CommonJS one holds it.
+        const held = seams.registry.get(esm.id);
+        if (held?.cjsNamespace !== undefined) {
+          this.exports = held.exports;
+          return undefined;
+        }
+        if (held?.kind !== 'esm') seams.registry.invalidate(esm.id);
         this.exports = requireEsm(esm, { ...seams.deps() });
         return undefined;
       }
@@ -161,16 +166,16 @@ function resolveModuleFilename(
   try {
     return resolvedId(resolver, spelled, from, dirs);
   } catch (error) {
-    if (from !== cwd || !(error instanceof ModuleLoadError) || !error.requireStack) throw error;
-    // Node's report of a miss names a parent by its filename, else its id; no parent, no stack.
-    const name = parent?.filename || parent?.id;
+    if (!(error instanceof ModuleLoadError) || !error.requireStack) throw error;
+    // Node's report of a miss names a parent by its filename, else its id, as they are.
+    const stack = parent ? [(parent.filename || parent.id) as string] : [];
     const head = error.message.split('\nRequire stack:')[0] as string;
     throw new ModuleLoadError(
       'MODULE_NOT_FOUND',
       error.specifier,
-      name ? `${head}\nRequire stack:\n- ${name}` : head,
+      parent ? `${head}\nRequire stack:\n- ${stack.join()}` : head,
       error.importer,
-      name ? [name] : [],
+      stack,
     );
   }
 }

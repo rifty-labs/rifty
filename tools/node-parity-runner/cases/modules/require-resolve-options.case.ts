@@ -31,6 +31,9 @@ show('abs',()=>q(R+'/dep/x',{paths:[R+'/other']}));
 show('../x missing dir',()=>q('../x',{paths:[R+'/missing']}));
 show('../x file as path',()=>q('../x',{paths:[R+'/dep/x.js']}));
 show('. file as path',()=>q('.',{paths:[R+'/dep/x.js']}));
+show('../x beside itself',()=>q('../x',{paths:[R+'/x']}));
+for (const [r,d] of [['.','/twin'],['./','/twin'],['..','/twin/sub'],['./sub/..','/twin'],['./x.js/','/dep']]) show(r+' '+d,()=>q(r,{paths:[R+d]}));
+show('directory only',()=>['./twin','./twin/','./twin/.','./twin/sub/..',R+'/twin/'].map((r)=>q(r)));
 show('exp sub',()=>q('exp/sub',{paths:[R+'/dep']}));
 show('#y with paths',()=>q('#y',{paths:[R+'/dep']}));
 show('missing',()=>q('nope',{paths:[R+'/dep']}));
@@ -52,6 +55,7 @@ show('cr dir',()=>[tail(d.resolve.paths('foo')),d.resolve.paths('./x'),d.resolve
 show('cr dir missing',()=>d('./nope'));
 show('no parent',()=>require('module')._resolveFilename('nope',null,false,{paths:[R]}));
 show('parent id',()=>require('module')._resolveFilename('nope',{id:'virtual'},false,{paths:[R]}));
+for (const p of [{},{id:'v',filename:'relative.js'},{id:'v',filename:R+'/dep/x.js'}]) show('parent '+Object.keys(p),()=>require('module')._resolveFilename('nope',p,false,{paths:[]}));
 show('M._resolveFilename',()=>require('module')._resolveFilename('foo',module,false,{paths:[R+'/dep']}));
 show('proto paths',()=>q('foo',Object.create({paths:[R+'/dep']})));
 show('order getter',()=>{let n=0;q('foo',{get paths(){n++;return [R+'/dep']}});return n});
@@ -65,6 +69,9 @@ show('order getter',()=>{let n=0;q('foo',{get paths(){n++;return [R+'/dep']}});r
       'dep/node_modules/exp/i.js': '1',
       'dep/node_modules/exp/s.js': '1',
       'other/keep.txt': '',
+      'twin.js': '1',
+      'twin/index.js': '1',
+      'twin/sub/keep.txt': '',
       'node_modules/foo/index.js': '1',
       'package.json': '{"name":"self","imports":{"#y":"./y.js"}}',
       'y.js': '1',

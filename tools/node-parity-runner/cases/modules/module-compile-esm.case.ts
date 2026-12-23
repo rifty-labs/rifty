@@ -17,6 +17,9 @@ const c: ParityCase = {
       'module/package.json': '{"type":"module"}',
       'module/a.js': "export default 'typed';",
       'typescript.ts': 'export const v: number = 1;',
+      'plain/as-is.ts': 'export const v = 1;',
+      'plain/imported.js': "module.exports = 'imported';",
+      'plain/late.js': "module.exports = 'late';",
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -64,6 +67,14 @@ const c: ParityCase = {
     Module._extensions['.ts'] = (m, filename) => m._compile('export const v = 1;', filename);
     row('typescript suffix', [require('./typescript'), compile('t.tsx', 'export const v = 2;', 'module').exports]);
 
+    // Node's own handler over a text that is JavaScript as it stands.
+    Module._extensions['.ts'] = Module._extensions['.js'];
+    row('typescript suffix as is', require('./plain/as-is'));
+
+    // ES module syntax that is only a clash with the CommonJS wrapper's names.
+    row('wrapper names', ['module', 'exports', 'require', '__filename', '__dirname'].map((name) =>
+      compile('w-' + name + '.js', 'globalThis.w = 1; const ' + name + ' = 1;').tag));
+
     // A package that says commonjs is not detected.
     try { require('./typed/a.js'); } catch { row('typed', 'refused'); }
 
@@ -101,6 +112,18 @@ const c: ParityCase = {
       } catch (e) { row(name, text(e)); }
     }
     Module._extensions['.js'] = js;
+
+    // One ES module cache: an earlier \`import\` of the file answers, a later one gets the text's.
+    (async () => {
+      await import('./plain/imported.js');
+      const over = (name) => {
+        const m = new Module(at(name), module);
+        m._compile("export const v = 'text'; console.log('ran');", at(name));
+        return m.exports;
+      };
+      row('over an imported file', over('plain/imported.js'));
+      row('before its import', [over('plain/late.js'), require('./plain/late.js'), await import('./plain/late.js')]);
+    })();
   `,
 };
 
