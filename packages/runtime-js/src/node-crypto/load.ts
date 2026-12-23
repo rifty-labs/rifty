@@ -11,6 +11,7 @@ import { publicNodeProcess } from '../builtins/process-public.ts';
 import { queueIoCompletion } from '../builtins/timers.ts';
 import { types } from '../builtins/util-types.ts';
 import { format, inspect } from '../builtins/util.ts';
+import { viewBytes } from './bytes.ts';
 import { nodeCryptoAssetUrl } from './generated/asset-url.ts';
 import { type NodeCrypto, loadedNodeCrypto, setLoadedNodeCrypto } from './loaded.ts';
 
@@ -26,7 +27,9 @@ export interface NodeCryptoDeps {
   readonly inspect: unknown;
   readonly kIsNodeError: symbol;
   readonly types: typeof types;
+  readonly now: () => number;
   readonly randomFill: (bytes: Uint8Array) => void;
+  readonly viewBytes: typeof viewBytes;
   readonly schedule: (run: () => void) => void;
   readonly deprecate: (message: string, code: string) => void;
   readonly Writable: typeof Writable;
@@ -49,6 +52,7 @@ const HostFunction = Function;
 const HostTextDecoder = TextDecoder;
 const HostURL = URL;
 const platformCrypto = globalThis.crypto;
+const platformRandom = platformCrypto?.getRandomValues.bind(platformCrypto);
 
 /** False in the isolate guest, whose build replaces this module: it has no file or network. */
 export const nodeCryptoAvailable: boolean = true;
@@ -73,7 +77,7 @@ function readAsset(url: string): BufferSource {
 
 function randomFill(bytes: Uint8Array): void {
   for (let at = 0; at < bytes.length; at += 65536)
-    platformCrypto.getRandomValues(bytes.subarray(at, at + 65536) as Uint8Array<ArrayBuffer>);
+    platformRandom(bytes.subarray(at, at + 65536) as Uint8Array<ArrayBuffer>);
 }
 
 const deps: NodeCryptoDeps = {
@@ -84,7 +88,9 @@ const deps: NodeCryptoDeps = {
   inspect,
   kIsNodeError: kIsNodeError as unknown as symbol,
   types,
+  now: primordials.DateNow as () => number,
   randomFill,
+  viewBytes,
   schedule: (run) => {
     queueIoCompletion(() => admitPool(run));
   },
