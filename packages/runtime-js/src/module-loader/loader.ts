@@ -5,7 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { spacedScriptSourceURL } from '../builtins/vm/script-offsets.ts';
+import { spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
