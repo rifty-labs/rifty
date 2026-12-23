@@ -1,5 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import * as install from '../browser-unit/fixtures/npm-fallback/install.ts';
 import {
   type Call,
   FILES,
@@ -25,6 +26,7 @@ async function runLines(
   page: Page,
   lines: readonly string[],
   image: (request: number) => Buffer | undefined,
+  files: Readonly<Record<string, string>> = FILES,
 ): Promise<{ results: (Result & { readonly fetched: number })[]; requests: number }> {
   let requests = 0;
   await page.goto('/no-coi-harness.html');
@@ -74,7 +76,7 @@ async function runLines(
     {
       root: process.cwd(),
       origin: new URL(registryUpstream({})).origin,
-      files: FILES,
+      files,
       lines: [...lines],
     },
   );
@@ -94,7 +96,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'node call.cjs execFile run hello -- a b',
     'node call.cjs execFile run fail',
     'node call.cjs exec update',
-    'node call.cjs execFile install ms',
     'node call.cjs inherit run hello -- a b',
     'npm run hello -- a b',
     'npm update',
@@ -106,11 +107,10 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     ...ORIGINAL.map((line) => `node call.cjs ${line}`),
     'npm pkg get name',
     'npx --version',
-    'npx -c "node call.cjs execpath install ms"',
+    'npx -c "node call.cjs execpath update"',
   ];
   const { results } = await runLines(page, [...own, ...original], () => image);
-  const [exec, execFile, fail, update, install, inherit, typed, refused, silent, ci, typedCi] =
-    results;
+  const [exec, execFile, fail, update, inherit, typed, refused, silent, ci, typedCi] = results;
   for (const ran of [exec!, execFile!].map(said)) {
     expect(ran).toMatchObject({ code: 0, stderr: '' });
     expect(ran.stdout).toMatch(/\na,b\n$/);
@@ -118,7 +118,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   expect(said(fail!).code).toBe(3);
   expect(said(update!)).toMatchObject({ code: 1, stdout: '' });
   expect(said(update!).stderr).toContain('npm.update (it changes the tree');
-  expect(said(install!).stderr).toContain('npm.install.from-program');
   expect(inherit!.stdout).toMatch(/\na,b\ncode 0\n$/);
   expect(typed!.stdout).toMatch(/\na,b\n$/);
   expect(refused!.status).not.toBe('completed');
@@ -137,7 +136,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   const [pkg, npx, execpath] = answers.slice(ORIGINAL.length);
   expect(pkg).toMatchObject({ exitCode: 0, stdout: '"app"\n', stderr: '' });
   expect(npx).toMatchObject({ exitCode: 0, stdout: '11.21.3\n', stderr: '' });
-  expect(execpath!.stdout).toContain('npm.install.from-program');
+  expect(execpath!.stdout).toContain('npm.update (it changes the tree');
 });
 
 test('an image that does not come fails only the command that needs it', async ({ page }) => {
@@ -160,4 +159,30 @@ test('an image that does not come fails only the command that needs it', async (
   expect(said(script!).stdout).toMatch(/\na\n$/);
   expect(said(retried!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
   expect(requests).toBe(3);
+});
+
+test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
+  test.setTimeout(180_000);
+  const lines = [
+    'node make.cjs exec',
+    'node make.cjs execFile',
+    'npm run make',
+    'node inner.cjs',
+    'node pair.cjs',
+    'node stop.cjs SIGTERM',
+    'node stop.cjs SIGKILL',
+  ];
+  const node = install.onNode(
+    lines.map((line) => (line === 'npm run make' ? 'make.cjs inherit' : line.slice(5))),
+  );
+  await install.routeRegistry(page);
+  const { results, requests } = await runLines(page, lines, () => undefined, install.FILES);
+  const native = await node;
+  for (const [i, line] of lines.entries()) {
+    const { stdout, stderr, error } = results[i]!;
+    const what = `${line}: ${stderr}${error?.message ?? ''}`;
+    if (line.includes('make')) expect(install.made(stdout), what).toEqual(install.made(native[i]!));
+    else expect(stdout, what).toBe(native[i]);
+  }
+  expect(requests).toBe(0);
 });

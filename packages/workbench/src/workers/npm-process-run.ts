@@ -1,9 +1,10 @@
 /** rifty's own npm inside the npm process of a guest: its scripts start as npm starts them. */
-import { NotImplementedError, loadBuiltin } from '@riftydev/io';
+import { loadBuiltin } from '@riftydev/io';
 import type { ProcessExit } from '@riftydev/shell';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { type NpmInstallCall, installInOwner } from './npm-install-route.ts';
 
 /** What is used of the guest's own `child_process`. */
 interface ScriptChild {
@@ -46,19 +47,18 @@ function runLine(
 }
 
 /** The exit code; a script a signal ended ends this process by the same signal. */
-export async function runNpmHere(args: readonly string[], proc: NodeJS.Process): Promise<number> {
+export async function runNpmHere(
+  args: readonly string[],
+  proc: NodeJS.Process,
+  owner: NpmInstallCall,
+): Promise<number> {
   const npm = createNpmScriptShellCommand(
     {
       vfs: new SyncMirrorVfs(),
       runScript: (_name, line, ctx) => runLine(line, ctx.cwd, npmScriptEnv(ctx.env), proc),
     },
-    (_args, _ctx, command) => {
-      // TODO(backlog: npm-client/npm-install-from-a-program)
-      throw new NotImplementedError(
-        `npm.${command}.from-program`,
-        `npm ${command} started by a program; run it in the terminal`,
-      );
-    },
+    (specs, ctx, command) =>
+      installInOwner({ args: [command, ...specs], cwd: ctx.cwd, env: ctx.env }, proc, owner),
   );
   const exit = await npm([...args], {
     cwd: proc.cwd(),

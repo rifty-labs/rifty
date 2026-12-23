@@ -7,7 +7,7 @@ import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { emptyNpmImage, fetchNpmImage, npmMount } from './npm-image.ts';
-import { NPM_MOUNT, type NpmMountReply } from './npm-process.ts';
+import { NPM_MOUNT } from './npm-process.ts';
 
 /** Under it the overlay answers from the image alone, and refuses every write (`npmMount`). */
 export const NPM_IMAGE_MIRROR_ROOT = NPM_IMAGE_ROOT;
@@ -44,7 +44,12 @@ export function createProjectNpm(options: ProjectNpmOptions) {
         signal.throwIfAborted();
         if (closed) throw new Error('npm image: project closed');
         if (full) return;
-        const image = await fetchNpmImage(url, signal, base, replace);
+        const image = await fetchNpmImage(
+          url,
+          signal,
+          base,
+          replace ? undefined : { registry: options.registry ?? null },
+        );
         mounted.mount(npmMount(authority, image, base, replace));
         full = true;
         // Nothing writes the image after this: its only holder is the mount, which refuses writes.
@@ -67,9 +72,9 @@ export type ProjectNpm = ReturnType<typeof createProjectNpm>;
 /** A guest's npm process asks for the npm image (npm-process.ts). */
 export function installNpmMount(dispatcher: SyncRpcDispatcher, npm: ProjectNpm): () => void {
   const closing = new AbortController();
-  dispatcher.register(NPM_MOUNT, async (): Promise<NpmMountReply> => {
+  dispatcher.register(NPM_MOUNT, async () => {
     await npm.prepare(closing.signal);
-    return { registry: npm.registry ?? null };
+    return null;
   });
   return () => {
     closing.abort();

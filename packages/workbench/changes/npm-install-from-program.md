@@ -1,0 +1,3 @@
+- `npm install` and `npm uninstall` started by a program install in its directory: `exec`, `execFile`, `spawn`, `sh -c`, `npm_execpath`, with output on the way and signals as npm’s. `npx create-…` packages can install what they make.
+- npm install takes `--no-progress`, `--prefer-offline`, `--force` and `--cpu=wasm32`.
+- `npm config get registry` and the other original npm commands take the registry of the project’s `.npmrc` before the connected one.

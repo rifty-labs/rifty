@@ -31,6 +31,7 @@ import { createDevServerController } from './dev-server-controller.ts';
 import { type GuestRoots, createGuestLayout, resolveGuestPath } from './guest-layout.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import type { NpmProgramInstall } from './npm-install-route.ts';
 import { npmRefusal } from './npm-process.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
@@ -89,6 +90,8 @@ export interface WorkbenchProjectRuntimeOptions {
 
 export interface WorkbenchProjectRuntime {
   handlePtyFrame(frame: PageToOwnerFrame): void | Promise<void>;
+  /** `npm install` or `uninstall` a program of the project started. */
+  readonly installForProgram: NpmProgramInstall;
   /** Fence producers synchronously; settle children, packages, then durability. */
   close(): Promise<void>;
 }
@@ -531,7 +534,35 @@ export function createWorkbenchProjectRuntime(
     return closePromise;
   };
 
+  // Scripts run in the program's own npm process (npm-process-run.ts): only installs come here.
+  const noScripts = () => Promise.reject(new Error('an npm script reached the owner'));
+  const programNpm = options.packageState.createNpmCommand(noScripts, {
+    mapInvocationContext: namespace.toOwnerContext,
+    ...(options.observeNpmOperation === undefined
+      ? {}
+      : { observeOperation: options.observeNpmOperation }),
+  });
+
+  const installForProgram: NpmProgramInstall = async ({ args, cwd, env }, write, signal) => {
+    const stdout = { write: (text: string) => write(1, text) };
+    const stderr = { write: (text: string) => write(2, text) };
+    try {
+      // The program's npm has found the directory: only `--prefix` keeps it from another search.
+      const exit = await programNpm(['--prefix', cwd, ...args], {
+        cwd,
+        env: { ...env },
+        stdout,
+        stderr,
+        signal,
+      });
+      return typeof exit === 'number' ? exit : (exit.code ?? 1);
+    } catch (error) {
+      return namespace.rethrowOwnerError(error);
+    }
+  };
+
   return Object.freeze({
+    installForProgram,
     handlePtyFrame(frame: PageToOwnerFrame): void | Promise<void> {
       // Provenance lives with the session: set when an open creates it (a repeated
       // open keeps the Shell), dropped when its close settles.

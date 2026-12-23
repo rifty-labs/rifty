@@ -269,6 +269,12 @@ const INSTALLS: readonly {
     installed: ['scripted'],
   },
   {
+    name: 'the options of napi-postinstall',
+    files: { 'package.json': '{}' },
+    line: 'npm install --loglevel error --prefer-offline --no-audit --progress=false --cpu=wasm32 --force plain@1.0.0',
+    installed: ['plain'],
+  },
+  {
     name: '--ignore-scripts before a named package',
     files: { 'package.json': manifest({ scripts: failing }) },
     line: 'npm install --ignore-scripts true scripted',

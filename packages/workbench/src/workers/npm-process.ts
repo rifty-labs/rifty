@@ -5,6 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { NPM_CLI, NPM_ROOT, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
+import type { NpmInstallCall } from './npm-install-route.ts';
 
 /** The names a child finds npm by, for the host's command executor. */
 export function npmNodePrograms(image: boolean): Readonly<Record<string, string>> {
@@ -14,14 +15,11 @@ export function npmNodePrograms(image: boolean): Readonly<Record<string, string>
 /** Sync RPC to the owner: mount the npm image if it is not. */
 export const NPM_MOUNT = 'npm.mount';
 
-export interface NpmMountReply {
-  /** What the original npm's registry is; `null`: none is connected. */
-  readonly registry: string | null;
-}
-
 export interface NpmProcessHost {
   /** Mounts the npm image, once per project; absent without one. */
-  readonly mount?: () => NpmMountReply;
+  readonly mount?: () => void;
+  /** The owner's answers to `npm install` and `uninstall`. */
+  readonly install: NpmInstallCall;
 }
 
 /** An npm entry's exit code when rifty answers it; `undefined`: node runs the entry. */
@@ -37,24 +35,16 @@ export async function enterNpm(
   try {
     if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
     if (route.by === 'original' && mount !== undefined) {
-      for (const [name, value] of Object.entries(npmImageEnv(mount().registry)))
-        proc.env[name] ??= value;
+      mount();
       return undefined;
     }
     if (entry !== NPM_CLI) throw npmImageMissing('npx');
     const { runNpmHere } = await import('./npm-process-run.ts');
-    return await runNpmHere(route.by === 'rifty' ? route.args : args, proc);
+    return await runNpmHere(route.by === 'rifty' ? route.args : args, proc, host.install);
   } catch (error) {
     proc.stderr.write(`npm: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
-}
-
-/** What the original npm is started with beside the caller's env, which wins. */
-export function npmImageEnv(registry: string | null): Readonly<Record<string, string>> {
-  if (registry === null) return { npm_config_offline: 'true' };
-  // As npm's own default is written: `npm config get registry` prints it.
-  return { npm_config_registry: registry.endsWith('/') ? registry : `${registry}/` };
 }
 
 export function npmRefusal(command: string, instead: string): NotImplementedError {

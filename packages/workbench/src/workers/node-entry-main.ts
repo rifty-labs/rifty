@@ -79,7 +79,8 @@ import {
   installNodeWorkerRuntimeConfig,
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
-import { NPM_MOUNT, type NpmMountReply, enterNpm, npmNodePrograms } from './npm-process.ts';
+import { NPM_INSTALL, relayNpmInstall } from './npm-install-route.ts';
+import { NPM_MOUNT, enterNpm, npmNodePrograms } from './npm-process.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
 
 // The rest came with this realm's kernel worker entry.
@@ -145,6 +146,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure', NPM_MOUNT])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
+    getKernelDispatcher().register(
+      NPM_INSTALL,
+      relayNpmInstall((message) => syncApi.call(NPM_INSTALL, message)),
+    );
     installInheritedNodeSpawn(getKernelDispatcher());
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
       relayed: readKernelProcessSpec()?.relayed,
@@ -187,9 +192,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   if (launch.kind === 'program' && !originalNpm) {
     const code = await enterNpm(requiredEntryPath(entryPath), proc, {
-      ...(npmFallback
-        ? { mount: () => readKernelSyncApi()!.call(NPM_MOUNT, {}) as NpmMountReply }
-        : {}),
+      install: (message) => readKernelSyncApi()!.call(NPM_INSTALL, message),
+      ...(npmFallback ? { mount: () => void readKernelSyncApi()!.call(NPM_MOUNT, {}) } : {}),
     });
     if (code !== undefined) return nodeExit(code);
   }

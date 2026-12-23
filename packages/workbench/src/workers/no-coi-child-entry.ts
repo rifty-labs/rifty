@@ -12,7 +12,8 @@ import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { installProjectShell, originalNpm } from './no-coi-project-shell.ts';
 import type { PreparedTwins } from './no-coi-twin-rules.ts';
-import { NPM_MOUNT, type NpmMountReply, enterNpm } from './npm-process.ts';
+import { NPM_INSTALL } from './npm-install-route.ts';
+import { NPM_MOUNT, enterNpm } from './npm-process.ts';
 
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
 export function startNoCoiChild(): void {
@@ -43,8 +44,11 @@ export function startNoCoiChild(): void {
     },
     (entry, call) => {
       if (originalNpm()) return Promise.resolve(undefined);
-      const mount = () => call(NPM_MOUNT, {}) as NpmMountReply;
-      return enterNpm(entry, globalThis.process, noCoiNpmImageUrl() === undefined ? {} : { mount });
+      const mount = () => void call(NPM_MOUNT, {});
+      return enterNpm(entry, globalThis.process, {
+        install: (message) => call(NPM_INSTALL, message),
+        ...(noCoiNpmImageUrl() === undefined ? {} : { mount }),
+      });
     },
   );
 }

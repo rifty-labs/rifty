@@ -34,4 +34,9 @@ The inherited program route supplies all three for open descriptors. Keep
 
 No-COI and the isolate host have no blocking channel to a child.
 
+Acceptance with a package: `require('unrs-resolver')` 1.13.0 (jest 30 has it) in a fresh project gives a working
+resolver. `napi-postinstall` 0.3.8 gets the WASM build by
+`execSync('npm install --prefix … --cpu=wasm32 --force …', { stdio: 'pipe' })` from an `execFileSync` child. The
+install itself runs by `exec` (`tests/{browser-unit,no-coi}/npm-fallback.spec.ts`, `inner.cjs`).
+
 Owner: runtime-js. Trigger: an existing command outside the inherited program route.

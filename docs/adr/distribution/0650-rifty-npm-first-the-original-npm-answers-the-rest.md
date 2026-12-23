@@ -27,10 +27,15 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
   no second way to start a command exists.
 - **The image comes late.** The owner mounts it on the first need (sync RPC `npm.mount` from a
   guest). A failed fetch fails that command, exit 1; the others work, the next need tries again.
+- **The connected registry** is in npm's builtin config in the image, under every other source: a
+  project's `.npmrc` goes before it.
 - **`npx`** stays rifty's for a bin of the project; other forms are the original npx.
-- `install` and `uninstall` started by a program are refused by name until they are routed to the
-  owner: `backlog/npm-client/npm-install-from-a-program`.
 - `npm ci` moves to rifty's side when its installer keeps npm's lock as npm does.
+- **An install a program starts runs in the owner**, where typed ones queue (admission, stamp, Eddy).
+  Its npm process asks by `npm.install` (sync RPC): start, then short calls for the output so far,
+  50 ms apart on its own timer. A call that waited for the install would hold every process on the
+  way to the owner. SIGINT and SIGTERM stop the install and end the process by the signal; a killed
+  process, or its killed parent, stops it through the caller's `detached`.
 - `replace` (ADR-0612) stays the default of the packages. The Playground takes `fallback`.
 
 ## Consequences
@@ -44,4 +49,17 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
 ## Alternatives
 
 - Dispatch in the shell only: a program that runs `npm_execpath`, or `execFile('npm')`, misses it.
-- The original for everything: ADR-0612, slower and without substitutes.
+- The original for everything (ADR-0612), for its placement, tags, `overrides`, workspaces and install
+  scripts. Refused by a measurement, 2026-12-23: the bar was about 2x Node. GitHub runner, built
+  Playground, one registry cache, `--ignore-scripts`, median of 3; seconds, cold / again / `npm ci`:
+
+  | | Node 24.16.0 | original | rifty's |
+  |---|---|---|---|
+  | jest 30 | 4.5 / 0.5 / 1.6 | 48 / 2.0 / 32 | not measured |
+  | Nest 12 template | 8.2 / 0.7 / 4.0 | 128 / 2.0 / 96 | 6.0 / 3.3 / 2.8 |
+
+  The measured base refused jest (its command is claimed twice; fixed since, #1045).
+  80-90% of the original's time is its synchronous file calls to the owner. Without all of them its own
+  work is still 2.1-2.75x Node's whole install, so no faster file path reaches the bar. Nor does it know
+  the substitutes. Peak browser memory on Nest: 3.1 GB, rifty's 2.2 GB. So rifty's npm gets what it lacks,
+  install scripts first (`backlog/npm-client/postinstall-scripts`). Reopen only with new numbers.

@@ -8,11 +8,12 @@ import {
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
+import * as install from './fixtures/npm-fallback/install.ts';
 import { type Call, FILES, ORIGINAL, onNode } from './fixtures/npm-fallback/scenario.ts';
 
 const registryOrigin = new URL(registryUpstream({})).origin;
 
-async function open(page: Page, image: () => Buffer | undefined) {
+async function open(page: Page, image: () => Buffer | undefined, files = FILES) {
   let requests = 0;
   await gotoHarness(page);
   await page.context().route('**/assets/npm.bin', (route) => {
@@ -33,7 +34,7 @@ async function open(page: Page, image: () => Buffer | undefined) {
       for (const [name, text] of Object.entries(files))
         await f.writeProjectText(`/scratch/${name}`, text);
     },
-    { url: sealedWorkbenchFixtureUrl, files: FILES },
+    { url: sealedWorkbenchFixtureUrl, files },
   );
   const line = (text: string) => execLine(page, text);
   const call = async (words: string): Promise<Call> => {
@@ -63,7 +64,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
       const update = await call(`${form} update`);
       expect(update).toMatchObject({ code: 1, stdout: '' });
       expect(update.stderr).toContain('npm.update (it changes the tree');
-      expect((await call(`${form} install ms`)).stderr).toContain('npm.install.from-program');
     }
     for (const form of ['inherit', 'sync']) {
       const { out } = await line(`node call.cjs ${form} run hello -- a b`);
@@ -81,8 +81,8 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     expect(await line('npm pkg get name')).toEqual({ exit: 0, out: '"app"\n' });
     expect(await line('npx --version')).toEqual({ exit: 0, out: '11.21.3\n' });
     // A tool npm started finds it by `npm_execpath` too: the same table.
-    const { out } = await line('npx -c "node call.cjs execpath install ms"');
-    expect(out).toContain('npm.install.from-program');
+    const { out } = await line('npx -c "node call.cjs execpath update"');
+    expect(out).toContain('npm.update (it changes the tree');
     expect(requests()).toBe(1);
   } finally {
     await closeOwner(page);
@@ -102,6 +102,30 @@ test('an image that does not come fails only the command that needs it', async (
     expect((await call('exec run hello -- a')).stdout).toMatch(/\na\n$/);
     image = buildNpmImage();
     expect(await call('exec pkg get name')).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
+  test.setTimeout(180_000);
+  const forms = ['exec', 'execFile', 'inherit'];
+  const exact = ['inner.cjs', 'pair.cjs', 'stop.cjs SIGTERM', 'stop.cjs SIGKILL'];
+  const node = install.onNode([...forms.map((form) => `make.cjs ${form}`), ...exact]);
+  await install.routeRegistry(page);
+  const { requests, line } = await open(page, () => undefined, install.FILES);
+  try {
+    const native = await node;
+    for (const [i, form] of forms.entries()) {
+      // `npm run` in between: its own program's npm waits for nobody.
+      const { out } = await line(form === 'inherit' ? 'npm run make' : `node make.cjs ${form}`);
+      expect(install.made(out), form).toEqual(install.made(native[i]!));
+    }
+    for (const [i, program] of exact.entries()) {
+      const { out } = await line(`node ${program}`);
+      expect(out, program).toBe(native[forms.length + i]);
+    }
+    expect(requests()).toBe(0);
   } finally {
     await closeOwner(page);
   }

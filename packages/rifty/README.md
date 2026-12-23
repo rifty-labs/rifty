@@ -511,9 +511,9 @@ sandbox with any client install stamp because `npm ci` could partially erase a p
 `npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
 substitutions, and lets the original npm answer only the commands the client does not have
 (`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
-the first project command. Programs of the sandbox find the same `npm` on PATH. `npm update`,
-`dedupe`, `prune`, `rebuild`, `link`, `audit fix`, and an install started by a program, are
-refused by name (ADR-0650).
+the first project command. Programs of the sandbox find the same `npm` on PATH, installs
+included. `npm update`, `dedupe`, `prune`, `rebuild`, `link` and `audit fix` are refused by name
+(ADR-0650).
 
 ### Registry connection for default shell installs
 

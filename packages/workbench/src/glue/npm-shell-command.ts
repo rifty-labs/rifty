@@ -216,7 +216,13 @@ function installFlagKind(
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
   // They turn off reports this npm never prints.
-  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
+  if (/^--(?:no-(?:audit|fund|progress)|(?:audit|fund|progress)=false)$/.test(flag)) return 'no-op';
+  // A hint: a package the cache holds is not fetched again without it either.
+  if (flag === '--prefer-offline') return 'no-op';
+  // It passes over a peer conflict, which this npm only warns of; a native package stays refused.
+  if (flag === '--force' || flag === '-f') return 'no-op';
+  // The one processor this npm installs for.
+  if (flag === '--cpu=wasm32') return 'no-op';
   return 'unknown';
 }
 
@@ -243,7 +249,12 @@ export function parseNpmInstallRequest(
   let saveExact = false;
   const pkgSpecs: string[] = [];
   const { ignoreScripts, rest } = takeIgnoreScripts(specs);
-  for (const spec of rest) {
+  // npm takes the value after `=` or as the next word.
+  const words = rest.flatMap((word, index) => {
+    if (rest[index - 1] === '--cpu') return [];
+    return word === '--cpu' ? [`--cpu=${rest[index + 1] ?? ''}`] : [word];
+  });
+  for (const spec of words) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
