@@ -2,7 +2,7 @@
  * What `node --help` and `node --v8-options` print. Loaded on use only (`nodeInfoText`), never
  * with a program: half of it is V8's list.
  */
-import { primordials } from '@riftydev/io';
+import { primordials } from '@riftydev/io/internal/primitives';
 import type { NodeOptionValue } from '../internal/node-command-line.ts';
 import { aliases, options, types } from './generated/option-info.js';
 import printHelp from './generated/print-help.js';
