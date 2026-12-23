@@ -241,7 +241,10 @@
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "ok"
     },
-    "readdir s URL ordinary bad": { "node": "throws ERR_INVALID_ARG_VALUE||-path", "rifty": "ok" },
+    "readdir s URL ordinary bad": {
+      "node": "throws ERR_INVALID_ARG_VALUE||-path",
+      "rifty": "ok"
+    },
     "readdir s URL other scheme bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
@@ -250,12 +253,18 @@
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
     },
-    "mkdir s string ordinary bad": { "node": "throws ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "mkdir s string ordinary bad": {
+      "node": "throws ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "mkdir s string nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "mkdir s Buffer ordinary bad": { "node": "throws ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "mkdir s Buffer ordinary bad": {
+      "node": "throws ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "mkdir s Buffer nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
@@ -268,7 +277,10 @@
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "mkdir s URL ordinary bad": { "node": "throws ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "mkdir s URL ordinary bad": {
+      "node": "throws ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "mkdir s URL nul bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
@@ -297,18 +309,54 @@
       "node": "error ERR_INVALID_URL_SCHEME||-path",
       "rifty": "error ERR_INVALID_ARG_TYPE||-path"
     },
-    "rmdir s string ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir s Buffer ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir s Uint8Array ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir s URL ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir c string ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir c Buffer ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir c Uint8Array ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir c URL ordinary bad": { "node": "throws ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir p string ordinary bad": { "node": "error ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir p Buffer ordinary bad": { "node": "error ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir p Uint8Array ordinary bad": { "node": "error ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
-    "rmdir p URL ordinary bad": { "node": "error ERR_OUT_OF_RANGE||-path", "rifty": "ok" },
+    "rmdir s string ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir s Buffer ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir s Uint8Array ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir s URL ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir c string ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir c Buffer ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir c Uint8Array ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir c URL ordinary bad": {
+      "node": "throws ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir p string ordinary bad": {
+      "node": "error ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir p Buffer ordinary bad": {
+      "node": "error ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir p Uint8Array ordinary bad": {
+      "node": "error ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
+    "rmdir p URL ordinary bad": {
+      "node": "error ERR_OUT_OF_RANGE||-path",
+      "rifty": "ok"
+    },
     "open s string ordinary bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws EINVAL|open|-path"
@@ -457,7 +505,10 @@
       "node": "throws ERR_INVALID_URL_SCHEME||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "opendir p string ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "opendir p string ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "opendir p string ordinary bad": {
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_ARG_VALUE||-path"
@@ -474,7 +525,10 @@
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_ARG_VALUE||-path"
     },
-    "opendir p Buffer ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "opendir p Buffer ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "opendir p Buffer ordinary bad": {
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_ARG_VALUE||-path"
@@ -511,7 +565,10 @@
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_ARG_VALUE||-path"
     },
-    "opendir p URL ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "opendir p URL ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "opendir p URL ordinary bad": {
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_ARG_VALUE||-path"
@@ -532,12 +589,18 @@
       "node": "error ERR_INVALID_ARG_TYPE||-path",
       "rifty": "error ERR_INVALID_URL_SCHEME||-path"
     },
-    "realpath s Uint8Array ordinary ok": { "node": "throws ENOENT|lstat|+path", "rifty": "ok" },
+    "realpath s Uint8Array ordinary ok": {
+      "node": "throws ENOENT|lstat|+path",
+      "rifty": "ok"
+    },
     "realpath s Uint8Array nul ok": {
       "node": "throws ENOENT|lstat|+path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "realpath c Uint8Array ordinary ok": { "node": "error ENOENT|lstat|+path", "rifty": "ok" },
+    "realpath c Uint8Array ordinary ok": {
+      "node": "error ENOENT|lstat|+path",
+      "rifty": "ok"
+    },
     "realpath c Uint8Array nul ok": {
       "node": "error ENOENT|lstat|+path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
@@ -634,34 +697,70 @@
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "ok"
     },
-    "mkdtemp s string empty ok": { "node": "throws EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp s string empty bad": { "node": "throws ERR_INVALID_ARG_VALUE||-path", "rifty": "ok" },
+    "mkdtemp s string empty ok": {
+      "node": "throws EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp s string empty bad": {
+      "node": "throws ERR_INVALID_ARG_VALUE||-path",
+      "rifty": "ok"
+    },
     "mkdtemp s Buffer ordinary bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "ok"
     },
-    "mkdtemp s Buffer empty ok": { "node": "throws EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp s Buffer empty bad": { "node": "throws ERR_INVALID_ARG_VALUE||-path", "rifty": "ok" },
+    "mkdtemp s Buffer empty ok": {
+      "node": "throws EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp s Buffer empty bad": {
+      "node": "throws ERR_INVALID_ARG_VALUE||-path",
+      "rifty": "ok"
+    },
     "mkdtemp s Uint8Array ordinary bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "ok"
     },
-    "mkdtemp s Uint8Array empty ok": { "node": "throws EINVAL|mkdtemp|+path", "rifty": "ok" },
+    "mkdtemp s Uint8Array empty ok": {
+      "node": "throws EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
     "mkdtemp s Uint8Array empty bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "ok"
     },
-    "mkdtemp s URL ordinary bad": { "node": "throws ERR_INVALID_ARG_VALUE||-path", "rifty": "ok" },
+    "mkdtemp s URL ordinary bad": {
+      "node": "throws ERR_INVALID_ARG_VALUE||-path",
+      "rifty": "ok"
+    },
     "mkdtemp s URL other scheme bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
     },
-    "mkdtemp c string empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp c Buffer empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp c Uint8Array empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp p string empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp p Buffer empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
-    "mkdtemp p Uint8Array empty ok": { "node": "error EINVAL|mkdtemp|+path", "rifty": "ok" },
+    "mkdtemp c string empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp c Buffer empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp c Uint8Array empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp p string empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp p Buffer empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
+    "mkdtemp p Uint8Array empty ok": {
+      "node": "error EINVAL|mkdtemp|+path",
+      "rifty": "ok"
+    },
     "copyFile s string ordinary bad": {
       "node": "throws ERR_OUT_OF_RANGE||-path",
       "rifty": "throws EINVAL|copyfile|-path"
@@ -882,227 +981,53 @@
       "node": "throws ERR_INVALID_URL_SCHEME||-path",
       "rifty": "error ERR_INVALID_URL_SCHEME||-path"
     },
-    "link s string ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link s string ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link s string ordinary ok": {
+      "node": "ok",
+      "rifty": "throws EPERM|link|+path"
     },
-    "link s string empty ok": { "node": "throws ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link s string empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link s Buffer ordinary ok": {
+      "node": "ok",
+      "rifty": "throws EPERM|link|+path"
     },
-    "link s string nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
+    "link s Uint8Array ordinary ok": {
+      "node": "ok",
+      "rifty": "throws EPERM|link|+path"
     },
-    "link s string nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
+    "link s URL ordinary ok": {
+      "node": "ok",
+      "rifty": "throws EPERM|link|+path"
     },
-    "link s Buffer ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link s Buffer ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link c string ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Buffer empty ok": { "node": "throws ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link s Buffer empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link c Buffer ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Buffer nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
+    "link c Uint8Array ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Buffer nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
+    "link c URL ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Uint8Array ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link s Uint8Array ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link p string ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Uint8Array empty ok": { "node": "throws ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link s Uint8Array empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
+    "link p Buffer ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Uint8Array nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
+    "link p Uint8Array ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
-    "link s Uint8Array nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link s URL ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link s URL ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link s URL nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link s URL nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link s URL other scheme ok": {
-      "node": "throws ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "throws ||-path"
-    },
-    "link s URL other scheme bad": {
-      "node": "throws ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c string ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link c string ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c string empty ok": { "node": "error ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link c string empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c string nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c string nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Buffer ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link c Buffer ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Buffer empty ok": { "node": "error ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link c Buffer empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Buffer nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Buffer nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Uint8Array ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link c Uint8Array ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Uint8Array empty ok": { "node": "error ENOENT|link|+path", "rifty": "throws ||-path" },
-    "link c Uint8Array empty bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Uint8Array nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c Uint8Array nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c URL ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
-    "link c URL ordinary bad": {
-      "node": "throws ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c URL nul ok": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c URL nul bad": {
-      "node": "throws ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c URL other scheme ok": {
-      "node": "throws ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "throws ||-path"
-    },
-    "link c URL other scheme bad": {
-      "node": "throws ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "throws ||-path"
-    },
-    "link p string ordinary ok": { "node": "ok", "rifty": "error ||-path" },
-    "link p string ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p string empty ok": { "node": "error ENOENT|link|+path", "rifty": "error ||-path" },
-    "link p string empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p string nul ok": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p string nul bad": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Buffer ordinary ok": { "node": "ok", "rifty": "error ||-path" },
-    "link p Buffer ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Buffer empty ok": { "node": "error ENOENT|link|+path", "rifty": "error ||-path" },
-    "link p Buffer empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Buffer nul ok": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Buffer nul bad": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Uint8Array ordinary ok": { "node": "ok", "rifty": "error ||-path" },
-    "link p Uint8Array ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Uint8Array empty ok": { "node": "error ENOENT|link|+path", "rifty": "error ||-path" },
-    "link p Uint8Array empty bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Uint8Array nul ok": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p Uint8Array nul bad": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p URL ordinary ok": { "node": "ok", "rifty": "error ||-path" },
-    "link p URL ordinary bad": {
-      "node": "error ERR_INVALID_ARG_TYPE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p URL nul ok": { "node": "error ERR_INVALID_ARG_VALUE||-path", "rifty": "error ||-path" },
-    "link p URL nul bad": {
-      "node": "error ERR_INVALID_ARG_VALUE||-path",
-      "rifty": "error ||-path"
-    },
-    "link p URL other scheme ok": {
-      "node": "error ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "error ||-path"
-    },
-    "link p URL other scheme bad": {
-      "node": "error ERR_INVALID_URL_SCHEME||-path",
-      "rifty": "error ||-path"
+    "link p URL ordinary ok": {
+      "node": "ok",
+      "rifty": "error EPERM|link|+path"
     },
     "cp s string ordinary bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
@@ -1116,7 +1041,10 @@
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "cp s Buffer ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
+    "cp s Buffer ordinary ok": {
+      "node": "ok",
+      "rifty": "throws ||-path"
+    },
     "cp s Buffer ordinary bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ||-path"
@@ -1129,7 +1057,10 @@
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "cp s Uint8Array ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
+    "cp s Uint8Array ordinary ok": {
+      "node": "ok",
+      "rifty": "throws ||-path"
+    },
     "cp s Uint8Array ordinary bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ||-path"
@@ -1142,7 +1073,10 @@
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_ARG_VALUE||-path"
     },
-    "cp s URL ordinary ok": { "node": "ok", "rifty": "throws ||-path" },
+    "cp s URL ordinary ok": {
+      "node": "ok",
+      "rifty": "throws ||-path"
+    },
     "cp s URL ordinary bad": {
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ||-path"
@@ -1155,10 +1089,22 @@
       "node": "throws ERR_INVALID_ARG_TYPE||-path",
       "rifty": "throws ERR_INVALID_URL_SCHEME||-path"
     },
-    "cp c Buffer ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
-    "cp c Uint8Array ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
-    "cp p Buffer ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
-    "cp p Uint8Array ordinary ok": { "node": "error ERR_INVALID_ARG_TYPE||-path", "rifty": "ok" },
+    "cp c Buffer ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
+    "cp c Uint8Array ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
+    "cp p Buffer ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
+    "cp p Uint8Array ordinary ok": {
+      "node": "error ERR_INVALID_ARG_TYPE||-path",
+      "rifty": "ok"
+    },
     "watchFile s string nul bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",
       "rifty": "throws ERR_INVALID_ARG_TYPE||-path"

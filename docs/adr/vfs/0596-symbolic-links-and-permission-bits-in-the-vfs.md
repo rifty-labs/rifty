@@ -67,7 +67,12 @@ owner tree at another path.
    reading the old one with the defaults 0o644/0o755 (OPFS replica `mode:null`,
    isolate snapshot/template/layer v2 — ADR-0567 note, workspace and
    playground archives v2 written only when a link or a non-default mode exists).
-6. **Not built:** hard links (`fs.link` stays `NotImplementedError`); the
+6. **Not built:** hard links. `fs.link*` and WASI `path_link` answer as `link(2)`
+   on a Linux filesystem without them (2026-12-23, was `NotImplementedError` /
+   `E_NOSYS`): argument checks, the walks' `ENOENT`/`ENOTDIR`/`ELOOP`, `EEXIST`,
+   then `EPERM`. Programs copy on that errno; native and wasm code cannot read a
+   `NotImplementedError`. Oracle: Node 24.16.0 and its uvwasi on `mqueue`
+   (`/dev/mqueue`), which has no hard links and needs no root. The
    per-file OPFS layout (`files`) keeps modes in memory only and refuses
    `symlink` (`opfs.files.symlink`) — the replica layout persists both.
 7. **npm-client** places what it placed before (`.bin` launcher shims, tar links
