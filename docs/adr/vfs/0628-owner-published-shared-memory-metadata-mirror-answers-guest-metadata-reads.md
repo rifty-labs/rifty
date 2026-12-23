@@ -33,6 +33,12 @@ Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply ri
 
 ~190 B per entry (node_modules-like tree, Node 24): 100k entries = 18 MB in a 32 MiB buffer, 300k on, 357k at the limit → off. A reservation commits nothing (Node 24: sixteen 64 MiB reservations +0 MiB RSS; 16 × 1 MiB touched +16; one grown to 64 MiB and touched +63). Why not 1 GiB: the reservation itself slowed the owner (Chromium, write generator, wrapper with nothing published: 4.15–4.38 s vs 3.6–3.8 without; 64 MiB: 3.73–3.79) — V8 accounts it as external memory → more GC. A buffer never shrinks: after `rm -rf` it keeps its peak.
 
+Declared limits, each a fall back to RPC, never a wrong answer:
+- ≤64 stat shapes per generation; a shape with >10 numbers is interned but opaque (its entries ask the owner), and counts toward the 64.
+- At the reservation's end, one 4096-step retirement slice runs before `MirrorFull` (off until `resync`), even with more queued.
+- A torn `readdir` walks at most `buffer words / 32` siblings (names ≤64k units each) before its closing `VER` check discards it.
+- Links: Memory and OPFS's replica layout hold them (both in the fuzz); OPFS's per-file layout has none (`NotImplementedError`).
+
 ### Costs
 
 - Owner per mutation (Chromium, generator, measured through the owner's view before this cut): median 20 µs, mean 22.5 (log design 35–40). Of it: ~2 `lstat`s × 4.8 µs (store alone 3.4), writer 6.3 (template 2.1), walk 2. The `lstat`s are the floor of an eager publish; not reduced further. Node 24, `MemoryFsSync`, 10 names deep, on the publisher (store alone): a write 7.7 µs (1.9); `rm` of a file 16.4 (1.8); a failed `rmdir` of a 21k-entry tree (`fs.rm -r` tries it first) 14.0 (5.5); `rename` of a directory of 1 000 files, O(1) relink, 19.1 (2.2).
