@@ -5,7 +5,7 @@ title: Node's stream core attaches its abort listeners to a host EventTarget, wh
 created: 2026-11-25
 why: a guest abort listener that stops propagation hides the abort from pipeline/finished/addAbortSignal (m9), and reduce's listeners are not weak on a host EventTarget (10000 reduce on one signal keep +15 MiB after GC in Chromium); the derived-signal fix reorders listeners against Node (m10) and has no path below Chromium 116
 epic: node-streams-as-in-node
-sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/README.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/results/table.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m9-abort-stop-propagation.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m10-abort-order-leak.txt]
+sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/README.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/results/table.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m9-abort-stop-propagation.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m10-abort-order-leak.txt, tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts]
 ---
 
 ## Context
