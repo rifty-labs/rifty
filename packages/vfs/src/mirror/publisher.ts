@@ -242,15 +242,17 @@ export class ShmMirrorPublisher implements FsSync {
       this.#refresh(parent, dirnameNormalized(path));
       return;
     }
-    if (stat === null) return;
     if (writer.kind(entry) !== KIND_DIR) {
       // Published as a file or link on the way: what changed is that entry.
-      this.#sync(prefix, true);
+      if (stat !== null) this.#sync(prefix, true);
       return;
     }
-    // The missing names from `top` down were created by this call (`mkdir -p`, cp): one subtree.
+    // The missing names from `top` down were created by this call (`mkdir -p`, cp): one subtree,
+    // also when the call threw short of `path`.
     const top = join(prefix, names[depth] as string);
-    this.#insertTree(entry, top, top === path ? stat : undefined);
+    const created = top === path ? stat : lstatOrNull(this.#inner, top);
+    if (created === null) return;
+    this.#insertTree(entry, top, created);
     this.#refresh(entry, prefix);
   }
 

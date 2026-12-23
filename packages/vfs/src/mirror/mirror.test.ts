@@ -729,3 +729,30 @@ it("a stat with more numbers than an entry holds is the owner's; the rest of the
     );
   }
 });
+
+it('a mkdir -p that throws after creating parents publishes the parents it left', () => {
+  class FailsMidway extends MemoryFsSync {
+    override mkdirSync(path: string, options: { recursive?: boolean; mode?: number }) {
+      super.mkdirSync(path.slice(0, path.lastIndexOf('/')), options);
+      throw new VfsError('EIO', path);
+    }
+  }
+  const store = new FailsMidway();
+  MemoryFsSync.prototype.mkdirSync.call(store, ROOT, { recursive: true });
+  const { fs, client } = mirrored(store, ROOT);
+  expect(() => fs.mkdirSync(`${ROOT}/a/b/c`, { recursive: true })).toThrow('EIO');
+  expect(store.existsSync(`${ROOT}/a/b`)).toBe(true);
+  expect(client.existsSync(`${ROOT}/a/b`)).toBe(true);
+  expect(client.readdirSync(`${ROOT}/a`)?.map((entry) => entry.name)).toEqual(['b']);
+  expect(client.existsSync(`${ROOT}/a/b/c`)).toBe(false);
+});
+
+it('rm -rf of the root itself: the mirror answers as the store', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync('/d/e', { recursive: true });
+  const { fs, client } = mirrored(store, '/');
+  fs.rmSync('/', { recursive: true });
+  expect(store.existsSync('/d')).toBe(false);
+  expect(client.existsSync('/d') ?? false).toBe(false);
+  expect(client.readdirSync('/') ?? store.readdirSync('/')).toEqual(store.readdirSync('/'));
+});
