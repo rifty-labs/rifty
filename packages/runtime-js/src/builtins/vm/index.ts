@@ -11,6 +11,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
 import { selectEngine } from './engine-config.ts';
@@ -504,7 +505,7 @@ export function compileFunction(
       throw new TypeError('Function parameters must be strings.');
     }
   }
-  return new Function(...params, asSource(code)) as (...args: unknown[]) => unknown;
+  return new HostFunction(...params, asSource(code)) as (...args: unknown[]) => unknown;
 }
 
 const vmModule = {

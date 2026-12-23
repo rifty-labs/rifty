@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
+- Stash preserves executable bits, symlinks and tracked changes under ignored paths. Push publishes both saved trees before resetting the worktree. Apply and pop check for collisions before writing.
+- Git awaits the host’s worktree path checks before writing, including after a pull fetches its target.
+- Combined staged and worktree restore checks removals and replacements together. It refuses to delete untracked entries when restoring a file over a directory.
+- Ignore rules no longer hide tracked edits from worktree diffs, staging or checkout from a tree. Recursive add keeps ignored untracked siblings out of the index.
+- Git ignores rules from symlinked `.gitignore` files and reads `info/exclude` through relative and absolute `gitdir:` files during status.
+- Git status shares ignore reads and file type probes within one refresh, including missing ignore files. Each refresh reads the worktree anew.
+- The `@riftydev/git` http plugin sends an `https:` URL through `node:https` (as a Node client does), so it takes `https.globalAgent`; previously both schemes went through `node:http`.
+- `Git.statusSkips(path)` returns true only for a canonical repo-relative path that `status()` provably prunes. A linked `.git` or `gitdir:` file returns false.
+- `vfsToGitFs` takes a namespace `FsSync` view: `git add` records `100755` (owner x) and links as `120000` (blob = target); checkout, `restore` and `reset --hard` recreate links and the x bit — a file over a file in place (x bit by chmod), a link entry or a file where a link stands unlinked first (never written through). **Breaking:** a plain async `Vfs` is no longer accepted (it staged every file `100644` and checked out without the x bit or links); pass its `FsSync` view.
+- A link inside the worktree is a leaf to the status/walk (git: `?? dlink`, not `dlink/f`); a `dir` reached through a link is walked as a cwd.
+- Tests: `read-failure-identity.fault.test.ts`'s abandoned parallel read asserts the diff's rejection is `failureA` exactly (the sibling's is gated until the next operation).
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
+
 ### Fixed
 
 - `makeGit` operations serialize per instance with exact failure attribution

@@ -1,1 +1,0 @@
-- Tests: shadow-installer tree snapshots copy each file's bytes into a plain `Uint8Array` (`Buffer#slice` would alias the VFS bytes and leave the two sides of a byte comparison in different classes).

@@ -1,1 +1,0 @@
-- Put incoming HTTP messages on the guest stream core and deliver socket errors and keep-alive release through the guest tick queue.

@@ -1,1 +1,0 @@
-- The lazy `sql-wasm.wasm` host asset now includes the SQLite VFS entry points. The filename and deployment option stay unchanged.

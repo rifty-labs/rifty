@@ -1,3 +1,0 @@
-- `RuntimeFs` methods take an optional `signal`: abort rejects the caller with Node's `AbortError` (`ABORT_ERR`, cause = reason); the Worker op still runs to its end and settles recovery state. New public type `RuntimeFsOptions` (#634).
-- `fs.readFile(path, {})` (no `encoding`) reads bytes, as Node, instead of rejecting `Unsupported fs encoding`.
-- `fs.readFile(path, null)` and `fs.readFile(path, { encoding: null })` read bytes, as Node.
