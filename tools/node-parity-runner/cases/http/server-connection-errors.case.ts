@@ -13,7 +13,8 @@ const c: ParityCase = {
     const net = require('node:net');
     const options = { requestTimeout: 120, headersTimeout: 100, connectionsCheckingInterval: 40 };
     const uncaught = (e) => console.log('uncaught', e.message);
-    process.on('uncaughtException', uncaught);
+    // The runner's cases share a process: an earlier one's listener would answer too.
+    process.removeAllListeners('uncaughtException').on('uncaughtException', uncaught);
     const run = async (name, handler, { clientError, upload, agent = false, wait = 0 } = {}) => {
       const log = [];
       const p = (x) => log.push(x);

@@ -14,7 +14,8 @@ const c: ParityCase = {
     const listen = (server, port = 0) => new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server.address().port)));
     const count = (server) => new Promise((ok) => server.getConnections((e, n) => ok(n)));
     const uncaught = (e) => console.log('uncaught', e.message);
-    process.on('uncaughtException', uncaught);
+    // The runner's cases share a process: an earlier one's listener would answer too.
+    process.removeAllListeners('uncaughtException').on('uncaughtException', uncaught);
     const upload = (port, p) => http.request({ port, host: '127.0.0.1', method: 'POST', agent: false }, (res) => {
       const body = [];
       res.on('data', (d) => body.push(d)).on('error', () => {}).on('end', () => p('reply ' + res.statusCode + ' ' + Buffer.concat(body).toString('hex')));
