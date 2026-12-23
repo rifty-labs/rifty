@@ -231,6 +231,7 @@ export function installOutputStreams(
       emitClose: false,
       allowHalfOpen: false,
       write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
+        assertGuestAlive();
         try {
           descriptor.write(encodeChunk(chunk, encoding));
         } catch (error) {

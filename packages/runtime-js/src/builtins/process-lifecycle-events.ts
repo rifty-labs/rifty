@@ -169,6 +169,7 @@ export class NodeProcessExit {
 
   /** Node `per_thread.js` `exit()`: a guest `reallyExit` that never ends it calls the end off. */
   exit(hasCode: boolean, code: unknown): undefined {
+    assertGuestAlive();
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
     this.#setExiting(true);
@@ -197,6 +198,7 @@ export class NodeProcessExit {
   }
 
   beginNatural(): void {
+    assertGuestAlive();
     this.#nodeExiting = true;
     if (this.#exiting) return;
     this.#setExiting(true);
