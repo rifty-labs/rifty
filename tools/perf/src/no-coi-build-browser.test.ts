@@ -55,7 +55,10 @@ const server = new WebSocketServer({ port: 0 }, () =>
   });
 });
 
-/** Answers what a boot sends (the page's ready mark in its title); each method it gets, a line in `log`. */
+/**
+ * Answers what a boot sends (the page's ready mark in its title) and, once the page is made, reports
+ * it and a worker attached (flat sessions); each method it gets, a line in `log`.
+ */
 function bootingChrome(name: string, log: string, prelude = '') {
   const ws = createRequire(import.meta.url).resolve('ws');
   return hungChrome(
@@ -74,6 +77,11 @@ server.on('connection', (socket) => socket.on('message', (data) => {
   const { id, method } = JSON.parse(data);
   appendFileSync(${JSON.stringify(log)}, method + '\\n');
   socket.send(JSON.stringify({ id, result: results[method] ?? {} }));
+  if (method !== 'Target.createTarget') return;
+  for (const [sessionId, type] of [['page', 'page'], ['worker', 'worker']]) {
+    const targetInfo = { targetId: sessionId, type, title: '', url: 'http://127.0.0.1/', attached: true };
+    socket.send(JSON.stringify({ method: 'Target.attachedToTarget', params: { sessionId, targetInfo, waitingForDebugger: false } }));
+  }
 }));`,
   );
 }
@@ -97,11 +105,11 @@ async function withBench<T>(
 const methods = (log: string) => readFileSync(log, 'utf8').trim().split('\n');
 
 describe('bootRun', () => {
-  it('sends only browser-level commands: no inspector on the page or its workers', async () => {
+  it('sends only browser-level commands, attach events answered too: no inspector on page or workers', async () => {
     const log = join(dir, 'boots.log');
     const executable = bootingChrome('boots.cjs', log);
-    const run = await withBench((server) =>
-      bootRun({ server, persistence: 'ephemeral', deadlineMs: 10_000, executable }),
+    const run = await withBench((bench) =>
+      bootRun({ server: bench, persistence: 'ephemeral', deadlineMs: 10_000, executable }),
     );
     expect(run.bootMs).toBe(123);
     expect(methods(log)).toContain('Target.createTarget');
@@ -113,8 +121,8 @@ describe('bootRun', () => {
   it('fails a run whose Chrome is still there at the deadline after a boot', async () => {
     const log = join(dir, 'stays.log');
     const executable = bootingChrome('stays.cjs', log, "process.on('SIGTERM', () => {});");
-    const run = withBench((server) =>
-      bootRun({ server, persistence: 'ephemeral', deadlineMs: 1000, executable }),
+    const run = withBench((bench) =>
+      bootRun({ server: bench, persistence: 'ephemeral', deadlineMs: 1000, executable }),
     );
     await expect(run).rejects.toThrow('a run took over 1 s');
     // The boot's last command: it ended before the deadline, the exit is what timed out.
