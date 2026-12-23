@@ -1,0 +1,1537 @@
+{
+  "recorded": "grep (GNU grep) 3.12",
+  "files": {
+    "r": "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\n\n  \nx-foo\ta+b\na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+    "m": "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4",
+    "nul": "x\u0000foo\nfoo\nbar\n",
+    "bad": "foo\nfoo ÿ z\nfoo ok\nbar Ã\nend\n",
+    "bom": "ï»¿foo\n",
+    "crlf": "foo\r\nbar\r\n",
+    "e": "",
+    "pats": "foo\nTODO\n",
+    "d/a.ts": "import { foo } from \"./b\";\nexport const bar = foo(1, 2);\n// TODO: foo\n",
+    "d/b.test.ts": "foo\n",
+    "d/sub/c.js": "function foo() {\n  return \"bar\";\n}\n",
+    "d/node_modules/m/i.ts": "foo\n",
+    "d/.git/config": "foo\n"
+  },
+  "rows": [
+    [
+      ["-n", "-e", "a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", "a", "r"], 0, "a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-n", "-e", "a*b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "a*b", "r"], 0, "ab\naab\nab\nab\nb\nb\nb\nab\nab\nb\nb\n", ""],
+    [
+      ["-n", "-e", "a\\+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", "a\\+", "r"], 0, "a\naa\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-n", "-e", "a\\?b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "a\\?b", "r"], 0, "ab\nab\nab\nab\nb\nb\nb\nab\nab\nb\nb\n", ""],
+    [["-n", "-e", "\\(ab\\)\\+", "r"], 0, "1:ab\n2:aab\n3:abc abcd\n18:abab a.b a-b\n", ""],
+    [["-o", "-e", "\\(ab\\)\\+", "r"], 0, "ab\nab\nab\nab\nabab\n", ""],
+    [["-n", "-e", "ab\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-o", "-e", "ab\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-n", "-e", "x", "r"], 0, "4:x*y\n12:[x]\n15:x-foo\ta+b\n", ""],
+    [["-o", "-e", "x", "r"], 0, "x\nx\nx\n", ""],
+    [["-n", "-e", "a\\{2\\}", "r"], 0, "2:aab\n", ""],
+    [["-o", "-e", "a\\{2\\}", "r"], 0, "aa\n", ""],
+    [["-n", "-e", "a\\{1", "r"], 2, "", "grep: Unmatched \\{\n"],
+    [["-o", "-e", "a\\{1", "r"], 2, "", "grep: Unmatched \\{\n"],
+    [["-n", "-e", "x*y", "r"], 0, "4:x*y\n", ""],
+    [["-o", "-e", "x*y", "r"], 0, "y\n", ""],
+    [["-n", "-e", "*y", "r"], 0, "4:x*y\n", ""],
+    [["-o", "-e", "*y", "r"], 0, "*y\n", ""],
+    [["-n", "-e", "\\(*y\\)", "r"], 0, "4:x*y\n", ""],
+    [["-o", "-e", "\\(*y\\)", "r"], 0, "*y\n", ""],
+    [["-n", "-e", "^*", "r"], 1, "", ""],
+    [["-o", "-e", "^*", "r"], 1, "", ""],
+    [
+      ["-n", "-e", "^a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n7:a{1}\n8:a{\n10:a$b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "^a", "r"], 0, "a\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-n", "-e", "b$", "r"],
+      0,
+      "1:ab\n2:aab\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "b$", "r"], 0, "b\nb\nb\nb\nb\nb\n", ""],
+    [["-n", "-e", "^$", "r"], 0, "13:\n", ""],
+    [["-o", "-e", "^$", "r"], 0, "", ""],
+    [["-n", "-e", "a^", "r"], 1, "", ""],
+    [["-o", "-e", "a^", "r"], 1, "", ""],
+    [["-n", "-e", "$b", "r"], 0, "10:a$b\n", ""],
+    [["-o", "-e", "$b", "r"], 0, "$b\n", ""],
+    [["-n", "-e", "\\bab\\b", "r"], 0, "1:ab\n", ""],
+    [["-o", "-e", "\\bab\\b", "r"], 0, "ab\n", ""],
+    [
+      ["-n", "-e", "\\<a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", "\\<a", "r"], 0, "a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-n", "-e", "b\\>", "r"],
+      0,
+      "1:ab\n2:aab\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "b\\>", "r"], 0, "b\nb\nb\nb\nb\nb\nb\nb\n", ""],
+    [["-n", "-e", "\\Ba", "r"], 0, "2:aab\n18:abab a.b a-b\n", ""],
+    [["-o", "-e", "\\Ba", "r"], 0, "a\na\n", ""],
+    [
+      ["-n", "-e", "\\w\\+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "\\w\\+", "r"],
+      0,
+      "ab\naab\nabc\nabcd\nx\ny\na\na\na\n1\na\na\na\nb\na\nx\nx\nfoo\na\nb\na\nb\nÃ©tÃ©\nÃT\nabab\na\nb\na\nb\n9\n_z\na\n",
+      ""
+    ],
+    [
+      ["-n", "-e", "\\W", "r"],
+      0,
+      "3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "\\W", "r"],
+      0,
+      " \n*\n+\n?\n{\n}\n{\n^\n$\n(\n)\n[\n]\n \n \n-\n\t\n+\n|\n \n \n.\n \n-\n \nð\n \nð\n",
+      ""
+    ],
+    [
+      ["-n", "-e", "\\s", "r"],
+      0,
+      "3:abc abcd\n14:  \n15:x-foo\ta+b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", "\\s", "r"], 0, " \n \n \n\t\n \n \n \n \n \n", ""],
+    [
+      ["-n", "-e", "\\S\\+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "\\S\\+", "r"],
+      0,
+      "ab\naab\nabc\nabcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\nx-foo\na+b\na|b\nÃ©tÃ©\nÃT\nabab\na.b\na-b\n9\n_z\nð\nað\n",
+      ""
+    ],
+    [
+      ["-n", "-e", "[[:alpha:]]\\+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "[[:alpha:]]\\+", "r"],
+      0,
+      "ab\naab\nabc\nabcd\nx\ny\na\na\na\na\na\na\nb\na\nx\nx\nfoo\na\nb\na\nb\nÃ©tÃ©\nÃT\nabab\na\nb\na\nb\nz\na\n",
+      ""
+    ],
+    [
+      ["-n", "-e", "[^[:alnum:] ]", "r"],
+      0,
+      "4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "[^[:alnum:] ]", "r"],
+      0,
+      "*\n+\n?\n{\n}\n{\n^\n$\n(\n)\n[\n]\n-\n\t\n+\n|\n.\n-\n_\nð\nð\n",
+      ""
+    ],
+    [["-n", "-e", "[]x]", "r"], 0, "4:x*y\n12:[x]\n15:x-foo\ta+b\n", ""],
+    [["-o", "-e", "[]x]", "r"], 0, "x\nx\n]\nx\n", ""],
+    [
+      ["-n", "-e", "[^]a]", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-o", "-e", "[^]a]", "r"],
+      0,
+      "b\nb\nb\nc\n \nb\nc\nd\nx\n*\ny\n+\n?\n{\n1\n}\n{\n^\n$\nb\n(\n)\n[\nx\n \n \nx\n-\nf\no\no\n\t\n+\nb\n|\nb\nÃ©\nt\nÃ©\n \nÃ\nT\nb\nb\n \n.\nb\n \n-\nb\n9\n \n_\nz\nð\n \nð\n",
+      ""
+    ],
+    [["-n", "-e", "[a-c]b", "r"], 0, "1:ab\n2:aab\n3:abc abcd\n18:abab a.b a-b\n", ""],
+    [["-o", "-e", "[a-c]b", "r"], 0, "ab\nab\nab\nab\nab\nab\n", ""],
+    [["-n", "-e", "[+-]", "r"], 0, "5:+a\n15:x-foo\ta+b\n18:abab a.b a-b\n", ""],
+    [["-o", "-e", "[+-]", "r"], 0, "+\n-\n+\n-\n", ""],
+    [["-n", "-e", "[.]", "r"], 0, "18:abab a.b a-b\n", ""],
+    [["-o", "-e", "[.]", "r"], 0, ".\n", ""],
+    [["-n", "-e", "a.b", "r"], 0, "2:aab\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n", ""],
+    [["-o", "-e", "a.b", "r"], 0, "aab\na$b\na+b\na|b\na.b\na-b\n", ""],
+    [["-n", "-e", "\\.", "r"], 0, "18:abab a.b a-b\n", ""],
+    [["-o", "-e", "\\.", "r"], 0, ".\n", ""],
+    [["-n", "-e", "\\$", "r"], 0, "10:a$b\n", ""],
+    [["-o", "-e", "\\$", "r"], 0, "$\n", ""],
+    [["-n", "-e", "a+b", "r"], 0, "15:x-foo\ta+b\n", ""],
+    [["-o", "-e", "a+b", "r"], 0, "a+b\n", ""],
+    [
+      ["-n", "-e", "b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "b", "r"], 0, "b\nb\nb\nb\nb\nb\nb\nb\nb\nb\nb\n", ""],
+    [["-n", "-e", "(a)", "r"], 0, "11:(a)\n", ""],
+    [["-o", "-e", "(a)", "r"], 0, "(a)\n", ""],
+    [["-n", "-e", "a{1}", "r"], 0, "7:a{1}\n", ""],
+    [["-o", "-e", "a{1}", "r"], 0, "a{1}\n", ""],
+    [["-n", "-e", "{", "r"], 0, "7:a{1}\n8:a{\n", ""],
+    [["-o", "-e", "{", "r"], 0, "{\n{\n", ""],
+    [["-n", "-e", "+", "r"], 0, "5:+a\n15:x-foo\ta+b\n", ""],
+    [["-o", "-e", "+", "r"], 0, "+\n+\n", ""],
+    [["-n", "-e", "?", "r"], 0, "6:?a\n", ""],
+    [["-o", "-e", "?", "r"], 0, "?\n", ""],
+    [["-n", "-e", "\\?a", "r"], 0, "6:?a\n", ""],
+    [["-o", "-e", "\\?a", "r"], 0, "?a\n", ""],
+    [["-n", "-e", "\\d", "r"], 0, "3:abc abcd\n", ""],
+    [["-o", "-e", "\\d", "r"], 0, "d\n", ""],
+    [["-n", "-e", "é", "r"], 0, "17:Ã©tÃ© ÃT\n", ""],
+    [["-o", "-e", "é", "r"], 0, "Ã©\nÃ©\n", ""],
+    [["-n", "-e", "[é]", "r"], 0, "17:Ã©tÃ© ÃT\n", ""],
+    [["-o", "-e", "[é]", "r"], 0, "Ã©\nÃ©\n", ""],
+    [
+      ["-n", "-e", ".$", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", ".$", "r"], 0, "b\nb\nd\ny\na\na\n}\n{\na\nb\n)\n]\n \nb\nb\nT\nb\nz\nð\n", ""],
+    [["-n", "-e", "[[:upper:]]", "r"], 0, "17:Ã©tÃ© ÃT\n", ""],
+    [["-o", "-e", "[[:upper:]]", "r"], 0, "Ã\nT\n", ""],
+    [["-n", "-e", "\\(a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-o", "-e", "\\(a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-n", "-e", "a\\)", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-o", "-e", "a\\)", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-n", "-e", "[a", "r"], 2, "", "grep: Unmatched [, [^, [:, [., or [=\n"],
+    [["-o", "-e", "[a", "r"], 2, "", "grep: Unmatched [, [^, [:, [., or [=\n"],
+    [["-n", "-e", "[", "r"], 2, "", "grep: Invalid regular expression\n"],
+    [["-o", "-e", "[", "r"], 2, "", "grep: Invalid regular expression\n"],
+    [["-n", "-e", "[^", "r"], 2, "", "grep: Invalid regular expression\n"],
+    [["-o", "-e", "[^", "r"], 2, "", "grep: Invalid regular expression\n"],
+    [["-n", "-e", "\\(a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-o", "-e", "\\(a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-n", "-e", "ab\\)\\(c\\", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-o", "-e", "ab\\)\\(c\\", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-n", "-e", "bcd\\)", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-o", "-e", "bcd\\)", "r"], 2, "", "grep: Unmatched ) or \\)\n"],
+    [["-n", "-e", "[z-a]", "r"], 2, "", "grep: Invalid range end\n"],
+    [["-o", "-e", "[z-a]", "r"], 2, "", "grep: Invalid range end\n"],
+    [["-n", "-e", "[a-z-9]", "r"], 2, "", "grep: Invalid range end\n"],
+    [["-o", "-e", "[a-z-9]", "r"], 2, "", "grep: Invalid range end\n"],
+    [["-n", "-e", "[[:foo:]]", "r"], 2, "", "grep: Invalid character class name\n"],
+    [["-o", "-e", "[[:foo:]]", "r"], 2, "", "grep: Invalid character class name\n"],
+    [["-n", "-e", "a\\{2,1\\}", "r"], 2, "", "grep: Invalid content of \\{\\}\n"],
+    [["-o", "-e", "a\\{2,1\\}", "r"], 2, "", "grep: Invalid content of \\{\\}\n"],
+    [["-n", "-e", "a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-o", "-e", "a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [
+      ["-n", "-e", "ab\\|x", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n12:[x]\n15:x-foo\ta+b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-o", "-e", "ab\\|x", "r"], 0, "ab\nab\nab\nab\nx\nx\nx\nab\nab\n", ""],
+    [["-n", "-e", "\\(a\\|ab\\)\\(c\\|bcd\\)", "r"], 0, "3:abc abcd\n", ""],
+    [["-o", "-e", "\\(a\\|ab\\)\\(c\\|bcd\\)", "r"], 0, "abc\nabcd\n", ""],
+    [
+      ["-n", "-e", "x\\|", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-o", "-e", "x\\|", "r"], 0, "x\nx\nx\n", ""],
+    [["-nE", "-e", "a+b", "r"], 0, "1:ab\n2:aab\n3:abc abcd\n18:abab a.b a-b\n", ""],
+    [["-oE", "-e", "a+b", "r"], 0, "ab\naab\nab\nab\nab\nab\n", ""],
+    [["-nE", "-e", "(ab)+", "r"], 0, "1:ab\n2:aab\n3:abc abcd\n18:abab a.b a-b\n", ""],
+    [["-oE", "-e", "(ab)+", "r"], 0, "ab\nab\nab\nab\nabab\n", ""],
+    [
+      ["-nE", "-e", "ab?", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", "ab?", "r"],
+      0,
+      "ab\na\nab\nab\nab\na\na\na\na\na\na\na\na\na\nab\nab\na\na\na\n",
+      ""
+    ],
+    [["-nE", "-e", "a{2}", "r"], 0, "2:aab\n", ""],
+    [["-oE", "-e", "a{2}", "r"], 0, "aa\n", ""],
+    [["-nE", "-e", "a{1,2}b", "r"], 0, "1:ab\n2:aab\n3:abc abcd\n18:abab a.b a-b\n", ""],
+    [["-oE", "-e", "a{1,2}b", "r"], 0, "ab\naab\nab\nab\nab\nab\n", ""],
+    [
+      ["-nE", "-e", "a{,1}b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "a{,1}b", "r"], 0, "ab\nab\nab\nab\nb\nb\nb\nab\nab\nb\nb\n", ""],
+    [["-nE", "-e", "a{1", "r"], 0, "7:a{1}\n", ""],
+    [["-oE", "-e", "a{1", "r"], 0, "a{1\n", ""],
+    [["-nE", "-e", "a{", "r"], 0, "7:a{1}\n8:a{\n", ""],
+    [["-oE", "-e", "a{", "r"], 0, "a{\na{\n", ""],
+    [["-nE", "-e", "a{}", "r"], 2, "", "grep: Invalid content of \\{\\}\n"],
+    [["-oE", "-e", "a{}", "r"], 2, "", "grep: Invalid content of \\{\\}\n"],
+    [["-nE", "-e", "x*y", "r"], 0, "4:x*y\n", ""],
+    [["-oE", "-e", "x*y", "r"], 0, "y\n", ""],
+    [["-nE", "-e", "*y", "r"], 0, "4:x*y\n", "grep: warning: * at start of expression\n"],
+    [["-oE", "-e", "*y", "r"], 0, "y\n", "grep: warning: * at start of expression\n"],
+    [
+      ["-nE", "-e", "+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      "grep: warning: + at start of expression\n"
+    ],
+    [["-oE", "-e", "+", "r"], 0, "", "grep: warning: + at start of expression\n"],
+    [
+      ["-nE", "-e", "^a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n7:a{1}\n8:a{\n10:a$b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "^a", "r"], 0, "a\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-nE", "-e", "b$", "r"],
+      0,
+      "1:ab\n2:aab\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "b$", "r"], 0, "b\nb\nb\nb\nb\nb\n", ""],
+    [["-nE", "-e", "^$", "r"], 0, "13:\n", ""],
+    [["-oE", "-e", "^$", "r"], 0, "", ""],
+    [["-nE", "-e", "(^a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-oE", "-e", "(^a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-nE", "-e", "b$)", "r"], 1, "", ""],
+    [["-oE", "-e", "b$)", "r"], 1, "", ""],
+    [["-nE", "-e", "\\bab\\b", "r"], 0, "1:ab\n", ""],
+    [["-oE", "-e", "\\bab\\b", "r"], 0, "ab\n", ""],
+    [
+      ["-nE", "-e", "\\<a\\>", "r"],
+      0,
+      "5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "\\<a\\>", "r"], 0, "a\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-nE", "-e", "\\w+", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", "\\w+", "r"],
+      0,
+      "ab\naab\nabc\nabcd\nx\ny\na\na\na\n1\na\na\na\nb\na\nx\nx\nfoo\na\nb\na\nb\nÃ©tÃ©\nÃT\nabab\na\nb\na\nb\n9\n_z\na\n",
+      ""
+    ],
+    [["-nE", "-e", "[[:digit:]]+", "r"], 0, "7:a{1}\n19:9 _z\n", ""],
+    [["-oE", "-e", "[[:digit:]]+", "r"], 0, "1\n9\n", ""],
+    [
+      ["-nE", "-e", "[^a-z ]+", "r"],
+      0,
+      "4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", "[^a-z ]+", "r"],
+      0,
+      "*\n+\n?\n{1}\n{\n^\n$\n(\n)\n[\n]\n-\n\t\n+\n|\nÃ©\nÃ©\nÃT\n.\n-\n9\n_\nð\nð\n",
+      ""
+    ],
+    [["-nE", "-e", "(a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-oE", "-e", "(a", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-nE", "-e", "ab)(c", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-oE", "-e", "ab)(c", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-nE", "-e", "bcd)", "r"], 1, "", ""],
+    [["-oE", "-e", "bcd)", "r"], 1, "", ""],
+    [
+      ["-nE", "-e", "a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "a", "r"], 0, "a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-nE", "-e", "b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "b", "r"], 0, "b\nb\nb\nb\nb\nb\nb\nb\nb\nb\nb\n", ""],
+    [["-nE", "-e", "a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-oE", "-e", "a\\", "r"], 2, "", "grep: Trailing backslash\n"],
+    [["-nE", "-e", "\\(a\\)", "r"], 0, "11:(a)\n", ""],
+    [["-oE", "-e", "\\(a\\)", "r"], 0, "(a)\n", ""],
+    [["-nE", "-e", "\\{1\\}", "r"], 0, "7:a{1}\n", ""],
+    [["-oE", "-e", "\\{1\\}", "r"], 0, "{1}\n", ""],
+    [["-nE", "-e", "a)", "r"], 0, "11:(a)\n", ""],
+    [["-oE", "-e", "a)", "r"], 0, "a)\n", ""],
+    [["-nE", "-e", "b)", "r"], 1, "", ""],
+    [["-oE", "-e", "b)", "r"], 1, "", ""],
+    [
+      ["-nE", "-e", "()", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "()", "r"], 0, "", ""],
+    [["-nE", "-e", "(", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-oE", "-e", "(", "r"], 2, "", "grep: Unmatched ( or \\(\n"],
+    [["-nE", "-e", ")", "r"], 0, "11:(a)\n", ""],
+    [["-oE", "-e", ")", "r"], 0, ")\n", ""],
+    [["-nE", "-e", "[a", "r"], 2, "", "grep: Unmatched [, [^, [:, [., or [=\n"],
+    [["-oE", "-e", "[a", "r"], 2, "", "grep: Unmatched [, [^, [:, [., or [=\n"],
+    [["-nE", "-e", "x-", "r"], 0, "15:x-foo\ta+b\n", ""],
+    [["-oE", "-e", "x-", "r"], 0, "x-\n", ""],
+    [["-nE", "-e", "😀+", "r"], 0, "20:ð að\n", ""],
+    [["-oE", "-e", "😀+", "r"], 0, "ð\nð\n", ""],
+    [["-nE", "-e", "é+", "r"], 0, "17:Ã©tÃ© ÃT\n", ""],
+    [["-oE", "-e", "é+", "r"], 0, "Ã©\nÃ©\n", ""],
+    [["-nE", "-e", "\\+", "r"], 0, "5:+a\n15:x-foo\ta+b\n", ""],
+    [["-oE", "-e", "\\+", "r"], 0, "+\n+\n", ""],
+    [
+      ["-nE", "-e", "a**", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "a**", "r"], 0, "a\naa\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-nE", "-e", "a+?", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "a+?", "r"], 0, "a\naa\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-nE", "-e", ".*", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", ".*", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\n  \nx-foo\ta+b\na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+      ""
+    ],
+    [
+      ["-nE", "-e", ".{3}", "r"],
+      0,
+      "2:aab\n3:abc abcd\n4:x*y\n7:a{1}\n10:a$b\n11:(a)\n12:[x]\n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", ".{3}", "r"],
+      0,
+      "aab\nabc\n ab\nx*y\na{1\na$b\n(a)\n[x]\nx-f\noo\t\na+b\na|b\nÃ©tÃ©\n ÃT\naba\nb a\n.b \na-b\n9 _\nð a\n",
+      ""
+    ],
+    [["-nE", "-e", "[0-9]{1,3}", "r"], 0, "7:a{1}\n19:9 _z\n", ""],
+    [["-oE", "-e", "[0-9]{1,3}", "r"], 0, "1\n9\n", ""],
+    [
+      ["-nE", "-e", "ab|x", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n12:[x]\n15:x-foo\ta+b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "ab|x", "r"], 0, "ab\nab\nab\nab\nx\nx\nx\nab\nab\n", ""],
+    [["-nE", "-e", "(a|ab)(c|bcd)", "r"], 0, "3:abc abcd\n", ""],
+    [["-oE", "-e", "(a|ab)(c|bcd)", "r"], 0, "abc\nabcd\n", ""],
+    [
+      ["-nE", "-e", "^a|b$", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n7:a{1}\n8:a{\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "^a|b$", "r"], 0, "a\nb\na\nb\na\na\na\na\nb\nb\na\nb\na\nb\n", ""],
+    [
+      ["-nE", "-e", "x|", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "x|", "r"], 0, "x\nx\nx\n", ""],
+    [
+      ["-nE", "-e", "(|a)b", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n10:a$b\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n",
+      ""
+    ],
+    [["-oE", "-e", "(|a)b", "r"], 0, "ab\nab\nab\nab\nb\nb\nb\nab\nab\nb\nb\n", ""],
+    [
+      ["-nE", "-e", "foo|bar|a", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n15:x-foo\ta+b\n16:a|b\n18:abab a.b a-b\n20:ð að\n",
+      ""
+    ],
+    [
+      ["-oE", "-e", "foo|bar|a", "r"],
+      0,
+      "a\na\na\na\na\na\na\na\na\na\na\na\nfoo\na\na\na\na\na\na\na\n",
+      ""
+    ],
+    [
+      ["-nE", "-e", "|", "r"],
+      0,
+      "1:ab\n2:aab\n3:abc abcd\n4:x*y\n5:+a\n6:?a\n7:a{1}\n8:a{\n9:^a\n10:a$b\n11:(a)\n12:[x]\n13:\n14:  \n15:x-foo\ta+b\n16:a|b\n17:Ã©tÃ© ÃT\n18:abab a.b a-b\n19:9 _z\n20:ð að\n",
+      ""
+    ],
+    [["-oE", "-e", "|", "r"], 0, "", ""],
+    [["-w", "ab", "r"], 0, "ab\n", ""],
+    [["-x", "ab", "r"], 0, "ab\n", ""],
+    [["-ow", "ab", "r"], 0, "ab\n", ""],
+    [["-i", "ab", "r"], 0, "ab\naab\nabc abcd\nabab a.b a-b\n", ""],
+    [["-iw", "ab", "r"], 0, "ab\n", ""],
+    [
+      ["-vw", "ab", "r"],
+      0,
+      "aab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\n\n  \nx-foo\ta+b\na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+      ""
+    ],
+    [["-F", "ab", "r"], 0, "ab\naab\nabc abcd\nabab a.b a-b\n", ""],
+    [["-Fx", "ab", "r"], 0, "ab\n", ""],
+    [["-Fi", "ab", "r"], 0, "ab\naab\nabc abcd\nabab a.b a-b\n", ""],
+    [["-cv", "ab", "r"], 0, "16\n", ""],
+    [
+      ["-w", "a", "r"],
+      0,
+      "+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-x", "a", "r"], 1, "", ""],
+    [["-ow", "a", "r"], 0, "a\na\na\na\na\na\na\na\na\na\na\na\n", ""],
+    [
+      ["-i", "a", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [
+      ["-iw", "a", "r"],
+      0,
+      "+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-vw", "a", "r"], 0, "ab\naab\nabc abcd\nx*y\n[x]\n\n  \nÃ©tÃ© ÃT\n9 _z\n", ""],
+    [
+      ["-F", "a", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-Fx", "a", "r"], 1, "", ""],
+    [
+      ["-Fi", "a", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-cv", "a", "r"], 0, "6\n", ""],
+    [["-w", "foo", "r"], 0, "x-foo\ta+b\n", ""],
+    [["-x", "foo", "r"], 1, "", ""],
+    [["-ow", "foo", "r"], 0, "foo\n", ""],
+    [["-i", "foo", "r"], 0, "x-foo\ta+b\n", ""],
+    [["-iw", "foo", "r"], 0, "x-foo\ta+b\n", ""],
+    [
+      ["-vw", "foo", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\n\n  \na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+      ""
+    ],
+    [["-F", "foo", "r"], 0, "x-foo\ta+b\n", ""],
+    [["-Fx", "foo", "r"], 1, "", ""],
+    [["-Fi", "foo", "r"], 0, "x-foo\ta+b\n", ""],
+    [["-cv", "foo", "r"], 0, "19\n", ""],
+    [["-w", "a.b", "r"], 0, "aab\na$b\nx-foo\ta+b\na|b\nabab a.b a-b\n", ""],
+    [["-x", "a.b", "r"], 0, "aab\na$b\na|b\n", ""],
+    [["-ow", "a.b", "r"], 0, "aab\na$b\na+b\na|b\na.b\na-b\n", ""],
+    [["-i", "a.b", "r"], 0, "aab\na$b\nx-foo\ta+b\na|b\nabab a.b a-b\n", ""],
+    [["-iw", "a.b", "r"], 0, "aab\na$b\nx-foo\ta+b\na|b\nabab a.b a-b\n", ""],
+    [
+      ["-vw", "a.b", "r"],
+      0,
+      "ab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\n(a)\n[x]\n\n  \nÃ©tÃ© ÃT\n9 _z\nð að\n",
+      ""
+    ],
+    [["-F", "a.b", "r"], 0, "abab a.b a-b\n", ""],
+    [["-Fx", "a.b", "r"], 1, "", ""],
+    [["-Fi", "a.b", "r"], 0, "abab a.b a-b\n", ""],
+    [["-cv", "a.b", "r"], 0, "15\n", ""],
+    [["-w", "é", "r"], 1, "", ""],
+    [["-x", "é", "r"], 1, "", ""],
+    [["-ow", "é", "r"], 1, "", ""],
+    [["-i", "é", "r"], 0, "Ã©tÃ© ÃT\n", ""],
+    [["-iw", "é", "r"], 1, "", ""],
+    [
+      ["-vw", "é", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\n\n  \nx-foo\ta+b\na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+      ""
+    ],
+    [["-F", "é", "r"], 0, "Ã©tÃ© ÃT\n", ""],
+    [["-Fx", "é", "r"], 1, "", ""],
+    [["-Fi", "é", "r"], 0, "Ã©tÃ© ÃT\n", ""],
+    [["-cv", "é", "r"], 0, "19\n", ""],
+    [
+      ["-w", "[a-z]\\+", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-x", "[a-z]\\+", "r"], 0, "ab\naab\n", ""],
+    [
+      ["-ow", "[a-z]\\+", "r"],
+      0,
+      "ab\naab\nabc\nabcd\nx\ny\na\na\na\na\na\na\nb\na\nx\nx\nfoo\na\nb\na\nb\nabab\na\nb\na\nb\na\n",
+      ""
+    ],
+    [
+      ["-i", "[a-z]\\+", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\nx-foo\ta+b\na|b\nÃ©tÃ© ÃT\nabab a.b a-b\n9 _z\nð að\n",
+      ""
+    ],
+    [
+      ["-iw", "[a-z]\\+", "r"],
+      0,
+      "ab\naab\nabc abcd\nx*y\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\n[x]\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-vw", "[a-z]\\+", "r"], 0, "\n  \nÃ©tÃ© ÃT\n9 _z\n", ""],
+    [["-F", "[a-z]\\+", "r"], 1, "", ""],
+    [["-Fx", "[a-z]\\+", "r"], 1, "", ""],
+    [["-Fi", "[a-z]\\+", "r"], 1, "", ""],
+    [["-cv", "[a-z]\\+", "r"], 0, "2\n", ""],
+    [
+      ["-w", "a[^ ]*", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-x", "a[^ ]*", "r"], 0, "ab\naab\na{1}\na{\na$b\na|b\n", ""],
+    [
+      ["-ow", "a[^ ]*", "r"],
+      0,
+      "ab\naab\nabc\nabcd\na\na\na{1}\na{\na\na$b\na)\na+b\na|b\nabab\na.b\na-b\nað\n",
+      ""
+    ],
+    [
+      ["-i", "a[^ ]*", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [
+      ["-iw", "a[^ ]*", "r"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-vw", "a[^ ]*", "r"], 0, "x*y\n[x]\n\n  \nÃ©tÃ© ÃT\n9 _z\n", ""],
+    [["-F", "a[^ ]*", "r"], 1, "", ""],
+    [["-Fx", "a[^ ]*", "r"], 1, "", ""],
+    [["-Fi", "a[^ ]*", "r"], 1, "", ""],
+    [["-cv", "a[^ ]*", "r"], 0, "6\n", ""],
+    [["-A1", "foo", "m"], 0, "foo 1\ntwo\n--\nfoo 2\nsix\nfoo 3\nseven\n--\nfoo 4\n", ""],
+    [
+      ["-A1", "foo", "m", "r"],
+      0,
+      "m:foo 1\nm-two\n--\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm:foo 4\n--\nr:x-foo\ta+b\nr-a|b\n",
+      ""
+    ],
+    [
+      ["-A1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\n--\nbad:foo ok\n--\nm:foo 1\nm-two\n--\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-B1", "foo", "m"], 0, "one\nfoo 1\n--\nfive\nfoo 2\nsix\nfoo 3\n--\nten\nfoo 4\n", ""],
+    [
+      ["-B1", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\n--\nm-ten\nm:foo 4\n--\nr-  \nr:x-foo\ta+b\n",
+      ""
+    ],
+    [
+      ["-B1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\n--\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-C1", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\n--\nfive\nfoo 2\nsix\nfoo 3\nseven\n--\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-C1", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-ten\nm:foo 4\n--\nr-  \nr:x-foo\ta+b\nr-a|b\n",
+      ""
+    ],
+    [
+      ["-C1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-2", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-2", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\nm-three\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\nm-eight\nm-nine\nm-ten\nm:foo 4\n--\nr-\nr-  \nr:x-foo\ta+b\nr-a|b\nr-Ã©tÃ© ÃT\n",
+      ""
+    ],
+    [
+      ["-2", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\nm-two\nm-three\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\nm-eight\nm-nine\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-1", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\n--\nfive\nfoo 2\nsix\nfoo 3\nseven\n--\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-1", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-ten\nm:foo 4\n--\nr-  \nr:x-foo\ta+b\nr-a|b\n",
+      ""
+    ],
+    [
+      ["-1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-12", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-12", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\nm-three\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\nm-eight\nm-nine\nm-ten\nm:foo 4\n--\nr-abc abcd\nr-x*y\nr-+a\nr-?a\nr-a{1}\nr-a{\nr-^a\nr-a$b\nr-(a)\nr-[x]\nr-\nr-  \nr:x-foo\ta+b\nr-a|b\nr-Ã©tÃ© ÃT\nr-abab a.b a-b\nr-9 _z\nr-ð að\n",
+      ""
+    ],
+    [
+      ["-12", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\nm-two\nm-three\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\nm-eight\nm-nine\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-A", "1", "-B2", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\n--\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\n--\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-A", "1", "-B2", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\n--\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-nine\nm-ten\nm:foo 4\n--\nr-\nr-  \nr:x-foo\ta+b\nr-a|b\n",
+      ""
+    ],
+    [
+      ["-A", "1", "-B2", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\nm-two\n--\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm-nine\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-C2", "-A0", "foo", "m"],
+      0,
+      "one\nfoo 1\n--\nfour\nfive\nfoo 2\nsix\nfoo 3\n--\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-C2", "-A0", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\n--\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\n--\nm-nine\nm-ten\nm:foo 4\n--\nr-\nr-  \nr:x-foo\ta+b\n",
+      ""
+    ],
+    [
+      ["-C2", "-A0", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo ok\n--\nm-one\nm:foo 1\n--\nm-four\nm-five\nm:foo 2\nm-six\nm:foo 3\n--\nm-nine\nm-ten\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-A0", "foo", "m"], 0, "foo 1\n--\nfoo 2\n--\nfoo 3\n--\nfoo 4\n", ""],
+    [
+      ["-A0", "foo", "m", "r"],
+      0,
+      "m:foo 1\n--\nm:foo 2\n--\nm:foo 3\n--\nm:foo 4\n--\nr:x-foo\ta+b\n",
+      ""
+    ],
+    [
+      ["-A0", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\n--\nbad:foo ok\n--\nm:foo 1\n--\nm:foo 2\n--\nm:foo 3\n--\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-nA1", "foo", "m"],
+      0,
+      "2:foo 1\n3-two\n--\n7:foo 2\n8-six\n9:foo 3\n10-seven\n--\n14:foo 4\n",
+      ""
+    ],
+    [
+      ["-nA1", "foo", "m", "r"],
+      0,
+      "m:2:foo 1\nm-3-two\n--\nm:7:foo 2\nm-8-six\nm:9:foo 3\nm-10-seven\n--\nm:14:foo 4\n--\nr:15:x-foo\ta+b\nr-16-a|b\n",
+      ""
+    ],
+    [
+      ["-nA1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:1:foo\n--\nbad:3:foo ok\n--\nm:2:foo 1\nm-3-two\n--\nm:7:foo 2\nm-8-six\nm:9:foo 3\nm-10-seven\n--\nm:14:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-m2", "foo", "m"], 0, "foo 1\nfoo 2\n", ""],
+    [["-m2", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nr:x-foo\ta+b\n", ""],
+    [
+      ["-m2", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nm:foo 1\nm:foo 2\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-m", "1", "-A2", "foo", "m"], 0, "foo 1\ntwo\nthree\n", ""],
+    [
+      ["-m", "1", "-A2", "foo", "m", "r"],
+      0,
+      "m:foo 1\nm-two\nm-three\n--\nr:x-foo\ta+b\nr-a|b\nr-Ã©tÃ© ÃT\n",
+      ""
+    ],
+    [
+      ["-m", "1", "-A2", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\n--\nm:foo 1\nm-two\nm-three\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-m2", "-C1", "foo", "m"], 0, "one\nfoo 1\ntwo\n--\nfive\nfoo 2\nsix\n", ""],
+    [
+      ["-m2", "-C1", "foo", "m", "r"],
+      0,
+      "m-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\n--\nr-  \nr:x-foo\ta+b\nr-a|b\n",
+      ""
+    ],
+    [
+      ["-m2", "-C1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\n--\nm-one\nm:foo 1\nm-two\n--\nm-five\nm:foo 2\nm-six\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-m0", "foo", "m"], 1, "", ""],
+    [["-m0", "foo", "m", "r"], 1, "", ""],
+    [["-m0", "foo", "nul", "bad", "m"], 1, "", ""],
+    [["-m-1", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-m-1", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-m-1", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-c", "foo", "m"], 0, "4\n", ""],
+    [["-c", "foo", "m", "r"], 0, "m:4\nr:1\n", ""],
+    [["-c", "foo", "nul", "bad", "m"], 0, "nul:2\nbad:3\nm:4\n", ""],
+    [["-l", "foo", "m"], 0, "m\n", ""],
+    [["-l", "foo", "m", "r"], 0, "m\nr\n", ""],
+    [["-l", "foo", "nul", "bad", "m"], 0, "nul\nbad\nm\n", ""],
+    [["-L", "foo", "m"], 0, "", ""],
+    [["-L", "foo", "m", "r"], 0, "", ""],
+    [["-L", "foo", "nul", "bad", "m"], 0, "", ""],
+    [["-q", "foo", "m"], 0, "", ""],
+    [["-q", "foo", "m", "r"], 0, "", ""],
+    [["-q", "foo", "nul", "bad", "m"], 0, "", ""],
+    [["-v", "foo", "m"], 0, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n", ""],
+    [
+      ["-v", "foo", "m", "r"],
+      0,
+      "m:one\nm:two\nm:three\nm:four\nm:five\nm:six\nm:seven\nm:eight\nm:nine\nm:ten\nr:ab\nr:aab\nr:abc abcd\nr:x*y\nr:+a\nr:?a\nr:a{1}\nr:a{\nr:^a\nr:a$b\nr:(a)\nr:[x]\nr:\nr:  \nr:a|b\nr:Ã©tÃ© ÃT\nr:abab a.b a-b\nr:9 _z\nr:ð að\n",
+      ""
+    ],
+    [
+      ["-v", "foo", "nul", "bad", "m"],
+      0,
+      "bad:end\nm:one\nm:two\nm:three\nm:four\nm:five\nm:six\nm:seven\nm:eight\nm:nine\nm:ten\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-vn", "foo", "m"],
+      0,
+      "1:one\n3:two\n4:three\n5:four\n6:five\n8:six\n10:seven\n11:eight\n12:nine\n13:ten\n",
+      ""
+    ],
+    [
+      ["-vn", "foo", "m", "r"],
+      0,
+      "m:1:one\nm:3:two\nm:4:three\nm:5:four\nm:6:five\nm:8:six\nm:10:seven\nm:11:eight\nm:12:nine\nm:13:ten\nr:1:ab\nr:2:aab\nr:3:abc abcd\nr:4:x*y\nr:5:+a\nr:6:?a\nr:7:a{1}\nr:8:a{\nr:9:^a\nr:10:a$b\nr:11:(a)\nr:12:[x]\nr:13:\nr:14:  \nr:16:a|b\nr:17:Ã©tÃ© ÃT\nr:18:abab a.b a-b\nr:19:9 _z\nr:20:ð að\n",
+      ""
+    ],
+    [
+      ["-vn", "foo", "nul", "bad", "m"],
+      0,
+      "bad:5:end\nm:1:one\nm:3:two\nm:4:three\nm:5:four\nm:6:five\nm:8:six\nm:10:seven\nm:11:eight\nm:12:nine\nm:13:ten\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-o", "foo", "m"], 0, "foo\nfoo\nfoo\nfoo\n", ""],
+    [["-o", "foo", "m", "r"], 0, "m:foo\nm:foo\nm:foo\nm:foo\nr:foo\n", ""],
+    [
+      ["-o", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo\nbad:foo\nm:foo\nm:foo\nm:foo\nm:foo\n",
+      "grep: nul: binary file matches\n"
+    ],
+    [["-on", "foo", "m"], 0, "2:foo\n7:foo\n9:foo\n14:foo\n", ""],
+    [["-on", "foo", "m", "r"], 0, "m:2:foo\nm:7:foo\nm:9:foo\nm:14:foo\nr:15:foo\n", ""],
+    [
+      ["-on", "foo", "nul", "bad", "m"],
+      0,
+      "bad:1:foo\nbad:2:foo\nbad:3:foo\nm:2:foo\nm:7:foo\nm:9:foo\nm:14:foo\n",
+      "grep: nul: binary file matches\n"
+    ],
+    [["-ov", "foo", "m"], 0, "", ""],
+    [["-ov", "foo", "m", "r"], 0, "", ""],
+    [["-ov", "foo", "nul", "bad", "m"], 0, "", "grep: nul: binary file matches\n"],
+    [["-vc", "foo", "m"], 0, "10\n", ""],
+    [["-vc", "foo", "m", "r"], 0, "m:10\nr:19\n", ""],
+    [["-vc", "foo", "nul", "bad", "m"], 0, "nul:2\nbad:2\nm:10\n", ""],
+    [["-h", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-h", "foo", "m", "r"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\nx-foo\ta+b\n", ""],
+    [
+      ["-h", "foo", "nul", "bad", "m"],
+      0,
+      "foo\nfoo ok\nfoo 1\nfoo 2\nfoo 3\nfoo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-H", "foo", "m"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n", ""],
+    [["-H", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-H", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-Hn", "foo", "m"], 0, "m:2:foo 1\nm:7:foo 2\nm:9:foo 3\nm:14:foo 4\n", ""],
+    [
+      ["-Hn", "foo", "m", "r"],
+      0,
+      "m:2:foo 1\nm:7:foo 2\nm:9:foo 3\nm:14:foo 4\nr:15:x-foo\ta+b\n",
+      ""
+    ],
+    [
+      ["-Hn", "foo", "nul", "bad", "m"],
+      0,
+      "bad:1:foo\nbad:3:foo ok\nm:2:foo 1\nm:7:foo 2\nm:9:foo 3\nm:14:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-s", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-s", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-s", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-lc", "foo", "m"], 0, "m\n", ""],
+    [["-lc", "foo", "m", "r"], 0, "m\nr\n", ""],
+    [["-lc", "foo", "nul", "bad", "m"], 0, "nul\nbad\nm\n", ""],
+    [["-Lv", "foo", "m"], 0, "", ""],
+    [["-Lv", "foo", "m", "r"], 0, "", ""],
+    [["-Lv", "foo", "nul", "bad", "m"], 0, "", ""],
+    [["-a", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-a", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-a", "foo", "nul", "bad", "m"],
+      0,
+      "nul:x\u0000foo\nnul:foo\nbad:foo\nbad:foo ÿ z\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      ""
+    ],
+    [["-I", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-I", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-I", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      ""
+    ],
+    [["-qv", "foo", "m"], 0, "", ""],
+    [["-qv", "foo", "m", "r"], 0, "", ""],
+    [["-qv", "foo", "nul", "bad", "m"], 0, "", ""],
+    [["-oA1", "foo", "m"], 0, "foo\n--\nfoo\nfoo\n--\nfoo\n", ""],
+    [["-oA1", "foo", "m", "r"], 0, "m:foo\n--\nm:foo\nm:foo\n--\nm:foo\n--\nr:foo\n", ""],
+    [
+      ["-oA1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:foo\nbad:foo\nbad:foo\n--\nm:foo\n--\nm:foo\nm:foo\n--\nm:foo\n",
+      "grep: nul: binary file matches\n"
+    ],
+    [
+      ["-vA1", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [
+      ["-vA1", "foo", "m", "r"],
+      0,
+      "m:one\nm-foo 1\nm:two\nm:three\nm:four\nm:five\nm-foo 2\nm:six\nm-foo 3\nm:seven\nm:eight\nm:nine\nm:ten\nm-foo 4\n--\nr:ab\nr:aab\nr:abc abcd\nr:x*y\nr:+a\nr:?a\nr:a{1}\nr:a{\nr:^a\nr:a$b\nr:(a)\nr:[x]\nr:\nr:  \nr-x-foo\ta+b\nr:a|b\nr:Ã©tÃ© ÃT\nr:abab a.b a-b\nr:9 _z\nr:ð að\n",
+      ""
+    ],
+    [
+      ["-vA1", "foo", "nul", "bad", "m"],
+      0,
+      "--\nbad:end\n--\nm:one\nm-foo 1\nm:two\nm:three\nm:four\nm:five\nm-foo 2\nm:six\nm-foo 3\nm:seven\nm:eight\nm:nine\nm:ten\nm-foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-hn", "foo", "m"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n", ""],
+    [["-hn", "foo", "m", "r"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n15:x-foo\ta+b\n", ""],
+    [
+      ["-hn", "foo", "nul", "bad", "m"],
+      0,
+      "1:foo\n3:foo ok\n2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["--color=always", "foo", "m"],
+      0,
+      "\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      ""
+    ],
+    [
+      ["--color=always", "foo", "m", "r"],
+      0,
+      "\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kx-\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\ta+b\n",
+      ""
+    ],
+    [
+      ["--color=always", "foo", "nul", "bad", "m"],
+      0,
+      "\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K ok\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-n", "--color=always", "foo", "m"],
+      0,
+      "\u001b[32m\u001b[K2\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[32m\u001b[K7\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[32m\u001b[K9\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[32m\u001b[K14\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      ""
+    ],
+    [
+      ["-n", "--color=always", "foo", "m", "r"],
+      0,
+      "\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K2\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K7\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K9\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K14\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K15\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kx-\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\ta+b\n",
+      ""
+    ],
+    [
+      ["-n", "--color=always", "foo", "nul", "bad", "m"],
+      0,
+      "\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K1\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K3\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K ok\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K2\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K7\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K9\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[32m\u001b[K14\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-o", "--color=always", "foo", "m"],
+      0,
+      "\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n",
+      ""
+    ],
+    [
+      ["-o", "--color=always", "foo", "m", "r"],
+      0,
+      "\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n",
+      ""
+    ],
+    [
+      ["-o", "--color=always", "foo", "nul", "bad", "m"],
+      0,
+      "\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n",
+      "grep: nul: binary file matches\n"
+    ],
+    [
+      ["-A1", "--color=always", "foo", "m"],
+      0,
+      "\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\ntwo\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\nsix\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\nseven\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      ""
+    ],
+    [
+      ["-A1", "--color=always", "foo", "m", "r"],
+      0,
+      "\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Ktwo\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Ksix\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Kseven\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kx-\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\ta+b\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Ka|b\n",
+      ""
+    ],
+    [
+      ["-A1", "--color=always", "foo", "nul", "bad", "m"],
+      0,
+      "\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K ok\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 1\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Ktwo\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 2\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Ksix\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 3\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K-\u001b[m\u001b[Kseven\n\u001b[36m\u001b[K--\u001b[m\u001b[K\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kfoo\u001b[m\u001b[K 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [
+      ["-v", "--color=always", "foo", "m"],
+      0,
+      "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+      ""
+    ],
+    [
+      ["-v", "--color=always", "foo", "m", "r"],
+      0,
+      "\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kone\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ktwo\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kthree\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kfour\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kfive\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ksix\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kseven\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Keight\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Knine\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kten\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kab\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kaab\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kabc abcd\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kx*y\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K+a\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K?a\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka{1}\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka{\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K^a\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka$b\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K(a)\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K[x]\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K  \n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka|b\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[KÃ©tÃ© ÃT\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kabab a.b a-b\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K9 _z\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kð að\n",
+      ""
+    ],
+    [
+      ["-v", "--color=always", "foo", "nul", "bad", "m"],
+      0,
+      "\u001b[35m\u001b[Kbad\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kend\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kone\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ktwo\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kthree\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kfour\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kfive\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ksix\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kseven\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Keight\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Knine\n\u001b[35m\u001b[Km\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kten\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["-ic", "foo", "m"], 0, "4\n", ""],
+    [["-ic", "foo", "m", "r"], 0, "m:4\nr:1\n", ""],
+    [["-ic", "foo", "nul", "bad", "m"], 0, "nul:2\nbad:3\nm:4\n", ""],
+    [["-y", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-y", "foo", "m", "r"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nr:x-foo\ta+b\n", ""],
+    [
+      ["-y", "foo", "nul", "bad", "m"],
+      0,
+      "bad:foo\nbad:foo ok\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: bad: binary file matches\n"
+    ],
+    [["foo", "m", "-n"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n", ""],
+    [["foo", "-n", "m"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n", ""],
+    [["-n", "--", "foo", "m"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n", ""],
+    [["-e", "foo", "-e", "two", "m"], 0, "foo 1\ntwo\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [
+      ["-e", "foo", "m", "two"],
+      2,
+      "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: two: No such file or directory\n"
+    ],
+    [["-f", "pats", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["-f", "nope", "m"], 2, "", "grep: nope: No such file or directory\n"],
+    [["-f", "e", "m"], 1, "", ""],
+    [
+      ["-vf", "e", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [["--line-number", "foo", "m"], 0, "2:foo 1\n7:foo 2\n9:foo 3\n14:foo 4\n", ""],
+    [["--ignore-case", "FOO", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["--count", "foo", "m"], 0, "4\n", ""],
+    [["--max-count=2", "foo", "m"], 0, "foo 1\nfoo 2\n", ""],
+    [["--max=2", "foo", "m"], 0, "foo 1\nfoo 2\n", ""],
+    [
+      ["--after-context=1", "foo", "m"],
+      0,
+      "foo 1\ntwo\n--\nfoo 2\nsix\nfoo 3\nseven\n--\nfoo 4\n",
+      ""
+    ],
+    [
+      ["--context", "1", "foo", "m"],
+      0,
+      "one\nfoo 1\ntwo\n--\nfive\nfoo 2\nsix\nfoo 3\nseven\n--\nten\nfoo 4\n",
+      ""
+    ],
+    [["--regexp=foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["--quiet", "foo", "m"], 0, "", ""],
+    [["--silent", "foo", "m"], 0, "", ""],
+    [["--files-with-matches", "foo", "m", "r"], 0, "m\nr\n", ""],
+    [["--files-without-match", "foo", "m", "r"], 0, "", ""],
+    [["--only-matching", "foo", "m"], 0, "foo\nfoo\nfoo\nfoo\n", ""],
+    [["--extended-regexp", "f+", "m"], 0, "foo 1\nfour\nfive\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["--fixed-strings", "f+", "m"], 1, "", ""],
+    [["--word-regexp", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [
+      ["--invert-match", "foo", "m"],
+      0,
+      "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+      ""
+    ],
+    [["--no-filename", "foo", "m", "r"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\nx-foo\ta+b\n", ""],
+    [["--with-filename", "foo", "m"], 0, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n", ""],
+    [["--no-messages", "foo", "nope"], 2, "", ""],
+    [["--text", "foo", "bad"], 0, "foo\nfoo ÿ z\nfoo ok\n", ""],
+    [["--color=never", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["--color", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["--colour=auto", "foo", "m"], 0, "foo 1\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [
+      ["--binary-files"],
+      2,
+      "",
+      "grep: option '--binary-files' requires an argument\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["--co", "foo", "m"],
+      2,
+      "",
+      "grep: option '--co' is ambiguous; possibilities: '--context' '--color' '--colour' '--count'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["--f", "foo", "m"],
+      2,
+      "",
+      "grep: option '--f' is ambiguous; possibilities: '--fixed-regexp' '--file' '--files-with-matches' '--files-without-match'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["--e", "foo", "m"],
+      2,
+      "",
+      "grep: option '--e' is ambiguous; possibilities: '--extended-regexp' '--exclude' '--exclude-from' '--exclude-dir'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["--no", "foo", "m"],
+      2,
+      "",
+      "grep: option '--no' is ambiguous; possibilities: '--no-ignore-case' '--no-filename' '--no-group-separator' '--no-messages'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["--in", "foo", "m"],
+      2,
+      "",
+      "grep: option '--in' is ambiguous; possibilities: '--include' '--initial-tab' '--invert-match'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [["--fixed", "f+", "m"], 1, "", ""],
+    [
+      ["--bogus", "m"],
+      2,
+      "",
+      "grep: unrecognized option '--bogus'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["-j", "foo", "m"],
+      2,
+      "",
+      "grep: invalid option -- 'j'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["-A"],
+      2,
+      "",
+      "grep: option requires an argument -- 'A'\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [["-A", "x", "foo", "m"], 2, "", "grep: x: invalid context length argument\n"],
+    [["-A-1", "foo", "m"], 2, "", "grep: -1: invalid context length argument\n"],
+    [["-m", "x", "foo", "m"], 2, "", "grep: invalid max count\n"],
+    [["-E", "-F", "foo", "m"], 2, "", "grep: conflicting matchers specified\n"],
+    [["-E", "-E", "fo+", "m"], 0, "foo 1\nfour\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [
+      ["--count=1", "foo", "m"],
+      2,
+      "",
+      "grep: option '--count' doesn't allow an argument\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [["foo", "nope"], 2, "", "grep: nope: No such file or directory\n"],
+    [
+      ["foo", "nope", "m"],
+      2,
+      "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      "grep: nope: No such file or directory\n"
+    ],
+    [["foo", "d"], 2, "", "grep: d: Is a directory\n"],
+    [["foo", "d", "m"], 2, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n", "grep: d: Is a directory\n"],
+    [["-s", "foo", "nope", "d", "m"], 2, "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n", ""],
+    [["-q", "foo", "nope", "m"], 0, "", "grep: nope: No such file or directory\n"],
+    [["-q", "foo", "m", "nope"], 0, "", ""],
+    [
+      ["foo", "d/a.ts"],
+      0,
+      "import { foo } from \"./b\";\nexport const bar = foo(1, 2);\n// TODO: foo\n",
+      ""
+    ],
+    [["foo", "-"], 0, "x-foo\ta+b\n", ""],
+    [
+      ["a", "-"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [
+      ["a"],
+      0,
+      "ab\naab\nabc abcd\n+a\n?a\na{1}\na{\n^a\na$b\n(a)\nx-foo\ta+b\na|b\nabab a.b a-b\nð að\n",
+      ""
+    ],
+    [["-c", "a", "-", "m"], 0, "(standard input):14\nm:0\n", ""],
+    [["-l", "a", "-"], 0, "(standard input)\n", ""],
+    [["-L", "zz", "-"], 1, "(standard input)\n", ""],
+    [
+      ["-H", "a", "-"],
+      0,
+      "(standard input):ab\n(standard input):aab\n(standard input):abc abcd\n(standard input):+a\n(standard input):?a\n(standard input):a{1}\n(standard input):a{\n(standard input):^a\n(standard input):a$b\n(standard input):(a)\n(standard input):x-foo\ta+b\n(standard input):a|b\n(standard input):abab a.b a-b\n(standard input):ð að\n",
+      ""
+    ],
+    [
+      ["foo", "m", "m"],
+      0,
+      "m:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\n",
+      ""
+    ],
+    [
+      ["foo", "./m", "./d/a.ts"],
+      0,
+      "./m:foo 1\n./m:foo 2\n./m:foo 3\n./m:foo 4\n./d/a.ts:import { foo } from \"./b\";\n./d/a.ts:export const bar = foo(1, 2);\n./d/a.ts:// TODO: foo\n",
+      ""
+    ],
+    [["-c", "foo", "e"], 1, "0\n", ""],
+    [["foo", "e"], 1, "", ""],
+    [["^foo", "bom"], 1, "", ""],
+    [["-o", "foo", "bom"], 0, "foo\n", ""],
+    [["foo$", "crlf"], 1, "", ""],
+    [["foo.$", "crlf"], 0, "foo\r\n", ""],
+    [["-c", "foo", "crlf"], 0, "1\n", ""],
+    [["z", "bad"], 0, "", "grep: bad: binary file matches\n"],
+    [["-a", "z", "bad"], 0, "foo ÿ z\n", ""],
+    [["-o", "foo", "bad"], 0, "foo\nfoo\nfoo\n", ""],
+    [["-c", "foo", "bad"], 0, "3\n", ""],
+    [
+      [],
+      2,
+      "",
+      "Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["-n"],
+      2,
+      "",
+      "Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.\n"
+    ],
+    [
+      ["", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [["-c", "", "m"], 0, "14\n", ""],
+    [["-v", "", "m"], 1, "", ""],
+    [["-o", "", "m"], 0, "", ""],
+    [
+      ["-e", "", "-e", "x", "m"],
+      0,
+      "one\nfoo 1\ntwo\nthree\nfour\nfive\nfoo 2\nsix\nfoo 3\nseven\neight\nnine\nten\nfoo 4\n",
+      ""
+    ],
+    [["foo\ntwo", "m"], 0, "foo 1\ntwo\nfoo 2\nfoo 3\nfoo 4\n", ""],
+    [["foo", ""], 2, "", "grep: : No such file or directory\n"],
+    [
+      ["-r", "foo"],
+      0,
+      "\nbad:foo\nbad:foo ok\nbom:ï»¿foo\ncrlf:foo\r\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4\npats:foo\nr:x-foo\ta+b",
+      "grep: bad: binary file matches\ngrep: nul: binary file matches\n"
+    ],
+    [
+      ["-r", "foo", "."],
+      0,
+      "\n./bad:foo\n./bad:foo ok\n./bom:ï»¿foo\n./crlf:foo\r\n./d/.git/config:foo\n./d/a.ts:// TODO: foo\n./d/a.ts:export const bar = foo(1, 2);\n./d/a.ts:import { foo } from \"./b\";\n./d/b.test.ts:foo\n./d/node_modules/m/i.ts:foo\n./d/sub/c.js:function foo() {\n./m:foo 1\n./m:foo 2\n./m:foo 3\n./m:foo 4\n./pats:foo\n./r:x-foo\ta+b",
+      "grep: ./bad: binary file matches\ngrep: ./nul: binary file matches\n"
+    ],
+    [
+      ["-r", "foo", "d"],
+      0,
+      "\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {",
+      ""
+    ],
+    [
+      ["-r", "foo", "d/"],
+      0,
+      "\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {",
+      ""
+    ],
+    [
+      ["-r", "foo", "./d"],
+      0,
+      "\n./d/.git/config:foo\n./d/a.ts:// TODO: foo\n./d/a.ts:export const bar = foo(1, 2);\n./d/a.ts:import { foo } from \"./b\";\n./d/b.test.ts:foo\n./d/node_modules/m/i.ts:foo\n./d/sub/c.js:function foo() {",
+      ""
+    ],
+    [
+      ["-rn", "foo", "d"],
+      0,
+      "\nd/.git/config:1:foo\nd/a.ts:1:import { foo } from \"./b\";\nd/a.ts:2:export const bar = foo(1, 2);\nd/a.ts:3:// TODO: foo\nd/b.test.ts:1:foo\nd/node_modules/m/i.ts:1:foo\nd/sub/c.js:1:function foo() {",
+      ""
+    ],
+    [
+      ["-R", "foo", "d"],
+      0,
+      "\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {",
+      ""
+    ],
+    [
+      ["-rl", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [["-rL", "foo", "d"], 0, "", ""],
+    [
+      ["-rc", "foo", "d"],
+      0,
+      "\nd/.git/config:1\nd/a.ts:3\nd/b.test.ts:1\nd/node_modules/m/i.ts:1\nd/sub/c.js:1",
+      ""
+    ],
+    [
+      ["-rh", "foo", "d"],
+      0,
+      "\n// TODO: foo\nexport const bar = foo(1, 2);\nfoo\nfoo\nfoo\nfunction foo() {\nimport { foo } from \"./b\";",
+      ""
+    ],
+    [["-rH", "foo", "m"], 0, "\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4", ""],
+    [["-r", "foo", "m"], 0, "\nfoo 1\nfoo 2\nfoo 3\nfoo 4", ""],
+    [
+      ["-r", "foo", "d", "m"],
+      0,
+      "\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {\nm:foo 1\nm:foo 2\nm:foo 3\nm:foo 4",
+      ""
+    ],
+    [["-rq", "foo", "d"], 0, "", ""],
+    [
+      ["-ro", "foo", "d"],
+      0,
+      "\nd/.git/config:foo\nd/a.ts:foo\nd/a.ts:foo\nd/a.ts:foo\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:foo",
+      ""
+    ],
+    [["-rin", "TODO", "d"], 0, "\nd/a.ts:3:// TODO: foo", ""],
+    [["-r", "zz", "d"], 1, "", ""],
+    [
+      ["-r", "foo", "nope", "d"],
+      2,
+      "\nd/.git/config:foo\nd/a.ts:// TODO: foo\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:import { foo } from \"./b\";\nd/b.test.ts:foo\nd/node_modules/m/i.ts:foo\nd/sub/c.js:function foo() {",
+      "grep: nope: No such file or directory\n"
+    ],
+    [
+      ["-rn", "--include=*.ts", "foo", "d"],
+      0,
+      "\nd/a.ts:1:import { foo } from \"./b\";\nd/a.ts:2:export const bar = foo(1, 2);\nd/a.ts:3:// TODO: foo\nd/b.test.ts:1:foo\nd/node_modules/m/i.ts:1:foo",
+      ""
+    ],
+    [
+      ["-rn", "--include", "*.ts", "foo", "."],
+      0,
+      "\n./d/a.ts:1:import { foo } from \"./b\";\n./d/a.ts:2:export const bar = foo(1, 2);\n./d/a.ts:3:// TODO: foo\n./d/b.test.ts:1:foo\n./d/node_modules/m/i.ts:1:foo",
+      ""
+    ],
+    [["-rn", "--include=*.{ts,js}", "foo", "d"], 1, "", ""],
+    [
+      ["-rl", "--include=*.ts", "--include=*.js", "foo", "d"],
+      0,
+      "\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [
+      ["-rl", "--exclude=*.test.ts", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [
+      ["-rl", "--include=*.ts", "foo", "m", "d"],
+      0,
+      "\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts",
+      ""
+    ],
+    [
+      ["-rl", "--include=*.ts", "--exclude=*.test.ts", "foo", "d"],
+      0,
+      "\nd/a.ts\nd/node_modules/m/i.ts",
+      ""
+    ],
+    [
+      ["-rl", "--exclude=*.test.ts", "--include=*.ts", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [
+      ["-rl", "--exclude-dir=node_modules", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/b.test.ts\nd/sub/c.js",
+      ""
+    ],
+    [
+      ["-rl", "--exclude-dir=node_modules", "--exclude-dir=.git", "foo"],
+      0,
+      "\nbad\nbom\ncrlf\nd/a.ts\nd/b.test.ts\nd/sub/c.js\nm\nnul\npats\nr",
+      ""
+    ],
+    [
+      ["-rl", "--exclude-dir=.*", "foo"],
+      0,
+      "\nbad\nbom\ncrlf\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts\nd/sub/c.js\nm\nnul\npats\nr",
+      ""
+    ],
+    [["-rl", "--exclude-dir=.*", "foo", "."], 1, "", ""],
+    [["-rl", "--exclude-dir=d", "foo", "d"], 1, "", ""],
+    [
+      ["-rl", "--exclude-dir=sub/", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts",
+      ""
+    ],
+    [
+      ["-rl", "--exclude-dir=d/sub", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/a.ts\nd/b.test.ts\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [["-rl", "--include=[ab]*", "foo", "d"], 0, "\nd/a.ts\nd/b.test.ts", ""],
+    [
+      ["-rl", "--include=[!ab]*", "foo", "d"],
+      0,
+      "\nd/.git/config\nd/node_modules/m/i.ts\nd/sub/c.js",
+      ""
+    ],
+    [["-rl", "--include=?.ts", "foo", "d"], 0, "\nd/a.ts\nd/node_modules/m/i.ts", ""],
+    [["-rl", "--include=a*", "foo", "d"], 0, "\nd/a.ts", ""],
+    [["-rl", "--include=A*", "foo", "d"], 1, "", ""],
+    [["-rl", "--exclude=*", "foo", "d"], 1, "", ""],
+    [
+      ["--include=*.ts", "foo", "m", "d/a.ts"],
+      0,
+      "d/a.ts:import { foo } from \"./b\";\nd/a.ts:export const bar = foo(1, 2);\nd/a.ts:// TODO: foo\n",
+      ""
+    ],
+    [["-rl", "--include=sub/c.js", "foo", "d"], 1, "", ""],
+    [["-rl", "--include=[[:lower:]].ts", "foo", "d"], 0, "\nd/a.ts\nd/node_modules/m/i.ts", ""],
+    [["-rl", "--include=[z-a]*", "foo", "d"], 1, "", ""],
+    [["-rl", "--include=a\\.ts", "foo", "d"], 0, "\nd/a.ts", ""]
+  ]
+}
