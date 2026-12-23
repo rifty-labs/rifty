@@ -31,9 +31,10 @@ any option. The port registry has requests, not TCP connections.
 5. A server holds the process while referenced; an open connection whose peer is there, or a reply on its way to
    another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
    the realm.
-6. A client in another realm leaves as a TCP peer does: it holds a Web Lock from its first frame until it is done
-   (`client-lease.ts`), the server waits for that lock and ends the connection. A cancel frame would miss a killed
-   process and a closed page; an idle timer would cut a quiet stream. A bridge that refuses a reply cancels it.
+6. A client in another realm leaves as a TCP peer does, and its connection ends. While its realm lives it says so
+   (`cancel`, a WebSocket `close`). A killed process or a closed page cannot: each realm holds one Web Lock for life
+   and the server waits for it (`realm-life.ts`). An idle timer would cut a quiet stream; a lock per exchange would
+   tell both, at a lock for every request. A bridge that refuses a reply cancels it.
 7. A `node:http` request to a port this realm is still claiming (ADR-0186) waits for the claim, a second `listen` on
    it is refused and `close()` frees it: in Node `listen()` has bound.
 8. `https.Server` exists for `instanceof` and `extends`; constructing it is the TLS ceiling (ADR-0010).

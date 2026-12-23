@@ -22,7 +22,7 @@
  */
 
 import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
-import { holdLease } from '../cross-realm/client-lease.ts';
+import { REALM, holdRealm } from '../cross-realm/realm-life.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 import {
@@ -44,8 +44,8 @@ interface BridgeFrame {
   url?: string;
   protocols?: readonly string[];
   protocol?: string;
-  /** On `open`: the client holds a lease under `cid` (`cross-realm/client-lease.ts`). */
-  leased?: boolean;
+  /** On `open`: the client's realm, whose lock is held (`cross-realm/realm-life.ts`). */
+  realm?: string;
 }
 
 interface BridgedWebSocketOptions {
@@ -208,7 +208,6 @@ export class BridgedWebSocket extends EventTarget {
   private readonly channels: BroadcastChannel[] = [];
   private activeChannel: BroadcastChannel | null = null;
   private readonly cid: string;
-  private readonly release: () => void;
   private readonly timeoutMs: number;
   private readonly connectTimeout: ReturnType<typeof setTimeout>;
   private closeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -229,9 +228,9 @@ export class BridgedWebSocket extends EventTarget {
       channel.addEventListener('message', this.onMessage);
       this.channels.push(channel);
     }
-    this.release = holdLease(this.cid, () => {
+    void holdRealm().then(() => {
       for (const channel of this.channels)
-        channel.postMessage({ type: 'open', cid: this.cid, url, protocols, leased: true });
+        channel.postMessage({ type: 'open', cid: this.cid, url, protocols, realm: REALM });
     });
     this.connectTimeout = setTimeout(() => {
       if (this.readyState !== State.CONNECTING) return;
@@ -357,11 +356,13 @@ export class BridgedWebSocket extends EventTarget {
     }
     for (const channel of this.channels) {
       channel.removeEventListener('message', this.onMessage);
+      // Given up before an answer: a server that still ponders the upgrade learns it.
+      if (!this.activeChannel)
+        channel.postMessage({ type: 'close', cid: this.cid, code: 1006, from: 'client' });
       channel.close();
     }
     this.channels.length = 0;
     this.activeChannel = null;
-    this.release();
   }
 }
 

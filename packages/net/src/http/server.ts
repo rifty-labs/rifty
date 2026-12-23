@@ -15,7 +15,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { holdLease, onLeaseEnd } from '../cross-realm/client-lease.ts';
+import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
   Server as NetServer,
   type ServerOptions,
@@ -272,9 +272,6 @@ interface Upgraded {
   readonly gone: () => void;
 }
 
-/** Between a WebSocket client's lease and its last frames, which no order ties together. */
-const LAST_FRAMES_MS = 100;
-
 /**
  * WebSocket opens for the server's port, over the per-port BroadcastChannel (ADR-0189). The
  * returned stop refuses new ones; an upgraded socket is the program's and outlives `close()`.
@@ -349,18 +346,17 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
         if (sockets.has(cid)) channel.postMessage(reply);
       },
     });
+    const over = new AbortController();
     const gone = (): void => {
-      stopWatch?.();
+      over.abort();
       sockets.delete(cid);
       connection.release();
       closeIfDrained();
     };
     const upgraded = { socket, gone };
     sockets.set(cid, upgraded);
-    // Frames posted just before may still be under way: they come first.
-    const stopWatch = frame.leased
-      ? onLeaseEnd(cid, () => setTimeout(peerClosed, LAST_FRAMES_MS, upgraded, 1006, ''))
-      : undefined;
+    if (frame.realm !== undefined)
+      onRealmDeath(frame.realm, over.signal, () => peerClosed(upgraded, 1006, ''));
     socket.once('close', () => {
       gone();
       connection.close();
@@ -476,13 +472,14 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
 
   const cleanup = (): void => {
     if (closed) return;
+    // Given up before an answer: a server that still ponders the upgrade learns it.
+    if (!opened) post({ type: 'close', cid, code: 1006, from: 'client' });
     closed = true;
     clearTimeout(connectTimer);
     for (const channel of channels) {
       channel.removeEventListener('message', onMessage);
       channel.close();
     }
-    release();
   };
 
   const closeInactiveChannels = (): void => {
@@ -539,7 +536,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
   };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
-  const release = holdLease(cid, () =>
+  void holdRealm().then(() =>
     post({
       type: 'open',
       cid,
@@ -547,7 +544,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       ...(origin === undefined ? {} : { origin }),
       key,
       protocols,
-      leased: true,
+      realm: REALM,
     }),
   );
   socket.once('close', cleanup);

@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HttpServer } from '../http/server.ts';
 import { createServer } from '../http/server.ts';
@@ -5,11 +6,14 @@ import type { WebSocketUpgradeSocket } from '../http/upgrade-socket.ts';
 import { createServer as createNetServer } from '../net.ts';
 import { dispatchToPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
+import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import {
   bridgeCrossRealmPreview,
   dispatchCrossRealmLoopback,
+  previewPortChannelUrl,
   serveCrossRealmPreview,
 } from './preview-port.ts';
+import { REALM_LOCK_PREFIX } from './realm-life.ts';
 
 const teardowns: Array<() => void> = [];
 afterEach(() => {
@@ -51,9 +55,12 @@ describe('a client of another realm that leaves ends its connection', () => {
     const { server, left } = endless('text/event-stream');
     const reader = (await ask(await listen(server)))?.body?.getReader();
     await reader?.read();
+    // The port is given up first: its client must still be heard.
+    const over = closed(server);
+    for (const teardown of teardowns.splice(0)) teardown();
     await reader?.cancel();
     await left;
-    await closed(server);
+    await over;
   });
 
   it('a request given up before the answer', async () => {
@@ -104,26 +111,87 @@ describe('a client of another realm that leaves ends its connection', () => {
   });
 });
 
-/** What a killed process or a closed page leaves: a released lock, no close frame. */
-describe('a WebSocket client that dies', () => {
-  it('ends the upgraded socket', async () => {
-    const server = createServer();
-    const ended = new Promise<void>((resolve) => {
-      server.on('upgrade', (_req, peer) => {
-        const socket = peer as WebSocketUpgradeSocket;
-        socket.on('end', () => {
-          socket.end();
-          resolve();
-        });
-        socket.resume();
-        die();
+/** Resolves once a server has seen its upgraded client's end. */
+function upgradeEnds(server: HttpServer, upgraded: () => void = () => {}): Promise<void> {
+  return new Promise((resolve) => {
+    server.on('upgrade', (_req, peer) => {
+      const socket = peer as WebSocketUpgradeSocket;
+      socket.on('end', () => {
+        socket.end();
+        resolve();
       });
+      socket.resume();
+      upgraded();
+    });
+  });
+}
+
+/** A process or page that is killed sends no frame: its realm's lock goes. */
+describe('a client whose realm dies', () => {
+  /** Holds its realm's lock and sends one frame. */
+  function client(name: string, frame: object): Worker {
+    const realm = `dead-${Math.random()}`;
+    return new Worker(
+      `const { name, frame, lock } = require('node:worker_threads').workerData;
+       const channel = new BroadcastChannel(name);
+       setInterval(() => {}, 1000);
+       navigator.locks.request(lock, () => {
+         channel.postMessage(frame);
+         return new Promise(() => {});
+       });`,
+      {
+        eval: true,
+        workerData: { name, frame: { ...frame, realm }, lock: REALM_LOCK_PREFIX + realm },
+      },
+    );
+  }
+
+  async function kill(worker: Worker): Promise<void> {
+    await worker.terminate();
+    // Node 24.16 grants a dead thread's lock only at the next lock request, of any name.
+    await navigator.locks.request('next', () => {});
+  }
+
+  it('ends its request', async () => {
+    let gone = (): void => {};
+    const left = new Promise<void>((resolve) => {
+      gone = resolve;
+    });
+    const server = createServer((_req, res) => {
+      res.on('close', gone);
+      void kill(worker);
     });
     const port = await listen(server);
-    const client = new BridgedWebSocket(`ws://localhost:${port}/`);
-    const die = (): void => (client as unknown as { release: () => void }).release();
+    const url = `http://localhost:${port}/`;
+    const request = {
+      type: 'request',
+      requestId: 'r',
+      method: 'GET',
+      url,
+      headers: {},
+      body: null,
+    };
+    const worker = client(channelNameFor(previewPortChannelUrl(port)), request);
+    await left;
+    await closed(server);
+  });
+
+  it('ends its WebSocket', async () => {
+    const server = createServer();
+    const ended = upgradeEnds(server, () => void kill(worker));
+    const port = await listen(server);
+    const url = `ws://localhost:${port}/`;
+    const worker = client(portChannelNameForPort(port), { type: 'open', cid: 'c', url });
     await ended;
     await closed(server);
-    client.close();
   });
+});
+
+it('a WebSocket client that gives up before an answer ends its upgrade', async () => {
+  const server = createServer();
+  const ended = upgradeEnds(server);
+  const port = await listen(server);
+  new BridgedWebSocket(`ws://localhost:${port}/`, { connectTimeoutMs: 100 });
+  await ended;
+  await closed(server);
 });

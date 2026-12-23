@@ -1,4 +1,5 @@
 import { holdLoop } from '../registry.ts';
+import { onRealmDeath } from './realm-life.ts';
 
 /**
  * Answers every message of `channel` until the returned teardown, idempotent. A port can be given
@@ -30,4 +31,41 @@ export function answerUntilDrained(
     channel.removeEventListener('message', onMessage);
     if (answering === 0) channel.close();
   };
+}
+
+/** One request of a client in another realm, as its answer sees it. */
+export interface ClientExchange {
+  /** Aborts once the client left: its `cancel` frame, or the death of its realm. */
+  readonly signal: AbortSignal;
+  /** The program's answer, once there is one. */
+  response?: Response;
+}
+
+/**
+ * Runs `answer` for one request. An answer not read to its end (the client left, the bridge refused
+ * it) is cancelled: its connection ends on the server's side too.
+ */
+export async function answerClient(
+  channel: BroadcastChannel,
+  request: { readonly requestId: string; readonly realm?: string },
+  answer: (exchange: ClientExchange) => Promise<void>,
+): Promise<void> {
+  const client = new AbortController();
+  const over = new AbortController();
+  const exchange: ClientExchange = { signal: client.signal };
+  const left = (): void => client.abort();
+  const onMessage = ({ data }: MessageEvent): void => {
+    if (data.type === 'cancel' && data.requestId === request.requestId) left();
+  };
+  // Its own listener: a client may leave after the port was given up.
+  channel.addEventListener('message', onMessage);
+  if (request.realm !== undefined) onRealmDeath(request.realm, over.signal, left);
+  try {
+    await answer(exchange);
+  } finally {
+    over.abort();
+    channel.removeEventListener('message', onMessage);
+    // Rejects for a body that failed: it has ended.
+    await exchange.response?.body?.cancel().catch(() => {});
+  }
 }

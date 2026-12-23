@@ -1,5 +1,5 @@
 import { DEFAULT_PREVIEW_PREFIX, previewPrefixPattern } from '@riftydev/io';
-import { CLIENT_LEASE_PREFIX } from '../cross-realm/client-lease.ts';
+import { REALM_LOCK_PREFIX } from '../cross-realm/realm-life.ts';
 
 export interface WebSocketBridgeInstrumentation {
   readonly eventPrefix?: string;
@@ -47,7 +47,18 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   window.__riftyWebSocketBridgeInstalled = true;
   var NativeWebSocket = window.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
-  var leasePrefix = ${JSON.stringify(CLIENT_LEASE_PREFIX)};
+  // realm-life.ts, for this page.
+  var realm = Math.random().toString(36).slice(2);
+  var held = null;
+  function holdRealm() {
+    if (!held) held = new Promise((resolve, reject) => {
+      navigator.locks.request(${JSON.stringify(REALM_LOCK_PREFIX)} + realm, () => {
+        resolve();
+        return new Promise(() => {});
+      }).catch(reject);
+    });
+    return held;
+  }
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
   var previewPortFromPath = ${JSON.stringify(previewPortFromPath)};
   var previewPathPattern = ${previewPathPattern};
@@ -311,7 +322,6 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__channels = [];
       this.__activeChannel = null;
       this.__closeTimer = null;
-      this.__release = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
       this.__onMessage = (e) => this.__handleMessage(e);
@@ -330,9 +340,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         channel.addEventListener('message', this.__onMessage);
         this.__channels.push(channel);
       }
-      // The page's lease on the socket: holdLease of cross-realm/client-lease.ts.
-      navigator.locks.request(leasePrefix + this.__cid, () => {
-        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING) return;
+      holdRealm().then(() => {
         for (var j = 0; j < this.__channels.length; j++) {
           this.__channels[j].postMessage({
             type: 'open',
@@ -340,10 +348,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             url: this.__frameUrl,
             origin: this.__frameOrigin,
             protocols: this.__protocols,
-            leased: true
+            realm: realm
           });
         }
-        return new Promise((resolve) => { this.__release = resolve; });
       });
       this.__connectTimer = setTimeout(() => {
         if (this.readyState !== RiftyBridgeWebSocket.CONNECTING) return;
@@ -451,13 +458,16 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       clearTimeout(this.__closeTimer);
       for (var i = 0; i < this.__channels.length; i++) {
         this.__channels[i].removeEventListener('message', this.__onMessage);
+        // Given up before an answer: a server that still ponders the upgrade learns it.
+        if (!this.__activeChannel) {
+          this.__channels[i].postMessage({ type: 'close', cid: this.__cid, code: 1006, from: 'client' });
+        }
         this.__channels[i].close();
       }
       this.__channels = [];
       this.__activeChannel = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
-      if (this.__release) this.__release();
     }
   }
   RiftyBridgeWebSocket.CONNECTING = NativeWebSocket ? NativeWebSocket.CONNECTING : 0;
