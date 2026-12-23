@@ -1,8 +1,15 @@
 import { stripVTControlCharacters } from 'node:util';
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import { registryLock } from '../registry-locks/locks.ts';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
-import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  execLineUntil,
+  gotoHarness,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 // `worker_threads` Workers are the host's (ADR-0647), so the host must end every one of them: each
 // way a thread or its process ends, counted over the page's real Workers.
@@ -73,7 +80,7 @@ test('the host keeps no Worker of a thread, however the thread or its process en
     const gone = (what: string) =>
       expect.poll(() => extra(page, baseline), { message: what, timeout: 30_000 }).toBe(0);
 
-    const many = await runOwnerCommand(page, 'node many.cjs', 240_000);
+    const many = await execLine(page, 'node many.cjs');
     // Node 24.16.0: a third each terminated (1), exited (3) and returned (0).
     expect(stripVTControlCharacters(many.out)).toContain('{"0":66,"1":67,"3":67}');
     expect(many.exit, many.out).toBe(0);
@@ -87,14 +94,15 @@ test('the host keeps no Worker of a thread, however the thread or its process en
       ['terminate', 4],
       ['throw', 1],
     ] as const) {
-      const run = await runOwnerCommand(page, `node live.cjs ${how}`, 60_000);
+      const run = await execLine(page, `node live.cjs ${how}`);
       expect(run.out).toContain('up');
       expect(run.exit, run.out).toBe(exit);
       await gone(how);
     }
-    // The deadline closes the terminal over the live process: the stop a user's close is.
-    const stopped = await runOwnerCommand(page, 'node live.cjs', 20_000);
-    expect(stopped.timedOut, stopped.out).toBe(true);
+    const interrupted = await execLineKeys(page, 'node live.cjs', [{ after: 'up', key: '\x03' }]);
+    expect(interrupted.exit, interrupted.out).toEqual({ code: null, signal: 'SIGINT' });
+    await gone('Ctrl-C');
+    const stopped = await execLineUntil(page, 'node live.cjs', 'up');
     expect(stopped.out).toContain('up');
     await gone('stopped');
   } finally {
@@ -137,7 +145,7 @@ const found = scanner.scan();
 console.log(found.length, found.filter((name) => /^(p-|mt-)/.test(name)).length, scanner.files.length);
 `,
     );
-    const run = await runOwnerCommand(page, 'node scan.mjs', 90_000);
+    const run = await execLine(page, 'node scan.mjs');
     // Live Node 24.16.0, same package version (2026-12-23).
     expect(stripVTControlCharacters(run.out).trim()).toBe('65 60 120');
     expect(run.exit, run.out).toBe(0);

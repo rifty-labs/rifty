@@ -2,7 +2,7 @@
  * ADR-0647: the host's side of a `worker_threads` Worker. The host's Worker is the one stand-in
  * (Node has no DOM Worker); the creator's ProcessManager, the request, ports and rings are real.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostWorker } from '../src/hosted-worker.ts';
 import { ProcessManager, type WorkerProcessHandle } from '../src/process-manager.ts';
 import {
@@ -63,7 +63,6 @@ const spec = {
 let workers: HostRealmWorker[];
 let threads: Set<() => void>;
 let requests: HostWorkerRequest[];
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 beforeEach(() => {
   workers = [];
@@ -106,8 +105,8 @@ function start(): { handle: WorkerProcessHandle; ended: Promise<unknown[]>; stde
     ppid: 7,
   }) as WorkerProcessHandle;
   let text = '';
-  handle.stderr().on('data', (chunk: Uint8Array) => {
-    text += new TextDecoder().decode(chunk);
+  handle.stderr().on('data', (chunk) => {
+    text += new TextDecoder().decode(chunk as Uint8Array);
   });
   const ended = new Promise<unknown[]>((resolve) => {
     handle.once('exit', (...outcome: unknown[]) => resolve(outcome));
@@ -129,9 +128,8 @@ describe('a hosted worker_threads Worker', () => {
     sealWorkerOutput(worker.spec.outputState);
     worker.post({ type: 'exit', code: 5 });
     expect((await ended)[0]).toBe(5);
-    await settle();
+    await vi.waitFor(() => expect(threads.size).toBe(0));
     expect(worker.terminated).toBe(1);
-    expect(threads.size).toBe(0);
   });
 
   it('terminate() ends it and the threads it started', async () => {
@@ -144,8 +142,7 @@ describe('a hosted worker_threads Worker', () => {
     expect(workers).toHaveLength(3);
     handle.kill('SIGKILL');
     expect(await ended).toEqual([null, 'SIGKILL']);
-    await settle();
-    expect([outer.terminated, workers[2]?.terminated]).toEqual([1, 1]);
+    await vi.waitFor(() => expect([outer.terminated, workers[2]?.terminated]).toEqual([1, 1]));
     // The creator's second thread is its own.
     expect(workers[1]?.terminated).toBe(0);
   });
@@ -176,7 +173,6 @@ describe('a hosted worker_threads Worker', () => {
     const { ended, stderr } = start();
     expect((await ended)[0]).toBe(1);
     expect(stderr()).toContain('worker_threads host: Error: no more Workers');
-    await settle();
-    expect(threads.size).toBe(0);
+    await vi.waitFor(() => expect(threads.size).toBe(0));
   });
 });
