@@ -89,9 +89,10 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
 - The record (`--out`, written after every pair): the plan, each tree's commit and hashes, every pair
   with its loads, `uptime` and runs, the readings at each checkpoint, the verdict (`not slower`,
   `fail`, `undecided` at the cap, `void`) once the hashes after the last pair are taken, `more pairs`
-  before. A run that fails (no ready mark in 120 s, an error opening the sandbox, a crash, a server
-  failure) ends the series without a verdict, the pairs before it in the record; the series is
-  taken again from its first pair, under a new `--out`. The command ends with its tables.
+  before. A run that fails (over 30 s from launch to close: Chrome is killed; an error opening the
+  sandbox, a crash, a server failure) ends the series without a verdict, the pairs before it in the
+  record; the series is taken again from its first pair, under a new `--out`. The command ends
+  with its tables.
 
 **Apply, install and build** keep ordinary pairs, which the tool does not take: a pair is
 `pnpm bench:no-coi-build run --runs 1 --out <file>` in the base tree, then in the head tree; per

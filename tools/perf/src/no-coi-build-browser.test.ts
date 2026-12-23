@@ -1,7 +1,11 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { connect } from './no-coi-build-browser.mjs';
+import { connect, launchUninspected } from './no-coi-build-browser.mjs';
 
 let server: WebSocketServer | undefined;
 afterEach(() => server?.close());
@@ -16,5 +20,36 @@ describe('CDP socket', () => {
     const cdp = await connect(`ws://127.0.0.1:${port}`, () => {});
     await expect(cdp.send('Target.getTargets')).rejects.toThrow('CDP socket closed');
     await expect(cdp.send('Target.getTargets')).rejects.toThrow('CDP socket closed');
+  });
+});
+
+/** Stand-ins for a hung Chrome (the browser is the boundary): executables that ignore Chrome's switches. */
+const dir = mkdtempSync(join(tmpdir(), 'rifty-hung-chrome-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+function hungChrome(name: string, body: string) {
+  const path = join(dir, name);
+  writeFileSync(path, `#!${process.execPath}\n${body}\nsetInterval(() => {}, 1000);\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+describe('launchUninspected signal', () => {
+  it('kills a Chrome that never prints its DevTools line', async () => {
+    const executable = hungChrome('silent.cjs', '');
+    const launched = launchUninspected({ signal: AbortSignal.timeout(300), executable });
+    await expect(launched).rejects.toThrow('Chrome exited');
+  });
+
+  it('kills a Chrome that leaves a CDP command unanswered', async () => {
+    const ws = createRequire(import.meta.url).resolve('ws');
+    const executable = hungChrome(
+      'mute.cjs',
+      `const { WebSocketServer } = require(${JSON.stringify(ws)});
+const server = new WebSocketServer({ port: 0 }, () =>
+  console.error(\`DevTools listening on ws://127.0.0.1:\${server.address().port}/devtools/browser/x\`));`,
+    );
+    const browser = await launchUninspected({ signal: AbortSignal.timeout(500), executable });
+    await expect(browser.send('Target.getTargets')).rejects.toThrow('CDP socket closed');
+    await browser.close();
   });
 });

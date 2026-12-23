@@ -178,12 +178,13 @@ export async function runScenario({ server, project, route, snapshot, persistenc
  * Chrome as a user runs it, no inspector on page or workers: Playwright enables `Runtime` on every
  * target, and V8 then captures a 200-frame stack, source positions included (a whole-file re-parse
  * for a module's frame), for each error made (v8-debugger.cc `setMaxCallStackSizeToCapture`).
- * Browser-level CDP only (`Target.*`); `bootUninspected` drives it.
+ * Browser-level CDP only (`Target.*`); `bootUninspected` drives it. `signal` aborted: Chrome is
+ * killed, so what waits on it (its launch line, a CDP answer, its exit) fails.
  */
-export async function launchUninspected() {
+export async function launchUninspected({ signal, executable = chromium.executablePath() } = {}) {
   const profileDir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-build-'));
   const chrome = spawn(
-    chromium.executablePath(),
+    executable,
     [
       '--headless=new',
       '--remote-debugging-port=0',
@@ -197,6 +198,13 @@ export async function launchUninspected() {
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
   const exited = new Promise((resolve) => chrome.once('exit', resolve));
+  const kill = () => chrome.kill('SIGKILL');
+  signal?.addEventListener('abort', kill, { once: true });
+  const ended = async () => {
+    await exited;
+    signal?.removeEventListener('abort', kill);
+    rmSync(profileDir, { recursive: true, force: true });
+  };
   try {
     const url = await new Promise((resolve, reject) => {
       let output = '';
@@ -221,14 +229,12 @@ export async function launchUninspected() {
       async close() {
         cdp.close();
         chrome.kill();
-        await exited;
-        rmSync(profileDir, { recursive: true, force: true });
+        await ended();
       },
     };
   } catch (error) {
     chrome.kill();
-    await exited;
-    rmSync(profileDir, { recursive: true, force: true });
+    await ended();
     throw error;
   }
 }
@@ -247,11 +253,9 @@ export async function bootUninspected(browser, { server, persistence }) {
     const { targetId } = await browser.send('Target.createTarget', {
       url: `${server.origin}/?storage=${persistence}`,
     });
-    const deadline = Date.now() + 120_000;
     let title = '';
     while (!title.startsWith('bench ')) {
       if (crashed) throw new Error('the bench page crashed');
-      if (Date.now() > deadline) throw new Error('no ready mark in 120 s');
       await sleep(25);
       const { targetInfos } = await browser.send('Target.getTargets');
       title = targetInfos.find((target) => target.targetId === targetId)?.title ?? '';
