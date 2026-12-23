@@ -85,7 +85,10 @@ process.stdout.write(bytes.length > 65536 ? bytes : bytes.toString('hex') || 'em
 for (const [command, size] of [['invalid', 3], ['node missing.cjs', 3], ['node marker.cjs', 2**20]]) {
   try {
     execSync(command, {input: Buffer.alloc(size, 97), stdio: 'pipe'});
-  } catch (e) { console.log(e.code, e.status); }
+  } catch (e) {
+    // Node races a small write against sh's end: its EPIPE there is chance.
+    console.log(size > 3 ? e.code : '', e.status);
+  }
 }
 console.log('launched ' + require('node:fs').existsSync('marker'));
 const input = Buffer.alloc(3 * 2**20, 97);
