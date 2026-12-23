@@ -12,7 +12,7 @@
  *   - `ping` (responds with `pong`)
  */
 
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
@@ -87,6 +87,7 @@ export function bootRuntimeWorker(
   };
 } {
   const startup = runtimeWorkerOptionsFromName(self.name);
+  inheritGuestMaxCpus(startup.maxCpus);
   const selectedVmEngine = startup.vmEngine;
   if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 

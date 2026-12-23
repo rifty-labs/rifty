@@ -167,6 +167,13 @@ export {
   openHostBroadcastChannel,
 } from './host-broadcast-channel.ts';
 export {
+  DEFAULT_GUEST_MAX_CPUS,
+  guestMaxCpus,
+  inheritGuestMaxCpus,
+  inheritedGuestMaxCpus,
+  validateGuestMaxCpus,
+} from './guest-max-cpus.ts';
+export {
   inheritPageHeapSizeLimit,
   inheritedPageHeapSizeLimit,
   pageHeapSizeLimitForWorker,

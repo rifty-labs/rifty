@@ -19,7 +19,7 @@ export const bufferExports =
 export const childProcessExports =
   '_forkChild ChildProcess exec execFile execFileSync execSync fork spawn spawnSync';
 export const childProcessFunctions =
-  '[[2,1],[0,1],[3,1,null,[["@@nodejs.util.promisify.custom",0,[0,1,"exec"]]]],[4,1,null,[["@@nodejs.util.promisify.custom",0,[0,1,"execFile"]]]],[3,1],[2,1],[1,1],[3,1],[3,1]]';
+  '[[2,1],[0,1],[3,1,null,[["@@nodejs.util.promisify.custom",0,[0,49,"exec"]]]],[4,1,null,[["@@nodejs.util.promisify.custom",0,[0,49,"execFile"]]]],[3,1],[2,1],[1,1],[3,1],[3,1]]';
 export const clusterExports =
   '_events _eventsCount _maxListeners isWorker isMaster isPrimary Worker workers settings SCHED_NONE SCHED_RR schedulingPolicy setupPrimary setupMaster fork disconnect';
 export const consoleExports =
@@ -107,7 +107,7 @@ export const v8Exports =
   'cachedDataVersionTag getHeapSnapshot getHeapStatistics getHeapSpaceStatistics getHeapCodeStatistics getCppHeapStatistics setFlagsFromString Serializer Deserializer DefaultSerializer DefaultDeserializer deserialize takeCoverage stopCoverage serialize writeHeapSnapshot promiseHooks queryObjects startupSnapshot setHeapSnapshotNearHeapLimit GCProfiler isStringOneByteRepresentation startCpuProfile';
 export const vmExports =
   'Script createContext createScript runInContext runInNewContext runInThisContext isContext compileFunction measureMemory constants';
-export const vmFunctions = '[[1,5],[0,1],[2,1],[3,1],[3,1],[2,1],[1,1],[2,1],[0,1]]';
+export const vmFunctions = '[[1,5],[0,1],[2,1],[3,1],[3,1],[2,1],[1,1],[2,1],[0,17]]';
 export const wasiExports = 'WASI';
 export const wasiFunctions = '[[0,5]]';
 export const workerThreadsExports =
@@ -125,7 +125,7 @@ export const zlibFunctions =
 export const seaExports = 'isSea getAsset getRawAsset getAssetAsBlob getAssetKeys';
 export const sqliteExports = 'DatabaseSync StatementSync Session constants backup';
 export const sqliteFunctions =
-  '[[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],0,[2,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]]]';
+  '[[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],0,[2,17,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]]]';
 export const testExports =
   'expectFailure skip todo only after afterEach before beforeEach describe it run suite test mock snapshot assert';
 export const testReportersExports = 'dot junit spec tap lcov';

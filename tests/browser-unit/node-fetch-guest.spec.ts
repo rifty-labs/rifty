@@ -298,7 +298,8 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       expect(rows(streaming.out), streaming.out).toEqual([
         'FETCH|stream=NotImplementedError:fetch.streamingUpload',
       ]);
-      const unread = `fetch(${JSON.stringify(`${url}/unread`)}).then(() => console.log('FETCH|unread=headers'));`;
+      // Kept: a dropped Response's unread body is cancelled at its GC, in Node too (traps).
+      const unread = `fetch(${JSON.stringify(`${url}/unread`)}).then((r) => { globalThis.keep = r; console.log('FETCH|unread=headers'); });`;
       unreadEnded = false;
       const unreadOracle = await runNodeOracle(unread);
       expect(unreadOracle.code, unreadOracle.stderr).toBe(0);
