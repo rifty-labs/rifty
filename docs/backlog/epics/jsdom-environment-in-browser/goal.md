@@ -26,7 +26,7 @@ Project from the closed `vitest-run-in-browser` scenario (`docs/public/compat/vi
 - `import('jsdom')` → `module-loader.cjs-global-function-assignment` on
   `undici/lib/global.js` (owned by
   `runtime-js/reference/symbol-key-global-write-guard-precision-evidence.md`; landed,
-  ADR-0444).
+  ADR-0444). 2026-12-23: gone, no module is refused at load (ADR-0630).
 - Guards bypassed: `new JSDOM('<p>hi</p>')` parses and queries; with
   `runScripts: 'dangerously'` (vitest's forced default) → jsdom 30
   `Window.js:58` `vm.createContext(vm.constants.DONT_CONTEXTIFY)` →

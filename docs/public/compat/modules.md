@@ -103,7 +103,8 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.
 - A module loads whatever it says about the global `Function` (ADR-0630, since 2026-12-23; before,
   one that read, wrote or shadowed it was refused at load: node-fetch 3, zx, drizzle-kit,
-  puppeteer-core, elysia/typebox, @sentry/node, happy-dom). A realm that runs guests has one
+  puppeteer-core, elysia/typebox, @sentry/node, happy-dom; happy-dom's `new Window()` outside vitest
+  still fails, §`node:vm`). A realm that runs guests has one
   `Function`, also as every function's `.constructor`; identity, `instanceof`, subclassing,
   `new.target`, `toString`, descriptors and a guest's own assignment to `globalThis.Function` are
   Node's (parity `modules/global-function-access`: 118 forms in CommonJS, 111 of them in an ES module).
@@ -118,8 +119,9 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   `NotImplementedError('module-loader.function-constructor-passed')` where Node resolves it from the
   calling module (`docs/backlog/runtime-js/function-constructor-passed-import-base.md`). The isolate
   host ends the run at it instead (isolate-host.md).
-  The same holds for `new Function(…)` written in `node -e` text, inside `with`, or in a sloppy function whose direct
-  `eval` may declare a `Function`.
+  The same holds for `new Function(…)` written in `node -e` text, inside `with`, or in a
+  CommonJS function whose direct `eval` names `Function` in literal text. ⚠️ A `var Function` that a direct
+  `eval` of composed text declares is not seen by a `Function(…)` call in the same function.
 - A direct `eval` of literal text resolves its `import()` from the module.
   ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
   a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).

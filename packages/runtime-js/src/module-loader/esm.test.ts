@@ -161,14 +161,23 @@ describe('Function-routing walk counts and adversarial positions', () => {
   it('leaves the names of a sloppy function whose eval may declare Function', () => {
     const names = (source: string) => routingEdits(source, true).map((edit) => edit.start);
     const outer = 'Function("1"); ';
-    for (const text of ['"var Function"', 'text', '...texts', ''])
-      expect(
-        names(`${outer}function f() { Function("2"); () => Function("3"); eval(${text}); }`),
-      ).toEqual([0]);
-    for (const call of ['eval("var other")', 'eval?.(text)', '(0, eval)(text)', 'o.eval(text)'])
+    const declares = 'eval("var Function")';
+    expect(
+      names(`${outer}function f() { Function("2"); () => Function("3"); ${declares}; }`),
+    ).toEqual([0]);
+    // Text the loader cannot read keeps the base: only a declaration in it would differ from Node.
+    for (const call of [
+      'eval("var other")',
+      'eval(text)',
+      'eval(...texts)',
+      'eval()',
+      'eval?.(text)',
+      '(0, eval)(text)',
+      'o.eval(text)',
+    ])
       expect(names(`${outer}function f() { ${call}; Function("2"); }`)).toHaveLength(2);
-    expect(names(`${outer}eval(text); () => Function("2")`)).toEqual([]);
-    expect(routingEdits('Function("1"); eval(text);')).toHaveLength(1);
+    expect(names(`${outer}${declares}; () => Function("2")`)).toEqual([]);
+    expect(routingEdits(`Function("1"); ${declares};`)).toHaveLength(1);
   });
 
   it('keeps destructured aliases separate when a guest replaces Set.clear', () => {

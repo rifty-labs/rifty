@@ -32,7 +32,8 @@ an `x.mjs` exporting its dir name; body `return import('./x.mjs')…`):
 
 Since ADR-0630 also every constructor reached without its name: `fn.constructor`,
 `globalThis.Function`, a descriptor's value, a `Function` in a constructed function's body, the
-async and generator constructors (conformance rows `cjs N` / `esm N`). Refused at load before.
+async and generator constructors (conformance rows `cjs N` / `esm N`). Refused at load before. And
+`new Function(…)` in `node -e` text, which the loader does not rewrite (before: the engine's `import()`).
 
 Node's base is the module whose code calls the constructor (V8: the top frame's script),
 not the module the `Function` value came from. Before the correction rifty answered the first,
