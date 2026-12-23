@@ -546,9 +546,8 @@ export function startBrowserWorkspaceOwner(
         kernel: deployment.workers.kernel,
         node: deployment.workers.node,
         devServer: deployment.workers.devServer,
-        ...(deployment.workers.typescript === undefined
-          ? {}
-          : { typescript: deployment.workers.typescript }),
+        // A validated Worker URL, never empty.
+        ...(deployment.workers.typescript && { typescript: deployment.workers.typescript }),
       }),
       wasm: Object.freeze({ ...deployment.wasm }),
       previewProbeTimeoutMs: deployment.previewProbeTimeoutMs,
@@ -560,6 +559,7 @@ export function startBrowserWorkspaceOwner(
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
     ...(npmImageUrl && { npmImageUrl }),
+    ...(input.maxCpus && { maxCpus: input.maxCpus }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
   });

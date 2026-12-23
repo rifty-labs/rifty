@@ -1,3 +1,4 @@
+import { validateGuestMaxCpus } from '@riftydev/io';
 import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs/internal/pure';
 import type { VmEngineName } from '../protocol.ts';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from './worker-vm-engine.ts';
@@ -9,6 +10,8 @@ export interface RuntimeStartupOptions {
   readonly vmEngine?: VmEngineName;
   readonly storage?: VfsStorageOptions;
   readonly startupTimeoutMs?: number;
+  /** The guest's CPU cap (ADR-0629); the no-COI toolchain refuses it. Absent: the default. */
+  readonly maxCpus?: number;
 }
 
 /** Capture once before effects; restart uses this same configuration. */
@@ -27,16 +30,20 @@ export function captureRuntimeStartupOptions(
     startupTimeoutMs > 2_147_483_647
   )
     throw new RangeError('startupTimeoutMs must be an integer from 1 through 2147483647');
+  const maxCpus =
+    options.maxCpus === undefined ? undefined : validateGuestMaxCpus(options.maxCpus, 'maxCpus');
   return Object.freeze({
     ...(vmEngine === undefined ? {} : { vmEngine }),
+    ...(maxCpus === undefined ? {} : { maxCpus }),
     ...(storage === undefined ? {} : { storage }),
     startupTimeoutMs,
   });
 }
 
 export function runtimeWorkerName(options: RuntimeStartupOptions): string | undefined {
-  if (options.storage === undefined) return vmEngineWorkerName(options.vmEngine);
-  return CONFIG_PREFIX + JSON.stringify({ vmEngine: options.vmEngine, storage: options.storage });
+  const { vmEngine, storage, maxCpus } = options;
+  if (storage === undefined && maxCpus === undefined) return vmEngineWorkerName(vmEngine);
+  return CONFIG_PREFIX + JSON.stringify({ vmEngine, storage, maxCpus });
 }
 
 export function runtimeWorkerOptionsFromName(name: string): RuntimeStartupOptions {

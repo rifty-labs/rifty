@@ -6,9 +6,9 @@
  * NotImplementedError so callers see the gap.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { RIFTY_ACCOUNT } from './account.ts';
 import { Buffer } from './buffer.ts';
+import { guestCpuCount } from './guest-cpus.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 
@@ -81,11 +81,7 @@ export function cpus(): Array<{
   speed: number;
   times: { user: number; nice: number; sys: number; idle: number; irq: number };
 }> {
-  const count = isSandboxToolchainRealm()
-    ? 1
-    : typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
-      ? navigator.hardwareConcurrency
-      : 1;
+  const count = guestCpuCount();
   const stub = {
     model: 'rifty-virtual-cpu',
     speed: 1000,
@@ -273,11 +269,7 @@ export const constants = {
 } as const;
 
 export function availableParallelism(): number {
-  return isSandboxToolchainRealm()
-    ? 1
-    : typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
-      ? navigator.hardwareConcurrency
-      : 1;
+  return guestCpuCount();
 }
 
 export function getPriority(_pid?: number): number {
