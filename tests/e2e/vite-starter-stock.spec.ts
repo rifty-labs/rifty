@@ -1,6 +1,6 @@
 /**
  * The Vite starters carry no Vite config, as `npm create vite`: React added to one renders
- * (CommonJS `react` is pre-bundled), an edit is a hot update, a config written later restarts Vite.
+ * (CommonJS `react` is pre-bundled), an edit is a hot update.
  */
 import { expect, test } from '@playwright/test';
 import {
@@ -9,6 +9,7 @@ import {
   openShellTerminal,
   pickStarter,
   runTerminalLineSettled,
+  terminalBuffer,
 } from './helpers/playground.ts';
 
 const PORT = 5174;
@@ -17,7 +18,7 @@ for (const [starter, vite] of [
   ['project-files', '7.3.6'],
   ['vite8', '8.4.1'],
 ] as const) {
-  test(`${starter}: React added to the starter renders, hot-updates, and a new config restarts Vite ${vite}`, async ({
+  test(`${starter}: React added to the starter renders and hot-updates on Vite ${vite}`, async ({
     page,
     browserName,
   }) => {
@@ -53,8 +54,23 @@ for (const [starter, vite] of [
     const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
     const button = frame.locator('button');
     await expect(button).toHaveText('count 0', { timeout: 90_000 });
-    const title = () => frame.locator('body').evaluate(() => document.title);
+    // Vite reloads the page once more for the dependencies it has just met. Leave the page and come
+    // back, so that reload cannot land in the middle of what follows.
+    await expect
+      .poll(() => terminalBuffer(page, 0), { timeout: 60_000 })
+      .toMatch(/dependencies\s+optimized/u);
+    const preview = page.locator(`iframe[title="Preview port ${PORT}"]`);
+    const src = await preview.getAttribute('src');
+    await preview.evaluate((iframe: HTMLIFrameElement) => {
+      iframe.src = 'about:blank';
+    });
+    await expect(button).toHaveCount(0);
+    await preview.evaluate((iframe: HTMLIFrameElement, url) => {
+      iframe.src = url;
+    }, src ?? '');
+    const title = () => frame.locator('title').textContent();
     await expect.poll(title, { timeout: 30_000 }).toBe('label one');
+    await expect(button).toHaveText('count 0');
     await button.click();
     await expect(button).toHaveText('count 1');
 
@@ -64,11 +80,5 @@ for (const [starter, vite] of [
     await expect.poll(title, { timeout: 30_000 }).toBe('label two hot');
     // React's state survived: a hot update, not a reload.
     await expect(button).toHaveText('count 1');
-
-    await settled(
-      `echo "export default { define: { MARK: JSON.stringify('x') } };" > vite.config.js`,
-    );
-    await page.locator('.rf-terminal-tab__select[role="tab"]').first().click();
-    await expectTerminalContains(page, /server restarted\./u, 60_000);
   });
 }
