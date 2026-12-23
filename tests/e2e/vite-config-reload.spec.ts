@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
@@ -10,6 +11,7 @@ import {
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
+import { seedFiles } from './helpers/seed-files.ts';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const LOCK = path('../registry-locks/bu-vite-7.3.6-dev');
@@ -26,14 +28,15 @@ const NODE = [1, 2, 3].flatMap((n) => [
 test('a Vite dev server with the native config loader takes each saved vite.config.ts', async ({
   page,
   browserName,
-}) => {
+}, testInfo) => {
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
   test.setTimeout(240_000);
   await bootShell(page);
   await openShellTerminal(page);
-  const seed = `node -e "Promise.all([['${PROGRAM}','reload.mjs'],['${join(LOCK, 'package.json')}','package.json']].map(([f,to])=>fetch('${new URL(page.url()).origin}/@fs'+f).then((r)=>r.text()).then((t)=>require('fs').writeFileSync(to,t)))).then(()=>console.log('SEEDED'))"`;
-  await runTerminalLineSettled(page, seed, 60_000);
-  expect(await terminalHistoryExitCode(page, seed)).toBe(0);
+  await seedFiles(page, testInfo, {
+    'reload.mjs': readFileSync(PROGRAM, 'utf8'),
+    'package.json': readFileSync(join(LOCK, 'package.json'), 'utf8'),
+  });
   await seedRegistryScenario(page, 'bu-vite-7.3.6-dev');
   await runTerminalLineSettled(page, 'npm install', 180_000);
   await runTerminalLineSettled(page, 'node reload.mjs', 120_000);
