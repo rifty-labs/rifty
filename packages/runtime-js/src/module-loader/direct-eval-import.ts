@@ -18,7 +18,6 @@ export interface DirectEvalImportEdit extends Edit {
 }
 
 const importToken = /\bimport\b/;
-const unsafeDynamicScopeToken = /\bFunction\b|\beval\b|\bwith\b/;
 const jsonStringifyPrimordial = JSON.stringify;
 
 /**
@@ -29,9 +28,7 @@ export function rewriteDirectEvalImportArgument(
   helperName: string,
 ): string | null {
   const source = staticString(argument);
-  if (source === undefined || !importToken.test(source) || unsafeDynamicScopeToken.test(source)) {
-    return null;
-  }
+  if (source === undefined || !importToken.test(source)) return null;
 
   let program: Program;
   try {
@@ -84,7 +81,7 @@ export function rewriteDirectEvalImportArgument(
   return jsonStringifyPrimordial(rewritten);
 }
 
-/** Indirect eval cannot see the lexical import helper and stays a loud ceiling. */
+/** Direct eval only: an indirect one cannot see the lexical import helper. */
 export function rewriteDirectEvalImportCallArgument(
   callNode: unknown,
   helperName: string,
@@ -109,7 +106,7 @@ export function rewriteDirectEvalImportCallArgument(
     : { start: argument.start, end: argument.end, text };
 }
 
-function staticString(node: unknown): string | undefined {
+export function staticString(node: unknown): string | undefined {
   if (!node || typeof node !== 'object') return undefined;
   const current = unwrapChain(node) as NodeShape;
   if (current.type === 'Literal') {

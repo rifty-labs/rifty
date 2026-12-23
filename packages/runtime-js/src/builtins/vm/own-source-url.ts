@@ -9,6 +9,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { HostFunction } from '../../internal/host-function.ts';
 
 interface NamedSite {
   getScriptNameOrSourceURL(): unknown;
@@ -16,7 +17,6 @@ interface NamedSite {
 
 type Probe = (errorCtor: unknown) => object;
 
-const HostFunction = Function;
 const HostError = Error;
 const HostSyntaxError = SyntaxError;
 // A hashbang is legal only at script start and never a magic comment.

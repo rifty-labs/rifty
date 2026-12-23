@@ -37,8 +37,7 @@ ModuleLoadError wrapper is what reaches the guest.
 Dedup: no backlog/traps/ADR-declined match for `new.target`; neighbours, not
 duplicates: `module-compile-error-node-syntax-error` (owns the
 `ModuleLoadError SYNTAX_ERROR` wrapper for real syntax errors),
-`function-constructor-exhaustive-metaprogramming-ceiling` (owns the
-`functionRoutingAnalysisToken` gate). Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
+the `Function`-token gate is ADR-0630's. Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
 goal). No compat row.
 
 ## Acceptance

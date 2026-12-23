@@ -31,6 +31,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
@@ -253,6 +254,7 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   refreshRuntimeJsProcessBuiltin();
   installPerformance();
+  installRealmFunction();
   // A reused in-process process (no-COI) starts without a previous run's main.
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');

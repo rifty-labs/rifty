@@ -34,7 +34,7 @@ import {
   requireEsm,
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
-import { collectEsmFunctionRoutingEdits } from './esm.ts';
+import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
@@ -172,6 +172,8 @@ function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire
     });
   }
 }
+
+const functionToken = /\bFunction\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -331,14 +333,13 @@ function createModuleLoaderCore(
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let globalKeyCheck = '';
     let functionHelper = '';
     const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
       functionHelper = helperNames.sameLength('Function'.length);
-      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+      if (!functionToken.test(source)) return [];
+      return collectRoutingEdits(program, { functionConstructor: functionHelper, sloppy: false });
     });
-    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
+    const prepared: PreparedEsmTransform = { transformed, functionHelper };
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };
