@@ -84,15 +84,22 @@ it('util.promisify takes a stand-in as Node’s function; the promisified call t
   expect([gzip.name, gzip.length]).toEqual(['asyncBufferWrapper', 3]);
   await expect(gzip('x')).rejects.toBeInstanceOf(NotImplementedError);
   await expect(gzip('x')).rejects.toMatchObject({ feature: 'zlib.gzip' });
-  // Node's custom form for `execFile`: promisify returns it; its call throws by its own name.
-  const execFile = promisify(childProcess.execFile as never) as () => unknown;
-  expect(execFile).toBe(
-    (childProcess.execFile as unknown as Record<symbol, unknown>)[promisify.custom],
-  );
-  expect(execFile.name).toBe('execFile');
-  expect(() => execFile()).toThrow(
-    'Not implemented: child_process.execFile[Symbol(nodejs.util.promisify.custom)]',
-  );
+  // Node's custom forms for `exec`, `execFile`: promisify returns each; its call gives a promise,
+  // rejected by its own name (goal I5: Node's gives a promise).
+  for (const name of ['exec', 'execFile']) {
+    const promisified = promisify(childProcess[name] as never) as () => unknown;
+    expect(promisified).toBe(
+      (childProcess[name] as unknown as Record<symbol, unknown>)[promisify.custom],
+    );
+    expect(promisified.name).toBe(name);
+    let made: unknown;
+    expect(() => {
+      made = promisified();
+    }).not.toThrow();
+    await expect(made).rejects.toThrow(
+      `Not implemented: child_process.${name}[Symbol(nodejs.util.promisify.custom)]`,
+    );
+  }
 });
 
 it('a spread copies function members and throws at the first data member, as a read does', () => {
