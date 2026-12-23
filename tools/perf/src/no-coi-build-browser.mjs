@@ -2,9 +2,11 @@
  * One scenario run in a fresh Chromium profile on disk (an incognito context keeps OPFS in memory).
  * CDP reads what the page cannot: the heap of every realm and, on a traced run, what each realm loads.
  */
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 
 /** `packages/runtime-js/src/ipc/no-coi-child-transport.ts` NO_COI_CHILD_NAME. */
@@ -15,36 +17,44 @@ function realmOf({ type, title }) {
   return type === 'service_worker' ? 'sw' : 'page';
 }
 
-async function attachCdp(profileDir, trace) {
-  const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n');
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+/** A browser-level CDP socket: `send(method, params, sessionId)`; each event to `onEvent`. */
+async function connect(url, onEvent) {
+  const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error('CDP socket did not open'));
   });
   const pending = new Map();
+  let lastId = 0;
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id === undefined) return void onEvent(message);
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  };
+  return {
+    send: (method, params = {}, sessionId = undefined) =>
+      new Promise((resolve, reject) => {
+        pending.set(++lastId, { resolve, reject });
+        socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
+      }),
+    close: () => socket.close(),
+  };
+}
+
+async function attachCdp(profileDir, trace) {
+  const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n');
   const sessions = new Map();
   const loaded = { page: new Set(), worker: new Set(), child: new Set(), sw: new Set() };
-  let lastId = 0;
-  const send = (method, params = {}, sessionId = undefined) =>
-    new Promise((resolve, reject) => {
-      pending.set(++lastId, { resolve, reject });
-      socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
-    });
+  const { send, close } = await connect(`ws://127.0.0.1:${port}${path}`, onEvent);
   const autoAttach = { autoAttach: true, waitForDebuggerOnStart: trace, flatten: true };
   // A target may be gone, or not support the domain, by the time the command arrives.
   const tell = (method, params, sessionId) => send(method, params, sessionId).catch(() => {});
   const pathOf = (url) => new URL(url).pathname;
 
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id !== undefined) {
-      const { resolve, reject } = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) reject(new Error(message.error.message));
-      else resolve(message.result);
-      return;
-    }
+  function onEvent(message) {
     const { method, params } = message;
     if (method === 'Target.attachedToTarget') {
       const { sessionId, targetInfo } = params;
@@ -62,14 +72,14 @@ async function attachCdp(profileDir, trace) {
       if (/^https?:/u.test(params.request.url))
         loaded[sessions.get(message.sessionId)]?.add(pathOf(params.request.url));
     }
-  };
+  }
   await send('Target.setAutoAttach', {
     ...autoAttach,
     filter: [{ type: 'browser', exclude: true }, { type: 'tab', exclude: true }, {}],
   });
   return {
     loaded,
-    close: () => socket.close(),
+    close,
     version: async () => (await send('Browser.getVersion')).product,
     /** Live bytes after a full GC: JS objects; ArrayBuffers and strings V8 keeps outside the heap. */
     async heap(realm) {
@@ -90,8 +100,7 @@ async function attachCdp(profileDir, trace) {
 
 /**
  * `route` 'snapshot' (apply `snapshot` `{ assetUrl, snapshotId, templateId }`, write the sources) |
- * 'install' (write, `npm install`); then `vite build`. 'boot': ready, nothing after it.
- * `persistence` 'ephemeral' | 'required'.
+ * 'install' (write, `npm install`); then `vite build`. `persistence` 'ephemeral' | 'required'.
  * `trace` pauses every realm at start to see all it loads: its times are not times. Resolves with
  * what happened; a failed step rejects.
  */
@@ -121,12 +130,6 @@ export async function runScenario({ server, project, route, snapshot, persistenc
       if (response.headers()[header] !== undefined) throw new Error(`the page was sent ${header}`);
     }
     const { bootMs, readyAt } = await call('boot');
-    if (route === 'boot') {
-      const browserVersion = await cdp.version();
-      cdp.close();
-      if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
-      return { time: { bootMs }, browserVersion };
-    }
     const afterBoot = await memory();
     const steps = {};
     if (route === 'snapshot') {
@@ -162,5 +165,94 @@ export async function runScenario({ server, project, route, snapshot, persistenc
   } finally {
     await browser.close();
     rmSync(profileDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Chrome as a user runs it, no inspector on page or workers: Playwright enables `Runtime` on every
+ * target, and V8 then captures a 200-frame stack, source positions included (a whole-file re-parse
+ * for a module's frame), for each error made (v8-debugger.cc `setMaxCallStackSizeToCapture`).
+ * Browser-level CDP only (`Target.*`); `bootUninspected` drives it.
+ */
+export async function launchUninspected() {
+  const profileDir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-build-'));
+  const chrome = spawn(
+    chromium.executablePath(),
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  const exited = new Promise((resolve) => chrome.once('exit', resolve));
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let output = '';
+      chrome.stderr.on('data', (chunk) => {
+        output += chunk;
+        const found = /DevTools listening on (ws:\S+)/u.exec(output);
+        if (found !== null) resolve(found[1]);
+      });
+      exited.then((code) => reject(new Error(`Chrome exited ${code}:\n${output}`)));
+    });
+    const listeners = new Set();
+    const cdp = await connect(url, (message) => {
+      for (const listener of listeners) listener(message);
+    });
+    return {
+      send: cdp.send,
+      /** `listener(message)` for each event; returns its removal. */
+      on(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      async close() {
+        cdp.close();
+        chrome.kill();
+        await exited;
+        rmSync(profileDir, { recursive: true, force: true });
+      },
+    };
+  } catch (error) {
+    chrome.kill();
+    await exited;
+    rmSync(profileDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/**
+ * One boot in a fresh `launchUninspected` browser: the page's ready mark, from its title
+ * (`consumer/page.ts`), polled (a title change fires no CDP event). The page times itself.
+ */
+export async function bootUninspected(browser, { server, persistence }) {
+  let crashed = false;
+  const off = browser.on(({ method }) => {
+    if (method === 'Target.targetCrashed') crashed = true;
+  });
+  try {
+    await browser.send('Target.setDiscoverTargets', { discover: true });
+    const { targetId } = await browser.send('Target.createTarget', {
+      url: `${server.origin}/?storage=${persistence}`,
+    });
+    const deadline = Date.now() + 120_000;
+    let title = '';
+    while (!title.startsWith('bench ')) {
+      if (crashed) throw new Error('the bench page crashed');
+      if (Date.now() > deadline) throw new Error('no ready mark in 120 s');
+      await sleep(25);
+      const { targetInfos } = await browser.send('Target.getTargets');
+      title = targetInfos.find((target) => target.targetId === targetId)?.title ?? '';
+    }
+    const { bootMs, error } = JSON.parse(title.slice('bench '.length));
+    if (error !== undefined) throw new Error(error);
+    if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
+    return { bootMs, browserVersion: (await browser.send('Browser.getVersion')).product };
+  } finally {
+    off();
   }
 }

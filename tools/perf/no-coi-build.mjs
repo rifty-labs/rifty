@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { registryUpstream } from '../registry/src/registry-mode.ts';
-import { runScenario } from './src/no-coi-build-browser.mjs';
+import { bootUninspected, launchUninspected, runScenario } from './src/no-coi-build-browser.mjs';
 import { bundleSandbox } from './src/no-coi-build-bundle.mjs';
 import {
   PLAN,
@@ -283,11 +283,13 @@ async function takePairs({ base, head, storage, out }) {
       cacheDir,
       network: 'localhost',
     });
+    const browser = await launchUninspected();
     try {
-      const run = await runScenario({ server, route: 'boot', persistence: STORAGES[storage] });
+      const run = await bootUninspected(browser, { server, persistence: STORAGES[storage] });
       record.environment.browser = run.browserVersion;
-      return run.time.bootMs;
+      return run.bootMs;
     } finally {
+      await browser.close();
       await server.close();
     }
   };
