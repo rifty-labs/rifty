@@ -183,17 +183,17 @@ the hashed files as well makes each child process wait for one more round trip.
 ### Files read on first use
 
 Two files are read by the first call that needs them, from beside the Worker's own:
-`zlib.wasm` (35 KB gzipped, the first compression) and `node-crypto.wasm` (0.7 MB gzipped, the first
+`zlib.wasm` (27 KB gzipped, the first compression) and `node-crypto.wasm` (0.7 MB gzipped, the first
 `node:crypto` key, signature, cipher or password hash). Vite's and webpack's builds emit them there. Another bundler: copy
 every `.wasm` of `@riftydev/runtime-js/dist` there, or set `globalThis.__RIFTY_ASSETS_URL` in the
-Worker to the URL of the directory that has them. The dev servers of Vite 5 and 7 (8 does) do not
+Worker to the absolute URL of the directory that has them (another origin: with CORS headers). The dev servers of Vite 5 and 7 (8 does) do not
 serve them beside a pre-bundled Worker; name their directory in the Worker's file (the build is not
 affected):
 
 ```js
 import '@riftydev/workbench/no-coi-toolchain-worker';
 import file from '@riftydev/runtime-js/zlib.wasm?url';
-if (import.meta.env.DEV)
+if (file.endsWith('/zlib.wasm')) // the dev server; a build hashes the names and finds them itself
   globalThis.__RIFTY_ASSETS_URL = new URL('.', new URL(file, location.href)).href;
 ```
 

@@ -41,7 +41,7 @@ start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
 sibling, and every worker its unhashed `zlib.wasm` and `node-crypto.wasm` siblings, read by a
-program's or a git commit's first compression (35 KB gzipped) and first `node:crypto` key, signature,
+program's or a git commit's first compression (27 KB gzipped; git works without it) and first `node:crypto` key, signature,
 cipher or password hash (0.7 MB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
@@ -75,7 +75,7 @@ kernel entry directly leaves browser QuickJS asset resolution unconfigured
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
 copy every `.wasm` of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
-`globalThis.__RIFTY_ASSETS_URL` in the worker to the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
+`globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`, and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples

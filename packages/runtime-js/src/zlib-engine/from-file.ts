@@ -13,22 +13,20 @@ const { Module } = WebAssembly;
 const enqueue = queueMicrotask;
 const FILE: AssetFile = { name: 'zlib.wasm', neededBy: 'node:zlib', sibling: zlibAssetUrl };
 
+/** One per realm, kept once an engine ran from it. */
 let compiled: WebAssembly.Module | undefined;
-/** Once per realm. */
-function zlibModule(): WebAssembly.Module {
-  compiled ??= loadAsset(FILE, (bytes) => new Module(bytes));
-  return compiled;
+function loadEngine(): ZlibEngine {
+  const known = compiled;
+  if (known !== undefined) return new ZlibEngine(() => known);
+  return loadAsset(FILE, (bytes) => {
+    const module = new Module(bytes);
+    const engine = new ZlibEngine(() => module);
+    compiled = module;
+    return engine;
+  });
 }
 
 /** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */
 export function createNodeZlibBinding(schedule: ScheduleWork, complete: ScheduleWork): ZlibBinding {
-  return createZlibBinding(
-    () => {
-      const module = zlibModule(); // its own failure text, not the engine's
-      return new ZlibEngine(() => module);
-    },
-    schedule,
-    complete,
-    enqueue,
-  );
+  return createZlibBinding(loadEngine, schedule, complete, enqueue);
 }

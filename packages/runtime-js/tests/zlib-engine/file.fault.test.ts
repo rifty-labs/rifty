@@ -11,6 +11,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
 const FILE = fileURLToPath(new URL('../../src/zlib-engine/generated/zlib.wasm', import.meta.url));
+const CRYPTO_FILE = fileURLToPath(
+  new URL('../../src/node-crypto/generated/node-crypto.wasm', import.meta.url),
+);
 const root = mkdtempSync(join(tmpdir(), 'zlib-file-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -52,6 +55,16 @@ describe('zlib.wasm', () => {
     ['an HTML fallback page', Buffer.from('<!doctype html>'), 'WebAssembly.Module(): '],
     ['a cut file', readFileSync(FILE).subarray(0, 30_000), 'WebAssembly.Module(): '],
     ['an empty file', Buffer.alloc(0), 'WebAssembly.Module(): '],
+    [
+      'a file cut between its sections',
+      readFileSync(FILE).subarray(0, 88),
+      'zlib.wasm failed to load: ',
+    ],
+    [
+      'another wasm file',
+      readFileSync(CRYPTO_FILE),
+      'zlib.wasm failed to load: WebAssembly.Instance(): ',
+    ],
   ])('%s: every call says which file and what to do', (_name, bytes, reason) => {
     put(bytes);
     for (const call of [
@@ -72,5 +85,31 @@ describe('zlib.wasm', () => {
     put(readFileSync(FILE));
     (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL] = `${directory}/`;
     expect(zlib.crc32(input)).toBe(native.crc32(input));
+  });
+
+  // isomorphic-git tries the class, drops the promise of its close() and deflates by itself on a throw.
+  it('CompressionStream and DecompressionStream throw where they are made', async () => {
+    const web = { CompressionStream, DecompressionStream };
+    const saved = Object.getOwnPropertyDescriptors(globalThis);
+    const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'data') as object;
+    try {
+      const { installWebStreams } = await import('../../src/internal/web-stream-transfer.ts');
+      installWebStreams({});
+      expect(globalThis.CompressionStream).not.toBe(web.CompressionStream);
+      expect(() => new CompressionStream('deflate')).toThrow(failure('ENOENT'));
+      expect(() => new DecompressionStream('gzip')).toThrow(failure('ENOENT'));
+      put(readFileSync(FILE));
+      const stream = new CompressionStream('deflate');
+      const writer = stream.writable.getWriter();
+      const written = Promise.all([writer.write(input), writer.close()]);
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of stream.readable as unknown as AsyncIterable<Uint8Array>)
+        chunks.push(chunk);
+      await written;
+      expect(Buffer.concat(chunks).equals(native.deflateSync(input))).toBe(true);
+    } finally {
+      Object.defineProperties(globalThis, saved);
+      Object.defineProperty(MessageEvent.prototype, 'data', data);
+    }
   });
 });
