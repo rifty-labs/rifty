@@ -97,6 +97,14 @@ function unexpected(source: string, pos: number): string {
   return `Unexpected ${kind} '${source.slice(pos + start, pos + end)}'`;
 }
 
+/** V8's words where the fault is a stray `}` or the source's end: neither closes the body V8 compiles. */
+function closing(source: string, { message, pos }: Place, words: string): string | null {
+  const closes = source[pos] === '}' || !source.slice(pos).trim();
+  return closes && message === 'Unexpected token' && words.startsWith('Unexpected')
+    ? unexpected(source, pos)
+    : null;
+}
+
 interface ModuleParser {
   readonly input: string;
   parse(): unknown;
@@ -108,7 +116,8 @@ interface ModuleParser {
  * V8's words for the fault of a module acorn refuses. No host compiles module source without
  * running it, so V8 reads it as a strict async body, `import` and `export` blanked up to the fault.
  */
-function moduleFault(source: string, { message, pos }: Place): string {
+function moduleFault(source: string, place: Place): string {
+  const { message, pos } = place;
   for (const [acorn, v8] of MODULE_ONLY) if (acorn.test(message)) return message.replace(acorn, v8);
   if (message.startsWith("'import' and 'export' may only"))
     return unexpected(source, source.startsWith('import', pos) ? pos + 6 : pos);
@@ -152,10 +161,8 @@ function moduleFault(source: string, { message, pos }: Place): string {
     new AsyncFunction(`"use strict";${body}${source.slice(from)}`);
   } catch (fault) {
     const words = (fault as Error).message;
-    // Neither a stray `}` nor the end of the source is what closes the body V8 compiles.
-    const closes = source[pos] === '}' || !source.slice(pos).trim();
-    if (closes && message === 'Unexpected token' && words.startsWith('Unexpected'))
-      return unexpected(source, pos);
+    const closed = closing(source, place, words);
+    if (closed !== null) return closed;
     if (words.startsWith('await is only valid')) return 'Unexpected reserved word';
     if (!MODULE_SYNTAX.includes(words)) return words;
   }
@@ -173,11 +180,14 @@ function faultOf(source: string, format: Format): unknown {
     new Function(...COMMONJS_PARAMS, body);
     return undefined;
   } catch (fault) {
-    if (format === undefined && fault instanceof SyntaxError) {
+    if (!(fault instanceof SyntaxError)) return fault;
+    if (format === undefined) {
       if (MODULE_SYNTAX.includes(fault.message)) return undefined;
       if (detectJavaScriptKind(undefined, source, true) === 'esm') return undefined;
     }
-    return fault;
+    const place = placeOf('', source, false);
+    const closed = place && closing(source, place, fault.message);
+    return closed ? new SyntaxError(closed) : fault;
   }
 }
 

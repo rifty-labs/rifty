@@ -30,10 +30,11 @@ export default {
         ['--disable-warning=ExperimentalWarning'], ['a', '--no-warnings'], [42],
         ['--max-old-space-size=100', '--title=x'], ['--bogus', '-e', '1'], ['--input-type=x']])
         console.log(JSON.stringify(execArgv), await run({ execArgv }));
-      for (const NODE_OPTIONS of ['-r ./pre.cjs --no-warnings', '--bogus', '--title=x', '"'])
+      for (const NODE_OPTIONS of ['-r ./pre.cjs --no-warnings', '--max-old-space-size=100 --max_semi_space_size=8',
+        '--stack-size=900', '--bogus', '--title=x', '"'])
         console.log(NODE_OPTIONS, await run({ env: { NODE_OPTIONS }, execArgv: [] }));
     })();
   `,
   kind: 'worker-env',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 7,
 } satisfies ParityCase;

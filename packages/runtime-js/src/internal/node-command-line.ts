@@ -29,7 +29,7 @@ interface V8Argument {
 interface Source {
   /** `NODE_OPTIONS`: Node allows fewer options there. */
   readonly environment: boolean;
-  /** A Worker's own: an option of the whole process is not one of them. */
+  /** A Worker's own: an option of the whole process is not one of them, but V8's pass in its env. */
   readonly worker: boolean;
 }
 
@@ -42,6 +42,11 @@ interface Accumulator {
 }
 
 const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
+/** Where only these values say what rifty does (`localhost` is 127.0.0.1, the one name it looks up). */
+const DELIVERED: Readonly<Record<string, readonly string[]>> = {
+  '--unhandled-rejections': ['throw'],
+  '--dns-result-order': ['ipv4first', 'verbatim'],
+};
 const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
 
 function read(
@@ -81,7 +86,7 @@ function read(
     const spelled = equals === -1 ? token : token.slice(0, equals + 1);
     const plain = equals === -1 ? token : token.slice(0, equals);
     let name = plain.slice(0, 2) + plain.slice(2).replaceAll('_', '-');
-    const negated = name.startsWith('--no-');
+    let negated = name.startsWith('--no-');
     if (negated) name = `--${name.slice(5)}`;
 
     let expansion = equals === -1 ? undefined : NODE_OPTION_ALIASES.get(`${name}=`);
@@ -98,8 +103,16 @@ function read(
       expansion = undefined;
     }
 
+    // V8 reads `--nolazy` as `--no-lazy`.
+    const joined = name.replace(/^--no/u, '--');
+    if (!NODE_OPTIONS.has(name) && NODE_OPTIONS.get(joined)?.type === 'v8') {
+      name = joined;
+      negated = true;
+    }
     const option = NODE_OPTIONS.get(name);
-    const foreign = option === undefined || (source.worker && option.perProcess);
+    const v8 = option?.type.startsWith('v8') === true;
+    const foreign =
+      option === undefined || (source.worker && option.perProcess && !(source.environment && v8));
     if (source.environment && (foreign || !option.inNodeOptions)) {
       fail(`${spelled} is not allowed in NODE_OPTIONS`);
       break;
@@ -110,14 +123,13 @@ function read(
     }
     const { type } = option;
     const boolean = type === 'bool' || type === 'bool+';
-    const v8 = type === 'v8' || type === 'v8:int' || type === 'v8:size_t';
     if (negated && !boolean && !v8) {
       fail(`${token} is an invalid negation because it is not a boolean option`);
       break;
     }
     if (option.support === 'gap' && negated === (type === 'bool+')) into.gap ??= token;
     if (v8) {
-      into.v8.push({ token, name });
+      if (!source.worker) into.v8.push({ token, name });
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
       continue;
     }
@@ -138,7 +150,7 @@ function read(
       fail(`${spelled} requires an argument`);
       break;
     }
-    if (name === '--unhandled-rejections' && value !== 'throw') into.gap ??= `${name}=${value}`; // `throw` is Node's default, and rifty's.
+    if (DELIVERED[name]?.includes(value) === false) into.gap ??= `${name}=${value}`;
     if (type === 'list') {
       const list = into.values.get(name) as readonly string[] | undefined;
       into.values.set(name, [...(list ?? []), value]);

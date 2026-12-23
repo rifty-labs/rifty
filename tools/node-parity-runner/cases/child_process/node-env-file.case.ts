@@ -17,6 +17,16 @@ export default {
         process.emitWarning('two', 'ExperimentalWarning');
         console.log(process.noDeprecation, process.noProcessWarnings, process.throwDeprecation,
           process.traceDeprecation, process.traceProcessWarnings, process.listenerCount('warning'));`,
+      // What libraries deprecate with: once a code, \`this\` and \`new\` kept.
+      'project/deprecate.js': `const { deprecate } = require('util');
+        class Old { constructor(x) { this.x = x; } }
+        const Wrapped = deprecate(Old, 'old class', 'DEP2');
+        const object = { own: deprecate(function (a) { return this === object && a; }, 'old call') };
+        const made = new Wrapped(3);
+        console.log(made.x, made instanceof Old, made instanceof Wrapped, object.own(4), object.own(5));
+        deprecate(() => {}, 'same code', 'DEP2')();
+        for (const args of [[() => {}, 'm', 5], [() => {}, 5]])
+          try { deprecate(...args)(); } catch (e) { console.log(e.code, e.message); }`,
       'project/load.js': `process.env.A = 'mine';
         process.loadEnvFile('a.env');
         console.log(process.env.A, process.env.B, process.env.C, process.loadEnvFile.length);
@@ -48,11 +58,14 @@ export default {
     ['--disable-warning=ExperimentalWarning', '--disable-warning=DeprecationWarning']])
     await run([...args, 'warn.js']);
   await run(['warn.js'], { env: { NODE_OPTIONS: '--disable-warning=DEP1' } });
+  for (const args of [[], ['--no-warnings'], ['--no-deprecation'], ['--disable-warning=DEP2']])
+    await run([...args, 'deprecate.js']);
+  await run(['--throw-deprecation', 'deprecate.js'], { show: () => '' });
   // Its report: backlog runtime-js/browser-host-realm-uncaught-fatal-report.
   await run(['--throw-deprecation', 'warn.js'], { show: () => '' });
   await run(['--trace-warnings', 'warn.js'], { show: (err) => clean(err).match(/^\\(node.*$|^    at .*warn.js.*$/mg) });
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 20,
+  expectedPhysicalWorkers: 25,
 } satisfies ParityCase;

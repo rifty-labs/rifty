@@ -442,11 +442,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   try {
     requirePreloads(loader, opts.cwd);
     if (options.check) {
-      const { id: path, kind } = loader.resolver.resolve(opts.entryPath, {
+      if (options.inputType !== undefined) onEsm();
+      const { id: path } = loader.resolver.resolve(opts.entryPath, {
         fromFile: opts.entryPath,
         esm: false,
       });
-      if (kind === 'esm' && options.inputType !== undefined) onEsm();
       const vfs = linkView(opts.vfs);
       await checkNodeSyntax({ vfs, path }, utf8.decode(vfs.readFileBytesSync(path)));
       return;

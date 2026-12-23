@@ -66,7 +66,7 @@ const NAMES: Record<NodeOptionType, string> = {
     network-family-autoselection-attempt-timeout. test-coverage-branches test-random-seed
     max-http-header-size test-concurrency! test-timeout!`,
   string: `inspect-port heapsnapshot-signal test-rerun-failures diagnostic-dir.
-    inspect-publish-uid cpu-prof-dir input-type* max-old-space-size-percentage. dns-result-order
+    inspect-publish-uid cpu-prof-dir input-type* max-old-space-size-percentage. dns-result-order*
     report-signal heap-prof-dir snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
     localstorage-file trace-event-file-pattern^ trace-event-categories^ report-dir^
     test-global-setup openssl-config^ report-filename^ tls-cipher-list^ trace-require-module
@@ -91,9 +91,11 @@ const NAMES: Record<NodeOptionType, string> = {
  */
 const V8_ONLY: Partial<Record<NodeOptionType, string>> = {
   v8: `harmony. opt. turbofan. maglev. sparkplug. always-sparkplug. lazy. optimize-for-size.
-    lite-mode. single-threaded. predictable. gc-global. trace-gc trace-gc-verbose trace-opt
-    trace-deopt allow-natives-syntax use-strict print-bytecode expose-externalize-string`,
-  'v8:int': 'stack-size. gc-interval. random-seed.',
+    lite-mode. single-threaded. gc-global. max-lazy. flush-bytecode. compilation-cache.
+    incremental-marking. concurrent-recompilation. wasm-tier-up. wasm-lazy-compilation.
+    predictable trace-gc trace-gc-verbose trace-opt trace-deopt allow-natives-syntax use-strict
+    print-bytecode expose-externalize-string harmony-temporal`,
+  'v8:int': 'stack-size. gc-interval. random-seed',
   'v8:size_t': 'min-semi-space-size. initial-heap-size. initial-old-space-size.',
 };
 

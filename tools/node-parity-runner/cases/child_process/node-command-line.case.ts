@@ -24,6 +24,7 @@ export default {
 (async () => {
   // Accepted without effect here, and kept as spelled.
   await run(['--no-warnings', '--max_old_space_size=100', '--stack-size=2000', 'show.js', 'a', '--b']);
+  await run(['--noopt', '--nolazy', '--no-flush-bytecode', '--max-lazy', '--dns-result-order=ipv4first', 'show.js']);
   await run(['--no-experimental-print-required-tla', '--experimental-strip-types', '--', 'show.js']);
   await run(['-r', './pre.js', '--require=./pre.js', '--title=x', '--stack-trace-limit=3', 'show.js']);
   await run(['-r', '\\\\-x.js', 'show.js'], { show: report });
@@ -44,12 +45,13 @@ export default {
   await run(['--input-type=module', 'main.mjs'], inputType);
   await run(['main.mjs'], { ...inputType, env: { NODE_OPTIONS: '--input-type=commonjs' } });
   await run(['--input-type=module', '--check', 'main.mjs'], inputType);
+  await run(['--input-type=commonjs', '--check', 'show.js'], inputType);
   // Refused.
   for (const args of [['--bogus=1', '-z', 'show.js'], ['-r'], ['-r', '-x', 'show.js'], ['--require='],
     ['-r=./pre.js', 'show.js'], ['--no-require', 'show.js'], ['-pe'], ['--bogus', '-r'], ['-v', '--bogus'],
     ['--max-old-space-size', '100', 'show.js'], ['--max-old-space-size=x', '--bogus', 'show.js'],
     ['--expose-gc=1', 'show.js'], ['-c', '-e', '1'], ['--input-type=foo', '-e', '1'],
-    ['--unhandled-rejections=foo', 'show.js'], ['--experimental-default-type=module', 'show.js']])
+    ['--unhandled-rejections=foo', 'show.js'], ['--nobogus', 'show.js'], ['--experimental-default-type=module', 'show.js']])
     await run(args);
   await run(['-v', 'nope.js']);
   await run(['--no-warnings', '--version']);
@@ -70,5 +72,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 34,
+  expectedPhysicalWorkers: 36,
 } satisfies ParityCase;

@@ -14,6 +14,8 @@ console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' ')
   'dev.js': "module.exports = 'dev';\n",
   'prod.js': "module.exports = 'prod';\n",
   'broken.js': "const http = require('http');\nconst port = ;\n",
+  'open.js': 'function serve() {\n  if (process.env.PORT) {\n}\n',
+  'old.js': "require('util').deprecate(() => console.log('ran'), 'old call', 'DEP0998')();\n",
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
 `,
@@ -43,7 +45,9 @@ export const COMMAND_LINES: readonly string[] = [
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',
+  'node --check open.js',
   'node --no-deprecation warn.js',
+  'node --no-deprecation old.js',
   'node --disable-warning=DEP0999 warn.js',
   'node --bogus app.js',
   './tool x',

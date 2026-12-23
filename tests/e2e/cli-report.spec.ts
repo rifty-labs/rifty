@@ -679,7 +679,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
     }
   });
 
-  test('optional print distinguishes empty eval argv from its named program-transition gap', async ({
+  test('optional print distinguishes empty eval argv from a program after the terminator', async ({
     page,
     browserName,
   }) => {
@@ -721,7 +721,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
       expect(browserProgram.exitCode).toBe(0);
       expect(JSON.parse(browserProgram.output)).toEqual({
         execArgv: ['--print=not-the-source'],
-        argv: ['/fixtures/a/marker.cjs', 'alpha', '-x'],
+        argv: [guestPath('/fixtures/a/marker.cjs'), 'alpha', '-x'],
       });
       problems.assertNoViteImportErrors();
     } finally {

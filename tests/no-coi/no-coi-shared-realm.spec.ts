@@ -254,7 +254,8 @@ const evalModes: readonly EvalMode[] = [
   // The bindings live until the process ends: a timer and an 'exit' listener read them.
   // Residual: after the synchronous part Node reads `module` as the builtin
   // (eval_string.js addBuiltinLibsToObject, then runScriptInContext restores
-  // origModule); rifty's `-e` installs no builtin-module globals.
+  // origModule); rifty's `-e` has every builtin global but that one
+  // (backlog runtime-js/node-eval-builtin-module-globals).
   {
     name: 'eval-late',
     step: evalStep('-e', LATE_SOURCE),

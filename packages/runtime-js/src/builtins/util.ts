@@ -12,6 +12,7 @@ import {
   utilInvalidArgType as invalidArgType,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { type NodeStartupOptions, nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
@@ -307,15 +308,44 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   };
 }
 
-export function deprecate<T extends (...a: unknown[]) => unknown>(fn: T, msg: string): T {
+type Deprecatable = (...args: unknown[]) => unknown;
+/** The codes a program has warned of: Node warns of each once. A started program has its own record. */
+const warnedCodes = new WeakMap<NodeStartupOptions, Set<string>>();
+
+/** Node's `internal/util.deprecate`: the program's warning, as the command line's flags have it. */
+export function deprecate<T extends Deprecatable>(
+  fn: T,
+  msg: string,
+  code?: string,
+  { modifyPrototype = true }: { readonly modifyPrototype?: boolean } = {},
+): T {
+  if (code !== undefined && typeof code !== 'string') throw invalidArgType('code', 'string', code);
   let warned = false;
-  return ((...args: unknown[]) => {
-    if (!warned) {
-      warned = true;
-      console.warn(`DeprecationWarning: ${msg}`);
+  const warn = (process: NodeProcess): void => {
+    if (warned) return;
+    warned = true;
+    if (code === undefined) {
+      process.emitWarning(msg, 'DeprecationWarning', deprecated);
+      return;
     }
-    return (fn as unknown as (...a: unknown[]) => unknown)(...args);
-  }) as T;
+    const program = nodeStartupOptions();
+    const codes = warnedCodes.get(program) ?? new Set();
+    warnedCodes.set(program, codes);
+    if (codes.has(code)) return;
+    process.emitWarning(msg, 'DeprecationWarning', code, deprecated);
+    codes.add(code);
+  };
+  function deprecated(this: unknown, ...args: unknown[]): unknown {
+    const process = activeProcess();
+    if (!(process as { noDeprecation?: boolean }).noDeprecation) warn(process);
+    return new.target ? Reflect.construct(fn, args, new.target) : Reflect.apply(fn, this, args);
+  }
+  if (modifyPrototype) {
+    Object.setPrototypeOf(deprecated, fn);
+    if (fn.prototype) deprecated.prototype = fn.prototype;
+    Object.defineProperty(deprecated, 'length', { value: fn.length, configurable: true });
+  }
+  return deprecated as unknown as T;
 }
 
 export function inherits(ctor: unknown, superCtor: unknown): void {

@@ -91,5 +91,9 @@ it('names what it cannot deliver, and only where it is asked for', () => {
   expect(gap('--no-experimental-require-module')).toBe('--no-experimental-require-module');
   expect(gap('--unhandled-rejections=throw')).toBeNull();
   expect(gap('--unhandled-rejections', 'warn')).toBe('--unhandled-rejections=warn');
+  expect(gap('--dns-result-order=ipv4first')).toBeNull();
+  expect(gap('--dns-result-order=ipv6first')).toBe('--dns-result-order=ipv6first');
+  expect(gap('--random-seed=1')).toBe('--random-seed=1');
+  expect(gap('--noexpose-gc')).toBeNull();
   expect(parseNodeCommandLine(['main.js'], '--import=./hook.mjs').gap).toBe('--import=./hook.mjs');
 });
