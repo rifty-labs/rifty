@@ -16,7 +16,10 @@ const EXPECTED_HELPERS = [
   'packages/workbench/src/glue/install-stamp.ts',
   'tools/shadow-registry/src/internal/sync-sha256.ts',
 ];
-const EXPECTED = ['packages/runtime-js/src/builtins/crypto.ts', ...EXPECTED_HELPERS].sort();
+const EXPECTED = [
+  'packages/runtime-js/src/builtins/crypto-hash-cores.ts',
+  ...EXPECTED_HELPERS,
+].sort();
 const HELPER_SET = new Set(EXPECTED_HELPERS);
 
 function* sourceFiles(path) {

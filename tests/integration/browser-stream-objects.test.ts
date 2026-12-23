@@ -25,7 +25,7 @@ import { EventEmitter } from 'node:events';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -119,11 +119,12 @@ function getBundledRunner(): string {
     target: 'node24',
     external: ['@exodus/bytes/*', 'esbuild', 'isolated-vm', 'ws', 'undici'],
   });
-  // Beside the bundle that reads it, as every host serves it (ADR-0630).
-  copyFileSync(
-    join(repo, 'packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'),
-    join(bundledRunnerDir, 'node-crypto.wasm'),
-  );
+  // Beside the bundle that reads them, as every host serves them (ADR-0640).
+  for (const file of ['node-crypto/generated/node-crypto.wasm', 'zlib-engine/generated/zlib.wasm'])
+    copyFileSync(
+      join(repo, 'packages/runtime-js/src', file),
+      join(bundledRunnerDir, basename(file)),
+    );
   return bundledRunnerPath;
 }
 
@@ -145,6 +146,8 @@ const PROMOTED = new Set([
   'child.process.stderr (same-realm)',
   'fs.ReadStream',
   'fs.WriteStream',
+  'crypto.Hash',
+  'crypto.Hmac',
 ]);
 
 const INPROC_OTHERS: Readonly<
@@ -162,16 +165,13 @@ const INPROC_OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/stream-core-node-sources',
   },
-  // Hash and Hmac lack Node's Transform interface. Both throw on pipe.
-  // Duplex.from(pair) recurses on the non-stream without an argument name,
-  // so Node's own ERR_INVALID_ARG_TYPE constructor raises ERR_INTERNAL_ASSERTION.
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hmac': {
     entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],
