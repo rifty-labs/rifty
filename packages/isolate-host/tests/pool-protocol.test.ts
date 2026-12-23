@@ -140,13 +140,15 @@ describe('call-addressed frames from a hostile worker (ADR-0563 §3)', () => {
     'a worker that has exited but whose channel is still open takes no new call',
     async () => {
       writeFileSync(LEDGER, '');
-      // The first call answers, then its worker exits while a grandchild keeps fd 3 open for 3 s:
-      // 'exit' has fired, 'close' has not.
+      // The first call ends and leaves, then its worker, idle, exits while a grandchild keeps
+      // fd 3 open for 3 s: 'exit' has fired, 'close' has not.
       const { value } = await consumer(
         `await settle(runCode(${JSON.stringify(
-          'f(2, call, [0]); import("node:child_process").then(({ spawn }) => { spawn("sleep", ["3"], { stdio: ["ignore", "ignore", "ignore", 3], detached: true }).unref(); setTimeout(() => process.exit(0), 50) })',
+          'f(2, call, [0]); f(8, call, []); import("node:child_process").then(({ spawn }) => { spawn("sleep", ["3"], { stdio: ["ignore", "ignore", "ignore", 3], detached: true }).unref(); setTimeout(() => process.exit(0), 50) })',
         )}, { timeoutMs: 10000 }));
-       await sleep(400);
+       // The consumer reaps the worker and hears its 'exit' in one step: from then on its pid is free.
+       const pid = Number(readFileSync(${JSON.stringify(LEDGER)}, 'utf8').split(' ')[0]);
+       await until(() => { try { process.kill(pid, 0); return undefined; } catch { return true; } });
        const t0 = now();
        const next = await settle(runCode(${JSON.stringify('setTimeout(() => f(2, call, [0]), 100)')}, { timeoutMs: 10000 }));
        out({ next, ms: now() - t0 });`,
