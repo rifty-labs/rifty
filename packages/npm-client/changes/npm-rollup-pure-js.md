@@ -1,0 +1,1 @@
+- Fix: rollup 2 and 3 install, and with them Vite 3 and 4 and other tools built on them. They are plain JavaScript, but the installer refused every rollup outside `^4.0.0` because its replacement for rollup's native code was proven only there. A version without native builds now installs as published; a later major that has them is still refused by name.

@@ -128,6 +128,11 @@ async function readText(vfs: MemoryVfs, path: string): Promise<string> {
 }
 
 const REAL_ROLLUP_NATIVE = 'throw new Error("REAL-NATIVE-SENTINEL");';
+/** No published version yet; like every rollup since 4 it names its native builds. */
+const rollup5 = () =>
+  makeEntry('rollup', '5.0.0', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE }, undefined, {
+    '@rollup/rollup-linux-x64-gnu': '5.0.0',
+  });
 const requireFromRegistry = createRequire(
   new URL('../../../tools/shadow-registry/package.json', import.meta.url),
 );
@@ -229,6 +234,32 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(await vfs.exists('/proj/node_modules/@rollup/wasm-node/package.json')).toBe(true);
     expect(lines).toContain('npm: rollup@4.62.2 internals patched from shadow registry');
   });
+
+  // The optional dependencies are the registry's: rollup is plain JavaScript before 4.0.0.
+  it.each(['2.80.0', '3.0.0', '3.29.5'])(
+    'installs rollup %s as published: it has no native build to replace',
+    async (version) => {
+      const entries = db(
+        ['rollup', await cliEntry('rollup', version, {}, 'rollup', { fsevents: '~2.3.2' })],
+        ['host', await makeEntry('host', '1.0.0', { rollup: version })],
+      );
+      const installed = async (dependencies: Record<string, string>, vfs?: MemoryVfs) => {
+        const run = await installFixture(entries, dependencies, vfs);
+        expect(Object.keys(run.result.lockfile.packages).sort()).toEqual(
+          ['', 'node_modules/host', 'node_modules/rollup'].filter(
+            (path) => path !== 'node_modules/host' || dependencies.host,
+          ),
+        );
+        expect(await readText(run.vfs, '/proj/node_modules/rollup/dist/native.js')).toBe(
+          REAL_ROLLUP_NATIVE,
+        );
+        return run.vfs;
+      };
+      await installed({ rollup: version });
+      const project = await installed({ host: '1.0.0' });
+      await installed({ host: '1.0.0' }, project);
+    },
+  );
 
   it('[fault: provenance-lie / sibling-drift] keeps auto-only metadata truthful across replay and restores ordinary lock demand', async () => {
     const entries = await claimDb('rollup', { helper: '1.0.0' });
@@ -407,12 +438,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
   it('throws NotImplementedError for a rollup version outside the proven shim range', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const registry = new FakeRegistry(
-      db([
-        'rollup',
-        await makeEntry('rollup', '5.0.0', {}, { 'dist/native.js': REAL_ROLLUP_NATIVE }),
-      ]),
-    );
+    const registry = new FakeRegistry(db(['rollup', await rollup5()]));
     await expect(
       install('root', '1.0.0', { rollup: '5.0.0' }, { vfs, cwd: '/proj', registry }),
     ).rejects.toMatchObject({
@@ -425,12 +451,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const stable = await makeEntry('stable', '1.0.0');
-    const unsupported = await makeEntry(
-      'rollup',
-      '5.0.0',
-      {},
-      { 'dist/native.js': REAL_ROLLUP_NATIVE },
-    );
+    const unsupported = await rollup5();
     const registry = new FakeRegistry(db(['stable', stable], ['rollup', unsupported]));
     await install('root', '1.0.0', { stable: '1.0.0' }, { vfs, cwd: '/proj', registry });
     const lockfile = JSON.parse(await readText(vfs, '/proj/package-lock.json')) as {
@@ -439,6 +460,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         {
           version: string;
           dependencies?: Record<string, string>;
+          optionalDependencies?: Record<string, string>;
           resolved?: string;
           integrity?: string;
         }
@@ -450,6 +472,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     lockfile.packages['node_modules/rollup'] = {
       version: '5.0.0',
       dependencies: {},
+      optionalDependencies: unsupported.manifest.optionalDependencies,
       resolved: unsupported.manifest.dist.tarball,
       integrity: await computeIntegrity(unsupported.tarball),
     };
@@ -492,12 +515,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       }),
     );
     const optionalRoot = await makeEntry('optional-root', '1.0.0', { rollup: '5.0.0' });
-    const unsupported = await makeEntry(
-      'rollup',
-      '5.0.0',
-      {},
-      { 'dist/native.js': REAL_ROLLUP_NATIVE },
-    );
+    const unsupported = await rollup5();
     const lockfile: Lockfile = {
       name: 'root',
       version: '1.0.0',
@@ -579,12 +597,7 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
       rollup: '5.0.0',
     });
     const bar = await makeEntry('bar', '2.0.0');
-    const unsupported = await makeEntry(
-      'rollup',
-      '5.0.0',
-      {},
-      { 'dist/native.js': REAL_ROLLUP_NATIVE },
-    );
+    const unsupported = await rollup5();
     const optionalIntegrity = await computeIntegrity(optionalRoot.tarball);
     const lockfile: Lockfile = {
       name: 'root',
