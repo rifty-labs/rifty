@@ -1,0 +1,1 @@
+- The pid of a child still starting is free once its parent has ended: `ProcessManager.signal(pid, null)`, and so `process.kill(pid, 0)`, answer `'ESRCH'`. Before, without cross-origin isolation, the reservation stayed for the session and the answer was `'ok'`.

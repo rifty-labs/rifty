@@ -356,7 +356,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     channel.port2.close();
   });
 
-  it('reports the end of a host-managed Worker as its realm gone, with what ran below', async () => {
+  it('reports the end of a host-managed Worker as its realm gone, not as a settle', async () => {
     const calls: Array<{ method: string; payload: unknown }> = [];
     publishJsonKernelSyncApi({
       call(method, payload) {
@@ -1549,6 +1549,40 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     expect(manager.hasPendingRemoteProcess(childPid)).toBe(false);
     expect(manager.list()).toEqual([]);
   });
+
+  it.each(['process.peer-death', 'process.settle'] as const)(
+    'frees the PID of a child still starting when its parent ends by %s',
+    async (method) => {
+      const manager = new ProcessManager();
+      const worker = new BoundaryWorker();
+      setWorkerFactoryForTests(() => worker);
+      const owner = manager.spawnWorker('node', { ...workerSpec('node'), serve: true });
+      installProcessFederation(manager);
+      const init = initOf(worker);
+      const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+      const reserve = async (ppid: number): Promise<number> => {
+        const payload = { command: 'node', ppid, cwd: '/workspace' };
+        return Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      };
+      const parent = await reserve(owner.pid);
+      await callProcessRpc(caller, 'process.commit', { pid: parent });
+      const starting = await reserve(parent);
+      const sibling = await reserve(owner.pid);
+      expect(manager.signal(starting, null)).toBe('ok');
+
+      // The parent's realm is gone: nobody is left to commit or abort.
+      const end =
+        method === 'process.settle'
+          ? { pid: parent, code: null, signal: 'SIGKILL' }
+          : { pid: parent, message: 'realm gone' };
+      expect((await callProcessRpc(caller, method, end)).ok).toBe(true);
+
+      expect(manager.signal(starting, null)).toBe('ESRCH');
+      expect((await callProcessRpc(caller, 'process.commit', { pid: starting })).ok).toBe(false);
+      expect(manager.signal(sibling, null)).toBe('ok');
+      owner.kill();
+    },
+  );
 
   it('returns a whole old or whole replacement table when snapshot races restart', async () => {
     const manager = new ProcessManager();
