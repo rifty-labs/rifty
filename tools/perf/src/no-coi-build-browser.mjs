@@ -18,7 +18,7 @@ function realmOf({ type, title }) {
 }
 
 /** A browser-level CDP socket: `send(method, params, sessionId)`; each event to `onEvent`. */
-async function connect(url, onEvent) {
+export async function connect(url, onEvent) {
   const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;

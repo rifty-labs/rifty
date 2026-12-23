@@ -21,5 +21,6 @@ byte-equal to the first build (one repeat).
 
 ## Question
 
-Should the packed proof pack what publish packs (run the notices step after its build, or build
-through `build:libs`), and should it leave the checkout's `dist` as it found it?
+1. Should the packed proof's tarballs hold what the published ones hold (`THIRD_PARTY_NOTICES.md`
+   included)?
+2. Should `test:client-bundles` leave the checkout's `dist` as it found it?

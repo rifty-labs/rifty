@@ -313,15 +313,8 @@ async function takePairs({ base, head, storage, out }) {
       uptimeBefore: uptime(),
       runs: Object.fromEntries(SIDES.map((side) => [side, []])),
     };
-    try {
-      for (let run = 0; run < PLAN.runsPerSide; run++) {
-        for (const side of SIDES) pair.runs[side].push(await boot(side));
-      }
-    } catch (error) {
-      // The series ends here without a verdict; the runs of the broken pair stay in the record.
-      record.ended = { pair, error: String(error) };
-      save();
-      throw error;
+    for (let run = 0; run < PLAN.runsPerSide; run++) {
+      for (const side of SIDES) pair.runs[side].push(await boot(side));
     }
     Object.assign(pair, { loadAfter: loadavg()[0], uptimeAfter: uptime() }, valuesOf(pair.runs));
     pair.quiet = isQuiet(pair);

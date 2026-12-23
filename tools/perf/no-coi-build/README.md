@@ -50,7 +50,7 @@ the first pair and after the last: a series whose hashes differ is void. Keep th
 reboot does not delete it (not `/tmp`).
 
 **Boot** takes ~130 ms on memory in `pairs` (PR #1008's smoke, quiet pairs; under Playwright ~90 memory,
-~147 OPFS: PR #997's series), and a run strays from its side's median of 5 by −9 to +11 ms (10th–90th
+~149 OPFS: PR #997's series), and a run strays from its side's median of 5 by −9 to +11 ms (10th–90th
 percentile): a single run cannot resolve 5%. It is decided by boot pairs:
 
 ```sh
@@ -72,12 +72,13 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
   browser-level CDP (`Target.*`), and the page reports ready in its title: no load re-parses for a
   stack (PR #1008's probe, same binary: 0 of 8 loads per storage, 8 of 8 under Playwright).
 - The launch. Both sides of a pair launch the same way; the absolute times are this launch's, not
-  Playwright's and not a user's. Chrome for Testing applies Chromium's testing field-trial config by
-  default, branded Chrome does not (Chromium `testing/variations/README.md`); Playwright turns it off
-  (`--disable-field-trial-config`), this launch does not. The launch adds time inside the measured
-  window (memory, no pair quiet: base median 137.6 ms, 110.1 with `--disable-field-trial-config`,
-  81.5 under Playwright); while that time does not grow with the code, 1.05 here lets through
-  ~6.9 ms where under Playwright it let through ~4.1.
+  Playwright's and not a user's. `--disable-field-trial-config`: Chrome for Testing applies
+  Chromium's test-only field-trial config by default and branded Chrome does not (Chromium
+  `testing/variations/README.md`); a branded Chrome's server-delivered trials are not reproduced
+  either. The launch still adds time inside the measured window (memory, unquiet: base median
+  110.1 ms, 137.6 without the switch, 81.5 under Playwright; PR #1008's A/B); while that time does
+  not grow with the code, 1.05 here lets through ~5.5 ms where under Playwright it let through
+  ~4.1. Not established whether the overhead is additive.
 - Quiet: load1 ≤ 4 before and after the pair, `uptime` recorded. Before a pair the command waits at
   most 5 min for load1 ≤ 3.5. A pair that is not quiet is kept in the record and not counted.
 - The readings give head/base and base2/base quartiles side by side: a control far from 1 says the
@@ -88,9 +89,9 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
 - The record (`--out`, written after every pair): the plan, each tree's commit and hashes, every pair
   with its loads, `uptime` and runs, the readings at each checkpoint, the verdict (`not slower`,
   `fail`, `undecided` at the cap, `void`) once the hashes after the last pair are taken, `more pairs`
-  before. A run that fails (no ready mark in 120 s, a page error or crash, a server failure) ends the
-  series without a verdict, the broken pair's runs under `ended`; the series is taken again from its
-  first pair, under a new `--out`. The command ends with its tables.
+  before. A run that fails (no ready mark in 120 s, an error opening the sandbox, a crash, a server
+  failure) ends the series without a verdict, the pairs before it in the record; the series is
+  taken again from its first pair, under a new `--out`. The command ends with its tables.
 
 **Apply, install and build** keep ordinary pairs, which the tool does not take: a pair is
 `pnpm bench:no-coi-build run --runs 1 --out <file>` in the base tree, then in the head tree; per
