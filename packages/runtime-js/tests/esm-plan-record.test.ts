@@ -1,6 +1,6 @@
 /**
  * ADR-0631: a plan that crossed a store as text renders what the transform returns, over every
- * module the transform golden covers (reference bodies included), rows with guard edits, and pnpm 11.5.2's two large bundles
+ * module the transform golden covers (reference bodies included), rows with Function-routing edits, and pnpm 11.5.2's two large bundles
  * (`tests/node_modules/pnpm`, the version the epic runs). Both top-level-await markings.
  */
 import { readFileSync } from 'node:fs';
@@ -16,16 +16,22 @@ import {
 } from '../src/module-loader/esm-ast.ts';
 import { decodeEsmPlanRecord, encodeEsmPlanRecord } from '../src/module-loader/esm-plan-record.ts';
 import { ROWS } from '../src/module-loader/esm-unsettled-report-rows.test-fixture.ts';
-import { collectEsmFunctionRoutingEdits } from '../src/module-loader/esm.ts';
+import { collectRoutingEdits } from '../src/module-loader/function-construct-sites.ts';
 import { REFERENCE_BODIES, REFERENCE_IMPORTS } from './fixtures/esm-reference-bodies.ts';
 
 const PNPM_DIST = '../../../tests/node_modules/pnpm/dist/';
 
-/** Global writes by computed key: the routing guard's own edits (producer 1). */
+/** `Function` sites the loader routes: the routing pass's own edits (producer 1). */
 const GUARDED = [
-  "const k = 'a' + 1; globalThis[k] = 1; global[k + 'b'] = 2; export { k };",
-  'export const f = (o, key) => { globalThis[key] = o; Reflect.set(globalThis, key, o); };',
+  "export const f = new Function('return 1');",
+  "const F = globalThis.Function; export const g = (b) => Function('a', b) ?? F;",
 ];
+
+/** The loader's routing pass (`cachedTransformEsm`). */
+const route = (source: string, program: unknown, functionConstructor: string) =>
+  /\bFunction\b/.test(source)
+    ? collectRoutingEdits(program, { functionConstructor, sloppy: false })
+    : [];
 
 function modules(): Map<string, string> {
   const out = new Map<string, string>();
@@ -49,7 +55,6 @@ function modules(): Map<string, string> {
 
 function roundTrip(source: string, id: string, mark: boolean): void {
   let plan: EsmTransformPlan | undefined;
-  let globalKeyCheck = '';
   let functionHelper = '';
   // Every module here transforms: a throw is a red, never a skipped row.
   const direct = transformEsm(
@@ -57,16 +62,15 @@ function roundTrip(source: string, id: string, mark: boolean): void {
     id,
     mark,
     (program, names) => {
-      globalKeyCheck = names.unique('__riftyGlobalKey');
       functionHelper = names.sameLength('Function'.length);
-      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+      return route(source, program, functionHelper);
     },
     (planned) => {
       plan = planned;
     },
   );
   if (plan === undefined) throw new Error(`${id}: no plan`);
-  const record = { plan, globalKeyCheck, functionHelper };
+  const record = { plan, functionHelper };
   const back = decodeEsmPlanRecord(encodeEsmPlanRecord(record));
   expect(back, id).toStrictEqual(record);
   expect(renderEsmTransform(source, (back as typeof record).plan), id).toStrictEqual(direct);
@@ -74,17 +78,11 @@ function roundTrip(source: string, id: string, mark: boolean): void {
 
 describe('ESM plan record (ADR-0631)', () => {
   const all = modules();
-  it('covers guard edits and pnpm', () => {
+  it('covers Function-routing edits and pnpm', () => {
     let guarded = 0;
     for (const id of ['/guarded/0.mjs', '/guarded/1.mjs']) {
       transformEsm(all.get(id) as string, id, true, (program, names) => {
-        const edits = collectEsmFunctionRoutingEdits(
-          all.get(id) as string,
-          program,
-          id,
-          names.unique('__riftyGlobalKey'),
-          names.sameLength(8),
-        );
+        const edits = route(all.get(id) as string, program, names.sameLength(8));
         guarded += edits.length;
         return edits;
       });
@@ -107,7 +105,6 @@ describe('ESM plan record (ADR-0631)', () => {
     const good = JSON.parse(
       encodeEsmPlanRecord({
         plan: plan as EsmTransformPlan,
-        globalKeyCheck: 'k',
         functionHelper: 'f',
       }),
     ) as unknown[];
@@ -115,7 +112,7 @@ describe('ESM plan record (ADR-0631)', () => {
       'not json',
       '{}',
       '[]',
-      [...good.slice(0, 8)],
+      [...good.slice(0, 7)],
       [[[], [], []], ...good.slice(1)],
       [[[[0, 1]], [], [], []], ...good.slice(1)],
       [[[[-1, 1, 'x']], [], [], []], ...good.slice(1)],
@@ -124,7 +121,7 @@ describe('ESM plan record (ADR-0631)', () => {
       [...good.slice(0, 2), 'yes', ...good.slice(3)],
       [...good.slice(0, 3), [[], [], [], [], [], []], ...good.slice(4)],
       [...good.slice(0, 6), ['a'], ...good.slice(7)],
-      [...good.slice(0, 8), 3],
+      [...good.slice(0, 7), 3],
     ];
     for (const variant of variants)
       expect(

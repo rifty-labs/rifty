@@ -12,7 +12,6 @@ import type { EsmEdit } from './esm-edits.ts';
 /** `PreparedEsmTransform` without the rendered body. */
 export interface EsmPlanRecord {
   readonly plan: EsmTransformPlan;
-  readonly globalKeyCheck: string;
   readonly functionHelper: string;
 }
 
@@ -70,7 +69,6 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
     plan.instantiationBody,
     plan.needsGeneratorInstantiation,
     HELPER_KEYS.map((key) => plan.helpers[key]),
-    record.globalKeyCheck,
     record.functionHelper,
   ]);
 }
@@ -118,8 +116,8 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
   } catch {
     return null;
   }
-  if (!isArray(value) || value.length !== 9) return null;
-  const [rawProducers, rawImports, tla, rawLinked, instantiation, generator, rawHelpers, key, fn] =
+  if (!isArray(value) || value.length !== 8) return null;
+  const [rawProducers, rawImports, tla, rawLinked, instantiation, generator, rawHelpers, fn] =
     value as unknown[];
   if (!isArray(rawProducers) || rawProducers.length !== 4) return null;
   const producers: EsmEdit[][] = [];
@@ -136,7 +134,6 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
     typeof tla !== 'boolean' ||
     typeof generator !== 'boolean' ||
     !isString(instantiation) ||
-    !isString(key) ||
     !isString(fn) ||
     !isArray(rawLinked) ||
     rawLinked.length !== 7
@@ -195,7 +192,6 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
       needsGeneratorInstantiation: generator,
       helpers,
     },
-    globalKeyCheck: key,
     functionHelper: fn,
   };
 }

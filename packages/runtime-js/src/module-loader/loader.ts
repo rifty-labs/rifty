@@ -22,7 +22,7 @@ import {
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
-  rewriteDynamicImports,
+  rewriteCjsSource,
   usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -38,7 +38,7 @@ import {
 } from './esm-job.ts';
 import type { EsmTransformStore } from './esm-transform-store.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
-import { collectEsmFunctionRoutingEdits } from './esm.ts';
+import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
@@ -188,6 +188,8 @@ function installNodeEvalCjsBindings(
     });
   }
 }
+
+const functionToken = /\bFunction\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -354,17 +356,12 @@ function createModuleLoaderCore(
     if (stored !== undefined) {
       try {
         const transformed = renderEsmTransform(source, stored.plan);
-        prepared = {
-          transformed,
-          globalKeyCheck: stored.globalKeyCheck,
-          functionHelper: stored.functionHelper,
-        };
+        prepared = { transformed, functionHelper: stored.functionHelper };
       } catch {
         // A stored plan that does not render over this source is a miss.
       }
     }
     if (prepared === undefined) {
-      let globalKeyCheck = '';
       let functionHelper = '';
       let plan: EsmTransformPlan | undefined;
       const transformed = transformEsm(
@@ -372,28 +369,21 @@ function createModuleLoaderCore(
         id,
         markTopLevelAwaits,
         (program, helperNames) => {
-          globalKeyCheck = helperNames.unique('__riftyGlobalKey');
           functionHelper = helperNames.sameLength('Function'.length);
-          return collectEsmFunctionRoutingEdits(
-            source,
-            program,
-            id,
-            globalKeyCheck,
-            functionHelper,
-          );
+          if (!functionToken.test(source)) return [];
+          return collectRoutingEdits(program, {
+            functionConstructor: functionHelper,
+            sloppy: false,
+          });
         },
         transformStore &&
           ((planned) => {
             plan = planned;
           }),
       );
-      prepared = { transformed, globalKeyCheck, functionHelper };
+      prepared = { transformed, functionHelper };
       if (plan !== undefined)
-        transformStore?.put(id, source, markTopLevelAwaits, {
-          plan,
-          globalKeyCheck,
-          functionHelper,
-        });
+        transformStore?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
     }
     esmAstCache.set(id, { source, prepared });
     return prepared;
@@ -532,8 +522,11 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = (specifier: string): string =>
-      resolver.resolve(specifier, { fromFile: from, esm: false }).id;
+    req.resolve = (specifier: string): string => {
+      const { id } = resolver.resolve(specifier, { fromFile: from, esm: false });
+      // Node answers a builtin's request as written; only the resolver's own ids are prefixed.
+      return id === `node:${specifier}` ? specifier : id;
+    };
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
@@ -653,7 +646,7 @@ function createModuleLoaderCore(
       let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
       if (imports && compiler === undefined) {
-        text = rewriteDynamicImports(source, filename, NODE_EVAL_IMPORT);
+        text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
         if (text !== source)
           objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
             value: createDynamicImport(filename, deps),

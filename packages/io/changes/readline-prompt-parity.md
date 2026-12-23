@@ -1,2 +1,0 @@
-- `nodeEventsShared(id)` hands Node's own `internal/events/symbols` and `abort_listener` to other generated sets, so `events.on` recognises their `kFirstEventParam`. `Primordials` types `StringPrototypeCodePointAt`.
-- On Chromium 108 `primordials.ArrayPrototypeToSorted` is the spec's copy (`LengthOfArrayLike`, holes as `undefined`, intrinsics captured before guest code) sorted by the native `sort` (a floor read, as `Symbol.dispose`); native engines keep their own. Node's readline loads there.

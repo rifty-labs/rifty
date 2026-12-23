@@ -1,1 +1,0 @@
-- What boots a no-COI owner (`./internal/runtime-worker-boot`, the child transport, group hooks) and twin substitution import io's `internal/primitives`, not its root: Node's stream stack is not evaluated before the program (ADR-0620). Streams, pipes, stdio unchanged.

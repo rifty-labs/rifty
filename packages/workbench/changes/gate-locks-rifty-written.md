@@ -1,1 +1,0 @@
-- README: a tarball download failure in the shadow cold-cache refusal names the tarball URL (`Failed to fetch tarball <url>: 404`).

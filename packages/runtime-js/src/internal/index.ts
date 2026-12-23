@@ -137,6 +137,7 @@ export {
   decodeEsmStorePut,
   encodeEsmStorePut,
 } from '../module-loader/esm-transform-store.ts';
+export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,

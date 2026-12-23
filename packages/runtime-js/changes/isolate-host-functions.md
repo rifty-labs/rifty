@@ -1,1 +1,0 @@
-- `module.isBuiltin`, `builtinModules` and `require('node:<name>')` never name an embedder's own module (a name with `:`, `rifty:host`); `require`, `import` and `import()` reach it as a builtin. Internal: `maskSource`, `proxyIdentity`, `installedProxyIdentity`.

@@ -45,6 +45,7 @@ import {
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
+import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { installConsole } from '../../../packages/runtime-js/src/repl/console.ts';
 import {
   CaseDeadline,
@@ -1644,6 +1645,8 @@ export async function runInRiftyInCurrentRealm(
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
 
+    // As every realm rifty runs guests in (ADR-0641); a case that replaces `Function` restores it.
+    installRealmFunction();
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
     const loader =

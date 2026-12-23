@@ -1,6 +1,7 @@
 import { NotImplementedError, unpooledCopy, unpooledFromString } from '@riftydev/io';
 import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
+import { cryptoCiphers } from './crypto-ciphers.ts';
 import { constants } from './crypto-constants.ts';
 import { cryptoKeys, secretKeyBytes, timingSafeEqual } from './crypto-keys.ts';
 import { cryptoProvider } from './crypto-provider.ts';
@@ -391,10 +392,6 @@ export function getHashes(): string[] {
   return ['sha1', 'sha256', 'md5', 'sha384', 'sha512'];
 }
 
-export function getCiphers(): string[] {
-  return [];
-}
-
 export { constants };
 
 const cryptoModule = {
@@ -409,12 +406,12 @@ const cryptoModule = {
   randomUUID,
   getRandomValues,
   getHashes,
-  getCiphers,
   ...cryptoProvider,
   webcrypto: platformCrypto,
   subtle: platformCrypto?.subtle,
   timingSafeEqual,
   ...cryptoKeys,
+  ...cryptoCiphers,
   Hash,
   Hmac,
 };
