@@ -124,8 +124,8 @@ class Search {
       if (this.ended) return;
     }
     this.pruned = false;
-    // As it was before the walk changes what is in it: `-delete` moves its mtime.
-    if (depthFirst && file.kind === 'd' && !this.reporting(file.shown, file.stat)) return;
+    // A directory as it was before anything here changes what is in it: that moves its mtime.
+    if (file.kind === 'd' && !this.reporting(file.shown, file.stat)) return;
     if (!depthFirst && depth >= minDepth) await this.holds(expression, file);
     if (file.kind === 'd' && depth < maxDepth && !this.pruned && !this.ended) {
       for (const child of this.reporting(file.shown, () => this.entries(file, depth)) ?? []) {

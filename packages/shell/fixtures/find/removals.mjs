@@ -14,6 +14,8 @@ export const entries = {
   't/new': [9000, NEW],
   't/old0': [0, OLD],
   't/new0': [0, NEW],
+  't/é': [1, OLD],
+  't/a b': [1, NEW],
   't/old.e': [null, OLD],
   't/new.e': [null, NEW],
   't/lold': ['old.oo', OLD],
@@ -40,7 +42,7 @@ export const entries = {
 };
 
 // Not `t/lout/` itself: `rm -rf link/` is rm's matter (`backlog/shell/rm-recursive-link-slash`).
-const STARTS = ['t', 't -mindepth 1', 't/lout/ -mindepth 1', 't/lnew old.d'];
+const STARTS = ['t', 't -mindepth 1 -maxdepth 1', 't/lout/ -mindepth 1', 't/lnew old.d'];
 const TYPES = ['', '-type f', '-type d', '-type l'];
 const TESTS = [
   '',
@@ -54,11 +56,18 @@ const TESTS = [
   '-size -8',
   '-size +8',
   '-name old*',
+  '-name *[![:alnum:].]*',
   '-path */old.*/*',
   '-mtime +7 -empty',
   '( -empty -o -mtime +7 )',
 ];
-const PRUNES = ['', '-name keep -prune -o', '-path */new.o* -prune -o'];
+/** What comes before the tests; the last one empties a directory, or changes its time, first. */
+const BEFORE = [
+  '',
+  '-name keep -prune -o',
+  '-path */new.o* -prune -o',
+  '-exec rm -rf {}/old {}/new.e ;',
+];
 /** [before the tests, after them]. */
 const ACTIONS = [
   ['', '-delete'],
@@ -70,15 +79,15 @@ const ACTIONS = [
 ];
 /** Every argument list, as words with one space between. */
 export const lists = STARTS.flatMap((start) =>
-  PRUNES.flatMap((prune) =>
+  BEFORE.flatMap((before) =>
     TYPES.flatMap((type) =>
       TESTS.flatMap((test) =>
         (test === '' ? [''] : ['', '!']).flatMap((not) =>
           ACTIONS
-            // `-prune` with `-delete` needs a `-depth`; without `-prune` that is `-delete` alone.
-            .filter(([depth, action]) => action !== '-delete' || (depth === '') === (prune === ''))
+            // `-prune` with `-delete` needs a `-depth`; with nothing before, that is `-delete` alone.
+            .filter(([depth, action]) => action !== '-delete' || (depth === '') === (before === ''))
             .map(([depth, action]) =>
-              [start, depth, prune, type, not, test, action].filter(Boolean).join(' '),
+              [start, depth, before, type, not, test, action].filter(Boolean).join(' '),
             ),
         ),
       ),

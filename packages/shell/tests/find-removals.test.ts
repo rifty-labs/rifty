@@ -53,7 +53,8 @@ const stores: ReadonlyArray<readonly [string, () => FsSync]> = [
 /** The lists by start path and action: what a failure is called. */
 const groups = new Map<string, number[]>();
 for (const [i, list] of lists.entries()) {
-  const [start, action] = [/^\S+/u.exec(list)![0], /-(?:delete|exec .*)$/u.exec(list)![0]];
+  const start = list.slice(0, list.indexOf(' '));
+  const action = list.slice(Math.max(list.lastIndexOf('-delete'), list.lastIndexOf('-exec')));
   const name = `${start} … ${action}`;
   groups.set(name, [...(groups.get(name) ?? []), i]);
 }

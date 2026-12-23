@@ -127,6 +127,20 @@ describe('what find leaves out is refused by name before any effect', () => {
   }
 });
 
+// By hand from GNU: a recorded row cannot hold an age to the millisecond.
+it('-mtime -1 takes a second more than a day', async () => {
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const { fs, sh } = shell();
+  for (const [name, age] of Object.entries({ in: 86_400_999, out: 86_401_000 })) {
+    fs.writeFileSync(`/t/d/void/${name}`, new Uint8Array(1));
+    fs.utimes(`/t/d/void/${name}`, now - age, now - age);
+  }
+  const got = await sh.run('find d/void -type f -mtime -1');
+  vi.restoreAllMocks();
+  expect(got.stdout).toBe('d/void/in\n');
+});
+
 it('files come sorted by name, each before what is in it', async () => {
   const { stdout } = await shell().sh.run('find d -maxdepth 2 -not -name ".git*"');
   expect(stdout.split('\n')).toEqual(

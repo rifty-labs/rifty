@@ -1,14 +1,36 @@
-/** glibc's `fnmatch(3)` without flags, as grep's `--include` uses it: `*` takes a `/` too. */
+/**
+ * glibc's `fnmatch(3)` without flags, as grep's `--include` uses it: `*` takes a `/` too. What does
+ * not match by characters is tried by bytes: `?` and `[!a-z]` take half of an `é` as well.
+ */
 
 import { type CharTest, type RegexNode, charClass } from './_posix-regex.ts';
 import { lineMatcher } from './_regex-match.ts';
+import { enc } from './_shared.ts';
 
 const lower = (c: number): number => String.fromCodePoint(c).toLowerCase().codePointAt(0)!;
 
+/** The UTF-8 bytes of `text`, each as one character. */
+const bytesOf = (text: string): string =>
+  Array.from(enc.encode(text), (byte) => String.fromCharCode(byte)).join('');
+
 /** Whether a whole name matches `glob`. */
 export function fnmatch(glob: string, ignoreCase = false): (name: string) => boolean {
+  const byCharacter = matcher(glob, ignoreCase, false);
+  let byByte: ((name: string) => boolean) | undefined;
+  return (name) => {
+    // In an ASCII name the two are one.
+    if (byCharacter(name)) return true;
+    if (!/[^\0-\x7f]/u.test(name)) return false;
+    byByte ??= matcher(bytesOf(glob), ignoreCase, true);
+    return byByte(bytesOf(name));
+  };
+}
+
+/** `bytes`: the characters are bytes; one above ASCII is in no class and has no case. */
+function matcher(glob: string, ignoreCase: boolean, bytes: boolean): (name: string) => boolean {
   const chars = [...glob];
-  const cased = ignoreCase ? lower : (c: number): number => c;
+  const known = (c: number): boolean => !bytes || c < 0x80;
+  const cased = (c: number): number => (ignoreCase && known(c) ? lower(c) : c);
   const code = (char: string): number => cased(char.codePointAt(0)!);
   const items: RegexNode[] = [{ kind: 'assert', what: 'line-start' }];
   const char = (test: CharTest) => items.push({ kind: 'char', test });
@@ -24,7 +46,7 @@ export function fnmatch(glob: string, ignoreCase = false): (name: string) => boo
       if (quoted === undefined) return () => false;
       plain(quoted);
     } else if (c === '[') {
-      const set = readSet(chars, i + 1, cased);
+      const set = readSet(chars, i + 1, cased, known);
       if (set === null) plain('[');
       else {
         char((x) => set.has(x) !== set.negate);
@@ -49,6 +71,7 @@ function readSet(
   chars: readonly string[],
   from: number,
   cased: (c: number) => number,
+  known: CharTest,
 ): CharSet | null {
   const code = (char: string): number => cased(char.codePointAt(0)!);
   const negate = chars[from] === '!' || chars[from] === '^';
@@ -66,7 +89,9 @@ function readSet(
       const name = chars.slice(i + 1, close).join('');
       if (close !== -1) {
         i = close + 2;
-        return type === ':' ? (charClass(name) ?? 'unknown') : code(name);
+        if (type !== ':') return code(name);
+        const test = charClass(name);
+        return test ? (c) => known(c) && test(c) : 'unknown';
       }
     }
     return c === undefined ? null : code(c);

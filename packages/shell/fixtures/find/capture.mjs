@@ -93,6 +93,12 @@ const rows = [
     d -name *[[:upper:]]
     d -name [![:nope:]]*
     d -name [a[:nope:]]*
+    d -name ??.ts
+    d -name *[![:alnum:].]*
+    d -name [[:alpha:]][[:alpha:]].ts
+    d -name [!é]*.ts
+    d -name [!é][!é].ts
+    d -path *[^a-zA-Z/.]*
     d -name [[:nope:]a]*
     d -path d/s/
     ./d -path ./d/s/ -prune -o -name c.ts -print
@@ -238,6 +244,10 @@ const rows = [
     d/s/t/../../../d -delete
     d/ld/.. -maxdepth 1 -name ld -delete , -name void -delete
     d -newer extra/ -delete
+    d -mindepth 1 -maxdepth 1 -type d -exec rm -f {}/c.ts ; -mtime -1 -exec rm -rf {} ;
+    d -mindepth 1 -type d -exec rm -f {}/c.ts ; -mtime +7 -exec rm -rf {} +
+    d -mindepth 1 -type d -exec rm -f {}/c.ts ; ! -newer d/a.ts -print
+    d -type f ! -name *[![:alnum:]_.-]* -delete
     d -size 0 -delete
     d/node_modules -mtime +7 -delete
     d -mindepth 1 -mtime +7 -delete
