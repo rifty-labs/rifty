@@ -42,6 +42,7 @@ import {
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
 import { isStampedTreeDamage } from './install-stamp.ts';
+import { npmConfigGet, parseNpmConfigGet } from './npm-config-get.ts';
 
 /**
  * Signature of `@riftydev/npm-client.install`. Inlined so tests stub it without
@@ -192,20 +193,22 @@ function npmPrefixInvocation(
   };
 }
 
-async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
+async function nearestNpmPrefix(
+  vfs: Vfs,
+  cwd: string,
+  refusesWorkspaces: (isPrefix: boolean) => boolean = () => true,
+): Promise<string> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
-    if (hasPackageJson) await rejectNpmWorkspacesAt(vfs, candidate);
-    if (
+    const isPrefix =
       nearest === null &&
-      (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
-    ) {
-      nearest = candidate;
-    }
+      (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')));
+    if (hasPackageJson && refusesWorkspaces(isPrefix)) await rejectNpmWorkspacesAt(vfs, candidate);
+    if (isPrefix) nearest = candidate;
     if (candidate === '/') return nearest ?? original;
     const separator = candidate.lastIndexOf('/');
     candidate = separator <= 0 ? '/' : candidate.slice(0, separator);
@@ -294,6 +297,28 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
     if (invocation === null) return 1;
     const { args } = invocation;
     const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
+    const configGet = parseNpmConfigGet(args);
+    if (configGet !== null) {
+      // npm's project is the workspace root itself, or with `--no-workspaces` a member of it.
+      const project = invocation.explicitPrefix
+        ? mapped.cwd
+        : await nearestNpmPrefix(
+            deps.vfs,
+            mapped.cwd,
+            (isPrefix) => !isPrefix && !configGet.noWorkspaces,
+          );
+      const { env, fileSystem } = invocation.context;
+      const userNpmrc = `${env.HOME ?? ''}/.npmrc`;
+      const projectNpmrc = `${project === '/' ? '' : project}/.npmrc`;
+      const npmrcs = [
+        fileSystem?.existsSync(userNpmrc)
+          ? new TextDecoder().decode(fileSystem.readFileBytesSync(userNpmrc))
+          : '',
+        (await deps.vfs.exists(projectNpmrc)) ? await deps.vfs.readFileText(projectNpmrc) : '',
+      ];
+      mapped.stdout.write(`${npmConfigGet(configGet.keys, env, npmrcs)}\n`);
+      return 0;
+    }
     if (invocation.explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
     const ctx = invocation.explicitPrefix
       ? mapped
@@ -342,6 +367,7 @@ const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm start', summary: 'run the "start" script' },
   { usage: 'npm stop', summary: 'run the "stop" script' },
   { usage: 'npm restart', summary: 'run the "restart" script' },
+  { usage: 'npm config get <key>', summary: 'print a config value (short form: npm get)' },
   { usage: 'npm help', summary: 'show this help' },
 ];
 

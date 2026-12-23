@@ -10,7 +10,7 @@ import { fetchHost } from '@riftydev/io/internal/primitives';
  */
 import { type Fetcher, RegistryClient, getRegistryBaseUrl } from '@riftydev/npm-client';
 
-const UPSTREAM_PREFIX = 'https://registry.npmjs.org';
+export const NPM_PUBLIC_REGISTRY = 'https://registry.npmjs.org';
 
 interface ProxiedRegistryFetchOptions {
   readonly proxyPrefix?: string;
@@ -31,8 +31,8 @@ export function proxiedRegistryFetch(options: ProxiedRegistryFetchOptions = {}):
   const fetcher = options.fetcher ?? fetchHost;
 
   return async (url: string, init?: RequestInit) => {
-    const rewritten = url.startsWith(UPSTREAM_PREFIX)
-      ? proxyPrefix + url.slice(UPSTREAM_PREFIX.length)
+    const rewritten = url.startsWith(NPM_PUBLIC_REGISTRY)
+      ? proxyPrefix + url.slice(NPM_PUBLIC_REGISTRY.length)
       : url;
     return fetcher(rewritten, init);
   };
