@@ -169,3 +169,32 @@ it('a refed interval survives an unrefed same-delay timeout', () => {
   // Host order differs (runtime-js/timeout-host-order), but the second tick must run.
   expect(run(implementation)).toBe('1\n2\n');
 }, 30_000);
+
+it('an interval deducts no more than the time its callback took, across a clock millisecond', () => {
+  // Real clock, real host timers. Each tick starts just before a millisecond boundary and its
+  // callback ends just after: two truncated readings differ by 1 there. The delay asked of the
+  // host is read, never changed.
+  const source = `const host = globalThis.setTimeout, clock = () => performance.now(), short = [];
+let asked, ticks = 0;
+globalThis.setTimeout = (fire, delay, ...args) => {
+  asked = delay;
+  return host((...a) => {
+    while (clock() % 1 < 0.9);
+    const before = clock();
+    fire(...a);
+    if (ticks < 20 && asked < 10 - (clock() - before)) short.push(asked);
+  }, delay, ...args);
+};
+const { setInterval, clearInterval } = await import(${JSON.stringify(implementation)});
+const interval = setInterval(() => {
+  const ms = Math.trunc(clock());
+  while (Math.trunc(clock()) === ms);
+  if (++ticks === 20) { clearInterval(interval); console.log(JSON.stringify(short)); }
+}, 10);`;
+  const result = execFileSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '--eval', source],
+    { encoding: 'utf8', timeout: 10_000 },
+  );
+  expect(JSON.parse(result)).toEqual([]);
+}, 30_000);

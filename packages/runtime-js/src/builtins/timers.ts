@@ -30,6 +30,7 @@ const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const now = performance.now.bind(performance);
 const max = Math.max;
+const ceil = Math.ceil;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
 const { SymbolDispose: dispose, MathTrunc: trunc } = primordials;
@@ -210,9 +211,10 @@ class Timeout {
     if (this.#retired) return;
     const revive = this.#raw === null;
     this.#disarm();
-    const time = trunc(now());
-    const stamp = start ?? time;
-    const delay = zero ? 0 : max(1, ms + stamp - time);
+    const time = now();
+    const from = start ?? time;
+    // Subtract, then round up: two readings truncated apart can differ by 1 ms too many.
+    const delay = zero ? 0 : max(1, ceil(ms - (time - from)));
     const raw = hostSetTimeout(scope.dispatch, delay, this);
     this.#raw = raw;
     scope.armed.add(this);
@@ -225,7 +227,7 @@ class Timeout {
       this._destroyed = false;
     }
     this._idlePrev = this._idleNext = new TimersList(ms);
-    this._idleStart = stamp;
+    this._idleStart = trunc(from);
   }
 
   static {
@@ -286,7 +288,7 @@ class Timeout {
           if (timer.#raw === undefined) destroy(timer);
           return;
         }
-        const start = timer._repeat ? trunc(now()) : undefined;
+        const start = timer._repeat ? now() : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
         try {
