@@ -144,6 +144,14 @@ export class WorkerInput {
     return read;
   }
 
+  /** The blocked reader left before any byte came: the source keeps its bytes. */
+  withdraw(): void {
+    const read = this.#read;
+    this.#read = null;
+    read?.resolve(new Uint8Array());
+    this.#demand();
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;

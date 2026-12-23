@@ -10,12 +10,11 @@ import {
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { NODE_PROCESS_IDENTITY, installRuntimeJsFsHandlers } from '@riftydev/runtime-js/internal';
 import {
-  type InstallRuntimeJsExecSyncOptions,
+  type StartSyncNode,
   installRuntimeJsExecSyncHandler,
 } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
 import { guestRootsLayout, resolveGuestPath } from '../workers/guest-layout.ts';
 import {
   type OwnerChildAdmissionReservation,
@@ -24,29 +23,15 @@ import {
   projectOwnerChildRuntimeBindings,
 } from '../workers/owner-child-admission.ts';
 
-interface OwnerSyncRuntimeExecOptions {
-  readonly getVfs?: () => FsSync;
-  readonly runWorker?: NonNullable<InstallRuntimeJsExecSyncOptions['runWorker']>;
-}
-
-/** Serve one authoritative VFS to child fs calls and recursive node execution. */
+/** Serve one authoritative VFS and synchronous children to the Workers this realm starts. */
 export function installOwnerSyncRuntimeHandlers(
   dispatcher: SyncRpcDispatcher,
   getVfs: () => FsSync,
   mutationGuard?: VfsMutationGuard,
-  execSync: OwnerSyncRuntimeExecOptions = {},
+  startNode?: StartSyncNode,
 ): void {
-  const getExecSyncVfs = execSync.getVfs ?? getVfs;
   installRuntimeJsFsHandlers(dispatcher, getVfs, mutationGuard);
-  installRuntimeJsExecSyncHandler(
-    dispatcher,
-    (path) => {
-      // A script path through a link (`node_modules/.bin/x`) is read at its target (ADR-0596).
-      const vfs = linkView(getExecSyncVfs());
-      return vfs.existsSync(path) ? vfs.readFileBytesSync(path) : null;
-    },
-    execSync.runWorker === undefined ? {} : { runWorker: execSync.runWorker },
-  );
+  installRuntimeJsExecSyncHandler(dispatcher, startNode);
 }
 
 function inheritedNodeRequest(raw: unknown) {

@@ -158,9 +158,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
-    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
-      getVfs: () => syncMirror(),
-    });
+    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
   }
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);

@@ -1,6 +1,6 @@
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import type { KernelStdioInputReader, KernelSyncApi } from './shared-globals.ts';
-import { WorkerInput } from './worker-stdin.ts';
+import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
 
 const METHOD = 'kernel.stdin';
 interface InputBinding {
@@ -55,6 +55,38 @@ export function registerWorkerInput(
   };
   inputs.set(context, binding);
   return binding;
+}
+
+/**
+ * fd 0 of a caller blocked on its ring, for the child it waits for: read on the child's demand, the
+ * rest stays. `null`: the caller closed it.
+ */
+export function borrowWorkerInput(
+  caller: SyncRpcCallerContext,
+): {
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+  release(): void;
+} | null {
+  const input = inputs.get(caller)?.input;
+  if (input === undefined) return null;
+  const release = input.lend(() => {});
+  return {
+    release,
+    async read(signal, length) {
+      if (signal?.aborted) return null;
+      const withdraw = (): void => input.withdraw();
+      signal?.addEventListener('abort', withdraw, { once: true });
+      try {
+        const bytes = await input.read(
+          Math.min(length ?? Number.POSITIVE_INFINITY, WORKER_INPUT_CAPACITY),
+          true,
+        );
+        return bytes?.length ? bytes : null;
+      } finally {
+        signal?.removeEventListener('abort', withdraw);
+      }
+    },
+  };
 }
 
 export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {

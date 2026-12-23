@@ -24,6 +24,7 @@ import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-executi
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
 import { parseShInvocation } from './sh-invocation.ts';
+import type { ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -41,6 +42,8 @@ export type {
 
 export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
+  /** Where the realm's writes need admission (the Workbench owner's): as the terminal shell's. */
+  readonly writes?: () => Pick<ShellOptions, 'mutationGuard' | 'assertPortablePaths'>;
 }
 
 /** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
@@ -77,18 +80,21 @@ function shellProgram(
   argv0: string | undefined,
   options: ShellChildCommandOptions,
 ) {
-  const { fileSystem, externalNpx, assertCommand } = options;
+  const { fileSystem, externalNpx, assertCommand, writes } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line === undefined) {
       io.stderr.write('sh: 0: -c requires an argument\n');
       return { code: 2, signal: null };
     }
     const { Shell } = await import('./shell.ts');
+    const admission = writes?.();
     const shell = new Shell({
       cwd: io.cwd,
       env: { ...io.env },
       // Always named: git has no filesystem in a child's realm otherwise.
       fileSystem: fileSystem?.() ?? syncMirror(),
+      mutationGuard: admission?.mutationGuard,
+      assertPortablePaths: admission?.assertPortablePaths,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
