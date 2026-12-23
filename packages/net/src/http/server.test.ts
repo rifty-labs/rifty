@@ -993,6 +993,34 @@ it('a raw server that replied by write() still hears the rest of the upload', as
   await new Promise((resolve) => server.close(resolve));
 });
 
+it.each([
+  { by: 'end()', whole: (res: ServerResponse) => res.end('whole'), heard: [] },
+  {
+    by: 'its Content-Length',
+    whole: (res: ServerResponse) => res.writeHead(200, { 'Content-Length': 5 }).write('whole'),
+    heard: ['aborted', 'ECONNRESET', 'complete false'],
+  },
+])('an upload its client left at an answer whole by $by is cut', async ({ whole, heard }) => {
+  const events: string[] = [];
+  const server = createServer((req, res) => {
+    req.on('data', () => {});
+    for (const event of ['aborted', 'end']) req.on(event, () => events.push(event));
+    req.on('error', (error) => events.push(String((error as NodeJS.ErrnoException).code)));
+    req.on('close', () => events.push(`complete ${req.complete}`));
+    whole(res);
+  }).listen(0);
+  const { port } = server.address() as { port: number };
+  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const left = new Promise((resolve) => req.on('close', resolve));
+  req.on('response', (res) => (res as IncomingMessageFromFetch).resume());
+  req.on('error', () => {});
+  req.write('part');
+  await left;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(events).toEqual(heard);
+  await new Promise((resolve) => server.close(resolve));
+});
+
 it.each([200, 404])(
   'HEAD %i without a length: its client leaves a pooled connection',
   async (status) => {

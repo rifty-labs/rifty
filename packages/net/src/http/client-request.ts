@@ -289,7 +289,7 @@ export class ClientRequest extends EventEmitter {
       );
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
-    socket.onWritableEnd(() => this.#closeBody());
+    socket.onWritableEnd(() => this.#failBody());
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     this.#minted = socket;
     this.#tls = tls;
@@ -695,7 +695,7 @@ export class ClientRequest extends EventEmitter {
     this.#bodyController?.close();
   }
 
-  /** The socket is destroyed: the body the transport reads breaks off. */
+  /** The socket ended or was destroyed before the request did: the body the transport reads breaks off. */
   #failBody(): void {
     if (this.#bodyClosed) return;
     this.#bodyClosed = true;
