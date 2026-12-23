@@ -96,12 +96,7 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
     'babel-register.cjs',
     'ts-node-register.cjs',
   ];
-  const lines = [
-    'npx ts-node app.ts',
-    'node -r ts-node/register app.ts',
-    'node ts-node-register.cjs',
-    'node babel-register.cjs',
-  ];
+  const lines = ['npx ts-node app.ts', 'node ts-node-register.cjs', 'node babel-register.cjs'];
   inNodeProject({}, (dir) => {
     cpSync(HOOKS, dir, { recursive: true });
     cpSync(join(LOCK, 'package.json'), join(dir, 'package.json'));

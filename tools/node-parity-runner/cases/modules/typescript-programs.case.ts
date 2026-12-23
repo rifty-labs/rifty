@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /** `node file.ts`: programs, workers and forks written in TypeScript, and what a refused one prints. */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 24,
+  expectedPhysicalWorkers: 25,
   cwd: '/project',
   setup: {
     files: {
@@ -42,6 +42,11 @@ const c: ParityCase = {
       'project/m/cli.ts':
         "#!/usr/bin/env node\nconst n: number = 3;\nexport {};\nconsole.log('cli', n);\n",
       'project/linked.cts': 'exports.n = 1 as number;\n',
+      'project/leaf.js': 'exports.before = 1;\n',
+      'project/of-leaf.cjs': "module.exports = require('./leaf.js');\n",
+      // The names of a CommonJS file go with its `require.cache` entry.
+      'project/evict.cjs':
+        "import('./of-leaf.cjs').then(() => {\n  delete require.cache[require.resolve('./leaf.js')];\n  require('node:fs').writeFileSync(__dirname + '/leaf.js', 'exports.after = 2;');\n  return import('./leaf.js');\n}).then((m) => console.log('evicted', m.after, m.default.after));\n",
       'project/rewrite.cjs':
         "require('node:fs').writeFileSync(__dirname + '/linked.cts', 'exports.n = 2 as number;');\n",
       'project/linked.mjs':
@@ -63,7 +68,8 @@ const run = (args) => new Promise((resolve) => {
   const programs = [['plain.ts'], ['entry.ts'], ['req.cjs'], ['imp.mjs'], ['m/main.ts'], ['m/main.js'], ['a.mts'], ['a.cts'],
     ['args.ts', 'x', '--y'], ['api.ts'], ['enum.ts'], ['m/enum.ts'], ['bad.ts'], ['noext.mts'], ['throws.ts'], ['m/view.tsx'],
     ['node_modules/p/index.ts'], ['worker.ts'], ['worker.cts'], ['fork.cts'],
-    ['-r', './hook.cjs', 'enum.ts'], ['-r', './hook.cjs', 'entry.ts'], ['m/cli.ts'], ['linked.mjs']];
+    ['-r', './hook.cjs', 'enum.ts'], ['-r', './hook.cjs', 'entry.ts'], ['m/cli.ts'], ['linked.mjs'],
+    ['evict.cjs']];
   for (const args of programs) {
     const [code, out, err] = await run(args);
     console.log(args.join(' '), code);

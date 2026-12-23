@@ -54,14 +54,18 @@ export function createCjsInteropAuthority(options: {
   const importJobs = new Map<string, CjsImportJob>();
   const primedNamespaces = new Map<string, Record<string, unknown>>();
   const builtinIds = new Set<string>();
-  /** As Node: one read of a module's names, whichever text (a `.ts` as written or stripped) came first. */
-  const lexCache = new Map<string, CjsStaticExports>();
+  const lexCache = new Map<
+    string,
+    { readonly resolved: ResolvedModule; readonly result: CjsStaticExports }
+  >();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
-    if (hit) return hit;
+    // As Node: a `.ts` read as written and then stripped (or the reverse) keeps the names it has.
+    const other = hit?.resolved.typescript !== resolved.typescript;
+    if (hit && (other || hit.resolved.source === resolved.source)) return hit.result;
     const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, result);
+    lexCache.set(resolved.id, { resolved, result });
     return result;
   }
 
