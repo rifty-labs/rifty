@@ -116,15 +116,18 @@ const pair = (c) => { c.send(1); c.send(2); };
 })();
 `;
 
-/** Worker routes: the channel's end is read before the pipes close. Their order against 'close' varies. */
+/** Worker routes: the channel's end is read before the pipes'. Their order against 'close' varies. */
 export const KILLED_PIPE = `
-  await run('listens', async (c) => {
-    c.once('message', () => c.kill());
-    const closed = new Promise((resolve) => c.once('close', resolve));
-    c.stdout.once('close', () => {
-      console.log('pipe', c.connected);
-      if (c.connected) c.disconnect();
-      closed.then(() => console.log('finished'));
-    });
-  }, 'reader.cjs');
+  for (const mode of ['listens', 'replies']) for (const event of ['end', 'close']) {
+    await run(mode, async (c) => {
+      if (mode === 'listens') c.once('message', () => c.kill());
+      else c.send('exit');
+      const closed = new Promise((resolve) => c.once('close', resolve));
+      c.stdout.once(event, () => {
+        console.log(event, c.connected);
+        if (c.connected) c.disconnect();
+        closed.then(() => console.log('finished'));
+      });
+    }, 'reader.cjs');
+  }
 `;

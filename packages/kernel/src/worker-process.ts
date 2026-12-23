@@ -660,8 +660,9 @@ export function startWorkerProcess(
               );
       attempt(() => manager.retireOwnerDescendants(record, reason));
       attempt(() => this._closeOutputPorts());
-      attempt(() => this._signalEof());
+      // The channel ends ahead of the pipes: a listener of their 'end' sees it closed.
       attempt(() => this._closeControl());
+      attempt(() => this._signalEof());
       if (outcome.kind === 'peererror') {
         attempt(() => this.emit('peererror', outcome.error));
         this._retireAndScheduleTerminalClose(

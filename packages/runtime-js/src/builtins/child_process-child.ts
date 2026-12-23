@@ -321,7 +321,7 @@ export class ChildProcess extends EventEmitter {
       };
       handle.on('message', receive);
       this.inboundIpc.on('parentMessage', receive);
-      // A kill ends it inside the call: read once that returned, before the pipes close.
+      // A kill ends it inside the call: read once that returned, still ahead of the pipes' end.
       handle.on('disconnect', () => tick(() => this.finishIpc()));
     }
   }
