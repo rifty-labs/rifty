@@ -120,9 +120,10 @@ interface Scope {
 }
 
 /**
- * A body the engine takes no rewrite of. A top-level function shares its name with a `var`, another or a
- * parameter: no block holds both, or sets the parameter. `for (await using a = x;;)`: V8 13.6 crashes on some programs with
- * one, on more with a rewritten one.
+ * A body no block can hold. A top-level function shares its name with a `var`, a parameter, another
+ * function (in a block too: Annex B) or what `eval` may declare. Or a place the engine suspends in that takes
+ * no insertion: `await using a = x, b = y`, where `y` throws, and `for (await using a = x;;)`, some of
+ * which crash V8 13.6.
  */
 function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[] = []): boolean {
   const names = new Set<string>();
@@ -153,15 +154,23 @@ function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[]
     if (!value || typeof value !== 'object') return false;
     if (Array.isArray(value)) return value.some(search);
     const node = value as Node;
+    if (node.type === 'FunctionDeclaration') return binds(node.id as Node);
     if (typeof node.type === 'string' && /Function|^Class/.test(node.type)) return false;
     if (node.type === 'ForStatement' && (node.init as Node | null)?.kind === 'await using')
       return true;
-    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
-      if ((node.declarations as Node[]).some((d) => binds(d.id as Node))) return true;
+    if (node.type === 'VariableDeclaration') {
+      const all = node.declarations as Node[];
+      if (node.kind === 'await using' && all.length > 1) return true;
+      if (node.kind === 'var' && all.some((d) => binds(d.id as Node))) return true;
+    }
+    if (names.size > 0 && node.type === 'CallExpression') {
+      const { type, name } = node.callee as Node;
+      if (type === 'Identifier' && name === 'eval') return true;
     }
     return Object.values(node).some(search);
   };
-  return params.some(binds) || search(body);
+  const nested = body.filter((node) => node.type !== 'FunctionDeclaration');
+  return params.some(binds) || search(nested);
 }
 
 /** V8's text for an operand that is not iterable: its forms for names, members, calls, literals. */

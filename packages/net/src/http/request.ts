@@ -259,8 +259,12 @@ async function pipeBodyStream(
     if (!target.destroyed) push(null);
   } catch (err) {
     if (!target.destroyed) {
-      const failure = hooks.failure ? hooks.failure(err) : (err as Error);
-      if (failure !== null) runInFrame(frame, target.destroy, target, [failure]);
+      const fail = (): void => {
+        const failure = hooks.failure ? hooks.failure(err) : (err as Error);
+        if (failure !== null) target.destroy(failure);
+      };
+      // A server hears of a lost connection in no store.
+      runInFrame(hooks.request ? null : frame, fail, undefined, []);
     }
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);

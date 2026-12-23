@@ -8,6 +8,7 @@ const c: ParityCase = {
   code: `
     const { AsyncLocalStorage } = require('node:async_hooks');
     const zlib = require('node:zlib');
+    const fs = require('node:fs');
     const S = new AsyncLocalStorage();
     const g = () => S.getStore() ?? '-';
     const seen = {};
@@ -17,6 +18,12 @@ const c: ParityCase = {
     S.run('a', () => { log.write('line'); log.flush(() => { (seen.flush ??= new Set()).add(g()); }); own.write(zlib.gzipSync('1')); broken.end('no gzip'); });
     S.run('b', () => { log.end('line'); own.end(zlib.gzipSync('2')); });
     S.run('c', () => zlib.gzip('x', () => { seen.gzip = [g()]; }));
+    for (const name of ['w1', 'w2']) fs.writeFileSync(name, '');
+    fs.mkdirSync('w3');
+    const watch = (owner, name) => S.run(owner, () => { const w = fs.watch(name, () => { (seen['watch ' + name] ??= new Set()).add(g()); }); over.push(new Promise((r) => w.on('change', () => setTimeout(() => { w.close(); r(); }, 1)))); return w; });
+    S.run('gone', () => fs.watch('w1', () => {})).close();
+    watch('one', 'w1'); watch('two', 'w2'); watch('three', 'w3');
+    setTimeout(() => S.run('writer', () => { fs.writeFileSync('w1', '1'); fs.writeFileSync('w2', '1'); fs.writeFileSync('w3/x', '1'); }), 20);
     Promise.all(over).then(() => { for (const [k, v] of Object.entries(seen).sort()) console.log(k, [...v].sort().join()); });
   `,
 };

@@ -64,12 +64,15 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store. Methods taken off the prototype before the first read of `AsyncLocalStorage` |
 | a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
 | a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
-| an HTTP client request | its creator, also on a socket another request opened | none |
-| an HTTP server's request | `listen()`, as in Node | an upgraded socket's data: no store |
-| a child process, a `Worker`, a zlib stream | the call that made it, whoever writes to it | none |
+| an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |
+| an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgraded socket's data, `'drain'` and a write callback after a full buffer: no store |
+| a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
+
+A form of the source where no insertion fits (`await using a = x, b = y`: `y` may throw; a body no block
+can hold) leaves the whole function unrewritten: no store after its `await`, as before this ADR.
 
 ## Alternatives
 

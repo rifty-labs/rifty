@@ -1,1 +1,1 @@
-- The callbacks of `http.get`/`http.request`, their response's events and a request queued by an agent keep the `AsyncLocalStorage` store of the request.
+- The callbacks of `http.get`/`http.request`, their response's events and a request queued by an agent keep the `AsyncLocalStorage` store of the request. The end of an exchange is told in that store too, whoever ends it.

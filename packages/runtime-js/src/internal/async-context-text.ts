@@ -30,7 +30,7 @@ const INSERTED = new RegExp(
     'ª\\.t\\((PromisePrototypeThen)\\)',
   ]
     .join('|')
-    .replace(/(?<!\\\.)\u00AA/g, '(?:ª|\\\\u00AA)+'),
+    .replace(/(\\\.)?\u00AA/g, (_, dot = '') => `${dot}(?:ª|\\\\u00AA)${dot ? '' : '+'}`),
   'g',
 );
 const { apply } = Reflect;

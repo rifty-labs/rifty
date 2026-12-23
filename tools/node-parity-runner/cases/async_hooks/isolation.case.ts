@@ -57,6 +57,7 @@ const c: ParityCase = {
       'await using': async () => { await 1; { await using a = res(), b = res(); await using c = res(); g(); } await 1; },
       'await using to the end': async () => { await 1; await using a = res(); },
       'await using, throw': async () => { await 1; await using a = res(fail); fail(); },
+      'await using, the second throws': async () => { await 1; try { await using a = res(), b = fail(); } catch {} { await using a = res(), b = 1; } },
       'for of await using': async () => { await 1; for (await using a of [res(), res()]) g(); for await (await using a of [res(), res()]) g(); },
       'for with await using': async () => { await 1; for (await using a = res(), i = null; ;) break; },
       'run': () => S.run('inner', () => { S.run('inner 2', g); }),
