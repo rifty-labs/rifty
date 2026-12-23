@@ -1,0 +1,8 @@
+{
+  "name": "e2e-debug-inspect",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "debug": "4.4.3"
+  }
+}
