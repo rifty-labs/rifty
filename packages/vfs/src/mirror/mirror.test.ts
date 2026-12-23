@@ -430,6 +430,30 @@ describe('one reader racing the owner inside a single call', () => {
     expect(client.readlinkSync(`${ROOT}/l`)).toBe('\uFEFFfile');
   });
 
+  it('a look that begins once a resync moved the version asks the owner until the snapshot is built', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(`${ROOT}/d/c`, new Uint8Array(10));
+    const { publisher, client } = mirrored(store, ROOT);
+    const add = Atomics.add;
+    const seen: Array<number | undefined> = [];
+    vi.spyOn(Atomics, 'add').mockImplementation(((
+      array: Int32Array,
+      index: number,
+      value: number,
+    ) => {
+      const before = add(array, index, value);
+      if (array.buffer === publisher.buffer && index === VER) {
+        seen.push(client.lstatSync(`${ROOT}/d/c`)?.size);
+      }
+      return before;
+    }) as typeof Atomics.add);
+    store.writeFileSync(`${ROOT}/d/c`, new Uint8Array(30));
+    publisher.resync();
+    vi.restoreAllMocks();
+    expect(seen).toEqual([undefined, 30]);
+  });
+
   it("a resync right after a reader's first version load: the new snapshot or the owner", () => {
     const store = new MemoryFsSync();
     store.mkdirSync(`${ROOT}/d`, { recursive: true });
@@ -745,13 +769,20 @@ it('a sibling of the root sharing its prefix is outside it', () => {
 it.each([
   ['a raw store', () => new MemoryFsSync()],
   ['a store that follows links', () => new LinkResolvingFsSync(new MemoryFsSync())],
-] as const)('a root that is a link is not covered (%s): readers ask the owner', (_kind, make) => {
-  const store = make();
-  store.mkdirSync('/t/d', { recursive: true });
-  store.symlinkSync('/t', '/l');
-  const { client } = mirrored(store, '/l');
-  for (const call of METADATA) expect(client[call]('/l/d'), call).toBeUndefined();
-});
+] as const)(
+  'a root that is or sits under a link is not covered (%s): readers ask the owner',
+  (_kind, make) => {
+    const store = make();
+    store.mkdirSync('/t/d', { recursive: true });
+    store.writeFileSync('/t/d/f', new Uint8Array(1));
+    store.symlinkSync('/t', '/l');
+    for (const root of ['/l', '/l/d']) {
+      const { client } = mirrored(store, root);
+      for (const call of METADATA)
+        expect(client[call]('/l/d/f'), `${root} ${call}`).toBeUndefined();
+    }
+  },
+);
 
 it('a stat number JSON writes as null (non-finite) reads back as null', () => {
   class Odd extends MemoryFsSync {

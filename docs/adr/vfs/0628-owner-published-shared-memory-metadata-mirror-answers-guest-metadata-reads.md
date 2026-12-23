@@ -30,7 +30,7 @@ Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply ri
 
 ~165 B per entry (node_modules-like tree, ≥ 100k entries, Node 24): 100k entries = 16.5 MB, ~400k at the limit → off. A reservation commits nothing (Node 24: sixteen 64 MiB reservations +0 MiB RSS; one grown to 64 MiB and touched +63). Why not 1 GiB: V8 accounts the reservation as external memory → more GC (Chromium, write generator: 4.15–4.38 s vs 3.6–3.8 without; 64 MiB: 3.73–3.79). A buffer never shrinks.
 
-Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a torn `readdir` walks at most `buffer words / 30` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
+Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a name, link target or template over 64k code units (`MAX_TEXT`); a torn `readdir` walks at most `buffer words / 30` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
 
 Cost: `cover`/`resync` is a full walk, readers on RPC meanwhile (Node 24, `MemoryFsSync`): 180 ms at 40k entries, 365 ms at 100k, 1.45 s at 400k.
 

@@ -264,7 +264,7 @@ export class ShmMirrorClient {
     return result.stat;
   }
 
-  /** One section: a write between an `exists` and a `stat` would split the answer. */
+  /** One section: a resync between an `exists` and a `stat` would split the answer. */
   statSyncOrNull(path: string): FsStat | null | undefined {
     const result = this.#statOf(path, true);
     if (result === undefined) return undefined;

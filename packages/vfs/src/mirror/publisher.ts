@@ -115,11 +115,13 @@ export class ShmMirrorPublisher {
     if (root === null) return;
     const store = this.#store;
     try {
-      for (let path = root; ; path = dirnameNormalized(path)) {
+      const stat = lstatOrNull(store, root);
+      if (stat?.isDirectory !== true) return;
+      for (let path = root; path !== '/'; ) {
+        path = dirnameNormalized(path);
         if (lstatOrNull(store, path)?.isDirectory !== true) return;
-        if (path === '/') break;
       }
-      writer.restart(root, store.lstatSync(root));
+      writer.restart(root, stat);
       this.#insertChildren(writer.root, root);
       writer.setState(true);
     } catch {
