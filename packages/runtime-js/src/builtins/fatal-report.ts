@@ -14,7 +14,7 @@
  */
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix } from '../internal/error-stack-hook.ts';
+import { cjsLineOnePrefix, moduleFileOf } from '../internal/error-stack-hook.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
@@ -141,12 +141,19 @@ function frameTail(line: string): string {
   return bare?.[2] ?? '';
 }
 
+/** A path with whitespace reads escaped in V8's text (`sourceURLOf`): the module's file instead. */
+function withFileName(line: string): string {
+  const url = FRAME.test(line) ? frameLocation(line)?.file : undefined;
+  const file = url?.includes('%') ? moduleFileOf(url) : undefined;
+  return url === undefined || file === undefined ? line : line.replace(url, () => file);
+}
+
 function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
   // A nested error's last frame may end in a comma before the next property
   // or ` {` before the error's own properties. Keep that suffix even if the frame goes.
-  const lines = stack.split('\n');
+  const lines = stack.split('\n').map(withFileName);
   const suffixes = lines.map((line) => (FRAME.test(line) ? frameTail(line) : ''));
   for (let i = 0; i < lines.length; i += 1) {
     const suffix = suffixes[i] as string;

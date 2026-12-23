@@ -22,7 +22,11 @@
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
-import { type ModuleFrames, projectTrace } from '../builtins/vm/callsite-projection.ts';
+import {
+  type ModuleFrames,
+  projectTrace,
+  sourceURLOf,
+} from '../builtins/vm/callsite-projection.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -80,18 +84,23 @@ export function installStackProjection(): boolean {
   return owner.installProjection();
 }
 
-/** Assigns `value` through this owner's accessor, when a sealed `Error` keeps it from being replaced. */
+/** Assigns `value` through this owner's accessor, when a sealed `Error` keeps it from being replaced; `false`: it did not take. */
 export function putBackStackHook(value: unknown): boolean {
   return owner.putBack(value);
 }
 
 /**
- * The frames of a module the loader compiles under `sourceURL` `url`: V8 gives an eval script no
- * file name. The accessor comes with the first source that can assign a hook; a frozen `Error`
- * keeps V8's CallSites.
+ * The frames of code compiled under `sourceURLOf(name)`: V8 gives an eval script no file name. The
+ * accessor comes with the first source that can assign a hook; a frozen `Error`, or a guest's own
+ * accessor there, keeps V8's CallSites.
  */
-export function nameModuleFrames(url: string, frames: ModuleFrames, source: string): void {
-  owner.nameModule(url, frames, source);
+export function nameModuleFrames(name: string, frames: ModuleFrames, source: string): void {
+  owner.nameModule(sourceURLOf(name), frames, source);
+}
+
+/** The file of the module whose frames read `url`; undefined when not compiled. */
+export function moduleFileOf(url: string): string | undefined {
+  return owner.modules(url)?.file;
 }
 
 /**
@@ -99,7 +108,7 @@ export function nameModuleFrames(url: string, frames: ModuleFrames, source: stri
  * report projects them back); undefined when not compiled.
  */
 export function cjsLineOnePrefix(filename: string): number | undefined {
-  return owner.modules(filename)?.lineOnePrefix;
+  return owner.modules(sourceURLOf(filename))?.lineOnePrefix;
 }
 
 function createOwner(): StackHookOwner {
@@ -119,7 +128,7 @@ function createOwner(): StackHookOwner {
   const RegExpPrototypeExec = RegExp.prototype.exec;
   const isFrozen = Object.isFrozen;
   /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] = …`; a source that only reads the slot keeps Node's data property. */
-  const ASSIGNS_HOOK = /prepareStackTrace['"`]?\s*\]?\s*=(?!=)/;
+  const ASSIGNS_HOOK = /prepareStackTrace['"`]?\s*\]?\s*(?:\?\?|\|\||&&)?=(?!=)/;
 
   /** By `sourceURL`: the last module compiled under it. */
   const moduleFrames = new Map<string, ModuleFrames>();
@@ -167,9 +176,17 @@ function createOwner(): StackHookOwner {
 
   const getPrepareStackTrace = (): unknown =>
     typeof assigned === 'function' ? wrapperFor(assigned as StackHook) : ErrorPrepareStackTrace;
-  const setPrepareStackTrace = (value: unknown): void => {
-    assigned = unwrap(value);
-  };
+  function setPrepareStackTrace(this: unknown, value: unknown): void {
+    // As a data property: an heir (`class X extends Error`) gets its own, a frozen `Error` keeps its value.
+    if (this !== ErrorCtor)
+      defineProperty(this as object, 'prepareStackTrace', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    else if (!isFrozen(ErrorCtor)) assigned = unwrap(value);
+  }
   const isAccessorInstalled = (): boolean =>
     getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get === getPrepareStackTrace;
 
@@ -230,15 +247,16 @@ function createOwner(): StackHookOwner {
     },
     installProjection,
     putBack(value) {
-      // Frozen: Node's slot is read-only then.
-      if (!isAccessorInstalled() || isFrozen(ErrorCtor)) return false;
-      setPrepareStackTrace(value);
-      return true;
+      if (!isAccessorInstalled()) return false;
+      ErrorCtor.prepareStackTrace = value;
+      return assigned === unwrap(value);
     },
     modules,
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);
-      if (apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) installProjection();
+      if (!apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) return;
+      // A guest's own accessor sees the assignment, as in Node.
+      if (!getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get) installProjection();
     },
   };
 }

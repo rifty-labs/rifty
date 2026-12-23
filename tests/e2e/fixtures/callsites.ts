@@ -23,8 +23,9 @@ module.exports = ({ tag }) => new Writable({
 });
 `,
   'cfg.ts': `import { join } from 'node:path';
+import who from './lib/who';
 enum Port { dev = 3000 }
-export default { port: Port.dev as number, out: join('a', 'b') };
+export default { port: Port.dev as number, out: join('a', 'b'), from: who() };
 `,
   'app.ts': `import cfg from './cfg';
 console.log('jiti app', cfg.port, process.argv.slice(2).join());
@@ -57,7 +58,7 @@ log('by name', { target: 'pino-pretty', options: { colorize: false } });
 export const CALLSITES_OUTPUT = `caller main.js main.js
 fresh true
 depd run() is gone true
-jiti {"port":3000,"out":"a/b"}
+jiti {"port":3000,"out":"a/b","from":["cfg.ts","cfg.ts"]}
 `;
 
 /** `npx jiti app.ts x`. */

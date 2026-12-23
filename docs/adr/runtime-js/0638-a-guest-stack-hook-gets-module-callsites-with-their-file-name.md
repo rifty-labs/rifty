@@ -21,10 +21,12 @@ cannot tell V8's read from a guest's.
 
 1. The loader records each module it compiles under its `sourceURL` (`nameModuleFrames`): the path,
    for an ES module its `file:` URL, and the CommonJS wrapper's line-1 columns. The fatal report
-   reads the same record.
-2. A source that holds `prepareStackTrace =` (or `['prepareStackTrace'] =`) installs ADR-0450's
-   accessor before it runs. A program without one, a reader of the slot included, keeps Node's
-   data property.
+   reads the same record. V8 drops a `sourceURL` with whitespace, so there it is percent-escaped
+   (`sourceURLOf`) and the record keeps the path. A host-realm `vm` script with a `filename` is
+   recorded too: jiti runs TypeScript through it.
+2. A source that holds `prepareStackTrace =` (`??=`, `||=`, `&&=`, `['prepareStackTrace'] =`)
+   installs ADR-0450's accessor before it runs. A program without that text keeps Node's data
+   property. A guest's own accessor in the slot stays: it must see the assignment.
 3. A guest hook then gets a projection of each frame of a recorded module: `getFileName()`,
    `getScriptNameOrSourceURL()`, `isEval()`, `getEvalOrigin()`, `getFunctionName()` (null for the
    wrapper and for a nameless function), and CommonJS columns. The rest is V8's CallSite.
@@ -48,6 +50,8 @@ cannot tell V8's read from a guest's.
   reader, `@cspotcode/source-map-support` (ts-node) at uninstall: it leaves its disabled hook, which
   delegates.
 - (-) A hook assigned by a computed name (`Error['prepare' + x]`) in a program with no other assignment
-  gets V8's CallSites. So does one put there with `Object.defineProperty`.
-- Guard: parity `modules/callsite-file-names`; node-file rows `stack-callsite-shape`,
+  gets V8's CallSites. So does one put there with `Object.defineProperty`, and every hook set after
+  it while the slot is a guest's accessor (`error-callsites`).
+- (-) The default text of a frame in a path with whitespace reads `my%20app` (before: no path at all).
+- Guard: parity `modules/callsite-file-names`, `modules/callsite-spaced-path-and-slot`; node-file rows `stack-callsite-shape`,
   `stack-guest-hooks` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.

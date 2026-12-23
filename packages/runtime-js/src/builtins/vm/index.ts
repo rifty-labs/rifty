@@ -11,9 +11,11 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { cjsLineOnePrefix, nameModuleFrames } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
+import { SCHEME, sourceURLOf } from './callsite-projection.ts';
 import { selectEngine } from './engine-config.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
 import {
@@ -343,7 +345,11 @@ function runScriptInThisContext(
   columnOffset: number,
 ): unknown {
   const sourceURL = hostScriptSourceURL(code, filename, lineOffset, columnOffset);
-  return runGlobalScript(sourceURL ? `${code}\n//# sourceURL=${sourceURL}` : code);
+  if (!sourceURL) return runGlobalScript(code);
+  // Offset scripts carry their own identity; a loaded module keeps its record under a shared name.
+  if (!sourceURL.startsWith(SCHEME) && cjsLineOnePrefix(sourceURL) === undefined)
+    nameModuleFrames(sourceURL, { file: sourceURL }, code);
+  return runGlobalScript(`${code}\n//# sourceURL=${sourceURLOf(sourceURL)}`);
 }
 
 const DONT_CONTEXTIFY = Symbol('vm_context_no_contextify');

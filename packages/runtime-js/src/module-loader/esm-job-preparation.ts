@@ -1,3 +1,4 @@
+import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { nameModuleFrames } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
@@ -141,7 +142,7 @@ function compileEsmFactory(
       functionHelper,
       helper.topLevelAwait,
       ...globals,
-      `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
+      `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${sourceURLOf(resolved.id)}`,
     ) as EsmFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);
@@ -188,7 +189,7 @@ function compileDirectEsmFactory(
 const ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody}
 ${transformed.body}
 })();
-//# sourceURL=${resolved.id}`,
+//# sourceURL=${sourceURLOf(resolved.id)}`,
     ) as EsmDirectFactory;
   } catch (error) {
     const message = (error as Error).message ?? String(error);

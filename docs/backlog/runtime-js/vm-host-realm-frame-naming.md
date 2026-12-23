@@ -37,6 +37,10 @@ null); `eval`/`new Function` inside an offset script show the encoded
 identity `rifty-vm://…` without position as eval origin (Node
 `eval at g (/virtual/nested.js:1:24)`, ADR-0450 §Divergences).
 
+Since ADR-0638 (2026-12-23) a stack hook reads Node's CallSites of a zero-offset script with a
+`filename`, and one with whitespace reads escaped in the text (`/virtual/a%20b.js`). Left: the
+text's `eval`, the omitted name, offset scripts and own `sourceURL`s.
+
 ## Next
 
 Owner runtime-js (vm). Trigger: a consumer parsing vm frames (source-map

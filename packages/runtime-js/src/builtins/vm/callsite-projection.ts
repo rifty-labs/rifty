@@ -66,6 +66,8 @@ const StringPrototypePadStart = String.prototype.padStart;
 const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
+const WHITESPACE = /\s/;
+const encodeURIComponentPrimordial = encodeURIComponent;
 
 /** A trace with every offset-identity CallSite, and every one of `modules`, handed out as its projection. */
 export function projectTrace(trace: unknown, modules?: ModulesByUrl): unknown {
@@ -242,6 +244,23 @@ function parseIdentity(url: unknown): ScriptIdentity | undefined {
     enclosingLineOffset: lineOffset,
     enclosingColumnOffset: columnOffset,
   };
+}
+
+/**
+ * The `sourceURL` of code compiled as `name`: V8 drops one with whitespace, so that is escaped
+ * (a line break would end the comment too).
+ */
+export function sourceURLOf(name: string): string {
+  if (apply(RegExpPrototypeExec, WHITESPACE, [name]) === null) return name;
+  let out = '';
+  for (let i = 0; i < name.length; i++) {
+    const char = name[i] as string;
+    out +=
+      apply(RegExpPrototypeExec, WHITESPACE, [char]) === null
+        ? char
+        : encodeURIComponentPrimordial(char);
+  }
+  return out;
 }
 
 // `sourceURL` values end at whitespace: keep [A-Za-z0-9._-],

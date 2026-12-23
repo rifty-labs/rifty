@@ -1,7 +1,7 @@
 import { isMarkedAsUntransferable } from '@riftydev/io';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
-import { putBackStackHook } from './error-stack-hook.ts';
+import { putBackStackHook, readPrepareStackTrace } from './error-stack-hook.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -79,9 +79,12 @@ export function captureNodeProcessGlobals(
   ]);
   const restoreIdentity = process && captureNodeProcessIdentity(process);
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
+  const stackHook = readPrepareStackTrace();
   return () => {
     let unrestored: string | null = null;
     const errors = restoreErrors();
+    // Sealed by an earlier process: the same accessor, this one's hook in it.
+    putBackStackHook(stackHook);
     const identity = restoreIdentity?.();
     const retire =
       errors.retire ||

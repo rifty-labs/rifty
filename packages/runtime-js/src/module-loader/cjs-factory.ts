@@ -1,3 +1,4 @@
+import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import { nameModuleFrames } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
@@ -40,7 +41,7 @@ export function compileCjsFactory(
   filename: string,
   childGlobal?: object,
 ): (...helperValues: unknown[]) => Factory {
-  const sourceURL = `\n//# sourceURL=${filename}`;
+  const sourceURL = `\n//# sourceURL=${sourceURLOf(filename)}`;
   // The source alone must be a function body (Node compileFunction): only
   // then are its braces its own, so no `}` of it can close the wrapper and
   // run a line outside it. The wrapper text is never part of this check.
@@ -53,23 +54,19 @@ export function compileCjsFactory(
   const wrapper = `${head}function(${NODE_WRAPPER}){`;
   const definition = `${wrapper}${body}\n}${tail}`;
   const prefix = `(function(${helpers.join(',')}){`;
-  const multiline = /[\r\n\u2028\u2029]/.test(filename);
-  const outer = (
-    multiline
-      ? new HostFunction(...helpers, `${definition}${sourceURL}`)
-      : indirectEval(`${prefix}${definition}})${sourceURL}`)
-  ) as (...helperValues: unknown[]) => Factory;
-  if (!multiline)
-    nameModuleFrames(
-      filename,
-      { file: filename, lineOnePrefix: prefix.length + wrapper.length },
-      source,
-    );
+  const outer = indirectEval(`${prefix}${definition}})${sourceURL}`) as (
+    ...helperValues: unknown[]
+  ) => Factory;
+  nameModuleFrames(
+    filename,
+    { file: filename, lineOnePrefix: prefix.length + wrapper.length },
+    source,
+  );
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)
       : outer(...helperValues);
-    if (!multiline) objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
+    objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
     return factory;
   };
 }
