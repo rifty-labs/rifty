@@ -11,6 +11,9 @@ let local = 0;
 let declined = 0;
 let listed = 0;
 let last = -1;
+// Ready once answering locally: the owner's writes (and a crossing to off) happen under a live reader.
+while (client.lstatSync('/r/c') === undefined);
+local++;
 parentPort?.postMessage('ready');
 while (Atomics.load(shared, 1) === 0 && errors.length < 5) {
   const written = Atomics.load(shared, 0);
