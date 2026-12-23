@@ -45,7 +45,7 @@ const REFUSED = [
  * realm has no TLS of its own: reading, writing or waiting for the handshake refuses by name.
  * Built when the module is first asked for: a host may bind its stream classes after this file.
  */
-export function createTlsClasses() {
+export function createTlsClasses(): Record<string, unknown> {
   class TLSSocket extends Duplex {
     readonly encrypted = true;
     readonly authorized = false;

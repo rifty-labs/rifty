@@ -78,7 +78,7 @@ export const dns = {
   },
 };
 
-export const createTls = () => ({
+export const createTls = (): Record<string, unknown> => ({
   createServer: notImpl('tls.createServer'),
   connect(...args: unknown[]) {
     if (!connectHttpTls) throw new NotImplementedError('tls.connect');
