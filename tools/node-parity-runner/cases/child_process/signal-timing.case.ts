@@ -30,8 +30,12 @@ const c: ParityCase = {
           });
         }
         setInterval(() => {}, 1000);
-        process.kill(process.pid, 'SIGINT');
-        if (process.argv[2] !== 'listener') writeFileSync('after.txt', 'main');
+        try {
+          process.kill(process.pid, 'SIGINT');
+        } finally {
+          process.stdout.write('finally;');
+          if (process.argv[2] !== 'listener') writeFileSync('after.txt', 'main');
+        }
       `,
       'project/exiting.js': `
         process.on('SIGTERM', () => require('node:fs').writeFileSync('after.txt', 'exiting'));
@@ -43,11 +47,14 @@ const c: ParityCase = {
         const other = () => {};
         process.on('SIGIOT', said);
         process.on('SIGPOLL', other);
-        process.on('SIGIO', said);
+        process.on('SIGIO', (...args) => {
+          said(...args);
+          setTimeout(() => process.exit(22), 100);
+        });
         process.off('SIGPOLL', other);
         try { process.on('SIGKILL', other); } catch (error) { said(error.syscall, error.code); }
         said('ready');
-        setTimeout(() => process.exit(22), 1000);
+        setInterval(() => {}, 1000);
       `,
       'project/live.js': `
         process.stdout.write('ready');
@@ -77,7 +84,7 @@ const c: ParityCase = {
       let out = '';
       child.stdout.on('data', (chunk) => {
         out += chunk;
-        act?.(child);
+        act?.(child, out);
       });
       child.on('close', (code, signal) => resolve([file, mode, out, code, signal].join()));
     });
@@ -88,10 +95,12 @@ const c: ParityCase = {
       ]) console.log(await run(file, String(mode)), 'wrote after', existsSync('after.txt'));
 
       // Two names of one signal; what a program ignores by default.
-      console.log(await run('names.js', 'x', (child) => {
-        if (events.length > 0) return;
-        for (const signal of ['SIGURG', 'SIGPIPE', 'SIGXFSZ', 'SIGABRT', 'SIGIO'])
-          events.push(child.kill(signal));
+      console.log(await run('names.js', 'x', (child, out) => {
+        // One at a time: Node may run two pending signals in either order.
+        const signals = out.includes('SIGIOT') ? ['SIGIO'] :
+          out.includes('ready') ? ['SIGURG', 'SIGPIPE', 'SIGXFSZ', 'SIGABRT'] : [];
+        if (events.includes(signals[0])) return;
+        for (const signal of signals) events.push(signal, child.kill(signal));
       }), events.splice(0).join());
 
       // Reaped by its 'exit' event; the event comes after the sender's own code.

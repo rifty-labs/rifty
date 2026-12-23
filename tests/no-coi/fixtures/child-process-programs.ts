@@ -215,6 +215,39 @@ const run = signal => {
 };
 run('SIGTERM');
 `,
+  // A process ends before its child: Node leaves an orphan to kill, rifty ends it too. The
+  // program doing it is a child itself: the root hears of all three by one route.
+  'ended-parent.cjs': `
+const { spawn } = require('node:child_process');
+const probe = (pid, signal) => { try { return process.kill(pid, signal); } catch (error) { return error.code; } };
+const run = how => {
+  const child = spawn(process.execPath, ['node_modules/helper/mid.cjs', how]);
+  let output = '';
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => {
+    output += chunk;
+    if (how !== 'exit' && output.includes('\\n')) child.kill(how);
+  });
+  child.on('close', (code, signal) => {
+    const orphan = Number.parseInt(output);
+    probe(orphan, 'SIGKILL');
+    setTimeout(() => {
+      console.log(how, code, signal, probe(orphan, 0));
+      if (how !== 'exit') run(how === 'SIGTERM' ? 'SIGKILL' : 'exit');
+    }, 500);
+  });
+};
+if (process.argv[2]) run('SIGTERM');
+else spawn(process.execPath, [__filename, 'nested']).stdout.pipe(process.stdout);
+`,
+  'node_modules/helper/mid.cjs': `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, [require('node:path').join(__dirname, 'deep.cjs'), '3']);
+child.stdout.once('data', chunk => {
+  process.stdout.write(chunk);
+  if (process.argv[2] === 'exit') process.exit(0);
+});
+`,
   'node_modules/helper/deep.cjs': `
 const { spawn } = require('node:child_process');
 const level = Number(process.argv[2]);

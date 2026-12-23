@@ -576,6 +576,26 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     owner.kill();
   });
 
+  it('lets go of the descendants of a remote process that settles: no one else reports them', () => {
+    // No-COI: every realm below the first reports to the root by the first one's route.
+    const manager = new ProcessManager();
+    setWorkerFactoryForTests(() => new BoundaryWorker());
+    const owner = manager.spawnWorker('node', workerSpec('node'));
+    const spawn = (ppid: number): number => {
+      const pid = manager.reserveRemoteProcess('node', ppid, '/workspace', owner.pid);
+      manager.commitRemoteProcess(pid, owner.pid);
+      return pid;
+    };
+    const child = spawn(owner.pid);
+    const sibling = spawn(owner.pid);
+    const deepest = spawn(spawn(child));
+
+    manager.settleRemoteProcess(child, owner.pid, 0, null);
+    expect(manager.signal(deepest, null)).toBe('ESRCH');
+    expect(manager.snapshot().map(({ pid }) => pid)).toEqual([1, owner.pid, sibling]);
+    owner.kill();
+  });
+
   it('returns false when a published remote PID has no physical Worker control route', () => {
     const manager = new ProcessManager();
     const owner = manager.spawn('same-realm-owner', liveUntilKilled);

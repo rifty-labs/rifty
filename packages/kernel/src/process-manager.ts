@@ -863,6 +863,12 @@ export class ProcessManager {
     record.signalCode = signal;
     record.terminationRequested = true;
     try {
+      // They ended with its realm, which reports no more.
+      this.retireOwnerDescendants(record, endedReason());
+    } catch (error) {
+      errors.push(error);
+    }
+    try {
       record.abortController.abort();
     } catch (error) {
       errors.push(error);
