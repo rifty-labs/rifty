@@ -11,6 +11,10 @@
  * hands every hook projected CallSites; the ADR-0136 window reads and writes
  * the slot through {@link readPrepareStackTrace} / {@link writePrepareStackTrace}.
  *
+ * A module whose source names `prepareStackTrace` installs the same accessor, so a
+ * guest hook gets the frames of loader-compiled modules as Node's: a file name, no
+ * `eval` ({@link nameModuleFrames}). The default text is not touched.
+ *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
  * is published, frozen, under a registry symbol and every later copy delegates
@@ -18,7 +22,7 @@
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
-import { projectTrace } from '../builtins/vm/callsite-projection.ts';
+import { type ModuleFrames, projectTrace } from '../builtins/vm/callsite-projection.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -28,6 +32,8 @@ interface StackHookOwner {
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
+  readonly nameModule: (url: string, frames: ModuleFrames, source: string) => void;
+  readonly modules: (url: string) => ModuleFrames | undefined;
 }
 
 const owner: StackHookOwner =
@@ -73,6 +79,23 @@ export function installStackProjection(): boolean {
   return owner.installProjection();
 }
 
+/**
+ * The frames of a module the loader compiles under `sourceURL` `url`: V8 gives an eval script no
+ * file name. The accessor comes with the first source that can assign a hook; a frozen `Error`
+ * keeps V8's CallSites.
+ */
+export function nameModuleFrames(url: string, frames: ModuleFrames, source: string): void {
+  owner.nameModule(url, frames, source);
+}
+
+/**
+ * How far line 1 columns of `filename`'s CJS factory frames sit right of the source (the fatal
+ * report projects them back); undefined when not compiled.
+ */
+export function cjsLineOnePrefix(filename: string): number | undefined {
+  return owner.modules(filename)?.lineOnePrefix;
+}
+
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
@@ -85,6 +108,14 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeGet = WeakMap.prototype.get;
   const WeakMapPrototypeHas = WeakMap.prototype.has;
   const WeakMapPrototypeSet = WeakMap.prototype.set;
+  const MapPrototypeGet = Map.prototype.get;
+  const MapPrototypeSet = Map.prototype.set;
+  const StringPrototypeIncludes = String.prototype.includes;
+
+  /** By `sourceURL`: the last module compiled under it. */
+  const moduleFrames = new Map<string, ModuleFrames>();
+  const modules = (url: string) =>
+    apply(MapPrototypeGet, moduleFrames, [url]) as ModuleFrames | undefined;
 
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
@@ -144,12 +175,27 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        return apply(hook, this, [error, projecting ? projectTrace(trace) : trace]);
+        return apply(hook, this, [error, projecting ? projectTrace(trace, modules) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
     }
     return wrapper;
+  }
+
+  function installProjection(): boolean {
+    if (isAccessorInstalled()) return true;
+    const current = unwrap(ErrorCtor.prepareStackTrace);
+    const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
+      configurable: true,
+      enumerable: false,
+      get: getPrepareStackTrace,
+      set: setPrepareStackTrace,
+    });
+    if (!installed) return false;
+    assigned = current;
+    projecting = true;
+    return true;
   }
 
   return {
@@ -173,19 +219,11 @@ function createOwner(): StackHookOwner {
       if (value === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else ErrorCtor.prepareStackTrace = value;
     },
-    installProjection() {
-      if (isAccessorInstalled()) return true;
-      const current = unwrap(ErrorCtor.prepareStackTrace);
-      const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
-        configurable: true,
-        enumerable: false,
-        get: getPrepareStackTrace,
-        set: setPrepareStackTrace,
-      });
-      if (!installed) return false;
-      assigned = current;
-      projecting = true;
-      return true;
+    installProjection,
+    modules,
+    nameModule(url, frames, source) {
+      apply(MapPrototypeSet, moduleFrames, [url, frames]);
+      if (apply(StringPrototypeIncludes, source, ['prepareStackTrace'])) installProjection();
     },
   };
 }

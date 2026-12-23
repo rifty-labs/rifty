@@ -2,8 +2,8 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
 import childProcess from '../builtins/child_process.ts';
 import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
+import { cjsLineOnePrefix } from '../internal/error-stack-hook.ts';
 import { readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { cjsLineOnePrefix } from './cjs-factory.ts';
 import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
 import '../builtins/index.ts';
 

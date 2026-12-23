@@ -1,0 +1,48 @@
+/**
+ * Packages that find the calling module through CallSites (ADR-0638).
+ * The output is Node v24.16.0's: `no-coi/no-coi-callsites.spec.ts` runs `main.js` in both.
+ * The tree: `tests/registry-locks/e2e-callsites`.
+ */
+export const CALLSITES_LOCK = 'e2e-callsites';
+
+export const CALLSITES_FILES: Readonly<Record<string, string>> = {
+  'lib/who.js': `const path = require('path');
+const caller = require('get-caller-file');
+const callsites = require('callsites');
+module.exports = () => [caller(), callsites()[1].getFileName()].map((file) => path.relative(process.cwd(), file));
+`,
+  'lib/counter.js': `module.exports = { n: 0 };
+`,
+  'lib/old.js': `const deprecate = require('depd')('app');
+exports.run = deprecate.function(function run() { return 1; }, 'run() is gone');
+`,
+  'lib/transport.js': `const { Writable } = require('stream');
+module.exports = ({ tag }) => new Writable({
+  write(chunk, _, done) { console.log(tag, String(chunk).trim()); done(); },
+});
+`,
+  'main.js': `console.log('caller', require('./lib/who')().join(' '));
+const fresh = require('import-fresh');
+console.log('fresh', fresh('./lib/counter') !== fresh('./lib/counter'));
+process.on('deprecation', (e) => {
+  const site = e.stack.split('\\n').find((line) => line.includes('main.js'));
+  console.log('depd', e.message, site !== undefined);
+});
+require('./lib/old').run();
+`,
+  'log.js': `const pino = require('pino');
+const quiet = { base: null, timestamp: false };
+const byPath = pino(quiet, pino.transport({ target: './lib/transport.js', options: { tag: 'own' } }));
+byPath.info('by path');
+const byName = pino(quiet, pino.transport({ target: 'pino-pretty', options: { colorize: false } }));
+byName.info('by name');
+`,
+};
+
+export const CALLSITES_OUTPUT = `caller main.js main.js
+fresh true
+depd run() is gone true
+`;
+
+/** `log.js`: two pino transports, each in its own worker thread, so in no order (COI: they share memory). */
+export const LOG_LINES = ['own {"level":30,"msg":"by path"}', 'INFO: by name'];

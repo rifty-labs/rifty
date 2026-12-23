@@ -14,7 +14,7 @@
  */
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
+import { cjsLineOnePrefix } from '../internal/error-stack-hook.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';

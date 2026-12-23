@@ -1,13 +1,16 @@
 /**
  * ADR-0450 CallSite projection: a CallSite whose `sourceURL` is an offset
  * identity (`rifty-vm://<line>/<column>/<file>[/<own name>]`) is handed out as a
- * Proxy with Node's positions. Pure; the realm stack hook owner applies it
+ * Proxy with Node's positions; one of a loader-compiled module ({@link ModuleFrames})
+ * with its file name. Pure; the realm stack hook owner applies it
  * (`internal/error-stack-hook.ts`), `script-offsets.ts` mints the identities.
  */
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 
 interface CallSiteLike {
   getScriptNameOrSourceURL(): unknown;
+  getFunctionName(): string | null;
+  isEval(): boolean;
   getLineNumber(): number | null;
   getColumnNumber(): number | null;
   getEnclosingLineNumber(): number | null;
@@ -27,6 +30,16 @@ interface ScriptIdentity {
   readonly enclosingLineOffset: number;
   readonly enclosingColumnOffset: number;
 }
+
+/** What a guest hook reads of a module compiled from a string. */
+export interface ModuleFrames {
+  /** Node's `getFileName()`: the path, for an ES module its `file:` URL. */
+  readonly file: string;
+  /** Line-1 columns the CommonJS wrapper adds; undefined for an ES module (positions: compat). */
+  readonly lineOnePrefix?: number;
+}
+
+type ModulesByUrl = (url: string) => ModuleFrames | undefined;
 
 export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE = /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?$/;
@@ -54,13 +67,13 @@ const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 
-/** A trace with every offset-identity CallSite handed out as its projection. */
-export function projectTrace(trace: unknown): unknown {
+/** A trace with every offset-identity CallSite, and every one of `modules`, handed out as its projection. */
+export function projectTrace(trace: unknown, modules?: ModulesByUrl): unknown {
   if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
-    const next = projectCallSite(site);
+    const next = projectCallSite(site, modules);
     if (next === site) continue;
     projected ??= copyTrace(trace);
     projected[index] = next;
@@ -82,7 +95,7 @@ function copyTrace(trace: readonly unknown[]): unknown[] {
   return copy;
 }
 
-function projectCallSite(site: unknown): unknown {
+function projectCallSite(site: unknown, modules: ModulesByUrl | undefined): unknown {
   if (
     typeof site !== 'object' ||
     site === null ||
@@ -91,9 +104,14 @@ function projectCallSite(site: unknown): unknown {
     return site;
   const callSite = site as CallSiteLike;
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
-  const identity = parseIdentity(callSite.getScriptNameOrSourceURL());
-  if (!identity) return site;
-  const proxy = runtimeProxy(callSite, projectionHandler(identity));
+  const url = callSite.getScriptNameOrSourceURL();
+  const identity = parseIdentity(url);
+  const frames = identity || typeof url !== 'string' ? undefined : modules?.(url);
+  if (!identity && !(frames && callSite.isEval())) return site;
+  const proxy = runtimeProxy(
+    callSite,
+    identity ? projectionHandler(identity) : moduleHandler(frames as ModuleFrames),
+  );
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
@@ -123,11 +141,49 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'toString':
           return () => projectedToString(identity, target);
       }
-      const value: unknown = ReflectGet(target, key, target);
-      // CallSite natives check their receiver: bind them to the real CallSite.
-      return typeof value === 'function' && key !== 'constructor'
-        ? apply(FunctionPrototypeBind, value, [target])
-        : value;
+      return ownMember(target, key);
+    },
+  };
+}
+
+/** CallSite natives check their receiver: bound to the real CallSite. */
+function ownMember(target: CallSiteLike, key: PropertyKey): unknown {
+  const value: unknown = ReflectGet(target, key, target);
+  return typeof value === 'function' && key !== 'constructor'
+    ? apply(FunctionPrototypeBind, value, [target])
+    : value;
+}
+
+/** `toString()` stays V8's, as the default stack text (compat "CJS stack positions"). */
+function moduleHandler({ file, lineOnePrefix = 0 }: ModuleFrames): ProxyHandler<CallSiteLike> {
+  return {
+    get(target, key) {
+      switch (key) {
+        case 'getFileName':
+        case 'getScriptNameOrSourceURL':
+          return () => file;
+        case 'isEval':
+          return () => false;
+        case 'getEvalOrigin':
+          return () => undefined;
+        case 'getFunctionName':
+          return () => {
+            const name = target.getFunctionName();
+            // The wrapper's own name, and V8's for a nameless function of an eval script.
+            return name === 'Object.<anonymous>' || name === 'eval' ? null : name;
+          };
+        case 'getColumnNumber':
+          return () =>
+            shiftColumn(-lineOnePrefix, target.getLineNumber(), target.getColumnNumber());
+        case 'getEnclosingColumnNumber':
+          return () =>
+            shiftColumn(
+              -lineOnePrefix,
+              target.getEnclosingLineNumber(),
+              target.getEnclosingColumnNumber(),
+            );
+      }
+      return ownMember(target, key);
     },
   };
 }

@@ -1,3 +1,4 @@
+import { nameModuleFrames } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 
@@ -5,16 +6,6 @@ import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
 type Factory = (...args: unknown[]) => unknown;
-/** Line-1 prefix length of the last shared-line factory compiled per filename. */
-const lineOnePrefix = new Map<string, number>();
-
-/**
- * How far line 1 columns of `filename`'s CJS factory frames sit right of the
- * source (the fatal report projects them back); undefined when not compiled.
- */
-export function cjsLineOnePrefix(filename: string): number | undefined {
-  return lineOnePrefix.get(filename);
-}
 
 /**
  * A first-line `-->` (behind whitespace or one-line block comments) is a
@@ -68,7 +59,12 @@ export function compileCjsFactory(
       ? new HostFunction(...helpers, `${definition}${sourceURL}`)
       : indirectEval(`${prefix}${definition}})${sourceURL}`)
   ) as (...helperValues: unknown[]) => Factory;
-  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
+  if (!multiline)
+    nameModuleFrames(
+      filename,
+      { file: filename, lineOnePrefix: prefix.length + wrapper.length },
+      source,
+    );
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)

@@ -1,4 +1,6 @@
+import { nameModuleFrames } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
+import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -52,6 +54,8 @@ export function finishPreparation(
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
   deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
+  const file = resolved.url ?? fileURLFromResolvedPath(resolved.id).href;
+  nameModuleFrames(resolved.id, { file }, source);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);

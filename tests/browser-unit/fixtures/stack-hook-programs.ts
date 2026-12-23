@@ -64,6 +64,20 @@ const stackback = Object.fromEntries(
 );
 
 export const stackHookPrograms: readonly NodeFileProgram[] = [
+  {
+    // No module of the program names the slot: Node's data property, a hook read back (ADR-0638).
+    name: 'stack-slot-unnamed',
+    files: {
+      'main.js': `const slot = 'prepareStack' + 'Trace';
+const d = Object.getOwnPropertyDescriptor(Error, slot);
+console.log(d.value.name, d.writable, d.enumerable, d.configurable);
+const hook = () => 'mine';
+Error[slot] = hook;
+console.log(new Error('x').stack, Error[slot] === hook);
+`,
+    },
+    argv: ['main.js'],
+  },
   program(
     'stack-default-hook',
     `row('desc', desc);
@@ -134,8 +148,7 @@ row('restore', () => { const prev = Error.prepareStackTrace; Error.prepareStackT
 `,
   ),
   program(
-    // A CJS module's CallSites as a depd/callsites-style hook reads them (owner backlog
-    // runtime-js/cjs-module-callsite-eval-shape).
+    // A CJS module's CallSites as a depd/callsites-style hook reads them (ADR-0638).
     'stack-callsite-shape',
     `Error.prepareStackTrace = (_, s) => s;
 const f = () => new Error('x').stack;
@@ -339,6 +352,15 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
     files: {
       'main.js':
         "class E extends Error {\n  constructor() {\n    super();\n    this.message = 'late';\n  }\n}\nPromise.reject(new E());\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // The hook's name brings the accessor, the `await` a column shift: line 1 is corrected once.
+    name: 'throw-line-one-hook-named',
+    files: {
+      'main.js':
+        "const later = async () => { await 0; }; function fail() { throw new Error('line one'); } fail(); // prepareStackTrace\n",
     },
     argv: ['main.js'],
   },
