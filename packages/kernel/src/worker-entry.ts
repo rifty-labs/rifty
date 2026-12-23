@@ -35,7 +35,7 @@
  *     follow-ups.
  */
 
-import { inheritPageHeapSizeLimit } from '@riftydev/io';
+import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -498,7 +498,7 @@ export function installWorkerEntry(
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
     const msg = ev.data as
-      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown; readonly maxCpus?: unknown })
       | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
@@ -530,6 +530,7 @@ export function installWorkerEntry(
         );
         publishSyncCallShim(ring);
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
+        inheritGuestMaxCpus(msg.maxCpus);
         publishProcessSpec(workerSpec);
       },
       preEntryHook: getKernelPreEntryHook(),

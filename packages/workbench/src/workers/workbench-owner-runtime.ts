@@ -5,6 +5,7 @@ import {
 /// <reference lib="webworker" />
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
+import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirror } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
@@ -302,6 +303,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   ipc.onMessage((message) => dispatch(message));
   const config = firstMessage(await inbox.take(), ipc);
   if (config === null) return;
+  // Before any child: each Worker this owner spawns inherits it (ADR-0629).
+  inheritGuestMaxCpus(config.maxCpus);
 
   const storageAuthority = await installWorkbenchOwnerStorageAuthority(config.storage.persistence, {
     namespace: config.storage.namespace,

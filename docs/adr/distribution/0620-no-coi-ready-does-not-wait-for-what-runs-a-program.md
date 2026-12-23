@@ -81,3 +81,27 @@ Hazards found on the way:
   of the child's former shared chunk. Any cut that takes the loader out of the start graph does.
 - Budget: the toolchain cap measures the start set; start set + runner keep main's cap on all the
   owner loads at boot (1830000/569000 B).
+- 2026-12-21 (cut K1, PR #997): of the kernel the start graph imports only
+  `@riftydev/kernel/internal/rpc` (handler table, six sync-RPC codecs). The root holds
+  `ProcessManager`, `./internal` re-exports Worker stdio; bundlers place code by file, so either put
+  them in the start chunk though no process exists before a program. They evaluate with the runner,
+  before Node's globals install (above), and install there what nothing reaches between `ready` and
+  the runner: `globalProcessManager` and the `process.*` sync handlers (callers: children, which
+  only a program spawns); `kernel-hooks.ts`'s `message` guard for a kernel `init` (posted only by
+  `spawnKernelWorker`, to its own Worker). Captures still precede Node's globals and guest code:
+  `worker-process.ts` the host's `setTimeout`, `worker-stdin.ts` `Uint8Array.prototype.slice` and
+  `Reflect.apply`. Stock start set −29.6 KB
+  min / −8.4 gzip, same files per stage (bench, packed consumer, workbench `dist/assets`). A host
+  loading kernel's `dist` unbundled gets 1–3 files more per entry closure (the new entry splits
+  chunks; kernel changelog): accepted, the shipped sandbox is bundled.
+- Hazard (same PR): what moves into the runner must not make an error while it evaluates. V8 keeps no
+  source positions for lazily compiled code; an error made under a module's top-level frame has it
+  re-parse that whole file (`V8.CollectSourcePositions`). `process-manager.ts`'s module-level abort
+  reason cost 1.3 ms in the 55 KB start chunk, 22 ms in the 885 KB runner chunk (owner and each
+  child), which localhost OPFS `ready` waits for (boot 1.060 of base). The reason is now made at the
+  first same-realm end, from io's load-time `primordials` (that end may follow guest code), stack
+  fixed text. Traced, owner/child medians: none in kernel code while it evaluates (base 1.30/1.26
+  ms); after module evaluation, first end included, 3.19/2.73 ms, base 3.11/2.67. A first end under
+  a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
+  before guest code). Rows `rpc-handlers-rest.test.ts`,
+  `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
