@@ -1,3 +1,5 @@
-- Projects on Babel 7 (`@babel/preset-env`, `react-scripts` 5) install: an exact version with an `x` in its prerelease tag (`@babel/preset-modules@0.1.6-no-external-plugins`, `1.0.0-next.1`) matches itself; it used to stop with "No matching version".
-- Version ranges are read by npm's own `semver` 7.8.4: hyphen ranges (`1 - 2`), `~>`, partial bounds (`<=8`), empty `||` branches and loose spacing pick npm's version (ADR-0633). `d3` installs.
-- Two packages with one command (`jest` and `jest-cli`) install, and the launcher goes where npm 11 puts it. Updating or removing a package with a command no longer refuses with `npm-client.bin-collision-reify`; its old launchers are deleted.
+- An exact version with an `x` in its prerelease tag (`1.0.0-next.1`, or `@babel/preset-modules@0.1.6-no-external-plugins` under `@babel/preset-env` 7) matches itself; it used to stop with "No matching version".
+- Version ranges are read by `semver` 7.8.4, the library npm uses: hyphen ranges (`1 - 2`), `~>`, partial bounds (`<=8`), empty `||` branches and loose spacing match as in npm (ADR-0633). `d3` installs.
+- A range takes the `latest` version when it admits it, as npm does, not a higher one published beside it.
+- Two packages with one command (`jest` and `jest-cli`) no longer stop the install, and the launcher goes where npm 11 puts it. Updating or removing a package with a command no longer refuses with `npm-client.bin-collision-reify`; the launchers of a removed package are deleted.
+- Installing over a `node_modules` that real npm wrote replaces its `.bin` links; it used to write through them into the packages' own files.

@@ -518,7 +518,6 @@ export async function install(
       substitutions.line,
       checkpoint,
     );
-    for (const path of bins.removed) await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
     await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
     // ADR-0188: install-time internals shims into the actual installed dirs —
     // AFTER package files, aliases, and bins. Both paths (+ eddy).
@@ -529,6 +528,11 @@ export async function install(
       substitutions.line,
       checkpoint,
     );
+    // Last: an install that fails above keeps every launcher it found.
+    for (const path of bins.removed) {
+      checkpoint();
+      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+    }
   } catch (error) {
     throwIfAborted(opts.signal);
     throw error;

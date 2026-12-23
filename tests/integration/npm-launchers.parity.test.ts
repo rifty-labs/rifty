@@ -3,7 +3,7 @@
  * two packages with one command, then adds, version changes and removals over the same tree.
  */
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +27,12 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = 
   '@zz/provider': { '1.0.0': ['shared'] },
   single: { '1.0.0': ['single', 'second'], '2.0.0': ['single'] },
   plain: { '1.0.0': [] },
+  broken: { '1.0.0': ['broken'] },
+  tagged: { '1.0.0': [], '1.1.0': [], '1.2.0': [], '2.0.0': [] },
 };
+/** Its one command names a file the tarball lacks. */
+const NO_TARGET = 'broken';
+const LATEST: Readonly<Record<string, string>> = { tagged: '1.1.0' };
 
 function makeTarball(files: Readonly<Record<string, string>>): Promise<Uint8Array> {
   const entries = Object.entries(files).flatMap(([path, text]) => {
@@ -51,7 +56,9 @@ beforeAll(async () => {
       const bin = Object.fromEntries(commands.map((command) => [command, `${command}.js`]));
       const bytes = await makeTarball({
         'package/package.json': JSON.stringify({ name, version, bin }),
-        ...Object.fromEntries(commands.map((command) => [`package/${command}.js`, ''])),
+        ...Object.fromEntries(
+          commands.filter(() => name !== NO_TARGET).map((command) => [`package/${command}.js`, '']),
+        ),
       });
       const path = `/${name}/-/${version}.tgz`;
       tarballs.set(path, bytes);
@@ -59,7 +66,7 @@ beforeAll(async () => {
       addresses.push(dist);
       versions[version] = { name, version, bin, dist };
     }
-    const latest = Object.keys(published).at(-1);
+    const latest = LATEST[name] ?? Object.keys(published).at(-1);
     packuments.set(`/${name}`, { name, 'dist-tags': { latest }, versions });
   }
   server = createServer((request, response) => {
@@ -89,7 +96,9 @@ type Launchers = Readonly<Record<string, string>>;
 /** One project: `run` installs the given dependencies over what the last call left. */
 interface Client {
   run(dependencies: Dependencies): Promise<Launchers>;
-  removeTree(): Promise<void>;
+  remove(path: string): Promise<void>;
+  read(path: string): Promise<string>;
+  write(path: string, text: string): Promise<void>;
 }
 
 const manifest = (dependencies: Dependencies) =>
@@ -134,7 +143,9 @@ async function npm(): Promise<Client> {
         ),
       );
     },
-    removeTree: () => rm(join(cwd, 'node_modules'), { recursive: true }),
+    remove: (path) => rm(join(cwd, path), { recursive: true }),
+    read: (path) => readFile(join(cwd, path), 'utf8'),
+    write: (path, text) => writeFile(join(cwd, path), text),
   };
 }
 
@@ -157,7 +168,9 @@ async function rifty(): Promise<Client> {
         ),
       );
     },
-    removeTree: () => vfs.rm('/project/node_modules', { recursive: true }),
+    remove: (path) => vfs.rm(`/project/${path}`, { recursive: true }),
+    read: (path) => vfs.readFileText(`/project/${path}`),
+    write: (path, text) => vfs.writeFile(`/project/${path}`, text),
   };
 }
 
@@ -165,18 +178,20 @@ const jest = (version: string) => ({ jest: version });
 const cli = (version: string) => ({ 'jest-cli': version });
 const both = { ...jest('1.0.0'), ...cli('1.0.0') };
 
-/** Each step is one `npm install` of these dependencies and the launchers npm leaves. */
-const HISTORIES: readonly {
-  readonly name: string;
-  readonly steps: readonly (readonly [Dependencies, Launchers] | 'rm -rf node_modules')[];
-}[] = [
+type Step =
+  /** One `npm install` of these dependencies and the launchers npm leaves. */
+  | readonly [Dependencies, Launchers]
+  | { readonly rm: string }
+  /** `git pull`: the lock npm wrote for these dependencies elsewhere, over this tree. */
+  | { readonly pull: Dependencies };
+const HISTORIES: readonly { readonly name: string; readonly steps: readonly Step[] }[] = [
   { name: 'a fresh install of two claimants', steps: [[both, { jest: 'jest' }]] },
   {
     name: 'three claimants, in path order',
     steps: [
       [{ 'a-a': '1.0.0', a_a: '1.0.0' }, { shared: 'a_a' }],
       [{ 'a-a': '1.0.0', a_a: '1.0.0', '@zz/provider': '1.0.0' }, { shared: '@zz/provider' }],
-      'rm -rf node_modules',
+      { rm: 'node_modules' },
       [{ 'a-a': '1.0.0', a_a: '1.0.0', '@zz/provider': '1.0.0' }, { shared: '@zz/provider' }],
     ],
   },
@@ -186,7 +201,7 @@ const HISTORIES: readonly {
       [jest('1.0.0'), { jest: 'jest' }],
       [both, { jest: 'jest-cli' }],
       [both, { jest: 'jest-cli' }],
-      'rm -rf node_modules',
+      { rm: 'node_modules' },
       [both, { jest: 'jest' }],
     ],
   },
@@ -197,6 +212,31 @@ const HISTORIES: readonly {
       [{ ...jest('1.0.0'), ...cli('1.1.0') }, { jest: 'jest-cli' }],
       [{ ...jest('1.1.0'), ...cli('1.1.0') }, { jest: 'jest' }],
       [{ ...jest('1.1.0'), ...cli('1.1.0'), plain: '1.0.0' }, { jest: 'jest' }],
+    ],
+  },
+  {
+    name: 'the holder keeps the command without a lock',
+    steps: [
+      [jest('1.0.0'), { jest: 'jest' }],
+      [both, { jest: 'jest-cli' }],
+      { rm: 'package-lock.json' },
+      [both, { jest: 'jest-cli' }],
+    ],
+  },
+  {
+    name: 'a claimant whose directory was deleted takes the command',
+    steps: [
+      [both, { jest: 'jest' }],
+      { rm: 'node_modules/jest-cli' },
+      [both, { jest: 'jest-cli' }],
+    ],
+  },
+  {
+    name: 'a claimant changed by a pulled lock takes the command',
+    steps: [
+      [both, { jest: 'jest' }],
+      { pull: { ...jest('1.0.0'), ...cli('1.1.0') } },
+      [{ ...jest('1.0.0'), ...cli('1.1.0') }, { jest: 'jest-cli' }],
     ],
   },
   {
@@ -229,8 +269,15 @@ const HISTORIES: readonly {
 it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
   const clients = [await npm(), await rifty()] as const;
   for (const step of steps) {
-    if (step === 'rm -rf node_modules') {
-      await Promise.all(clients.map((client) => client.removeTree()));
+    if ('rm' in step) {
+      await Promise.all(clients.map((client) => client.remove(step.rm)));
+      continue;
+    }
+    if ('pull' in step) {
+      const elsewhere = await npm();
+      await elsewhere.run(step.pull);
+      const lock = await elsewhere.read('package-lock.json');
+      await Promise.all(clients.map((client) => client.write('package-lock.json', lock)));
       continue;
     }
     const [dependencies, expected] = step;
@@ -253,4 +300,30 @@ it.each([
   expect(settled).toMatchObject({ jest: survivor });
   expect(await ours.run(rest)).toEqual(settled);
   expect(await ours.run(rest)).toEqual(settled);
+  // Added back, the claimant that went is the one this install adds (rifty left its directory).
+  const back = await real.run(both);
+  expect(await ours.run(both)).toEqual(back);
+});
+
+it('`latest` wins over a higher version of the range, as npm picks', ROW, async () => {
+  for (const [range, version] of [
+    ['^1', '1.1.0'],
+    ['1 - 2', '1.1.0'],
+    ['>=1.2', '2.0.0'],
+    ['~1.2', '1.2.0'],
+  ] as const) {
+    for (const client of [await npm(), await rifty()]) {
+      await client.run({ tagged: range });
+      const lock = JSON.parse(await client.read('package-lock.json'));
+      expect(lock.packages['node_modules/tagged'].version, range).toBe(version);
+    }
+  }
+});
+
+it('[fault: torn-state] an install that fails or is aborted keeps the launchers it would delete', async () => {
+  const client = await rifty();
+  const before = await client.run({ single: '1.0.0' });
+  await expect(client.run({ broken: '1.0.0' })).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await client.read('node_modules/.bin/single')).toContain('../single/single.js');
+  expect(await client.run({ single: '1.0.0' })).toEqual(before);
 });

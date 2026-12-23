@@ -1,4 +1,4 @@
-/** Versions and ranges as npm reads them: its own `semver`, always `loose` (ADR-0633). */
+/** Versions and ranges as npm reads them: `semver`, always `loose` (ADR-0633). */
 import compareVersions from 'semver/functions/compare.js';
 import parseVersion from 'semver/functions/parse.js';
 import satisfies from 'semver/functions/satisfies.js';

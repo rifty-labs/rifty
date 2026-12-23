@@ -105,12 +105,11 @@ export async function settlePackageBins(
     const path = `${claim.nodeModulesDir}/${claim.owner}`;
     const before = prior?.packages[path];
     const after = next.packages[path];
-    return (
-      before !== undefined &&
-      before.version === after?.version &&
-      before.integrity === after.integrity &&
-      (await vfs.exists(joinPath(root, path, 'package.json')))
-    );
+    // The lock alone may describe another checkout; the directory alone may be a removed package's.
+    const isLocked =
+      prior === null ||
+      (before?.version === after?.version && before?.integrity === after?.integrity);
+    return isLocked && (await installedVersion(vfs, joinPath(root, path))) === after?.version;
   };
   const links: PackageBinClaim[] = [];
   const claimed = new Set<string>();
@@ -133,6 +132,18 @@ export async function settlePackageBins(
     .map(packageBinPath)
     .filter((path) => !claimed.has(path));
   return { links, removed: [...new Set(removed)] };
+}
+
+async function installedVersion(vfs: Vfs, packageRoot: string): Promise<unknown> {
+  const path = joinPath(packageRoot, 'package.json');
+  if (!(await vfs.exists(path))) return null;
+  const text = await vfs.readFileText(path);
+  try {
+    return (JSON.parse(text) as { version?: unknown } | null)?.version;
+  } catch {
+    // Torn by an interrupted install: not the package this install leaves.
+    return null;
+  }
 }
 
 function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClaim[] {

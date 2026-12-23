@@ -267,6 +267,8 @@ export async function linkInstallPackageBins(
     // require/import (vite's bin/vite.js loads '../dist/...'). npm writes a link here; what
     // npm-client places stays as it was (ADR-0596). Dynamic import() loads CJS and ESM targets.
     const shimPath = joinPath(binDir, claim.command);
+    // Real npm leaves a link here: a write would go through it, into a package's own file.
+    await vfs.rm(shimPath, { force: true });
     await vfs.writeFile(shimPath, shimEncoder.encode(packageBinShim(claim)));
     await vfs.chmod(shimPath, EXEC_MODE);
     checkpoint();
