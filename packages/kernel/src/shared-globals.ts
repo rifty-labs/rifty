@@ -102,6 +102,16 @@ export interface KernelProcessSpec {
    * it, work an unwinding realm still runs raced the parent's cut of its output.
    */
   readonly sealOutput?: () => void;
+  /** The realm that serves this one's ring constructs a Worker for it (`hosted-worker.ts`). */
+  readonly hostWorker?: (request: HostWorkerRequest) => void;
+}
+
+/** A Worker's whole init, built by its creator, for the host to construct and post. */
+export interface HostWorkerRequest {
+  readonly init: unknown;
+  readonly transfer: readonly Transferable[];
+  /** Host to creator: the Worker's own events; creator to host: end it. */
+  readonly events: MessagePort;
 }
 
 /** Runtime-agnostic metadata attached to one URL worker entry. */

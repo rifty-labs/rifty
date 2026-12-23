@@ -230,10 +230,18 @@ export function awaitWorkerTermination(): never {
   for (;;) Atomics.wait(cell, 0, 0);
 }
 
-function publishProcessSpec(spec: WorkerSpawnSpec): void {
+function publishProcessSpec(
+  spec: WorkerSpawnSpec,
+  postToParent: (message: unknown, transfer: Transferable[]) => void,
+): void {
   watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
+    hostWorker: (host) =>
+      postToParent({ host, attestation: workerOutputAttestation(spec.outputState) }, [
+        ...host.transfer,
+        host.events,
+      ]),
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },
@@ -487,7 +495,7 @@ export function installWorkerPeerCloseAttestation(
 // Module-local declaration keeps the packed public graph self-contained. The
 // bootstrap needs only EventTarget, postMessage and close from the Worker realm.
 interface DedicatedWorkerGlobalScope extends EventTarget {
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   close(): void;
 }
 
@@ -537,7 +545,7 @@ export function installWorkerEntry(
         publishSyncCallShim(ring);
         inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         inheritGuestMaxCpus(msg.maxCpus);
-        publishProcessSpec(workerSpec);
+        publishProcessSpec(workerSpec, postToParent);
       },
       preEntryHook: getKernelPreEntryHook(),
       drainHook: getKernelDrainHook(),
