@@ -3,8 +3,9 @@
  * in-memory VFS, harvest the lockfile + the compressed tarballs it cached, and
  * pack them into one `EddyBundleV1`. ONE algorithm — eddy IMPORTS
  * `@riftydev/npm-client`, never reimplements — so the bundle's lockfile equals a
- * client live-resolve by construction, and the ADR-0051 native gate + the
- * non-registry-spec loud-throws ride for free (caught here → typed decline).
+ * client live-resolve by construction (plus the request's `overrides` in its root),
+ * and the ADR-0051 native gate + the non-registry-spec loud-throws ride for free
+ * (caught here → typed decline).
  */
 import {
   EDDY_BUNDLE_FORMAT,

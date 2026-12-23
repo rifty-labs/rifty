@@ -134,7 +134,7 @@ export interface ResolveContext {
   /** Only a request issued by the registry's same-version companion declaration. */
   readonly companionTriggerVersion?: string;
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
-  /** The version `node_modules/<name>` already holds in this walk. */
+  /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
   readonly versionAtRoot?: (name: string) => string | undefined;
 }
 

@@ -412,10 +412,8 @@ async function consumeEddyResponse(
       if (manifest !== null && manifest.asOf.closureHash !== (await closureHashOf(parsed))) {
         return `bundle manifest closure hash ${manifest.asOf.closureHash} does not match its lockfile`;
       }
-      // A v3 lockfile records effective pins, not which parent-scoped policy
-      // selected them. Local replay has the current request context; an
-      // imported bundle cannot prove that provenance, so keep Eddy additive
-      // and fall back to the standard resolver for this policy shape.
+      // A parent-scoped override keeps to the standard resolver: a v3 lockfile records
+      // effective pins, not which policy selected them. Costs speed only.
       if (hasParentScopedOverride(opts.overrides)) {
         return 'bundle lockfile does not cover the request (or an override forces a re-resolve)';
       }

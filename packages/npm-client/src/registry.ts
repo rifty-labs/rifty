@@ -62,7 +62,7 @@ export function pickPackumentVersion(
 ): string | null {
   const { versions } = packument;
   const latest = packument['dist-tags']?.latest;
-  const wanted = range || '*';
+  const wanted = range?.trim() || '*';
   if (latest !== undefined && versions[latest]) {
     if (wanted === 'latest') return latest;
     const inRange = wanted === '*' || satisfiesRange(latest, wanted);
