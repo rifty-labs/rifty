@@ -289,10 +289,14 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
     });
   }
   if (p.gap) Object.assign(forms, gapForms(p.gap[0], p.gap[1]));
-  // One binding over rifty's `inspect`/`format` (`utilBinding`): the public one in its place.
+  // One binding over rifty's `inspect`/`format` (`utilBinding`); a live read of either:
+  // `node-events-binding-mutants.test.ts`.
   if (key.startsWith('bind(internal/util/inspect).'))
     Object.assign(forms, {
-      public: val(() => readPath(ctx, ['util', member])),
+      ...(member === 'inspect'
+        ? { 'public, no depth -1 rule': val(() => readPath(ctx, ['util', 'inspect'])) }
+        : {}),
+      'first argument only': val((o) => shaped((v: unknown) => (o as F)(v), o)),
       noop: val((o) => shaped(() => undefined, o)),
       undefined: val(() => undefined),
     });

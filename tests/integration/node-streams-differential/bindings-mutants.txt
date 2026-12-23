@@ -1,12 +1,15 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-12-06, HEAD b2b1445ba + working tree, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
-# generated 216, killed 216, declared 0, survived or stale 0; controls 3/3 unchanged
-killed    bind(rifty-io/errors).kIsNodeError~fresh-symbol  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty-io/errors).kIsNodeError~registered  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty-io/errors).kIsNodeError~undefined  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
+# node v24.16.0, 2026-12-23, HEAD eaa667e31 + working tree, 1 part(s) of at most 12 min
+# generated 223, killed 223, declared 0, survived or stale 0; controls 3/3 unchanged
+killed    bind(rifty/io-errors).kIsNodeError~fresh-symbol  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty/io-errors).kIsNodeError~registered  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty/io-errors).kIsNodeError~undefined  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
+killed    bind(buffer)~other-module  by  bind(buffer): not the registry's module
+killed    bind(buffer)~fresh-copy  by  bind(buffer): not the registry's module
+killed    bind(buffer)~undefined  by  bind(buffer): not the registry's module
 killed    bind(events)~other-module  by  bind(events): not the registry's module
 killed    bind(events)~fresh-copy  by  bind(events): not the registry's module
 killed    bind(events)~undefined  by  bind(events): not the registry's module
@@ -54,10 +57,6 @@ killed    bind(internal/buffer).FastBuffer~noop  by  bind(internal/buffer).FastB
 killed    bind(internal/buffer).FastBuffer~undefined  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~Uint8Array  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~independent-copy  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
-killed    bind(buffer).Buffer~bind-time-read  by  bind(buffer).Buffer: not the registry module's member, read live
-killed    bind(buffer).Buffer~other-module  by  bind(buffer).Buffer: not the registry module's member, read live
-killed    bind(buffer).Buffer~undefined  by  bind(buffer).Buffer: not the registry module's member, read live
-killed    bind(buffer).kMaxLength~off-by-one  by  bind(buffer).kMaxLength data: rifty number 9007199254740992 / Node number 9007199254740991
 killed    bind(internal/encoding).TextEncoder~live-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~bind-time-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~wrapped  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
@@ -95,18 +94,13 @@ killed    bind(internal/util/debuglog).debuglog~name  by  bind(internal/util/deb
 killed    bind(internal/util/debuglog).debuglog~length  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
 killed    bind(internal/util/debuglog).debuglog~noop  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
 killed    bind(internal/util/debuglog).debuglog~undefined  by  bind(internal/util/debuglog).debuglog relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~bind-time-read  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~live-read  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~name  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~length  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~bind-time-read  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~live-read  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~name  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~length  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format relation: rifty false / Node true
+killed    bind(internal/util/inspect).inspect~public, no depth -1 rule  by  bind(internal/util/inspect).inspect call 0: rifty returned string [Object] / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~first argument only  by  bind(internal/util/inspect).inspect call 0: rifty returned string { a: 1 } / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect call 0: rifty returned undefined undefined / Node returned string [Object: null prototype]
+killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / N
+killed    bind(internal/util/inspect).format~first argument only  by  bind(internal/util/inspect).format call 0: rifty returned string %s %d %j / Node returned string a 2 {"b":1}
+killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format call 0: rifty returned undefined undefined / Node returned string a 2 {"b":1}
+killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / No
 killed    bind(internal/util/types).isAnyArrayBuffer~instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~live-instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~tag  by  bind(internal/util/types).isAnyArrayBuffer call Object.create(ArrayBuffer.prototype): rifty boolean true / Node boolean false
@@ -123,6 +117,18 @@ killed    bind(internal/util/types).isAnyArrayBuffer~undefined  by  bind(interna
 killed    bind(internal/util/types).isArrayBufferView~live-static  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
 killed    bind(internal/util/types).isArrayBufferView~wrapped  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
 killed    bind(internal/util/types).isArrayBufferView~undefined  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~bind-time-read  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~live-read  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~name  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~length  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~noop  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isAsyncFunction~undefined  by  bind(internal/util/types).isAsyncFunction relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~bind-time-read  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~live-read  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~name  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~length  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~noop  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
+killed    bind(internal/util/types).isRegExp~undefined  by  bind(internal/util/types).isRegExp relation: rifty false / Node true
 killed    bind(internal/util/types).isUint8Array~instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~live-instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~tag  by  bind(internal/util/types).isUint8Array call a Uint8Array tag: rifty boolean true / Node boolean false
@@ -178,8 +184,8 @@ killed    bind(internal/webstreams/writablestream).isWritableStream~name  by  bi
 killed    bind(internal/webstreams/writablestream).isWritableStream~length  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty /2 / Node /1
 killed    bind(internal/webstreams/writablestream).isWritableStream~noop  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array length 0: rifty undefined undefined / Node boolean false
 killed    bind(internal/webstreams/writablestream).isWritableStream~undefined  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty undefined / Node /1
-killed    internalBinding(constants).zlib~missing-key  by  internalBinding(constants).zlib data: rifty [["Z_NO_FLUSH","0"],["Z_PARTIAL_FLUSH","1"],["Z_SYNC_FLUSH","2"],["Z_FULL_FLUSH","3"],["Z_FINISH","4"],["Z_BLOCK","5
-killed    internalBinding(constants).zlib~reordered  by  internalBinding(constants).zlib data: rifty [["ZSTD_error_noForwardProgress_inputEmpty","82"],["ZSTD_error_noForwardProgress_destFull","80"],["ZSTD_error_dstBuf
+killed    internalBinding(constants).zlib~missing-key  by  internalBinding(constants).zlib data: rifty [["Z_NEED_DICT","2"],["Z_ERRNO","-1"],["Z_STREAM_ERROR","-2"],["Z_DATA_ERROR","-3"],["Z_MEM_ERROR","-4"],["Z_BUF_ERR
+killed    internalBinding(constants).zlib~reordered  by  internalBinding(constants).zlib data: rifty [["BROTLI_DECODER_ERROR_UNREACHABLE","-31"],["BROTLI_DECODER_ERROR_ALLOC_BLOCK_TYPE_TREES","-30"],["BROTLI_DECODER_E
 killed    internalBinding(stream_wrap).WriteWrap~noop  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (no throw)
 killed    internalBinding(stream_wrap).WriteWrap~plain-error  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (Error: stream_wrap.WriteWrap)
 killed    internalBinding(stream_wrap).WriteWrap~undefined  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (TypeError: v is not a constructor)
@@ -204,6 +210,8 @@ killed    internalBinding(types).isNativeError~name  by  internalBinding(types).
 killed    internalBinding(types).isNativeError~length  by  internalBinding(types).isNativeError relation: rifty false / Node true
 killed    internalBinding(types).isNativeError~noop  by  internalBinding(types).isNativeError relation: rifty false / Node true
 killed    internalBinding(types).isNativeError~undefined  by  internalBinding(types).isNativeError relation: rifty false / Node true
+killed    internalBinding(messaging).DOMException~Error  by  first read marks: rifty ["globalThis.Error get"] / Node []
+killed    internalBinding(messaging).DOMException~undefined  by  internalBinding(messaging).DOMException shape: rifty undefined / Node DOMException/0
 killed    internalBinding(uv).UV_EOF~off-by-one  by  internalBinding(uv).UV_EOF data: rifty number -4094 / Node number -4095
 killed    internalBinding(uv).errname~noop  by  internalBinding(uv).errname: not the named gap uv.errname (no throw)
 killed    internalBinding(uv).errname~plain-error  by  internalBinding(uv).errname: not the named gap uv.errname (Error: uv.errname)
@@ -211,12 +219,11 @@ killed    internalBinding(uv).errname~undefined  by  internalBinding(uv).errname
 killed    internalBinding(uv).getErrorMap~noop  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (no throw)
 killed    internalBinding(uv).getErrorMap~plain-error  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (Error: uv.getErrorMap)
 killed    internalBinding(uv).getErrorMap~undefined  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (TypeError: v is not a function)
-killed    source~host-at-load  by  exit 1:     throw new ErrorCtor(`node-streams: this realm has no ${what} when the core is created`);
-killed    source~captured-again  by  exit 1: TypeError: Class constructor Replaced cannot be invoked without 'new'
-killed    source~host-captured-again  by  host installed after load Readable.from([1]).map(x => x).toArray(): rifty threw TypeError: AbortSignal.any is not a function / Node [number 1]
+killed    source~host-at-load  by  exit 1:     throw new P.Error(`node-streams: this realm has no ${what} when the core is created`);
+killed    source~captured-again  by  coreBindings() second call: rifty another object / Node the same
+killed    source~host-captured-again  by  host installed after load Readable.from([1]).map(x => x).toArray(): rifty threw TypeError: Cannot read properties of undefined (reading 'aborted') / Node [numbe
 killed    source~absent-host-global-undefined  by  without AbortController core bindings: rifty created / Node node-streams: this realm has no AbortController when the core is created
-killed    source~absent-rifty-member-undefined  by  without util.inspect core bindings: rifty created / Node node-streams: this realm has no util.inspect when the core is created
-killed    source~absent-species-undefined  by  without buffer.Buffer[Symbol.species] core bindings: rifty created / Node node-streams: this realm has no buffer.Buffer[Symbol.species] when the core is created
+killed    source~absent-species-undefined  by  exit 1:     throw new Error(message);
 control   bind(internal/blob).isBlob~control
 control   internalBinding(uv).UV_EOF~control
 control   bind(util)~control
