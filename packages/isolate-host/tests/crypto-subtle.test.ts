@@ -1512,7 +1512,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        // Every end here is an event: the keeper and the slow run end by abort, never by a deadline
        // or a guest timer racing their start (#1032). Each wait also ends if its run settles first.
        const keeperSb = await createSandbox();
-       await keeperSb.writeFile('keep.cjs', "console.log('KEEP'); setInterval(() => console.log('TICK'), 50);");
+       await keeperSb.writeFile('keep.cjs', "setInterval(() => console.log('TICK'), 50); console.log('KEEP');");
        const slowSb = await createSandbox();
        await slowSb.writeFile('slow.cjs', \`
          (async () => {
@@ -1551,10 +1551,11 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        const retireIdx = f.indexOf('retire:0');
        const goneSlowIdx = f.indexOf('gone:2');
        // The retire left the running keeper alone: on this worker, it still prints after gone:2.
+       // Two frames: one flush may carry a tick written before the retire (5 ms batching).
        const ticks = () => frames().filter((x) => x === 'output:1').length;
-       const ticksAtLeave = ticks();
-       await until(() => (keeperSettled || poolReruns() > 0 || ticks() > ticksAtLeave ? true : undefined));
-       const keeperTicked = ticks() > ticksAtLeave;
+       const ticksTarget = ticks() + 2;
+       await until(() => (keeperSettled || poolReruns() > 0 || ticks() >= ticksTarget ? true : undefined));
+       const keeperTicked = ticks() >= ticksTarget;
        const keeperInFlight = !keeperSettled;
        // Next probe lands on a fresh worker immediately (no 1 s wedged-worker window).
        const probeP = settle(runCode("console.log('fresh')"));
@@ -1599,6 +1600,59 @@ describe('Trust model and fault tests (ADR-0625)', () => {
     expect(out.keeperRes).toEqual(aborted);
     expect(out.retireIdx).toBeGreaterThanOrEqual(0);
     expect(out.goneSlowIdx).toBeGreaterThan(out.retireIdx);
+    expect(out.newWorker).toBe(true);
+    expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
+  }, 60_000);
+
+  it('a runCode call that exits with its PBKDF2 still on libuv retires the shared worker before its gone', async () => {
+    const { value } = await consumer(
+      `${FRAMES}
+       // No short deadline, no wait on output: the run ends by its own process.exit with its job still on libuv.
+       const keeperSb = await createSandbox();
+       await keeperSb.writeFile('keep.cjs', "setInterval(() => console.log('TICK'), 50); console.log('KEEP');");
+       const keeperAc = new AbortController();
+       let keeperSettled = false;
+       // Keeper (call 1): holds the worker open after the retire, so the exiting call's gone:2 is read.
+       const keeperP = settle(keeperSb.exec('keep.cjs', { signal: keeperAc.signal })).finally(() => { keeperSettled = true; });
+       await until(() => (keeperSettled || frames().includes('output:1') ? true : undefined));
+       const exitP = settle(runCode(\`
+         (async () => {
+           const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
+           void crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
+           process.exit(0);
+         })();
+       \`));
+       const pids = children();
+       const exitRes = await exitP;
+       // gone:2 must come while the keeper holds the worker; the keeper's own end bounds the wait.
+       await until(() => (keeperSettled || frames().includes('gone:2') ? true : undefined));
+       const f = frames();
+       const probeP = settle(runCode("console.log('fresh')"));
+       const newWorker = children().some((p) => !pids.includes(p));
+       const probeRes = await probeP;
+       const keeperInFlight = !keeperSettled;
+       keeperAc.abort();
+       await keeperP;
+       await keeperSb.destroy();
+       out({ sharedWorkers: pids.length, reruns: poolReruns(), exitRes, retireIdx: f.indexOf('retire:0'), goneIdx: f.indexOf('gone:2'), keeperInFlight, newWorker, probeRes, frames: f });`,
+      { timeoutMs: 60_000 },
+    );
+    const out = value as {
+      sharedWorkers: number;
+      reruns: number;
+      exitRes: unknown;
+      retireIdx: number;
+      goneIdx: number;
+      keeperInFlight: boolean;
+      newWorker: boolean;
+      probeRes: unknown;
+    };
+    expect(out.sharedWorkers, JSON.stringify(out)).toBe(1);
+    expect(out.reruns).toBe(0);
+    expect(out.exitRes).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+    expect(out.keeperInFlight).toBe(true);
+    expect(out.retireIdx).toBeGreaterThanOrEqual(0);
+    expect(out.goneIdx).toBeGreaterThan(out.retireIdx);
     expect(out.newWorker).toBe(true);
     expect(out.probeRes).toEqual({ stdout: 'fresh\n', stderr: '', exitCode: 0 });
   }, 60_000);
