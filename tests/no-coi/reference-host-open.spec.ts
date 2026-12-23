@@ -57,6 +57,8 @@ test('reference host explicitly prepares or opens saved files without snapshot i
         probeBaseUrl: '/browser-support-probes/',
         storage: { persistence: 'required', namespace: 'reference-explicit-open' },
         workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        // Served as JavaScript: a failing registration crashed traced Chromium (#1006).
+        serviceWorkerUrl: '/sw.js',
       };
       const storageBefore = { ...localStorage };
       let host = await openReferenceHost(connections);

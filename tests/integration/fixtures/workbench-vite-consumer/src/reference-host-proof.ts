@@ -37,6 +37,7 @@ const api = {
     connections = {
       root: '/project',
       workerUrl: '/dist/rifty/no-coi-toolchain-worker.js',
+      serviceWorkerUrl: '/dist/rifty/sw.js',
       probeBaseUrl: '/dist/rifty/',
       storage: { namespace: options.namespace, persistence: 'required' },
       startupTimeoutMs: options.startupTimeoutMs,
