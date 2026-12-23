@@ -39,6 +39,17 @@ it('untraces either form to the plain lock', async () => {
   expect(triggers).toEqual([]);
 });
 
+it('untraces a lock rifty wrote from scratch and then changed: the mark in one place, the twin in the other', async () => {
+  const { [at]: marked, ...twins } = inPackages.packages as Record<string, object>;
+  const mixed = {
+    ...head,
+    packages: { [at]: marked as Record<string, unknown> },
+    rifty: { shadowSubstitutions, packages: twins as Record<string, Record<string, unknown>> },
+  };
+  const { lockfile } = await untraceLockfile(mixed, dist);
+  expect(lockfile).toEqual({ ...head, packages: { [at]: { ...npms, bin: facade.bin } } });
+});
+
 it('compares the installed tree, wherever the entries are', () => {
   expect(lockTree(JSON.stringify(inRifty))).toBe(lockTree(JSON.stringify(inPackages)));
   const packages = { ...inPackages.packages, 'node_modules/esbuild-wasm': npms };

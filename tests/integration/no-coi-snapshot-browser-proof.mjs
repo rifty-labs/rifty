@@ -208,7 +208,8 @@ async function proveColdFrozenInstall(context, boot, invoke, descriptor, registr
   // Registry reachable: terminal and SDK each reinstall the lock exactly.
   let page = await fresh('packed-sdk-cold-install-fetch-frozen');
   const lockText = await invoke(page, 'read', '/package-lock.json');
-  const lock = JSON.parse(lockText).packages;
+  const { packages, rifty } = JSON.parse(lockText);
+  const lock = { ...packages, ...rifty.packages }; // ADR-0639: rifty's own entries over npm's
   const trigger = lock['node_modules/esbuild'];
   const substituteEntry = lock['node_modules/esbuild-wasm'];
   const substitute = `esbuild-wasm@${substituteEntry.version}`;
