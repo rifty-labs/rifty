@@ -164,8 +164,7 @@ function substitutesLockedPackage(
   );
   const spec = userOverrideSpec(name, ctx.parentName, opts.overrides) ?? range;
   return (
-    override?.source !== 'user' &&
-    (rangeIsUnconstrained(spec) || matchesRange(entry.version, spec))
+    override?.source !== 'user' && (rangeIsUnconstrained(spec) || matchesRange(entry.version, spec))
   );
 }
 

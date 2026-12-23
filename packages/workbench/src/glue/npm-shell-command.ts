@@ -1,4 +1,4 @@
-import { npmBoolean, npmIgnoreScripts } from './npm-config.ts';
+import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -529,32 +529,6 @@ export function parseNpmInstallRequest(
       packageSpecs: command === 'ci' ? [] : pkgSpecs,
     },
   };
-}
-
-/** npm reads its flags anywhere before `--`; nopt takes a following `true`/`false` as the value. */
-function takeIgnoreScripts(args: readonly string[]): {
-  readonly ignoreScripts?: boolean;
-  readonly rest: readonly string[];
-} {
-  let ignoreScripts: boolean | undefined;
-  const rest: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]!;
-    if (arg === '--') return { ignoreScripts, rest: [...rest, ...args.slice(index)] };
-    const flag = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(arg);
-    if (!flag) {
-      rest.push(arg);
-      continue;
-    }
-    let value = flag[2];
-    const next = args[index + 1];
-    if (value === undefined && (next === 'true' || next === 'false')) {
-      value = next;
-      index += 1;
-    }
-    ignoreScripts = (value === undefined || npmBoolean(value)) !== (flag[1] !== undefined);
-  }
-  return { ignoreScripts, rest };
 }
 
 async function runInstall(

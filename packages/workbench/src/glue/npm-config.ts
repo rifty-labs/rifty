@@ -1,7 +1,7 @@
 import type { Vfs } from '@riftydev/vfs';
 
 /** nopt's Boolean reading of a config string, which `.npmrc`, `npm_config_*` and `--x=y` share. */
-export function npmBoolean(value: string): boolean {
+function npmBoolean(value: string): boolean {
   if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
@@ -46,4 +46,30 @@ function npmrcBoolean(text: string, key: string, env: Readonly<Record<string, st
 function iniText(text: string): string {
   const quoted = /^(["'])(.*)\1$/u.exec(text.trim());
   return quoted ? quoted[2]! : text.replace(/[;#].*$/u, '').trim();
+}
+
+/** npm reads its flags anywhere before `--`; nopt takes a following `true`/`false` as the value. */
+export function takeIgnoreScripts(args: readonly string[]): {
+  readonly ignoreScripts?: boolean;
+  readonly rest: readonly string[];
+} {
+  let ignoreScripts: boolean | undefined;
+  const rest: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === '--') return { ignoreScripts, rest: [...rest, ...args.slice(index)] };
+    const flag = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(arg);
+    if (!flag) {
+      rest.push(arg);
+      continue;
+    }
+    let value = flag[2];
+    const next = args[index + 1];
+    if (value === undefined && (next === 'true' || next === 'false')) {
+      value = next;
+      index += 1;
+    }
+    ignoreScripts = (value === undefined || npmBoolean(value)) !== (flag[1] !== undefined);
+  }
+  return { ignoreScripts, rest };
 }

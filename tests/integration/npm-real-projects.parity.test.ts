@@ -531,17 +531,19 @@ it("a project's own alias for bcrypt installs what it names", async () => {
   expect(ours.entries).toEqual(node.entries);
 });
 
-it.each(['ignore-scripts ; why', 'ignore-scripts=', 'ignore-scripts = false # why', '# ignore-scripts'])(
-  '.npmrc line %j reads as npm reads it',
-  async (line) => {
-    const files = {
-      'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A' } }),
-      '.npmrc': `${line}\n`,
-    };
-    const pre = (outcome: Outcome) => /^PRE$/m.test(outcome.output);
-    expect(pre(await rifty(files, 'npm run a'))).toBe(pre(await npm(files, 'npm run a')));
-  },
-);
+it.each([
+  'ignore-scripts ; why',
+  'ignore-scripts=',
+  'ignore-scripts = false # why',
+  '# ignore-scripts',
+])('.npmrc line %j reads as npm reads it', async (line) => {
+  const files = {
+    'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A' } }),
+    '.npmrc': `${line}\n`,
+  };
+  const pre = (outcome: Outcome) => /^PRE$/m.test(outcome.output);
+  expect(pre(await rifty(files, 'npm run a'))).toBe(pre(await npm(files, 'npm run a')));
+});
 
 it('npm run under ignore-scripts keeps the script and drops its pre and post', async () => {
   const files = {
