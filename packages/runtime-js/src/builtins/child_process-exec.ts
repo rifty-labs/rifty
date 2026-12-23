@@ -34,6 +34,7 @@ import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { cpuUsage, memoryUsage } from './loud-members.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -398,6 +399,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
+      memoryUsage,
+      cpuUsage,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       stdout: makeStdioWriter(

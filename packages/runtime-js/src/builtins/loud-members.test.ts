@@ -8,6 +8,9 @@
  * `child_process/pool-worker-loud-members`.
  */
 import { describe, expect, it } from 'vitest';
+import { spawn } from './child_process.ts';
+import { resetSyncMirror } from './fs-sync-mirror.ts';
+import { writeFileSync } from './fs.ts';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
 import { NodeProcess } from './process.ts';
 
@@ -79,6 +82,22 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
       member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics'),
       'v8.getHeapSpaceStatistics',
     );
+  });
+
+  it('a same-realm child process carries them too', async () => {
+    writeFileSync(
+      '/loud.js',
+      `for (const key of ['memoryUsage', 'cpuUsage'])
+        try { process[key](); } catch (error) { process.stdout.write(error.message + ';'); }`,
+    );
+    const child = spawn('node', ['/loud.js']);
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    await new Promise((resolve) => child.once('close', resolve));
+    resetSyncMirror();
+    expect(stdout).toBe('Not implemented: process.memoryUsage;Not implemented: process.cpuUsage;');
   });
 
   it('a kernel-seeded NodeProcess carries the same loud member', () => {
