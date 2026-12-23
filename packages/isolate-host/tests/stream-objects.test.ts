@@ -99,7 +99,9 @@ describe('Node’s streams in the guest', () => {
     const entries = (await inNode(OBJECTS, ['list'])).trim().split('\n');
     expect(entries.length).toBeGreaterThan(50);
     const r = await inIsolate(OBJECTS, ['classify', ...entries]);
-    expect(r.stderr).toBe('');
+    // `new crypto.Hash`, `new crypto.Hmac`: Node's own warnings, and nothing else.
+    const warned = r.stderr.replaceAll(/^\(Use .*\n/gmu, '').replaceAll(/\] .*/gu, ']');
+    expect(warned).toBe('(node:1) [DEP0179]\n(node:1) [DEP0181]\n');
     const here = stdoutJson<Record<string, string>>(r);
     expect(here, ended(r)).toEqual(classes);
     const others = Object.keys(here).filter((k) => here[k]?.startsWith('other '));

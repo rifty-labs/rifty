@@ -29,6 +29,16 @@
     "today": "same=true [error ABORT_ERR; close]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "addAbortSignal crypto.Hash": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal crypto.Hmac": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "addAbortSignal fs.ReadStream": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
@@ -133,6 +143,16 @@
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "compose crypto.Hash": {
+    "node": "same=true readable=true writable=true false/false",
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose crypto.Hmac": {
+    "node": "same=true readable=true writable=true false/false",
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -239,6 +259,16 @@
     "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "composeEnd crypto.Hash": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd crypto.Hmac": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "composeEnd fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -344,6 +374,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "composeFinished crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "composeFinished fs.ReadStream": {
     "node": "does not settle",
     "today": "does not settle",
@@ -448,6 +488,16 @@
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "composeInto crypto.Hash": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto crypto.Hmac": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
@@ -555,6 +605,16 @@
     "today": "cb null [error NotImplementedError http.socket.write]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "composeIntoEnd crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "composeIntoEnd fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
@@ -659,6 +719,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "composeOutOf crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -765,6 +835,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "composeRead crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "composeRead fs.ReadStream": {
     "node": "ended \"hello\"",
     "today": "ended \"hello\"",
@@ -869,6 +949,16 @@
     "node": "cb null",
     "today": "threw NotImplementedError http.socket.write",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "composeWrite crypto.Hash": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite crypto.Hmac": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -975,6 +1065,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "finished crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "finished fs.ReadStream": {
     "node": "does not settle",
     "today": "does not settle",
@@ -1079,6 +1179,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "finishedOnFinish crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish fs.ReadStream": {
     "node": "does not settle",
@@ -1185,6 +1295,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "forAwait crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "forAwait fs.ReadStream": {
     "node": "ended \"hello\"",
     "today": "ended \"hello\"",
@@ -1289,6 +1409,16 @@
     "node": "same=true readable=true writable=true false/false",
     "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "from crypto.Hash": {
+    "node": "same=true readable=true writable=true false/false",
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from crypto.Hmac": {
+    "node": "same=true readable=true writable=true false/false",
+    "today": "same=true readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -1395,6 +1525,16 @@
     "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "fromEnd crypto.Hash": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd crypto.Hmac": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "fromEnd fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
@@ -1499,6 +1639,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "fromRead crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead fs.ReadStream": {
     "node": "ended \"hello\"",
@@ -1605,6 +1755,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "pairRead crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "pairRead fs.ReadStream": {
     "node": "ended \"hello\" [error ABORT_ERR]",
     "today": "ended \"hello\" [error ABORT_ERR]",
@@ -1709,6 +1869,16 @@
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "pairWritable crypto.Hash": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable crypto.Hmac": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable fs.ReadStream": {
     "node": "same=false readable=true writable=false false/true",
@@ -1815,6 +1985,16 @@
     "today": "threw NotImplementedError http.socket.write",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "pairWrite crypto.Hash": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite crypto.Hmac": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "pairWrite fs.ReadStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END; uncaught ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END; uncaught ERR_STREAM_WRITE_AFTER_END]",
@@ -1919,6 +2099,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "pipeFrom crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom fs.ReadStream": {
     "node": "sink finished",
@@ -2025,6 +2215,16 @@
     "today": "source ended",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "pipeInto crypto.Hash": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto crypto.Hmac": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "pipeInto fs.ReadStream": {
     "node": "source ended [uncaught TypeError]",
     "today": "source ended [uncaught TypeError]",
@@ -2129,6 +2329,16 @@
     "node": "does not settle",
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "pipelineFrom crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom fs.ReadStream": {
     "node": "cb undefined",
@@ -2235,6 +2445,16 @@
     "today": "cb NotImplementedError http.socket.write [uncaught NotImplementedError http.socket.end]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "pipelineInto crypto.Hash": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto crypto.Hmac": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "pipelineInto fs.ReadStream": {
     "node": "cb TypeError [uncaught TypeError]",
     "today": "cb TypeError [uncaught TypeError]",
@@ -2339,6 +2559,16 @@
     "node": "true,true,true,false",
     "today": "true,true,true,false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "predicates crypto.Hash": {
+    "node": "true,true,false,false",
+    "today": "true,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates crypto.Hmac": {
+    "node": "true,true,false,false",
+    "today": "true,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates fs.ReadStream": {
     "node": "true,,false,false",
@@ -2445,6 +2675,16 @@
     "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "readableFrom crypto.Hash": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom crypto.Hmac": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "readableFrom fs.ReadStream": {
     "node": "ended \"hello\"",
     "today": "ended \"hello\"",
@@ -2550,6 +2790,16 @@
     "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
+  "readableToWeb crypto.Hash": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb crypto.Hmac": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
   "readableToWeb fs.ReadStream": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
@@ -2654,6 +2904,16 @@
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+  },
+  "writableToWeb crypto.Hash": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb crypto.Hmac": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",

@@ -102,5 +102,21 @@
   "pairRead process.stdin": {
     "node": "ended \"\" [error ABORT_ERR]",
     "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "writableToWeb crypto.Hash": {
+    "node": "[object WritableStream]",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "readableToWeb crypto.Hash": {
+    "node": "[object ReadableStream]",
+    "here": "threw NotImplementedError isolate-host.ReadableStream"
+  },
+  "writableToWeb crypto.Hmac": {
+    "node": "[object WritableStream]",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "readableToWeb crypto.Hmac": {
+    "node": "[object ReadableStream]",
+    "here": "threw NotImplementedError isolate-host.ReadableStream"
   }
 }

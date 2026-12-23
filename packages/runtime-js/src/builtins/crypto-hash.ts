@@ -200,13 +200,17 @@ interface Stream extends Transform {
 function LazyTransform(this: Stream, options: unknown): void {
   this._options = options;
 }
-const TransformClass = Transform as unknown as (this: unknown, options: unknown) => void;
-Object.setPrototypeOf(LazyTransform.prototype, Transform.prototype);
-Object.setPrototypeOf(LazyTransform, Transform);
+/** Under this realm's `Transform`: at load, or by the isolate guest, whose core comes after it. */
+export function bindHashStreams(): void {
+  Object.setPrototypeOf(LazyTransform.prototype, Transform.prototype);
+  Object.setPrototypeOf(LazyTransform, Transform);
+}
+if ((Transform as unknown) !== undefined) bindHashStreams();
 for (const name of ['_readableState', '_writableState'] as const)
   Object.defineProperty(LazyTransform.prototype, name, {
     get(this: Stream) {
-      TransformClass.call(this, this._options);
+      const construct = Transform as unknown as (this: unknown, options: unknown) => void;
+      construct.call(this, this._options);
       (this._writableState as unknown as { decodeStrings: boolean }).decodeStrings = false;
       return (this as unknown as Record<string, unknown>)[name];
     },

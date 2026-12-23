@@ -34,6 +34,7 @@ import {
 } from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
+  bindHashStreams,
   bindNodeAborted,
   bindPerformanceEvents,
   describeReceived,
@@ -603,6 +604,7 @@ function setUp(): void {
     },
     { FileHandle, kRef, kUnref },
   );
+  bindHashStreams();
   registerBuiltin('stream/promises', () => streamPromises);
   // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
   registerBuiltin('zlib', loadZlib);

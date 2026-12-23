@@ -108,6 +108,7 @@ export {
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
+export { bindHashStreams } from '../builtins/crypto-hash.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
 export { endExecSyncInput } from '../ipc/recursive-runner.ts';
 export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
