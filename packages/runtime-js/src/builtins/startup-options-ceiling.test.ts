@@ -186,6 +186,19 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     expect(spawnWorker).toHaveBeenCalledTimes(3);
   });
 
+  it('tells the parent of what its own NODE_OPTIONS asks since it started', async () => {
+    kernelCapableRealm();
+    await withParentProcess(async (parent) => {
+      const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
+      parent.env.NODE_OPTIONS = '--experimental-vm-modules';
+      await workerError(() => new Worker('/worker.cjs', { env: { ...parent.env } }));
+      await workerError(() => new Worker('/worker.cjs'));
+      expect(told.mock.calls.map(([text]) => text)).toEqual([
+        'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented\n',
+      ]);
+    });
+  });
+
   it('names `stdin: true` (the parent-to-worker stdin stream is not carried)', async () => {
     const spawnWorker = kernelCapableRealm();
     const [thrown, after] = await withParentProcess(async () => [

@@ -60,11 +60,14 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     execArgv = parsed.execArgv;
     tellUndelivered(parsed.undelivered, tell);
   }
-  const nodeOptions = options.env?.NODE_OPTIONS;
-  if (nodeOptions && nodeOptions !== parent.env.NODE_OPTIONS) {
+  const nodeOptions = (options.env ?? parent.env).NODE_OPTIONS;
+  if (nodeOptions) {
     const { error, gap, undelivered } = parseWorkerNodeOptions(`${nodeOptions}`);
-    if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
-    if (gap !== null) throw nodeOptionGap(gap);
+    // The parent's own text may carry what only a whole process takes.
+    if (nodeOptions !== parent.env.NODE_OPTIONS) {
+      if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
+      if (gap !== null) throw nodeOptionGap(gap);
+    }
     tellUndelivered(undelivered, tell);
   }
   if (options.stdin) {

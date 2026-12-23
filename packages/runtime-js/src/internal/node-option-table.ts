@@ -40,6 +40,8 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'gc is not defined': 'expose-gc',
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
+  'EventSource is there only where the browser has it': 'experimental-eventsource',
+  'CommonJS .ts files are not loaded yet': 'experimental-transform-types',
   'native addons are not loaded': 'experimental-addon-modules',
   'http.maxHeaderSize stays 16384 and is not enforced': 'max-http-header-size',
   'the browser decides TLS versions and ciphers': `tls-min-v1.0 tls-min-v1.1 tls-min-v1.2
@@ -56,8 +58,10 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
     experimental-inspector-network-resource`,
   'no profile is written yet': `cpu-prof heap-prof prof perf-prof perf-basic-prof
     perf-basic-prof-only-functions`,
-  'no heap snapshot is written yet': 'heapsnapshot-near-heap-limit heapsnapshot-signal',
-  'no report is written yet': 'report-on-signal report-uncaught-exception report-on-fatalerror',
+  'no heap snapshot is written yet': 'heapsnapshot-near-heap-limit',
+  'no report is written yet': 'report-uncaught-exception report-on-fatalerror',
+  'the signal writes nothing and keeps its default effect':
+    'heapsnapshot-signal report-signal report-on-signal',
   'no trace file is written yet': 'trace-event-categories',
   'no TLS keys are logged yet': 'tls-keylog',
   'warnings still go to stderr': 'redirect-warnings',
@@ -82,7 +86,7 @@ const NAMES: Record<NodeOptionType, string> = {
   bool: `tls-max-v1.3 use-env-proxy experimental-addon-modules trace-env allow-addons.
     trace-promises force-context-aware. disable-sigusr1. allow-wasi. trace-tls permission
     allow-inspector. preserve-symlinks-main allow-child-process. allow-worker.
-    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types.
+    experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types
     track-heap-objects. enable-source-maps test-only tls-min-v1.0 test-randomize
     trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
@@ -91,7 +95,7 @@ const NAMES: Record<NodeOptionType, string> = {
     debug-arraybuffer-allocations^. report-compact^. tls-min-v1.3 enable-fips^
     report-on-fatalerror^ trace-uncaught experimental-import-meta-resolve*
     experimental-print-required-tla use-bundled-ca^. tls-min-v1.1 use-system-ca^.
-    verify-base-objects. experimental-eventsource. trace-warnings* inspect use-openssl-ca^.
+    verify-base-objects. experimental-eventsource trace-warnings* inspect use-openssl-ca^.
     heap-prof trace-exit node-snapshot^. frozen-intrinsics report-exclude-env.
     force-node-api-uncaught-exceptions-policy. watch-preserve-output insecure-http-parser
     tls-max-v1.2 tls-min-v1.2 pending-deprecation report-uncaught-exception
@@ -112,13 +116,13 @@ const NAMES: Record<NodeOptionType, string> = {
     max-http-header-size test-concurrency! test-timeout!`,
   string: `inspect-port. heapsnapshot-signal test-rerun-failures diagnostic-dir.
     inspect-publish-uid. cpu-prof-dir. input-type* max-old-space-size-percentage. dns-result-order*
-    report-signal. heap-prof-dir. snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
+    report-signal heap-prof-dir. snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
     localstorage-file. trace-event-file-pattern^. trace-event-categories^ report-dir^.
     test-global-setup openssl-config^ report-filename^. tls-cipher-list^ trace-require-module
     test-shard use-largepages^. watch-kill-signal redirect-warnings icu-data-dir^ heap-prof-name.
     title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
-  list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read. allow-fs-write.
+  list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read allow-fs-write
     conditions* test-coverage-include import test-reporter-destination watch-path
     test-name-pattern test-reporter require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
