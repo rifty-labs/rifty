@@ -24,6 +24,7 @@ import {
 } from '@riftydev/kernel';
 import { Buffer } from '../builtins/buffer.ts';
 import type { NodeFetch } from '../builtins/fetch-globals.ts';
+import { installGuestHardwareConcurrency } from '../builtins/guest-cpus.ts';
 import { readNodeEntryBootstrapIfPresent } from '../builtins/node-entry-runtime-config.ts';
 import {
   sameRealmCallbacks,
@@ -118,6 +119,8 @@ export function installNodeRuntime(
     patchPromiseForNextTick();
     (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
     installWebGlobals(fetch);
+    // A Node entry's realm is the guest's; the owner's is not (ADR-0629).
+    if (isNodeEntry || hostRuntime === 'node') installGuestHardwareConcurrency();
     installAbortSignalPatch();
     // Node-CJS realm-compat globals (`global`/writable `self`/shared-memory
     // `TextDecoder`) that Rolldown's emnapi pthread worker needs — see
