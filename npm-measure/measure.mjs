@@ -98,6 +98,32 @@ async function guest(side, name) {
   });
   try {
     page = await (await b.newContext()).newPage();
+    await page.addInitScript(() => {
+      const seen = {
+        commits: 0,
+        rewrites: 0,
+        merges: 0,
+        mb: 0,
+        rewrittenMb: 0,
+        maxSegments: 0,
+        peakDiskMb: 0,
+      };
+      window.replicaSeen = seen;
+      new BroadcastChannel('replica-measure').onmessage = ({ data }) => {
+        const mb = data.bytes / 1e6;
+        seen.commits++;
+        seen.mb += mb;
+        if (data.base) {
+          seen.rewrites++;
+          seen.rewrittenMb += mb;
+        } else if (data.segments <= data.was) seen.merges++;
+        seen.maxSegments = Math.max(seen.maxSegments, data.segments);
+      };
+      setInterval(async () => {
+        const { usage } = await navigator.storage.estimate();
+        seen.peakDiskMb = Math.max(seen.peakDiskMb, usage / 1e6);
+      }, 250);
+    });
     await page.goto(`http://localhost:${port}/?preset=cli-report`);
     await page.waitForFunction(
       () =>
@@ -160,6 +186,9 @@ async function guest(side, name) {
     for (const [step, cmd, before] of steps(p)) {
       if (before) await run(before);
       const peak = memory();
+      await page.evaluate(() => {
+        for (const k of Object.keys(window.replicaSeen)) window.replicaSeen[k] = 0;
+      });
       const stop = PROF && step !== 'repeat' ? await profiler(9377) : undefined;
       const r = await run(`npm ${cmd}${S}${PROF && side === 'original' ? ' --timing' : ''}`);
       const mb = peak();
@@ -168,16 +197,44 @@ async function guest(side, name) {
         const t = await run(TIMERS, 60_000);
         note({ side, name, step, timers: t.text.slice(t.text.lastIndexOf('TIMERS ')) });
       }
+      // The tail of the drain belongs to the install too.
+      await page.waitForTimeout(8000);
+      const replica = await page.evaluate(() =>
+        Object.fromEntries(Object.entries(window.replicaSeen).map(([k, v]) => [k, Math.round(v)])),
+      );
       note({
+        variant: process.env.VARIANT,
         side,
         name,
         step,
+        replica,
         s: +(r.ms / 1000).toFixed(1),
         mb,
         exit: r.exit,
         tail: r.text.replace(/\s+/g, ' ').slice(-260),
       });
     }
+    // The main case: the installed project is open, one file is saved 200 times, five rebuilds.
+    const day = readFileSync(new URL('./day.cjs', import.meta.url), 'utf8').replace(/\n\s*/g, ' ');
+    await run(`echo '${day}' > day.cjs`);
+    await page.evaluate(() => {
+      for (const k of Object.keys(window.replicaSeen)) window.replicaSeen[k] = 0;
+    });
+    const d = await run('node day.cjs');
+    await page.waitForTimeout(3000);
+    note({
+      variant: process.env.VARIANT,
+      side,
+      name,
+      step: 'day',
+      exit: d.exit,
+      replica: await page.evaluate(() =>
+        Object.fromEntries(
+          Object.entries(window.replicaSeen).map(([k, v]) => [k, Math.round(v * 10) / 10]),
+        ),
+      ),
+      day: d.text.slice(d.text.lastIndexOf('DAY ')).slice(0, 300),
+    });
   } catch (e) {
     const screen = await page
       ?.evaluate(() =>

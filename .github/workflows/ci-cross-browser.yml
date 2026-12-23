@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [jest, nest]
+        project: [before, after]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -26,10 +26,14 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: pnpm exec playwright install --with-deps chromium
+      - if: matrix.project == 'after'
+        run: git fetch --depth=1 origin t3/opfs-replica-rewrites && git checkout FETCH_HEAD -- packages/vfs/src && git log -1 --format=%H FETCH_HEAD
+      - run: python3 npm-measure/instrument.py && git diff
       - run: pnpm build:libs && pnpm build:playground
       - run: bash npm-measure/run.sh
         env:
-          NAMES: ${{ matrix.project }}
+          NAMES: nest
+          VARIANT: ${{ matrix.project }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
