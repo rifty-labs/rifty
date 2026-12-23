@@ -58,6 +58,9 @@ export const typeScriptLines = [
   `echo 'const n: number = 5; console.log("stdin", n)' | node -`,
   `node --input-type=module-typescript -e 'import { flag } from "./cfg.ts"; console.log("module", flag as boolean)'`,
   'node --experimental-transform-types lowered.ts',
+  'node --experimental-strip-types plain.ts',
+  'NODE_OPTIONS=--experimental-strip-types node plain.ts',
+  `node -e 'child_process.fork("./plain.ts", { execArgv: ["--experimental-strip-types"] })'`,
 ] as const;
 
 /** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */
