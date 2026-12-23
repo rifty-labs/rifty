@@ -241,8 +241,9 @@ function distHash(root) {
 }
 
 /**
- * One boot run, launch to close; past it the run fails. Records (PR #1008's smoke, load ~3.5):
- * slowest pair 7.5 s for its 15 runs, slowest bootMs 540 ms.
+ * One boot run, launch to close; past it the run fails. Records hold pairs, not runs: the slowest
+ * in PR #1008's series (`review-1008-evidence/k1-oldhead-opfs.json`, pair 3) took 6.6 s for its 15
+ * runs, so no run took longer; 30 s is 4.5× that.
  */
 const RUN_DEADLINE_MS = 30_000;
 

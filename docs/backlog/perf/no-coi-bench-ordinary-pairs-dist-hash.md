@@ -14,4 +14,4 @@ code: [tools/perf/no-coi-build.mjs]
 `tools/perf/no-coi-build/README.md` §"Not slower": apply, install and build keep ordinary pairs,
 taken by hand with `run --runs 1` per side, and "Hash each tree's `dist` (the files `pairs` hashes)
 before the first pair and after the last". The hash `pairs` takes is `distHash` in
-`tools/perf/no-coi-build.mjs`, internal to `takePairs`: no command prints it for a tree.
+`tools/perf/no-coi-build.mjs`, called only by `takePairs`: no command prints it for a tree.
