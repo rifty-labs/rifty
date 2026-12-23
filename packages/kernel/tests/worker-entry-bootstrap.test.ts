@@ -43,6 +43,7 @@ function makeSpec(entry: WorkerEntryDescriptor): WorkerSpawnSpec {
     syncRing: new SharedArrayBuffer(64),
     pid: 2,
     ppid: 1,
+    relayed: false,
   };
 }
 

@@ -13,6 +13,7 @@ import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-proce
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { markOf } from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
@@ -27,7 +28,7 @@ import {
   usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { transformEsm } from './esm-ast.ts';
+import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
 import { currentJob, hasEsmJob } from './esm-job-state.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
@@ -37,6 +38,7 @@ import {
   isRefusedRequire,
   requireEsm,
 } from './esm-job.ts';
+import type { EsmTransformStore } from './esm-transform-store.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
@@ -86,6 +88,8 @@ export interface ModuleLoaderOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface ModuleLoader {
@@ -345,20 +349,47 @@ function createModuleLoaderCore(
     string,
     { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
+  const transformStore = opts.esmTransformStore;
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let functionHelper = '';
-    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      functionHelper = helperNames.sameLength('Function'.length);
-      if (!routingToken.test(source)) return [];
-      return collectRoutingEdits(program, {
-        functionConstructor: functionHelper,
-        evalIn: source,
-        sloppy: false,
-      });
-    });
-    const prepared: PreparedEsmTransform = { transformed, functionHelper };
+    const markTopLevelAwaits = !isSharedRealm();
+    const stored = transformStore?.get(id, source, markTopLevelAwaits);
+    let prepared: PreparedEsmTransform | undefined;
+    if (stored !== undefined) {
+      try {
+        const transformed = renderEsmTransform(source, stored.plan);
+        markOf(source); // the global its text reads, in this realm
+        prepared = { transformed, functionHelper: stored.functionHelper };
+      } catch {
+        // A stored plan that does not render over this source is a miss.
+      }
+    }
+    if (prepared === undefined) {
+      let functionHelper = '';
+      let plan: EsmTransformPlan | undefined;
+      const transformed = transformEsm(
+        source,
+        id,
+        markTopLevelAwaits,
+        (program, helperNames) => {
+          functionHelper = helperNames.sameLength('Function'.length);
+          if (!routingToken.test(source)) return [];
+          return collectRoutingEdits(program, {
+            functionConstructor: functionHelper,
+            evalIn: source,
+            sloppy: false,
+          });
+        },
+        transformStore &&
+          ((planned) => {
+            plan = planned;
+          }),
+      );
+      prepared = { transformed, functionHelper };
+      if (plan !== undefined)
+        transformStore?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
+    }
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };

@@ -83,14 +83,13 @@ class State {
 
 /** The async generator whose first `next()` runs now, until its body takes it. */
 let starting: object | undefined;
-const generators = new WeakMap<object, State>();
-const { get: stateOf, set: keep } = WeakMap.prototype;
+const generators = new primordials.SafeWeakMap<object, State>();
 /** An async generator's state: `return()` reaches it from outside. */
 class GeneratorState extends State {
   constructor() {
     super();
     if (starting === undefined) return;
-    apply(keep as Callback, generators, [starting, this]);
+    generators.set(starting, this);
     starting = undefined;
   }
 }
@@ -239,7 +238,7 @@ const cell = asyncContext;
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
 /** The engine's functions replaced here, for `Function.prototype.toString`. */
-export const natives = new WeakMap<object, object>();
+export const natives = new primordials.SafeWeakMap<object, object>();
 
 export function inFrame(value: unknown): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
@@ -343,7 +342,7 @@ export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
   const define = (target: object, name: string, value: object): void => {
-    apply(keep as Callback, natives, [value, (target as Record<string, unknown>)[name]]);
+    natives.set(value, (target as Record<string, object>)[name] as object);
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
@@ -393,7 +392,7 @@ export function activateAsyncContext(): void {
     },
   };
   const returned = (native: Callback, generator: object, value: unknown): unknown => {
-    const state = apply(stateOf as Callback, generators, [generator]) as State | undefined;
+    const state = generators.get(generator);
     if (state === undefined) return apply(native, generator, [value]);
     const promise = apply(resolve as Callback, NativePromise, [inFrame(value)]) as object;
     const prototype = getPrototypeOf(promise);

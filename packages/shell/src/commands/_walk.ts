@@ -41,11 +41,17 @@ export interface WalkEntry {
  * to the command's stderr + exit code.
  *
  * @param root Absolute VFS directory to walk.
- * @param opts `maxDepth` descent cap; `includeDirs` to also yield directories; `follow` links.
+ * @param opts `maxDepth` descent cap; `includeDirs` to also yield directories; `follow` links;
+ * `enter` false: the directory of that name is passed over whole.
  */
 export function* walk(
   root: string,
-  opts: { maxDepth?: number; includeDirs?: boolean; follow?: boolean } = {},
+  opts: {
+    maxDepth?: number;
+    includeDirs?: boolean;
+    follow?: boolean;
+    enter?: (name: string) => boolean;
+  } = {},
   fs: FsSync = syncMirror(),
 ): Generator<WalkEntry> {
   const maxDepth = opts.maxDepth ?? Number.POSITIVE_INFINITY;
@@ -71,6 +77,7 @@ export function* walk(
         yield { ...base, isDirectory: false };
         continue;
       }
+      if (opts.enter?.(entry.name) === false) continue;
       if (follow && open.has(fs.realpathSync(path))) {
         yield { ...base, isDirectory: true, loop: true };
         continue;
