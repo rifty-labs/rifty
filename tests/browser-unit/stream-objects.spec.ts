@@ -45,6 +45,7 @@ import {
 } from '../integration/browser-stream-objects/response.ts';
 import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
 import { webStreamProgram } from '../integration/browser-stream-objects/web.ts';
+import { outsideOrigin } from '../outside-origin.ts';
 import {
   bootOwner,
   closeOwner,
@@ -699,7 +700,7 @@ test('same-realm child drains pending Blob and Fetch body reads', async ({ page 
       ['consume(new Blob([new Uint8Array(16777216)]).stream())', '16777216'],
       [`fetch('${url}').then(response=>consume(response.body))`, '11'],
     ] as const) {
-      const source = `
+      const program = `
         const {finished} = require('node:stream/promises');
         function consume(body) {
           const done = finished(body);
@@ -712,10 +713,10 @@ test('same-realm child drains pending Blob and Fetch body reads', async ({ page 
         }
         ${setup};
       `;
-      const oracle = await runNodeOracle(source);
+      const oracle = await runNodeOracle(program);
       expect(oracle.code, oracle.stderr).toBe(0);
       expect(oracle.stdout.trim()).toBe(expected);
-      await expectChild(page, source, oracle);
+      await expectChild(page, program.replace(url, outsideOrigin(url)), oracle);
     }
   } finally {
     server.closeAllConnections();

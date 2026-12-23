@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import { WebSocketServer } from 'ws';
+import { outsideOrigin } from '../outside-origin.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import {
   fetchFormDataCase,
@@ -168,7 +169,7 @@ test('fetch(request) sends a FormData-with-File body as one consistent multipart
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      await writeOwnerFile(page, '/scratch/fetch-form.cjs', source);
+      await writeOwnerFile(page, '/scratch/fetch-form.cjs', fetchFormDataCase(outsideOrigin(url)));
       const run = await runOwnerCommand(page, 'node fetch-form.cjs', 20_000);
       expect(run.timedOut, run.out).toBe(false);
       expect(rows(run.out), run.out).toEqual(rows(oracle.stdout));

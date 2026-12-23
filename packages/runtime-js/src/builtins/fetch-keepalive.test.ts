@@ -18,6 +18,9 @@ import { installFetchKeepalive } from './fetch-keepalive.ts';
 
 afterEach(() => resetKeepalive());
 
+/** The loopback server as the outside: a guest request to a loopback host never leaves the project (ADR-0631). */
+const OUTSIDE = 'outside.test';
+
 /** A loopback server we control — the deterministic network boundary. */
 function startServer(
   handler: (req: unknown, res: import('node:http').ServerResponse) => void,
@@ -28,7 +31,7 @@ function startServer(
       const addr = server.address();
       const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
       resolve({
-        url: `http://127.0.0.1:${port}/`,
+        url: `http://${OUTSIDE}:${port}/`,
         close: () => new Promise<void>((r) => server.close(() => r())),
       });
     });
@@ -37,7 +40,9 @@ function startServer(
 
 /** Install the wrapper on an isolated target so the suite never mutates real global fetch. */
 function makeFetch(): typeof fetch {
-  const target: { fetch: typeof fetch } = { fetch: globalThis.fetch.bind(globalThis) };
+  const target: { fetch: typeof fetch } = {
+    fetch: (url, init) => globalThis.fetch(String(url).replace(OUTSIDE, '127.0.0.1'), init),
+  };
   installFetchKeepalive(target);
   return target.fetch;
 }
@@ -108,8 +113,8 @@ describe('fetch keepalive (gap-d: detached network)', () => {
 
   it('releases the ref when the request fails (no leak on reject)', async () => {
     const fetch = makeFetch();
-    // Nothing listening on 127.0.0.1:1 → connection refused.
-    await expect(fetch('http://127.0.0.1:1/')).rejects.toBeDefined();
+    // Nothing listening on port 1 → connection refused.
+    await expect(fetch(`http://${OUTSIDE}:1/`)).rejects.toBeDefined();
     await Promise.resolve();
     expect(activeRefs()).toBe(0);
   });
@@ -142,7 +147,7 @@ describe('fetch keepalive (gap-d: detached network)', () => {
     // The wrapper attaches its own settle observer; the user must still see the
     // rejection (no swallow), and the wrapper must not raise a second unhandled one.
     let caught: unknown;
-    await fetch('http://127.0.0.1:1/').catch((e) => {
+    await fetch(`http://${OUTSIDE}:1/`).catch((e) => {
       caught = e;
     });
     expect(caught).toBeDefined();

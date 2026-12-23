@@ -1,5 +1,5 @@
 import { registerBuiltins } from '@riftydev/io';
-import { installHttpRegistry } from '@riftydev/net';
+import { installHttpRegistry, listPorts } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
@@ -26,15 +26,19 @@ export function startNoCoiChild(): void {
     netBuiltins,
   ]);
   installProjectShell();
-  installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
-    const { invocationTwins } = await import('./no-coi-twin-rules.ts');
-    return invocationTwins((name, version) => {
-      let request: unknown = { cwd, entry, name, version };
-      for (;;) {
-        const reply = call('twin.prepare', request) as PreparedTwins | number;
-        if (typeof reply !== 'number') return reply;
-        request = reply;
-      }
-    });
-  });
+  installNoCoiChildWorker(
+    { installHttpRegistry, listPorts },
+    nodeFetch,
+    async (call, cwd, entry) => {
+      const { invocationTwins } = await import('./no-coi-twin-rules.ts');
+      return invocationTwins((name, version) => {
+        let request: unknown = { cwd, entry, name, version };
+        for (;;) {
+          const reply = call('twin.prepare', request) as PreparedTwins | number;
+          if (typeof reply !== 'number') return reply;
+          request = reply;
+        }
+      });
+    },
+  );
 }

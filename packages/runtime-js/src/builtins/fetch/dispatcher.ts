@@ -1,0 +1,211 @@
+/**
+ * The realm's undici dispatcher (ADR-0631) over `node:http`'s transport (`httpExchange`): to a server
+ * of the project, or out through the browser. Undici above it keeps what a browser transport would
+ * take over: the headers sent, redirects, content codings, streaming.
+ */
+import {
+  type HttpExchange,
+  type HttpExchangeAnswer,
+  NotImplementedError,
+  httpExchange,
+  isLoopbackHost,
+} from '@riftydev/io';
+import { commandHttpEnd } from '../../internal/command-http.ts';
+import { Buffer } from '../buffer.ts';
+import { holdHostIo } from '../host-async-hold.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
+import type { DispatchRequest, Dispatcher, FetchClasses } from './generated/classes.js';
+
+/** `http:` to this project's ports. rifty serves no TLS, so `https:` is never one of them. */
+export function isLoopbackUrl(url: URL): boolean {
+  return url.protocol === 'http:' && isLoopbackHost(url.hostname);
+}
+
+/** `outsideHeaders`: what a browser request can carry of undici's. */
+export function createDispatcher(
+  classes: FetchClasses,
+  outsideHeaders: (sent: [string, string][]) => [string, string][],
+): Dispatcher {
+  const send: HttpExchange = (request) => {
+    // No net and no absence group in this realm.
+    if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
+    if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
+    return httpExchange({
+      ...request,
+      headers: outsideHeaders([...request.headers] as [string, string][]),
+    });
+  };
+  return {
+    dispatch(options, handler) {
+      let request: DispatchRequest;
+      const driven = classes.unwrapHandler(handler);
+      try {
+        request = new classes.DispatchRequest(options.origin, options, driven);
+      } catch (error) {
+        driven.onError(error);
+        return false;
+      }
+      void new Exchange(classes, request).run(send);
+      return true;
+    },
+  };
+}
+
+/** Undici's `client-h1.js`: a zero length is sent only where a payload is expected. */
+const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'PROPPATCH']);
+
+class Exchange {
+  readonly #classes: FetchClasses;
+  readonly #request: DispatchRequest;
+  readonly #owner = sameRealmCallbacks();
+  readonly #processEnd = commandHttpEnd() ?? this.#owner?.end;
+  readonly #connection = new AbortController();
+  #uploading = false;
+
+  constructor(classes: FetchClasses, request: DispatchRequest) {
+    this.#classes = classes;
+    this.#request = request;
+  }
+
+  async run(send: HttpExchange): Promise<void> {
+    const request = this.#request;
+    const close = (): void => this.#connection.abort();
+    this.#processEnd?.addEventListener('abort', close, { once: true });
+    // As a socket: the loop is held while the server's answer is awaited, not its reader.
+    const release = holdHostIo(this.#owner);
+    try {
+      request.onConnect((error) =>
+        this.#fail(error ?? new this.#classes.errors.RequestAbortedError()),
+      );
+      if (request.aborted) return;
+      if (request.upgrade || request.method === 'CONNECT')
+        throw new NotImplementedError('undici.upgrade');
+      const url = new URL(request.path, request.origin);
+      const body = await this.#body();
+      if (request.aborted) return;
+      const answer = await send({
+        url: url.href,
+        method: request.method,
+        headers: this.#headers(url, body),
+        body: body?.stream ?? null,
+        signal: this.#connection.signal,
+      });
+      release();
+      await this.#receive(answer);
+      // Answered before the upload ended: the connection goes.
+      if (this.#uploading) close();
+    } catch (error) {
+      const reset = (error as { code?: unknown } | null)?.code === 'ECONNRESET';
+      this.#fail(reset ? new this.#classes.errors.SocketError('other side closed') : error);
+    } finally {
+      release();
+      this.#processEnd?.removeEventListener('abort', close);
+    }
+  }
+
+  #fail(error: unknown): void {
+    const request = this.#request;
+    if (request.aborted || request.completed || this.#processEnd?.aborted) return;
+    request.onError(error);
+    this.#connection.abort();
+  }
+
+  /** Nothing goes out before the body's first bytes, and a stated length must hold. */
+  async #body(): Promise<{
+    length: number | null;
+    stream: ReadableStream<Uint8Array> | null;
+  } | null> {
+    const { body, method, contentLength } = this.#request;
+    const empty = PAYLOAD_METHODS.has(method) ? { length: 0, stream: null } : null;
+    if (body === null) return contentLength === 0 ? empty : null;
+    let source: AsyncIterable<Uint8Array | string>;
+    if (body instanceof Uint8Array)
+      source = (async function* () {
+        yield body;
+      })();
+    else if (Symbol.asyncIterator in body) source = body as AsyncIterable<Uint8Array | string>;
+    else throw new NotImplementedError('undici.request.body', 'a FormData, Blob or sync iterable');
+    const length = contentLength ?? (body instanceof Uint8Array ? body.byteLength : null);
+    const chunks = source[Symbol.asyncIterator]();
+    let written = 0;
+    const next = async (): Promise<Uint8Array | undefined> => {
+      let chunk: Uint8Array | undefined;
+      do {
+        const { done, value } = await chunks.next();
+        chunk = done ? undefined : typeof value === 'string' ? Buffer.from(value) : value;
+      } while (chunk?.byteLength === 0);
+      written += chunk?.byteLength ?? 0;
+      if (length !== null && (chunk === undefined ? written !== length : written > length))
+        throw new this.#classes.errors.RequestContentLengthMismatchError();
+      if (chunk === undefined || written === length) this.#uploading = false;
+      return chunk;
+    };
+    this.#uploading = true;
+    let first = await next();
+    if (first === undefined) return empty;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          try {
+            const chunk = first ?? (await next());
+            first = undefined;
+            if (chunk === undefined) controller.close();
+            else controller.enqueue(chunk);
+          } catch (error) {
+            this.#fail(error);
+            controller.error(error);
+          }
+        },
+        cancel: () => void chunks.return?.(),
+      },
+      { highWaterMark: 0 },
+    );
+    return { length, stream };
+  }
+
+  #headers(url: URL, body: { length: number | null } | null): [string, string][] {
+    const { reset, method, host, headers } = this.#request;
+    const sent: [string, string][] = [
+      ['host', host ?? url.host],
+      ['connection', (reset ?? method === 'HEAD') ? 'close' : 'keep-alive'],
+    ];
+    for (let i = 0; i < headers.length; i += 2)
+      for (const value of [headers[i + 1] ?? ''].flat()) sent.push([headers[i] as string, value]);
+    if (body?.length === null) sent.push(['transfer-encoding', 'chunked']);
+    else if (body) sent.push(['content-length', String(body.length)]);
+    return sent;
+  }
+
+  /** The answer, handed over as undici's parser hands it: paused while its reader is behind. */
+  async #receive(answer: HttpExchangeAnswer): Promise<void> {
+    const request = this.#request;
+    const { signal } = this.#connection;
+    const reader = answer.body?.getReader();
+    let resume = (): void => {};
+    signal.addEventListener('abort', () => {
+      resume();
+      void reader?.cancel().catch(() => {});
+    });
+    const deliver = async (run: (resumed: () => void) => boolean | undefined): Promise<void> => {
+      const resumed = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      if (run(() => resume()) === false && !signal.aborted) await resumed;
+    };
+    if (signal.aborted) return void reader?.cancel().catch(() => {});
+    request.onResponseStarted();
+    const headers = [...answer.headers].flat().map((text) => Buffer.from(text, 'latin1'));
+    await deliver((resumed) =>
+      request.onHeaders(answer.status, headers, resumed, answer.statusText),
+    );
+    while (reader && !signal.aborted) {
+      const release = holdHostIo(this.#owner);
+      const { done, value } = await reader.read().finally(release);
+      if (done || signal.aborted) break;
+      await deliver(() =>
+        request.onData(Buffer.from(value.buffer, value.byteOffset, value.byteLength)),
+      );
+    }
+    if (!signal.aborted) request.onComplete([]);
+  }
+}

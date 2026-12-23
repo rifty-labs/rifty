@@ -10,6 +10,7 @@ import {
   deferTask,
   deferTick,
   finished,
+  isLoopbackHost,
   normalizeEncoding,
   resistingOnceOptions,
   unknownEncodingError,
@@ -48,7 +49,6 @@ import {
   systemCause,
   timerDuration,
 } from './client-socket.ts';
-import { isLoopbackHost } from './loopback.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { RegistrySocket } from './registry-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';

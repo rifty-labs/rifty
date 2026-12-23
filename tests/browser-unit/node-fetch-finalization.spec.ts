@@ -1,6 +1,7 @@
 import { type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
+import { outsideOrigin } from '../outside-origin.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runNodeOracle, runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 
@@ -50,9 +51,9 @@ test('Response finalization preserves retained closed/errored body state as in N
     }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const source = program(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    const oracle = await runNodeOracle(source);
+    const oracle = await runNodeOracle(program(origin));
     expect(oracle.code, oracle.stderr).toBe(0);
     expect(oracle.stdout).toContain('after=["errored",true,false]');
     await gotoHarness(page);
@@ -64,7 +65,7 @@ test('Response finalization preserves retained closed/errored body state as in N
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      await writeOwnerFile(page, '/scratch/finalization.cjs', source);
+      await writeOwnerFile(page, '/scratch/finalization.cjs', program(outsideOrigin(origin)));
       const guest = await runOwnerCommand(page, 'node finalization.cjs', 30_000);
       expect(guest.timedOut, guest.out).toBe(false);
       expect(guest.exit, guest.out).toBe(oracle.code);

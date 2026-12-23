@@ -162,6 +162,14 @@ export {
 } from './preview-protocol.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export {
+  httpExchange,
+  isLoopbackHost,
+  registerHttpExchange,
+  type HttpExchange,
+  type HttpExchangeAnswer,
+  type HttpExchangeRequest,
+} from './loopback.ts';
+export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
   openHostBroadcastChannel,

@@ -224,3 +224,9 @@ bootstrap; generated undici class output is 107 KB.
 
 Reproduce: match each prefix in `apps/playground/dist/assets/*.js`, read
 its bytes and `len(gzip.compress(bytes, mtime=0))` on each revision.
+
+## Correction (2026-12-23, ADR-0631)
+
+- §1's graph includes undici's `fetch`; a loopback `http:` request runs it over a rifty dispatcher.
+- §4: `user-agent` and five more headers the browser owns are dropped outside with a warning, no
+  longer rejected.

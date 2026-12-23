@@ -47,6 +47,11 @@ export interface ParityCase {
    */
   readonly composedWithoutNet?: true;
   /**
+   * The realm's `fetch` globals are rifty's (`installNodeFetch`), as in a Workbench process. Runs in
+   * a disposable Worker realm.
+   */
+  readonly nodeFetch?: true;
+  /**
    * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
    * work pending after its entry ran. A long generated matrix raises it; a hang
    * still fails at the cap.

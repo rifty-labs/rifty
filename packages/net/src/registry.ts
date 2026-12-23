@@ -14,9 +14,11 @@
  * upstream form import from there, not from this file.
  */
 
+import { serveSiblingRealms } from './cross-realm/loopback.ts';
 import {
   type PortHandler,
   type PortRegistrationOwner,
+  kPreviewBridge,
   registrations,
 } from './port-registrations.ts';
 
@@ -39,12 +41,19 @@ export function registerPort(
   handler: PortHandler,
   owner?: PortRegistrationOwner,
 ): void {
-  registrations.set(port, owner === undefined ? { handler } : { handler, owner });
+  registrations.get(port)?.stop?.();
+  registrations.set(port, {
+    handler,
+    ...(owner === undefined ? {} : { owner }),
+    // A preview bridge leads to another realm's server: that realm answers.
+    ...(kPreviewBridge in handler ? {} : { stop: serveSiblingRealms(port, handler) }),
+  });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
 export function unregisterPort(port: number): void {
-  const owner = registrations.get(port)?.owner;
+  const { owner, stop } = registrations.get(port) ?? {};
+  stop?.();
   registrations.delete(port);
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
 }

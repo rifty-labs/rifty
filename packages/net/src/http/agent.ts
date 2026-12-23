@@ -6,7 +6,13 @@
  * (`connect-options.ts`): it hands out the request's own exchange. Each
  * deviation is marked `rifty:`.
  */
-import { EventEmitter, NotImplementedError, deferTick, loadBuiltin } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  deferTick,
+  isLoopbackHost,
+  loadBuiltin,
+} from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
@@ -14,7 +20,6 @@ import { type TransportExchange, transportExchange } from './client-connection.t
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
-import { isLoopbackHost } from './loopback.ts';
 import {
   type ProxyConfig,
   checkShouldUseProxy,

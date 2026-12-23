@@ -1643,6 +1643,12 @@ export async function runInRiftyInCurrentRealm(
     // The HTTP factory binds each guest's agents at loader construction.
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
+    if (testCase.nodeFetch) {
+      const { installNodeFetch } = await import(
+        '../../../packages/runtime-js/src/builtins/fetch/install.ts'
+      );
+      installNodeFetch();
+    }
 
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
@@ -2005,7 +2011,10 @@ export async function runInRifty(
   );
   validateRunOptions(testCase, options);
   if (
-    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm || testCase.composedWithoutNet) &&
+    (isSeededProcessCase(testCase) ||
+      testCase.patchesSharedRealm ||
+      testCase.composedWithoutNet ||
+      testCase.nodeFetch) &&
     options.createMessageChannel === undefined
   ) {
     return runInDisposableWorker(

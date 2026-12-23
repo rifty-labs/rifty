@@ -1,0 +1,7 @@
+openai ["hi",{"agent":"OpenAI","auth":"Bearer key","length":56},["one ","released","two ","three"]]
+anthropic ["hi",{"agent":"Anthropic","auth":"Bearer key","length":71},["one ","released","two ","three"],"end_turn"]
+ai ["one ","released","two ","three"]
+trpc [["hi a","hi b"],2,["TRPCClientError","BAD_REQUEST"]]
+mcp [["add"],[{"type":"text","text":"3"}]]
+undici [200,"application/json",189,{"agent":"mine","length":16}]
+refused FAIL TypeError fetch failed ECONNREFUSED

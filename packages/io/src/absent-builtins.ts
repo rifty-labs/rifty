@@ -42,6 +42,7 @@ import {
   zlibHidden,
   zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
+import { httpExchange, registerHttpExchange } from './loopback.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
 const defineProperty = Object.defineProperty;
@@ -284,11 +285,15 @@ export const netAbsent = /* @__PURE__ */ absentBuiltins(
   {},
   installNetAbsent,
 );
-/** Base's `tls.connect` is net's (`registerHttpTls`): without net it names net, as net's modules. */
+/** `tls.connect` and a loopback `fetch` are net's: without net they name net, as net's modules. */
 function installNetAbsent(): void {
   if (connectHttpTls === undefined)
     registerHttpTls(
       thrower('tls.connect', "node:net is not in this sandbox: add the 'net' capability"),
+    );
+  if (httpExchange === undefined)
+    registerHttpExchange(
+      thrower('fetch.loopback', "node:net is not in this sandbox: add the 'net' capability"),
     );
 }
 export const sqliteAbsent = /* @__PURE__ */ absentBuiltins('sqlite', {

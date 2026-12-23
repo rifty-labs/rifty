@@ -28,9 +28,14 @@ function nodeFetchClasses(): FetchClasses {
     (id) => {
       if (id === 'node:zlib')
         return {
+          createGunzip: codec('createGunzip'),
           createInflate: codec('createInflate'),
           createInflateRaw: codec('createInflateRaw'),
+          createBrotliDecompress: codec('createBrotliDecompress'),
           createZstdDecompress: codec('createZstdDecompress'),
+          get constants() {
+            return loadBuiltin('node:zlib')?.constants;
+          },
         };
       // Its one use of threads, the same function; a realm may carry no `worker_threads`.
       if (id === 'node:worker_threads') return { markAsUncloneable };
@@ -58,7 +63,7 @@ export function nodeFetch(target: FetchTarget, nativeFetch: typeof fetch): void 
     Response: classes.Response,
     Headers: classes.Headers,
     FormData: classes.FormData,
-    fetch: createGuestFetch(classes, nativeFetch),
+    fetch: createGuestFetch(classes, nativeFetch, target),
   });
   if (target === globalThis)
     Object.defineProperty(globalThis, NODE_NETWORK_FETCH, {

@@ -18,6 +18,7 @@ import {
   EventEmitter,
   NotImplementedError,
   deferTask,
+  isLoopbackHost,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
@@ -32,7 +33,6 @@ import {
   responseTick,
 } from './http/client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
-import { isLoopbackHost } from './http/loopback.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';

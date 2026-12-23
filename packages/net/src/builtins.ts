@@ -2,9 +2,15 @@
  * `node:net`, `node:http`, `node:https` as one builtin group. They plug into the registry in
  * `@riftydev/io` from above (ADR-0035): runtime-* must not depend on net.
  */
-import { type BuiltinGroup, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
+import {
+  type BuiltinGroup,
+  registerHttpBuiltinFactory,
+  registerHttpExchange,
+  registerHttpTls,
+} from '@riftydev/io';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
+import { exchangeHttp } from './http/exchange.ts';
 import http from './http/index.ts';
 import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import {
@@ -33,6 +39,7 @@ export const netBuiltins: BuiltinGroup = {
     Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
 
     registerHttpBuiltinFactory(guestHttpBuiltins);
+    registerHttpExchange(exchangeHttp);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (!hasIntent(options)) {

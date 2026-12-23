@@ -57,11 +57,15 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
- * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
+ * Each entry states its parts (ADR-0622): `net`, or `undefined` (an entry without it); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
-  installRegistry: ((config: string) => void) | undefined,
+  net:
+    | {
+        readonly installHttpRegistry: (config: string) => void;
+        readonly listPorts: () => readonly number[];
+      }
+    | undefined,
   fetch: NodeFetch,
   prepareTwins?: (
     call: KernelSyncApi['call'],
@@ -70,6 +74,8 @@ export function installNoCoiChildWorker(
   ) => Promise<TwinSubstitution>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+  // A listening server holds its process.
+  const drain = { capMs: 600_000, hasRef: () => (net?.listPorts().length ?? 0) > 0 };
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
     scope.removeEventListener('message', listener as EventListener);
@@ -81,7 +87,8 @@ export function installNoCoiChildWorker(
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
-      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
+      if (init.transport.httpRegistry !== undefined)
+        net?.installHttpRegistry(init.transport.httpRegistry);
       setNoCoiChildTransport(init.transport);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
@@ -162,14 +169,12 @@ export function installNoCoiChildWorker(
           print: init.eval.print,
           explicitCommonJs: init.eval.execArgv[0] === '--input-type=commonjs',
         });
-        await awaitDrain({ capMs: 600_000 });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
-          capMs: 600_000,
-        });
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);
       }
       exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {

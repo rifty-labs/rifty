@@ -3,20 +3,27 @@ import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
-import type { BodyState, FetchClasses, RequestState } from './generated/classes.js';
+import { publicNodeProcess } from '../process-public.ts';
+import { createDispatcher, isLoopbackUrl } from './dispatcher.ts';
+import type { BodyState, Dispatcher, FetchClasses, RequestState } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
-const forbiddenHeaders = new Set([
+/** The browser sends its own, or none: a server answers the same without the caller's. */
+const browserOwnHeaders = new Set([
   'accept-charset',
   'accept-encoding',
-  'access-control-request-headers',
-  'access-control-request-method',
   'connection',
   'content-length',
+  'dnt',
+  'user-agent',
+]);
+/** The browser drops these too, and with them what the caller means. */
+const forbiddenHeaders = new Set([
+  'access-control-request-headers',
+  'access-control-request-method',
   'cookie',
   'cookie2',
   'date',
-  'dnt',
   'expect',
   'keep-alive',
   'origin',
@@ -26,17 +33,32 @@ const forbiddenHeaders = new Set([
   'trailer',
   'transfer-encoding',
   'upgrade',
-  'user-agent',
   'via',
 ]);
 
-/** Browser restrictions are an explicit transport ceiling, never header loss. */
-function checkTransport(request: RequestState, dispatcher: unknown): void {
-  const body = request.body;
-  if (body !== null && body.source === null) throw new NotImplementedError('fetch.streamingUpload');
-  if (dispatcher !== undefined) throw new NotImplementedError('fetch.dispatcher');
-  for (const [originalName, value] of request.headersList.entriesList) {
+/** Per process: a no-COI realm runs one after another. */
+const warnedHeaders = new WeakMap<object, Set<string>>();
+
+/**
+ * What a browser request can carry of the caller's headers. SDKs always set `user-agent`: dropping
+ * one of `browserOwnHeaders` warns once per name; any other the browser drops is a loud ceiling.
+ */
+function browserHeaders(entries: Iterable<readonly [string, string]>): [string, string][] {
+  const sent: [string, string][] = [];
+  const process = publicNodeProcess();
+  const warned = warnedHeaders.get(process) ?? new Set();
+  warnedHeaders.set(process, warned);
+  for (const [originalName, value] of entries) {
     const name = originalName.toLowerCase();
+    if (browserOwnHeaders.has(name)) {
+      if (warned.has(name)) continue;
+      warned.add(name);
+      installFetchPlatformBindings().emitWarning(
+        `fetch: the '${name}' header is not sent outside the sandbox: the browser sets its own`,
+        { code: 'RIFTY_FETCH_HEADER' },
+      );
+      continue;
+    }
     if (
       forbiddenHeaders.has(name) ||
       name.startsWith('proxy-') ||
@@ -46,7 +68,42 @@ function checkTransport(request: RequestState, dispatcher: unknown): void {
     ) {
       throw new NotImplementedError('fetch.requestHeaders', name);
     }
+    sent.push([originalName, value]);
   }
+  return sent;
+}
+
+const undiciOwnHeaders = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'sec-fetch-mode',
+]);
+
+/**
+ * The dispatcher's requests out of the sandbox: a redirect from a loopback server, npm `undici`.
+ * What undici adds itself is no loss to tell of.
+ */
+function outsideHeaders(sent: [string, string][]): [string, string][] {
+  const asked = sent.filter(
+    ([name, value]) =>
+      !undiciOwnHeaders.has(name.toLowerCase()) &&
+      !(name === 'user-agent' && (value === 'node' || value === 'undici')) &&
+      !(name === 'accept-encoding' && /^(br, )?gzip, deflate$/.test(value)),
+  );
+  return browserHeaders(asked);
+}
+
+/** The realm's default dispatcher, where npm `undici` (7, 8) looks for one before it makes its own. */
+function createRealmDispatcher(classes: FetchClasses, realm: object): Dispatcher {
+  const dispatcher = createDispatcher(classes, outsideHeaders);
+  for (const version of [1, 2])
+    Object.defineProperty(realm, Symbol.for(`undici.globalDispatcher.${version}`), {
+      value: dispatcher,
+      writable: true,
+    });
+  return dispatcher;
 }
 
 /** Chromium accepts caller referrers only from its own origin. */
@@ -157,10 +214,13 @@ function networkBody(
 }
 
 /** One network body, owned by the JS Response; consumers never get a second view. */
-export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetch): typeof fetch {
+export function createGuestFetch(
+  classes: FetchClasses,
+  nativeFetch: typeof fetch,
+  realm: object,
+): typeof fetch {
+  const dispatcher = createRealmDispatcher(classes, realm);
   const dispatcherKey = Symbol.for('undici.globalDispatcher.1');
-  const realm = globalThis as typeof globalThis & { [dispatcherKey]?: unknown };
-  const hostDispatcher = realm[dispatcherKey];
   const guestFetch = async function fetch(
     input: RequestInfo | URL,
     init: RequestInit | undefined = undefined,
@@ -180,13 +240,15 @@ export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetc
       cancel?.(signal.reason);
       return rejected;
     }
-    checkTransport(
-      request,
+    const chosen =
       classes.getRequestDispatcher(requestObject) ??
-        (realm[dispatcherKey] !== hostDispatcher ? realm[dispatcherKey] : undefined),
-    );
-    const referrer = transportReferrer(request);
+      (realm as { [dispatcherKey]?: unknown })[dispatcherKey];
+    if (chosen !== dispatcher) throw new NotImplementedError('fetch.dispatcher');
     const url = request.urlList[request.urlList.length - 1] as URL;
+    if (isLoopbackUrl(url)) return classes.dispatchFetch(requestObject, dispatcher);
+    if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
+    const headers = browserHeaders(request.headersList.entriesList);
+    const referrer = transportReferrer(request);
     return holdNetwork(async (release, holdRead, end) => {
       signal.throwIfAborted();
       // HTTP/1 upload streams are not supported by native Chromium fetch.
@@ -198,7 +260,7 @@ export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetc
       }
       const response = await nativeFetch(url.href, {
         method: request.method,
-        headers: request.headersList.entriesList,
+        headers,
         body,
         signal,
         redirect: request.redirect,

@@ -29,6 +29,11 @@ const result = await build({
       ...require('./lib/web/fetch/request'),
       ...require('./lib/web/fetch/headers'),
       ...require('./lib/web/fetch/formdata'),
+      // Evaluated by the first fetch that needs them, not at realm boot.
+      get dispatchFetch() { return require('./lib/web/fetch/index').dispatchFetch },
+      get DispatchRequest() { return require('./lib/core/request') },
+      get unwrapHandler() { return require('./lib/handler/unwrap-handler').unwrap },
+      get errors() { return require('./lib/core/errors') },
       fullyReadBody: require('./lib/web/fetch/util').fullyReadBody,
       argumentLengthCheck: require('./lib/web/webidl').webidl.argumentLengthCheck
     };`,
@@ -40,6 +45,8 @@ const result = await build({
   format: 'cjs',
   target: 'es2022',
   keepNames: true,
+  // Node's own bundle: the `user-agent` fetch sends is `node`.
+  define: { __UNDICI_IS_NODE__: 'true' },
   plugins: [
     {
       name: 'node-fetch-platform-bindings',
@@ -67,6 +74,40 @@ const result = await build({
           }
           if (name === 'lib/web/fetch/headers.js') {
             edit('util.types.isProxy(V)', '__riftyFetchPlatform.isProxy(V)');
+          }
+          if (name === 'lib/web/fetch/index.js') {
+            // rifty's fetch (`network.ts`) made the Request and picks the transport: no Agent, no
+            // sockets, no global dispatcher.
+            edit("const { getGlobalDispatcher } = require('../../global')", '');
+            edit('dispatcher = getGlobalDispatcher(), // undici', 'dispatcher,');
+            edit(
+              "function fetch (input, init = undefined) {\n  webidl.argumentLengthCheck(arguments, 1, 'globalThis.fetch')",
+              'function dispatchFetch (requestObject, dispatcher) {',
+            );
+            edit(
+              `  let requestObject
+
+  try {
+    requestObject = new Request(input, init)
+  } catch (e) {
+    p.reject(e)
+    return p.promise
+  }
+`,
+              '',
+            );
+            edit('dispatcher: getRequestDispatcher(requestObject), // undici', 'dispatcher,');
+            edit('module.exports = {\n  fetch,', 'module.exports = {\n  dispatchFetch,');
+            // Only an upgrade reads it: `node:http` is net's, absent from a realm without it.
+            edit(
+              "const { STATUS_CODES } = require('node:http')",
+              "const STATUS_CODES = { get 101() { return require('node:http').STATUS_CODES[101] } }",
+            );
+            // The guest's own timeline, whatever the realm's global `performance` is.
+            edit(
+              'const markResourceTiming = performance.markResourceTiming',
+              "const { markResourceTiming } = require('node:perf_hooks').performance",
+            );
           }
           if (name === 'lib/web/fetch/request.js') {
             edit('process.emitWarning(', '__riftyFetchPlatform.emitWarning(');

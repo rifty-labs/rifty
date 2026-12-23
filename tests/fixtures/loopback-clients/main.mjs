@@ -1,0 +1,120 @@
+// `node main.mjs own`: the servers live in this process. `node main.mjs other`: in a child.
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import Anthropic from '@anthropic-ai/sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createTRPCClient, httpBatchLink, httpBatchStreamLink, splitLink } from '@trpc/client';
+import { streamText } from 'ai';
+import OpenAI from 'openai';
+import { request } from 'undici';
+
+const other = process.argv[2] === 'other';
+let child;
+let close;
+if (other) {
+  child = fork('server.mjs');
+  await once(child, 'message');
+} else ({ close } = await import('./server.mjs'));
+
+const base = 'http://localhost:3411';
+const messages = [{ role: 'user', content: 'a' }];
+const get = async (path) => (await fetch(base + path)).text();
+/** First token, then the release of the rest: proves each arrives as it is sent. */
+async function tokens(stream) {
+  const got = [];
+  for await (const token of stream) {
+    if (!token) continue;
+    got.push(token);
+    if (got.length === 1) got.push(await get('/release'));
+  }
+  return got;
+}
+async function show(name, run) {
+  try {
+    console.log(name, JSON.stringify(await run()));
+  } catch (e) {
+    console.log(name, 'FAIL', e.name, e.message, e.cause?.code);
+  }
+}
+
+await show('openai', async () => {
+  const client = new OpenAI({ apiKey: 'key', baseURL: `${base}/v1` });
+  const { choices } = await client.chat.completions.create({ model: 'x', messages });
+  const seen = JSON.parse(await get('/seen'));
+  const stream = await client.chat.completions.create({ model: 'x', messages, stream: true });
+  const text = await tokens(
+    (async function* () {
+      for await (const chunk of stream) yield chunk.choices[0].delta.content;
+    })(),
+  );
+  return [choices[0].message.content, seen, text];
+});
+await show('anthropic', async () => {
+  const client = new Anthropic({ apiKey: 'key', baseURL: base });
+  const ask = { model: 'x', max_tokens: 9, messages };
+  const { content } = await client.messages.create(ask);
+  const seen = JSON.parse(await get('/seen'));
+  const stream = client.messages.stream(ask);
+  const text = await tokens(
+    (async function* () {
+      for await (const event of stream)
+        if (event.type === 'content_block_delta') yield event.delta.text;
+    })(),
+  );
+  return [content[0].text, seen, text, (await stream.finalMessage()).stop_reason];
+});
+await show('ai', async () => {
+  const provider = createOpenAICompatible({ name: 'm', baseURL: `${base}/v1`, apiKey: 'key' });
+  return tokens(streamText({ model: provider('x'), prompt: 'a' }).textStream);
+});
+await show('trpc', async () => {
+  const url = 'http://localhost:3412';
+  const client = createTRPCClient({
+    links: [
+      splitLink({
+        condition: ({ type }) => type === 'query',
+        true: httpBatchStreamLink({ url }),
+        false: httpBatchLink({ url }),
+      }),
+    ],
+  });
+  const batch = await Promise.all([client.hi.query('a'), client.hi.query('b')]);
+  const bad = await client.hi.query(3).catch((e) => [e.name, e.data.code]);
+  return [batch, await client.add.mutate({ a: 1 }), bad];
+});
+await show('mcp', async () => {
+  const client = new Client({ name: 'c', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:3413/mcp')));
+  const { tools } = await client.listTools();
+  const { content } = await client.callTool({ name: 'add', arguments: { a: 1, b: 2 } });
+  await client.close();
+  return [tools.map(({ name }) => name), content];
+});
+await show('undici', async () => {
+  const body = '{"stream":false}';
+  const {
+    statusCode,
+    headers,
+    body: answer,
+  } = await request(`${base}/v1/messages`, {
+    method: 'POST',
+    headers: { 'user-agent': 'mine/1' },
+    body,
+  });
+  let size = 0;
+  for await (const chunk of answer) size += chunk.length;
+  return [statusCode, headers['content-type'], size, JSON.parse(await get('/seen'))];
+});
+if (other) {
+  // The server's process dies with an answer half sent.
+  const exit = once(child, 'exit');
+  const reader = (await fetch(`${base}/cut`)).body.getReader();
+  console.log('cut after', Buffer.from((await reader.read()).value).toString());
+  child.kill('SIGKILL');
+  await show('cut', () => reader.read());
+  await exit;
+  await show('gone', () => get('/seen'));
+} else close();
+await show('refused', () => fetch('http://localhost:3499/'));

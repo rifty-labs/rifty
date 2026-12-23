@@ -35,6 +35,8 @@ function e2eFixturesPlugin(): Plugin {
           const bytes = await readFile(target);
           res.setHeader('Content-Type', 'application/octet-stream');
           res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+          // The guest asks under another host name (`tests/outside-origin.ts`).
+          res.setHeader('Access-Control-Allow-Origin', '*');
           res.end(bytes);
         } catch {
           next();

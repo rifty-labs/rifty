@@ -1,0 +1,1 @@
+- A request to a server in another process of the project streams both bodies with backpressure and carries every header; a killed server process is `ECONNRESET` (it hung). Every bound port answers sibling realms, a no-COI child's too. ADR-0631.

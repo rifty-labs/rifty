@@ -5,6 +5,8 @@ export type PortRegistrationOwner = symbol;
 export interface PortRegistration {
   readonly handler: PortHandler;
   readonly owner?: PortRegistrationOwner;
+  /** Ends its service to the project's other realms. */
+  readonly stop?: () => void;
 }
 
 export const registrations = new Map<number, PortRegistration>();

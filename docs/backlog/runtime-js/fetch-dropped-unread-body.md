@@ -26,8 +26,9 @@ for mode in node guest; do
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-let refs;
+let refs, host = '127.0.0.1';
 if (process.argv[2] === 'guest') {
+  host = (await import('./packages/runtime-js/tests/fetch/outside-host.mjs')).outsideHost;
   (await import('./packages/runtime-js/src/builtins/fetch/install.ts')).installNodeFetch();
   refs = (await import('./packages/runtime-js/src/internal/event-loop-keepalive.ts')).activeRefs;
 }
@@ -39,7 +40,7 @@ const server = createServer((_, res) => {
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const ac = new AbortController();
-const url = 'http://127.0.0.1:' + server.address().port;
+const url = 'http://' + host + ':' + server.address().port;
 const weak = await fetch(url, { signal: ac.signal }).then(r => [new WeakRef(r), new WeakRef(r.body)]);
 await wait(150);
 for (let i = 0; i < 10; i++) { globalThis.gc(); await wait(20) }
