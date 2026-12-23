@@ -4,7 +4,8 @@ import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runNodeOracle, runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 
-// Both subjects collect real fetched Responses; no finalizer or stream is mocked.
+// Both subjects collect real fetched Responses; no finalizer or stream is mocked. `held` keeps each
+// one alive through its `before` line: the engine may collect a dropped one at any moment.
 test.use({ launchOptions: { args: ['--js-flags=--expose-gc'] } });
 function program(origin: string): string {
   return `(async()=>{
@@ -17,12 +18,13 @@ function program(origin: string): string {
     for(const state of ['readable','closed','errored']){
       let collected=false;
       const registry=new FinalizationRegistry(()=>{collected=true;});registries.push(registry);
-      let response=await fetch(${JSON.stringify(origin)}+'/'+state);
-      const retained=new Response(response.body);
-      registry.register(response,0);response=null;
+      const held=[await fetch(${JSON.stringify(origin)}+'/'+state)];
+      const retained=new Response(held[0].body);
+      registry.register(held[0],0);
       if(state==='errored')await(await fetch(${JSON.stringify(origin)}+'/arm-error')).text();
       await new Promise(r=>setTimeout(r,20));
       console.log('FETCH-GC|before='+JSON.stringify([state,retained.bodyUsed]));
+      held.pop();
       for(let i=0;i<100&&!collected;i++){collect();await new Promise(r=>setTimeout(r,5));}
       for(let i=0;i<5;i++){collect();await new Promise(r=>setTimeout(r,5));}
       console.log('FETCH-GC|after='+JSON.stringify([state,collected,retained.bodyUsed]));

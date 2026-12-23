@@ -354,16 +354,19 @@ export function lockfileStringArray(
   return [...value];
 }
 
+export interface OptionalEdge {
+  readonly depName: string;
+  readonly depRange: string;
+  readonly parentName: string;
+}
+
 /** Optional-dependency warn messages, verbatim across sources. A platform-native
  * optional sibling is EXPECTED to skip (ADR-0051) and is phrased as such so a
  * pack of bindings does not read as a wall of install errors. `EBROKENLOCK
  * missing-entry` (`npm ci`: `EUSAGE`) on an optional edge = npm dropped a failed
  * optional at write time → warn-and-skip (npm parity); other reasons, path
  * conflicts, and tar corruption stay loud. */
-export function warnOptional(
-  desc: { depName: string; depRange: string; parentName: string },
-  err: unknown,
-): void {
+export function warnOptional(desc: OptionalEdge, err: unknown): void {
   const code = (err as { code?: unknown })?.code;
   const reason = (err as { reason?: unknown })?.reason;
   if (
