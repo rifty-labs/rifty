@@ -49,6 +49,20 @@ describe('port log', () => {
     expect(read(reader)).toBe('again');
   });
 
+  it('holds 64 MiB of unread messages, 4 bytes of each its length, and not one byte more', () => {
+    const { writer, reader } = pair();
+    const half = new Uint8Array((1 << 25) - 4);
+    writer.append(half);
+    writer.append(half);
+    writer.append(new Uint8Array(0));
+    expect((reader.take() as Uint8Array).length).toBe(half.length);
+    expect((reader.take() as Uint8Array).length).toBe(half.length);
+    expect(reader.take()).toBe('gap');
+    reader.skip();
+    writer.append(new Uint8Array((1 << 26) - 3));
+    expect(reader.take()).toBe('gap');
+  });
+
   it('does not consume a message bytes cannot carry; its event does', () => {
     const { writer, reader } = pair();
     writer.append(null);

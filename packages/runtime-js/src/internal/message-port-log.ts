@@ -18,7 +18,7 @@ const GAP = 3;
 /** The reader left. */
 const CLOSED = 4;
 const HEADER_BYTES = 20;
-const MAX_BYTES = 1 << 26;
+const MAX_BYTES = HEADER_BYTES + (1 << 26);
 /** The length word of a message bytes cannot carry. */
 const OPAQUE = -1;
 

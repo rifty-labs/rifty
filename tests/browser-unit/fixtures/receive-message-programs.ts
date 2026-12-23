@@ -109,10 +109,69 @@ const woken = (what) => { const t = start(what); Atomics.wait(t.cell, 0, 0); ret
 })();
 `;
 
+const REFUSED_THREAD = `const { workerData: { port, cell, what }, parentPort, receiveMessageOnPort } = require('node:worker_threads');
+if (what === 'kinds') {
+  const { port1, port2 } = new MessageChannel();
+  port.postMessage(1);
+  port.postMessage({ inner: port2 }, [port2]);
+  port1.close();
+  port.postMessage(new SharedArrayBuffer(2));
+}
+if (what === 'unread') for (let i = 0; i < 5; i++) port.postMessage(new Uint8Array(14e6).fill(i));
+if (what === 'own') { try { port.postMessage(String(receiveMessageOnPort(parentPort))); } catch (e) { port.postMessage(e.message); } }
+Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);
+`;
+
+const REFUSED_MAIN = `const { MessageChannel, Worker, receiveMessageOnPort } = require('node:worker_threads');
+const attempt = (name, call) => {
+  try { console.log(name, call()); } catch (e) { console.log(name, e.name, e.feature); }
+};
+const kind = (m) => (m instanceof Uint8Array ? 'bytes ' + m[0] : m?.inner ? 'port' : m instanceof SharedArrayBuffer ? 'shared ' + m.byteLength : m);
+const start = (what) => {
+  const { port1, port2 } = new MessageChannel();
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker('./w.cjs', { workerData: { port: port2, cell, what }, transferList: [port2] });
+  Atomics.wait(cell, 0, 0);
+  return { port: port1, end: new Promise((done) => worker.on('exit', done)), read: () => kind(receiveMessageOnPort(port1)?.message) };
+};
+const rest = async ({ port, end }) => {
+  const seen = [];
+  port.on('message', (m) => seen.push(kind(m)));
+  await end;
+  await new Promise((done) => setTimeout(done, 100));
+  port.close();
+  return seen.join();
+};
+(async () => {
+  const { port1, port2 } = new MessageChannel();
+  port2.postMessage('local');
+  attempt('a pair that stays here', () => kind(receiveMessageOnPort(port1)?.message));
+  port1.close();
+  let t = start('own');
+  console.log("the thread's own port", t.read());
+  await rest(t);
+  t = start('kinds');
+  attempt('first', t.read);
+  attempt('a port', t.read);
+  attempt('the port again', t.read);
+  console.log('events', await rest(t));
+  t = start('unread');
+  for (let i = 0; i < 5; i++) attempt('14 MB no. ' + i, t.read);
+  console.log('events', await rest(t));
+  attempt('emit', () => new MessageChannel().port1.emit('x'));
+})();
+`;
+
 export const receiveMessagePrograms: readonly NodeFileProgram[] = [
   {
     name: 'worker-threads-receive-message-on-port',
     files: { 'main.js': MAIN, 'w.cjs': THREAD },
+    argv: ['main.js'],
+  },
+  {
+    // What the synchronous read refuses by name (Node reads them); events still bring them.
+    name: 'worker-threads-receive-message-refusals',
+    files: { 'main.js': REFUSED_MAIN, 'w.cjs': REFUSED_THREAD },
     argv: ['main.js'],
   },
 ];
