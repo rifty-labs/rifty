@@ -2,7 +2,7 @@
  * `req.socket` of a served request. A registry exchange is one connection: it opens with the
  * request and closes once the reply is out and the upload here, so Node's per-connection parts
  * (`'connection'`, the idle timeout, `closeAllConnections`) act on it. `server.close()` and the
- * process wait for it only until the program gave the whole answer (ADR-0631).
+ * process wait for it only until the program gave the whole answer (ADR-0644).
  */
 import {
   Duplex,

@@ -20,9 +20,9 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`) |
 | `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
 | a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
-| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: as Node without `finish` (ADR-0631); client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
+| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: as Node without `finish` (ADR-0644); client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
 | `addAbortSignal` + abort on `res` | `destroyed=true`, `close`, client `ECONNRESET` | uncaught `TypeError: stream.destroy is not a function`; client `200` |
-| `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | as Node (ADR-0631) |
+| `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | as Node (ADR-0644) |
 | `http.ServerResponse.call(this, req)` (light-my-request: `fastify.inject()`, fastify 5.12.10) | runs: a constructor function | `TypeError: Class constructor ServerResponse cannot be invoked without 'new'` |
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
 | server `res.destroy()` / `res.destroy(err)` (2026-12-09, PR #726 review) | socket destroyed, `'close'` | `ServerResponse` has no `destroy` (`TypeError`) |
@@ -47,7 +47,7 @@ in-process vs live Node v24.16.0):
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. A raw
 socket write after a response started still throws `NotImplementedError`
-(fetch owns the wire; ADR-0631). See `net/ws-bridge-close` for upgrade teardown.
+(fetch owns the wire; ADR-0644). See `net/ws-bridge-close` for upgrade teardown.
 
 The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
 - GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.

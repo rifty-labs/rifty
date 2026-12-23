@@ -1,4 +1,4 @@
-# ADR 0631: An exchange is one connection of an ordinary http.Server
+# ADR 0644: An exchange is one connection of an ordinary http.Server
 
 Status: Accepted
 Date: 2026-12

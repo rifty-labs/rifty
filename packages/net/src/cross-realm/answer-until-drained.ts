@@ -44,7 +44,7 @@ export interface Client {
 
 /**
  * Runs `answer` for one request and hears its client until the request's connection closed; the
- * process is held by the answer (`out`) and by the connection itself (ADR-0631). An answer not read
+ * process is held by the answer (`out`) and by the connection itself (ADR-0644). An answer not read
  * to its end (the client left, the bridge refused it) is cancelled.
  */
 export async function answerClient(

@@ -12,7 +12,7 @@ code: [packages/net/src/net.ts]
 
 `framedReply` takes what the program wrote until its socket ended, splits it at the first blank line and
 hands the rest over as the body. `server.close()` waits for no such connection: nothing says whether one
-left open still owes bytes. The same path serves raw replies on an `http.Server` connection (ADR-0631).
+left open still owes bytes. The same path serves raw replies on an `http.Server` connection (ADR-0644).
 Bytes, latin1 headers and repeated headers arrive as in Node since PR #1027.
 
 `pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`, Node v24.16.0, 2026-12-23:
