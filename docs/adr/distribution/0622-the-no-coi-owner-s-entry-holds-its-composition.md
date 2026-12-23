@@ -180,3 +180,24 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   gzip (`readlineAbsent` 0.21 and its shape rows 0.07 come with io's root, as every absence
   group's), until built −64.3 / −22.2 (forecast −64.1 / −20.5), none of readline's source
   fetched; `dist` equal to Node's; the group restored: +4 B against base.
+- 2026-12-23 — row 7: twin preparation (capability `native-twins`) is a required loader, `twins`:
+  the module with `createTwinPreparation`, called where the core imported `no-coi-twin-preparation.ts`
+  (first launch, the project command's `prepareTwins`, the kernel's `twin.prepare`), so no request,
+  `import()` or await is added; the handler stays registered at start. The child's hook is
+  `installNoCoiChildWorker`'s third argument, as before (stock: `no-coi-child-twins.ts`). Required,
+  not optional: only the trigger test knows a tree needs a twin, and the core holds none of it;
+  without it a native package fails with its own error, not by name (I5). The absence (set fixture
+  `no-coi-twins-absent.ts`, no package home until item 7) keeps the trigger test
+  (`no-coi-twin-detection.ts`: `needsBrowserTwin && accepts`, the same place stock throws
+  `missing-twin` with no catalogue) and throws `NotImplementedError` `twin-catalogue.<name>@<version>`
+  naming 'native-twins' at the native module's load: owner launch (`runBin`, `startBin` after net),
+  a project command's node, a set child's launch, and a stock child's `twin.prepare` to an owner
+  without it. Cost against removing both parts outright (snapshot · memory): +4.05 KB min until
+  built (esbuild fingerprints 3.1, trigger table 0.6, absence 0.4, detection 0.3). The npm installer
+  leaves the set too (`toolchain.install` refuses naming 'npm-install', §4's table). Set, base
+  d791c5715: before ready −2.60 KB min / −1.20 gzip, until built −28.7 / −12.6 (35 → 27 files),
+  child −21.8 / −8.8 (15 → 11); `?zlib=none` alike; `dist` equal to Node's. Stock: same files per
+  stage, start set +20 B min (the loader), until built +54, child +34; `dist` 0; no refusal text.
+  Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
+  detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
+  an optional field (bare errors).

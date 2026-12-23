@@ -405,7 +405,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 204 → 205 (ADR-0624): glue/npm-script-env.ts, the env the built-in npm gives a script.
     // 205 → 206 (ADR-0628): workers/guest-vfs-mirror.ts, the metadata mirror a guest realm adopts.
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
-    expect(packageProductionFiles).toHaveLength(207);
+    // 207 → 209 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
+    // a prepared twin and twin preparation's absence share; no-coi-child-twins.ts, the child's half of
+    // twin preparation every child module that composes it takes.
+    expect(packageProductionFiles).toHaveLength(209);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

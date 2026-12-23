@@ -14,5 +14,6 @@ startNoCoiOwner({
     claims: () => import('./no-coi-install-claims.ts'),
   },
   projectCommand: () => import('./no-coi-project-command.ts'),
+  twins: () => import('./no-coi-twin-preparation.ts'),
   opfs: opfsStorage,
 });

@@ -33,7 +33,11 @@ import {
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
-import { type NoCoiOwnerComposition, refusal } from './no-coi-owner-composition.ts';
+import {
+  type NoCoiOwnerComposition,
+  type NoCoiTwins,
+  refusal,
+} from './no-coi-owner-composition.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 import {
   type ToolchainRecoveryState,
@@ -41,7 +45,6 @@ import {
   applyRecoveryLinksAndModes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
-import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -135,10 +138,10 @@ function ownerProgram(): Promise<NoCoiOwnerProgram> {
 let runtimeWorker: ReturnType<typeof bootRuntimeWorker>;
 let httpRegistry: string | undefined;
 let twinHost: ReturnType<typeof captureTwinHost>;
-let twins: ReturnType<typeof createTwinPreparation> | undefined;
+let twins: NoCoiTwins | undefined;
 async function ownerTwins() {
   if (twins) return twins;
-  const { createTwinPreparation } = await import('./no-coi-twin-preparation.ts');
+  const { createTwinPreparation } = await composition.twins();
   twins ??= createTwinPreparation(
     syncMirror(),
     installContext.fs,

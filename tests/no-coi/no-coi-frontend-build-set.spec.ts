@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { rollupFiles } from '../browser-unit/fixtures/npm-express/twins.ts';
 import {
   inputs,
   manifestText,
@@ -37,6 +38,9 @@ import { expect, test } from './fixtures/test.ts';
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
  */
 const root = process.cwd().replaceAll('\\', '/');
+const refusal = (feature: string, what: string, capability: string) =>
+  `Not implemented: ${feature} (${what} is not in this sandbox: add the '${capability}' capability)`;
+const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-install');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
@@ -57,6 +61,10 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * Not what every realm keeps around it (`fetch-globals.ts`: the host's fetch, web streams, the
  * streaming-Wasm ceiling), nor io's `host-fetch.ts` (rifty's own resource I/O).
  * readline: Node's lib/readline (generated), its bindings and string width, the group.
+ * twin preparation: the owner's (each launch, the kernel's `twin.prepare`), the child's half (its
+ * hook and the rules module it loads at each launch), the catalogue hook. Not the trigger test its
+ * absence keeps (`no-coi-twin-detection.ts`, shadow-registry's `twin-triggers.ts`), nor twin delivery
+ * (npm-client, the installer's).
  */
 const CAPABILITIES = {
   net: [
@@ -89,6 +97,10 @@ const CAPABILITIES = {
   fetch: [/^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/],
   readline: [
     /^packages\/runtime-js\/src\/builtins\/(?:readline(?:\.ts$|\/)|groups\/readline\.ts$)/,
+  ],
+  'twin preparation': [
+    /^packages\/workbench\/src\/workers\/no-coi-(?:twin-preparation|twin-rules|child-twins)\.ts$/,
+    /^packages\/runtime-js\/src\/module-loader\/twin-substitution\.ts$/,
   ],
 } satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
@@ -258,8 +270,15 @@ async function buildSet(
         };
         // Read whatever the exit code: Vite's reporter fails after the write.
         await walk(`${cwd}/dist`, '');
+        // The installer is not composed: refused before anything waits, none of it asked for.
+        const install = await sandbox.toolchain
+          .install({ cwd, registryUrl: 'http://127.0.0.1:1/npm-registry' })
+          .then(
+            () => 'installed',
+            (error: Error) => ({ name: error.name, message: error.message }),
+          );
         const page = performance.getEntriesByType('resource').map((entry) => entry.name);
-        return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, stderr, dist, page };
+        return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, stderr, dist, install, page };
       },
       { snapshotId: snapshot.snapshotId, manifestText, sources: { ...sources, ...set.config } },
     );
@@ -287,6 +306,7 @@ async function buildSet(
   expect(result.build, result.stderr).toMatchObject({ exitCode: set.node.exitCode });
   if (set.node.stderr) expect(stderrHead(result.stderr)).toEqual(set.node.stderr);
   expect(result.dist).toEqual(set.node.dist);
+  expect(result.install).toEqual({ name: 'NotImplementedError', message: NO_INSTALL });
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
 
   expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
@@ -422,4 +442,108 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
     'error during build:',
     "[vite:reporter] Not implemented: zlib.gzip (node:zlib is not in this sandbox: add the 'zlib' capability)",
   ]);
+});
+
+/**
+ * A tree that needs a twin: rollup's own native binding (npm's, not the shim rifty's producer writes),
+ * loaded where the composition has twin preparation's absence. Each way in: the owner's launch
+ * (`runBin`), a child's launch, a project command's node (the set's `?command`), and the kernel's
+ * `twin.prepare` from a child whose own module asks the owner (the stock child under an owner
+ * without the part: `no-coi-base-composition-worker.ts`). `startBin` takes the owner's launch after
+ * net, which no composition without the part has.
+ */
+const NO_TWINS = refusal('twin-catalogue.rollup@4.63.1', 'twin preparation', 'native-twins');
+
+async function needsTwin(page: Page, worker: string) {
+  await page.goto('/no-coi-harness.html');
+  return page.evaluate(
+    async ({ root, worker, tree }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+      const failure = (error: Error) => ({ name: error.name, message: error.message });
+      try {
+        const cwd = '/app';
+        const files: Record<string, string> = {
+          ...tree,
+          'native.cjs': "require('./node_modules/rollup/dist/native.js');\n",
+          'spawn.cjs': `const child = require('node:child_process').spawn(process.execPath, ['native.cjs'], { cwd: __dirname, stdio: ['ignore', 'ignore', 'pipe'] });
+let stderr = '';
+child.stderr.on('data', (chunk) => { stderr += chunk; });
+child.on('close', (code) => require('node:fs').writeFileSync(__dirname + '/child.json', JSON.stringify({ code, stderr })));
+`,
+        };
+        for (const [path, text] of Object.entries(files))
+          await sandbox.fs.writeFile(`${cwd}/${path}`, text);
+        const owner = await sandbox.toolchain
+          .runBin({ cwd, binPath: `${cwd}/native.cjs`, args: [] })
+          .then(({ exitCode }: { exitCode: number }) => ({ exitCode }), failure);
+        const spawned = await sandbox.toolchain.runBin({
+          cwd,
+          binPath: `${cwd}/spawn.cjs`,
+          args: [],
+        });
+        const child = JSON.parse(await sandbox.fs.readFile(`${cwd}/child.json`, 'utf8'));
+        const command = worker.endsWith('?command')
+          ? await sandbox
+              .project({ root: cwd })
+              .run('node native.cjs')
+              .completion.then(
+                (run: {
+                  status: string;
+                  exitCode: number | null;
+                  stderr: string;
+                  error?: Error;
+                }) => ({
+                  status: run.status,
+                  exitCode: run.exitCode,
+                  stderr: run.stderr,
+                  error: run.error && failure(run.error),
+                }),
+              )
+          : undefined;
+        return { coi: crossOriginIsolated, owner, spawned, child, command };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, worker, tree: rollupFiles() },
+  );
+}
+
+test('the frontend-build set without twin preparation: a native package that needs a twin fails naming the capability, in the owner, a child and a project command', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'chromium lane: as the set rows');
+  test.setTimeout(120_000);
+  const result = await needsTwin(page, `${WORKER}?command`);
+  expect(result.coi).toBe(false);
+  expect(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
+  expect(result.spawned).toEqual({ exitCode: 0 });
+  expect(result.child.code).toBe(1);
+  expect(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
+  expect(result.command).toEqual({
+    status: 'failed',
+    exitCode: null,
+    stderr: '',
+    error: { name: 'NotImplementedError', message: NO_TWINS },
+  });
+});
+
+test("an owner without twin preparation refuses a stock child's twin.prepare naming the capability", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'chromium lane: as the set rows');
+  test.setTimeout(120_000);
+  const result = await needsTwin(page, 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts');
+  expect(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
+  expect(result.spawned).toEqual({ exitCode: 0 });
+  expect(result.child.code).toBe(1);
+  expect(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
 });
