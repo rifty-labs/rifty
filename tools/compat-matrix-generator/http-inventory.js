@@ -7,7 +7,7 @@ export const httpMatrix = {
     [
       '`http.createServer` / `http.Server`',
       '✅',
-      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0631). A port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, and a `fetch` made in that window is refused (`node:http` waits). `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0631). A port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request made in that window waits for the claim. `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
     ],
     [
       '`createServer` options and server timeouts',
@@ -50,7 +50,7 @@ export const httpMatrix = {
     [
       '`server.close()`',
       '✅',
-      'Frees the port at once; `close`, the callback and the end of the process wait for open connections, upgraded ones included',
+      'Frees the port at once; `close`, the callback and the end of the process wait for open connections, upgraded ones included. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
     ],
     [
       '`listen` on a bound port',

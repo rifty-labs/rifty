@@ -31,7 +31,7 @@ any option. The port registry has requests, not TCP connections.
    past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
    the realm.
 6. A `node:http` request to a port this realm is still claiming (ADR-0186) waits for the claim, a second `listen` on
-   it is refused and `close()` frees it: in Node `listen()` has bound. `fetch` does not wait.
+   it is refused and `close()` frees it: in Node `listen()` has bound.
 7. `https.Server` exists for `instanceof` and `extends`; constructing it is the TLS ceiling (ADR-0010).
 
 ## Consequences

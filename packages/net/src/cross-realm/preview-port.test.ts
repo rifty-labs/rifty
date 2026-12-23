@@ -402,6 +402,7 @@ describe('cross-realm preview port — a port given up while a request is answer
     let asked = 0;
     const teardown = serveCrossRealmPreview(5106, async () => {
       asked++;
+      teardown();
       return new Response(
         await new Promise<string>((resolve) => {
           reply = resolve;
@@ -409,18 +410,19 @@ describe('cross-realm preview port — a port given up while a request is answer
       );
     });
     cleanup.add(teardown);
-    const client = bridgeCrossRealmPreview(5106, { timeoutMs: 100 });
+    const client = bridgeCrossRealmPreview(5106);
     cleanup.add(client.dispose);
 
     const response = client(new Request('http://preview.local/quit'));
     await vi.waitFor(() => expect(asked).toBe(1));
-    teardown();
     expect(portsHoldLoop()).toBe(true);
     reply('bye');
     expect(await (await response).text()).toBe('bye');
     await vi.waitFor(() => expect(portsHoldLoop()).toBe(false));
 
-    expect((await client(new Request('http://preview.local/late'))).status).toBe(502);
+    const late = bridgeCrossRealmPreview(5106, { timeoutMs: 100 });
+    cleanup.add(late.dispose);
+    expect((await late(new Request('http://preview.local/late'))).status).toBe(502);
     expect(asked).toBe(1);
   });
 });
