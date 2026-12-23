@@ -28,9 +28,29 @@ function stubRoot(): FileSystemDirectoryHandle {
   } as unknown as FileSystemDirectoryHandle;
 }
 
+/**
+ * OPFS's replica layout (the one with links): the native side is the absent browser API, so its
+ * commit is a sink that accepts every batch and its per-file surface refuses.
+ */
+function replicaOpfs(): OpfsFsSync {
+  const refuse = () => Promise.reject(new Error('replica writes its image'));
+  return new OpfsFsSync(
+    stubRoot(),
+    { readFile: refuse, writeFile: refuse, rm: refuse },
+    {
+      replica: {
+        assertWritable: () => {},
+        commit: () => Promise.resolve({ base: false }),
+        closeAfter: () => {},
+      },
+    },
+  );
+}
+
 const backends: ReadonlyArray<[string, () => FsSync]> = [
   ['MemoryFsSync', () => new MemoryFsSync()],
   ['OpfsFsSync', () => new OpfsFsSync(stubRoot())],
+  ['OpfsFsSync replica', replicaOpfs],
 ];
 
 /** What a caller sees: a JSON-carried value, or the error's identity. */
@@ -306,8 +326,8 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
       fs.writeFileSync(`${ROOT}/d/${name}`, new Uint8Array(0));
     }
     fs.mkdirSync(`${ROOT}/d/\u00c9`, {});
-    // OpfsFsSync keeps links only in its replica layout.
-    if (_name === 'MemoryFsSync') fs.symlinkSync('b', `${ROOT}/d/_l`);
+    // OpfsFsSync keeps links only in its replica layout (the third backend).
+    if (_name !== 'OpfsFsSync') fs.symlinkSync('b', `${ROOT}/d/_l`);
     else fs.writeFileSync(`${ROOT}/d/_l`, new Uint8Array(0));
     fs.rmSync(`${ROOT}/d/9`, {});
     expect(outcome(() => fs.readdirSync(`${ROOT}/d`))).toEqual(
@@ -320,14 +340,14 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
     const store = make();
     store.mkdirSync(`${ROOT}/d`, { recursive: true });
     store.mkdirSync('/out', {});
-    if (_name === 'MemoryFsSync') store.symlinkSync('/out', `${ROOT}/d/l`);
+    if (_name !== 'OpfsFsSync') store.symlinkSync('/out', `${ROOT}/d/l`);
     const { client } = mirrored(store, ROOT);
     expect(() => client.lstatSync(`${ROOT}/d/x`)).toThrow(
       expect.objectContaining({ code: 'ENOENT' }),
     );
     expect(client.existsSync(`${ROOT}/d/x/y`)).toBe(false);
     // The store does not walk through a link: ELINK names it, the caller resolves it.
-    if (_name === 'MemoryFsSync') {
+    if (_name !== 'OpfsFsSync') {
       expect(() => client.lstatSync(`${ROOT}/d/l/f`)).toThrow(
         expect.objectContaining({ code: 'ELINK', path: `${ROOT}/d/l` }),
       );
