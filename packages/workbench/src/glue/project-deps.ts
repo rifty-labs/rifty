@@ -4,7 +4,7 @@
  * arrival itself is the package acquisition authority's: Playground first
  * materialization (snapshot restore or deferred install, ADR-0394), Workbench
  * SDK open (`activate-and-ensure`: stamp reuse, else install when a registry is
- * configured) and explicit npm install. No open path restores a snapshot on a
+ * configured; a failure opens the project without them, ADR-0635) and explicit npm install. No open path restores a snapshot on a
  * stamp miss (ADR-0415).
  */
 import type { VfsMutationIntent } from '@riftydev/vfs';
@@ -25,6 +25,8 @@ export interface PrepareProjectInstallTreeOptions {
   readonly currentSlug: string;
   readonly priorSlug?: string;
   readonly priorTrustedTree: boolean;
+  /** The caller clears `node_modules` itself, once the install can no longer fail to resolve. */
+  readonly keepTree?: boolean;
 }
 
 /** Keep a covering lock for the same project; foreign claims own neither tree nor lock. */
@@ -34,7 +36,8 @@ export function prepareProjectInstallTree(
   opts: PrepareProjectInstallTreeOptions,
 ): void {
   if (opts.priorTrustedTree) return;
-  fsSync.rmSync(joinPath(root, 'node_modules'), { recursive: true, force: true });
+  if (!opts.keepTree)
+    fsSync.rmSync(joinPath(root, 'node_modules'), { recursive: true, force: true });
   if (opts.priorSlug !== undefined && opts.priorSlug !== opts.currentSlug) {
     fsSync.rmSync(joinPath(root, 'package-lock.json'), { force: true });
   }

@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 /**
- * node:crypto's keys and signatures come from `node-crypto.wasm`, read by the first call that needs
+ * node:crypto beyond hashes comes from `node-crypto.wasm`, read by the first call that needs
  * it (ADR-0630): on the headerless host, in its owner realm and in a child, as real Node; a
  * program that only hashes reads nothing; a file the host does not serve fails that call by URL.
  */
@@ -30,6 +30,32 @@ console.log(signature.toString('base64'), crypto.verify('sha256', data, crypto.c
 console.log(ec.export({ type: 'pkcs8', format: 'pem' }), crypto.verify('sha256', data, crypto.createPublicKey(ec), crypto.sign('sha256', data, ec)));
 crypto.sign('sha512', data, rsa, (error, signed) => console.log(error, signed.toString('hex')));
 `,
+  'seal.cjs': `
+const crypto = require('node:crypto');
+const key = crypto.scryptSync('correct horse', 'salt', 32);
+const cipher = crypto.createCipheriv('aes-256-gcm', key, Buffer.alloc(12));
+const sealed = Buffer.concat([cipher.update('card'), cipher.final()]);
+const open = (tag) => { const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.alloc(12)); d.setAuthTag(tag); return d.update(sealed, undefined, 'utf8') + d.final('utf8'); };
+console.log(sealed.toString('hex'), open(cipher.getAuthTag()));
+try { open(Buffer.alloc(16)); } catch (error) { console.log(error.message); }
+crypto.pbkdf2('pw', 'salt', 1000, 32, 'sha256', (error, key) => {
+  console.log(error, key.toString('hex'));
+  crypto.generateKeyPair('ec', { namedCurve: 'P-256' }, (error, publicKey, privateKey) =>
+    console.log(error, crypto.verify('sha256', key, publicKey, crypto.sign('sha256', key, privateKey))));
+});
+`,
+  'agree.cjs': `
+const crypto = require('node:crypto');
+const { Readable, pipeline } = require('node:stream');
+const [a, b] = [crypto.createECDH('prime256v1'), crypto.createECDH('prime256v1')];
+a.generateKeys(); b.generateKeys();
+console.log(a.computeSecret(b.getPublicKey()).equals(b.computeSecret(a.getPublicKey())));
+const rsa = require('node:fs').readFileSync('rsa.pem');
+console.log(crypto.privateDecrypt(rsa, crypto.publicEncrypt(crypto.createPublicKey(rsa), Buffer.from('data key'))).toString());
+console.log(crypto.createHash('sha3-256').update('a').digest('hex'), crypto.createHash('RSA-SHA256').update('a').digest('hex'));
+const ripemd = crypto.createHash('ripemd160');
+pipeline(Readable.from(['a', 'b']), ripemd, (error) => console.log(error, ripemd.digest('hex')));
+`,
   'parent.cjs': `
 const child = require('node:child_process').fork('./sign.cjs', [], { silent: true });
 child.stdout.on('data', (chunk) => process.stdout.write(chunk));
@@ -38,11 +64,14 @@ child.on('close', (code) => console.log('child-close', code));
 `,
   'hash.cjs': `
 const crypto = require('node:crypto');
-const { createSign, KeyObject } = crypto;
-console.log(typeof createSign, typeof KeyObject);
+const { createSign, KeyObject, scrypt, createECDH } = crypto;
+console.log(typeof createSign, typeof KeyObject, typeof scrypt, typeof createECDH);
+console.log(crypto.getCiphers().includes('aes-256-gcm'), crypto.getCurves().join(), crypto.getHashes().join());
 console.log(crypto.createHash('sha256').update('a').digest('hex'));
 console.log(crypto.createHmac('sha256', 'k').update('a').digest('hex'));
+try { crypto.createHmac('sha256', process.env.NOT_SET); } catch (error) { console.log(error.code, error.message); }
 console.log(crypto.timingSafeEqual(crypto.randomBytes(4), crypto.randomBytes(5).subarray(1)));
+require('node:fs').createReadStream('rsa.pem').pipe(crypto.createHash('sha256').setEncoding('hex')).on('data', console.log);
 `,
   'missing.cjs': `
 const { sign, createHash } = require('node:crypto');
@@ -99,7 +128,7 @@ test.afterEach(({ page }) =>
   page.evaluate(() => Reflect.get(globalThis, 'cryptoSandbox')?.dispose()),
 );
 
-test('a program and its child sign and verify as Node; hashing alone reads no file', async ({
+test('a program and its child sign, verify, hash passwords, encrypt and agree on keys as Node; hashing alone reads no file', async ({
   page,
   browserName,
 }) => {
@@ -112,6 +141,14 @@ test('a program and its child sign and verify as Node; hashing alone reads no fi
   const signed = await nodeStdout('sign.cjs');
   expect(await run(page, 'node sign.cjs')).toMatchObject({ exitCode: 0, stdout: signed });
   if (browserName === 'chromium') expect(requests.length).toBe(1);
+  expect(await run(page, 'node seal.cjs')).toMatchObject({
+    exitCode: 0,
+    stdout: await nodeStdout('seal.cjs'),
+  });
+  expect(await run(page, 'node agree.cjs')).toMatchObject({
+    exitCode: 0,
+    stdout: await nodeStdout('agree.cjs'),
+  });
   expect(await run(page, 'node parent.cjs')).toMatchObject({
     exitCode: 0,
     stdout: `${signed}child-close 0\n`,

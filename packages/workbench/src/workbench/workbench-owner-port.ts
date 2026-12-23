@@ -37,6 +37,8 @@ export interface PlaygroundOwnerSessionToolLifecycle {
 
 export type WorkbenchOwnerHealthEvent =
   | Readonly<{ kind: 'storage-layout'; summary: string }>
+  /** The open project's packages; no `summary` = an install restored them (ADR-0635). */
+  | Readonly<{ kind: 'packages'; summary?: string }>
   | Readonly<{
       kind: 'fatal-invariant';
       summary: string;

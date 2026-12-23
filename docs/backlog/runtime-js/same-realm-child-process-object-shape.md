@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: A same-realm child's `process` is a plain object without most `NodeProcess` members and identity fields
 created: 2026-09-24
-why: on the same-realm fallback route the child's `process` / `require('process')` is a hand-built object — members the Worker route has (`memoryUsage`, `version`, `release`, …) are absent
+why: on the same-realm fallback route the child's `process` / `require('process')` is a hand-built object — members the Worker route has (`version`, `release`, …) are absent
 sources: [docs/backlog/runtime-js/reference/readable-pipe-never-ends-process-stdio-evidence.md, docs/backlog/runtime-js/reference/readable-pipe-never-ends-process-stdio-final-green.json, docs/backlog/runtime-js/reference/absent-builtin-members-loud-throws-evidence.md, docs/backlog/kernel/process-equals-web-worker.md]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
@@ -109,11 +109,12 @@ siblings and a competing parent too. In Workbench and SDK Workers on main
 and #814, one reader gets three bytes, competing readers get six in total.
 Keep release on exit with an open writer.
 
+2026-12-23: `memoryUsage` and `cpuUsage` are there and throw by name (`loud-members.test.ts`).
+
 ## Next
 
 Owner runtime-js. Trigger: reading a `NodeProcess` member in a same-realm
 child (including an identity field such as `process.version`); or a decision
 in `kernel/process-equals-web-worker` retiring the route.
-Parity first on the same-realm route: `typeof process.memoryUsage`,
-`typeof process.version`/`release`, `Object.keys(process)` subset
+Parity first on the same-realm route: `typeof process.version`/`release`, `Object.keys(process)` subset
 vs the Worker route.

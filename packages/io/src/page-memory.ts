@@ -6,7 +6,8 @@ export interface PageMemory {
   readonly tab?: TabMemoryBuffer;
 }
 
-// A Worker bootstrap and its entry can contain separate copies of io.
+// A Worker bootstrap and its entry can contain separate copies of io. A function: no walk of a
+// realm's objects reaches the shared buffer.
 const PAGE_MEMORY = Symbol.for('rifty.host.page-memory.v1');
 
 function validLimit(value: unknown): value is number {
@@ -24,11 +25,11 @@ export function inheritPageMemory(memory: unknown): void {
       ? { tab }
       : {}),
   };
-  Object.defineProperty(globalThis, PAGE_MEMORY, { value });
+  Object.defineProperty(globalThis, PAGE_MEMORY, { value: () => value });
 }
 
 export function inheritedPageMemory(): PageMemory | undefined {
-  return (globalThis as { [PAGE_MEMORY]?: PageMemory })[PAGE_MEMORY];
+  return (globalThis as { [PAGE_MEMORY]?: () => PageMemory })[PAGE_MEMORY]?.();
 }
 
 /** Forward the page's reading, never the spawning realm's explicit engine reader. */

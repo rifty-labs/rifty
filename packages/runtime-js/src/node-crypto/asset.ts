@@ -20,11 +20,13 @@ export default function createNodeCrypto(
     constants: { crypto: deps.constants },
   };
   const bindings: Record<string, () => Mod> = {
-    buffer: () => ({ Buffer: deps.Buffer }),
-    stream: () => ({ Writable: deps.Writable }),
+    buffer: () => ({ Buffer: deps.Buffer, kMaxLength: deps.kMaxLength }),
+    stream: () => ({ Transform: deps.Transform, Writable: deps.Writable }),
+    string_decoder: () => ({ StringDecoder: deps.StringDecoder }),
     util: () => ({ format: deps.format, inspect: deps.inspect }),
     'rifty/io-errors': () => ({ kIsNodeError: deps.kIsNodeError }),
     'internal/options': () => ({ getOptionValue: () => undefined }),
+    'internal/process/warning': () => ({ emitWarningSync: deps.emitWarning }),
     'internal/util/types': () => types as unknown as Mod,
     'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => false } }),
     'internal/worker/js_transferable': () => ({
@@ -37,11 +39,11 @@ export default function createNodeCrypto(
     deps.primordials,
     (id) => internalBindings[id] ?? gap(`internalBinding.${id}`),
     (id) => (bindings[id] ?? (() => gap(`crypto.require.${id}`)))(),
-    { features: { openssl_is_boringssl: false } },
+    { features: { openssl_is_boringssl: false }, emitWarning: deps.emitWarning },
   );
   const keys = load('internal/crypto/keys');
+  const util = load('internal/crypto/util');
   const { signOneShot, verifyOneShot, Sign, Verify } = load('internal/crypto/sig');
-  const { createSign, createVerify } = load('crypto');
   const { createSecretKey, createPublicKey, createPrivateKey, KeyObject } = keys;
   const prepareSecretKey = keys.prepareSecretKey as (key: unknown, encoding: undefined) => unknown;
   // The platform makes a CryptoKey only asynchronously. Absent, as in Node before 22.10: jose exports
@@ -51,18 +53,27 @@ export default function createNodeCrypto(
   // The platform's CryptoKey carries no Node key: `isCryptoKey` (keys.js), which reads this symbol,
   // names the gap instead of calling it a wrong argument.
   if (typeof CryptoKey === 'function')
-    Object.defineProperty(CryptoKey.prototype, load('internal/crypto/util').kKeyObject as symbol, {
+    Object.defineProperty(CryptoKey.prototype, util.kKeyObject as symbol, {
       get: () => gap('a CryptoKey as a node:crypto key'),
     });
   return {
+    ...load('crypto'),
+    ...load('internal/crypto/cipher'),
+    ...load('internal/crypto/diffiehellman'),
+    ...load('internal/crypto/hash'),
+    ...load('internal/crypto/hkdf'),
+    ...load('internal/crypto/keygen'),
+    ...load('internal/crypto/pbkdf2'),
+    ...load('internal/crypto/scrypt'),
     KeyObject,
     Sign,
     Verify,
     createPrivateKey,
     createPublicKey,
     createSecretKey,
-    createSign,
-    createVerify,
+    getCiphers: util.getCiphers,
+    getCurves: util.getCurves,
+    getHashes: util.getHashes,
     sign: signOneShot,
     verify: verifyOneShot,
     isKeyObject: keys.isKeyObject,

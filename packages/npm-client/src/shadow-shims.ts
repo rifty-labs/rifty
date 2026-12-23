@@ -19,6 +19,7 @@ import { matchesRange } from './semver.ts';
 export interface ShimTargetPackage {
   readonly name: string;
   readonly version: string;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
   readonly installPath?: string;
 }
@@ -31,11 +32,18 @@ function publicName(name: string, shim: InternalsShim): string {
 /**
  * Loud range gate: a version of a shimmed package outside the proven range
  * must never get a stale shim silently (backlog contract). No-op for
- * packages without a registered shim.
+ * packages without a registered shim, and for a version that ships no native
+ * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported(name: string, version: string): void {
+export function assertShimSupported({
+  name,
+  version,
+  optionalDependencies = {},
+}: ShimTargetPackage): void {
   const shim = internalsShims[name];
   if (!shim || matchesRange(version, shim.range)) return;
+  const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
+  if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
   throw new NotImplementedError(
     `shadow-registry.${publicName(name, shim)}@${version}`,
     `internals shim is proven for ${name}@${shim.range} only — see docs/public/compat/incompatible-packages.md`,
@@ -51,8 +59,7 @@ export function assertShimSupported(name: string, version: string): void {
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
   const shim = internalsShims[name];
-  if (!shim?.companions?.length) return {};
-  assertShimSupported(name, version);
+  if (!shim?.companions?.length || !matchesRange(version, shim.range)) return {};
   const out: Record<string, string> = {};
   for (const companion of shim.companions) out[companion] = version;
   return out;
@@ -70,6 +77,34 @@ function aliasInstallPath(installPath: string, name: string, into: string): stri
 const enc = new TextEncoder();
 
 /**
+ * Companion lockstep. Needs only the pinned set, so an install checks it before its first write.
+ * `wasRequested`: the install asked for that companion, so its absence is a failed download.
+ */
+export function assertShimCompanions(
+  packages: readonly ShimTargetPackage[],
+  wasRequested: (companion: string, version: string) => boolean = () => false,
+): void {
+  const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
+  for (const pkg of packages) {
+    for (const companion of Object.keys(companionRequestsFor(pkg.name, pkg.version))) {
+      // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
+      // drift, and an optional companion can fail to download. Loud: "authoritative or error".
+      if (installed.has(`${companion}@${pkg.version}`)) continue;
+      if (wasRequested(companion, pkg.version))
+        throw new Error(
+          `${companion}@${pkg.version}, which ${pkg.name}@${pkg.version} needs here, could not be downloaded`,
+        );
+      throw Object.assign(
+        new Error(
+          `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
+        ),
+        { code: 'EBROKENLOCK', packageName: companion, reason: 'companion-drift' as const },
+      );
+    }
+  }
+}
+
+/**
  * Post-link pass: write every registered shim into its pinned copy's install
  * dir (alias shims into the sibling dir named `into`), verify companion
  * lockstep, and report one provenance line per applied shim. Deterministic
@@ -82,31 +117,13 @@ export async function applyInternalsShims(
   report: (line: string) => void,
   checkpoint: () => void = () => {},
 ): Promise<void> {
-  const installedVersions = new Map<string, Set<string>>();
-  for (const pkg of packages) {
-    const versions = installedVersions.get(pkg.name) ?? new Set<string>();
-    versions.add(pkg.version);
-    installedVersions.set(pkg.name, versions);
-  }
-
+  assertShimCompanions(packages);
   for (const pkg of packages) {
     checkpoint();
     const shim = internalsShims[pkg.name];
     if (!shim) continue;
-    assertShimSupported(pkg.name, pkg.version);
-    for (const companion of shim.companions ?? []) {
-      // Fresh installs pin this by construction (the walk injects it); only a
-      // replayed lockfile can drift. Loud, per "authoritative or error".
-      if (!installedVersions.get(companion)?.has(pkg.version)) {
-        throw Object.assign(
-          new Error(
-            `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
-          ),
-          { code: 'EBROKENLOCK', packageName: companion, reason: 'companion-drift' as const },
-        );
-      }
-    }
-
+    assertShimSupported(pkg);
+    if (!matchesRange(pkg.version, shim.range)) continue;
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
     const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {

@@ -1,1 +1,0 @@
-- Expose dispatcher attachment lifetime to release resources on Worker exit.

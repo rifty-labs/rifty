@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { installRealmFunction } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-// ADR-0171 §Corrections 2026-12-07: every module sees one `Function`; only a `Function` called or
+// ADR-0641: every module sees one `Function`; only a `Function` called or
 // constructed in place (`ROUTED_FORMS`, parity modules/function-import-base-across-modules)
 // carries its module's import() base. Declared gaps pinned against live Node (the oracle runs
 // the same files): a fix turns a row red. Equal rows: parity modules/function-identity-across-*,
@@ -14,7 +15,58 @@ import { describe, expect, it } from 'vitest';
 
 const imp = (tag: string): string => `"return import('./x.mjs').then((m) => m.default) // ${tag}"`;
 
+const I = '"return import(\'./x.mjs\').then((m) => m.default)"';
+// How a module, or a function it built, reaches a constructor without naming it at the call: the
+// forms the retired load-time guard refused. Each is evaluated in a CommonJS module, an ES module
+// and the body of a `new Function` in each.
+const REACHED: readonly string[] = [
+  `(() => {}).constructor(${I})`,
+  `(() => {})?.constructor(${I})`,
+  `(async () => {}).constructor(${I})`,
+  `(() => {})['con'.concat('structor')](${I})`,
+  `(0, (() => {}).constructor)(${I})`,
+  `(() => {}).constructor("return " + "im" + "port('./x.mjs').then((m) => m.default)")`,
+  `(() => { const F = (() => {}).constructor; return F(${I}); })()`,
+  `(() => { const { constructor: F } = () => {}; return F(${I}); })()`,
+  `(() => { const [F] = [(() => {}).constructor]; return F(${I}); })()`,
+  `(() => { const { F = Function } = {}; return F(${I}); })()`,
+  `(() => { const { F = Function.prototype.constructor } = {}; return F(${I}); })()`,
+  `(() => { const F = Function; return F(${JSON.stringify(String.raw`return eval("\x69mport('./x.mjs')").then((m) => m.default)`)}); })()`,
+  `Reflect.get(Function.prototype, 'constructor')(${I})`,
+  `Reflect.get(globalThis, 'Function')(${I})`,
+  `(() => { const get = Reflect.get; return get(globalThis, 'Function')(${I}); })()`,
+  `globalThis['Fun'.concat('ction')](${I})`,
+  `Reflect.apply((() => {}).constructor, undefined, [${I}])`,
+  `Reflect.construct((() => {}).constructor, [${I}])`,
+  `(() => { const R = Reflect; return R.construct(Function, [${I}]); })()`,
+  `(() => { const apply = Reflect.apply; return apply(Function, undefined, [${I}]); })()`,
+  `(() => { const { construct } = Reflect; return construct(Function, [${I}]); })()`,
+  `Object.getOwnPropertyDescriptor(Function.prototype, 'constructor').value(${I})`,
+  `(() => { const O = Object; const { value: F } = O.getOwnPropertyDescriptor(Function.prototype, 'constructor'); return F(${I}); })()`,
+  `(() => { const get = Reflect.getOwnPropertyDescriptor; return get(Function.prototype, 'constructor').value(${I}); })()`,
+  `Object.getOwnPropertyDescriptors(Function.prototype).constructor.value(${I})`,
+  `(() => { const all = Object.getOwnPropertyDescriptors(Function.prototype); const F = all.constructor.value; return F(${I}); })()`,
+  `Object.values(Object.getOwnPropertyDescriptors(Function.prototype)).find((d) => d.value && d.value.name === 'Function').value(${I})`,
+];
+// Written in place, but in a built function's text, where rifty renames nothing.
+const NESTED: readonly string[] = [
+  `Function(${I})`,
+  `Function("return " + "im" + "port('./x.mjs').then((m) => m.default)")`,
+  `Function.call(undefined, ${I})`,
+  `Function.apply(undefined, [${I}])`,
+  `Function.bind(undefined, ${I})()`,
+  `Reflect.construct(Function, [${I}])`,
+  `Reflect.apply(Function, undefined, [${I}])`,
+  `Function('return Reflect.apply(Function, undefined, [' + ${JSON.stringify(I)} + '])')()`,
+];
+const built = (form: string): string => `new Function(${JSON.stringify(`return ${form}`)})()`;
+const reachedRows = [...REACHED, ...REACHED.map(built), ...NESTED.map(built)];
+const reachedTable = `[${reachedRows.map((form) => `() => ${form}`).join(',\n')}]`;
+
 const FILES: Record<string, string> = {
+  'reached.cjs': `module.exports = ${reachedTable};\n`,
+  'reached.mjs': `export default ${reachedTable};\n`,
+
   'x.mjs': "export default 'main-dir';\n",
   'a/x.mjs': "export default 'a-dir';\n",
   'a/mod.cjs': `
@@ -29,15 +81,12 @@ const FILES: Record<string, string> = {
     exports.reflectAlias = () => { const { apply } = Reflect; return apply(Function, null, [${imp('a-reflect-alias')}]); };
     exports.computedMember = () => Function['call'](null, ${imp('a-computed')});
     exports.composition = () => Function.call.call(Function, null, ${imp('a-composition')});
-    exports.withTarget = (O) => Reflect.construct(Function, [${imp('a-target')}], O);
   `,
   'a/mod.mjs': 'export const F = Function;\n',
   'a/eval.mjs': `
     const body = ${imp('am-eval')};
     export const viaEval = () => eval('new Function(' + JSON.stringify(body) + ')');
   `,
-  'reads-global.cjs': 'module.exports = Function === globalThis.Function;\n',
-  'reads-global.mjs': 'export default Function === globalThis.Function;\n',
   'main.cjs': `
     let n = 0;
     const src = () => "return import('./x.mjs').then((m) => m.default) // " + n++;
@@ -48,6 +97,7 @@ const FILES: Record<string, string> = {
     exports.run = async () => {
       const a = require('./a/mod.cjs');
       const m = await import('./a/mod.mjs');
+      const reached = { cjs: require('./reached.cjs'), esm: (await import('./reached.mjs')).default };
       return Promise.all([
         row('passedHere', () => new a.F(src())()),
         row('ownPassedToA', () => a.buildWith(Function, src())()),
@@ -61,16 +111,9 @@ const FILES: Record<string, string> = {
         row('reflectAliasInA', () => a.reflectAlias()()),
         row('computedMemberInA', () => a.computedMember()()),
         row('compositionInA', () => a.composition()()),
-        row('newTargetProto', () => { class O {} return Object.getPrototypeOf(a.withTarget(O)) === O.prototype; }),
-        row('functionToString', () => String(Function)),
-        row('vmFunction', () => require('node:vm').runInThisContext('Function') === Function),
-        row('foreignConstructor', () => a.made.constructor === Function),
-        row('ownConstructor', () => (function () {}).constructor === Function),
-        row('protoConstructor', () => Function.prototype.constructor === Function),
-        row('bodyFunction', () => new Function('return Function')() === Function),
-        row('asyncProto', () => Object.getPrototypeOf(Object.getPrototypeOf(async () => {}).constructor) === Function),
-        row('readsGlobalCjs', () => require('./reads-global.cjs')),
-        row('readsGlobalEsm', () => import('./reads-global.mjs').then((r) => r.default)),
+        ...['cjs', 'esm'].flatMap((kind) =>
+          reached[kind].map((form, i) => row(kind + ' ' + i, () => form()())),
+        ),
       ]);
     };
   `,
@@ -103,11 +146,18 @@ async function inRifty(): Promise<unknown> {
 
 const PASSED = 'ERR module-loader.function-constructor-passed';
 
-describe('Function identity and import() base: declared gaps vs live Node', () => {
-  it('import() through passed/aliased constructors rejects where Node resolves; host-constructor identity differs', async () => {
+describe('import() base of a Function reached by value: declared gap vs live Node', () => {
+  // As the realms rifty runs guests in; this file's worker is its own.
+  beforeAll(() => installRealmFunction());
+
+  it('import() through passed/aliased/derived constructors rejects by name where Node resolves', async () => {
     const node = Object.fromEntries(inNode() as [string, unknown][]);
     const rifty = Object.fromEntries((await inRifty()) as [string, unknown][]);
     // Node: the base is the module whose code calls the constructor.
+    const reached = (value: string) =>
+      Object.fromEntries(
+        ['cjs', 'esm'].flatMap((kind) => reachedRows.map((_, i) => [`${kind} ${i}`, value])),
+      );
     expect(node).toEqual({
       passedHere: 'main-dir',
       ownPassedToA: 'a-dir',
@@ -121,64 +171,9 @@ describe('Function identity and import() base: declared gaps vs live Node', () =
       reflectAliasInA: 'a-dir',
       computedMemberInA: 'a-dir',
       compositionInA: 'a-dir',
-      newTargetProto: true,
-      functionToString: 'function Function() { [native code] }',
-      vmFunction: true,
-      foreignConstructor: true,
-      ownConstructor: true,
-      protoConstructor: true,
-      bodyFunction: true,
-      asyncProto: true,
-      readsGlobalCjs: true,
-      readsGlobalEsm: true,
+      ...reached('main-dir'),
     });
-    expect(rifty).toEqual({
-      // backlog runtime-js/function-constructor-passed-import-base (ADR-0171 §Corrections
-      // 2026-12-07, decision H): a construct call in `a` reaching `Function` through a followed
-      // value equalled Node at main (`aliasInA` … `reflectAliasInA`); passed values and a stored
-      // `bind` called elsewhere were silently wrong there.
-      passedHere: PASSED,
-      ownPassedToA: PASSED,
-      aliasInA: PASSED,
-      sequenceInA: PASSED,
-      esmPassedHere: PASSED,
-      boundInA: PASSED,
-      subclassInA: PASSED,
-      esmDirectEvalInA: PASSED,
-      storedBindInA: PASSED,
-      reflectAliasInA: PASSED,
-      // Not a `ROUTED_FORMS` shape (a computed member, a composition): the same loud ceiling.
-      computedMemberInA: PASSED,
-      compositionInA: PASSED,
-      // backlog runtime-js/function-routed-construct-new-target.
-      newTargetProto: false,
-      // backlog runtime-js/function-host-constructor-identity.
-      foreignConstructor: false,
-      ownConstructor: false,
-      protoConstructor: false,
-      bodyFunction: false,
-      asyncProto: false,
-      vmFunction: false,
-      functionToString: 'function () { [native code] }',
-      // backlog runtime-js/cjs-global-function-assignment.
-      readsGlobalCjs: 'ERR module-loader.cjs-global-function-assignment',
-      readsGlobalEsm: 'ERR module-loader.esm-global-function-assignment',
-    });
-  });
-
-  it('a module that only reads globalThis.Function is told it reads, not assigns', async () => {
-    const vfs = new MemoryFsSync();
-    vfs.loadFixture({
-      '/r.cjs': FILES['reads-global.cjs'] ?? '',
-      '/r.mjs': FILES['reads-global.mjs'] ?? '',
-    });
-    const loader = createModuleLoader(vfs);
-    const reads = expect.stringMatching(/reads the global Function property/);
-    expect(() => loader.require('/r.cjs', '/entry.cjs')).toThrow(
-      expect.objectContaining({ message: reads }),
-    );
-    await expect(loader.import('/r.mjs', '/entry.mjs')).rejects.toThrow(
-      expect.objectContaining({ message: reads }),
-    );
+    // backlog runtime-js/function-constructor-passed-import-base.
+    expect(rifty).toEqual(Object.fromEntries(Object.keys(node).map((key) => [key, PASSED])));
   });
 });

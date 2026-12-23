@@ -1,9 +1,9 @@
 /**
- * `node:fs` members for symbolic links (ADR-0596): `lstat`, `readlink`, `symlink`, `realpath` (Node's
+ * `node:fs` members for symbolic links (ADR-0596): `lstat`, `readlink`, `symlink`, `link`, `realpath` (Node's
  * JS walk and `.native`), `lutimes`. The VFS view behind `syncMirror()` follows links; these read
  * them. Parity: fs/symlink-*, fs/realpath-links.
  */
-import { VfsError, normalizePath } from '@riftydev/vfs/internal';
+import { VfsError, hardLink, normalizePath } from '@riftydev/vfs/internal';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { getOptions, validatedPath } from './fs-arguments.ts';
@@ -126,6 +126,23 @@ export function promiseSymlink(target: unknown, path: unknown, type?: unknown): 
     return rejected(error);
   }
   return ioTurn(() => makeLink(...args));
+}
+
+/** `link(2)` where no filesystem has hard links (vfs `hardLink`), its arguments checked at the call. */
+export function linkOperation(existingPath: unknown, newPath: unknown): () => void {
+  const existing = validatedPath(existingPath, 'existingPath');
+  const path = validatedPath(newPath, 'newPath');
+  return () =>
+    withSyscall('link', existing, () => hardLink(linked(), asked(existing), asked(path)), path);
+}
+
+export function linkSync(existingPath: PathLike, newPath: PathLike): void {
+  linkOperation(existingPath, newPath)();
+}
+
+export function link(existingPath: unknown, newPath: unknown, cb: unknown): void {
+  const done = cbOf(cb);
+  deliver(done, ioTurn(linkOperation(existingPath, newPath)), true);
 }
 
 /**

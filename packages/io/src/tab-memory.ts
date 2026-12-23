@@ -21,11 +21,9 @@ interface PagePerformance {
   readonly memory?: { readonly totalJSHeapSize: number; readonly usedJSHeapSize: number };
   measureUserAgentSpecificMemory?(): Promise<AgentMemory>;
 }
-type WaitAsync = (
-  cells: Int32Array,
-  index: number,
-  value: number,
-) => { readonly value: Promise<unknown> | string };
+interface AtomicsWaitAsync {
+  waitAsync(cells: Int32Array, index: number, value: number): { readonly value: unknown };
+}
 
 /** A result is not measured again for this long. */
 const FRESH_MS = 10_000;
@@ -48,23 +46,22 @@ const PAGE_TAB = Symbol.for('rifty.host.page-tab-memory.v1');
 
 /** Page only: this page's buffer, served from the first call on; none where it cannot measure. */
 export function pageTabMemory(): TabMemoryBuffer | undefined {
-  const page = globalThis as { [PAGE_TAB]?: TabMemoryBuffer };
-  const held = page[PAGE_TAB];
+  const page = globalThis as { [PAGE_TAB]?: () => TabMemoryBuffer };
+  const held = page[PAGE_TAB]?.();
   if (held !== undefined) return held;
   const performance = globalThis.performance as PagePerformance | undefined;
-  const waitAsync = (Atomics as { waitAsync?: WaitAsync }).waitAsync;
   if (
     typeof WorkerGlobalScope !== 'undefined' ||
     globalThis.crossOriginIsolated !== true ||
     typeof performance?.measureUserAgentSpecificMemory !== 'function' ||
     performance.memory === undefined ||
-    waitAsync === undefined
+    typeof (Atomics as { waitAsync?: unknown }).waitAsync !== 'function'
   )
     return undefined;
   const tab = new SharedArrayBuffer(CELL_BYTES + READINGS * FIELDS * 8);
-  Object.defineProperty(page, PAGE_TAB, { value: tab, configurable: true });
+  Object.defineProperty(page, PAGE_TAB, { value: () => tab, configurable: true });
   writePageHeap(tab, performance);
-  void serve(tab, performance, waitAsync);
+  void serve(tab, performance);
   return tab;
 }
 
@@ -77,14 +74,11 @@ function writePageHeap(tab: TabMemoryBuffer, { memory }: PagePerformance): void 
   ]);
 }
 
-async function serve(
-  tab: TabMemoryBuffer,
-  performance: PagePerformance,
-  waitAsync: WaitAsync,
-): Promise<void> {
+async function serve(tab: TabMemoryBuffer, performance: PagePerformance): Promise<void> {
+  if (typeof (Atomics as { waitAsync?: unknown }).waitAsync !== 'function') return;
   const cells = cellsOf(tab);
   for (;;) {
-    await waitAsync(cells, ASKED, 0).value;
+    await (Atomics as unknown as AtomicsWaitAsync).waitAsync(cells, ASKED, 0).value;
     writePageHeap(tab, performance);
     let measured: AgentMemory | undefined;
     try {

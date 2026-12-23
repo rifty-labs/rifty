@@ -1,1 +1,0 @@
-- Share the page heap limit across Worker bootstraps and entry bundles.

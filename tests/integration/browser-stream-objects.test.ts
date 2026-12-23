@@ -145,6 +145,8 @@ const PROMOTED = new Set([
   'child.process.stderr (same-realm)',
   'fs.ReadStream',
   'fs.WriteStream',
+  'crypto.Hash',
+  'crypto.Hmac',
 ]);
 
 const INPROC_OTHERS: Readonly<
@@ -162,16 +164,13 @@ const INPROC_OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/stream-core-node-sources',
   },
-  // Hash and Hmac lack Node's Transform interface. Both throw on pipe.
-  // Duplex.from(pair) recurses on the non-stream without an argument name,
-  // so Node's own ERR_INVALID_ARG_TYPE constructor raises ERR_INTERNAL_ASSERTION.
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hmac': {
     entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
-    owner: 'runtime-js/crypto-hash-not-transform',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],
@@ -867,6 +866,35 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
         .sort();
       expect(others.sort()).toEqual(ownedOthers);
       expect([...objectNames].sort()).toEqual(Object.keys(INPROC_OTHERS).sort());
+    },
+  );
+
+  // A loaded runner answers `fs.open` late, past any fixed tail (#977). Here one pool thread serves
+  // each file request only after a job of about 200 ms, sized by the thread's CPU time: a pause of the
+  // process while it is measured must not shorten it.
+  it.each(['fs.WriteStream', 'fs.ReadStream'])(
+    "%s: Node's cells hold when libuv's pool is busy",
+    { timeout: 120_000 },
+    async (name) => {
+      const busyPool = `
+        process.env.UV_THREADPOOL_SIZE = '1';
+        const { pbkdf2, pbkdf2Sync } = require('node:crypto');
+        const cpuMs = () => process.threadCpuUsage().user / 1000;
+        const start = cpuMs();
+        pbkdf2Sync('a', 'b', 20_000, 32, 'sha512');
+        const rounds = Math.ceil((20_000 * 200) / (cpuMs() - start));
+        (function hold() { pbkdf2('a', 'b', rounds, 32, 'sha512', hold); })();
+      `;
+      const out = await runInNode(
+        `${busyPool}\n${OPS_TEXT}`,
+        ['batch', name],
+        'batch.txt',
+        110_000,
+      );
+      const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
+      expect(parseTagJson<Record<string, string>>(out, 'BATCH')).toEqual(
+        Object.fromEntries(ops.map((op) => [op, pins[`${op} ${name}`]?.node])),
+      );
     },
   );
 

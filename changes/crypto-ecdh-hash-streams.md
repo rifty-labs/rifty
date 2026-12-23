@@ -1,0 +1,1 @@
+- `pnpm node-crypto:generate` takes Node's `diffiehellman` and `hash` too; the compiled code is unchanged.

@@ -56,6 +56,11 @@ ordinary direct dependency for anyone who also wants `sass-embedded`, so the
 likeliest real-world instance is not the one the probe found. A pickup covers
 the class at the walk, not the esbuild pair.
 
+**A peer reaches the twin first** (2026-12-23, review of PR #1045): `@vitejs/plugin-react`,
+`sass-embedded: 1.100.0`, `vite`. An unchanged second `npm install` drops `sass-embedded` from the lock:
+vite's optional peer `sass` finds the twin's entry before `sass-embedded` is visited. After
+`rm -rf node_modules` the package is not installed again. npm keeps it.
+
 ## Observable gap
 
 For direct and transitive co-demand, both dependency orders must produce the
