@@ -223,8 +223,8 @@ export class ChildProcess extends EventEmitter {
         deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
       } else inline(run);
     };
-    // The end of the channel and the exit are loop events of their own, in this order. A Worker's end
-    // arrives on a turn; a same-realm child ends inside the one that sent its last messages.
+    // The end of the channel and the exit are loop events of their own, in this order: a same-realm
+    // child ends inside the turn that sent its last messages, a killed one inside `kill()`.
     const behindChannel = (run: () => void, deferEvent = false): void => {
       const report = () => terminal(run, deferEvent);
       if (ipc === null) {
@@ -236,8 +236,8 @@ export class ChildProcess extends EventEmitter {
         if (parentEnded()) report();
         else hostSetTimeout(report, 0);
       };
-      if (receiver && !parentEnded()) hostSetTimeout(end, 0);
-      else end();
+      if (parentEnded()) end();
+      else hostSetTimeout(end, 0);
     };
     handle.on('exit', (code, signal) => {
       behindChannel(() => exit(code, signal), this.#killing);
@@ -289,11 +289,14 @@ export class ChildProcess extends EventEmitter {
             // Its disconnect is reported as it arrives.
             peerClosed: false,
             post: (payload) => {
-              if (handle.kind === 'worker') return handle.send(payload);
+              if (handle.kind === 'worker') {
+                // A killed one drops it: its channel is open until its end is read.
+                handle.send(payload);
+                return;
+              }
               queueMicrotask(() =>
                 this.inboundIpc.emit('childMessage', decodeNodeIpcMessage(payload, ipc)),
               );
-              return true;
             },
             tick: (run) => enqueueTick(() => queued(run), []),
             emitError: (error) => this.emitToOwner('error', error),
@@ -316,7 +319,10 @@ export class ChildProcess extends EventEmitter {
       };
       handle.on('message', receive);
       this.inboundIpc.on('parentMessage', receive);
-      handle.on('disconnect', () => inline(() => this.finishIpc()));
+      handle.on('disconnect', () => {
+        // A kill's end is read with its exit.
+        if (!this.#killing) inline(() => this.finishIpc());
+      });
     }
   }
 

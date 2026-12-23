@@ -493,7 +493,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             post: (payload) => {
               // Not through the handle: an `exit()` in this turn retires it.
               queueMicrotask(() => a.inboundIpc.emit('parentMessage', payload));
-              return true;
             },
             tick: deferStdio,
             emitError: (error) => childProcess.emit('error', error),

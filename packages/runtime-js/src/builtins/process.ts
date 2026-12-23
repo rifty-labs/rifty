@@ -590,7 +590,6 @@ export class NodeProcess extends EventEmitter {
           // a closed port drops the message — so the throw is the guest's, as Node's, port open.
           post: (payload) => {
             port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
-            return true;
           },
           tick,
           emitError: (error) => this.emit('error', error),

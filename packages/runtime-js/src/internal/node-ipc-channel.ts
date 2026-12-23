@@ -72,8 +72,7 @@ interface IpcEnd {
   readonly serialization: NodeIpcSerialization | null;
   /** The other end closed the pipe, though its disconnect was not reported yet. */
   readonly peerClosed: boolean;
-  /** `false`: the peer is gone. */
-  post(payload: unknown): boolean;
+  post(payload: unknown): void;
   /** The sending process's `nextTick`. */
   tick(run: () => void): void;
   emitError(error: Error): void;
@@ -108,10 +107,9 @@ export function sendNodeIpc(end: IpcEnd, args: readonly unknown[]): boolean {
       end.tick(() => (done ? done(error) : end.emitError(error)));
       return true;
     }
-    if (end.post(payload)) {
-      if (done) end.tick(() => done(null));
-      return true;
-    }
+    end.post(payload);
+    if (done) end.tick(() => done(null));
+    return true;
   }
   const error = Object.assign(new Error('Channel closed'), { code: 'ERR_IPC_CHANNEL_CLOSED' });
   end.tick(() => (done ? done(error) : end.emitError(error)));

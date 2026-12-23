@@ -36,6 +36,7 @@ const modes = {
     process.disconnect();
     log('after');
   },
+  listens() { process.on('message', () => {}); process.send('ready'); },
   idle() { process.on('disconnect', () => {}); },
 };
 `;
@@ -87,6 +88,20 @@ const pair = (c) => { c.send(1); c.send(2); };
     c.on('exit', () => console.log('exited'));
   }, 'reader.cjs');
   await run('swallows', (c) => c.disconnect(), 'reader.cjs');
+  // A killed child's channel is open until its end is read. Node's write may meet EPIPE or not.
+  for (const then of ['disconnect', 'send']) {
+    await run('listens', (c) => {
+      c.on('error', (error) => console.log('error', error.code));
+      c.on('disconnect', () => console.log('closed', c.connected));
+      c.on('exit', (code, signal) => console.log('exited', code, signal, c.connected));
+      c.once('message', () => {
+        console.log(c.kill(), c.connected, c.channel !== null);
+        if (then === 'disconnect') c.disconnect();
+        else console.log(c.send('z', (error) => console.log('sent', error?.code !== 'ERR_IPC_CHANNEL_CLOSED')));
+        console.log('returned', c.connected);
+      });
+    }, 'reader.cjs');
+  }
   await run('idle', (c) => {
     c.on('error', (error) => console.log('error', error.code, error.message));
     c.on('disconnect', () => console.log('closed', c.connected));
