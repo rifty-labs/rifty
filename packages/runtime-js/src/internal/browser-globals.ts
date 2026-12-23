@@ -52,11 +52,15 @@ export function hideBrowserGlobals(): void {
     if (!NODE.has(name)) shadow(name);
 }
 
-/** A global the embedder's Worker script made for its programs: enumerable, no function of the browser. */
+/**
+ * A global the embedder's Worker script made for its programs: enumerable, no function of the browser.
+ * The browser's are all configurable: a script's top-level `var` is not, nor `gc` under `--expose-gc`.
+ */
 function isAssigned(owner: object, name: string): boolean {
   // `postMessage` is the browser's under rifty's clone admission.
   if (owner !== globalThis || name === 'postMessage') return false;
-  const { enumerable, value } = Object.getOwnPropertyDescriptor(owner, name) ?? {};
+  const { configurable, enumerable, value } = Object.getOwnPropertyDescriptor(owner, name) ?? {};
+  if (configurable === false) return true;
   if (!enumerable || value === undefined) return false;
   return !(
     typeof value === 'function' &&
