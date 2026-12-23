@@ -289,14 +289,15 @@ const STREAM_STACK = {
 /** Node's builtin export names and the absence groups, each by a string only it has in io's `dist`. */
 const NAMES_AND_ABSENCES = {
   'generated/node-builtin-exports.ts': /AssertionError CallTracker ok fail/u,
-  'absent-builtins.ts': /is not in this sandbox: add the/u,
+  // The stand-in factory's template: other packages refuse in plain words, never `node:${…}`.
+  'absent-builtins.ts': /node:\$\{[\w$]+\} is not in this sandbox/u,
 };
 
 /**
  * Nothing before a Node program runs uses a stream, a builtin's Node names or an absence: Node's
  * stream stack and the names come with what runs one, never in the no-COI owner's start set
  * (ADR-0620). Over the packed consumer's toolchain row: not in its start set (`eager`), in its runner,
- * in one served file (one instance); stock lists no absence, so none is served. And what that start
+ * in one served file (one instance; stock lists no absence). And what that start
  * graph imports of io, its packed `internal/primitives` entry, reaches none of them in io's `dist`: a
  * host loading it unbundled fetches them with the program too.
  */
@@ -321,13 +322,13 @@ export async function provePackedStreamsOutOfStartSet(root, report) {
       [],
       `io's dist/internal/primitives.js reaches ${module}`,
     );
-    // Other packages refuse in the absences' words: only the names have a string of their own there.
-    if (module === 'absent-builtins.ts') continue;
     assert.deepEqual(
       await servedHolding(root, row.eager, pattern),
       [],
       `io's ${module} is in the no-COI owner's start set`,
     );
+    // Stock lists no absence: its runner has none.
+    if (module === 'absent-builtins.ts') continue;
     assert.equal(
       (await servedHolding(root, row.runner.eager, pattern)).length,
       1,

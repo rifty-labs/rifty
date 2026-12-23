@@ -53,3 +53,16 @@ it('reds on primitives.ts re-exporting an absence group', async () => {
     }),
   ).toEqual({ startGraph: ['packages/io/src/primitives.ts'], splitsIo: [] });
 }, 60_000);
+
+// A root import past the start graph for the names or an absence alone splits io as any other.
+it('reds on a root import past the start graph that takes only an absence', async () => {
+  const installer = 'packages/npm-client/src/installer.ts';
+  const text = await readFile(installer, 'utf8');
+  expect(
+    await noCoiIoRootImporters({
+      sources: {
+        [installer]: `${text}\nimport { zlibAbsent } from '@riftydev/io';\nexport const absent = zlibAbsent;\n`,
+      },
+    }),
+  ).toEqual({ startGraph: [], splitsIo: [installer] });
+}, 60_000);

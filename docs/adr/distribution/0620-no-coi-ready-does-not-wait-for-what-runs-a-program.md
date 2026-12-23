@@ -122,7 +122,7 @@ Hazards found on the way:
   into the chunk the start set takes (`deferral`, preview protocol, …); from sources it gave them the
   owner's entry. Stock start set −16.7 KB min / −6.4 gzip (the names table), the frontend-build set
   −20.5 / −7.9 (names, absences), `?zlib=none` −23.6 / −8.7; same files per stage; until built
-  +4 B min (minifier names) / −66 gzip. They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
+  +4 B min (minifier names) / −66 gzip (install route −60). They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
   Rows: `check:no-coi-start-streams`, the set spec's owner start graph, the packed proof.
 
 ## Corrections
