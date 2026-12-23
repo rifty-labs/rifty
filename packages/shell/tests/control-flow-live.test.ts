@@ -92,7 +92,14 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
         text[stream] += chunk;
       });
     const [status] = await once(run, 'close');
-    return { status, ...text, stderr: text.stderr.replace(/^bash: line \d+: /gmu, 'bash: ') };
+    const stderr = text.stderr
+      .replace(/^bash: line \d+: /gmu, 'bash: ')
+      // bash 5.2's words for it, CI's; rifty's are 5.3's.
+      .replace(
+        /: syntax error(?=: operand| in expr|: invalid arith)/gu,
+        ': arithmetic syntax error',
+      );
+    return { status, ...text, stderr };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

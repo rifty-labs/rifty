@@ -1,0 +1,6 @@
+{
+  "dependencies": { "vite": "4.5.14" },
+  "name": "vite-4",
+  "private": true,
+  "version": "1.0.0"
+}

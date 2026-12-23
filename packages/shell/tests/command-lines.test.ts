@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { NotImplementedError } from '@riftydev/io';
+import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -58,7 +59,12 @@ describe('command lines vs bash 5', () => {
 
   for (const c of rows.filter(({ id }) => !id.startsWith('differs-'))) {
     const expected = expectation(c);
-    it(`${c.id}: ${expected}`, async () => {
+    // The Workbench's way: each mutation admitted by an asynchronous host guard.
+    const guard: VfsMutationGuard = async (_intents, apply) => apply();
+    it.each([
+      ['', undefined],
+      [', behind a host guard', guard],
+    ])(`${c.id}: ${expected}%s`, async (_name, mutationGuard) => {
       const fileSystem = seeded(c.setup);
       const before = snapshot(fileSystem);
       const shell = new Shell({
@@ -66,6 +72,7 @@ describe('command lines vs bash 5', () => {
         env: bash.capture.env,
         fileSystem,
         allowBackground: false,
+        mutationGuard,
       });
       const chunks: string[] = [];
       // The capture's stdin is empty.

@@ -5,6 +5,7 @@
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
 import { enc, readPath, resolve } from './commands/_shared.ts';
+import type { Redirect, Word } from './script-tree.ts';
 import type { StdinReader, Writer } from './types.ts';
 
 export interface Fd {
@@ -158,7 +159,13 @@ class FileSink implements Writer {
 export type { FileSink };
 
 /** `> target` / `>> target`: the file exists, truncated or not, before the command starts. */
-export async function openOutput(at: FileAccess, target: string, append: boolean): Promise<Fd> {
+export async function openOutput(
+  at: FileAccess,
+  target: string,
+  append: boolean,
+  /** All its command prints, when that is known: truncated and written in one mutation. */
+  whole: Uint8Array = new Uint8Array(0),
+): Promise<Fd> {
   const path = resolve(at.cwd, target);
   const existing = (): boolean => {
     const stat = append ? at.fs.statSyncOrNull(path) : null;
@@ -168,7 +175,7 @@ export async function openOutput(at: FileAccess, target: string, append: boolean
   // Opening a file to append changes nothing.
   if (!existing())
     await guardVfsMutations(at.guard, [{ kind: 'write', path }], () => {
-      if (!existing()) at.fs.writeFileSync(path, new Uint8Array(0));
+      if (!existing()) at.fs.writeFileSync(path, whole);
     });
   const sink = new FileSink(at, path, target, append ? null : 0);
   return { writer: sink, sink };
@@ -235,4 +242,34 @@ export class Display {
     if (text) this.hooks.onChunk?.(text, stream);
     this[stream] += text;
   }
+}
+
+/** Read twice, a word is the same and changes nothing. */
+const repeatable = (word: Word): boolean =>
+  word.parts.every((part) => {
+    if (part.kind !== 'parameter') return part.kind === 'literal';
+    const { op } = part;
+    if (op === undefined || op.kind === 'length') return true;
+    if (op.kind === 'default') return '-+'.includes(op.test) && repeatable(op.word);
+    return op.kind === 'trim' && repeatable(op.pattern);
+  });
+/** They print their words. */
+const PRINTS = new Set(['echo', 'printf']);
+/**
+ * A lone `> file` of a command that reads no file: its here-documents. A dev server builds what it
+ * finds between two mutations, and nothing in the line can tell this file's emptying from its text.
+ * A substitution can: it runs once, in its place, as does what assigns or can fail.
+ */
+export function loneOutput(
+  redirects: readonly Redirect[],
+  name: string,
+  args: readonly string[],
+): readonly Redirect[] | undefined {
+  const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
+  const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
+  if (output?.fd !== 1 || (output.op !== '>' && output.op !== '>|')) return undefined;
+  if (others.length > 0 || input.length > 1) return undefined;
+  if (!redirects.every(({ target }) => repeatable(target))) return undefined;
+  const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
+  return reads ? undefined : input;
 }

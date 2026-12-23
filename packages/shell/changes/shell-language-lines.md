@@ -9,3 +9,4 @@
 - `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
 - `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.
 - `shopt`, `declare`, `pushd`, `popd`, `let`, `mapfile` and bash's other own builtins refuse a typed line by name before anything runs (they were `command not found`, and `pushd app; rm -rf dist` went on in the wrong directory).
+- Behind a host's mutation guard, a lone `> file` of `echo`, `printf` or `cat <<EOF` is one mutation: a dev server does not build the emptied file. Any other command empties its file first, as bash.

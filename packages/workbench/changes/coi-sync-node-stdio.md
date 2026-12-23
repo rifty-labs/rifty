@@ -1,1 +1,0 @@
-- COI terminal programs and their nested children can use `execSync` with piped stdin without hanging on EOF or consuming the caller's input.

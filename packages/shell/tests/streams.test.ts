@@ -147,6 +147,91 @@ describe('a file behind an asynchronous host guard', () => {
     },
   );
 
+  // The Workbench publishes each mutation, and a dev server's watcher reads what is there between two.
+  const watched = (refuse = false) => {
+    const seen: string[] = [];
+    const at = running({
+      mutationGuard: async (_intents, apply) => {
+        if (refuse) throw new Error('read-only project');
+        const value = await apply();
+        seen.push(at.read('f'));
+        return value;
+      },
+    });
+    at.fs.writeFileSync('/t/f', new TextEncoder().encode('old\n'));
+    return { ...at, seen };
+  };
+  const WHOLE = [
+    ["printf 'new\\n' > f", 'new\n'],
+    ['echo new >| f', 'new\n'],
+    ['cat > f <<EOF\nnew\nmore\nEOF', 'new\nmore\n'],
+    ['cat <<< new > f', 'new\n'],
+    ['{ true; echo new > f; }', 'new\n'],
+    ['echo -n > f', ''],
+  ] as const;
+
+  it.each(WHOLE)('a command that reads no file is one change: %j', async (line, text) => {
+    const { shell, seen } = watched();
+    expect((await shell.run(line)).exitCode).toBe(0);
+    expect(seen).toEqual([text]);
+  });
+
+  it.each(WHOLE)('refused by the host, it leaves the old text: %j', async (line) => {
+    const { shell, read } = watched(true);
+    const result = await shell.run(line);
+    expect(result).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(result.stderr).toBe('bash: redirect write failed: f: read-only project [EREDIRECT]\n');
+    expect(read('f')).toBe('old\n');
+  });
+
+  it("a host's own `echo` runs as any command: the file is open before it starts", async () => {
+    const { shell, read, seen } = watched();
+    shell.registerCommand('echo', async (_args, ctx) => {
+      ctx.stdout.write(`[${read('f')}]`);
+      return 0;
+    });
+    await shell.run('echo > f');
+    expect(seen).toEqual(['', '[]']);
+  });
+
+  it('so does one registered while the line starts', async () => {
+    const { shell, read, seen } = watched();
+    const run = shell.run('echo > f');
+    shell.registerCommand('echo', async (_args, ctx) => {
+      ctx.stdout.write(`[${read('f')}]`);
+      return 0;
+    });
+    await run;
+    expect(seen).toEqual(['', '[]']);
+  });
+
+  it('so does another program a link of that name leads to', async () => {
+    const { shell, fs, read } = running({
+      binSh: true,
+      mutationGuard: async (_intents, apply) => apply(),
+    });
+    fs.symlinkSync('/bin/find', '/t/cat');
+    await shell.run('PATH=.:/bin cat > listing <<EOF\nunread\nEOF');
+    expect(read('listing')).toContain('./listing\n');
+  });
+
+  it.each(WHOLE)('stopped while the host writes, it is 130: %j', async (line) => {
+    const stop = new AbortController();
+    const { shell } = running({
+      mutationGuard: async (_intents, apply) => {
+        stop.abort();
+        return apply();
+      },
+    });
+    expect((await shell.run(line, { signal: stop.signal })).exitCode).toBe(130);
+  });
+
+  it('a command that prints nothing writes nothing to a device', async () => {
+    const { shell, seen } = watched();
+    await shell.run("{ printf '' > /dev/stdout; } > f");
+    expect(seen).toEqual(['']);
+  });
+
   it('keeps the order and every byte; the next command reads the whole file', async () => {
     const { shell, finish } = running({
       mutationGuard: async (_intents, apply) => {

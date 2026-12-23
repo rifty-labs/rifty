@@ -18,7 +18,9 @@ rifty `undefined undefined undefined`, `TypeError: i.unref is not a function`.
 Same object, PR #425 cross-review: `Object.keys(setImmediate(() => {}))` → rifty
 `['id', '_onImmediate']`, Node `['_idleNext', '_idlePrev', '_onImmediate',
 '_argv', '_destroyed']`. An unref'd immediate must not keep the process alive (keepalive owner
-`internal/event-loop-keepalive.ts`). No compat row yet.
+`internal/event-loop-keepalive.ts`). `timers/promises.setImmediate(v, { ref: false })`, so
+`util.promisify(setImmediate)` too, has the same cause: Node exits before it settles, rifty waits
+(PR #1012 review; no-COI and isolate). Compat: `process.md`, row «`util.promisify(setTimeout)`».
 
 Owner: runtime-js (timers). Trigger: a package calling `unref()` on an
 immediate, or the next change to the immediate queue.

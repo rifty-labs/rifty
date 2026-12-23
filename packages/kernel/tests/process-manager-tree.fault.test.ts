@@ -356,6 +356,26 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
     channel.port2.close();
   });
 
+  it('reports the end of a host-managed Worker as its realm gone, with what ran below', async () => {
+    const calls: Array<{ method: string; payload: unknown }> = [];
+    publishJsonKernelSyncApi({
+      call(method, payload) {
+        calls.push({ method, payload });
+        return method === 'process.reserve' ? 41 : null;
+      },
+    });
+    const child = new ProcessManager().spawn('node', liveUntilKilled, 7, {
+      cwd: '/workspace',
+      federated: true,
+      remoteControl: { context: {}, kill: () => true, signal: () => true },
+    });
+
+    expect(child.kill('SIGTERM')).toBe(true);
+    await vi.waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ method: 'process.peer-death', payload: { pid: 41 } }),
+    );
+  });
+
   it('rolls back a physical Worker synchronously when its federation commit is rejected', () => {
     const commitFailure = new Error('process.commit: PID 41 has no matching reservation');
     const calls: Array<{ method: string; payload: unknown }> = [];
@@ -766,6 +786,39 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
       { pid, ports: [3000], previewScope: 'nodemon-run' },
       { pid, ports: [] },
     ]);
+    owner.kill();
+  });
+
+  it('leaves the child of an in-realm shell to its own end, which closes its port', async () => {
+    // `sh -c 'node server.cjs'`: the shell runs in the owner's realm and settles first.
+    const manager = new ProcessManager();
+    const worker = new BoundaryWorker();
+    setWorkerFactoryForTests(() => worker);
+    const owner = manager.spawnWorker('node', { ...workerSpec('node'), serve: true });
+    if (owner.kind !== 'worker') throw new Error('expected Worker owner');
+    const controls: ProcessListeningControl[] = [];
+    owner.onListeningControl((control) => controls.push(control));
+    installProcessFederation(manager);
+    const init = initOf(worker);
+    const caller = SabRing.attach(init.spec.syncRing, init.spec.payloadCapacity);
+    const spawn = async (command: string, ppid: number): Promise<number> => {
+      const payload = { command, ppid, cwd: '/workspace' };
+      const pid = Number((await callProcessRpc(caller, 'process.reserve', payload)).value);
+      await callProcessRpc(caller, 'process.commit', { pid });
+      return pid;
+    };
+    const shell = await spawn('sh', owner.pid);
+    const pid = await spawn('node', shell);
+    await callProcessRpc(caller, 'process.listening', { pid, ports: [3000], previewScope: 'run' });
+
+    await callProcessRpc(caller, 'process.settle', { pid: shell, code: null, signal: 'SIGTERM' });
+    expect(manager.signal(pid, null)).toBe('ok');
+    await callProcessRpc(caller, 'process.settle', { pid, code: null, signal: 'SIGTERM' });
+    expect(controls).toEqual([
+      { pid, ports: [3000], previewScope: 'run' },
+      { pid, ports: [] },
+    ]);
+    expect(manager.signal(pid, null)).toBe('ESRCH');
     owner.kill();
   });
 

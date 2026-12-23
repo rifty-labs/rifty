@@ -6,7 +6,7 @@
  * starts a shell never loads its commands.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, SIGNALS, isSignalName } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import {
@@ -43,26 +43,13 @@ export interface ShellChildCommandOptions extends ExecCommandOptions {
   readonly assertCommand?: (name: string) => void;
 }
 
-const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
-  SIGHUP: 1,
-  SIGINT: 2,
-  SIGQUIT: 3,
-  SIGKILL: 9,
-  SIGUSR1: 10,
-  SIGUSR2: 12,
-  SIGPIPE: 13,
-  SIGALRM: 14,
-  SIGTERM: 15,
-};
-
 /** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
 function shellExit(exit: ChildCommandExit): ProcessExit {
   if (exit.signal === null || exit.signal === 'SIGINT' || exit.signal === 'SIGTERM') {
     return exit as ProcessExit;
   }
-  const number = SIGNAL_NUMBERS[exit.signal];
-  if (number === undefined) throw new Error(`unknown child signal ${exit.signal}`);
-  return { code: 128 + number, signal: null };
+  if (!isSignalName(exit.signal)) throw new Error(`unknown child signal ${exit.signal}`);
+  return { code: 128 + SIGNALS[exit.signal], signal: null };
 }
 
 function stdioOf(ctx: CommandContext): ChildCommandStdio {

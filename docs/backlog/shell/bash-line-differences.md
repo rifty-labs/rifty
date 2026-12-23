@@ -43,9 +43,15 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-bang-compound-redirect`.
 - **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
   runs the next.
+- **An assignment in a program's redirect** (`cat <<< $((i += 1))`) stays; bash makes it in the child.
 - **`[[=a=]]`, `[[.a.]]`** in a pattern are plain members of the bracket.
 - **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`
   seeks back). Kill: commands read incrementally (`shell/buffered-stdin-ignores-read-length`).
+- **`echo -e 'a\cb'`** prints `a\cb`; bash stops at `\c`: `a`, no newline.
+- **`printf '\xff'`** writes the character's UTF-8 (`c3 bf`), not the byte; **`printf -v X new`**
+  prints `-v` and sets nothing.
+- **`> f/`** where `f` is a file writes it, 0 (bash `Is a directory`, 1); a file's mode (`0444`)
+  refuses no write.

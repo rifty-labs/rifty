@@ -1,1 +1,0 @@
-- Timer callbacks receive their arguments even when guest code replaces the array iterator before delivery. Replacing `Number` no longer duplicates refreshed timers.

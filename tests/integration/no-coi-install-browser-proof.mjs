@@ -213,8 +213,8 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
 }
 
 /**
- * An install fetches the stamp authority, the first project command the npm command with its
- * `semver`, none of these the twin hook. A failed load names the file, leaves no install, and a new
+ * An install fetches the stamp authority and npm-client's `semver`, a saved open the `semver` its lock
+ * reading needs, the first project command the npm command, none of these the twin hook. A failed load names the file, leaves no install, and a new
  * Worker installs: a realm keeps a failed `import()` (html#6768), so it cannot retry itself.
  */
 async function provePartsLoadOnUse(browser, base, host, worker) {
@@ -285,7 +285,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     const installed = await installing.run(install, { registryUrl });
     assert.equal(installed.error, null);
     assert(installed.entries.includes('package-lock.json'));
-    assert.deepEqual(installing.fetched(), ['claims'], 'a programmatic install');
+    assert.deepEqual(installing.fetched(), ['claims', 'semver'], 'a programmatic install');
     assert(!installing.fetchedTwins(), 'programmatic install fetched twin preparation');
     await installing.close();
 
@@ -301,7 +301,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     });
     assert.equal(exitCode, 7);
     assert(saved.fetchedTwins(), 'Node launch never fetched twin preparation');
-    assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
+    assert.deepEqual(saved.fetched(), ['semver'], 'a saved project: open and runBin');
     assert.deepEqual(
       saved.fetchedInstaller(),
       [],

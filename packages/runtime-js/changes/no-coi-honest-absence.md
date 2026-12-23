@@ -1,1 +1,0 @@
-- An ES module's binding to a builtin member whose read throws (a module the entry left out, ADR-0621), or to a file CommonJS getter that throws `NotImplementedError` (tsc's re-export of such a member), throws at each read and never yields a value, instead of reading `undefined`.

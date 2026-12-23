@@ -3172,6 +3172,46 @@
       }
     },
     {
+      "id": "whole-counted-once",
+      "command": "cat > f <<EOF\n$((i += 1)) ${X:=a}\nEOF\ncat f; n=1; echo b > \"g$((n += 1))\"; echo $n",
+      "setup": {},
+      "bash": {
+        "stdout": "1 a\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "1 a\n",
+          "g2": "b\n"
+        }
+      }
+    },
+    {
+      "id": "whole-expansion-error",
+      "command": "cat > f <<EOF\n$((1 / 0))\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: 1 / 0: division by 0 (error token is \"0\")\n",
+        "exit": 1,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-default",
+      "command": "cat > .env <<EOF\nPORT=${PORT:-3000} ${#HOME}\nEOF\ncat .env",
+      "setup": {},
+      "bash": {
+        "stdout": "PORT=3000 9\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".env": "PORT=3000 9\n"
+        }
+      }
+    },
+    {
       "id": "parameter-default",
       "command": "echo ${X:-d}",
       "setup": {},
@@ -4311,6 +4351,30 @@
       }
     },
     {
+      "id": "program-source-heredoc",
+      "command": "node <<'EOF'\nconst fs = require('fs');\nconst [a, b] = [1, 2];\nfs.writeFileSync('sum.txt', `${a + b}\\n`);\nEOF\ncat sum.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sum.txt": "3\n"
+        }
+      }
+    },
+    {
+      "id": "program-source-dash",
+      "command": "W=there; node - x \"y z\" <<EOF 2>&1 | cat\nconsole.log(\"hi $W\", process.argv.slice(2).length);\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "hi there 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
       "id": "program-env",
       "command": "X=1 node -p \"process.env.X\" | cat",
       "setup": {},
@@ -4645,6 +4709,717 @@
         "files": {
           "sub/": "",
           "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "whole-printf",
+      "command": "printf 'new\\n' > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-echo",
+      "command": "echo new > f; echo $?",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-new-file",
+      "command": "echo new > g; cat g",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "new\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "old text\n",
+          "g": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-clobber",
+      "command": "echo new >| f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-fd",
+      "command": "echo new 1> f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-redirect-first",
+      "command": "> f echo new",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-heredoc",
+      "command": "cat > f <<EOF\na $HOME\n\nb\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "a /home/web\n\nb\n"
+        }
+      }
+    },
+    {
+      "id": "whole-heredoc-first",
+      "command": "cat <<'EOF' > f\n$HOME\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "$HOME\n"
+        }
+      }
+    },
+    {
+      "id": "whole-herestring",
+      "command": "cat > f <<< new",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-echo-heredoc",
+      "command": "echo new > f <<EOF\nunread\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-empty-printf",
+      "command": "printf '' > f; echo $?",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-empty-echo",
+      "command": "echo -n > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-empty-heredoc",
+      "command": "cat > f <<EOF\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-no-directory",
+      "command": "echo new > no/f; echo $?",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: no/f: No such file or directory\n",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-directory",
+      "command": "mkdir d; cat > d <<EOF\nnew\nEOF\necho $?",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: d: Is a directory\n",
+        "exit": 0,
+        "files": {
+          "d/": "",
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-through-file",
+      "command": "echo new > f/x; echo $?",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: f/x: Not a directory\n",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-reads-target-in-heredoc",
+      "command": "cat > f <<EOF\n[$(cat f)]\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "[]\n"
+        }
+      }
+    },
+    {
+      "id": "whole-reads-target-after-heredoc",
+      "command": "cat <<EOF > f\n[$(cat f)]\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "[old text]\n"
+        }
+      }
+    },
+    {
+      "id": "whole-reads-target-in-herestring",
+      "command": "cat > f <<< \"[$(cat f)]\"",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "[]\n"
+        }
+      }
+    },
+    {
+      "id": "whole-reads-target-in-word",
+      "command": "echo \"[$(cat f)]\" > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "[old text]\n"
+        }
+      }
+    },
+    {
+      "id": "whole-status-in-heredoc",
+      "command": "cat > \"$(echo f; false)\" <<EOF\n$?\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "1\n"
+        }
+      }
+    },
+    {
+      "id": "whole-last-status",
+      "command": "false; cat > f <<EOF\n$?\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "1\n"
+        }
+      }
+    },
+    {
+      "id": "whole-target-removes",
+      "command": "cat > \"$(rm f; echo f)\" <<EOF\nnew\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-target-glob",
+      "command": "echo new > *.txt",
+      "setup": {
+        "a.txt": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-target-ambiguous",
+      "command": "echo new > *.txt; echo $?",
+      "setup": {
+        "a.txt": "a\n",
+        "b.txt": "b\n"
+      },
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: *.txt: ambiguous redirect\n",
+        "exit": 0,
+        "files": {
+          "a.txt": "a\n",
+          "b.txt": "b\n"
+        }
+      }
+    },
+    {
+      "id": "whole-bad-number",
+      "command": "{ printf '%d\\n' x > f; echo $?; } 2>/dev/null",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "0\n"
+        }
+      }
+    },
+    {
+      "id": "whole-bad-number-shared",
+      "command": "{ printf '%d\\n' x > f; } 2>/dev/null > g",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {
+          "f": "0\n",
+          "g": ""
+        }
+      }
+    },
+    {
+      "id": "whole-in-group",
+      "command": "{ echo xxx; echo new > f; echo yyy; } > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\nyyy\n"
+        }
+      }
+    },
+    {
+      "id": "whole-group-stderr",
+      "command": "{ echo long line >&2; echo new > f; } 2> f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-operand",
+      "command": "cat f - > f <<EOF\nnew\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-dash-operand",
+      "command": "cat - > f <<EOF\nnew\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-option",
+      "command": "cat -n > f <<EOF\nnew\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "     1\tnew\n"
+        }
+      }
+    },
+    {
+      "id": "whole-input-is-target",
+      "command": "cat > f < f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "whole-two-files",
+      "command": "echo new > f > g",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "",
+          "g": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-same-file-twice",
+      "command": "echo new > f 2> f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-prefix-assignment",
+      "command": "X=1 echo new > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-in-pipeline",
+      "command": "echo new > f | cat; cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "new\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-pipe-into",
+      "command": "echo piped | cat > f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "piped\n"
+        }
+      }
+    },
+    {
+      "id": "whole-pipe-and-heredoc",
+      "command": "echo piped | cat > f <<EOF\nnew\nEOF",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-device-stdout",
+      "command": "echo new > /dev/stdout | cat",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "new\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-device-null",
+      "command": "echo new > /dev/null; cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "old text\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-device-stderr",
+      "command": "{ echo new > /dev/stderr; } 2>&1 | cat",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "new\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
+        }
+      }
+    },
+    {
+      "id": "whole-in-substitution",
+      "command": "echo \"[$(echo new > f)]\"; cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "[]\nnew\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-in-subshell",
+      "command": "(echo new > f) && cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "new\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-then-append",
+      "command": "echo new > f; echo more >> f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\nmore\n"
+        }
+      }
+    },
+    {
+      "id": "whole-negated",
+      "command": "! echo new > f; echo $?; cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "1\nnew\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "new\n"
+        }
+      }
+    },
+    {
+      "id": "whole-short-circuit",
+      "command": "echo new > no/f || echo kept; cat f",
+      "setup": {
+        "f": "old text\n"
+      },
+      "bash": {
+        "stdout": "kept\nold text\n",
+        "stderr": "bash: no/f: No such file or directory\n",
+        "exit": 0,
+        "files": {
+          "f": "old text\n"
         }
       }
     }

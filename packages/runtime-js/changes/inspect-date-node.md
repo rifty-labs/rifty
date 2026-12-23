@@ -1,1 +1,0 @@
-- `util.inspect`, console output and `node -p` print `Invalid Date` for invalid dates, preserve Date subclass names and enumerable properties at the requested depth, and print `Date {}` for `Object.create(Date.prototype)`.

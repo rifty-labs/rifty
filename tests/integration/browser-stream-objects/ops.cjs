@@ -419,6 +419,24 @@ const makeOps = (log, heardStreams) => {
 };
 const OPS = makeOps(activeL);
 
+/**
+ * Whether `work` settles within `ms`. Work whose `fs.open`, read, write or `fs.close` still waits in
+ * libuv's pool is late, not hung: the bound starts again.
+ */
+function settles(work, ms) {
+  let timer;
+  return Promise.race([
+    work.then(() => true),
+    new Promise((resolve) => {
+      timer = setTimeout(function expire() {
+        if (process.getActiveResourcesInfo?.().includes('FSReqCallback')) {
+          timer = setTimeout(expire, ms);
+        } else resolve(false);
+      }, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 function runChildStdioOp(opName, objName, prop) {
   return new Promise((resolve) => {
     const resFile = `child-op-${prop}-${opName}-${Math.random().toString(36).slice(2, 8)}.txt`;
@@ -529,7 +547,6 @@ if (op === 'list') {
       activeL = opLog;
       const ops = makeOps(opLog, heardStreams);
       let v;
-      let timedOut = false;
       let target;
       let factoryErr;
       try {
@@ -556,35 +573,19 @@ if (op === 'list') {
             v = `threw ${e2s(e)}`;
           }
         })();
-        let hangTimer;
-        await Promise.race([
-          runOne.finally(() => clearTimeout(hangTimer)),
-          new Promise((resolve) => {
-            hangTimer = setTimeout(() => {
-              timedOut = true;
-              resolve();
-            }, OP_HANG_MS);
-          }),
-        ]);
+        const timedOut = !(await settles(runOne, OP_HANG_MS));
         if (!timedOut) {
-          // Deterministically await close on any destroyed `heard(d)` stream (e.g. `composeRead
-          // fs.WriteStream` whose libuv `fs.open` + `ABORT_ERR` + `close` can arrive after a fixed
-          // 50 ms tail under load) before reading `opLog`.
-          const closing = heardStreams.filter((d) => d.destroyed && !d.closed);
-          if (closing.length > 0) {
-            await Promise.race([
-              Promise.all(
-                closing.map(
-                  (d) =>
-                    new Promise((resolve) => {
-                      if (d.closed) resolve();
-                      else d.once('close', resolve);
-                    }),
-                ),
-              ),
-              new Promise((resolve) => setTimeout(resolve, 2000)),
-            ]);
-          }
+          // A destroyed stream's 'error' and 'close' wait for its `fs.open` and `fs.close` in libuv's
+          // pool, past any fixed tail under load: await 'close' of every `heard(d)` stream and of the
+          // object itself (`pairRead fs.WriteStream`: its unheard ABORT_ERR) before reading `opLog`.
+          // Without a `closed` flag (rifty's `http.ClientRequest`) a past 'close' looks missing: skip.
+          const closing = [target, ...heardStreams].filter(
+            (d) => d?.destroyed && d.closed === false,
+          );
+          await settles(
+            Promise.all(closing.map((d) => new Promise((resolve) => d.once('close', resolve)))),
+            2000,
+          );
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       }

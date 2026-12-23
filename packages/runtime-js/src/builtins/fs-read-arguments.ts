@@ -1,4 +1,5 @@
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
+import { isView } from './view-bytes.ts';
 
 export type ReadPosition = number | bigint | null;
 
@@ -6,6 +7,15 @@ export interface FdReadOptions {
   offset?: number;
   length?: number;
   position?: ReadPosition;
+}
+
+/** Node's `validateBuffer`: any view; its offset and length are bytes. */
+export function validatedReadBuffer(buffer: unknown): ArrayBufferView {
+  if (!isView(buffer)) {
+    const expected = 'an instance of Buffer, TypedArray, or DataView';
+    throw invalidArgType('"buffer" argument', expected, buffer);
+  }
+  return buffer;
 }
 
 /**
@@ -43,7 +53,7 @@ export function assertNonNegativeInteger(value: number, name: string): void {
 
 /** `readSync`'s checks of its arguments alone; an async read runs them at its call, as Node. */
 export function checkReadArguments(
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   offset: number,
   length: number,
   position: ReadPosition | undefined,
@@ -55,7 +65,7 @@ export function checkReadArguments(
 }
 
 // TODO(backlog: runtime-js/fs-read-argument-errors-not-node) — codes, messages, order differ from Node
-export function checkedSliceBounds(buffer: Uint8Array, offset: number, length: number): void {
+export function checkedSliceBounds(buffer: ArrayBufferView, offset: number, length: number): void {
   assertNonNegativeInteger(offset, 'offset');
   assertNonNegativeInteger(length, 'length');
   if (offset + length > buffer.byteLength) {
