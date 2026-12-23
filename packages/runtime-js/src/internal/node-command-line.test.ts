@@ -105,7 +105,8 @@ it('names what it cannot deliver, and only where it is asked for', () => {
   expect(gap('--lite-mode')).toBe('--lite-mode');
   expect(gap('--random-seed=1')).toBe('--random-seed=1');
   expect(gap('--noexpose-gc')).toBeNull();
-  expect(parseNodeCommandLine(['main.js'], '--import=./hook.mjs').gap).toBe('--import=./hook.mjs');
+  const loader = '--experimental-loader=./hook.mjs';
+  expect(parseNodeCommandLine(['main.js'], loader).gap).toBe(loader);
 });
 
 it('runs without what no program loses silently, and says which option asked for it', () => {
