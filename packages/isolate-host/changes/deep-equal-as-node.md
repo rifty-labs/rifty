@@ -1,1 +1,0 @@
-- `scripts/measure-edges.mjs` also watches deep equality: `util.isDeepStrictEqual` of two equal 1 MiB and 16 MiB `Buffer`s in a `runCode` guest (README §Cost: about 3 and 40 ms).

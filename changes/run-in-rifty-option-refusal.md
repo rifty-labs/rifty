@@ -1,1 +1,0 @@
-- The Node parity runner rejects invalid probe and fault options before starting a disposable Worker.

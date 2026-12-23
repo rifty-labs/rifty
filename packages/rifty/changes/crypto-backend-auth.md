@@ -1,1 +1,0 @@
-- Programs on the no-COI SDK sign and verify (`node:crypto` keys and signatures): serve `node-crypto.wasm` beside the worker chunk, or name its URL in `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL`.

@@ -1,1 +1,0 @@
-- The SDK can discover a linked Node entry’s real path in the same lookup as its stat.

@@ -1,1 +1,0 @@
-- Workbench skips unrelated install stamps for single, link-free file edits. Editing `src.js` now succeeds even when a `node_modules` link points to the virtual guest `/home`. Removing or renaming a tracked file or symlink avoids a full owner index scan.

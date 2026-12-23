@@ -1,1 +1,0 @@
-- Let a registry socket own the guest event-loop reference across fetch requests.

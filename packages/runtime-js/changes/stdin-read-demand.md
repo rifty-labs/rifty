@@ -1,1 +1,0 @@
-- A process shows read demand on its stdin only while it reads: a paused or never-read `process.stdin` takes no terminal input, so keys typed ahead reach the next command, and raw keys typed while paused arrive in one read.
