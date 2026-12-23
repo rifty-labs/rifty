@@ -148,7 +148,7 @@ function companionDemandUpgradePriorClaims(
     };
     const triggerClaims = normalizePackageBinSource(triggerSource);
     for (const [companionName, companionVersion] of Object.entries(
-      companionRequestsFor(triggerName, triggerEntry.version),
+      companionRequestsFor(triggerEntry.name ?? triggerName, triggerEntry.version),
     )) {
       const companion = pinnedEntryForParent(lockfile, companionName, triggerPath);
       if (

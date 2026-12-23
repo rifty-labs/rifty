@@ -97,7 +97,7 @@ export function installProjectTwins(
   let delivery: Promise<TwinDelivery> | undefined;
   dispatcher.register('twin.ensure', async (request) => {
     if (acquisition.mode !== 'registry' || !acquisition.registryOrigin)
-      throw Error('no connected HTTP registry');
+      throw Error('no connected HTTP registry; run npm install');
     const { registryOrigin, registryUrl } = acquisition;
     delivery ??= loadTwinDelivery().then(({ createTwinDelivery }) =>
       createTwinDelivery({

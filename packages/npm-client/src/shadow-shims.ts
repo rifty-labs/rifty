@@ -18,10 +18,18 @@ import { matchesRange } from './semver.ts';
 /** Minimal pinned-package view the applier needs. */
 export interface ShimTargetPackage {
   readonly name: string;
+  /** The package behind an `npm:` alias: a shim is that package's, whatever its directory. */
+  readonly registryName?: string;
   readonly version: string;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
   readonly installPath?: string;
+}
+
+/** A shim written into a sibling directory (`into`) belongs to the name rifty gave, not to an alias. */
+function shimOf({ name, registryName = name }: ShimTargetPackage): InternalsShim | undefined {
+  const shim = internalsShims[registryName];
+  return shim?.into !== undefined && registryName !== name ? undefined : shim;
 }
 
 /** User-facing name a shim substitutes (`esbuild` for the wasi-preview1 alias). */
@@ -35,12 +43,9 @@ function publicName(name: string, shim: InternalsShim): string {
  * packages without a registered shim, and for a version that ships no native
  * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported({
-  name,
-  version,
-  optionalDependencies = {},
-}: ShimTargetPackage): void {
-  const shim = internalsShims[name];
+export function assertShimSupported(pkg: ShimTargetPackage): void {
+  const { registryName: name = pkg.name, version, optionalDependencies = {} } = pkg;
+  const shim = shimOf(pkg);
   if (!shim || matchesRange(version, shim.range)) return;
   const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
   if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
@@ -55,7 +60,7 @@ export function assertShimSupported({
  * EXACTLY the trigger's version (the rollup ↔ @rollup/wasm-node AST buffer
  * layout is version-coupled). The dep walk injects these as extra visits;
  * they are NOT persisted as lockfile dep edges — replay re-derives them from
- * (name, version), keeping the lockfile format unchanged (ADR-0188).
+ * (registry name, version), keeping the lockfile format unchanged (ADR-0188).
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
   const shim = internalsShims[name];
@@ -98,7 +103,7 @@ export async function applyInternalsShims(
 
   for (const pkg of packages) {
     checkpoint();
-    const shim = internalsShims[pkg.name];
+    const shim = shimOf(pkg);
     if (!shim) continue;
     assertShimSupported(pkg);
     if (!matchesRange(pkg.version, shim.range)) continue;
@@ -126,7 +131,7 @@ export async function applyInternalsShims(
       checkpoint();
     }
     report(
-      `npm: ${publicName(pkg.name, shim)}@${pkg.version} internals patched from shadow registry`,
+      `npm: ${publicName(pkg.registryName ?? pkg.name, shim)}@${pkg.version} internals patched from shadow registry`,
     );
   }
 }
