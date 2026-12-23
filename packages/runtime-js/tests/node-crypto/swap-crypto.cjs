@@ -8,11 +8,12 @@ const native = require('node:crypto');
 const Module = require('node:module');
 const util = require('node:util');
 const { Buffer } = require('../../src/builtins/buffer.ts');
-const { default: product } = require('../../src/builtins/crypto.ts');
+const { baseBuiltins } = require('../../src/builtins/groups/base.ts');
 const { riftyProcess } = require('../../src/builtins/process.ts');
 const { promisify } = require('../../src/builtins/util.ts');
 const { loadedNodeCrypto } = require('../../src/node-crypto/loaded.ts');
 
+const product = baseBuiltins.builtins.crypto();
 const mixed = { ...native, webcrypto: native.webcrypto };
 for (const [name, value] of Object.entries(product))
   if (typeof value === 'function') mixed[name] = value;

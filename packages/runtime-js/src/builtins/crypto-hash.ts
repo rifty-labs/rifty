@@ -200,12 +200,12 @@ interface Stream extends Transform {
 function LazyTransform(this: Stream, options: unknown): void {
   this._options = options;
 }
-/** Under this realm's `Transform`: at load, or by the isolate guest, whose core comes after it. */
+const { setPrototypeOf } = Object;
+/** At the first `require('crypto')`: the isolate guest's `Transform` comes after this module loads. */
 export function bindHashStreams(): void {
-  Object.setPrototypeOf(LazyTransform.prototype, Transform.prototype);
-  Object.setPrototypeOf(LazyTransform, Transform);
+  setPrototypeOf(LazyTransform.prototype, Transform.prototype);
+  setPrototypeOf(LazyTransform, Transform);
 }
-if ((Transform as unknown) !== undefined) bindHashStreams();
 for (const name of ['_readableState', '_writableState'] as const)
   Object.defineProperty(LazyTransform.prototype, name, {
     get(this: Stream) {
