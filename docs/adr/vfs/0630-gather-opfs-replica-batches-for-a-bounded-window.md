@@ -22,7 +22,7 @@ Workbench (scratch instrument in the owner, 2 runs each; numbers in the PR):
 | command | ops | commits | ops/commit (median) | base | segment bytes |
 |---|---:|---:|---:|---:|---:|
 | `npm install express` | 3 218 | 731–737 | 3–4 | 12 | 200 MB |
-| `pnpm add express` | 3 462 | 1 097–1 144 | 2 | 17–18 | 430–460 MB |
+| `pnpm add express` | 3 462–3 494 | 1 016–1 144 | 2 | 15–18 | 386–460 MB |
 
 Ops arrive as one long burst (npm: 9.2 s, median gap 1.2 ms, p99 24 ms; pnpm:
 11.7 s, p99 41 ms), so "wait until quiet" never fires mid-install; only a
