@@ -967,6 +967,23 @@ describe('a raw reply of net.Server', () => {
   });
 });
 
+it.each(['Content-Length: 2', 'Transfer-Encoding: x'])(
+  "a raw server hears its client leave after its own 'finish' (%s)",
+  async (framing) => {
+    const events: string[] = [];
+    const server = net.createServer((socket) => {
+      for (const event of ['finish', 'end', 'close']) socket.on(event, () => events.push(event));
+      socket.once('data', () => socket.end(`HTTP/1.1 200 OK\r\n${framing}\r\n\r\nok`));
+    });
+    server.listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    expect(await response.text()).toBe('ok');
+    await vi.waitFor(() => expect(events).toEqual(['finish', 'end', 'close']));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);
+
 it('a raw server that replied by write() still hears the rest of the upload', async () => {
   let read = 0;
   const server = net.createServer((socket) => {

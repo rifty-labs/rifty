@@ -544,7 +544,8 @@ function defineServer(): ServerConstructor {
       })();
       const reply = await response;
       if (broke) throw broke;
-      void fed.then(() => peerEOF(socket));
+      // The client leaves with the reply: after the program's `end()` that gave it.
+      void fed.then(() => socket.writableEnded && over).then(() => peerEOF(socket));
       return Array.isArray(reply) ? framedReply(reply) : reply;
     } finally {
       connection.close();
