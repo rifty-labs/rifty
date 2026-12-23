@@ -41,10 +41,10 @@ export function startNoCoiChild(): void {
         }
       });
     },
-    (entry, proc, call) => {
+    (entry, call) => {
       if (originalNpm()) return Promise.resolve(undefined);
       const mount = () => call(NPM_MOUNT, {}) as NpmMountReply;
-      return enterNpm(entry, proc, noCoiNpmImageUrl() === undefined ? {} : { mount });
+      return enterNpm(entry, globalThis.process, noCoiNpmImageUrl() === undefined ? {} : { mount });
     },
   );
 }
