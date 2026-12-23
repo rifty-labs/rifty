@@ -108,7 +108,10 @@ export async function settlePackageBins(
     // The lock alone may describe another checkout; the directory alone may be a removed package's.
     const isLocked =
       prior === null ||
-      (before?.version === after?.version && before?.integrity === after?.integrity);
+      // A substitute's entry has no `bin` until the project asks for it by name.
+      (before?.bin !== undefined &&
+        before.version === after?.version &&
+        before.integrity === after?.integrity);
     return isLocked && (await installedVersion(vfs, joinPath(root, path))) === after?.version;
   };
   const links: PackageBinClaim[] = [];

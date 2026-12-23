@@ -1648,3 +1648,21 @@ it.each([[['lightningcss-wasm', 'tries-css']], [['tries-css', 'lightningcss-wasm
     expect(JSON.parse(ours.lock as string)).not.toHaveProperty('rifty');
   },
 );
+
+it.each([
+  ['sass-embedded', 'sass', '1.100.0'],
+  ['esbuild', 'esbuild-wasm', '0.28.0'],
+])(
+  '%s in place, then its substitute %s by name: the command goes where npm puts it',
+  async (name, twin, version) => {
+    const files = { 'package.json': manifest({ dependencies: { [name]: version } }) };
+    const steps = ['npm install', `npm install ${twin}@${version}`, 'npm install'];
+    for (const [i] of steps.entries()) {
+      const line = steps.slice(0, i + 1).map((step) => `${step} --ignore-scripts`);
+      const real = await npm(files, line.join(' && '));
+      const ours = await rifty(files, line.join(' && '), {}, undefined, 'coi');
+      expect(ours.ok, ours.output).toBe(true);
+      expect(ours.bins, steps[i]).toEqual(real.bins);
+    }
+  },
+);
