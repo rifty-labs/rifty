@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: "git answers the verbs and flags simple-git and lint-staged call"
 created: 2026-12-23
-why: some answers are wrong with status 0, and a tool trusts them; `rev-parse`, `ls-files` and others are missing
+why: some answers are wrong with status 0, and a tool trusts them; `ls-files`, `rev-list` and others are missing
 sources: [docs/backlog/shell/reference/child-git-npm-evidence.md]
 code: [packages/shell/src/commands/git.ts]
 ---

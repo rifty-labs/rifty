@@ -851,19 +851,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     },
   },
   workbench: {
-    'g-child-stdio': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'spawn echo: pipeline in and out: stdin => pipeline cb args=2 undefined undefined\nspawn echo: pipeline in and out: stdout => end, pipeline cb args=2 undefined undefined body="X\\nY\\n" chunks Buffer, close\nspawn echo: pipeline in and out: stderr => data Buffer e:4, end, finished args=0, close\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb ERR_STREAM_WRITE_AFTER_END\nchild.stdout.setEncoding(utf8): stdout => end body="one\\ntwo\\nthree\\n" chunks string\nchild.stdout.setEncoding(utf8): child => exit 0 null, close 0 null\nchild.stdout.destroy(err) mid-run: stdout => data Buffer a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => exit 3 null, close 3 null\nspawn in a missing cwd: ended stdout: stdout => end, finished args=0, close\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn kill -USR2 <own pid>: stdout => end, close\nspawn kill -USR2 <own pid>: child => close 0 null\nspawn kill -USR2 <own pid>: signal => SIGUSR2\nspawn a missing command: stdout => end, close\nspawn a missing command: child => error ENOENT spawn no-such-command-8b, close -2 null\nexec: buffered output: ok => none stdout=string "IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\nexec: maxBuffer: cb => ERR_CHILD_PROCESS_STDIO_MAXBUFFER stdout="inhe"\ninherited line\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\ninherited line\nspawn with process.stdout in a stdio slot: child => stdout=null, close 0 null\nexecSync: ok => "inherited line\\n"\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three, rl close\nreadline over child.stdout: child => exit 0 null, close 0 null\nchild.unref() with stdout open: stdout => data late line, end\ntail => done\n',
-        stderr: '',
-        output:
-          'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\nslow-say.cjs sha256 2d0dc8728c4e0c52712c51706491c9d74f160869d8df384af4f45230047904ab\n',
-      },
-      rows: {
-        'execSync: failing': 'runtime-js/exec-sync-failure-error-shape',
-      },
-    },
     'g-http': {
       outcome: {
         exitCode: 0,

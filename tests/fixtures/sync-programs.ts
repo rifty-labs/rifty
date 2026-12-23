@@ -64,6 +64,17 @@ const asked = shell.exec('git rev-parse HEAD', { silent: true });
 show('shelljs', [asked.code, asked.stdout === head]);
 const failed = shell.exec('node ../fail.cjs', { silent: true });
 show('shelljs-code', [failed.code, failed.stdout, failed.stderr]);`,
+  // What create-react-app, next, nx and jest's resolver ask of npm.
+  'npm.cjs': `
+const { execSync, execFileSync, spawnSync } = require('node:child_process');
+const show = (name, value) => console.log(name, JSON.stringify(value));
+const utf8 = { encoding: 'utf8' };
+show('version', [spawnSync('npm', ['--version'], utf8).stdout, execSync('npm --version', utf8)]);
+show('config', execSync('npm config get fund', utf8));
+show('pkg', execFileSync('npm', ['pkg', 'get', 'name'], utf8));
+show('run', spawnSync('npm', ['run', '--silent', 'three']).status);
+try { execSync('npm run nope', { stdio: 'pipe' }); }
+catch (e) { show('failed', [e.status, String(e.stderr).split('\\n')[0]]); }`,
   'work/a.txt': 'a\n',
   'ask.cjs': `
 process.stdout.write('name? ');
@@ -107,4 +118,12 @@ husky ""
 hooks ".husky/_\n"
 shelljs [0,true]
 shelljs-code [5,"out","why"]
+`;
+
+/** `npm.cjs` under Node 24.16.0 with npm 11.21.3, the image's (2026-12-23). */
+export const NPM_OUTPUT = String.raw`version ["11.21.3\n","11.21.3\n"]
+config "true\n"
+pkg "\"bu-child-sync\"\n"
+run 3
+failed [1,"npm error Missing script: \"nope\""]
 `;

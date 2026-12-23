@@ -90,21 +90,21 @@ if(role==='leaf'){
  c.stdout.on('data',b=>{put(1,'saw '+b.toString().trim());c.kill('SIGTERM')});
  c.stderr.on('data',b=>put(2,b.toString()));
  c.on('close',(code,signal)=>{put(1,JSON.stringify([code,signal]));run('again')});
-}else if(role==='guards'){
+}else if(role==='forms'){
  const {execFileSync}=require('child_process');
  for(const [method,args,opts] of [
-  [spawnSync,[__filename,'again'],{}],
   [spawnSync,[__filename,'again'],{stdio:['inherit','pipe','inherit']}],
-  [spawnSync,[__filename,'again'],{stdio:'inherit',timeout:500}],
+  [spawnSync,[__filename,'again'],{stdio:'inherit',timeout:20000}],
   [spawnSync,[__filename,'again'],{stdio:'inherit',input:'x'}],
-  [spawnSync,['-e',''],{stdio:'inherit'}],
+  [spawnSync,['-e','console.log(1)'],{stdio:'inherit'}],
   [execFileSync,[__filename,'again'],{stdio:'inherit'}],
   [spawnSync,[__filename,'again'],{stdio:'inherit',killSignal:'bad'}],
   [spawnSync,[__filename,'again'],{stdio:'inherit',maxBuffer:'5'}]
  ]){
-   try { method(node,args,opts); throw Error('unsupported child started') }
-   catch(e){ if(e.name!=='NotImplementedError')throw e;put(1,e.name) }
+   try { const r=method(node,args,opts);if(r)delete r.pid;put(1,JSON.stringify(r)) }
+   catch(e){ put(1,e.code) }
  }
+}else if(role==='overflow'){
  try{run('again',{env:{BIG:'x'.repeat(2**20)}})}catch(e){put(1,e.code)}
  run('again');
 }else if(role==='tail'){
@@ -445,14 +445,18 @@ test('kill a blocked async caller while the invoking process survives', async ({
   await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
 });
 
-test('unsupported forms and ring overflow leave no child or output', async ({ page }) => {
-  const run = await execLine(page, 'node main.cjs guards');
+test('other forms on inherited descriptors return what Node returns', async ({ page }) => {
+  const expected = oracle('forms');
+  const run = await execLine(page, 'node main.cjs forms');
   expect(run.exit, run.out).toBe(0);
-  expect(run.out.split('\n').slice(0, 10)).toEqual([
-    ...Array(8).fill('NotImplementedError'),
-    'ERINGPAYLOAD',
-    'again',
-  ]);
+  const sorted = (text: string) => text.split('\n').sort();
+  expect(sorted(run.out)).toEqual(sorted(expected.stdout + expected.stderr.trimEnd()));
+});
+
+test('a request larger than the ring leaves no child or output', async ({ page }) => {
+  const run = await execLine(page, 'node main.cjs overflow');
+  expect(run.exit, run.out).toBe(0);
+  expect(run.out.split('\n').slice(0, 2)).toEqual(['ERINGPAYLOAD', 'again']);
   expect(run.out.match(/again/g)).toHaveLength(1);
 });
 

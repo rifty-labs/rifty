@@ -1,7 +1,12 @@
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { RELEASE_OUTPUT, SYNC_FILES, nodeSyncOutput } from '../fixtures/sync-programs.ts';
+import {
+  NPM_OUTPUT,
+  RELEASE_OUTPUT,
+  SYNC_FILES,
+  nodeSyncOutput,
+} from '../fixtures/sync-programs.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
@@ -45,7 +50,7 @@ test('a program and its child run commands synchronously as Node does', async ({
   }
 });
 
-test('git, husky and shelljs work from synchronous calls', async ({ page }) => {
+test('git, npm, husky and shelljs work from synchronous calls', async ({ page }) => {
   test.setTimeout(180_000);
   await page
     .context()
@@ -58,16 +63,21 @@ test('git, husky and shelljs work from synchronous calls', async ({ page }) => {
     const files = {
       ...registryLockFile('package-lock.json', 'bu-child-sync'),
       'package.json':
-        '{"name":"bu-child-sync","private":true,"dependencies":{"husky":"9.1.7","shelljs":"0.10.0"}}',
+        '{"name":"bu-child-sync","private":true,"scripts":{"three":"exit 3"},"dependencies":{"husky":"9.1.7","shelljs":"0.10.0"}}',
       '.npmrc': 'update-notifier=false\naudit=false\nprogress=false\n',
     };
     for (const [path, text] of Object.entries(files))
       await writeOwnerFile(page, `/scratch/${path}`, text);
     const installed = await execLine(page, 'npm install --ignore-scripts');
     expect(installed.exit, installed.out).toBe(0);
-    const { exit, out } = await execLine(page, 'node release.cjs');
-    expect(exit, out).toBe(0);
-    expect(lines(out)).toBe(RELEASE_OUTPUT);
+    for (const [line, expected] of [
+      ['node release.cjs', RELEASE_OUTPUT],
+      ['node npm.cjs', NPM_OUTPUT],
+    ] as const) {
+      const { exit, out } = await execLine(page, line);
+      expect(exit, out).toBe(0);
+      expect(lines(out)).toBe(expected);
+    }
   } finally {
     await closeOwner(page);
   }
