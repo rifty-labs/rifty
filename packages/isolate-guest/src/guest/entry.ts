@@ -59,7 +59,6 @@ import {
   terminateNodeProcess,
   unref,
 } from '@riftydev/runtime-js/internal';
-import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
@@ -138,79 +137,6 @@ function refuseIfBroken(): void {
       'ERR_FS_SNAPSHOT_INCOMPLETE',
       'a restore failed while writing; dispose this isolate',
     );
-}
-/**
- * Builtin modules `node -e` exposes as lazy globals (Node v24.16.0
- * `Object.getOwnPropertyNames(globalThis)` getters under `[eval]`); `process`
- * is already the global. A read requires the module, a write replaces it.
- */
-const EVAL_BUILTIN_GLOBALS = [
-  'assert',
-  'async_hooks',
-  'buffer',
-  'child_process',
-  'cluster',
-  'constants',
-  'crypto',
-  'dgram',
-  'diagnostics_channel',
-  'dns',
-  'domain',
-  'events',
-  'fs',
-  'http',
-  'http2',
-  'https',
-  'inspector',
-  'net',
-  'node:sea',
-  'node:sqlite',
-  'node:test',
-  'os',
-  'path',
-  'perf_hooks',
-  'punycode',
-  'querystring',
-  'readline',
-  'repl',
-  'stream',
-  'string_decoder',
-  'sys',
-  'timers',
-  'tls',
-  'trace_events',
-  'tty',
-  'url',
-  'util',
-  'v8',
-  'vm',
-  'wasi',
-  'worker_threads',
-  'zlib',
-];
-
-function installEvalBuiltinGlobals(): void {
-  const loader = createModuleLoader(syncMirror(), { cwd: CWD });
-  for (const name of EVAL_BUILTIN_GLOBALS) {
-    const replace = (value: unknown): void => {
-      Object.defineProperty(globalThis, name, {
-        value,
-        writable: true,
-        configurable: true,
-        enumerable: false,
-      });
-    };
-    Object.defineProperty(globalThis, name, {
-      get() {
-        const value = loader.require(name, `${CWD}/[eval]`);
-        replace(value);
-        return value;
-      },
-      set: replace,
-      configurable: true,
-      enumerable: false,
-    });
-  }
 }
 /**
  * V8 messages by which Node 24 re-runs `-e` input with ESM syntax as a module
@@ -460,15 +386,12 @@ function endNaturally(): unknown {
 
 function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
-    // `node -e` only: a file's realm has no builtin-module globals.
-    installEvalBuiltinGlobals();
     return runNodeEntry({
       kind: 'eval',
       vfs: syncMirror(),
       cwd: CWD,
       source,
       print: false,
-      explicitCommonJs: false,
     });
   });
 }

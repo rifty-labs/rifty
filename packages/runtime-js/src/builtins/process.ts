@@ -9,9 +9,7 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Code that captured the original `.then` before our patch bypasses the drain.
  */
 import {
   type IpcFrame,
@@ -36,6 +34,7 @@ import {
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
 import { memoryUsage } from './loud-members.ts';
 import {
@@ -369,6 +368,7 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   // Named-loud (ADR-0443): vitest pool workers bind it at load; every call throws.
   memoryUsage = memoryUsage;
+  loadEnvFile = envFileLoader(this);
   // The account os.userInfo() reports (account.ts).
   getuid = getuid;
   geteuid = geteuid;

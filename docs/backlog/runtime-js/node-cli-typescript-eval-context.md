@@ -6,7 +6,7 @@ created: 2026-07-30
 why: Node 24 strips supported TypeScript syntax in eval, while Rifty stops at a named gap instead of running partial JavaScript.
 user_story: As a TypeScript CLI author, I want source-driven and explicit TypeScript eval modes to match Node 24, but today Rifty stops them at one named context gap.
 sources: [M11, ADR-0339, docs/backlog/runtime-js/reference/node-v24.16.0-cli-eval-probe.md]
-code: [packages/workbench/src/workers/node-entry-resolve.ts, packages/workbench/src/workers/workbench-project-runtime.ts, packages/runtime-js/src/module-loader/loader.ts]
+code: [packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
 ## Context
@@ -30,16 +30,14 @@ type, missing `-e`/`--eval`/`-pe` and an immediate `--` in their source
 position remain usage errors. A separated empty `-e`/`--eval` source selects
 the TypeScript context and reaches this named gap rather than usage; separated
 empty `-pe` reaches the same gap for CommonJS TypeScript and the ESM print
-rejection for module TypeScript. `-p -- <nonempty entry>` selects the
-separately named program gap; `module-typescript -p -- ''` retains the ESM
+rejection for module TypeScript. `module-typescript -p -- ''` retains the ESM
 print rejection, while `commonjs-typescript -p -- ''` remains this TypeScript
 gap.
 
 Today source that needs TypeScript without an explicit input type reaches one
 admitted physical eval child, then throws
 `NotImplementedError('runtime-js.node-eval-typescript-context')` in the runtime
-loader. Explicit TypeScript input-type forms throw the same named gap in
-Workbench before child allocation. Neither path executes partially stripped
+loader; an explicit TypeScript input type throws it as the child starts. Neither path executes partially stripped
 JavaScript or changes source into a file module. Residual: TypeScript with a
 top-level `await` and no `import`/`export` gives a plain `SyntaxError`, not the
 named gap. Explicit

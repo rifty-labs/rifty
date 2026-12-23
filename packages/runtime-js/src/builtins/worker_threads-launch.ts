@@ -5,15 +5,21 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
+import {
+  nodeOptionGap,
+  parseWorkerExecArgv,
+  parseWorkerNodeOptions,
+} from '../internal/node-command-line.ts';
 import { invalidArgType } from '../internal/node-received.ts';
-import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 import {
   getConfiguredNodeEntryWorkerUrl,
   readNodeEntryBootstrapIfPresent,
 } from './node-entry-runtime-config.ts';
+import { publicNodeProcess } from './process-public.ts';
 
 export interface WorkerLaunchOptions {
   readonly execArgv?: unknown;
+  readonly env?: Readonly<Record<string, string | undefined>> | null;
   readonly stdin?: unknown;
   readonly stdout?: unknown;
   readonly stderr?: unknown;
@@ -27,16 +33,33 @@ export interface WorkerLaunch {
   readonly capture: { readonly stdout: boolean; readonly stderr: boolean };
 }
 
+function invalidOptions(fault: string): Error {
+  return Object.assign(new Error(`Initiated Worker with invalid ${fault}`), {
+    code: 'ERR_WORKER_INVALID_EXEC_ARGV',
+  });
+}
+
 export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch {
   const explicit = options.execArgv;
   if (explicit && !Array.isArray(explicit)) {
     throw invalidArgType('"options.execArgv" property', 'an instance of Array', explicit);
   }
-  // Falsy inherits the parent thread's launch tokens, never its public array.
-  // TODO(backlog: runtime-js/worker-threads-inherited-exec-argv): an eval
-  // parent's `-e <source>` stays the named throw.
-  const tokens = explicit || (readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? []);
-  const { execArgv } = compileNodeStartupOptions(tokens, 'worker_threads.Worker');
+  // Falsy inherits the parent thread's launch tokens, never its public array; its own are
+  // coerced and read as Node's, options of the whole process being faults.
+  let execArgv = readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? [];
+  if (explicit) {
+    const parsed = parseWorkerExecArgv((explicit as readonly unknown[]).map(String));
+    if (parsed.error !== null) throw invalidOptions(`execArgv flags: ${parsed.error}`);
+    if (parsed.gap !== null) throw nodeOptionGap(parsed.gap);
+    execArgv = parsed.execArgv;
+  }
+  const nodeOptions = options.env?.NODE_OPTIONS;
+  const parent = publicNodeProcess() as { readonly env: Record<string, string | undefined> };
+  if (nodeOptions && nodeOptions !== parent.env.NODE_OPTIONS) {
+    const { error, gap } = parseWorkerNodeOptions(`${nodeOptions}`);
+    if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
+    if (gap !== null) throw nodeOptionGap(gap);
+  }
   if (options.stdin) {
     throw new NotImplementedError(
       'worker_threads.Worker.stdin',

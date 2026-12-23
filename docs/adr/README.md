@@ -136,6 +136,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0616 | A worker entry lists its builtin groups |
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
+| 0632 | One node command line, driven by Node's own option table; the child applies it |
 
 ### runtime-wasi
 

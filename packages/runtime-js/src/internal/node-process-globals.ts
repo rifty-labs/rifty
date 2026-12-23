@@ -28,6 +28,15 @@ export const NODE_EVAL_CJS_BINDINGS = [
   '__filename',
   '__dirname',
 ] as const;
+/**
+ * The builtin modules `node -e`/`-p` also has as lazy globals (Node's `addBuiltinLibsToObject`):
+ * the public ones Node's global object does not have already. `crypto`: `node-eval-globals.ts`.
+ */
+export const NODE_EVAL_BUILTIN_GLOBALS: readonly string[] =
+  `assert async_hooks buffer child_process cluster constants dgram diagnostics_channel dns domain
+  events fs http http2 https inspector net os path perf_hooks punycode querystring readline repl
+  stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib
+  node:sea node:sqlite node:test`.split(/\s+/u);
 const ErrorPrimordial = Error;
 
 /**
@@ -66,7 +75,9 @@ export function captureNodeProcessGlobals(
     mirror?.value === consoleRequire &&
     reflectDeletePropertyPrimordial(realm, 'require');
   const prior = evaluates
-    ? NODE_EVAL_CJS_BINDINGS.map((key) => [key, descriptorOf(realm, key)] as const)
+    ? [...NODE_EVAL_CJS_BINDINGS, ...NODE_EVAL_BUILTIN_GLOBALS].map(
+        (key) => [key, descriptorOf(realm, key)] as const,
+      )
     : [];
   const restoreErrors = captureSlots(ErrorPrimordial, 'Error', [
     'prepareStackTrace',

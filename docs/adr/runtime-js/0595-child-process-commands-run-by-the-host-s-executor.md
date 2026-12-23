@@ -35,6 +35,7 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    Worker eager 1,387,449 → 1,396,458 B; no-COI toolchain Worker 1,576,613 → 1,584,461 B; the shell chunk
    (~595 KB, with git) loads on first use.
 5. **Node argv.** One classifier (`runtime-js/src/node-cli-invocation.ts`) for the terminal and `spawn`.
+   2026-12-23: over Node's option table, `fork` and sh `exec` included (ADR-0632).
 6. **Sync forms.** Failed starts use the same lookup. Workbench COI also admits Node program
    `spawnSync` with all three descriptors inherited (below). Other launches are named refusals.
 

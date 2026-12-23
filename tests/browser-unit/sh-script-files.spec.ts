@@ -188,14 +188,14 @@ const files = (root: string): Record<string, string> => ({
   'node_modules/tool/cli.cjs': CLI,
   'node_modules/tool/a': '#!/bin/sh\necho "a:$0:" "$@"\n',
   'node_modules/tool/d': 'echo "d:$0:" "$@"\n',
-  'node_modules/tool/w': `#!/usr/bin/env -S node --no-warnings\nconsole.log('w');\n`,
+  'node_modules/tool/w': `#!/usr/bin/env -S node --no-warnings\nconsole.log('w', process.execArgv, process.argv.slice(2));\n`,
   'node_modules/.bin/tool': launcher(root, 'n', 'cli.cjs'),
   'node_modules/.bin/a': launcher(root, 'a', 'a'),
   'node_modules/.bin/d': launcher(root, 'd', 'd'),
   'node_modules/.bin/w': launcher(root, 'w', 'w'),
   // A launcher whose sh target is gone: sh's own diagnostic after the exec.
   'node_modules/.bin/gone': launcher(root, 'a', 'gone'),
-  'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
+  'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w x\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
   'refused.sh': '#!/bin/sh\necho early\nprintf x\n',
@@ -235,6 +235,8 @@ const LINES = [
   'node parent.cjs sh-c',
   'echo piped | tool p',
   './node_modules/.bin/a x "y z"',
+  './node_modules/.bin/w x',
+  './exec-direct.sh',
   'd x "y z"',
   './node_modules/.bin/gone x',
   // Launchers reached through the links (contract (1)): path, `sh file`, spawn, `PATH` lookup.
@@ -255,8 +257,6 @@ const LINES = [
 
 /** Refused by name: earlier output stands, the refused command has no effect, a failure status. */
 const REFUSALS: readonly (readonly [string, string, string])[] = [
-  ['./node_modules/.bin/w x', 'child_process.sh.exec-node-option', ''],
-  ['./exec-direct.sh', 'child_process.sh.exec-node-option', 'early\n'],
   ['./exec-bare.sh <empty', 'child_process.sh.exec', 'early\n'],
   ['./reach.sh', 'shell.script.external-command', 'early\n'],
   ['./canonical.sh', 'shell.script.exec', 'early\n'],

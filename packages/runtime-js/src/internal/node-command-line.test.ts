@@ -1,0 +1,95 @@
+/** rifty's option table and parser against live Node 24.16.0's own (`getCLIOptionsInfo()`). */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { expect, it } from 'vitest';
+import { parseNodeCommandLine, parseWorkerExecArgv } from './node-command-line.ts';
+import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
+
+interface Live {
+  readonly options: readonly [
+    string,
+    { type: number; envVarSettings: number; defaultIsTrue: boolean },
+  ][];
+  readonly aliases: readonly [string, string[]][];
+}
+
+const LIVE_TYPES = ['noop', 'v8', 'bool', 'number', 'number', 'string', 'string', 'list'];
+
+/** Node lists `--stack-trace-limit` as its own number and hands it to V8, which reads it. */
+const ownType = (name: string): string =>
+  name === '--stack-trace-limit'
+    ? 'number'
+    : (NODE_OPTIONS.get(name)?.type ?? 'missing').replace(/^v8:.*$/u, 'v8');
+
+function live(): Live {
+  expect(process.version).toBe('v24.16.0');
+  const program = `const { internalBinding } = require('internal/test/binding');
+    const { options, aliases } = internalBinding('options').getCLIOptionsInfo();
+    console.log(JSON.stringify({ options: [...options], aliases: [...aliases] }))`;
+  const args = ['--no-warnings', '--expose-internals', '-e', program];
+  return JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8' })) as Live;
+}
+
+const APART =
+  /^--(experimental-shadow-realm|check|watch|watch-path|test|test-force-exit|interactive|prof-process|debug|debug-brk|tls-m\S+)$/u;
+
+/** `--name` or `--name=<a value of its type>`. */
+function given(name: string): string {
+  if (name === '--input-type') return `${name}=module`;
+  if (name === '--unhandled-rejections') return `${name}=throw`;
+  const type = NODE_OPTIONS.get(name)?.type;
+  if (type === 'number' || type === 'v8:int') return `${name}=1`;
+  return type === 'string' || type === 'list' ? `${name}=x` : name;
+}
+
+it('has every option and alias of Node, with its type, default and NODE_OPTIONS admission', () => {
+  const { options, aliases } = live();
+  const listed = options.filter(([name]) => name.startsWith('--'));
+  expect(
+    listed.map(([name]) => [name, ownType(name), NODE_OPTIONS.get(name)?.inNodeOptions]),
+  ).toEqual(
+    listed.map(([name, { type, envVarSettings, defaultIsTrue }]) => [
+      name,
+      `${LIVE_TYPES[type]}${LIVE_TYPES[type] === 'bool' && defaultIsTrue ? '+' : ''}`,
+      envVarSettings === 0,
+    ]),
+  );
+  expect([...NODE_OPTION_ALIASES].sort()).toEqual([...aliases].sort());
+
+  // Every further name is a V8 flag of the kind given.
+  const text = execFileSync(process.execPath, ['--v8-options'], { encoding: 'utf8' });
+  const v8 = new Map(
+    [...text.matchAll(/^ {2}(--\S+).*\n\s+type: (\S+)/gmu)].map(([, name, type]) => [name, type]),
+  );
+  const names = new Set(listed.map(([name]) => name));
+  for (const [name, { type }] of NODE_OPTIONS) {
+    if (names.has(name) && !type.startsWith('v8:')) continue;
+    expect([name, v8.get(name)]).toEqual([name, type === 'v8' ? 'bool' : type.slice(3)]);
+  }
+});
+
+it("takes the options a Worker's execArgv takes, and names the others as Node does", () => {
+  // One refused option keeps the thread from starting, so all are asked at once: but the strings
+  // Node checks, those it refuses to see together (said instead) and the one that ends the line.
+  const args = [...NODE_OPTIONS]
+    .filter(
+      ([name, { type, perProcess }]) => perProcess || (type !== 'string' && !APART.test(name)),
+    )
+    .map(([name]) => given(name));
+  const program = `try { new (require('worker_threads').Worker)('', { eval: true, execArgv: ${JSON.stringify(args)} }) }
+    catch (error) { console.log(error.message) }`;
+  const { stdout } = spawnSync(process.execPath, ['-e', program], { encoding: 'utf8' });
+  expect(`Initiated Worker with invalid execArgv flags: ${parseWorkerExecArgv(args).error}\n`).toBe(
+    stdout,
+  );
+});
+
+it('names what it cannot deliver, and only where it is asked for', () => {
+  const gap = (...args: string[]) => parseNodeCommandLine([...args, 'main.js']).gap;
+  expect(gap('--inspect')).toBe('--inspect');
+  expect(gap('--no-inspect')).toBeNull();
+  expect(gap('--require-module')).toBeNull();
+  expect(gap('--no-experimental-require-module')).toBe('--no-experimental-require-module');
+  expect(gap('--unhandled-rejections=throw')).toBeNull();
+  expect(gap('--unhandled-rejections', 'warn')).toBe('--unhandled-rejections=warn');
+  expect(parseNodeCommandLine(['main.js'], '--import=./hook.mjs').gap).toBe('--import=./hook.mjs');
+});

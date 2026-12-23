@@ -1,0 +1,66 @@
+import type { ParityCase } from '../../src/types.ts';
+import { RUN_NODE } from './node-command-line-program.ts';
+
+/** The `node` command line as Node 24 reads it: which tokens are options, what stays in
+ * `process.execArgv`, what is the program, what is refused and in which words (exit 9),
+ * `NODE_OPTIONS`, and the same line from `fork`. */
+export default {
+  setup: {
+    files: {
+      'project/show.js': `console.log(JSON.stringify([process.execArgv, process.argv.slice(2),
+        globalThis.PRE, process.title === process.argv0 || process.title, Error.stackTraceLimit]));`,
+      'project/pre.js': 'globalThis.PRE = (globalThis.PRE ?? 0) + 1;',
+      'project/-x.js': 'globalThis.PRE = "dash";',
+      'project/cond.js': "console.log(require('pkg'));",
+      'project/node_modules/pkg/package.json':
+        '{"exports":{"custom":"./custom.js","default":"./main.js"}}',
+      'project/node_modules/pkg/custom.js': "module.exports = 'custom';",
+      'project/node_modules/pkg/main.js': "module.exports = 'default';",
+    },
+  },
+  cwd: '/project',
+  code: `${RUN_NODE}
+(async () => {
+  // Accepted without effect here, and kept as spelled.
+  await run(['--no-warnings', '--max_old_space_size=100', '--stack-size=2000', 'show.js', 'a', '--b']);
+  await run(['--no-experimental-print-required-tla', '--experimental-strip-types', '--', 'show.js']);
+  await run(['-r', './pre.js', '--require=./pre.js', '--title=x', '--stack-trace-limit=3', 'show.js']);
+  await run(['-r', '\\\\-x.js', 'show.js'], { show: report });
+  await run(['-p', '--no-warnings', 'show.js']);
+  await run(['-p', '--', 'show.js', 'a']);
+  // Options go on after a source, up to a word.
+  await run(['-e', '1', '--no-warnings', '-p', 'x', '--y']);
+  await run(['-p', 'process.execArgv.length', '--no-warnings', '--', '--y']);
+  await run(['-r', './pre.js', '-p', 'PRE']);
+  await run(['-r', './pre.js', '-'], { input: 'console.log(PRE)' });
+  await run(['-e', 'console.log(1)', '-e', 'console.log(2)']);
+  await run(['-C', 'custom', 'cond.js']);
+  await run(['cond.js'], { env: { NODE_OPTIONS: '--conditions=custom' } });
+  // Refused.
+  for (const args of [['--bogus=1', '-z', 'show.js'], ['-r'], ['-r', '-x', 'show.js'], ['--require='],
+    ['-r=./pre.js', 'show.js'], ['--no-require', 'show.js'], ['-pe'], ['--bogus', '-r'], ['-v', '--bogus'],
+    ['--max-old-space-size', '100', 'show.js'], ['--max-old-space-size=x', '--bogus', 'show.js'],
+    ['--expose-gc=1', 'show.js'], ['-c', '-e', '1'], ['--input-type=foo', '-e', '1'],
+    ['--unhandled-rejections=foo', 'show.js'], ['--experimental-default-type=module', 'show.js']])
+    await run(args);
+  await run(['-v', 'nope.js']);
+  await run(['--no-warnings', '--version']);
+  // NODE_OPTIONS: its own admissions and splitting; before the command line's, not in execArgv.
+  for (const NODE_OPTIONS of ['--no-warnings  --require ./pre.js', '--require "./p\\\\re.js"', '--title="a b"',
+    '--require "./pre.js', '--title "\\\\', '--bogus', '-e 1', '--check', '--env-file=a.env', '--stack-size=100',
+    '-- show.js', 'show.js', '--require', '--max-old-space-size=100', ' '])
+    await run(['-r', './pre.js', 'show.js', 'x'], { env: { NODE_OPTIONS } });
+  // fork: the same line, its refusal over fork's stdio.
+  for (const execArgv of [['--no-warnings', '--title=f'], ['--bogus'], ['-C']])
+    await new Promise((resolve) => {
+      const child = cp.fork('./show.js', ['z'], { execArgv, silent: true });
+      let text = '';
+      child.stdout.on('data', (d) => { text += d; });
+      child.stderr.on('data', (d) => { text += d; });
+      child.on('close', (code) => { console.log('fork', execArgv, code, JSON.stringify(report(text))); resolve(); });
+    });
+})();
+`,
+  kind: 'child-worker',
+  expectedPhysicalWorkers: 30,
+} satisfies ParityCase;

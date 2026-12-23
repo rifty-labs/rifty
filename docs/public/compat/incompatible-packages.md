@@ -109,9 +109,7 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   Inlined wrappers can fail at execution. Keep native dependencies external
   to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
 - ⚠️ pnpm's default `#!/bin/sh` launchers run in the COI Workbench (`pnpm run`, `pnpm exec`, the
-  `.bin` path, the bare name, `pnpm dlx`, `pnpx`). A bin whose `#!` carries node options
-  (`#!/usr/bin/env -S node --no-warnings`) gets `exec node --no-warnings …`, refused
-  (`child_process.sh.exec-node-option`). no-COI refuses them (`shell.script.host`); the
+  `.bin` path, the bare name, `pnpm dlx`, `pnpx`), node options of the bin's `#!` line included. no-COI refuses them (`shell.script.host`); the
   direct Node loader still refuses (`runtime-js.bin-launcher`, `backlog/shell/shell-script-support-surface`).
 - ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
   the npm kernel Worker probe. Awaited builds matched Node on both layouts

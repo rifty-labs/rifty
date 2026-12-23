@@ -1,0 +1,3 @@
+- One `node` command line, read by one parser over Node 24.16.0's own option table (ADR-0632), for `spawn`, `fork`, `NODE_OPTIONS`, a Worker's `execArgv` and every launcher. New: `--env-file` / `--env-file-if-exists`, `--check`, `--title`, `--stack-trace-limit`, the warning and deprecation options, `--disable-warning`, `NODE_OPTIONS`; V8 tuning such as `--max-old-space-size` is accepted; Node's refusals print in its words and exit 9. An option rifty cannot deliver throws `NotImplementedError('node.option.<--name>')` (before: `child_process.spawn.node-option`, `worker_threads.Worker.execArgv`).
+- `process.loadEnvFile()`.
+- `node -e` / `-p` have the builtin modules as globals (`node -p 'os.EOL'`), and `-r` preloads run before them.

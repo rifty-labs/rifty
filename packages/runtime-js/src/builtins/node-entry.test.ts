@@ -230,7 +230,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -247,6 +246,8 @@ describe('runNodeEntry', () => {
     const source = 'const n: number = 1';
     let thrown: unknown;
 
+    const execArgv = process.execArgv;
+    process.execArgv = ['--input-type=commonjs', '-e', source];
     try {
       await runNodeEntry({
         kind: 'eval',
@@ -254,10 +255,11 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: true,
       });
     } catch (error) {
       thrown = error;
+    } finally {
+      process.execArgv = execArgv;
     }
 
     expect(thrown).toBeInstanceOf(SyntaxError);
@@ -278,7 +280,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -300,7 +301,6 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source: "JSON.parse('{')",
         print: false,
-        explicitCommonJs: false,
       });
     } catch (error) {
       thrown = error;
@@ -345,7 +345,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: 'globalThis.process={poisoned:true};42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(beginNodeEvalUnhandled(new Error('later'), 'uncaught-error')).toBe(true);
     await Promise.resolve();
@@ -392,7 +391,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: '42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(beginNodeEvalUnhandled(new Error('later'), 'uncaught-error')).toBe(true);
     await Promise.resolve();
@@ -454,7 +452,6 @@ describe('runNodeEntry', () => {
       cwd: '/work',
       source: '42',
       print: true,
-      explicitCommonJs: false,
     });
     expect(handleRealmUncaughtError(new Error('microtask later'))).toBe(true);
     await competing;

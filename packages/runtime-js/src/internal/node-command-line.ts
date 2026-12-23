@@ -1,0 +1,265 @@
+/**
+ * Node's own command-line parser (`src/node_options-inl.h`) over its option table: the one
+ * reader of a `node …` argv, `NODE_OPTIONS`, a fork's or a Worker's `execArgv`. Pure.
+ */
+
+import { NotImplementedError } from '@riftydev/io';
+import { NODE_OPTIONS, NODE_OPTION_ALIASES } from './node-option-table.ts';
+
+export type NodeOptionValue = string | boolean | readonly string[];
+
+export interface NodeCommandLine {
+  /** The options as spelled (`process.execArgv`): without `--`, without NODE_OPTIONS. */
+  readonly execArgv: readonly string[];
+  /** What follows the options: the program, then its arguments. */
+  readonly positionals: readonly string[];
+  /** Given options by Node's full name. */
+  readonly values: ReadonlyMap<string, NodeOptionValue>;
+  /** What Node writes to stderr before it exits 9; a Worker's `execArgv` fault. */
+  readonly error: string | null;
+  /** The first given option whose effect rifty cannot deliver, as spelled. */
+  readonly gap: string | null;
+}
+
+interface V8Argument {
+  readonly token: string;
+  readonly name: string;
+}
+
+interface Source {
+  /** `NODE_OPTIONS`: Node allows fewer options there. */
+  readonly environment: boolean;
+  /** A Worker's own: an option of the whole process is not one of them. */
+  readonly worker: boolean;
+}
+
+interface Accumulator {
+  readonly values: Map<string, NodeOptionValue>;
+  /** V8's options and names Node does not know. */
+  readonly v8: V8Argument[];
+  error: string | null;
+  gap: string | null;
+}
+
+const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
+const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
+
+function read(
+  args: readonly string[],
+  source: Source,
+  into: Accumulator,
+): { readonly options: readonly string[]; readonly positionals: readonly string[] } {
+  // What an alias expands to is read before the rest of the line.
+  const synthetic: string[] = [];
+  const options: string[] = [];
+  let index = 0;
+  const peek = (): string | undefined => synthetic[0] ?? args[index];
+  const take = (): string | undefined => {
+    if (synthetic.length > 0) return synthetic.shift();
+    const token = args[index];
+    if (token !== undefined) {
+      index++;
+      options.push(token);
+    }
+    return token;
+  };
+  const fail = (message: string): void => {
+    into.error = message;
+  };
+
+  while (into.error === null) {
+    const next = peek();
+    if (next === undefined || next.length < 2 || !next.startsWith('-')) break;
+    if (next === '--') {
+      if (source.environment) fail('-- is not allowed in NODE_OPTIONS');
+      else if (synthetic.length > 0) synthetic.shift();
+      else index++;
+      break;
+    }
+    const token = take() as string;
+    const equals = token.startsWith('--') ? token.indexOf('=') : -1;
+    const spelled = equals === -1 ? token : token.slice(0, equals + 1);
+    const plain = equals === -1 ? token : token.slice(0, equals);
+    let name = plain.slice(0, 2) + plain.slice(2).replaceAll('_', '-');
+    const negated = name.startsWith('--no-');
+    if (negated) name = `--${name.slice(5)}`;
+
+    let expansion = equals === -1 ? undefined : NODE_OPTION_ALIASES.get(`${name}=`);
+    for (;;) {
+      const operand = peek();
+      if (operand !== undefined && operand !== '' && !operand.startsWith('-'))
+        expansion ??= NODE_OPTION_ALIASES.get(`${name} <arg>`);
+      expansion ??= NODE_OPTION_ALIASES.get(name);
+      if (expansion === undefined) break;
+      synthetic.unshift(...expansion.slice(1));
+      const target = expansion[0] as string;
+      if (target === name) break;
+      name = target;
+      expansion = undefined;
+    }
+
+    const option = NODE_OPTIONS.get(name);
+    const foreign = option === undefined || (source.worker && option.perProcess);
+    if (source.environment && (foreign || !option.inNodeOptions)) {
+      fail(`${spelled} is not allowed in NODE_OPTIONS`);
+      break;
+    }
+    if (foreign) {
+      into.v8.push({ token, name });
+      continue;
+    }
+    const { type } = option;
+    const boolean = type === 'bool' || type === 'bool+';
+    const v8 = type === 'v8' || type === 'v8:int' || type === 'v8:size_t';
+    if (negated && !boolean && !v8) {
+      fail(`${token} is an invalid negation because it is not a boolean option`);
+      break;
+    }
+    if (option.support === 'gap' && negated === (type === 'bool+')) into.gap ??= token;
+    if (v8) {
+      into.v8.push({ token, name });
+      if (equals !== -1) into.values.set(name, token.slice(equals + 1));
+      continue;
+    }
+    if (boolean) {
+      into.values.set(name, !negated);
+      continue;
+    }
+    if (type === 'noop') continue;
+
+    let value: string | undefined;
+    if (equals !== -1) value = token.slice(equals + 1) || undefined;
+    else {
+      const operand = take();
+      if (operand?.startsWith('\\-')) value = operand.slice(1);
+      else if (operand?.startsWith('-') !== true) value = operand;
+    }
+    if (value === undefined) {
+      fail(`${spelled} requires an argument`);
+      break;
+    }
+    if (name === '--unhandled-rejections' && value !== 'throw') into.gap ??= `${name}=${value}`; // `throw` is Node's default, and rifty's.
+    if (type === 'list') {
+      const list = into.values.get(name) as readonly string[] | undefined;
+      into.values.set(name, [...(list ?? []), value]);
+    } else into.values.set(name, value);
+  }
+  return { options, positionals: args.slice(index) };
+}
+
+/** Node's checks across options, then V8's reading of what Node handed on. */
+function check({ values, v8 }: Accumulator, worker: boolean): string | null {
+  const inputType = values.get('--input-type') as string | undefined;
+  const rejections = values.get('--unhandled-rejections') as string | undefined;
+  if (inputType !== undefined && !INPUT_TYPES.includes(inputType))
+    return '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"';
+  if (rejections !== undefined && !REJECTION_MODES.includes(rejections))
+    return 'invalid value for --unhandled-rejections';
+  if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
+  if (values.get('--check') === true && values.has('--eval'))
+    return 'either --check or --eval can be used, not both';
+  return null;
+}
+
+/** V8's own report, and Node's of what V8 left: whole lines. */
+function checkV8(v8: readonly V8Argument[]): string | null {
+  const bad: string[] = [];
+  let report = '';
+  for (const [index, { token, name }] of v8.entries()) {
+    const type = NODE_OPTIONS.get(name)?.type;
+    const valid =
+      type === undefined || (type === 'v8' ? !token.includes('=') : /=-?\d*$/u.test(token));
+    if (valid) {
+      if (type === undefined) bad.push(token);
+      continue;
+    }
+    // V8 stops there: every flag after it stays unread, Node's own two included.
+    report = `Error: illegal value for flag ${token} of type ${type === 'v8' ? 'bool' : type?.slice(3)}\n${
+      type === 'v8' ? 'To set or unset a boolean flag, use --flag or --no-flag.\n' : ''
+    }Try --help for options\n`;
+    bad.push(
+      ...v8.slice(index).map((argument) => argument.token),
+      '--harmony-import-attributes',
+      '--js-source-phase-imports',
+    );
+    break;
+  }
+  return bad.length === 0
+    ? null
+    : report + bad.map((token) => `node: bad option: ${token}\n`).join('');
+}
+
+/** `ParseNodeOptionsEnvVar`: split at spaces; `"` quotes, `\` escapes inside quotes. */
+function splitNodeOptions(text: string): readonly string[] | string {
+  const args: string[] = [];
+  let quoted = false;
+  let fresh = true;
+  for (let index = 0; index < text.length; index++) {
+    let char = text[index] as string;
+    if (char === '\\' && quoted) {
+      index++;
+      if (index === text.length) return 'invalid value for NODE_OPTIONS (invalid escape)\n';
+      char = text[index] as string;
+    } else if (char === ' ' && !quoted) {
+      fresh = true;
+      continue;
+    } else if (char === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (fresh) args.push(char);
+    else args[args.length - 1] += char;
+    fresh = false;
+  }
+  return quoted ? 'invalid value for NODE_OPTIONS (unterminated string)\n' : args;
+}
+
+function readEnvironment(text: string, worker: boolean, into: Accumulator): void {
+  const args = splitNodeOptions(text);
+  if (typeof args === 'string') into.error = args;
+  else read(args, { environment: true, worker }, into);
+}
+
+function accumulator(): Accumulator {
+  return { values: new Map(), v8: [], error: null, gap: null };
+}
+
+/** `node <args>` under `NODE_OPTIONS=<nodeOptions>`: the environment's options first. */
+export function parseNodeCommandLine(
+  args: readonly string[],
+  nodeOptions?: string,
+): NodeCommandLine {
+  const into = accumulator();
+  if (nodeOptions) readEnvironment(nodeOptions, false, into);
+  const { options, positionals } = read(args, { environment: false, worker: false }, into);
+  const error = into.error ?? check(into, false);
+  return {
+    execArgv: options,
+    positionals,
+    values: into.values,
+    error: error === null ? checkV8(into.v8) : `node: ${error}\n`,
+    gap: into.gap,
+  };
+}
+
+/** A Worker's own `execArgv`; `error` is what its constructor's message lists. */
+export function parseWorkerExecArgv(args: readonly string[]): NodeCommandLine {
+  const into = accumulator();
+  const { options } = read(args, { environment: false, worker: true }, into);
+  return { ...into, execArgv: options, positionals: [], error: into.error ?? check(into, true) };
+}
+
+/** A Worker's own `env.NODE_OPTIONS`, where it is not its parent's. */
+export function parseWorkerNodeOptions(text: string): Pick<NodeCommandLine, 'error' | 'gap'> {
+  const into = accumulator();
+  readEnvironment(text, true, into);
+  return { gap: into.gap, error: into.error ?? check(into, true) };
+}
+
+/** Node would change something here that rifty cannot: said by the option's name, not dropped. */
+export function nodeOptionGap(option: string): NotImplementedError {
+  return new NotImplementedError(
+    `node.option.${option.split('=', 1)[0]}`,
+    `node ${option}: rifty cannot deliver what this option changes`,
+  );
+}
