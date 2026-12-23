@@ -50,6 +50,21 @@ describe('head', () => {
     expect(out()).toBe('a\nb\nc\n');
   });
 
+  it('reads no further than its last line', async () => {
+    // Failure mode: `head -2` of a long log looks for every line of it.
+    let searches = 0;
+    const data = new TextEncoder().encode('\n'.repeat(1000));
+    data.indexOf = (...args) => {
+      searches++;
+      return Uint8Array.prototype.indexOf.apply(data, args);
+    };
+    const chunks = [data];
+    const { ctx, out } = makeCtx({ stdin: { read: async () => chunks.shift() ?? null } });
+    expect(await head(['-2'], ctx)).toBe(0);
+    expect(out()).toBe('\n\n');
+    expect(searches).toBeLessThan(5);
+  });
+
   it('-n 0 produces no output', async () => {
     // Failure mode: treating 0 as "default 10" or emitting one line.
     seed({ '/f.txt': 'a\nb\nc\n' });
