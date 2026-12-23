@@ -78,12 +78,14 @@ function growableBuffer(bytes: number, max: number): GrowableSharedArrayBuffer {
 
 /**
  * A mirror's buffer, made before any store exists (owner start): all zero, it reads as off, so
- * every reader call asks the owner until a publisher covers a root in it.
+ * every reader call asks the owner until a publisher covers a root in it. A reservation past 64 MiB
+ * throws (ADR-0628 §Limit); smaller ones exist for tests.
  */
 export function mirrorBuffer(
   initialBytes = INITIAL_BYTES,
   maxBytes = MAX_BYTES,
 ): GrowableSharedArrayBuffer {
+  if (!(maxBytes <= MAX_BYTES)) throw new RangeError(`mirror reservation over ${MAX_BYTES} bytes`);
   // The header at least: a section writes it before anything grows the buffer.
   return growableBuffer(Math.max(initialBytes, HEADER_WORDS * 4), maxBytes);
 }

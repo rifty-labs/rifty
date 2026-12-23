@@ -371,6 +371,28 @@ it('reserves 64 MiB by default, committing only the initial 1 MiB', () => {
   );
 });
 
+it('refuses a reservation past 64 MiB', () => {
+  expect(mirrorBuffer(4096, 64 * 2 ** 20).maxByteLength).toBe(64 * 2 ** 20);
+  expect(() => mirrorBuffer(4096, 64 * 2 ** 20 + 4)).toThrow(RangeError);
+});
+
+it('a store that lists a name its lstat misses stays off', () => {
+  // OPFS after `rm -r /` over a root whose removals resolve: the orphan stays listed
+  // (backlog vfs/opfs-sync-rm-root-leaves-listed-orphans).
+  vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+  const store = new OpfsFsSync({
+    ...stubRoot(),
+    removeEntry: () => Promise.resolve(),
+  } as unknown as FileSystemDirectoryHandle);
+  store.writeFileSync('/a', new Uint8Array(1));
+  store.rmSync('/', { recursive: true });
+  expect(store.readdirSync('/').map((entry) => entry.name)).toEqual(['a']);
+  expect(() => store.lstatSync('/a')).toThrow();
+  const { client } = mirrored(store, '/');
+  expect(client.readdirSync('/')).toBeUndefined();
+  vi.restoreAllMocks();
+});
+
 it('a client reads only the buffer it is handed, nothing off a global', () => {
   // The client is constructed from a buffer argument alone; nothing is read off a global.
   const before = Object.getOwnPropertyNames(globalThis).length;
@@ -385,13 +407,14 @@ describe('one reader racing the owner inside a single call', () => {
     vi.restoreAllMocks();
   });
 
-  /** Run `between` once, right after the reader's first load of header slot `slot`. */
-  function interleave(buffer: SharedArrayBuffer, slot: number, between: () => void): void {
+  /** Run `between` once, right after the reader's `nth` load of header slot `slot`. */
+  function interleave(buffer: SharedArrayBuffer, slot: number, between: () => void, nth = 1): void {
     const load = Atomics.load;
     let armed = true;
+    let reads = 0;
     vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
       const value = load(array, index);
-      if (armed && array.buffer === buffer && index === slot) {
+      if (armed && array.buffer === buffer && index === slot && ++reads === nth) {
         armed = false;
         between();
       }
@@ -494,10 +517,16 @@ describe('one reader racing the owner inside a single call', () => {
     store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(1));
     const { publisher, client } = mirrored(store, ROOT);
     expect(client.existsSync(`${ROOT}/d/f`)).toBe(true);
-    interleave(publisher.buffer, VER, () => {
-      store.rmSync(`${ROOT}/d/f`, {});
-      publisher.resync();
-    });
+    // After the closing `VER` load of the first look: two looks would see the file, then a miss.
+    interleave(
+      publisher.buffer,
+      VER,
+      () => {
+        store.rmSync(`${ROOT}/d/f`, {});
+        publisher.resync();
+      },
+      2,
+    );
     expect(outcome(() => client.statSyncOrNull(`${ROOT}/d/f`))).not.toHaveProperty('code');
   });
 });
@@ -762,13 +791,16 @@ it('nothing reachable from the object mirrorReads returns is shared memory, gett
       scan(member.value, `${at}.${String(key)}`);
       scan(member.get, `${at}.get ${String(key)}`);
       if (member.get === undefined) continue;
-      let got: unknown;
-      try {
-        got = Reflect.get(view, key, view);
-      } catch {
-        // A getter for another receiver (a prototype's): nothing it returns here.
+      // On its holder and on the view (a prototype's getter runs for the view).
+      for (const receiver of [value, view]) {
+        let got: unknown;
+        try {
+          got = Reflect.apply(member.get, receiver, []);
+        } catch {
+          // A getter for another receiver: nothing it returns here.
+        }
+        scan(got, `${at}.${String(key)}()`);
       }
-      scan(got, `${at}.${String(key)}()`);
     }
     scan(Object.getPrototypeOf(value), `${at}.__proto__`);
   };
