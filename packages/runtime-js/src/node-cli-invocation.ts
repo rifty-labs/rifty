@@ -181,7 +181,7 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
   if (usage !== undefined) return { kind: 'usageError', message: `node: ${usage}\n` };
   if (inputType !== undefined) {
     const nested = classifyAfterStartupOptions(rest);
-    // Node runs the file and ignores the option.
+    // Node runs a CommonJS file and ignores the option.
     if (nested.kind === 'entry') return { kind: 'badOption', flag: `--input-type=${inputType}` };
     if (nested.kind !== 'eval') return nested;
     if (inputType.startsWith('module') && nested.print) return { kind: 'evalModulePrintError' };
