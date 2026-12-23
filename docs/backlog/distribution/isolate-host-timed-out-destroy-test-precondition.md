@@ -15,7 +15,9 @@ code: [packages/isolate-host/tests/sandbox-faults.test.ts]
 inside the first sort.
 2026-12-23 (#996): that half of a 100 ms consumer spin read the worker's CPU share beside the
 consumer — 5 ticks (0.05 s, on the threshold) on a contended runner. Now an event: the worker burns
-0.1 s after the result (bound: a 300 ms consumer spin), asserted > 0.05.
+0.1 s after the result (bound: 3 s of consumer CPU), asserted > 0.05. Still blind to the too-slow
+case below: a worker held to ~8 % of a CPU from its spawn (0.31 s CPU at the 4 s deadline, its
+isolate gone at once: `destroy()` resolved in < 1 ms) still burned 0.11 s after the result.
 
 Steadied 2026-11-23: 5e6 doubles (first sort ~9 s on an M3) and a 4 s deadline. The row
 is timing-based in both directions. Too fast: a host that finishes the first sort before
