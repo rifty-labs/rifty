@@ -4,8 +4,8 @@
  * Mirror of
  * `installRuntimeJsExecSyncHandler`: register handlers on the kernel dispatcher
  * that read/write the owner's `syncMirror()` so a supervised child reads the
- * one owned store. Reads reply with raw bytes (binary frame); writes accept
- * base64 (JSON request frame). Both chunk under the 1 MiB ring.
+ * one owned store. Reads reply with raw bytes, writes send them (binary
+ * frames). Both chunk under the 1 MiB ring.
  */
 
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
@@ -15,9 +15,10 @@ import { linkStore, retainOwner } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
   type FsStatShape,
-  base64ToBytes,
+  type FsWriteChunkRequest,
   decodeFsPathRequest,
   decodeFsReadRangeRequest,
+  decodeFsWriteChunkRequest,
   decodeFsWriteRangeRequest,
 } from './fs-rpc-protocol.ts';
 import { readFileHeadReplyOf } from './sync-rpc-fs.ts';
@@ -110,24 +111,26 @@ export function installRuntimeJsFsHandlers(
   );
 
   // Write: truncate creates/replaces; later chunks append their bytes alone (ADR-0576 §2).
-  // TODO(backlog: perf/fs-rpc-chunk-perf) — base64 inflation
-  dispatcher.register(FS_METHODS.writeChunk, (p): null | Promise<null> => {
-    const r = obj(p);
-    const path = str(r, 'path');
-    const incoming = base64ToBytes(str(r, 'b64'));
-    const truncate = r.truncate === true;
-    const mode = modeOf(r);
-    return applyMutation(mutationGuard, { kind: 'write', path }, () => {
-      const vfs = getVfs();
-      if (truncate) {
-        vfs.writeFileSync(path, incoming, mode);
-      } else if (vfs.existsSync(path)) {
-        vfs.writeFileRangeSync(path, incoming, null);
-      } else {
-        vfs.writeFileSync(path, incoming, mode);
-      }
-    });
-  });
+  dispatcher.register(
+    FS_METHODS.writeChunk,
+    (p): null | Promise<null> => {
+      const { path, truncate, mode, data } = p as FsWriteChunkRequest;
+      // Binary only: a JSON request skips `decodeFsWriteChunkRequest`; refused before the guard.
+      if (
+        typeof path !== 'string' ||
+        typeof truncate !== 'boolean' ||
+        (mode !== undefined && typeof mode !== 'number') ||
+        !(data instanceof Uint8Array)
+      )
+        throw new TypeError('fs.writeChunk: request must be a binary body');
+      return applyMutation(mutationGuard, { kind: 'write', path }, () => {
+        const vfs = getVfs();
+        if (truncate || !vfs.existsSync(path)) vfs.writeFileSync(path, data, mode);
+        else vfs.writeFileRangeSync(path, data, null);
+      });
+    },
+    { decodeBinaryRequest: decodeFsWriteChunkRequest },
+  );
 
   // ADR-0576 §2: one positional store call per exchange; replies the offset after the bytes.
   dispatcher.register(

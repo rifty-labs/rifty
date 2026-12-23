@@ -23,8 +23,8 @@ deflates the measured 2.1 s stat-latency term. Repro: instrument
 `SyncRpcFsSync.callFs*` (child-blocked ms), run
 `pnpm bench:child-fs --runs 1 --out /tmp/x.json --port 5411`, read phase dumps.
 
-Distinct from `fs-rpc-chunk-perf` (>256 KiB O(N²) + base64 inflation) — same
-file family, different term; binary write bodies (ADR-0366 envelope) compose.
+Distinct from the former `fs-rpc-chunk-perf` (>256 KiB O(N²): ADR-0576; base64 write
+inflation: binary `fs.writeChunk`, PR #1002; item deleted) — same file family, different term.
 
 2026-12-07 (ci-throughput-5x, `t3/candidate-lanes-early`): a kernel child `node` in the COI
 Workbench (cwd `/tmp/s<id>`, browser-unit row m4-readstream, local Chromium, timestamps added for
@@ -54,7 +54,7 @@ challenge: 2026-08-27 — 7 problems
 - premise — the blamed mechanism is implausibly cheap on this fixture: `rawPublishCurrent` → `collectSnapshot` uses default `SNAPSHOT_EXCLUDE_DIRS = [node_modules, .git, .vite, dist]` (`packages/workbench/src/glue/vfs-snapshot-port.ts:106`), so a dist write publishes a walk of ~9 tiny source entries from `tools/perf/child-fs/scenario.mjs` — nothing there explains 736 ms/chunk, and the doc offers no timing that rules out the alternatives.
 - sizing — evidence is a single `--runs 1` instrumented run, in a lane whose own retro (same reference doc, §Direction verdict) recorded that single-run readings already produced one false regression verdict and that spread on unchanged code is ~1.2 s; no dispersion is given for the n=6 per-call values, and `fs.mkdir 856 ms` is quoted with no call count — the one cross-check that would confirm a constant per-publication cost.
 - premise — the remedy's ceiling is unstated: "publish once on the final chunk" removes (chunks − files) publications, and the doc never reports how many distinct files the 6 chunks belong to; a vite dist of `index.html` + one css + one js means most of the 6 are single-chunk files that gain exactly zero, so "6 chunk writes eat ~4.4 s" is not the addressable amount.
-- direction — the proposed work is already the write half of `docs/backlog/perf/fs-rpc-chunk-perf.md` Route 2 ("write = accumulate chunks, one `writeFileSync` on the final chunk"), on the same handler and carrying the same visibility fork; the draft asserts "distinct term" without naming the overlap, so as written the two drafts schedule duplicate, conflicting edits to `packages/runtime-js/src/ipc/fs-handlers.ts`.
+- direction — the proposed work is already the write half of `perf/fs-rpc-chunk-perf` Route 2 ("write = accumulate chunks, one `writeFileSync` on the final chunk"), on the same handler and carrying the same visibility fork; the draft asserts "distinct term" without naming the overlap, so as written the two drafts schedule duplicate, conflicting edits to `packages/runtime-js/src/ipc/fs-handlers.ts`. (2026-12-22: that item deleted, its last half done by PR #1002; Route 2 never picked, so no overlap left.)
 - direction — a cheaper route is not considered: because `dist` is snapshot-excluded, all 6 of these publications emit a byte-identical entries list, so an extraneous-write predicate over excluded dirs — the shape `extraneousTreeMutation` already has for node_modules (ADR-0307, `packages/workbench/src/workers/workbench-project-vfs.ts:519`) — targets the same cost without opening the visibility-vs-durability fork at all.
 - ux — the benefiting scenario is sized only by a bench fixture that sets `build: { minify: false }` (`tools/perf/child-fs/scenario.mjs:28`), which inflates dist bytes and therefore the chunk count the whole cost scales with versus a default user `vite build`; and the governing reference doc states "No numeric speedup target was accepted… these single-run browser timings are diagnostic", so the draft names no user-facing threshold the 4.4 s is measured against.
 

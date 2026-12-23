@@ -26,6 +26,8 @@ import { checkShFile, openShFile } from './sh-file.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 
+export { ShellCommandLifecycleError } from './lifecycle-error.ts';
+export type { CommandContext } from './types.ts';
 export type {
   ChildCommandExecutor,
   ChildCommandExit,

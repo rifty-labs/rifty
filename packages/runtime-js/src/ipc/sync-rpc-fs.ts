@@ -2,7 +2,7 @@
  * Child-side remote `FsSync` (ADR-0150): a supervised child worker reads the
  * single-store owner's fs over sync-RPC. Delegates each call to the owner
  * over the kernel sync-RPC ring (`KernelSyncApi`). Reads pull raw bytes
- * (binary reply) in `FS_RPC_CHUNK` slices keyed by offset (ADR-0365, ADR-0576); writes push base64
+ * (binary reply) in `FS_RPC_CHUNK` slices keyed by offset (ADR-0365, ADR-0576); writes push binary
  * chunks. All calls block the child via `Atomics.wait` (inside `call`); legal
  * only in a kernel-spawned Worker. fd-level ops stay client-side (`fs.ts`
  * fdTable) — this implements only the `FsSync` methods.
@@ -16,10 +16,10 @@ import {
   FS_METHODS,
   FS_RPC_CHUNK,
   type FsStatShape,
-  bytesToBase64,
   decodeReadFileHead,
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
+  encodeFsWriteChunkRequest,
   encodeFsWriteRangeRequest,
   encodeReadFileHead,
 } from './fs-rpc-protocol.ts';
@@ -202,25 +202,19 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     return out;
   }
 
+  /** One `fs.writeChunk` per ≤ `FS_RPC_CHUNK` piece: the first creates or truncates, each later one appends. */
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
-    if (data.length === 0) {
-      this.callFs(FS_METHODS.writeChunk, { path, b64: '', offset: 0, truncate: true, mode });
-      return;
-    }
     let offset = 0;
-    let first = true;
-    while (offset < data.length) {
-      const slice = data.subarray(offset, offset + FS_RPC_CHUNK);
-      this.callFs(FS_METHODS.writeChunk, {
-        path,
-        b64: bytesToBase64(slice),
-        offset,
-        truncate: first,
-        mode: first ? mode : undefined,
-      });
-      offset += slice.length;
-      first = false;
-    }
+    do {
+      // No bytes (`data` detached too): one empty piece, the file emptied.
+      const piece =
+        data.byteLength === 0 ? new Uint8Array(0) : data.subarray(offset, offset + FS_RPC_CHUNK);
+      this.callFsBinary(
+        FS_METHODS.writeChunk,
+        encodeFsWriteChunkRequest(path, piece, offset === 0, mode),
+      );
+      offset += piece.byteLength;
+    } while (offset < data.byteLength);
   }
 
   /**
