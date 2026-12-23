@@ -20,10 +20,10 @@
  *                          for REPL code (Node convention).
  *  - `import`            — published by `worker-entry.ts`, read by the
  *                          public-mirror exposing it on `self.__riftyImport`.
- *  - `esmStash`          — published by `module-loader/esm.ts` per transformed
+ *  - `esmStash`          — published by `module-loader/esm-job-preparation.ts` per transformed
  *                          body; read by Playwright diagnostics needing the
  *                          original body on internal error.
- *  - `esmLastBody`       — published by `module-loader/esm.ts` on the
+ *  - `esmLastBody`       — published by `module-loader/esm-job-preparation.ts` on the
  *                          `new Function(...)` wrap-failure path so a
  *                          diagnostic snippet survives the throw; read by
  *                          the Playwright test rig after a wrap failure.
