@@ -523,6 +523,12 @@ describe('the core in this realm', () => {
     ),
     one('the hook emptied: an uncaught core error', `Error.prepareStackTrace = undefined; ${BAD}`, {
       exit: 1,
+      pins: [
+        REPORT_LINE(
+          `\n${reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`)}`,
+          reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`),
+        ),
+      ],
     }),
     one(
       'the hook deleted: a string message keeps its text',
