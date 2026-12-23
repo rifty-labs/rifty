@@ -3,6 +3,8 @@ import { quartiles, readSeries, renderPairs, valuesOf } from './no-coi-build-pai
 
 const HASHES = { before: { base: 'a', head: 'b' } };
 const ended = (after: Record<string, string>) => ({ ...HASHES, after });
+/** After the last pair, both sides' dist unchanged. */
+const SAME = ended(HASHES.before);
 /** A quiet pair whose head/base is `ratio` and base2/base `control`. */
 const pair = (ratio: number, control = 1, loadBefore = 1, loadAfter = 1) => ({
   loadBefore,
@@ -26,7 +28,7 @@ describe('boot pairs reading', () => {
   });
 
   it('reads the three verdicts at 10 quiet pairs, control beside head', () => {
-    const fail = readSeries([...times(5, 1.04), ...times(5, 1.07)], HASHES);
+    const fail = readSeries([...times(5, 1.04), ...times(5, 1.07)], SAME);
     expect(fail.readings[0]).toMatchObject({ quietPairs: 10, pairsTaken: 10, verdict: 'fail' });
     expect(fail.readings[0].head[1]).toBeCloseTo(1.055);
     expect(fail).toMatchObject({ stop: true, verdict: 'fail' });
@@ -38,7 +40,7 @@ describe('boot pairs reading', () => {
 
     const fine = readSeries(
       Array.from({ length: 10 }, (_, i) => pair(1.05, 0.9 + i / 100)),
-      HASHES,
+      SAME,
     );
     expect(fine).toMatchObject({ stop: true, verdict: 'not slower' });
     expect(fine.readings[0].head).toEqual([1.05, 1.05, 1.05]); // at the limit is not above it
@@ -65,7 +67,7 @@ describe('boot pairs reading', () => {
       expect(series.readings.map(({ verdict }) => verdict)).toEqual(['more pairs']);
       expect(series).toMatchObject({ stop: false, verdict: 'more pairs' });
     }
-    const at15 = readSeries([...undecided, ...times(5, 1.0)], HASHES);
+    const at15 = readSeries([...undecided, ...times(5, 1.0)], SAME);
     expect(at15.readings.map(({ quietPairs, verdict }) => [quietPairs, verdict])).toEqual([
       [10, 'more pairs'],
       [15, 'not slower'],
@@ -74,7 +76,7 @@ describe('boot pairs reading', () => {
   });
 
   it('the first deciding reading is the verdict: later pairs are not read', () => {
-    const series = readSeries([...times(10, 1.0), ...times(10, 1.2)], HASHES);
+    const series = readSeries([...times(10, 1.0), ...times(10, 1.2)], SAME);
     expect(series.readings).toHaveLength(1);
     expect(series.verdict).toBe('not slower');
   });
@@ -82,7 +84,7 @@ describe('boot pairs reading', () => {
   it('stops at 25 taken: still asking for pairs there is no verdict', () => {
     // Median 1.0, q3 1.1 at every checkpoint.
     const block = [...times(3, 1.0), ...times(2, 1.1)];
-    const series = readSeries([block, block, block, block, block].flat(), HASHES);
+    const series = readSeries([block, block, block, block, block].flat(), SAME);
     expect(series.readings.map(({ quietPairs, verdict }) => [quietPairs, verdict])).toEqual([
       [10, 'more pairs'],
       [15, 'more pairs'],
@@ -94,15 +96,16 @@ describe('boot pairs reading', () => {
     // Pairs not quiet count toward the cap, not toward a checkpoint.
     const loud = Array.from({ length: 13 }, () => pair(1.0, 1, 5, 1));
     expect(readSeries([...block, ...block, ...loud], HASHES)).toMatchObject({ stop: false });
-    const capped = readSeries([...block, ...block, ...loud, ...times(2, 1.0)], HASHES);
+    const capped = readSeries([...block, ...block, ...loud, ...times(2, 1.0)], SAME);
     expect(capped.readings.map(({ quietPairs }) => quietPairs)).toEqual([10]);
     expect(capped).toMatchObject({ stop: true, verdict: 'undecided' });
   });
 
   it('a pair not quiet before or after is kept but not counted', () => {
-    const loud = [pair(2, 1, 4.01, 1), pair(2, 1, 1, 4.01)];
+    // Counted, these 6 would put q3 at 2.
+    const loud = [1, 2, 3].flatMap(() => [pair(2, 1, 4.01, 1), pair(2, 1, 1, 4.01)]);
     const series = readSeries([...times(5, 1.0), ...loud, ...times(5, 1.0)], HASHES);
-    expect(series.readings[0]).toMatchObject({ quietPairs: 10, pairsTaken: 12 });
+    expect(series.readings[0]).toMatchObject({ quietPairs: 10, pairsTaken: 16 });
     expect(series.readings[0].head).toEqual([1, 1, 1]);
     // load1 at 4 is quiet.
     expect(
@@ -111,6 +114,11 @@ describe('boot pairs reading', () => {
         HASHES,
       ).readings,
     ).toHaveLength(1);
+  });
+
+  it('no verdict before the dist is hashed after the last pair', () => {
+    expect(readSeries(times(10, 1.0), HASHES)).toMatchObject({ stop: true, verdict: 'more pairs' });
+    expect(readSeries(times(10, 1.2), HASHES)).toMatchObject({ stop: true, verdict: 'more pairs' });
   });
 
   it('a series whose dist hashes differ after the last pair is void', () => {

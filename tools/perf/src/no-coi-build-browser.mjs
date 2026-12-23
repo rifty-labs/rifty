@@ -34,9 +34,15 @@ async function connect(url, onEvent) {
     if (message.error) reject(new Error(message.error.message));
     else resolve(message.result);
   };
+  // A closed socket answers nothing: what waits, and what is sent after, fails.
+  socket.onclose = () => {
+    for (const { reject } of pending.values()) reject(new Error('CDP socket closed'));
+    pending.clear();
+  };
   return {
     send: (method, params = {}, sessionId = undefined) =>
       new Promise((resolve, reject) => {
+        if (socket.readyState !== WebSocket.OPEN) return reject(new Error('CDP socket closed'));
         pending.set(++lastId, { resolve, reject });
         socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
       }),

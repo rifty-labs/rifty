@@ -47,7 +47,8 @@ export const valuesOf = (runs) =>
 /**
  * `pairs` taken so far (`{ loadBefore, loadAfter, base, head, base2 }`), the sides' dist hashes
  * `{ before, after }` → readings at the checkpoints, whether the series stops, its verdict:
- * 'fail' | 'not slower' | 'more pairs' (still running) | 'undecided' (stopped at the cap) | 'void'.
+ * 'fail' | 'not slower' | 'undecided' (stopped at the cap) | 'void' once `after` is taken;
+ * 'more pairs' before (running, or a series that ended without its `after` hashes).
  */
 export function readSeries(pairs, hashes) {
   const readings = [];
@@ -70,10 +71,10 @@ export function readSeries(pairs, hashes) {
   }
   const decided = readings.at(-1)?.verdict ?? 'more pairs';
   const stop = decided !== 'more pairs' || pairs.length >= PLAN.maxPairs;
-  const changed =
-    hashes.after !== undefined && JSON.stringify(hashes.after) !== JSON.stringify(hashes.before);
-  const verdict = changed ? 'void' : decided === 'more pairs' && stop ? 'undecided' : decided;
-  return { readings, stop, verdict };
+  if (hashes.after === undefined) return { readings, stop, verdict: 'more pairs' };
+  if (JSON.stringify(hashes.after) !== JSON.stringify(hashes.before))
+    return { readings, stop, verdict: 'void' };
+  return { readings, stop, verdict: decided === 'more pairs' ? 'undecided' : decided };
 }
 
 const table = (header, rows) =>

@@ -283,13 +283,16 @@ async function takePairs({ base, head, storage, out }) {
       cacheDir,
       network: 'localhost',
     });
-    const browser = await launchUninspected();
     try {
-      const run = await bootUninspected(browser, { server, persistence: STORAGES[storage] });
-      record.environment.browser = run.browserVersion;
-      return run.bootMs;
+      const browser = await launchUninspected();
+      try {
+        const run = await bootUninspected(browser, { server, persistence: STORAGES[storage] });
+        record.environment.browser = run.browserVersion;
+        return run.bootMs;
+      } finally {
+        await browser.close();
+      }
     } finally {
-      await browser.close();
       await server.close();
     }
   };
@@ -310,8 +313,15 @@ async function takePairs({ base, head, storage, out }) {
       uptimeBefore: uptime(),
       runs: Object.fromEntries(SIDES.map((side) => [side, []])),
     };
-    for (let run = 0; run < PLAN.runsPerSide; run++) {
-      for (const side of SIDES) pair.runs[side].push(await boot(side));
+    try {
+      for (let run = 0; run < PLAN.runsPerSide; run++) {
+        for (const side of SIDES) pair.runs[side].push(await boot(side));
+      }
+    } catch (error) {
+      // The series ends here without a verdict; the runs of the broken pair stay in the record.
+      record.ended = { pair, error: String(error) };
+      save();
+      throw error;
     }
     Object.assign(pair, { loadAfter: loadavg()[0], uptimeAfter: uptime() }, valuesOf(pair.runs));
     pair.quiet = isQuiet(pair);

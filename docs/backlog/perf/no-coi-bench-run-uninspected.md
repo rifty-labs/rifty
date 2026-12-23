@@ -5,7 +5,7 @@ title: bench:no-coi-build run times apply, install and build under Playwright's 
 created: 2026-12-23
 why: Playwright's `Runtime.enable` on page and workers makes V8 capture a detailed stack for every error made, re-parsing whole files, so `run`'s step times carry a tax users never pay and a diff that moves an error-making line between chunks biases a head/base ratio.
 epic: no-coi-composable-sandbox
-sources: [PR #1008 (boot pairs run uninspected; probe 0/8 vs 8/8 re-parsing loads per storage), capability-builds/e1-evidence/inspector-gate.md]
+sources: [PR #1008 (boot pairs run uninspected; probe 0/8 vs 8/8 re-parsing loads per storage), tools/perf/no-coi-build/README.md §"Not slower"]
 code: [tools/perf/src/no-coi-build-browser.mjs, tools/perf/no-coi-build.mjs]
 ---
 
@@ -13,29 +13,27 @@ code: [tools/perf/src/no-coi-build-browser.mjs, tools/perf/no-coi-build.mjs]
 
 Boot pairs (`bench:no-coi-build pairs`) run uninspected since PR #1008: `launchUninspected`
 starts Chrome without Playwright, browser-level CDP only, the page reports ready in its title.
-`run` still launches with `chromium.launchPersistentContext` and drives the page with
-`page.evaluate`, so its `applyMs`, `installMs`, `buildMs` (and `bootMs`) include the capture: on
-6614e72af 3 whole-file re-parses per boot (~13 ms); every error made and caught during a build pays
-the same.
+`run` still launches with `chromium.launchPersistentContext` (`headless: true`, no channel:
+Playwright's headless shell, not the full Chrome for Testing binary `pairs` starts) and drives the
+page with `page.evaluate`, so its `applyMs`, `installMs`, `buildMs` (and `bootMs`) include the
+capture. Counted on boot only, on the full binary: 3 whole-file re-parses per boot (~13 ms) under
+Playwright, 0 uninspected (PR #1008, memory and OPFS); the build steps and the headless shell are
+not counted.
 
-By reading (not built): `run` can be taken the same way. `Runtime.evaluate` on the page session
-`attachCdp` already auto-attaches does not turn the capture on (only `Runtime.enable` / `disable` /
-`setMaxCallStackSizeToCapture` call `V8Debugger::setMaxCallStackSizeToCapture`), so the `bench.*`
-calls move from `page.evaluate` to `Runtime.evaluate` (`awaitPromise`, `returnByValue`; the project
-files inline in the expression). The worker sessions already use only
-`HeapProfiler.collectGarbage` / `Runtime.getHeapUsage`. What Playwright gives today moves: the
-COOP/COEP header check to the server (it sends none) or the page (`crossOriginIsolated` check
-exists), `pageerror` / `crash` to the evaluate's exception and `Target.targetCrashed`. About 60–80
-lines replacing the Playwright launch in `runScenario`. The traced run (paused workers, `Network`)
-is not timed and can stay as is.
+At source (V8 `v8-runtime-agent-impl.cc`): only `Runtime.enable`, `disable`,
+`setMaxCallStackSizeToCapture` and a session restore with `Runtime` enabled set the capture;
+`Runtime.evaluate` does not. `run`'s own sessions (`attachCdp`: `Target.setAutoAttach`,
+`HeapProfiler.collectGarbage`, `Runtime.getHeapUsage`) are not counted either. Playwright's
+`pageerror` comes from `Runtime.exceptionThrown`, which needs `Runtime.enable`: without Playwright
+an error outside the awaited call goes unseen unless something else reports it.
 
-`run`'s times would then stop comparing with every earlier result file and with the times a goal
-invariant quotes (goal I3 numbers); bytes and `dist` are unaffected, `perf/no-coi-build-baseline.json`
-holds no times. The launch's own cost is open: at load ~8 the minimal-switch uninspected boot took
-122 ms median vs Playwright's 76 (`--disable-field-trial-config` alone: 101; all of Playwright's
-switches, uninspected: 85.5), one unquiet probe — the quiet A/B is PR #1008's.
+Times compare only within one machine and session (README §"What a number is"), so a change of
+launch only forbids mixing the two launches in one comparison; bytes and `dist` are unaffected,
+`perf/no-coi-build-baseline.json` holds no times. Unquiet A/B (PR #1008, memory, 10 pairs, none
+quiet, load 3–19; record outside the repo): base medians 137.6 ms for `pairs`' launch, 110.1 with
+`--disable-field-trial-config`, 81.5 under Playwright (full binary).
 
 ## Question
 
-Take `run` uninspected (and with which launch switches, by the boot pairs' evidence), accepting that
-its times restart from a new first file?
+Should `run`'s apply, install and build times be taken with no inspector attached, as boot pairs
+are?
