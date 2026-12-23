@@ -8,15 +8,23 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { RegistryClient, type VersionManifest, computeIntegrity } from '@riftydev/npm-client';
+import {
+  RegistryClient,
+  type VersionManifest,
+  computeIntegrity,
+  install,
+} from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../packages/workbench/src/glue/run-nested-shell-command.ts';
 import { createEddyServer } from '../../services/eddy/src/index.ts';
+
+// A row spawns the host's npm up to nine times; each spawn has its own 30 s limit.
+vi.setConfig({ testTimeout: 60_000 });
 
 type Published = Omit<Partial<VersionManifest>, 'dist'> & { name: string; version: string };
 const PUBLISHED: readonly Published[] = [
@@ -49,7 +57,40 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { 'gyp-build': '1.0.0' },
   },
   { name: 'gyp-build', version: '1.0.0', bin: { 'gyp-build': 'index.js' } },
+  { name: 'bcryptjs', version: '2.4.3' },
   { name: 'bcryptjs', version: '3.0.3', bin: { bcrypt: 'package.json' } },
+  {
+    name: 'esbuild',
+    version: '0.28.0',
+    scripts: { postinstall: 'exit 1' },
+    optionalDependencies: { '@esbuild/aix-ppc64': '0.28.0', '@esbuild/linux-x64': '0.28.0' },
+  },
+  { name: '@esbuild/aix-ppc64', version: '0.28.0', os: ['aix'], cpu: ['ppc64'] },
+  { name: '@esbuild/linux-x64', version: '0.28.0', os: ['linux'], cpu: ['x64'] },
+  { name: 'esbuild-wasm', version: '0.28.0' },
+  {
+    name: 'sass-embedded',
+    version: '1.100.0',
+    dependencies: { varint: '1.0.0' },
+    optionalDependencies: { 'sass-embedded-all-unknown': '1.100.0' },
+  },
+  { name: 'varint', version: '1.0.0' },
+  {
+    name: 'sass-embedded-all-unknown',
+    version: '1.100.0',
+    cpu: ['ppc64'],
+    dependencies: { sass: '1.100.0' },
+  },
+  {
+    name: 'sass',
+    version: '1.100.0',
+    dependencies: { chokidar: '^5.0.0', immutable: '^5.1.5', 'source-map-js': '>=0.6.2 <2.0.0' },
+    optionalDependencies: { '@parcel/watcher': '^2.4.1' },
+  },
+  { name: 'chokidar', version: '5.0.0' },
+  { name: 'immutable', version: '5.1.5' },
+  { name: 'source-map-js', version: '1.2.1' },
+  { name: '@parcel/watcher', version: '2.5.0', dependencies: { plain: '1.0.0' } },
 ];
 
 let server: Server;
@@ -68,7 +109,7 @@ beforeAll(async () => {
     }),
   );
   server = createServer((request, response) => {
-    const path = request.url ?? '/';
+    const path = decodeURIComponent(request.url ?? '/');
     const tarball = tarballs.get(path);
     if (tarball) return response.end(tarball);
     const versions = manifests.filter(({ name }) => `/${name}` === path);
@@ -532,6 +573,34 @@ it("a project's own alias for bcrypt installs what it names", async () => {
 });
 
 it.each([
+  ['npm install bcrypt', 'bcrypt', 'npm:bcryptjs@2.4.3'],
+  ['npm install -E mine', 'mine', 'npm:plain@^1.0.0'],
+  ['npm install mine', 'mine', 'npm:plain'],
+  ['npm install mine', 'mine', 'npm:plain@1.0.0 || 1.1.0'],
+])('%s keeps %s: %s an alias in package.json', async (line, name, spec) => {
+  const files = { 'package.json': manifest({ dependencies: { [name]: spec } }) };
+  const node = await npm(files, line);
+  const ours = await rifty(files, line);
+  expect(ours.ok, ours.output).toBe(true);
+  expect(JSON.stringify(node.manifest)).toContain('"npm:');
+  expect(ours.manifest).toEqual(node.manifest);
+});
+
+it('install({ frozenLockfile, updateNames }) refreshes nothing the lock pins', async () => {
+  const packageJson = manifest({ dependencies: { plain: '^1.0.0' } });
+  const old = manifest({ dependencies: { plain: '1.0.0' } });
+  const { lock } = await npm({ 'package.json': old }, 'npm install');
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/project', { recursive: true });
+  await vfs.writeFile('/project/package.json', packageJson);
+  await vfs.writeFile('/project/package-lock.json', lock as string);
+  const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+  const options = { vfs, registry, cwd: '/project', frozenLockfile: true, updateNames: ['plain'] };
+  const { packages } = await install(options);
+  expect(packages.map(({ version }) => version)).toEqual(['1.0.0']);
+});
+
+it.each([
   'ignore-scripts ; why',
   'ignore-scripts=',
   'ignore-scripts = false # why',
@@ -602,6 +671,43 @@ it("a project checked out with npm's own lock installs bcryptjs for its bcrypt; 
     const again = await rifty({ ...files, 'package-lock.json': ours.lock as string }, 'npm ci');
     expect(again.ok, again.output).toBe(true);
     expect(again.lock).toBe(ours.lock);
+  }
+});
+
+it.each([
+  { name: 'esbuild', version: '0.28.0', native: 'node_modules/@esbuild/linux-x64' },
+  { name: 'sass-embedded', version: '1.100.0', native: 'node_modules/sass-embedded-all-unknown' },
+])("npm's lock keeps what $name brings on Node, and npm ci changes no other entry", async (c) => {
+  const packageJson = manifest({ dependencies: { bcrypt: '^6.0.0', [c.name]: c.version } });
+  const { lock } = await npm({ 'package.json': packageJson }, 'npm install --ignore-scripts');
+  const { [`node_modules/${c.name}`]: replaced, ...others } = JSON.parse(lock as string).packages;
+  // The substitute itself is recorded as rifty's catalog projects it.
+  others['node_modules/sass'] &&= { version: '1.100.0' };
+  expect(others).toHaveProperty([c.native]);
+  for (const line of ['npm install', 'npm ci']) {
+    const project = { 'package.json': packageJson, 'package-lock.json': lock as string };
+    const ours = await rifty(project, line);
+    expect(ours.ok, ours.output).toBe(true);
+    const entries = JSON.parse(ours.lock as string).packages;
+    if (line === 'npm ci') expect(entries).toMatchObject(others);
+    // `npm install` records bcryptjs for bcrypt, so bcrypt's own dependency leaves the lock.
+    else
+      expect(Object.keys({ ...others, ...entries })).toHaveLength(Object.keys(entries).length + 1);
+    const { dependencies, optionalDependencies } = replaced;
+    expect(entries[`node_modules/${c.name}`]).toMatchObject({
+      ...(dependencies && { dependencies }),
+      optionalDependencies,
+    });
+    const again = await rifty({ ...project, 'package-lock.json': ours.lock as string }, line);
+    expect(again.ok, again.output).toBe(true);
+    expect(again.lock).toBe(ours.lock);
+    if (line === 'npm install') continue;
+    const node = await npm(
+      { ...project, 'package-lock.json': ours.lock as string },
+      'npm ci --ignore-scripts',
+    );
+    expect(node.ok, node.output).toBe(true);
+    expect(node.installed).toEqual((await npm(project, 'npm ci --ignore-scripts')).installed);
   }
 });
 

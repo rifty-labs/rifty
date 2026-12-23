@@ -10,6 +10,8 @@ export function installedSaveRange(
   version: string | undefined,
   exact = false,
 ): string {
+  const alias = /^npm:((?:@[^/]+\/)?[^@]+)(?:@(.*))?$/.exec(requested);
+  if (alias) return `npm:${alias[1]}@${installedSaveRange(alias[2] ?? '', version, exact)}`;
   const candidate = version === undefined ? '*' : exact ? version : `^${version}`;
   return valid(requested, true) ||
     !validRange(requested, true) ||

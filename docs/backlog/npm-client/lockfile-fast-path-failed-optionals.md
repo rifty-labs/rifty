@@ -25,6 +25,13 @@ be installed: EBROKENLOCK: lockfile coverage gap` (agent repro in Node, output n
 install succeeds with 0 packument requests. Open: whether the nested case also defeats the
 fast path or only warns.
 
+User-visible since `--ignore-scripts` (2026-12-23, review of PR #1016): `npm install` skips a
+dependency's optional package that has an install script and names the flag; `npm install
+--ignore-scripts` over that lock still does not add it, because the lock does not record it.
+
+rifty's own fresh lock has no platform packages either: real `npm ci` accepts the lock of
+`lightningcss@1.32.0` and `require('lightningcss')` then throws `MODULE_NOT_FOUND` on Node 24.16.0.
+
 ## Options or Next
 
 - Coverage check on required deps only; optionals resolve via lockfile when pinned, else a

@@ -4,4 +4,4 @@
 - `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save. A project's own alias for `bcrypt` is kept.
 - Optional packages for another `os` (`fsevents`) are skipped.
 - A locked package that `node_modules` does not have owns no launcher (`npm-client.bin-collision-reify`).
-- An install over npm's lock keeps the entries of skipped optional packages and `peerDependenciesMeta`, so real `npm ci` still takes the lock (Vite, chokidar).
+- An install over npm's lock keeps the entries of skipped optional packages and `peerDependenciesMeta`, so real `npm ci` still takes the lock (Vite, chokidar). A substituted package keeps its npm dependencies and their entries (`@esbuild/*`), so it still runs on Node from that lock.

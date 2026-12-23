@@ -45,6 +45,7 @@ import {
   expandReplaySkipClosure,
   lockfileRootMatchesRequest,
   preserveSourceLockfileFacts,
+  recordReplaySubstituted,
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
@@ -519,8 +520,10 @@ export async function install(
   );
   // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
   // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
-  if (existingLockfile !== null)
+  if (existingLockfile !== null) {
+    recordReplaySubstituted(existingLockfile, shadowPlan, resolved.replayAccounting);
     expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
+  }
   if (fullLockfileReplay) {
     assertLockfileReplayCoverage(
       existingLockfile!,
@@ -569,6 +572,8 @@ export async function install(
     lockfile,
     existingLockfile,
     resolved.replayAccounting.skippedLockfilePaths,
+    shadowPlan,
+    opts.frozenLockfile === true,
   );
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   if (

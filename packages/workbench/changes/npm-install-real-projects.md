@@ -1,1 +1,2 @@
 - Terminal npm: `npm ci`, `--ignore-scripts` (also `npm_config_ignore_scripts` and the project's `.npmrc`), `--no-audit`/`--no-fund`; `npm install bcrypt` works and saves `bcrypt`'s own range.
+- `npm install <name>` keeps an `npm:` alias that `package.json` already has for `<name>`; it was saved as a plain range of the alias's target version.

@@ -1,5 +1,9 @@
+import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
-import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
+import {
+  type ShadowSubstitutionPlan,
+  registryAcquisitionInstallPath,
+} from './internal/shadow/planner.ts';
 import type { Lockfile, RootLockfileDependencyMaps } from './linker.ts';
 
 export interface LockfilePathTranslation {
@@ -163,20 +167,59 @@ function sameStringRecord(
   );
 }
 
-/** What rifty does not model but npm reads back: skipped entries, and which peers are optional
- * (without it npm counts Vite's `less` as missing and refuses `npm ci`). */
+/** npm still installs from this lock what a substitution leaves out: the substituted package's own
+ * edges (`@esbuild/*`) and the substitute's omitted optionals. They are recorded skips while the
+ * substitute stands for the same version. */
+export function recordReplaySubstituted(
+  lockfile: Lockfile,
+  shadowPlan: ShadowSubstitutionPlan,
+  accounting: LockfileReplayAccounting,
+): void {
+  const { reachedLockfilePaths, skippedLockfilePaths } = accounting;
+  for (const substitution of shadowPlan.substitutions) {
+    const { installPath, version } = substitution.materialization;
+    if (lockfile.packages[installPath]?.version !== version) continue;
+    const paths: (string | undefined)[] = [installPath];
+    const recipe = builtinRecipeById(substitution.substitutionId, substitution.trigger.version);
+    if (recipe?.acquisition.kind === 'registry') {
+      const parent = registryAcquisitionInstallPath(substitution);
+      const omitted = recipe.acquisition.dependencyProjection?.omittedOptionalDependencies ?? {};
+      for (const name of Object.keys(omitted))
+        paths.push(pinnedEntryForParent(lockfile, name, parent)?.installPath);
+    }
+    for (const path of paths)
+      if (path !== undefined && !reachedLockfilePaths.has(path)) skippedLockfilePaths.add(path);
+  }
+}
+
+/** What rifty does not model but npm reads back: skipped entries, a substituted package's own
+ * fields, and which peers are optional (without it npm counts Vite's `less` as missing and refuses
+ * `npm ci`). `npm ci` changes no entry but a recipe's: the package and its substitute. */
 export function preserveSourceLockfileFacts(
   lockfile: Lockfile,
   sourceLockfile: Lockfile | null,
   skippedLockfilePaths: ReadonlySet<string>,
+  shadowPlan: ShadowSubstitutionPlan,
+  frozen: boolean,
 ): void {
   if (sourceLockfile === null) return;
+  const substitutes = shadowPlan.substitutions
+    .filter(({ acquisition }) => acquisition.kind === 'registry')
+    .map(registryAcquisitionInstallPath);
   for (const [installPath, entry] of Object.entries(lockfile.packages)) {
     const source = sourceLockfile.packages[installPath];
-    if (source?.peerDependenciesMeta !== undefined && source.version === entry.version)
-      entry.peerDependenciesMeta = source.peerDependenciesMeta;
+    if (source === undefined) continue;
+    if (entry.riftyShadowRecipe === undefined) {
+      if (frozen && !substitutes.includes(installPath)) lockfile.packages[installPath] = source;
+      else if (source.peerDependenciesMeta !== undefined && source.version === entry.version)
+        entry.peerDependenciesMeta = source.peerDependenciesMeta;
+    } else if (source.version === entry.version) {
+      // The bytes at this path are rifty's: npm's `resolved`/`integrity` would forge them.
+      const { resolved: _resolved, integrity: _integrity, ...facts } = source;
+      lockfile.packages[installPath] = { ...facts, ...entry };
+    }
   }
-  for (const installPath of skippedLockfilePaths) {
+  for (const installPath of frozen ? Object.keys(sourceLockfile.packages) : skippedLockfilePaths) {
     const entry = sourceLockfile.packages[installPath];
     if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {
       lockfile.packages[installPath] = { ...entry };
