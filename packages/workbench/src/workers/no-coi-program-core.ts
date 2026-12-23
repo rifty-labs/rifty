@@ -100,7 +100,7 @@ async function runBin(
     openCommandStdio('host', (['stdout', 'stderr'] as const).filter(writable));
     if (writable('env')) riftyProcess.env = { ...riftyProcess.env };
     if (writable('execArgv')) riftyProcess.execArgv = [];
-    riftyProcess.argv = ['node', input.binPath, ...input.args];
+    riftyProcess.argv = [riftyProcess.execPath, input.binPath, ...input.args];
     resetNodeProcessExit(riftyProcess);
     setProcessCwd(input.cwd);
     invocation = openNoCoiInvocationScope();

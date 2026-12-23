@@ -37,7 +37,7 @@ const run = (label, args, program, show = (err) => err, file = 'node') => new Pr
   child.stdin.end();
 });
 const identity = \`console.log(JSON.stringify([
-  process.argv.slice(1), process.execArgv, __filename, __dirname, module.id, module.filename,
+  process.argv[0] === process.execPath, process.argv.slice(1), process.execArgv, __filename, __dirname, module.id, module.filename,
   module.parent, require.main, typeof module.paths, require('./dep.cjs'), typeof fs,
   this === globalThis, Object.keys(require.cache)]))\`;
 const esm = \`import fs from 'node:fs';
@@ -78,6 +78,26 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
     '(async () => { let n = 0; for await (const c of stdin) n += c.length; console.log("read", n); })()');
   await run('-p', ['-p'], '1 + 2');
   await run('-p dash', ['-p', '-', 'a'], '[process.argv.length, __filename].join()');
+  // Not module syntax: a lexical redeclaration of a CommonJS name (Node's eval has no wrapper).
+  const redeclare = 'const module = 7, __dirname = "d"; console.log(module, __dirname, typeof require); __dirname';
+  await run('redeclare', [], redeclare);
+  await run('-e redeclare', ['-e', redeclare], '');
+  await run('-p redeclare', ['-p', redeclare], '');
+  // import() of a CommonJS program: from the cwd, in an async function, late, a miss.
+  const dynamic = \`import('./dep.mjs').then((m) => console.log(m.default, m.n));
+(async () => { console.log(Object.keys(await import('./dep.cjs')), typeof (await import('node:fs')).readFileSync); })();
+setTimeout(() => import('./nope.mjs').catch((e) => console.log('miss', e instanceof Error)), 5);\`;
+  await run('import()', ['-'], dynamic);
+  await run('import() at a throw', [], 'import("./dep.mjs"); throw new Error("after import")', report);
+  await run('import() commonjs', ['--input-type=commonjs', '-'], dynamic);
+  await run('-e import()', ['-e', dynamic], '');
+  // A broken module is reported as a module, not as an import outside one.
+  await run('esm typo', [], 'import fs from "node:fs";\\nconsole.log(fs.existsSync("x");', (err) => /outside a module/.test(err));
+  await run('esm then export', [], 'export function then() { throw new Error("not called") }\\nconsole.log("then")');
+  // --input-type among the options in any order, its value attached or not.
+  await run('input-type value', ['--input-type', 'module', '-', 'a'], 'console.log(typeof require, process.argv.slice(1), process.execArgv)');
+  await run('input-type after -p', ['-p', '--input-type=commonjs'], '[typeof require, process.execArgv].join()');
+  await run('input-type after -e', ['-e', 'console.log(JSON.stringify([typeof require, process.argv.slice(1), process.execArgv]))', '--input-type=module', '--', 'a'], '');
   // The same ES module entry from \`-e\`.
   await run('-e esm', ['-e', esm, 'a'], '');
   await run('-e module', ['--input-type=module', '-e', 'console.log(typeof require, import.meta.url)'], '');
@@ -93,5 +113,5 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 34,
+  expectedPhysicalWorkers: 46,
 } satisfies ParityCase;

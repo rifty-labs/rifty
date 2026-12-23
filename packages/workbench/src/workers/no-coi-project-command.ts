@@ -139,7 +139,7 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       riftyProcess.env = { ...ctx.env };
-      riftyProcess.argv = [...argv];
+      riftyProcess.argv = [riftyProcess.execPath, ...argv];
       riftyProcess.execArgv = [...execArgv];
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
@@ -279,7 +279,7 @@ export async function runNoCoiProjectCommand(
             cwd: ctx.cwd,
             bin: entryPath.includes('/node_modules/.bin/'),
           },
-          ['node', entryPath, ...args],
+          [entryPath, ...args],
           [],
           ctx,
         ),
@@ -319,7 +319,7 @@ export async function runNoCoiProjectCommand(
         case 'eval':
           return executeNode(
             { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
-            ['node', ...invocation.scriptArgs],
+            invocation.scriptArgs,
             invocation.execArgv,
             ctx,
           );
@@ -327,7 +327,7 @@ export async function runNoCoiProjectCommand(
           const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return executeNode(
             { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
-            ['node', entryPath, ...invocation.scriptArgs],
+            [entryPath, ...invocation.scriptArgs],
             invocation.execArgv ?? [],
             ctx,
           );

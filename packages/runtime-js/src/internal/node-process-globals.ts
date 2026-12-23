@@ -37,6 +37,8 @@ export const NODE_EVAL_BUILTIN_GLOBALS: readonly string[] =
   events fs http http2 https inspector net os path perf_hooks punycode querystring readline repl
   stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib
   node:sea node:sqlite node:test`.split(/\s+/u);
+/** What `import()` in eval source is rewritten to: as long as `import`, so columns stay Node's. */
+export const NODE_EVAL_IMPORT = '$rimp0';
 const ErrorPrimordial = Error;
 
 /**
@@ -75,7 +77,7 @@ export function captureNodeProcessGlobals(
     mirror?.value === consoleRequire &&
     reflectDeletePropertyPrimordial(realm, 'require');
   const prior = evaluates
-    ? [...NODE_EVAL_CJS_BINDINGS, ...NODE_EVAL_BUILTIN_GLOBALS].map(
+    ? [...NODE_EVAL_CJS_BINDINGS, ...NODE_EVAL_BUILTIN_GLOBALS, NODE_EVAL_IMPORT].map(
         (key) => [key, descriptorOf(realm, key)] as const,
       )
     : [];

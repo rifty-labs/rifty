@@ -555,6 +555,11 @@ describe('classifyNodeInvocation', () => {
     [['--', '-', 'a'], [], ['-', 'a']],
     [['--input-type=module'], ['--input-type=module'], []],
     [['--input-type=commonjs', '-', 'a'], ['--input-type=commonjs'], ['-', 'a']],
+    [
+      ['--input-type', 'module', '--', '-', 'a'],
+      ['--input-type', 'module'],
+      ['-', 'a'],
+    ],
   ])('no file: the program is on stdin: %j', (args, execArgv, scriptArgs) => {
     expect(classifyNodeInvocation(args)).toEqual({
       kind: 'eval',
@@ -563,6 +568,37 @@ describe('classifyNodeInvocation', () => {
       fromStdin: true,
       execArgv,
       scriptArgs,
+    });
+  });
+
+  // Node 24.16.0: the option is read anywhere before the script args, the last one wins.
+  it.each([
+    [['-e', '1', '--input-type=module', 'a'], 3, ['a']],
+    [['--eval=1', '--input-type', 'module', '--', 'a'], 3, ['a']],
+    [['--input-type=module', '-e', '1', '--input-type=commonjs'], 4, []],
+    [['-e', '', '--input-type=module'], 3, []],
+    [['-e', '1', '--', '--input-type=module'], 2, ['--input-type=module']],
+  ])('--input-type among the options: %j', (args, options, scriptArgs) => {
+    expect(classifyNodeInvocation(args)).toMatchObject({
+      kind: 'eval',
+      execArgv: args.slice(0, options),
+      scriptArgs,
+    });
+  });
+
+  it.each([
+    [['--input-type'], '--input-type requires an argument'],
+    [['-e', '--input-type=module'], '-e requires an argument'],
+    [['--input-type='], '--input-type= requires an argument'],
+    [['--input-type', '-e', '1'], '--input-type requires an argument'],
+    [
+      ['--input-type=foo', '-'],
+      '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"',
+    ],
+  ])('--input-type usage: %j', (args, message) => {
+    expect(classifyNodeInvocation(args)).toEqual({
+      kind: 'usageError',
+      message: `node: ${message}\n`,
     });
   });
 });

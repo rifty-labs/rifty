@@ -67,7 +67,7 @@ function placeOf(name: string, source: string, module: boolean): Place | null {
 
 /** The engine's own `import()`, which no bundler of this file reads as a dependency. */
 // biome-ignore lint/security/noGlobalEval: fixed text.
-const nativeImport = (0, eval)('(url) => import(url)') as (url: string) => Promise<unknown>;
+const nativeImport = globalThis.eval('(url) => import(url)') as (url: string) => Promise<unknown>;
 
 /** V8's reading of module source: only a fault is asked for, so the leading import never resolves. */
 async function moduleFault(source: string): Promise<unknown> {
