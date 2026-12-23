@@ -34,8 +34,6 @@
  * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141); main 00da53665
  * (#1002, #1001 in; merge queue) 1563459/500625 (375 B left), #1005 merged with it @26ee258bb
  * 1563910/500724 (+451/+99). Toolchain, boot caps unchanged.
- * 2026-12-23, no cap change: ADR-0630 (keys and signatures: loader and wrappers; the 0.7 MB they load
- * is no start asset): GENERIC_NOW of 511000.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
