@@ -9,9 +9,7 @@
  * - `buffer`: rifty's `Buffer` (a member of Node's well-known constructors).
  * - `process`: the set's own: `versions.openssl` set, so Node's `isKeyObject`/`isCryptoKey` ask
  *   the `internal/crypto/keys` binding (rifty has WebCrypto keys, not OpenSSL).
- * - `internal/crypto/keys`: `isKeyObject` is Node's, once `node-crypto.wasm` has loaded; before, no
- *   `KeyObject` exists. `isCryptoKey` is
- *   the host `CryptoKey`'s `type` getter (an internal-slot check). Two distinct `CryptoKey`s: a
+ * - `internal/crypto/keys`: `util.types`' two. Two distinct `CryptoKey`s: a
  *   host key's material is not readable synchronously → `internal/crypto/util` throws
  *   `NotImplementedError('util.isDeepStrictEqual.CryptoKey')` (compat ❌).
  * - `internal/errors`: `ERR_INTERNAL_ASSERTION` only (Node's `assert.fail` on an unknown boxed type:
@@ -19,14 +17,12 @@
  */
 import { NotImplementedError, primordials } from '@riftydev/io';
 import { withCode } from '../../internal/primordial-error.ts';
-import { isKeyObject } from '../../node-crypto/loaded.ts';
 import bufferModule from '../buffer.ts';
 import { types } from '../util-types.ts';
 import createNodeComparisons from './generated/node-comparisons.js';
 
 type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn>>;
-const call = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 const keysOf = P.ObjectKeys as (value: object) => string[];
 const namesOf = P.ObjectGetOwnPropertyNames as (value: object) => string[];
 const symbolsOf = P.ObjectGetOwnPropertySymbols as (value: object) => symbol[];
@@ -122,23 +118,6 @@ function compare(a: ArrayBufferView, b: ArrayBufferView): number {
   return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
 }
 
-const CryptoKeyType = (() => {
-  const ctor = (globalThis as { CryptoKey?: unknown }).CryptoKey;
-  if (typeof ctor !== 'function') return undefined;
-  return Object.getOwnPropertyDescriptor((ctor as { prototype: object }).prototype, 'type')?.get as
-    | Fn
-    | undefined;
-})();
-function isCryptoKey(value: unknown): boolean {
-  if (CryptoKeyType === undefined || typeof value !== 'object' || value === null) return false;
-  try {
-    call(CryptoKeyType, value, []);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const ASSERTION_SUFFIX =
   'This is caused by either a bug in Node.js or incorrect usage of Node.js internals.\n' +
   'Please open an issue with this stack trace at https://github.com/nodejs/node/issues\n';
@@ -158,7 +137,10 @@ const INTERNAL_BINDINGS: Readonly<Record<string, unknown>> = {
 const BINDINGS: Readonly<Record<string, () => unknown>> = {
   __proto__: null,
   buffer: () => ({ Buffer: bufferModule.Buffer }),
-  'internal/crypto/keys': () => ({ isKeyObject, isCryptoKey }),
+  'internal/crypto/keys': () => ({
+    isKeyObject: types.isKeyObject,
+    isCryptoKey: types.isCryptoKey,
+  }),
   'internal/crypto/util': () => {
     throw new NotImplementedError('util.isDeepStrictEqual.CryptoKey');
   },
