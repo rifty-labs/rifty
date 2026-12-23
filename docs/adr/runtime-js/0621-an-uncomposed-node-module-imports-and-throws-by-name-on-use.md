@@ -43,8 +43,8 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > Known differences of that `child` (both paths): an accessor, getter only (Node: a data property
 > holding the `ChildProcess`), so a spread, `JSON.stringify` or `Object.assign` from the promise
 > throws by name, a write throws an unnamed `TypeError` in strict code and is dropped in sloppy;
-> `Object.keys`, `'child' in p` as Node's; Node's `util.inspect` would print `[Getter]` (rifty's
-> prints no own key of a promise), neither runs it.
+> `Object.keys`, `'child' in p` as Node's; Node's `util.inspect` prints `[Getter]`, by default
+> without running it.
 > `util.promisify` (rifty's, as Node's): a custom slot is returned, so `promisify(exec)` with
 > `child_process` absent rejects; the generic wrapper calls inside its promise, so a throwing stand-in
 > rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
