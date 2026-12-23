@@ -257,6 +257,7 @@ function defineHttpServer(): HttpServerConstructor {
           const req = new IncomingMessage(socket);
           req[receive](request, {
             arrived: () => ServerSocket.activity(socket),
+            complete: () => ServerSocket.arrived(socket),
             broke: () => socket.destroy(),
           });
           res = new ServerResponse(req, {

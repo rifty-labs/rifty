@@ -12,12 +12,12 @@ export const httpMatrix = {
     [
       '`createServer` options and server timeouts',
       '⚠️',
-      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
+      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. `keepAliveTimeout` and `keepAliveTimeoutBuffer` end a connection whose upload stalls after its answer. No effect, the browser transport owns it: `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
     ],
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with `ECONNRESET`: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`). A refused upgrade (`401` written to the socket, `ServerResponse#assignSocket`) fails the client with an error without a code: the status and body do not reach it (`net/upgrade-refusal-reply-lost`).',
     ],
     [
       'WebSocket bridge flow control',
@@ -49,8 +49,8 @@ export const httpMatrix = {
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
     [
       '`server.close()`',
-      '✅',
-      'Frees the port at once; `close`, the callback and the end of the process wait for open connections, upgraded ones included. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
+      '⚠️',
+      'Frees the port at once; `close`, the callback and the end of the process wait for open connections, upgraded ones included. Finishes wherever Node finishes it (parity `http/server-close-matrix`: upload × answer × who leaves × one or two processes). Can finish earlier than Node: a client that leaves an upload nobody reads is noticed at once after the head went out; an answer without a body (`204`, `304`, `HEAD`) that the program never ends lasts 5 s after a keep-alive client has it; an upload cut in another process never opened a connection. A preview request still in flight then can get 502, not its reply (`service-worker/preview-reply-lost-on-server-close`)',
     ],
     [
       '`listen` on a bound port',
@@ -106,8 +106,8 @@ export const httpMatrix = {
     ],
     [
       'Cross-realm `http.request` loopback',
-      '✅',
-      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180)',
+      '⚠️',
+      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',

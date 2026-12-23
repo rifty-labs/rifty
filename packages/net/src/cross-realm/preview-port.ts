@@ -912,6 +912,7 @@ export function dispatchCrossRealmLoopback(
       channel.removeEventListener('message', onMessage as unknown as EventListener);
       channel.close();
       opts.signal?.removeEventListener('abort', giveUp);
+      if (!left) exchanges.cancelLate(opts.signal, channel.name, requestId);
     };
     const leave = (): void => {
       left = true;
@@ -959,7 +960,6 @@ export function dispatchCrossRealmLoopback(
         case 'reply':
           settleWith(bufferedResponse(frame));
           teardown();
-          if (frame.body === null) exchanges.cancelLate(opts.signal, channel.name, requestId);
           return;
         case 'error':
           if (streamController) {

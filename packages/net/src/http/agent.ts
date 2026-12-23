@@ -44,7 +44,8 @@ export interface AgentRequest {
   timeout?: number;
   reusedSocket: boolean;
   shouldKeepAlive: boolean;
-  res?: { headers: Record<string, unknown> } | null;
+  method: string;
+  res?: { headers: Record<string, unknown>; statusCode: number } | null;
   getHeader(name: string): unknown;
   onSocket(socket: AgentSocket | undefined, err?: Error): void;
   [kRequestOptions]?: Options | undefined;
@@ -87,6 +88,21 @@ export interface AgentConstructor {
 
 const kOnKeylog = Symbol('onkeylog');
 type Keyed = AgentInstance & { [kOnKeylog]?: (this: AgentSocket, keylog: unknown) => void };
+
+/** Sockets the server may still have open after their exchange: `agent.destroy()` ends them. */
+const pooled = new WeakMap<AgentInstance, Set<AgentSocket>>();
+/** The `Keep-Alive` hint of Node's server. */
+const POOLED_MS = 5_000;
+
+function pool(agent: AgentInstance, socket: AgentSocket): void {
+  const sockets = pooled.get(agent) ?? new Set();
+  pooled.set(agent, sockets.add(socket));
+  const idle: { unref?(): void } = setTimeout(() => {
+    sockets.delete(socket);
+    socket.destroy();
+  }, POOLED_MS) as never;
+  idle.unref?.();
+}
 
 /** `_http_agent.js:83` */
 function freeSocketErrorListener(this: AgentSocket): void {
@@ -365,6 +381,9 @@ function defineAgent(): AgentConstructor {
       // rifty: no pool to keep it in (`keepSocketAlive` not asked): it leaves the books;
       // the transport keeps its own connection.
       socket.emit('agentRemove');
+      // An answer without a body is whole at its head: the server's side may still be open.
+      if (req.method === 'HEAD' || [204, 304].includes(req.res?.statusCode ?? 0))
+        pool(this, socket);
     }) as never);
     this.on('newListener', maybeEnableKeylog);
     return undefined;
@@ -518,6 +537,8 @@ function defineAgent(): AgentConstructor {
   proto.destroy = function destroy(): void {
     for (const set of [this.freeSockets, this.sockets])
       for (const key of Object.keys(set)) for (const s of set[key] ?? []) s.destroy();
+    for (const s of pooled.get(this) ?? []) s.destroy();
+    pooled.delete(this);
   };
 
   return Agent as unknown as AgentConstructor;

@@ -274,6 +274,8 @@ async function pipeBodyStream(
 export interface UploadConnection {
   /** Bytes or the end came. `false`: the connection is gone. */
   readonly arrived: () => boolean;
+  /** The end came. */
+  readonly complete: () => void;
   /** The upload broke off. */
   readonly broke: () => void;
 }
@@ -377,6 +379,7 @@ export class IncomingMessage extends Readable {
       request: request instanceof Request ? request : undefined,
       complete: () => {
         this.complete = true;
+        connection?.complete();
       },
       arrived: connection?.arrived,
       // The client is gone: its connection ends and then this message (`_http_server.js`

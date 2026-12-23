@@ -21,7 +21,7 @@ import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
 import type { ServerResponse } from './response.ts';
-import type { ServerSocket } from './server-socket.ts';
+import { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -269,6 +269,17 @@ describe('HttpServer — raw bytes in the middle of a response', () => {
       await (await dispatchToPort(port, new Request(`http://localhost:${port}/`))).text(),
     ).toBe('x');
     server.close();
+  });
+
+  it("are refused by name again after a 'clientError' handler threw", () => {
+    const server = createServer();
+    const socket = new ServerSocket(0, 1024, () => {});
+    ServerSocket.serve(socket, server as never);
+    server.on('clientError', () => {
+      throw new Error('handler');
+    });
+    expect(() => socket.emit('error', new Error('cut'))).toThrow('handler');
+    expect(() => socket.write('raw')).toThrow(/http\.socket\.write/);
   });
 
   it("break it from a 'clientError' handler, and the connection closes", async () => {

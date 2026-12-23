@@ -85,8 +85,8 @@ export async function answerClient(
 }
 
 /**
- * Client side, after an answer without a body: its connection may still be open, a head can go out
- * alone, and ends with the client's socket.
+ * Client side, after an answer: its connection may still be open, a head can go out alone and an
+ * upload be unread, and ends with the client's socket.
  */
 export function cancelLate(
   socket: AbortSignal | undefined,

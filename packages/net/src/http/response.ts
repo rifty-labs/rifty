@@ -21,12 +21,7 @@ import {
   validateReason,
 } from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
-import {
-  type IncomingMessage,
-  demand,
-  dumpUnreadRequest,
-  responseAbortedError,
-} from './request.ts';
+import { type IncomingMessage, dumpUnreadRequest, responseAbortedError } from './request.ts';
 import { ServerSocket } from './server-socket.ts';
 import { STATUS_CODES } from './status-codes.ts';
 import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
@@ -123,11 +118,7 @@ export class ServerResponse extends EventEmitter {
     ServerSocket.carry(socket, {
       req,
       signal,
-      left: () => {
-        // A parked upload observes the reset at its next read or reply.
-        if (req[demand] && !res.#sent) req.once('close', () => socket.destroy());
-        else socket.destroy();
-      },
+      sent: () => res.#sent,
       reset: () => res.#reset(),
       answer: (response) => res.#resolve(response),
     });
@@ -195,6 +186,9 @@ export class ServerResponse extends EventEmitter {
       );
     this.socket = socket as never;
     Object.assign(socket, { _httpMessage: this });
+    socket.once('close', () => {
+      if (Object.is(this.socket, socket)) this.#reset();
+    });
     this.emit('socket', socket);
     void this.#response.then((response) => {
       if (!(response instanceof Error) && !socket.destroyed) socket.write(this._header);

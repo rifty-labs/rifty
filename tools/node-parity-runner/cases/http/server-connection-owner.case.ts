@@ -12,14 +12,20 @@ const c: ParityCase = {
     const http = require('node:http');
     const net = require('node:net');
     const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-    const uncaught = (e) => console.log('uncaught', e.code ?? e.message);
+    let heard = () => {};
+    const uncaught = (e) => { console.log('uncaught', e.code ?? e.message); heard(); };
+    const nextUncaught = () => Promise.race([new Promise((ok) => (heard = ok)), wait(3000)]);
     // The runner's cases share a process: an earlier one's listener would answer too.
     process.removeAllListeners('uncaughtException').on('uncaughtException', uncaught);
     const run = async (name, handler, { options, setup, method = 'GET', body, keepAlive = false, ms = 60 } = {}) => {
       const log = [];
       const p = (x) => log.push(x);
       const server = http.createServer({ connectionsCheckingInterval: 20, ...options }, (req, res) => handler(req, res, p));
-      server.on('clientError', (e, socket) => { p('clientError ' + (e.code ?? e.message)); if (!setup) socket.destroy(); });
+      server.on('clientError', (e, socket) => {
+        // Node's parser on a request cut in half; rifty has none (declared).
+        if (e.code !== 'HPE_INVALID_EOF_STATE') p('clientError ' + (e.code ?? e.message));
+        if (!setup) socket.destroy();
+      });
       setup?.(server, p);
       await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
       const failed = [];
@@ -61,6 +67,18 @@ const c: ParityCase = {
           res.end('early');
         }, stalled);
       }
+      await run('the end of a request after its response', (req, res, p) => {
+        for (const [name, of] of [['request', req], ['socket', req.socket]])
+          of.on('error', () => p(name + ' error')).on('close', () => p(name + ' closed'));
+        res.on('close', () => setTimeout(() => req.destroy(new Error('cut')), 10));
+        res.end('early');
+      }, stalled);
+      await run('end, socket.end()', (req, res, p) => {
+        const { socket } = req;
+        quiet(req);
+        res.end('early');
+        socket.end();
+      }, stalled);
       for (const method of ['HEAD', 'GET'])
         await run(method + ' without a body, never ended', (req, res, p) => {
           res.on('close', () => p('response closed ' + res.writableEnded));
@@ -97,6 +115,18 @@ const c: ParityCase = {
       await new Promise((ok) => http.get({ port: upgrading.address().port, host: '127.0.0.1', headers, agent: false }).on('error', (e) => ok(console.log(e.code))));
       await new Promise((ok) => upgrading.close(ok));
 
+      const refusing = http.createServer().on('upgrade', (req, socket) => {
+        socket.on('error', () => {}).on('close', () => console.log('upgrade socket closed'));
+        const res = new http.ServerResponse(req);
+        res.assignSocket(socket);
+        res.on('close', () => console.log('refusal closed'));
+        res.destroy();
+      });
+      await new Promise((ok) => refusing.listen(0, '127.0.0.1', ok));
+      await new Promise((ok) => http.get({ port: refusing.address().port, host: '127.0.0.1', headers, agent: false }).on('error', ok));
+      await wait(40);
+      await new Promise((ok) => refusing.close(ok));
+
       const framed = net.createServer((socket) => {
         socket.on('data', () => {}).on('error', () => {}).on('close', () => console.log('net socket closed'));
       });
@@ -111,13 +141,13 @@ const c: ParityCase = {
       const rejected = (e) => console.log('rejected', e.code ?? e.message);
       process.on('unhandledRejection', rejected);
       const first = http.createServer().listen(41837, '127.0.0.1', () => { throw new Error('listening'); });
-      await wait(60);
+      await nextUncaught();
       http.createServer().listen(41837, '127.0.0.1');
-      await wait(60);
+      await nextUncaught();
       const [a, b] = [http.createServer(), http.createServer()];
       a.listen(41838, '127.0.0.1');
       b.listen(41838, '127.0.0.1');
-      await wait(60);
+      await nextUncaught();
       first.close();
       a.close();
       process.off('unhandledRejection', rejected);

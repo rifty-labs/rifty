@@ -13,7 +13,7 @@ import {
 import { framedReply } from '../net.ts';
 import { nodeError } from './client-headers.ts';
 import { responseTick, timerDuration } from './client-socket.ts';
-import type { IncomingMessage, IncomingMessageSocket } from './request.ts';
+import { type IncomingMessage, type IncomingMessageSocket, demand } from './request.ts';
 import type { ServerResponse } from './response.ts';
 import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 
@@ -22,7 +22,8 @@ export interface ServerExchange {
   readonly req: IncomingMessage;
   /** Aborts once the client left. */
   readonly signal: AbortSignal;
-  readonly left: () => void;
+  /** The answer's head went out. */
+  sent(): boolean;
   /** The connection is gone: request aborted, response closed. */
   reset(): void;
   /** Answer in the program's place, if nothing was sent. */
@@ -36,7 +37,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly localAddress = '127.0.0.1';
   readonly localPort: number;
   /** Set by the server right after, as in Node. */
-  server!: EventEmitter;
+  server!: EventEmitter & { keepAliveTimeout: number; keepAliveTimeoutBuffer: number };
   _httpMessage: ServerResponse | null = null;
   /** Unset until `setTimeout`, as in Node. */
   declare timeout?: number;
@@ -47,6 +48,8 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   #exchange: ServerExchange | undefined;
   /** Outlives the exchange while its upload still arrives. */
   #req: IncomingMessage | undefined;
+  /** The upload is here, read by the program or not. */
+  #arrived = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
@@ -99,19 +102,35 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   static carry(socket: ServerSocket, exchange: ServerExchange): void {
     socket.#exchange = exchange;
     socket.#req = exchange.req;
-    const { signal, left } = exchange;
+    const { signal } = exchange;
+    const left = (): void => {
+      // A parked upload observes the reset at its next read or reply.
+      if (exchange.req[demand] && socket.#exchange && !exchange.sent())
+        exchange.req.once('close', () => socket.destroy());
+      else socket.destroy();
+    };
     socket.#unwatch = () => signal.removeEventListener('abort', left);
     if (signal.aborted) left();
     else signal.addEventListener('abort', left, { once: true });
   }
 
-  /** The response is closed. An upload still arriving keeps the connection, as Node's keep-alive. */
+  /**
+   * The response is closed. An upload still arriving keeps the connection, as Node's keep-alive: not
+   * longer than `keepAliveTimeout` without a byte (`_http_server.js` `resOnFinish`).
+   */
   static release(socket: ServerSocket): void {
-    const req = socket.#req;
     socket.#exchange = undefined;
     socket._httpMessage = null;
-    if (req && !req.complete && !req.destroyed) req.once('close', () => socket.destroy());
-    else socket.destroy();
+    if (socket.#arrived || socket.writableEnded) return void socket.destroy();
+    const { keepAliveTimeout, keepAliveTimeoutBuffer } = socket.server;
+    if (keepAliveTimeout && !socket.destroyed)
+      socket.setTimeout(keepAliveTimeout + keepAliveTimeoutBuffer);
+  }
+
+  /** The upload is here in full. */
+  static arrived(socket: ServerSocket): void {
+    socket.#arrived = true;
+    if (!socket.#exchange) socket.destroy();
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
@@ -127,13 +146,13 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
       }
     cb(err);
     const closed = (): void => {
-      this.emit('close', !!err);
+      // First: a listener of the program may throw.
       this.#closed(this);
+      this.emit('close', !!err);
     };
     // `_http_server.js` `socketOnClose`: the exchange hears it before the program's listeners.
     responseTick(() => {
-      if (!exchange) return closed();
-      exchange.reset();
+      exchange?.reset();
       deferTick(closed);
     });
   }
@@ -179,7 +198,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   }
 
   /** `_http_server.js` `connectionListenerInternal`: the server hears its connection's errors. */
-  static serve(socket: ServerSocket, server: EventEmitter): void {
+  static serve(socket: ServerSocket, server: ServerSocket['server']): void {
     socket.server = server;
     socket.on('error', socket.#onError as never);
     socket.on('timeout', () => ServerSocket.onIdle(socket));
@@ -189,9 +208,13 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly #onError = (err: Error & { code?: string }): void => {
     this.removeListener('error', this.#onError as never);
     if (this.listenerCount('error') === 0) this.on('error', () => {});
+    let heard: boolean;
     this.#failing = true;
-    const heard = this.server.emit('clientError', err, this);
-    this.#failing = false;
+    try {
+      heard = this.server.emit('clientError', err, this);
+    } finally {
+      this.#failing = false;
+    }
     if (heard) return void (this.#broken && this.destroy());
     if (!this.destroyed) {
       const [status, statusText] =

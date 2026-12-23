@@ -18,8 +18,10 @@ any option. The port registry has requests, not TCP connections.
 2. An exchange is one connection: `ServerSocket` opens with the request and closes once the reply is out and the
    upload read. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
    `closeAllConnections`, `req.socket.destroy()`, `close()` waiting. No keep-alive: a connection is never idle.
-   The socket alone ends it, and only it knows whether it lives: `req.destroy()`, `res.destroy()` and a client that
-   leaves destroy it, also after the response closed; response and request follow from its close. Its error is
+   The socket alone ends it, and only it knows whether it lives: `req.destroy()`, `res.destroy()` before the response
+   closed, and a client that leaves destroy it; response and request follow from its close. The upload's pump tells it
+   the end of the upload, read by the program or not; an answered upload that stalls ends by `keepAliveTimeout`, as in
+   Node. Acceptance: `server.close()` finishes wherever Node's does (`http/server-close-matrix`). Its error is
    `'clientError'`. Raw bytes written before a response starts are the reply (that handler's documented use); after
    it, a raw write throws, except in a `'clientError'` handler, where it breaks the reply and the connection closes.
    `net.Server` and upgraded sockets go through the same `openConnection` and `emitConnection`.

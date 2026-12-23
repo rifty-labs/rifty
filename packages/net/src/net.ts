@@ -490,6 +490,10 @@ function defineServer(): ServerConstructor {
       socket.once('finish', settle);
       socket.once('close', settle);
     });
+    const answer = (result: Response | Uint8Array[]): Response => {
+      peerEOF(socket);
+      return Array.isArray(result) ? framedReply(result) : result;
+    };
     try {
       await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
       // Feed raw request bytes through the socket for the HTTP server to parse.
@@ -497,7 +501,10 @@ function defineServer(): ServerConstructor {
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
       let body: Uint8Array;
       try {
-        body = new Uint8Array(await request.arrayBuffer());
+        // A socket that is done waits for no upload.
+        const upload = await Promise.race([request.arrayBuffer(), response]);
+        if (!(upload instanceof ArrayBuffer)) return answer(upload);
+        body = new Uint8Array(upload);
       } catch (err) {
         // The client left in the middle of its upload.
         peerEOF(socket);
@@ -511,9 +518,7 @@ function defineServer(): ServerConstructor {
       const left = (): void => peerEOF(socket);
       if (request.signal.aborted) left();
       else request.signal.addEventListener('abort', left, { once: true });
-      const result = await response;
-      peerEOF(socket);
-      return Array.isArray(result) ? framedReply(result) : result;
+      return answer(await response);
     } finally {
       connection.close();
     }
