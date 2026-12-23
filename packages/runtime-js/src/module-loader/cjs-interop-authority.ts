@@ -2,7 +2,7 @@ import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
-import type { ModuleRecord, ModuleRegistry } from './registry.ts';
+import { type ModuleRecord, type ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 
 // Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
@@ -29,8 +29,8 @@ export interface CjsInteropAuthority {
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   importJob(id: string): Promise<NamespaceBox> | undefined;
   importBuiltin(id: string): Promise<NamespaceBox>;
-  importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox>;
-  loadSyncForImport(resolved: ResolvedModule, execute: () => void): Record<string, unknown>;
+  importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox>;
+  loadSyncForImport(resolved: ResolvedModule, execute: () => unknown): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   invalidate(id?: string): void;
   /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
@@ -161,16 +161,29 @@ export function createCjsInteropAuthority(options: {
     return promise;
   }
 
-  function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
-    execute();
-    const record = cjsRecord(resolved.id);
+  function loadedNamespace(
+    resolved: ResolvedModule,
+    execute: () => unknown,
+  ): Record<string, unknown> {
+    const exports = execute() as Record<string, unknown>;
+    let record = cjsRecord(resolved.id);
+    if (
+      record?.state === 'loaded' &&
+      record.kind !== 'esm' &&
+      !Object.is(record.exports, exports)
+    ) {
+      // A guest dropped the loading module from `require.cache` and required the file again.
+      record = createModuleRecord(resolved.id, resolved.kind);
+      record.exports = exports;
+      record.state = 'loaded';
+    }
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
     return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
   }
 
-  function importCjs(resolved: ResolvedModule, execute: () => void): Promise<NamespaceBox> {
+  function importCjs(resolved: ResolvedModule, execute: () => unknown): Promise<NamespaceBox> {
     const cachedJob = importJobs.get(resolved.id);
     if (cachedJob) return cachedJob.promise;
 
@@ -227,7 +240,7 @@ export function createCjsInteropAuthority(options: {
 
   function loadSyncForImport(
     resolved: ResolvedModule,
-    execute: () => void,
+    execute: () => unknown,
   ): Record<string, unknown> {
     if (resolved.kind === 'builtin') {
       const outer = loadBuiltin(resolved.id);

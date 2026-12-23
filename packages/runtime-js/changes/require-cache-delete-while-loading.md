@@ -1,0 +1,1 @@
+- `delete require.cache[file]` works while that file is still loading: the next `require` runs it again, as in Node. `unrs-resolver` (jest's resolver) reloads itself this way after installing its binding.

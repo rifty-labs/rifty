@@ -1,0 +1,113 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/**
+ * `delete require.cache[file]` of a module that is still loading: the next require runs the file
+ * again, and the first run keeps its own module object.
+ */
+export default {
+  setup: {
+    files: {
+      'self.cjs': `
+        globalThis.selfRuns = (globalThis.selfRuns ?? 0) + 1;
+        const run = globalThis.selfRuns;
+        if (run === 1) {
+          delete require.cache[__filename];
+          const inner = require('./self.cjs');
+          module.exports = ['outer', inner, require('./self.cjs') === inner, module.loaded];
+          exports.current = require.cache[__filename] === module;
+        } else module.exports = { inner: run };
+      `,
+      // The other file of a cycle deletes the one that waits for it.
+      'cycle-a.js': `
+        globalThis.aRuns = (globalThis.aRuns ?? 0) + 1;
+        exports.run = globalThis.aRuns;
+        exports.partial = true;
+        exports.b = require('./cycle-b.js');
+        exports.done = true;
+      `,
+      'cycle-b.js': `
+        const id = require.resolve('./cycle-a.js');
+        const before = require('./cycle-a.js');
+        const seen = Object.keys(before).join();
+        delete require.cache[id];
+        const again = require('./cycle-a.js');
+        module.exports = { seen, same: again === before, run: again.run, keys: Object.keys(again).join() };
+      `,
+      'plain.js': `
+        globalThis.plainRuns = (globalThis.plainRuns ?? 0) + 1;
+        module.exports = { run: globalThis.plainRuns };
+      `,
+      // Deleted while loading, required only after.
+      'later.js': `
+        globalThis.laterRuns = (globalThis.laterRuns ?? 0) + 1;
+        delete require.cache[__filename];
+        exports.run = globalThis.laterRuns;
+      `,
+      'throws.js': `
+        globalThis.throwRuns = (globalThis.throwRuns ?? 0) + 1;
+        exports.run = globalThis.throwRuns;
+        if (exports.run === 1) {
+          delete require.cache[__filename];
+          console.log('inner', require('./throws.js').run);
+          throw new Error('outer failed');
+        }
+      `,
+      'imported.cjs': `
+        globalThis.importedRuns = (globalThis.importedRuns ?? 0) + 1;
+        exports.run = globalThis.importedRuns;
+        if (exports.run === 1) {
+          delete require.cache[__filename];
+          exports.inner = require('./imported.cjs').run;
+        }
+      `,
+      'static.mjs': `
+        import first, { run } from './static.cjs';
+        export default [first, run];
+      `,
+      'static.cjs': `
+        globalThis.staticRuns = (globalThis.staticRuns ?? 0) + 1;
+        exports.run = globalThis.staticRuns;
+        if (exports.run === 1) {
+          delete require.cache[__filename];
+          exports.inner = require('./static.cjs').run;
+        }
+      `,
+      'required.cjs': `
+        globalThis.requiredRuns = (globalThis.requiredRuns ?? 0) + 1;
+        exports.run = globalThis.requiredRuns;
+        if (exports.run === 1) {
+          delete require.cache[__filename];
+          require('./required.cjs');
+        }
+      `,
+    },
+  },
+  code: `
+    const text = (value) => JSON.stringify(value);
+    const own = (name) => require.cache[require.resolve(name)];
+
+    console.log('self', text(require('./self.cjs')), text(require('./self.cjs')), globalThis.selfRuns);
+    console.log('self', own('./self.cjs').loaded, own('./self.cjs').parent.exports[0]);
+
+    console.log('cycle', text(require('./cycle-a.js')), globalThis.aRuns);
+    console.log('cycle', text(require('./cycle-a.js')), globalThis.aRuns);
+
+    const plain = require('./plain.js');
+    delete require.cache[require.resolve('./plain.js')];
+    const reloaded = require('./plain.js');
+    console.log('after', plain.run, reloaded.run, reloaded === require('./plain.js'));
+
+    console.log('later', require('./later.js').run, own('./later.js'), require('./later.js').run);
+
+    try { require('./throws.js'); } catch (error) { console.log(error.message); }
+    console.log('throws', own('./throws.js'), require('./throws.js').run);
+
+    (async () => {
+      const first = await import('./imported.cjs');
+      console.log('import', text(first.default), first.run, require('./imported.cjs').run);
+      console.log('import', (await import('./imported.cjs')) === first);
+      console.log('static', text((await import('./static.mjs')).default), require('./static.cjs').run);
+      console.log('require first', require('./required.cjs').run, (await import('./required.cjs')).run);
+    })();
+  `,
+} satisfies ParityCase;
