@@ -1,9 +1,9 @@
 /**
- * `npm uninstall` by the host's npm and by rifty's npm over one local registry: package.json,
- * package-lock.json, what is left in node_modules, and the host's `npm ci` over rifty's lock.
+ * `npm uninstall` by npm 11.21.3 and by rifty's npm over one local registry: package.json,
+ * package-lock.json, what is left in node_modules, and npm's `npm ci` over rifty's lock.
  */
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,8 +21,9 @@ import {
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
 import { createEddyServer } from '../../services/eddy/src/index.ts';
+import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
-// A row spawns the host's npm three times; each spawn has its own 30 s limit.
+// A row spawns npm three times; each spawn has its own 30 s limit.
 vi.setConfig({ testTimeout: 60_000 });
 
 type Published = Omit<Partial<VersionManifest>, 'dist'> & { name: string; version: string };
@@ -79,6 +80,10 @@ beforeAll(async () => {
   if (!address || typeof address === 'string') throw new Error('no registry address');
   origin = `http://127.0.0.1:${address.port}`;
   scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-uninstall-'));
+  // Not the host's: the npm in Node 24.16.0 is 11.13.0, and it takes `npm uninstall leaf@1`.
+  extractNpm(scratch);
+  await mkdir(join(scratch, 'bin'));
+  await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
 });
 
 afterAll(async () => {
@@ -96,7 +101,7 @@ function npm(cwd: string, line: string): Promise<{ ok: boolean; output: string }
         cwd,
         timeout: 30_000,
         env: {
-          PATH: process.env.PATH,
+          PATH: `${join(scratch, 'bin')}:${process.env.PATH}`,
           HOME: scratch,
           npm_config_registry: origin,
           npm_config_cache: join(scratch, 'cache'),

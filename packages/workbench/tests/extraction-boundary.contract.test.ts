@@ -407,7 +407,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
     // 206 → 207: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
-    expect(packageProductionFiles).toHaveLength(207);
+    // 207 → 208: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json and the lock.
+    expect(packageProductionFiles).toHaveLength(208);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
