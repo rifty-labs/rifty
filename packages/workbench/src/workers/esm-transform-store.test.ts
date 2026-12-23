@@ -19,6 +19,7 @@ import {
   installProjectEsmTransformStore,
 } from './owner-esm-transform-store.ts';
 import type {
+  ChildReply,
   EntryOutcome,
   StoreChildData,
 } from './test-fixtures/esm-transform-store.test.child.ts';
@@ -30,13 +31,17 @@ afterEach(async () => {
   live.clear();
 });
 
-function child(data: StoreChildData): Promise<EntryOutcome[]> {
+function run(data: StoreChildData): Promise<ChildReply> {
   const worker = new Worker(HELPER, { execArgv: ['--import', 'tsx'], workerData: data });
   live.add(worker);
   return new Promise((resolve, reject) => {
     worker.once('message', resolve);
     worker.once('error', reject);
   });
+}
+
+async function child(data: StoreChildData): Promise<readonly EntryOutcome[]> {
+  return (await run(data)).outcomes;
 }
 
 /** Above the 64 KiB floor; every observable this PR could change, in `report`. */
@@ -72,7 +77,8 @@ function at(root: string, files: Record<string, string>): Record<string, string>
 /** The production store, its reads and writes counted at its one writer and one reader. */
 function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
   const dispatcher = new SyncRpcDispatcher();
-  const counts = { hits: 0, misses: 0, admits: 0, keys: [] as string[] };
+  // `served`: records the children's clients handed their loaders.
+  const counts = { hits: 0, misses: 0, admits: 0, served: 0, keys: [] as string[] };
   const counted: OwnerEsmTransformStore = {
     admit(key, record) {
       counts.admits++;
@@ -98,11 +104,13 @@ function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
       close?.();
       close = undefined;
     },
-    async child(data: Omit<StoreChildData, 'sab'>): Promise<EntryOutcome[]> {
+    async child(data: Omit<StoreChildData, 'sab'>): Promise<readonly EntryOutcome[]> {
       const { sab, ring } = createSabRing();
       dispatcher.attach(ring);
       try {
-        return await child({ ...data, sab });
+        const reply = await run({ ...data, sab });
+        counts.served += reply.served;
+        return reply.outcomes;
       } finally {
         dispatcher.detach(ring);
       }
@@ -121,8 +129,8 @@ describe('ESM transform store (ADR-0631)', () => {
     expect(await o.child(data)).toEqual(main);
     expect(o.counts).toMatchObject({ hits: 0, misses: 1, admits: 1 });
     expect(await o.child(data)).toEqual(main);
-    // The hit: the plan came back and no transform made a new one to offer.
-    expect(o.counts).toMatchObject({ hits: 1, misses: 1, admits: 1 });
+    // The hit: the plan reached the loader and no transform made a new one to offer.
+    expect(o.counts).toMatchObject({ hits: 1, misses: 1, admits: 1, served: 1 });
   }, 60_000);
 
   it('a module that fails to transform throws as main, every time; nothing is stored', async () => {

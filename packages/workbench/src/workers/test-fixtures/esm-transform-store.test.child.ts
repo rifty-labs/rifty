@@ -24,6 +24,12 @@ export type EntryOutcome =
   | { readonly report: unknown }
   | { readonly message: string; readonly frames: readonly string[] };
 
+/** The child's message: its outcomes, and how many records its store client handed the loader. */
+export interface ChildReply {
+  readonly outcomes: readonly EntryOutcome[];
+  readonly served: number;
+}
+
 const data = workerData as StoreChildData;
 const scope = globalThis as unknown as Record<string, unknown>;
 scope.WorkerGlobalScope = function WorkerGlobalScope() {};
@@ -35,6 +41,7 @@ vfs.loadFixture(data.files);
 for (const path of Object.keys(data.files)) vfs.lutimesSync(path, 1e12, 1e12);
 const layout = createGuestLayout(data.publicRoot ?? '/home/project', '/owner/project', true);
 let esmTransformStore: ReturnType<typeof createEsmTransformStoreClient> | undefined;
+let served = 0;
 if (data.sab !== undefined) {
   const client = new SyncRpcClient(SabRing.attach(data.sab));
   esmTransformStore = createEsmTransformStoreClient({
@@ -43,6 +50,16 @@ if (data.sab !== undefined) {
     admits: (id) => guestCanWrite(layout, id),
     ...(data.codeId === undefined ? {} : { codeId: data.codeId }),
   });
+  // Records the client handed the loader: with no put after them, they rendered without a transform.
+  const counted = esmTransformStore;
+  esmTransformStore = {
+    get(id, source, mark) {
+      const record = counted.get(id, source, mark);
+      if (record !== undefined) served++;
+      return record;
+    },
+    put: (id, source, mark, record) => counted.put(id, source, mark, record),
+  };
   const barrier = data.putBarrier;
   if (barrier !== undefined) {
     // Holds the put, not the client: every party's get has answered before any put lands.
@@ -87,4 +104,4 @@ for (const entry of data.entries) {
     });
   }
 }
-parentPort?.postMessage(outcomes);
+parentPort?.postMessage({ outcomes, served } satisfies ChildReply);
