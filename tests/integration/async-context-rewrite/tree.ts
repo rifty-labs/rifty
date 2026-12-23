@@ -53,12 +53,13 @@ function statements(list: readonly Tree[]): Tree[] {
   return held ? [...kept.slice(0, state), ...statements(held)] : kept;
 }
 
-function plain(node: Tree): Tree {
+/** `sequence`: the source has one here, so its `(0, await x)` is its own. */
+function plain(node: Tree, sequence = false): Tree {
   const operand = wrapped(node);
-  if (operand) return plain(operand[1]);
+  if (operand) return plain(operand[1], sequence);
   if (node.type === 'CallExpression' && helper(field(node, 'callee')) === 'i')
-    return plain((node.arguments as Tree[])[0] as Tree);
-  if (node.type === 'SequenceExpression') {
+    return plain((node.arguments as Tree[])[0] as Tree, sequence);
+  if (node.type === 'SequenceExpression' && !sequence) {
     const [zero, value, more] = node.expressions as Tree[];
     if (!more && zero?.value === 0 && wrapped(value as Tree)?.[0] === 'a')
       return plain(value as Tree);
@@ -102,9 +103,7 @@ function difference(a: unknown, b: unknown, at: string): string | undefined {
     return undefined;
   }
   if (isTree(a) && isTree(b)) {
-    // `(0, await x)` of the source's own.
-    const own = a.type === 'SequenceExpression' && b.type === 'SequenceExpression';
-    const [left, right] = own ? [a, b] : [plain(a), plain(b)];
+    const [left, right] = [plain(a, true), plain(b, a.type === 'SequenceExpression')];
     if (left.type !== right.type) return `${at}: ${left.type} and ${right.type}`;
     for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
       if (key === 'start' || key === 'end') continue;

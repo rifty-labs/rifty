@@ -4,7 +4,7 @@
  */
 const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
-const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª';
+const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
 const LEAVE = '\\}finally\\{ªc\\.x\\}';
 const STATE = 'const ªc=new ª\\.[sg];try\\{';
@@ -27,7 +27,6 @@ const INSERTED = new RegExp(
     LEAVE,
     `;?${STATE}\\/\\*ª\\*\\/`,
     '\\{\\/\\*ª\\*\\/(?:try(?:\\{\\/\\*ª\\*\\/)?)?',
-    '\\/\\*ª\\*\\/;',
     'ª\\.t\\((PromisePrototypeThen)\\)',
   ]
     .join('|')

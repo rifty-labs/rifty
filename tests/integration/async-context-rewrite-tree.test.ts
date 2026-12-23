@@ -14,6 +14,8 @@ describe('the tree of a rewritten text', () => {
     '(async () => { { await using a = b; f(a); } l: for await (const x of y) continue l; })()',
     '(async function* () { yield\n[1].map(f); const a = yield\n(f)(); return yield\n+1 })()',
     'async (a) => ({ a: await a })',
+    '(async function* () { return 0, yield })()',
+    'async () => (0, await 1)',
   ])('is that of its source: %s', (source) => {
     expect(rewritten(source)).not.toBe(source);
     expect(treeDifference(source, rewritten(source), options)).toBeUndefined();

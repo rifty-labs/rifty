@@ -22,6 +22,7 @@ const c: ParityCase = {
     })()));
     show('text', async () => String(async function* () { if (1) yield
       [1].map(String) }));
+    show('text of its own', async () => String(function () { return '/*ª*/;'; }));
     show('yield, an array below', () => all((async function* () {
       yield
       [1, 2].forEach((n) => console.log('below', n))
