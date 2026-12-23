@@ -35,6 +35,8 @@ over docs/backlog, traps.md, ADR README §Declined — no match.
 
 Keep ADR-0023's byte-identical skip (declare BOM/format divergence, dated
 ADR-0023 line per `DEC-2`) or follow npm's always-save (drop mtime promise)?
-Open: other npm save normalisations the skip also preserves (indent, EOL, key
-order) — not probed. Owner npm-client; trigger: a claimed project whose
+Indent and EOL (npm 11.21.3, probed 2026-12-23): npm writes the lock with those of
+`package.json` and a final newline, and keeps them in `package.json` itself. rifty
+rewrites both files with two spaces and `\n`, the lock without a final newline, so a
+tab or CRLF project gets a whole-file diff from `npm install <name>`. Open: key order. Owner npm-client; trigger: a claimed project whose
 lockfile carries a BOM or non-npm formatting.

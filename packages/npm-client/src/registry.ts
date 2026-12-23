@@ -35,6 +35,7 @@ export interface VersionManifest {
   funding?: unknown;
   deprecated?: unknown;
   libc?: unknown;
+  bundleDependencies?: readonly string[];
   scripts?: Record<string, string>;
   bin?: PackageBin;
   /**

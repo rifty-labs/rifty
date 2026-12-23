@@ -53,6 +53,13 @@ export const SITES = [
     },
   },
   {
+    file: 'packages/runtime-js/src/node-crypto/load.ts',
+    site: 'sign / verify callbacks',
+    node: 'SignJob on the pool',
+    gates: 1,
+    unreachable: 'no keys or signatures on the isolate host (ADR-0630); browser hosts only',
+  },
+  {
     file: 'packages/runtime-js/src/builtins/util.ts',
     site: 'callbackify callbacks',
     node: 'process.nextTick from the promise’s reaction',

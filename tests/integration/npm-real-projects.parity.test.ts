@@ -86,6 +86,19 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { plain: '^1.0.0', peered: '1.0.0' },
     bundleDependencies: ['plain'],
   } as Published,
+  {
+    name: 'bundler',
+    version: '2.0.0',
+    dependencies: { plain: '^1.0.0', peered: '1.0.0' },
+    bundleDependencies: ['plain'],
+  } as Published,
+  // eslint-config-next beside eslint 10: npm leaves the peer of its plugins out of range.
+  {
+    name: 'config',
+    version: '1.0.0',
+    peerDependencies: { peered: '>=1.0.0' },
+    dependencies: { 'peered-dom': '1.0.0' },
+  },
   { name: 'loose', version: '1.0.0', dependencies: { plain: '^1.0.0' } },
   { name: 'loose-peer', version: '1.0.0', peerDependencies: { plain: '^1.0.0' } },
   { name: 'middle', version: '1.0.0', dependencies: { 'maybe-peer': '1.0.0' } },
@@ -924,6 +937,21 @@ const MOVED_ON: readonly (readonly [string, object, object])[] = [
     { dependencies: { 'loose-peer': one, plain: '1.1.0' } },
   ],
   [
+    'an install beside a peer npm left out of its range',
+    { dependencies: { config: one, peered: '2.0.0' } },
+    { dependencies: { config: one, peered: '2.0.0', scripted: one } },
+  ],
+  [
+    'a version came to package.json',
+    { version: undefined, dependencies: { plain: one } },
+    { version: '1.2.0', dependencies: { plain: one } },
+  ],
+  [
+    'the version left package.json',
+    { dependencies: { plain: one } },
+    { version: undefined, dependencies: { plain: one } },
+  ],
+  [
     'an upgrade of a package others depend on',
     { dependencies: { loose: one, plain: one } },
     { dependencies: { loose: one, plain: '1.1.0' } },
@@ -943,14 +971,83 @@ it.each(MOVED_ON)(
     const ours = await rifty(files, 'npm install --ignore-scripts');
     expect(ours.ok, ours.output).toBe(true);
     expect(ours.installed).toEqual(node.installed);
-    expect(JSON.parse(ours.lock as string).packages).toEqual(
-      JSON.parse(node.lock as string).packages,
-    );
+    expect(JSON.parse(ours.lock as string)).toEqual(JSON.parse(node.lock as string));
     const again = await rifty(
       { ...files, 'package-lock.json': ours.lock as string },
       'npm ci --ignore-scripts',
     );
     expect(again.ok, again.output).toBe(true);
+  },
+);
+
+it('a lock where npm left a peer out of its range replays as written', async () => {
+  const packageJson = manifest({ dependencies: { config: one, peered: '2.0.0' } });
+  const { lock } = await npm({ 'package.json': packageJson }, 'npm install');
+  const files = { 'package.json': packageJson, 'package-lock.json': lock as string };
+  for (const line of ['npm ci', 'npm install']) {
+    const node = await npm(files, line);
+    const ours = await rifty(files, line);
+    expect(node.ok, node.output).toBe(true);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(node.installed);
+    expect(node.lock).toBe(lock);
+    expect(ours.lock).toBe(lock);
+  }
+});
+
+it('npm ci: refuses a lock whose own dependency edge names another version', async () => {
+  const base = await locked({ dependencies: { loose: one, plain: one } });
+  const lock = JSON.parse(base['package-lock.json']);
+  lock.packages['node_modules/loose'].dependencies.plain = '1.1.0';
+  const files = { ...base, 'package-lock.json': JSON.stringify(lock) };
+  for (const run of [npm, rifty]) {
+    const outcome = await run(files, 'npm ci');
+    expect(outcome.ok, outcome.output).toBe(false);
+    expect(outcome.output).toMatch(/(?:Missing|Invalid): /);
+    expect(outcome.installed).toEqual(['node_modules/stale']);
+  }
+});
+
+it('an upgraded package that bundles another installs over its old bundled entries', async () => {
+  // Tailwind 4: @tailwindcss/oxide-wasm32-wasi bundles tslib.
+  const before = { 'package.json': manifest({ dependencies: { bundler: one } }) };
+  const { lock } = await npm(before, 'npm install');
+  const files = { ...before, 'package-lock.json': lock as string };
+  const node = await npm(files, 'npm install bundler@2');
+  const ours = await rifty(files, 'npm install bundler@2');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(JSON.parse(ours.lock as string).packages).toEqual(
+    JSON.parse(node.lock as string).packages,
+  );
+});
+
+it.each([
+  ['esbuild', '0.28.0'],
+  ['sass-embedded', '1.100.0'],
+])(
+  "a new %s has npm's record in the lock: real npm ci names what is missing",
+  async (name, version) => {
+    const before = manifest({ dependencies: { plain: one } });
+    const { lock } = await npm({ 'package.json': before }, 'npm install');
+    const files = {
+      'package.json': manifest({ dependencies: { plain: one, [name]: version } }),
+      'package-lock.json': lock as string,
+    };
+    const path = `node_modules/${name}`;
+    const node = await npm(files, 'npm install --ignore-scripts');
+    const ours = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    const written = JSON.parse(ours.lock as string);
+    expect(written.packages[path]).toEqual(JSON.parse(node.lock as string).packages[path]);
+    expect(written.rifty.packages[path]).toHaveProperty('riftyShadowRecipe');
+    const project = { ...files, 'package-lock.json': ours.lock as string };
+    // TODO(backlog: npm-client/lock-differs-from-npm-after-a-change) — npm's lock has them.
+    const real = await npm(project, 'npm ci --ignore-scripts');
+    expect(real.ok).toBe(false);
+    expect(real.output).toMatch(/Missing: \S+ from lock file/);
+    const again = await rifty(project, 'npm ci --ignore-scripts', {}, undefined, 'coi');
+    expect(again.ok, again.output).toBe(true);
+    expect(again.lock).toBe(ours.lock);
   },
 );
 
@@ -1096,8 +1193,14 @@ it("npm install with Eddy configured keeps npm's lock of a bcrypt project", asyn
     const node = await npm(moved, 'npm install --ignore-scripts');
     const again = await rifty(moved, 'npm install', {}, url);
     expect(again.ok, again.output).toBe(true);
-    expect(Object.keys(JSON.parse(again.lock as string).packages)).toEqual(
-      Object.keys(JSON.parse(node.lock as string).packages),
+    // Eddy sends no license, engines or funding of the packages it resolved.
+    const facts = (written: string | null) =>
+      Object.entries(JSON.parse(written as string).packages as LockPackages).map(
+        ([path, { license: _l, engines: _e, funding: _f, ...entry }]) => [path, entry],
+      );
+    expect(facts(again.lock)).toEqual(facts(node.lock));
+    expect(JSON.parse(again.lock as string).packages['node_modules/bcrypt']).toEqual(
+      JSON.parse(lock as string).packages['node_modules/bcrypt'],
     );
   } finally {
     await eddy.close();
@@ -1117,6 +1220,24 @@ it('npm ci after a recipe package left package.json keeps a lock the next instal
   const again = await rifty(files, 'npm install', {}, undefined, 'coi');
   expect(again.ok, again.output).toBe(true);
   expect(JSON.parse(again.lock as string).packages).toEqual({ '': { version: '1.0.0' } });
+});
+
+it('npm ci of another tier keeps no recipe mark whose trace it dropped', async () => {
+  const go = (files: Files, line: string, tier: InstallOptions['runtimeTier']) =>
+    rifty(files, line, {}, undefined, tier);
+  const dependencies = { esbuild: '0.28.0', lightningcss: '1.32.0' };
+  const before = { 'package.json': manifest({ dependencies }) };
+  const { lock } = await go(before, 'npm install --ignore-scripts', 'no-coi');
+  const files = {
+    'package.json': manifest({ dependencies: { esbuild: '0.28.0' } }),
+    'package-lock.json': lock as string,
+  };
+  const ci = await go(files, 'npm ci --ignore-scripts', 'coi');
+  expect(ci.ok, ci.output).toBe(true);
+  for (const line of ['npm ci --ignore-scripts', 'npm install --ignore-scripts']) {
+    const again = await go({ ...files, 'package-lock.json': ci.lock as string }, line, 'coi');
+    expect(again.ok, again.output).toBe(true);
+  }
 });
 
 it.each(['coi', 'no-coi'] as const)(

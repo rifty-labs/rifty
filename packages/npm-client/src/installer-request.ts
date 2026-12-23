@@ -15,7 +15,8 @@ import type { OverrideMap } from './overrides.ts';
 
 export interface NormalizedInstallRequest {
   readonly rootName: string;
-  readonly rootVersion: string;
+  /** Absent when neither the caller nor package.json names one. */
+  readonly rootVersion: string | undefined;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
   readonly rootLockfileDependencyMaps: RootLockfileDependencyMaps;
@@ -62,7 +63,7 @@ export async function normalizeInstallArgs(
       opts.ignoreScripts === true || opts.uninstall === true,
     );
     rootName = rootName ?? manifest.name ?? 'root';
-    normalizedRootVersion = normalizedRootVersion ?? manifest.version ?? '0.0.0';
+    normalizedRootVersion = normalizedRootVersion ?? manifest.version;
     const rootDependencies = { ...manifest.dependencies };
     rootLockfileDependencyMaps = {
       dependencies: rootDependencies,
@@ -87,7 +88,6 @@ export async function normalizeInstallArgs(
     optionalDependencies: { ...optionalDependencies },
   };
   rootName ??= 'root';
-  normalizedRootVersion ??= '0.0.0';
   assertRegistryDependencySpecs(dependencies, optionalDependencies);
   assertRegistryOverrideTargets(opts.overrides);
   return {

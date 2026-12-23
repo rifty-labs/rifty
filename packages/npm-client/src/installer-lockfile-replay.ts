@@ -1,6 +1,8 @@
 import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';
+import { hasInstallScript, requiredDependencyEdges } from './installer-request.ts';
 import { withRecipePackages } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, RootLockfileDependencyMaps } from './linker.ts';
+import { normalizePackageBin } from './package-bin.ts';
 import type { VersionManifest } from './registry.ts';
 import { matchesRange } from './semver.ts';
 
@@ -98,13 +100,13 @@ export function assertLockfileReplayCoverage(
  * only where this install resolved a package anew or removed its last parent; what a recipe
  * installs beside or instead of it goes to `rifty.packages`. `installed` is the lock of what is in
  * `node_modules`; at `coveredPaths` that is a substitute for the package `source` pins. `npm ci`
- * (`frozen`) only adds a recipe `source` does not name.
+ * (`frozen`) only adds a recipe `source` does not name. `version` is package.json's.
  */
 export function updateSourceLockfile(
   source: Lockfile,
   installed: Lockfile,
   coveredPaths: ReadonlySet<string>,
-  frozen: boolean,
+  { frozen, version }: { readonly frozen: boolean; readonly version: string | undefined },
   manifestOf: (name: string, version: string) => VersionManifest | undefined,
 ): Lockfile {
   const recorded = withRecipePackages(source).packages;
@@ -114,12 +116,16 @@ export function updateSourceLockfile(
 
   const packages = { ...source.packages };
   const own: Lockfile['packages'] = {};
-  // npm records no version for a project that has none.
-  const version = source.version && installed.version;
+  const recordedVersion = source.packages['']?.version ?? NO_VERSION;
   const root = { ...NO_EDGES, ...installed.packages[''], version };
   const rootChanged =
-    version !== source.version || !lockfileRootMatchesRequest(source, installed.packages['']!);
-  if (!frozen && rootChanged) packages[''] = { ...source.packages[''], ...root };
+    recordedVersion !== (version ?? NO_VERSION) ||
+    !lockfileRootMatchesRequest(source, installed.packages['']!);
+  if (!frozen && rootChanged)
+    packages[''] = { ...NPM_HEAD, ...source.packages[''], ...root } as LockfileEntry;
+  // A lock rifty wrote from scratch marks recipes in `packages`: a mark goes with its trace fact.
+  for (const [path, entry] of Object.entries(source.packages))
+    if (entry.riftyShadowRecipe && !installed.packages[path]) delete packages[path];
   for (const [path, entry] of Object.entries(installed.packages)) {
     const before = source.packages[path];
     const covered = coveredPaths.has(path);
@@ -139,9 +145,16 @@ export function updateSourceLockfile(
         own[path] = entry;
       continue;
     }
+    const packageName = entry.name ?? lockfilePathBareName(path);
+    const manifest = manifestOf(packageName, entry.version);
+    if (manifest && entry.riftyShadowRecipe) {
+      own[path] = entry;
+      packages[path] = withNpmFacts(npmEntry(packageName, manifest), manifest);
+      continue;
+    }
     packages[path] = withNpmFacts(
       entry,
-      manifestOf(entry.name ?? lockfilePathBareName(path), entry.version) ??
+      manifest ??
         // A package that only moved keeps what npm recorded of it.
         (Object.values(source.packages).find(
           ({ resolved }) => resolved && resolved === entry.resolved,
@@ -162,7 +175,7 @@ export function updateSourceLockfile(
     [...reachable].some((path) => packages[path] !== source.packages[path]);
   for (const [path, entry] of Object.entries(installed.packages)) {
     if (!(path in packages) || reachable.has(path)) continue;
-    // A lock an earlier rifty wrote has it here until the lock changes.
+    // A lock rifty wrote from scratch has it here until the lock changes.
     if (path in source.packages && !changed) continue;
     own[path] = entry;
     delete packages[path];
@@ -192,7 +205,10 @@ export function updateSourceLockfile(
     };
   }
   const sorted = Object.entries(packages).sort(([a], [b]) => a.localeCompare(b, 'en'));
-  return asWritten({ ...source, packages: Object.fromEntries(sorted), version, rifty });
+  // npm leaves the lock's own version when package.json drops its.
+  const head = frozen ? {} : { version: version ?? source.version };
+  const written = { ...source, ...head, packages: Object.fromEntries(sorted), rifty };
+  return asWritten({ ...NPM_HEAD, ...written });
 }
 
 /** A field set to `undefined` above is an absent one. */
@@ -210,20 +226,44 @@ function samePackage(before: LockfileEntry, entry: LockfileEntry): boolean {
   );
 }
 
+/** npm's entry of a package a recipe replaced here. */
+function npmEntry(name: string, manifest: VersionManifest): LockfileEntry {
+  const { version, dist, optionalDependencies, cpu, os } = manifest;
+  return {
+    version,
+    resolved: dist.tarball,
+    integrity: dist.integrity,
+    dependencies: requiredDependencyEdges(manifest.dependencies, optionalDependencies),
+    optionalDependencies,
+    peerDependencies: manifest.peerDependencies,
+    peerDependenciesMeta: manifest.peerDependenciesMeta,
+    bin: normalizePackageBin(name, manifest.bin),
+    ...(hasInstallScript(manifest.scripts) ? { hasInstallScript: true } : {}),
+    cpu,
+    os,
+  } as LockfileEntry;
+}
+
 /** What npm records of a package beside the facts rifty resolves by. */
 function withNpmFacts(
   entry: LockfileEntry,
   manifest: Partial<VersionManifest> | undefined,
 ): LockfileEntry {
-  const { license, engines, deprecated, libc } = manifest ?? {};
+  const { license, engines, deprecated, libc, bundleDependencies } = manifest ?? {};
   const funding =
     typeof manifest?.funding === 'string' ? { url: manifest.funding } : manifest?.funding;
   const dependencies = Object.keys(entry.dependencies ?? {}).length
     ? entry.dependencies
     : undefined;
   const facts = { license, engines, deprecated, libc, funding };
-  return { ...entry, ...facts, dependencies };
+  return { ...entry, ...facts, bundleDependencies, dependencies } as LockfileEntry;
 }
+
+/** What rifty writes in a new lock for a project without a version. */
+const NO_VERSION = '0.0.0';
+
+/** The fields npm writes first. */
+const NPM_HEAD = { name: undefined, version: undefined };
 
 const NO_EDGES = {
   dependencies: undefined,

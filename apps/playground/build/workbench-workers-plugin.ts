@@ -132,12 +132,14 @@ export function workbenchWorkersPlugin(): Plugin {
         });
       }
       // `tools/publishing/workbench-kernel-asset.ts` resolves `./quickjs.wasm` next to `kernel-worker-*.js`.
-      const quickjsWasm = await readFile(built.wasmSources['quickjs.wasm']);
-      this.emitFile({
-        type: 'asset',
-        fileName: posix.join(config.build.assetsDir, 'quickjs.wasm'),
-        source: quickjsWasm,
-      });
+      // runtime-js's `node-crypto/load.ts` resolves `./node-crypto.wasm` next to its own chunk.
+      for (const name of ['quickjs.wasm', 'node-crypto.wasm'] as const) {
+        this.emitFile({
+          type: 'asset',
+          fileName: posix.join(config.build.assetsDir, name),
+          source: await readFile(built.wasmSources[name]),
+        });
+      }
       // Drop Vite's orphan `emscripten-module-*.wasm` emitted before Rollup tree-shakes
       // the unused page-side QuickJS loader import, only when nothing in the bundle references it.
       const wasmPrefix = posix.join(config.build.assetsDir, 'emscripten-module-');

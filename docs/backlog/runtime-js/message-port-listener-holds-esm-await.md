@@ -33,6 +33,10 @@ no-COI every program keeps that hold (§7, `runtime-js/no-coi-suspended-evaluati
 `addEventListener('message')` never starts a web port (Node's NodeEventTarget does), so such an await
 hangs on both trees (Node prints).
 
+Also without an await (2026-12-23, no-COI `startBin`, PR #1019 review): a CommonJS bin that only
+`port1.onmessage` keeps alive (`port2.postMessage` from an unref'd timer) and that listens in it is
+reported ended, 0; Node serves.
+
 ## Next
 
 Count Node's listener ref per port (`'message'` listener added → ref + start, last removed /
