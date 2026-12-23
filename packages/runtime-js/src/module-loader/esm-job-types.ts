@@ -1,4 +1,3 @@
-import type { ImportOptions } from './cjs.ts';
 import type { TransformResult } from './esm-ast.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
@@ -42,7 +41,7 @@ export interface EsmEvaluationIterator {
 }
 
 export type EsmFactory = (
-  importer: (s: unknown, options?: ImportOptions) => Promise<Record<string, unknown>>,
+  importer: (s: unknown, options?: unknown) => Promise<Record<string, unknown>>,
   importStatic: (s: string) => Record<string, unknown>,
   slots: Record<string, unknown>,
   resolveStatic: (s: string) => Record<string, unknown>,

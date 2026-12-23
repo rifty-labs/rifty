@@ -21,3 +21,16 @@ await import('virtual:a').then(
   () => console.log('cached'),
   (e) => console.log(e.code, e.message.split('\n')[0]),
 );
+for (const options of [
+  5,
+  null,
+  { with: 5 },
+  { with: null },
+  { with: { type: 5 } },
+  { with: undefined },
+  {},
+])
+  await import('node:fs', options).then(
+    () => console.log('taken'),
+    (error) => console.log(error.name, error.message),
+  );
