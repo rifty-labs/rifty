@@ -13,6 +13,8 @@ import { type Page, expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 const KEYS = `${root}/packages/runtime-js/tests/fixtures/node-crypto/test/fixtures/keys`;
 const ASSET = '**/node-crypto.wasm';
+// Playwright shows and routes a worker's requests on Chromium only.
+const ROUTE_ONLY_CHROMIUM = 'route() does not see worker requests on this engine';
 
 const files = {
   'rsa.pem': readFileSync(`${KEYS}/rsa_private_2048.pem`, 'utf8'),
@@ -99,6 +101,7 @@ test.afterEach(({ page }) =>
 
 test('a program and its child sign and verify as Node; hashing alone reads no file', async ({
   page,
+  browserName,
 }) => {
   const requests = await openSandbox(page);
   expect(await run(page, 'node hash.cjs')).toMatchObject({
@@ -108,7 +111,7 @@ test('a program and its child sign and verify as Node; hashing alone reads no fi
   expect(requests).toEqual([]);
   const signed = await nodeStdout('sign.cjs');
   expect(await run(page, 'node sign.cjs')).toMatchObject({ exitCode: 0, stdout: signed });
-  expect(requests.length).toBe(1);
+  if (browserName === 'chromium') expect(requests.length).toBe(1);
   expect(await run(page, 'node parent.cjs')).toMatchObject({
     exitCode: 0,
     stdout: `${signed}child-close 0\n`,
@@ -117,7 +120,9 @@ test('a program and its child sign and verify as Node; hashing alone reads no fi
 
 test('a file the host does not serve fails the call by its URL; the next program reads again', async ({
   page,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
   await page.context().route(ASSET, (route) => route.fulfill({ status: 404, body: 'none' }));
   await openSandbox(page);
   const missing = await run(page, 'node missing.cjs');
