@@ -356,8 +356,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
 }
 
 /**
- * The client. No `accept` within `probeMs` and no realm holds the port's lock, or no longer does:
- * `refused`. A lost connection rejects, or errors the response's body.
+ * The client. No `accept` within `probeMs`, and the realm that held the port's lock at the request,
+ * if any, let go of it: `refused`. A lost connection rejects, or errors the response's body.
  */
 export async function requestSiblingRealm(
   port: number,
@@ -388,12 +388,19 @@ export async function requestSiblingRealm(
     });
     const abort = (): void => exchange.reset(signal.reason);
     signal.addEventListener('abort', abort);
+    // Asked for with the request: waits for the realm that holds the port now, not for one that binds
+    // it later and never hears this request.
+    const unowned = navigator.locks.request(
+      portName(port),
+      { mode: 'shared', signal: accepted.signal },
+      () => {},
+    );
+    unowned.catch(() => {}); // Accepted, or over, first.
     const probe = setTimeout(() => {
-      navigator.locks
-        .request(portName(port), { mode: 'shared', signal: accepted.signal }, () =>
-          exchange.reset(refused),
-        )
-        .catch(() => {}); // Accepted, or over, first.
+      unowned.then(
+        () => exchange.reset(refused),
+        () => {},
+      );
     }, probeMs);
     exchange.onAccept = probed;
     exchange.onHead = (head) => {

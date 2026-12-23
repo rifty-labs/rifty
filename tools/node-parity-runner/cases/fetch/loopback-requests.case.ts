@@ -133,6 +133,21 @@ const c: ParityCase = {
         body: new ReadableStream({ start(c) { c.enqueue(Buffer.from('s')); c.close(); } }),
       }));
       server.close();
+      // Below \`listen(0)\` and \`cases/http/dead-port.ts\`.
+      const fixed = 'http://localhost:10473';
+      for (const [name, get] of [
+        ['fetch', async () => (await fetch(fixed)).text()],
+        ['http.get', () => new Promise((resolve, reject) => {
+          http.get(fixed, (res) => {
+            let body = '';
+            res.on('data', (chunk) => { body += chunk; }).on('end', () => resolve(body));
+          }).on('error', reject);
+        })],
+      ])
+        await row(name + ' in the turn of listen()', async () => {
+          const next = http.createServer((req, res) => res.end('served')).listen(10473);
+          try { return await get(); } finally { await new Promise((resolve) => next.close(resolve)); }
+        });
     });
   `,
 };

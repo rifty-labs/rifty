@@ -4,6 +4,7 @@
  */
 import { type HttpExchange, type HttpExchangeRequest, isLoopbackUrl } from '@riftydev/io';
 import { requestSiblingRealm } from '../cross-realm/loopback.ts';
+import { claimWon } from '../cross-realm/port-claim.ts';
 import { dispatchToPort, isPortBound } from '../registry.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -28,7 +29,7 @@ export async function exchangeWithPort(
   request: HttpExchangeRequest,
 ): Promise<Response> {
   const { url, method, headers, body, signal } = request;
-  if (isPortBound(port)) {
+  if (isPortBound(port) || (await claimWon(port))) {
     const init: RequestInit & { duplex: 'half' } = {
       method,
       headers: headers as [string, string][],

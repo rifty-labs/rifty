@@ -50,6 +50,9 @@ flattened to an object, a server process's death unseen.
 - A refused connection takes the 500 ms probe (ADR-0180), where Node's is immediate. Silence alone
   refuses nothing: the owner holds a Web Lock while its port is bound, so a server busy in
   synchronous code (a build) for longer than the probe is waited for, as its backlog is in Node.
+  Only the holder at the time of the request: one that binds later never hears it.
+- A request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one from
+  another realm inside that 100 ms window is refused, where Node has bound already.
 - Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`
   (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`).
 

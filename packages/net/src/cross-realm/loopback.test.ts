@@ -74,6 +74,12 @@ describe('an exchange with a sibling realm', () => {
     });
   });
 
+  it('is refused by a port bound after the request was made', async () => {
+    const answer = send(6011);
+    setTimeout(() => serve(6011, async () => new Response('late')), 50);
+    await expect(answer).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
   it('knows a slow owner from none', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     teardowns.push(() => vi.useRealTimers());
