@@ -112,10 +112,7 @@ interface Watched {
   changed?(entry: ReadEntry): boolean;
 }
 
-type ProcessTimers = Pick<
-  SameRealmCallbacks['timers'],
-  'setInterval' | 'setTimeout' | 'clearInterval'
->;
+type ProcessTimers = Pick<SameRealmCallbacks['timers'], 'setInterval' | 'clearInterval'>;
 
 /**
  * One timer for all `fs.watch` watchers of a process with one interval. They compare the same
@@ -137,11 +134,11 @@ class WatchPoll {
     return poll;
   }
 
-  /** A same-realm child's own hold it alive and run its callbacks as its own. */
-  private readonly timers: ProcessTimers = sameRealmCallbacks()?.timers ?? (globalThis as never);
+  /** A same-realm child: its own timers hold it alive, its callbacks run as its own. */
+  private readonly owner = sameRealmCallbacks();
+  private readonly timers: ProcessTimers = this.owner?.timers ?? (globalThis as never);
   readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
-  private readonly undelivered: { watcher: FSWatcher; report: WatchReport }[] = [];
   private halfway = false;
 
   private constructor(
@@ -161,21 +158,29 @@ class WatchPoll {
     };
     if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
     for (const watcher of this.watchers) {
-      for (const report of watcher._watched?.take(entry) ?? [])
-        this.undelivered.push({ watcher, report });
+      const reports = watcher._watched?.take(entry) ?? [];
+      if (reports.length > 0) this.deliver(watcher, reports.values());
     }
-    this.deliver();
   }
 
-  /** After all are read, as inotify's: a listener that throws or closes a watcher takes no other's event. */
-  private deliver(): void {
-    try {
-      for (let next = this.undelivered.shift(); next; next = this.undelivered.shift()) {
-        if (this.watchers.has(next.watcher)) next.watcher.emit('change', ...next.report);
+  /**
+   * As inotify's, a callback for each watcher: its microtasks and its throw come before the next
+   * one's. One watcher's own events stay together, as a poll cannot tell their order; after a throw
+   * the rest follow.
+   */
+  private deliver(watcher: FSWatcher, reports: Iterable<WatchReport>): void {
+    const { owner } = this;
+    const emit = () => {
+      try {
+        for (const report of reports) {
+          if (this.watchers.has(watcher)) watcher.emit('change', ...report);
+        }
+      } catch (error) {
+        this.deliver(watcher, reports);
+        throw error;
       }
-    } finally {
-      if (this.undelivered.length > 0) this.timers.setTimeout(() => this.deliver(), 0);
-    }
+    };
+    setImmediate(owner ? () => owner.invoke(emit) : emit);
   }
 
   leave(watcher: FSWatcher): void {
@@ -190,8 +195,8 @@ class WatchPoll {
   /** The timer holds the realm while any watcher does (keepalive-counted by `installTimerGlobals`). */
   updateRef(): void {
     const timer = this.timer as { ref?: () => unknown; unref?: () => unknown };
-    if ([...this.watchers].some((watcher) => watcher._refed)) timer.ref?.();
-    else timer.unref?.();
+    for (const watcher of this.watchers) if (watcher._refed) return void timer.ref?.();
+    timer.unref?.();
   }
 }
 
