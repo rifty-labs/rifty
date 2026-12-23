@@ -35,9 +35,7 @@ Covered elsewhere: `path._makeLong` (`runtime-js/path-win32-namespace`),
 `util.MIMEType` (`runtime-js/util-surface-completions`); `cluster`/`sys`
 are loud stubs, `domain` a loud module miss. `@riftydev/net` rows: reviewer
 sweep in the `http` harness plus `git grep writeHeader packages/net/src`
-(empty). Not an alias gap: the whole crypto
-Diffie-Hellman/ECDH family (`createDiffieHellman`, `getDiffieHellman`,
-`createECDH`, …) reads `undefined` — noted on `runtime-js/crypto-sync-subset-expansion`.
+(empty).
 
 ## Next
 

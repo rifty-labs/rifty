@@ -27,7 +27,7 @@ const dir = join(root, 'test/parallel');
 
 describe("Node v24.16.0's test-crypto-*.js over the product", () => {
   const files = readdirSync(dir).sort();
-  it('has its 61 files', () => expect(files.length).toBe(61));
+  it('has its 81 files', () => expect(files.length).toBe(81));
   it.concurrent.each(files)('%s', { timeout: 120_000 }, async (file) => {
     const flags =
       /^\/\/ Flags: (.*)$/m.exec(readFileSync(join(dir, file), 'utf8'))?.[1]?.split(' ') ?? [];

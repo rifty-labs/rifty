@@ -5,8 +5,8 @@ Date: 2026-12-23
 
 > TL;DR: Node v24.16.0's `src/crypto/*.cc`, `deps/ncrypto`, `deps/openssl` and `lib/internal/crypto`
 > run unedited in the guest: the C++ as wasm over a small stand-in for V8's API, the JS beside it in
-> the same file. `node-crypto.wasm` (1.79 MB, 0.7 MB gzipped) is read synchronously by the first call
-> that needs it; a program that only hashes reads nothing. Browser hosts and the Node-hosted
+> the same file. `node-crypto.wasm` (1.81 MB, 0.7 MB gzipped) is read synchronously by the first call
+> that needs it; a program that only hashes by the five plain names reads nothing. Browser hosts and the Node-hosted
 > runtime; the isolate guest stays without (its own PR).
 
 ## Context
@@ -42,15 +42,16 @@ thousands of lines to re-derive), and Web Crypto for the callback forms (other e
    `libcrypto` but threads. Compiled in already: ciphers, scrypt, pbkdf2, hkdf, key generation,
    DH/ECDH, so the PRs that expose them change no binary code. Not compiled: TLS, X.509 objects,
    argon2, KEM, Web Crypto's AES/ChaCha jobs.
-2. **JS.** `lib/internal/crypto/{cipher,hashnames,hkdf,keygen,keys,pbkdf2,scrypt,sig,util}.js` through ADR-0580's conveyor, over
+2. **JS.** `lib/internal/crypto/{cipher,diffiehellman,hash,hashnames,hkdf,keygen,keys,pbkdf2,scrypt,sig,util}.js` through ADR-0580's conveyor, over
    rifty's `Buffer`, `Transform`, `inspect` and primordials: one identity with the program's.
-3. **One file.** That JS and the host layer are a custom section (`rifty:lib`, 116 KB) of the wasm,
+3. **One file.** That JS and the host layer are a custom section (`rifty:lib`, 134 KB) of the wasm,
    evaluated with `Function`, as the guest's own modules are. The base bundle carries the loader and
    the wrappers only: its gzip ceiling had 0.4 KB left, and every host start would pay for the rest.
 4. **Read on the first call**, by a synchronous request (a browser worker allows one with an
    `ArrayBuffer` response) or `readFileSync` in a Node-hosted runtime. `typeof`, destructuring, a
-   named import and `instanceof` read nothing (pnpm links five of these names and calls none); hashes,
-   HMAC, random bytes and `timingSafeEqual` stay in the base. A failure throws
+   named import and `instanceof` read nothing (pnpm links five of these names and calls none).
+   sha1, sha256, md5, sha384, sha512 and their HMAC by plain name, random bytes, `timingSafeEqual`, the
+   shape of `Hash` and `Hmac` and the lists of names stay in the base; every other hash is Node's `Hash`. A failure throws
    `rifty: node:crypto could not load <url>: <reason>` from that call and is not kept.
 5. **Where from.** `./node-crypto.wasm` beside the module that reads it: in `src`, in runtime-js's
    `dist`, in Workbench's `dist/assets`; Vite's and webpack's builds know `new URL(…, import.meta.url)` and emit
@@ -63,7 +64,7 @@ thousands of lines to re-derive), and Web Crypto for the callback forms (other e
    after the callback. A helper Worker was measured against and declined: production throughput is a
    non-goal, and it adds a lifecycle, keepalive, exit and CSP surface. Numbers and what would reopen
    it: `backlog/runtime-js/crypto-callback-forms-off-thread`.
-8. **Presence** (ADR-0623). Names of the later PRs stay `undefined`; so does
+8. **Presence** (ADR-0623). Names not compiled in stay `undefined`; so does
    `KeyObject.prototype.toCryptoKey` (the platform makes a `CryptoKey` only asynchronously): jose
    6.3.1 asks for it by presence and exports the key as JWK instead. A `CryptoKey` given to
    `node:crypto` throws `NotImplementedError`.
@@ -80,10 +81,10 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
 
 ## Consequences
 
-- Node's own `test/parallel/test-crypto-*.js` for what is exposed (61 files) pass over it; parity
-  `cases/crypto/{key-objects,sign-verify,jsonwebtoken,password-hashing,ciphers,key-generation}`; Workbench terminal: `jwt-login.spec.ts`.
+- Node's own `test/parallel/test-crypto-*.js` for what is exposed (81 files) pass over it; parity
+  `cases/crypto/{key-objects,sign-verify,jsonwebtoken,password-hashing,ciphers,key-generation,key-agreement,hash-streams}`; Workbench terminal: `jwt-login.spec.ts`.
 - A trap or a failed `CHECK` ends Node's process; here it ends the module: every later call throws it.
   So does a stack overflow inside a call, which Node survives (compat ⚠️).
 - A `KeyObject` through `structuredClone`/`postMessage` arrives as `{}` (Node: a `KeyObject`).
 - Host files of `node-crypto.wasm` are the embedder's to serve, as `quickjs.wasm` is (README).
-- Order of the rest: DH/ECDH, `publicEncrypt`, hash streams and names; the isolate guest.
+- The rest: the isolate guest; names without their C++ compiled in (compat ❌).
