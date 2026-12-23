@@ -119,7 +119,9 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
 function assertInputsNotLinks(authority: OwnerVfsAuthority, root: string): void {
   for (const name of ['package.json', 'package-lock.json'])
     if (lstatOrNull(authority, `${root}/${name}`)?.isSymbolicLink)
-      throw new Error(`${name} is a symbolic link; opening a project installs nothing then`);
+      throw new Error(
+        `${name} is a symbolic link; an open installs nothing then, npm install does`,
+      );
 }
 
 /** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
@@ -402,7 +404,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ? {
               ...operationBase,
               prepareInstall: async (ctx, info) => {
-                if (!config.fromScratch || !info.fullInstall) return;
+                // At an open `prepareEnsure` has done this, without the user's files.
+                if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
                 if (info.priorTrustedTree) return;
                 if (info.priorSessionSlug === request.project.slug) return;

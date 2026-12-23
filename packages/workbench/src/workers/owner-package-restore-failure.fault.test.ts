@@ -134,6 +134,7 @@ async function savedProject() {
   expect(claimsInstall()).toBe(true);
   return {
     authority,
+    claims: installStampClaims,
     links,
     claimsInstall,
     faults,
@@ -434,15 +435,17 @@ describe('a saved project whose packages cannot be restored', () => {
 /** Everything of the user's outside node_modules: kind, bytes, mode; of a link, also what it names. */
 function userFiles({ authority, links }: Saved): Record<string, string> {
   const entries: Record<string, string> = {};
+  // Not decoded: a lost BOM must show.
+  const bytesOf = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
   const walk = (dir: string) => {
     for (const { name } of authority.readdirSync(dir)) {
       const path = `${dir}/${name}`;
       if (path === `${ROOT}/node_modules`) continue;
       const stat = authority.lstatSync(path);
       const content = stat.isSymbolicLink
-        ? `-> ${authority.readlinkSync(path)} ${links.existsSync(path) ? decode(links.readFileBytesSync(path)) : 'nothing'}`
+        ? `-> ${authority.readlinkSync(path)} ${links.existsSync(path) ? bytesOf(links.readFileBytesSync(path)) : 'nothing'}`
         : stat.isFile
-          ? decode(authority.readFileBytesSync(path))
+          ? bytesOf(authority.readFileBytesSync(path))
           : 'directory';
       entries[path.slice(ROOT.length)] = `${stat.mode?.toString(8)} ${content}`;
       if (stat.isDirectory) walk(path);
@@ -541,7 +544,7 @@ describe('an open writes no file of the user', () => {
 
     const after = userFiles(project);
     if (lock.startsWith('a link') || wanted.startsWith('a link')) {
-      expect(failure).toMatch(/is a symbolic link; opening a project installs nothing then/);
+      expect(failure).toMatch(/is a symbolic link; an open installs nothing then/);
       expect(after).toEqual(before);
       expect(authority.existsSync(`${ROOT}/node_modules/kleur/package.json`)).toBe(oldTree);
       expect(project.claimsInstall()).toBe(false);
@@ -605,5 +608,20 @@ describe('an open writes no file of the user', () => {
       '"node_modules/ms"',
     );
     expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
+  });
+
+  it('an install record of another project at this root', async () => {
+    const project = await savedProject();
+    const { claims, write, faults } = project;
+    const record = JSON.parse(decode(claims.read(ROOT)!));
+    claims.write(ROOT, encode(JSON.stringify({ ...record, slug: 'another' })), {
+      mkdirTree: false,
+    });
+    write('/package.json', `\uFEFF${manifest({ ms: '2.0.0' })}`);
+    faults.offline = true;
+    const before = userFiles(project);
+
+    expect(packageRestoreFailure(await project.open())).toBeDefined();
+    expect(userFiles(project)).toEqual(before);
   });
 });
