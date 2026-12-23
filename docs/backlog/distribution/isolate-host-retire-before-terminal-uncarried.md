@@ -29,8 +29,8 @@ arriving request alone; that case is still uncarried.
 `report()` also sends `retire` before the terminal frame while a host job is pending, so a mutant deleting the `cancel()` one leaves
 `crypto-subtle` "shared-worker neighbour isolation…" green (`retire:0, exit:2, gone:2` either way; scratch copy of the row on a
 mutated `dist/child.js`, 2/2); deleting both reds it (`retire:0` absent, the probe joins the old worker). The `cancel()` one is
-earlier (before `dispose()`, not after the unwind: a call placed between lands beside the job still on libuv) and the only one for a
-run that never unwinds (a builtin ignoring termination): either is the open carrier.
+earlier (before `dispose()`, not after the unwind: a call placed between lands beside the job still on libuv) and the only immediate one
+for a run that never unwinds (a builtin ignoring termination; else retired `STUCK_GRACE_MS` later): either is the open carrier.
 
 ## Challenge
 

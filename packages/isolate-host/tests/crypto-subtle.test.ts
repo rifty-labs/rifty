@@ -3,7 +3,7 @@
  * (ADR-0625): parity against live Node v24.16.0 across `-e` (`runCode`) and file (`createSandbox`),
  * real consumers (`jose` 6.3.1 CJS/ESM across HS256/RS256/ES256/EdDSA/JWE, `exceljs` browser
  * bundle), and trust-model fault tests (unextractable key refusal, cross-sandbox key handle
- * isolation, timeout/destroy mid-op, prototype tampering, resource bounds, no host stack leak).
+ * isolation, abort/destroy mid-op, prototype tampering, resource bounds, no host stack leak).
  */
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -1462,9 +1462,10 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        await sb.writeFile('slow.cjs', \`
          (async () => {
            const pw = await crypto.subtle.importKey('raw', new Uint8Array(16), 'PBKDF2', false, ['deriveBits']);
-           console.log('STARTED');
+           // Dispatched (PBKDF2 on libuv, digest queued behind it) before 'STARTED'.
            const p1 = crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 50_000_000, hash: 'SHA-512' }, pw, 256);
            const p2 = crypto.subtle.digest('SHA-256', new Uint8Array([1]));
+           console.log('STARTED');
            await Promise.all([p1, p2]);
          })();
        \`);
@@ -1511,7 +1512,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        // Every end here is an event: the keeper and the slow run end by abort, never by a deadline
        // or a guest timer racing their start (#1032). Each wait also ends if its run settles first.
        const keeperSb = await createSandbox();
-       await keeperSb.writeFile('keep.cjs', "console.log('KEEP'); setInterval(() => {}, 1000);");
+       await keeperSb.writeFile('keep.cjs', "console.log('KEEP'); setInterval(() => console.log('TICK'), 50);");
        const slowSb = await createSandbox();
        await slowSb.writeFile('slow.cjs', \`
          (async () => {
@@ -1549,6 +1550,11 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        const f = frames();
        const retireIdx = f.indexOf('retire:0');
        const goneSlowIdx = f.indexOf('gone:2');
+       // The retire left the running keeper alone: on this worker, it still prints after gone:2.
+       const ticks = () => frames().filter((x) => x === 'output:1').length;
+       const ticksAtLeave = ticks();
+       await until(() => (keeperSettled || poolReruns() > 0 || ticks() > ticksAtLeave ? true : undefined));
+       const keeperTicked = ticks() > ticksAtLeave;
        const keeperInFlight = !keeperSettled;
        // Next probe lands on a fresh worker immediately (no 1 s wedged-worker window).
        const probeP = settle(runCode("console.log('fresh')"));
@@ -1557,15 +1563,17 @@ describe('Trust model and fault tests (ADR-0625)', () => {
        keeperAc.abort();
        const keeperRes = await keeperP;
        await keeperSb.destroy();
-       out({ sharedWorkers: pids.length, slowInFlight, slowRes, abuserRes, neighRes, keeperInFlight, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes, frames: f });`,
+       out({ sharedWorkers: pids.length, reruns: poolReruns(), slowInFlight, slowRes, abuserRes, neighRes, keeperTicked, keeperInFlight, keeperRes, retireIdx, goneSlowIdx, newWorker, probeRes, frames: f });`,
       { timeoutMs: 60_000 },
     );
     const out = value as {
       sharedWorkers: number;
+      reruns: number;
       slowInFlight: boolean;
       slowRes: unknown;
       abuserRes: { stdout: string; exitCode: number };
       neighRes: { stdout: string; exitCode: number };
+      keeperTicked: boolean;
       keeperInFlight: boolean;
       keeperRes: unknown;
       retireIdx: number;
@@ -1575,6 +1583,7 @@ describe('Trust model and fault tests (ADR-0625)', () => {
     };
     const aborted = { rejected: 'The operation was aborted', code: 'ABORT_ERR' };
     expect(out.sharedWorkers, JSON.stringify(out)).toBe(1);
+    expect(out.reruns).toBe(0);
     // The neighbours ran while the slow PBKDF2 held its libuv thread.
     expect(out.slowInFlight).toBe(true);
     expect(out.slowRes).toEqual(aborted);
@@ -1584,7 +1593,8 @@ describe('Trust model and fault tests (ADR-0625)', () => {
       exitCode: 0,
     });
     expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
-    // The retire left the running keeper alone: still in flight until its own abort.
+    // The retire left the running keeper alone: it kept printing there until its own abort.
+    expect(out.keeperTicked).toBe(true);
     expect(out.keeperInFlight).toBe(true);
     expect(out.keeperRes).toEqual(aborted);
     expect(out.retireIdx).toBeGreaterThanOrEqual(0);
