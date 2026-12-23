@@ -169,7 +169,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 | 0615 | Build sql.js with public SQLite VFS exports |
-| 0631 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
+| 0633 | A guest request to a loopback host reaches the project's own ports only, over one exchange for fetch and node:http |
 
 ### service-worker
 
