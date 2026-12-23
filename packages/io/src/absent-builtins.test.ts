@@ -222,7 +222,7 @@ it("a function whose call gives a promise in Node rejects by name at call and `n
     // A guest's `Promise` replaced before the call changes nothing.
     let called: unknown;
     let made: unknown;
-    globalThis.Promise = function () {} as unknown as PromiseConstructor;
+    globalThis.Promise = (() => {}) as unknown as PromiseConstructor;
     try {
       called = f();
       made = new (f as unknown as new () => unknown)();
