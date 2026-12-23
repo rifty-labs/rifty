@@ -21,6 +21,11 @@ silently (a Fidelity defect, not a gap), and `require.resolve.paths('x')` is
 → `<S>/dep/node_modules/foo/index.js`; `require.resolve('foo')` → `MODULE_NOT_FOUND`;
 `require.resolve.paths('foo')` → `['<S>/app/node_modules', '<S>/node_modules', …]`.
 
+2026-12-23, live registry, COI Workbench: this is what stops jest 29.7.0. `npx jest` exits 1 with
+`require.resolve.paths is not a function` (`jest-resolve/build/nodeModulesPaths.js:122`). jest 30.5.2
+stops elsewhere, cause not traced: `Module …/jest-circus/build/runner.js in the testRunner option was
+not found`. `npx jest --version` works in both.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
