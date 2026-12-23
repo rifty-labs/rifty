@@ -63,13 +63,13 @@ export class State {
   }
 
   env(extra: readonly (readonly [string, string])[] = []): Record<string, string> {
-    const env: Record<string, string> = {};
+    const own: (readonly [string, string])[] = [];
     for (const name of this.exported) {
       const value = this.vars.get(name);
-      if (value !== undefined) env[name] = value;
+      if (value !== undefined) own.push([name, value]);
     }
-    for (const [name, value] of extra) env[name] = value;
-    return env;
+    // Defines each: a variable can be named `__proto__`.
+    return Object.fromEntries([...own, ...extra]);
   }
 }
 
