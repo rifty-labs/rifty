@@ -18,6 +18,12 @@ export const typeScriptFiles: Readonly<Record<string, string>> = {
   'm/cfg.ts': cfg,
   'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
   'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
+  'worker.ts': `import { Worker } from 'node:worker_threads';
+const worker: Worker = new Worker(new URL('./thread.ts', import.meta.url));
+worker.on('message', (value: unknown) => console.log('from the thread', value));
+`,
+  'thread.ts':
+    "import { parentPort } from 'node:worker_threads';\nconst n: number = 5;\nparentPort!.postMessage(n);\n",
   'next.config.ts': `import type { NextConfig } from 'next';
 import { flag } from './cfg.ts';
 const config: NextConfig = { reactStrictMode: flag };
@@ -40,6 +46,7 @@ export const typeScriptPrograms = [
   'm/main.ts',
   'm/main.js',
   'next.cjs',
+  'worker.ts',
 ] as const;
 
 /** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */

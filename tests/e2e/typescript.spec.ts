@@ -68,7 +68,8 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
     const { text, code } = await shown(page, `node ${name}`);
     expect(dense(text), name).toContain(dense(node?.stdout as string));
     expect(code, name).toBe(0);
-    expect(requests.length, name).toBe(before + 1);
+    // A thread has a realm of its own.
+    expect(requests.length, name).toBe(before + (name === 'worker.ts' ? 2 : 1));
   }
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);
@@ -94,7 +95,12 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
     'babel-register.cjs',
     'ts-node-register.cjs',
   ];
-  const lines = ['npx ts-node app.ts', 'node ts-node-register.cjs', 'node babel-register.cjs'];
+  const lines = [
+    'npx ts-node app.ts',
+    'node -r ts-node/register app.ts',
+    'node ts-node-register.cjs',
+    'node babel-register.cjs',
+  ];
   inNodeProject({}, (dir) => {
     cpSync(HOOKS, dir, { recursive: true });
     cpSync(join(LOCK, 'package.json'), join(dir, 'package.json'));

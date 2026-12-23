@@ -17,6 +17,7 @@ import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsRequire,
+  compileCjsSource,
   createDynamicImport,
   createRequireParent,
   executeCjs,
@@ -369,13 +370,15 @@ function createModuleLoaderCore(
     >;
   };
   cjsExtensions['.js'] = defaultJsExtension;
-  // Node compiles a `.ts` that `import` read itself, past `require.extensions`; the process's
-  // CommonJS main goes through them.
-  const nodeExtensions = Object.assign(Object.create(null), { '.js': defaultJsExtension });
-  const importedCjsDeps = ({ id }: ResolvedModule) =>
-    isTypeScriptFile(id) && pendingMain?.id !== id
-      ? { ...deps, extensions: nodeExtensions as CjsExtensions }
-      : { ...deps };
+  // Node compiles a `.ts` that `import` read itself, past `require.extensions` and `_compile`; the
+  // process's CommonJS main goes through them.
+  const importedCjsDeps = ({ id, source }: ResolvedModule) => {
+    if (!isTypeScriptFile(id) || pendingMain?.id === id) return { ...deps };
+    const compile: CjsExtensionHook = (module, filename) => {
+      compileCjsSource(module, source, filename, deps);
+    };
+    return { ...deps, extensions: Object.assign(Object.create(null), { '.js': compile }) };
+  };
   cjsExtensions['.json'] = defaultJsonExtension;
   cjsExtensions['.node'] = (_module, filename) => {
     throw new NotImplementedError(
@@ -461,9 +464,10 @@ function createModuleLoaderCore(
       let resolved = found;
       if (found.kind === 'typescript') {
         // Its text may be an ES module to `import`, which strips it itself.
-        resolved = hasGuestHook(found.id, deps)
-          ? { ...found, kind: 'cjs', besideImport: true }
-          : { ...found, kind: typeScript.read(found, 'require').kind };
+        resolved =
+          !defaultRequiredEsm.has(found.id) && hasGuestHook(found.id, deps)
+            ? { ...found, kind: 'cjs', besideImport: true }
+            : { ...found, kind: typeScript.read(found, 'require').kind };
       }
       // Node's `require.extensions` owns dispatch before package-type or syntax
       // detection. Only the loader's default `.js` hook enters ESM; a caller's

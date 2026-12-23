@@ -26,7 +26,7 @@ Node 24 strips types by default. In rifty no `.ts` ran in any product: `transfor
    format. `require.extensions` hooks get the text as written; `import` never asks them.
 3. Types become spaces: positions are the source's, so no source map and no remap of stacks.
 4. No loader option transforms source. A program that needs more than stripping uses what it uses on Node:
-   ts-node, tsx, Babel, a bundler.
+   ts-node, Babel, a bundler.
 5. `import` misses are Node's (`ERR_MODULE_NOT_FOUND`, `ERR_UNSUPPORTED_DIR_IMPORT`, with `url`): `import
    './cfg'` beside `cfg.ts` fails as on Node.
 6. The isolate guest has no file to read: TypeScript there is
