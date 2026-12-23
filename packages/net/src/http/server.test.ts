@@ -20,6 +20,7 @@ import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
+import type { IncomingMessageFromFetch } from './request.ts';
 import type { ServerResponse } from './response.ts';
 import { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
@@ -928,3 +929,48 @@ describe('a raw reply of net.Server', () => {
     expect(await reply(head, ...writes)).toBe(writes.join(''));
   });
 });
+
+it('a raw server that replied by write() still hears the rest of the upload', async () => {
+  let read = 0;
+  const server = net.createServer((socket) => {
+    socket.once('data', () => socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'));
+    socket.on('data', (chunk) => {
+      read += (chunk as Uint8Array).byteLength;
+    });
+  });
+  server.listen(0);
+  const { port } = server.address() as { port: number };
+  const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
+  const answered = new Promise<number>((resolve) => {
+    req.on('response', (message) => {
+      const res = message as IncomingMessageFromFetch;
+      res.resume();
+      resolve(res.statusCode);
+    });
+  });
+  req.write('x'.repeat(1_000));
+  expect(await answered).toBe(200);
+  const before = read;
+  req.end('y'.repeat(4_000));
+  await vi.waitFor(() => expect(read - before).toBeGreaterThanOrEqual(4_000));
+  await new Promise((resolve) => server.close(resolve));
+});
+
+it.each([200, 404])(
+  'HEAD %i without a length: its client leaves a pooled connection',
+  async (status) => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      res.on('close', () => events.push('close'));
+      res.writeHead(status);
+      res.flushHeaders();
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const agent = new httpDefault.Agent({ keepAlive: true });
+    httpDefault
+      .request({ port, host: '127.0.0.1', method: 'HEAD', agent }, (res) => res.resume())
+      .end();
+    await vi.waitFor(() => expect(events).toEqual(['close']));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);

@@ -512,10 +512,6 @@ function defineServer(): ServerConstructor {
       socket.once('finish', settle);
       socket.once('close', settle);
     });
-    const answer = (result: Response | Uint8Array[]): Response => {
-      peerEOF(socket);
-      return Array.isArray(result) ? framedReply(result) : result;
-    };
     try {
       await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
       // Feed raw request bytes through the socket for the HTTP server to parse.
@@ -525,24 +521,31 @@ function defineServer(): ServerConstructor {
       const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
       socket.push(UTF8_ENCODER.encode(head));
       const upload = request.body?.getReader();
-      try {
-        while (upload) {
-          // A socket that is done waits for no upload.
-          const next = await Promise.race([upload.read(), response]);
-          if (!('done' in next)) return answer(next);
-          if (next.done) break;
-          if (next.value.byteLength > 0) socket.push(next.value);
+      const over = new Promise<undefined>((resolve) => {
+        for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
+      });
+      let broke: unknown;
+      // To the end also after a reply that did not end the socket. One that is done hears no more.
+      const fed = (async () => {
+        try {
+          while (upload) {
+            const next = await Promise.race([upload.read(), over]);
+            if (!next || next.done) break;
+            if (next.value.byteLength > 0) socket.push(next.value);
+          }
+          const left = (): void => peerEOF(socket);
+          if (request.signal.aborted) left();
+          else request.signal.addEventListener('abort', left, { once: true });
+        } catch (err) {
+          // The client left in the middle of its upload.
+          broke = err;
+          peerEOF(socket);
         }
-      } catch (err) {
-        // The client left in the middle of its upload.
-        peerEOF(socket);
-        await response;
-        throw err;
-      }
-      const left = (): void => peerEOF(socket);
-      if (request.signal.aborted) left();
-      else request.signal.addEventListener('abort', left, { once: true });
-      return answer(await response);
+      })();
+      const reply = await response;
+      if (broke) throw broke;
+      void fed.then(() => peerEOF(socket));
+      return Array.isArray(reply) ? framedReply(reply) : reply;
     } finally {
       connection.close();
     }

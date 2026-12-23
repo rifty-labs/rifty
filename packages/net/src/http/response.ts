@@ -60,8 +60,10 @@ export class ServerResponse extends EventEmitter {
   readonly #removed = new Set<string>();
   #head: ResponseInit | undefined;
   #contentLength: number | undefined;
-  /** What of the body its `Content-Length` still promises; without one only `end` ends it. */
-  #due = Number.POSITIVE_INFINITY;
+  /** Its `Content-Length`; without one only `end` ends the body. */
+  #length = Number.POSITIVE_INFINITY;
+  /** Bytes of the body the program gave. */
+  #given = 0;
   /** The client has the end of the body. */
   #ended = false;
   #sent = false;
@@ -334,8 +336,8 @@ export class ServerResponse extends EventEmitter {
         headers.set('content-length', String(this.#contentLength));
       else if (!this.#removed.has('transfer-encoding')) headers.set('transfer-encoding', 'chunked');
     }
-    if (this.#noBody) this.#due = 0;
-    else if (headers.has('content-length')) this.#due = Number(headers.get('content-length'));
+    if (this.#noBody) this.#length = 0;
+    else if (headers.has('content-length')) this.#length = Number(headers.get('content-length'));
     this.#head = { status, statusText, headers };
     this._header = `HTTP/1.1 ${status} ${statusText}\r\n${[...headers].map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`;
     this.#headers.sent = true;
@@ -369,8 +371,8 @@ export class ServerResponse extends EventEmitter {
 
   /** The program gave `bytes` of the body; with the last its `Content-Length` says the client has all. */
   #give(bytes: number): void {
-    this.#due -= bytes;
-    if (this.#due > 0) return;
+    this.#given += bytes;
+    if (!(this.#given >= this.#length)) return;
     if (this.#exchange) ServerSocket.answered(this.#exchange.socket);
     // A closed stream pulls no more: `'drain'` comes first.
     if (!this.#needDrain) this.#endBody();
@@ -409,13 +411,14 @@ export class ServerResponse extends EventEmitter {
     if (this.#exchange) ServerSocket.activity(this.#exchange.socket);
     // A pending read takes a chunk directly, bypassing the web queue. Node still
     // counts that write before reporting success, then drains asynchronously.
-    if (this.writableLength + bytes.byteLength >= this.writableHighWaterMark && !this.#needDrain) {
-      this.#needDrain = true;
-      if (this.#exchange) ServerSocket.blocked(this.#exchange.socket, true);
-    }
+    const full = this.writableLength + bytes.byteLength >= this.writableHighWaterMark;
+    const blocked = full && !this.#needDrain;
+    this.#needDrain ||= full;
     if (bytes.byteLength && !this.#ended) this.#controller.enqueue(bytes);
     if (this.#needDrain && this.writableLength === 0) this.#scheduleFlush();
     this.#give(bytes.byteLength);
+    if (blocked && this.#exchange)
+      ServerSocket.blocked(this.#exchange.socket, () => this.#given - this.writableLength);
   }
 
   #scheduleFlush(): void {
@@ -429,10 +432,10 @@ export class ServerResponse extends EventEmitter {
       this.#callbacks = [];
       const drain = this.writableNeedDrain;
       this.#needDrain = false;
-      if (this.#exchange) ServerSocket.blocked(this.#exchange.socket, false);
+      if (this.#exchange) ServerSocket.blocked(this.#exchange.socket);
       const finish = this.finished;
       if (finish && !this.#flushed) this.#finishBody();
-      else if (this.#due <= 0) this.#endBody();
+      else if (this.#given >= this.#length) this.#endBody();
       // A drain listener may write the next batch or end the response.
       if (drain) this.emit('drain');
       for (const callback of callbacks) callback(null);

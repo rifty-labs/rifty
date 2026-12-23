@@ -137,11 +137,18 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     socket.#hooks.answered();
   }
 
-  /** The program waits for the reader (`'drain'`): a reader that stays away holds no server. */
-  static blocked(socket: ServerSocket, blocked: boolean): void {
+  /**
+   * The program waits for the reader (`'drain'`), which took so many bytes: one that stays away holds
+   * no server. Without `taken` it waits no longer.
+   */
+  static blocked(socket: ServerSocket, taken?: () => number): void {
     clearTimeout(socket.#unread);
-    if (!blocked || socket.destroyed) return;
-    socket.#unread = setTimeout(() => ServerSocket.answered(socket), UNREAD_MS);
+    if (!taken || socket.destroyed) return;
+    const before = taken();
+    socket.#unread = setTimeout(() => {
+      if (taken() > before) ServerSocket.blocked(socket, taken);
+      else ServerSocket.answered(socket);
+    }, UNREAD_MS);
     socket.#unread.unref?.();
   }
 

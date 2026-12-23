@@ -12,8 +12,10 @@ import { DECLARED, clientText } from './server-close-matrix.declared.ts';
 import { REPO, runMatrix } from './server-close-matrix.run.ts';
 import { type Cell, type Outcome, matrixCells } from './server-close-matrix.ts';
 
-/** Over both Node runs. An unread answer lasts 2 s (`UNREAD_MS`); Node's own ends are at 0 and 6 s. */
-const LATE_MS = 3_500;
+/** Over both Node runs, whose ends are at 0 and 6 s. */
+const LATE_MS = 1_500;
+/** `UNREAD_MS` in `server-socket.ts`: the program waits for a reader that stays away. */
+const UNREAD_MS = 2_000;
 
 it('server.close() finishes wherever Node 24 finishes it', async () => {
   const cells = matrixCells();
@@ -43,7 +45,9 @@ it('server.close() finishes wherever Node 24 finishes it', async () => {
     if (finished[0] && own.closed === null) hangs.push(`${cell.id}: Node ${texts.join(' | ')}`);
     if (finished[0] && own.closed !== null) {
       const slowest = Math.max(...node.map((outcome) => outcome.closed ?? 0));
-      if (own.closed > slowest + LATE_MS) late.push(`${cell.id}: ${slowest} → ${own.closed} ms`);
+      const unread = cell.answer === 'big-parts' && cell.client === 'never' ? UNREAD_MS : 0;
+      if (own.closed > slowest + LATE_MS + unread)
+        late.push(`${cell.id}: ${slowest} → ${own.closed} ms`);
     }
     if (own.refused) undeclared.push(`${cell.id}: refused: ${own.refused}`);
     // A killed client tells nothing more.
