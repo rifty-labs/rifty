@@ -233,6 +233,15 @@ describe.each(STORES)('an open file, %s', (_name, make) => {
     expect(code(() => fs.openFileSync('/t/a/x'))).toBe('ENOTDIR');
   });
 
+  it('a rewrite between two appends, nothing read between', () => {
+    const fs = make();
+    const f = fs.openFileSync('/t/a');
+    f.writeRangeSync(bytes('+'), null);
+    fs.writeFileSync('/t/a', bytes('n'));
+    f.writeRangeSync(bytes('ew'), null);
+    expect(all(f)).toBe('new');
+  });
+
   it('bytes read before a write stay as they were', async () => {
     const fs = make();
     const f = fs.openFileSync('/t/a');
