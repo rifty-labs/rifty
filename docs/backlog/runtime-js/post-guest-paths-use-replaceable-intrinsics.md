@@ -109,8 +109,6 @@ slot and `nextTick` read captured primordials; a fatal's status is Node's under 
 the emitter (`exit()` under a replaced
 `Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
 
-VFS metadata mirror (ADR-0628, PR #1004; declared, not fixed): a COI Workbench guest's metadata read under a mirrored root (the npm image) runs `mirror/client.ts` in the guest realm at call time — `Atomics.load`, `new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a guest replacing one changes or throws its own `stat`/`readdir`/`exists` answers there; every other `fs` call through that view runs `Function.prototype.apply` live (replaced: the guest's own writes throw). Node reads none. The owner's answers are unaffected.
-
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
 Sandbox capture path (PR #424 cross-review round 2): the end state is captured in the guest's
@@ -361,6 +359,10 @@ before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included 
 metadata its project's other Workers read; contents and mutations stay owner-checked.
 In-realm, without a spawn: a guest that replaces `Atomics.load` or `%TypedArray%.prototype.slice` receives the
 mirror client's views over that buffer on its next metadata read (`vfs/src/mirror/client.ts` `#sync`); same reach.
+Its own answers (covered root: the npm image): the reader runs in the guest realm at call time — `Atomics.load`,
+`new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a replacement changes or
+throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call through the view runs
+`Function.prototype.apply` live (replaced: its writes throw). Node reads none; the owner's answers are unaffected.
 
 ## Challenge
 
