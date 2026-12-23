@@ -862,7 +862,13 @@ export function registryShadowEmbeddedSourcesFromLockfile(
         acquisitionEntry.optionalDependencies,
         `lockfile package ${acquisitionInstallPath} optionalDependencies`,
       );
-      if (!matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies))
+      if (
+        !matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies) &&
+        !matchesStringRecord(acquisitionOptionalDependencies, {
+          ...projection.optionalDependencies,
+          ...projection.omittedOptionalDependencies,
+        })
+      )
         throw brokenShadowTrace(
           `registry shadow substitution ${substitution.substitutionId} optional dependency projection drifted`,
         );

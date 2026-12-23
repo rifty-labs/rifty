@@ -1,10 +1,6 @@
-import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
-import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
-import {
-  type ShadowSubstitutionPlan,
-  registryAcquisitionInstallPath,
-} from './internal/shadow/planner.ts';
-import type { Lockfile, RootLockfileDependencyMaps } from './linker.ts';
+import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';
+import type { Lockfile, LockfileEntry, RootLockfileDependencyMaps } from './linker.ts';
+import type { VersionManifest } from './registry.ts';
 
 export interface LockfilePathTranslation {
   readonly recordedPrefix: string;
@@ -32,92 +28,51 @@ export function translateRecordedInstallPath(
     : `${match.actualPrefix}${installPath.slice(match.recordedPrefix.length)}`;
 }
 
-export interface ReplayPin {
-  readonly origin: 'lockfile' | 'metadata';
-  readonly installPath?: string;
-}
+type EdgeKind = 'dev' | 'optional' | 'peer';
 
-export interface LockfileReplayAccounting {
-  readonly reachedLockfilePaths: Set<string>;
-  readonly skippedLockfilePaths: Set<string>;
-}
-
-export function createLockfileReplayAccounting(): LockfileReplayAccounting {
-  return { reachedLockfilePaths: new Set(), skippedLockfilePaths: new Set() };
-}
-
-export function recordReplayReached(accounting: LockfileReplayAccounting, pin: ReplayPin): void {
-  if (pin.origin !== 'lockfile' || pin.installPath === undefined) return;
-  accounting.reachedLockfilePaths.add(pin.installPath);
-  accounting.skippedLockfilePaths.delete(pin.installPath);
-}
-
-export function recordReplaySkippedPin(accounting: LockfileReplayAccounting, pin: ReplayPin): void {
-  if (pin.origin === 'lockfile' && pin.installPath !== undefined) {
-    accounting.skippedLockfilePaths.add(pin.installPath);
-  }
-}
-
-export function recordReplaySkippedError(
-  accounting: LockfileReplayAccounting,
-  error: unknown,
-): void {
-  const installPath = (error as { installPath?: unknown })?.installPath;
-  if (typeof installPath === 'string') accounting.skippedLockfilePaths.add(installPath);
-}
-
-/** A skipped optional's subtree is never walked, but its entries stay
- * lock-recorded (npm keeps them; sharp: `@img/sharp-<platform>` →
- * `@img/sharp-libvips-<platform>`). They are reachable through the skipped
- * boundary, so they are recorded skips for the coverage gate and the lock
- * rewrite — never unreached orphans. Same walk-up lookup as `resolve`/
- * `hasLockEntry` (`pinnedEntryForParent`) — no second copy. */
-export function expandReplaySkipClosure(
+/** Paths the lock's own edges reach from the project, as npm walks them; `skipping` leaves out the
+ * edges of those kinds. Bundled copies are reached with their owner. */
+function reachableLockfilePaths(
   lockfile: Lockfile,
-  accounting: LockfileReplayAccounting,
-): void {
-  const { reachedLockfilePaths, skippedLockfilePaths } = accounting;
-  const queue = [...skippedLockfilePaths];
-  while (queue.length > 0) {
-    const parentPath = queue.pop();
-    if (parentPath === undefined) break;
+  skipping: readonly EdgeKind[] = [],
+): ReadonlySet<string> {
+  const reached = new Set(['']);
+  for (const parentPath of reached) {
     const entry = lockfile.packages[parentPath];
     if (entry === undefined) continue;
-    const edges = {
-      ...entry.dependencies,
-      ...entry.optionalDependencies,
-      ...entry.peerDependencies,
-    };
-    for (const name of Object.keys(edges)) {
+    const kinds = new Map<string, readonly EdgeKind[]>();
+    for (const name of Object.keys(entry.devDependencies ?? {})) kinds.set(name, ['dev']);
+    for (const name of Object.keys(entry.peerDependencies ?? {}))
+      kinds.set(
+        name,
+        entry.peerDependenciesMeta?.[name]?.optional ? ['peer', 'optional'] : ['peer'],
+      );
+    for (const name of Object.keys(entry.dependencies ?? {})) kinds.set(name, []);
+    for (const name of Object.keys(entry.optionalDependencies ?? {})) kinds.set(name, ['optional']);
+    for (const [name, edge] of kinds) {
+      if (edge.some((kind) => skipping.includes(kind))) continue;
       const hit = pinnedEntryForParent(lockfile, name, parentPath);
-      if (hit === undefined) continue;
-      if (reachedLockfilePaths.has(hit.installPath)) continue;
-      if (skippedLockfilePaths.has(hit.installPath)) continue;
-      skippedLockfilePaths.add(hit.installPath);
-      queue.push(hit.installPath);
+      if (hit !== undefined) reached.add(hit.installPath);
     }
   }
+  return reached;
 }
 
+/** A full replay leaves nothing out but what the lock's edges still explain. */
 export function assertLockfileReplayCoverage(
   lockfile: Lockfile,
-  reachedLockfilePaths: ReadonlySet<string>,
-  skippedLockfilePaths: ReadonlySet<string>,
-  shadowPlan: ShadowSubstitutionPlan,
+  installedPaths: ReadonlySet<string>,
 ): void {
-  const shadowMaterializationPaths = new Set(
-    shadowPlan.substitutions.map((substitution) => substitution.materialization.installPath),
-  );
+  const reachable = reachableLockfilePaths(lockfile);
   const unreachedEntries = Object.entries(lockfile.packages)
     .filter(
-      ([installPath, entry]) =>
-        installPath !== '' &&
+      ([path, entry]) =>
         entry.inBundle !== true &&
-        !shadowMaterializationPaths.has(installPath) &&
-        !reachedLockfilePaths.has(installPath) &&
-        !skippedLockfilePaths.has(installPath),
+        entry.riftyShadowRecipe === undefined &&
+        !installedPaths.has(path) &&
+        !reachable.has(path),
     )
-    .map(([installPath]) => installPath);
+    .map(([path]) => path);
   if (unreachedEntries.length === 0) return;
 
   const preview = unreachedEntries.slice(0, 20).join(', ');
@@ -135,9 +90,104 @@ export function assertLockfileReplayCoverage(
   );
 }
 
+/**
+ * The lock after an install over `source`: an entry of `source` stays as it is unless this install
+ * resolved the package anew or removed its last parent. `installed` is the lock of what is in
+ * `node_modules`; at `coveredPaths` that is a substitute for the package `source` pins. `npm ci`
+ * (`frozen`) only adds what a recipe needs.
+ */
+export function updateSourceLockfile(
+  source: Lockfile,
+  installed: Lockfile,
+  coveredPaths: ReadonlySet<string>,
+  frozen: boolean,
+  manifestOf: (name: string, version: string) => VersionManifest | undefined,
+): Lockfile {
+  const packages = { ...source.packages };
+  // npm records no version for a project that has none.
+  const version = source.version && installed.version;
+  const root = { ...NO_EDGES, ...installed.packages[''], version };
+  let changed = version !== source.version || !lockfileRootMatchesRequest(source, root);
+  for (const [path, entry] of Object.entries(installed.packages)) {
+    const before = source.packages[path];
+    if (path === '' || coveredPaths.has(path)) continue;
+    if (entry.inBundle) {
+      packages[path] = entry; // A recipe's trace reads this exact form.
+    } else if (before?.version === entry.version && entry.riftyShadowRecipe !== undefined) {
+      // The bytes at this path are rifty's: npm's `resolved`/`integrity` would forge them.
+      packages[path] = { ...before, resolved: undefined, integrity: undefined, ...entry };
+    } else if (!before || !samePackage(before, entry)) {
+      for (const nested of Object.keys(packages))
+        if (
+          nested.startsWith(`${path}/node_modules/`) &&
+          !Object.hasOwn(installed.packages, nested)
+        )
+          delete packages[nested];
+      const name = entry.name ?? lockfilePathBareName(path);
+      packages[path] = withNpmFacts(entry, manifestOf(name, entry.version));
+      changed = true;
+    }
+  }
+  const lockfile = { ...source, packages, rifty: installed.rifty };
+  if (frozen || !changed) return asWritten(lockfile);
+
+  packages[''] = { ...source.packages[''], ...root };
+  const reachable = reachableLockfilePaths(lockfile);
+  const without = (...kinds: EdgeKind[]) => reachableLockfilePaths(lockfile, kinds);
+  const [notDev, notOptional, notPeer] = [without('dev'), without('optional'), without('peer')];
+  const production = without('dev', 'optional');
+  for (const [path, entry] of Object.entries(packages)) {
+    if (installed.packages[path]?.inBundle) continue;
+    if (!reachable.has(path)) {
+      if (!Object.hasOwn(installed.packages, path)) delete packages[path];
+      continue;
+    }
+    const [dev, optional] = [!notDev.has(path), !notOptional.has(path)];
+    packages[path] = {
+      ...entry,
+      dev: dev || undefined,
+      optional: optional || undefined,
+      devOptional: (!dev && !optional && !production.has(path)) || undefined,
+      peer: !notPeer.has(path) || undefined,
+    };
+  }
+  return asWritten({ ...lockfile, version });
+}
+
+/** A field set to `undefined` above is an absent one. */
+const asWritten = (lockfile: Lockfile): Lockfile => JSON.parse(JSON.stringify(lockfile));
+
+/** `resolved` included: a recipe's trace names the address its substitute came from. */
+function samePackage(left: LockfileEntry, right: LockfileEntry): boolean {
+  return (
+    left.name === right.name &&
+    left.version === right.version &&
+    left.resolved === right.resolved &&
+    (!left.integrity || !right.integrity || left.integrity === right.integrity)
+  );
+}
+
+/** What npm records of a package beside the facts rifty resolves by. */
+function withNpmFacts(entry: LockfileEntry, manifest: VersionManifest | undefined): LockfileEntry {
+  const { license, engines, deprecated, libc, peerDependenciesMeta } = manifest ?? {};
+  const funding =
+    typeof manifest?.funding === 'string' ? { url: manifest.funding } : manifest?.funding;
+  const dependencies = Object.keys(entry.dependencies ?? {}).length
+    ? entry.dependencies
+    : undefined;
+  const facts = { license, engines, deprecated, libc, peerDependenciesMeta, funding };
+  return { ...entry, ...facts, dependencies };
+}
+
+const NO_EDGES = {
+  dependencies: undefined,
+  devDependencies: undefined,
+  optionalDependencies: undefined,
+};
+
 export function lockfileRootMatchesRequest(
   lockfile: Lockfile,
-  request: RootLockfileDependencyMaps,
+  request: Partial<RootLockfileDependencyMaps>,
 ): boolean {
   const root = lockfile.packages[''];
   return (
@@ -150,12 +200,12 @@ export function lockfileRootMatchesRequest(
 
 function sameStringRecord(
   actual: Readonly<Record<string, string>> | undefined,
-  expected: Readonly<Record<string, string>>,
+  expected: Readonly<Record<string, string>> | undefined,
 ): boolean {
   const actualEntries = Object.entries(actual ?? {}).sort(([left], [right]) =>
     left.localeCompare(right),
   );
-  const expectedEntries = Object.entries(expected).sort(([left], [right]) =>
+  const expectedEntries = Object.entries(expected ?? {}).sort(([left], [right]) =>
     left.localeCompare(right),
   );
   return (
@@ -165,66 +215,6 @@ function sameStringRecord(
         name === expectedEntries[index]?.[0] && range === expectedEntries[index]?.[1],
     )
   );
-}
-
-/** npm still installs from this lock what a substitution leaves out: the substituted package's own
- * edges (`@esbuild/*`) and the substitute's omitted optionals. They are recorded skips while the
- * substitute stands for the same version. */
-export function recordReplaySubstituted(
-  lockfile: Lockfile,
-  shadowPlan: ShadowSubstitutionPlan,
-  accounting: LockfileReplayAccounting,
-): void {
-  const { reachedLockfilePaths, skippedLockfilePaths } = accounting;
-  for (const substitution of shadowPlan.substitutions) {
-    const { installPath, version } = substitution.materialization;
-    if (lockfile.packages[installPath]?.version !== version) continue;
-    const paths: (string | undefined)[] = [installPath];
-    const recipe = builtinRecipeById(substitution.substitutionId, substitution.trigger.version);
-    if (recipe?.acquisition.kind === 'registry') {
-      const parent = registryAcquisitionInstallPath(substitution);
-      const omitted = recipe.acquisition.dependencyProjection?.omittedOptionalDependencies ?? {};
-      for (const name of Object.keys(omitted))
-        paths.push(pinnedEntryForParent(lockfile, name, parent)?.installPath);
-    }
-    for (const path of paths)
-      if (path !== undefined && !reachedLockfilePaths.has(path)) skippedLockfilePaths.add(path);
-  }
-}
-
-/** What rifty does not model but npm reads back: skipped entries, a substituted package's own
- * fields, and which peers are optional (without it npm counts Vite's `less` as missing and refuses
- * `npm ci`). `npm ci` changes no entry but a recipe's: the package and its substitute. */
-export function preserveSourceLockfileFacts(
-  lockfile: Lockfile,
-  sourceLockfile: Lockfile | null,
-  skippedLockfilePaths: ReadonlySet<string>,
-  shadowPlan: ShadowSubstitutionPlan,
-  frozen: boolean,
-): void {
-  if (sourceLockfile === null) return;
-  const substitutes = shadowPlan.substitutions
-    .filter(({ acquisition }) => acquisition.kind === 'registry')
-    .map(registryAcquisitionInstallPath);
-  for (const [installPath, entry] of Object.entries(lockfile.packages)) {
-    const source = sourceLockfile.packages[installPath];
-    if (source === undefined) continue;
-    if (entry.riftyShadowRecipe === undefined) {
-      if (frozen && !substitutes.includes(installPath)) lockfile.packages[installPath] = source;
-      else if (source.peerDependenciesMeta !== undefined && source.version === entry.version)
-        entry.peerDependenciesMeta = source.peerDependenciesMeta;
-    } else if (source.version === entry.version) {
-      // The bytes at this path are rifty's: npm's `resolved`/`integrity` would forge them.
-      const { resolved: _resolved, integrity: _integrity, ...facts } = source;
-      lockfile.packages[installPath] = { ...facts, ...entry };
-    }
-  }
-  for (const installPath of frozen ? Object.keys(sourceLockfile.packages) : skippedLockfilePaths) {
-    const entry = sourceLockfile.packages[installPath];
-    if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {
-      lockfile.packages[installPath] = { ...entry };
-    }
-  }
 }
 
 export function malformedLockfileEntry(

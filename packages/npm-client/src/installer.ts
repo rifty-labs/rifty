@@ -42,10 +42,8 @@ import {
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import {
   assertLockfileReplayCoverage,
-  expandReplaySkipClosure,
   lockfileRootMatchesRequest,
-  preserveSourceLockfileFacts,
-  recordReplaySubstituted,
+  updateSourceLockfile,
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
@@ -409,12 +407,13 @@ export async function install(
     }
   }
 
+  const packumentCache = opts.packumentCache ?? new Map<string, Packument>();
   const plan = chooseSource(
     existingLockfile,
     existingShadowPlan,
     dependencies,
     optionalDependencies,
-    source === 'eddy' ? { ...opts, updateNames: undefined } : opts,
+    { ...opts, packumentCache, ...(source === 'eddy' ? { updateNames: undefined } : {}) },
     substitutions,
   );
 
@@ -520,18 +519,11 @@ export async function install(
   );
   // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
   // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
-  if (existingLockfile !== null) {
-    recordReplaySubstituted(existingLockfile, shadowPlan, resolved.replayAccounting);
-    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
-  }
-  if (fullLockfileReplay) {
+  if (fullLockfileReplay)
     assertLockfileReplayCoverage(
       existingLockfile!,
-      resolved.replayAccounting.reachedLockfilePaths,
-      resolved.replayAccounting.skippedLockfilePaths,
-      existingShadowPlan!,
+      new Set(preparedPackages.map(({ relativePath }) => relativePath)),
     );
-  }
   throwIfAborted(opts.signal);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
@@ -560,7 +552,7 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const lockfile = buildPreparedInstallLockfile(
+  const installed = buildPreparedInstallLockfile(
     rootName,
     normalizedRootVersion,
     preparedPackages,
@@ -568,19 +560,18 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  preserveSourceLockfileFacts(
-    lockfile,
-    existingLockfile,
-    resolved.replayAccounting.skippedLockfilePaths,
-    shadowPlan,
-    opts.frozenLockfile === true,
-  );
+  const lockfile =
+    priorLockfile === null
+      ? installed
+      : updateSourceLockfile(
+          priorLockfile,
+          installed,
+          plan.coveredPaths,
+          opts.frozenLockfile === true,
+          (name, version) => packumentCache.get(name)?.versions[version],
+        );
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  if (
-    opts.frozenLockfile !== true ||
-    (plan.resolution() === 'metadata' && shadowPlan.substitutions.length > 0)
-  )
-    await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {

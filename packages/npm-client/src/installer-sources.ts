@@ -50,6 +50,8 @@ import { Semaphore } from './utils/semaphore.ts';
 export interface SourcePlan {
   readonly source: ResolutionSource;
   readonly resolution: () => InstallResolution;
+  /** Lock entries this install substitutes for without replacing the request they answer. */
+  readonly coveredPaths: ReadonlySet<string>;
   readonly dependencies: Record<string, string>;
   readonly optionalDependencies: Record<string, string>;
 }
@@ -74,6 +76,7 @@ export function chooseSource(
     return {
       source: incremental.source,
       resolution: incremental.resolution,
+      coveredPaths: incremental.coveredPaths,
       dependencies,
       optionalDependencies,
     };
@@ -81,6 +84,7 @@ export function chooseSource(
   return {
     source: createRegistrySource(opts, substitutions),
     resolution: () => 'metadata',
+    coveredPaths: new Set(),
     dependencies,
     optionalDependencies,
   };
@@ -92,10 +96,11 @@ function createIncrementalSource(
   shadowPlan: ShadowSubstitutionPlan,
   opts: InstallOptions,
   substitutions: SubstitutionReporter,
-): Readonly<{ source: ResolutionSource; resolution: () => InstallResolution }> {
+): Readonly<Pick<SourcePlan, 'source' | 'resolution' | 'coveredPaths'>> {
   const locked = createLockfileSource(lockfile, shadowPlan, opts, substitutions);
   const registry = createRegistrySource(opts, substitutions);
   let metadataUsed = false;
+  const coveredPaths = new Set<string>();
   const useRegistry = (name: string, range: string | null, ctx: ResolveContext): boolean => {
     if (!opts.frozenLockfile && ctx.parentOrigin === 'root' && opts.updateNames?.includes(name))
       return true;
@@ -109,8 +114,12 @@ function createIncrementalSource(
       opts.runtimeTier,
     );
     if (decision.kind !== 'miss') return false;
-    // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
-    if (opts.frozenLockfile === true && !substitutesLockedPackage(lockfile, name, range, ctx, opts))
+    if (substitutesLockedPackage(lockfile, name, range, ctx, opts)) {
+      const pinned = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
+      if (pinned !== undefined && isPlainBakedRedirect(name, range ?? '*', ctx.parentName, opts))
+        coveredPaths.add(pinned.installPath);
+      // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
+    } else if (opts.frozenLockfile === true)
       throw lockfileOutOfSync(lockfile, name, range, ctx, decision.reason, opts.overrides);
     return registryOwnsIncrementalMiss(decision, ctx);
   };
@@ -142,6 +151,7 @@ function createIncrementalSource(
       },
     },
     resolution: () => (metadataUsed ? 'metadata' : 'lockfile'),
+    coveredPaths,
   };
 }
 
@@ -372,7 +382,12 @@ function createLockfileSource(
         dependencies,
         bin: entry.bin,
         peerDependencies,
-        optionalDependencies,
+        // A recipe's projection leaves out optionals (sass: `@parcel/watcher`) its lock entry keeps.
+        optionalDependencies:
+          shadowRecipe?.acquisition.kind === 'registry'
+            ? (shadowRecipe.acquisition.dependencyProjection?.optionalDependencies ??
+              optionalDependencies)
+            : optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),

@@ -28,6 +28,13 @@ export interface VersionManifest {
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  /** Recorded in the lock as npm records them; nothing here reads them. */
+  license?: unknown;
+  engines?: unknown;
+  funding?: unknown;
+  deprecated?: unknown;
+  libc?: unknown;
   scripts?: Record<string, string>;
   bin?: PackageBin;
   /**

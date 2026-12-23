@@ -349,6 +349,11 @@ export interface LockfileEntry {
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  /** npm's: the package is reached only through edges of this kind. */
+  dev?: boolean;
+  optional?: boolean;
+  devOptional?: boolean;
+  peer?: boolean;
   /** npm's flag: without it a replaying npm never runs the package's install scripts. */
   hasInstallScript?: true;
   cpu?: string[];

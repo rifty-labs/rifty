@@ -18,11 +18,6 @@ import {
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import {
   type LockfilePathTranslation,
-  type LockfileReplayAccounting,
-  createLockfileReplayAccounting,
-  recordReplayReached,
-  recordReplaySkippedError,
-  recordReplaySkippedPin,
   translateRecordedInstallPath,
   warnOptional,
 } from './installer-lockfile-replay.ts';
@@ -78,7 +73,6 @@ export interface WalkAndPinResult {
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
   readonly companionOnlyBinInstallPaths: ReadonlySet<string>;
-  readonly replayAccounting: LockfileReplayAccounting;
 }
 
 /**
@@ -304,7 +298,6 @@ export async function walkAndPin(
   const pinned = new Map<string, PinnedPackage>();
   const skippedOptionalDependencies: Record<string, { name: string; version: string } | null> =
     Object.create(null);
-  const replayAccounting = createLockfileReplayAccounting();
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
   const scheduled = new Map<string, { readonly identity: string; ordinaryBinDemand: boolean }>();
@@ -485,11 +478,9 @@ export async function walkAndPin(
               preparedOptionalPackages.get(preparedKey) ??
               (await pinToPackage(pin, result, installPath));
             pinned.set(installPath, pkg);
-            recordReplayReached(replayAccounting, pin);
           }
         } catch (err) {
           throwIfAborted(fetchCtx.signal);
-          recordReplaySkippedPin(replayAccounting, pin);
           // Roll back the synchronous claims THIS visit made before re-throwing
           // to the parent's optional catch (#24 dedup-gate bug): `scheduled` was
           // added pre-fetch, so without this a later REQUIRED visit of the SAME
@@ -539,7 +530,6 @@ export async function walkAndPin(
           await visit(depName, depRange, childContext, desc);
         } catch (err) {
           throwIfAborted(fetchCtx.signal);
-          recordReplaySkippedError(replayAccounting, err);
           warnOptional(desc, err);
         }
       }
@@ -608,7 +598,6 @@ export async function walkAndPin(
         skippedOptionalDependencies[name] = selected
           ? { name: selected.name, version: selected.version }
           : null;
-        recordReplaySkippedError(replayAccounting, error);
         warnOptional(desc, error);
       }
     }
@@ -656,7 +645,6 @@ export async function walkAndPin(
     if (outcome.status === 'rejected') {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure !== null) {
-        recordReplaySkippedPin(replayAccounting, task.pin);
         warnOptional(optionalFailure, outcome.reason);
         continue;
       }
@@ -665,11 +653,9 @@ export async function walkAndPin(
     if (pinned.has(task.installPath)) continue;
     try {
       pinned.set(task.installPath, await pinToPackage(task.pin, outcome.value, task.installPath));
-      recordReplayReached(replayAccounting, task.pin);
     } catch (error) {
       throwIfAborted(fetchCtx.signal);
       if (optionalFailure === null) throw error;
-      recordReplaySkippedPin(replayAccounting, task.pin);
       warnOptional(optionalFailure, error);
     }
   }
@@ -683,7 +669,6 @@ export async function walkAndPin(
     packages: pinned,
     skippedOptionalDependencies,
     companionOnlyBinInstallPaths,
-    replayAccounting,
   };
 }
 
