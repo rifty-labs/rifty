@@ -109,6 +109,7 @@ export {
   synthesizePreviewUrl,
   parsePreviewPath,
 } from './preview-protocol.ts';
+export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {
   childProcessAbsent,
