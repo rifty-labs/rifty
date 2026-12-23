@@ -27,10 +27,6 @@ export const bashCases = bash.cases;
 
 /** Rows rifty refuses by name before anything runs; every other row is as bash. */
 const GAPS: Readonly<Record<string, string>> = {
-  'compound-if-multiline': 'shell.builtin',
-  'compound-for': 'shell.compound-command',
-  'compound-while': 'shell.compound-command',
-  'compound-until': 'shell.compound-command',
   'compound-case': 'shell.compound-command',
   'compound-select': 'shell.compound-command',
   'compound-time': 'shell.compound-command',
@@ -48,12 +44,11 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-ansi-c': 'shell.ansi-c-quoting',
   'gap-array': 'shell.array',
   'gap-array-element': 'shell.array',
-  'gap-ifs': 'shell.ifs',
-  'gap-export': 'shell.builtin',
-  'gap-test': 'shell.builtin',
-  'gap-exit': 'shell.builtin',
-  'gap-set': 'shell.builtin',
-  'gap-read': 'shell.builtin',
+  'gap-source': 'shell.builtin',
+  'gap-command-builtin': 'shell.builtin',
+  'gap-xtrace': 'shell.builtin-option',
+  'gap-export-list': 'shell.builtin-option',
+  'gap-read-keys': 'shell.builtin-option',
 };
 
 export type Expectation = 'conform' | 'syntax-error' | `shell.${string}`;

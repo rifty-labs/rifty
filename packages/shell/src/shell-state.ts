@@ -1,0 +1,72 @@
+/** What a (sub)shell owns, and the ways a running program leaves its place. */
+import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import type { ProcessExit } from './types.ts';
+
+/** `exit`, or an error that ends the (sub)shell. */
+export class Exit {
+  constructor(
+    readonly code: number,
+    /** False: only the line ends, an interactive shell goes on. */
+    readonly ends = true,
+  ) {}
+}
+
+/** `break n` / `continue n`: leaves `levels` loops, or its subshell. */
+export class Jump {
+  constructor(
+    readonly kind: 'break' | 'continue',
+    readonly levels: number,
+  ) {}
+}
+
+export class State {
+  exit: ProcessExit = { code: 0, signal: null };
+  /** `set -e`, `-u`, `-a`, `-f`, `-o pipefail`. */
+  errexit = false;
+  nounset = false;
+  allexport = false;
+  noglob = false;
+  pipefail = false;
+  /** Under a condition, `!` or a list's left side: `set -e` waits. */
+  tested = false;
+  /** Loops around the running command. */
+  loops = 0;
+  /** A subshell, not the shell itself. */
+  inner = false;
+  constructor(
+    readonly vars: Map<string, string>,
+    readonly exported: Set<string>,
+    public cwd: string,
+    public params: readonly string[] = [],
+  ) {}
+
+  /** `$?`. */
+  get status(): number {
+    return shellCommandExitCode(this.exit);
+  }
+  set status(code: number) {
+    this.exit = { code, signal: null };
+  }
+
+  assign(name: string, value: string): void {
+    this.vars.set(name, value);
+    if (this.allexport) this.exported.add(name);
+  }
+
+  clone(): State {
+    const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
+    const { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops } = this;
+    const flags = { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops };
+    return Object.assign(own, flags, { inner: true });
+  }
+
+  env(extra: Iterable<readonly [string, string]> = []): Record<string, string> {
+    const own: (readonly [string, string])[] = [];
+    for (const name of this.exported) {
+      const value = this.vars.get(name);
+      if (value !== undefined) own.push([name, value]);
+    }
+    // Defines each: a variable can be named `__proto__`.
+    return Object.fromEntries([...own, ...extra]);
+  }
+}

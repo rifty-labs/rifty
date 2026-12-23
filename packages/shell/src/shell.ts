@@ -9,20 +9,22 @@ import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
-import { MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
-import { exitStatus } from './exit-status.ts';
 import { Display, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type Call, Exit, Runner, type RunnerHost, State } from './runner.ts';
-import { type Command, type LineOptions, parseLine } from './script-syntax.ts';
+import { type BuiltinHost, lineBuiltin, missingOption } from './line-builtins.ts';
+import { type Call, Runner, type RunnerHost } from './runner.ts';
+import { KEYWORDS } from './script-commands.ts';
+import { type Command, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
 import { runFile } from './sh-file.ts';
+import { Exit, State } from './shell-state.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -70,8 +72,8 @@ export interface ShellOptions {
    */
   binSh?: boolean;
   /**
-   * Set: this Shell runs one `sh -c` line, named so (`$0`) in its diagnostics: `exit` ends the
-   * line, as dash's. Unset (the terminal): `exit` stays a refusal (backlog shell/terminal-exit).
+   * Set: this Shell runs one `sh -c` line as dash, named so (`$0`) in its diagnostics. Unset:
+   * a terminal's bash, which starts anew after `exit`.
    */
   shName?: string;
   /** The host provides npx as a file on PATH. */
@@ -177,7 +179,9 @@ function packageManagerNudge(cmd: string): string | null {
 }
 
 export class Shell {
-  private readonly state: State;
+  private state: State;
+  /** The shell as it started: what `exit` returns the terminal to. */
+  private readonly start: () => State;
   /** The (sub)shell each command runs in: `cd` moves that one. */
   private readonly states = new WeakMap<CommandContext, State>();
   private readonly commands: Map<string, ShellCommand> = new Map();
@@ -210,11 +214,11 @@ export class Shell {
     this.shName = options.shName;
     this.name = options.shName ?? 'bash';
     const env = options.env ?? {};
-    this.state = new State(
-      new Map(Object.entries(this.vars(env))),
-      new Set(Object.keys(env)),
-      normalizePath(options.cwd ?? '/'),
-    );
+    const vars = Object.entries(this.vars(env));
+    const exported = Object.keys(env);
+    const cwd = normalizePath(options.cwd ?? '/');
+    this.start = () => new State(new Map(vars), new Set(exported), cwd);
+    this.state = this.start();
     this.commandResolver = new CommandResolver(
       this.commands,
       () => this.activeFileSystem(),
@@ -372,6 +376,7 @@ export class Shell {
     } catch (error) {
       if (error instanceof Exit) {
         state.status = error.code;
+        if (error.ends) this.state = this.start();
         return ended(state.exit);
       }
       if (error instanceof Interrupted) {
@@ -395,9 +400,7 @@ export class Shell {
       source: scope.source,
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
-      // TODO(backlog: shell/missing-posix-builtins) bash exports an assignment only by `export`.
-      exportsAll: true,
-      special: (name) => name === ':' || (name === 'exit' && this.shName !== undefined),
+      special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) => this.execute(call, scope),
       background: (job, state, fds, main) => this.startJob(job, state, fds, main, scope),
@@ -511,12 +514,21 @@ export class Shell {
   private async execute(call: Call, scope: Scope): Promise<ShellCommandResult> {
     const { name: cmd, state, fds } = call;
     const args = [...call.args];
-    if (cmd === ':') return 0;
-    if (cmd === 'exit' && this.shName !== undefined) {
-      const status = exitStatus(args, state.status);
-      if (typeof status === 'number') throw new Exit(status);
-      call.report(`exit: Illegal number: ${status.illegal}`);
-      throw new Exit(2);
+    const builtin = lineBuiltin(cmd);
+    if (builtin) {
+      const bash = this.shName === undefined;
+      const missing = missingOption(cmd, args, bash);
+      if (missing)
+        throw new NotImplementedError(
+          'shell.builtin-option',
+          `\`${missing}\`: this use of a shell builtin is not implemented yet`,
+        );
+      const result = await Promise.race([
+        builtin(call, this.builtinHost(scope, bash)),
+        scope.aborted,
+      ]);
+      if (result === ABORTED) throw new Interrupted();
+      return result;
     }
     const { options, signal } = scope;
     const stdin = fds.get(0);
@@ -581,6 +593,29 @@ export class Shell {
     }
   }
 
+  private builtinHost(scope: Scope, bash: boolean): BuiltinHost {
+    const found = (name: string, { state, search }: Pick<Call, 'state' | 'search'>) =>
+      this.commandResolver.resolve(name, state.cwd, searchOn(search));
+    return {
+      bash,
+      fs: this.activeFileSystem(),
+      signal: scope.signal,
+      run: (call) => {
+        this.assertCommand?.(call.name, call.args);
+        return this.execute(call, scope);
+      },
+      find: (name, call) => {
+        if (LINE_BUILTIN_NAMES.has(name) || MISSING_BUILTIN_NAMES.has(name)) return name;
+        if (bash ? RESERVED_WORDS.has(name) : KEYWORDS.has(name)) return name;
+        const resolution = found(name, call);
+        if (resolution.kind === 'miss') return undefined;
+        return resolution.kind === 'file' ? resolution.spelled : name;
+      },
+      program: (path) =>
+        found(path, { state: this.state, search: undefined }).kind === 'registered',
+    };
+  }
+
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
   private resolve({ name: cmd, state, search }: Call, stderr: Writer): ShellCommand | number {
     const failed = (status: number, message: string): number => {
@@ -631,6 +666,9 @@ export class Shell {
       );
   }
 }
+
+/** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
+const SPECIAL = new Set([':', 'break', 'continue', 'exit', 'export', 'set', 'unset']);
 
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };

@@ -122,13 +122,9 @@ describe('exit and : in a sh -c line', () => {
     expect([r.exitCode, r.stdout, r.stderr]).toEqual([1, 'Error: no test specified\n', '']);
   });
 
-  // Pinned, unchanged: `exit` typed at the terminal (an interactive shell ending its session)
-  // is a named refusal before anything runs (backlog shell/terminal-exit).
-  it('the typed terminal line still refuses exit; : runs there', async () => {
+  it('at the terminal : is no special builtin', async () => {
+    // bash's (non-POSIX mode).
     const shell = new Shell({ cwd: '/', env: ENV });
-    await expect(shell.run('echo a; exit')).rejects.toMatchObject({ feature: 'shell.builtin' });
-    expect((await shell.run(': x && echo ran')).stdout).toBe('ran\n');
-    // The terminal is bash's (non-POSIX mode): `:` is no special builtin there.
     const after = await shell.run(': < /missing; echo after');
     expect([after.exitCode, after.stdout]).toEqual([0, 'after\n']);
     await shell.run('X=7 :');

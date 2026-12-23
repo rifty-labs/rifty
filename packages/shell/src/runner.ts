@@ -21,15 +21,12 @@ import {
 import { type Field, expandGlob } from './glob-expand.ts';
 import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
 import type { Command, Dialect, Part, Program, Redirect, Word } from './script-syntax.ts';
+import { Exit, Jump, type State } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const encoder = new TextEncoder();
 
-/** `exit`, or a fatal special-builtin error: the (sub)shell ends. */
-export class Exit {
-  constructor(readonly code: number) {}
-}
 /** A redirect failed, its diagnostic written: the command does not start. */
 class RedirectFailed {}
 
@@ -38,48 +35,15 @@ export function exactExit(result: ShellCommandResult): ProcessExit {
   return typeof result === 'number' ? { code, signal: null } : result;
 }
 
-/** What a (sub)shell owns. */
-export class State {
-  exit: ProcessExit = { code: 0, signal: null };
-  constructor(
-    readonly vars: Map<string, string>,
-    readonly exported: Set<string>,
-    public cwd: string,
-    readonly params: readonly string[] = [],
-  ) {}
-
-  /** `$?`. */
-  get status(): number {
-    return shellCommandExitCode(this.exit);
-  }
-  set status(code: number) {
-    this.exit = { code, signal: null };
-  }
-
-  clone(): State {
-    const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
-    own.exit = this.exit;
-    return own;
-  }
-
-  env(extra: readonly (readonly [string, string])[] = []): Record<string, string> {
-    const own: (readonly [string, string])[] = [];
-    for (const name of this.exported) {
-      const value = this.vars.get(name);
-      if (value !== undefined) own.push([name, value]);
-    }
-    // Defines each: a variable can be named `__proto__`.
-    return Object.fromEntries([...own, ...extra]);
-  }
-}
-
 /** One command, expanded, its descriptors open. */
 export interface Call {
   readonly name: string;
   readonly args: readonly string[];
   readonly state: State;
   readonly fds: Fds;
-  /** The shell's exported variables and the command's own assignments. */
+  /** The command's own assignments. */
+  readonly assigned: ReadonlyMap<string, string>;
+  /** The shell's exported variables and `assigned`. */
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
   readonly search: string | undefined;
@@ -94,8 +58,6 @@ export interface RunnerHost {
   readonly source: string;
   readonly fs: FsSync;
   readonly guard?: VfsMutationGuard;
-  /** An assignment outside `export` is exported too. */
-  readonly exportsAll: boolean;
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
   special(name: string): boolean;
   /** Throws for a command that may not run; none of its effects happened. */
@@ -119,6 +81,8 @@ export interface RunnerHost {
 export class Runner {
   private readonly file: boolean;
   private readonly bash: boolean;
+  /** When a loop last let the host's events in. */
+  private turned = performance.now();
   constructor(
     private readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
@@ -137,30 +101,68 @@ export class Runner {
 
   /** `main`: the program's own shell, not a subshell of it. */
   async list(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
-    for (const { join, stages, negate } of program) {
+    for (const [index, { join, stages, negate }] of program.entries()) {
       if ((join === '&&' && state.status !== 0) || (join === '||' && state.status === 0)) continue;
       this.host.checkpoint?.();
-      if (stages.length === 1) await this.command(stages[0]!, state, fds, main);
-      else await this.pipeline(stages, state, fds);
-      if (negate) state.status = state.status === 0 ? 1 : 0;
+      const next = program[index + 1]?.join ?? ';';
+      const run = (): Promise<void> =>
+        stages.length === 1
+          ? this.command(stages[0]!, state, fds, main)
+          : this.pipeline(stages, state, fds);
+      if (negate || next !== ';') {
+        try {
+          await this.testing(state, run);
+        } catch (error) {
+          if (error instanceof Jump && negate && this.bash) invert(state);
+          throw error;
+        }
+        if (negate) invert(state);
+        continue;
+      }
+      await run();
+      const { kind } = stages[0]!;
+      if (stages.length > 1 || kind === 'simple' || kind === 'subshell') this.failed(state);
     }
   }
 
-  /** Each stage a subshell that runs to its end; the next one reads its bytes. The last one's status. */
+  /** `set -e`: a failed command ends its (sub)shell where nothing tests it. */
+  private failed(state: State): void {
+    if (state.errexit && !state.tested && state.status !== 0) throw new Exit(state.status);
+  }
+
+  private async testing(state: State, run: () => Promise<void>): Promise<void> {
+    const { tested } = state;
+    state.tested = true;
+    try {
+      await run();
+    } finally {
+      state.tested = tested;
+    }
+  }
+
+  /**
+   * Each stage a subshell that runs to its end; the next one reads its bytes. The last one's
+   * status; under `pipefail` the last failed one's.
+   */
   private async pipeline(stages: readonly Command[], state: State, fds: Fds): Promise<void> {
     let input = fds.get(0);
     let exit = state.exit;
+    let failed: ProcessExit | undefined;
     for (const [index, stage] of stages.entries()) {
       const next = index === stages.length - 1 ? undefined : pipe();
       const own = new Map(fds);
       if (input) own.set(0, input);
       if (next) own.set(1, next.output);
-      exit = await this.subshell((s) => this.command(stage, s, own, false), state);
+      exit = await this.subshell((s) => {
+        if (this.bash && stage.kind !== 'simple') s.loops = 0;
+        return this.command(stage, s, own, false);
+      }, state);
+      if (shellCommandExitCode(exit) !== 0) failed = exit;
       input = next?.input;
       if (next?.output.held?.length) await this.host.wait?.(next.output.held);
       this.host.checkpoint?.();
     }
-    state.exit = exit;
+    state.exit = (state.pipefail && failed) || exit;
   }
 
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
@@ -170,6 +172,7 @@ export class Runner {
       return own.exit;
     } catch (error) {
       if (error instanceof Exit) return { code: error.code, signal: null };
+      if (error instanceof Jump) return own.exit;
       throw error;
     }
   }
@@ -188,10 +191,13 @@ export class Runner {
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       state.status = this.bash ? 1 : 2;
-      return;
+      return this.failed(state);
     }
-    await this.compound(command, state, own, main);
-    await this.settle(own, state);
+    try {
+      await this.compound(command, state, own, main);
+    } finally {
+      await this.settle(own, state);
+    }
   }
 
   private async compound(
@@ -201,16 +207,48 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     if (command.kind === 'subshell') {
-      state.exit = await this.subshell((s) => this.list(command.body, s, own, false), state);
+      state.exit = await this.subshell((s) => {
+        // `break` knows no loop outside `( )`; in dash it ends the subshell.
+        if (this.bash) s.loops = 0;
+        return this.list(command.body, s, own, false);
+      }, state);
     } else if (command.kind === 'group') {
       await this.list(command.body, state, own, main);
     } else if (command.kind === 'if') {
       for (const branch of command.branches) {
-        await this.list(branch.condition, state, own, main);
+        await this.testing(state, () => this.list(branch.condition, state, own, main));
         if (state.status === 0) return this.list(branch.body, state, own, main);
       }
       if (command.otherwise.length === 0) state.status = 0;
       else await this.list(command.otherwise, state, own, main);
+    } else if (command.kind === 'for') {
+      const words = command.words
+        ? (await this.words(command.words, state, own)).values()
+        : state.params.values();
+      await this.loop(state, async () => {
+        const { value, done } = words.next();
+        if (done) return false;
+        state.assign(command.name, value);
+        await this.list(command.body, state, own, main);
+        return true;
+      });
+    } else if (command.kind === 'while' || command.kind === 'until') {
+      await this.loop(state, async (last) => {
+        const over = (): boolean => (state.status === 0) !== (command.kind === 'while');
+        try {
+          await this.testing(state, () => this.list(command.condition, state, own, main));
+        } catch (error) {
+          // bash: a `continue` there still is the condition's status.
+          if (this.bash && error instanceof Jump && error.levels === 1 && over()) return false;
+          throw error;
+        }
+        if (over()) {
+          state.exit = last;
+          return false;
+        }
+        await this.list(command.body, state, own, main);
+        return true;
+      });
     } else if (command.kind === 'case') {
       // dash matches bytes: `?` is one byte of a UTF-8 character.
       const subject = await this.text(command.subject, state, own);
@@ -224,6 +262,37 @@ export class Runner {
         }
       }
       state.status = 0;
+    }
+  }
+
+  /** `turn` runs one body, or says the loop is over; `last`: how the body before it ended. */
+  private async loop(state: State, turn: (last: ProcessExit) => Promise<boolean>): Promise<void> {
+    let last: ProcessExit = { code: 0, signal: null };
+    state.loops++;
+    try {
+      for (;;) {
+        this.host.checkpoint?.();
+        // Builtins alone never leave the microtask queue: Ctrl+C could not arrive.
+        if (performance.now() - this.turned > 50) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          this.turned = performance.now();
+          this.host.checkpoint?.();
+        }
+        try {
+          if (!(await turn(last))) break;
+        } catch (error) {
+          if (!(error instanceof Jump)) throw error;
+          if (error.levels > 1) throw new Jump(error.kind, error.levels - 1);
+          if (error.kind === 'break') {
+            last = state.exit;
+            break;
+          }
+        }
+        last = state.exit;
+      }
+      state.exit = last;
+    } finally {
+      state.loops--;
     }
   }
 
@@ -254,24 +323,26 @@ export class Runner {
   ): Promise<void> {
     const track = { status: 0 };
     const fields: string[] = [];
-    // dash's `export` takes its `name=value` operands as assignments: not split.
+    // `export` takes its `name=value` operands as assignments: not split.
     let declaration = false;
     const words = this.bash ? command.words.flatMap(expandBraces) : command.words;
     for (const word of words) {
-      const split = !(declaration && ASSIGNMENT.test(word.raw));
+      const assigns = (this.bash ? BASH_ASSIGNMENT : ASSIGNMENT).test(word.raw);
+      const split = !(declaration && assigns);
       // `export`'s operands, its name literal or not: `~` and `IFS` outside, as an assignment's.
-      if (!split) assignment(word);
+      if (!split && this.file) assignment(word);
       const read = this.values(word, state, fds, track);
       const values = read instanceof Promise ? await read : read;
       // bash reads `~` in any `name=value` word as in an assignment.
-      const assigns = this.bash && ASSIGNMENT.test(word.raw);
-      if (split) for (const field of this.fields(word, values, state, assigns)) fields.push(field);
-      else fields.push(this.join(word, values, state));
-      // dash decides on the first field, however the words before it expanded.
-      declaration = fields[0] === 'export';
+      const tilde = this.bash && assigns;
+      if (split) for (const field of this.fields(word, values, state, tilde)) fields.push(field);
+      else fields.push(this.join(word, values, state, true));
+      // dash decides on the first field but `command`, however the words before it expanded.
+      declaration = (this.bash ? fields[0] : fields.find((f) => f !== 'command')) === 'export';
     }
     // Each assignment sees the ones before it.
     const scope = state.clone();
+    scope.inner = state.inner;
     const assignments: [string, string][] = [];
     for (const word of command.assignments) {
       const [, name, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
@@ -285,10 +356,7 @@ export class Runner {
       assignments.push(pair);
     }
     const keep = (): void => {
-      for (const [name, value] of assignments) {
-        state.vars.set(name, value);
-        if (this.host.exportsAll) state.exported.add(name);
-      }
+      for (const [name, value] of assignments) state.assign(name, value);
     };
     const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
     const [name, ...args] = fields;
@@ -324,12 +392,22 @@ export class Runner {
     const search = scope.vars.get('PATH');
     try {
       const report = (message: string): void => this.report(redirected, at, message);
-      const call = { name, args, state, fds: redirected, env, search, report };
+      const assigned = new Map(assignments);
+      const call = { name, args, state, fds: redirected, assigned, env, search, report };
       const result = await this.host.run(call);
       state.exit = exactExit(result);
     } finally {
       await this.settle(redirected, state, name);
     }
+  }
+
+  /** The fields of a `for`'s words. */
+  private async words(words: readonly Word[], state: State, fds: Fds): Promise<string[]> {
+    const fields: string[] = [];
+    for (const word of this.bash ? words.flatMap(expandBraces) : words)
+      for (const field of this.fields(word, await this.values(word, state, fds), state))
+        fields.push(field);
+    return fields;
   }
 
   /** Apply redirects in order, each target opened before the command starts. */
@@ -416,13 +494,15 @@ export class Runner {
    * command starts in the turn its line was submitted.
    */
   private values(
-    { parts }: Word,
+    { parts, at }: Word,
     state: State,
     fds: Fds,
     track?: { status: number },
   ): readonly string[] | Promise<readonly string[]> {
     const read = (part: Exclude<Part, { kind: 'substitution' }>): string =>
-      part.kind === 'literal' ? part.text : this.parameter(part.name, state);
+      part.kind === 'literal'
+        ? part.text
+        : (this.parameter(part.name, state) ?? this.unset(part.name, state, fds, at));
     if (!parts.some((part) => part.kind === 'substitution'))
       return parts.map((part) => read(part as Parameters<typeof read>[0]));
     return (async () => {
@@ -452,7 +532,7 @@ export class Runner {
   private fields(word: Word, values: readonly string[], state: State, assigns = false): string[] {
     const fields = this.expand(word, values, state, true, assigns);
     // A sh file refuses a pattern where it could expand (script-commands.ts, `expand`).
-    if (this.file) return fields.map((field) => field.value);
+    if (this.file || state.noglob) return fields.map((field) => field.value);
     return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs));
   }
 
@@ -468,6 +548,8 @@ export class Runner {
     let value = '';
     let pattern = '';
     let kept = false;
+    /** The field before ended at a blank: a separator after it is the same one. */
+    let blank = false;
     const end = (): void => {
       if (value !== '' || kept) fields.push({ value, pattern });
       value = '';
@@ -487,17 +569,27 @@ export class Runner {
         plain(text);
         return;
       }
-      const ifs = state.vars.get('IFS');
-      if (ifs !== undefined && ifs !== ' \t\n')
+      const ifs = state.vars.get('IFS') ?? ' \t\n';
+      if (this.file && ifs !== ' \t\n')
         throw new NotImplementedError(
-          this.file ? 'shell.script.ifs' : 'shell.ifs',
+          'shell.script.ifs',
           `field splitting on ${JSON.stringify(ifs)}`,
         );
       if (this.file && /[*?[]/u.test(text))
         throw new NotImplementedError('shell.script.pathname', word.raw);
-      for (const [i, piece] of text.split(/[ \t\n]/u).entries()) {
-        if (i > 0) end();
-        plain(piece);
+      for (const char of text) {
+        if (!ifs.includes(char)) {
+          plain(char);
+          continue;
+        }
+        const blanks = ' \t\n'.includes(char);
+        if (value !== '' || kept) {
+          end();
+          blank = blanks;
+        } else if (!blanks) {
+          if (!blank) fields.push({ value: '', pattern: '' });
+          blank = false;
+        }
       }
     };
     const home = this.file ? undefined : state.vars.get('HOME');
@@ -519,6 +611,12 @@ export class Runner {
         if (part.quoted && part.name === '*') {
           quoted(state.params.join((state.vars.get('IFS') ?? ' ').slice(0, 1)));
           kept = true;
+          continue;
+        }
+        const [separator] = state.vars.get('IFS') ?? ' ';
+        if (this.bash && split && !part.quoted && separator) {
+          // bash splits them as one text.
+          unquoted(state.params.join(separator));
           continue;
         }
         for (const [i, param] of state.params.entries()) {
@@ -546,13 +644,24 @@ export class Runner {
     return fields;
   }
 
-  private parameter(name: string, state: State): string {
+  /** `undefined`: unset, and `set -u` minds. */
+  private parameter(name: string, state: State): string | undefined {
     if (name === '?') return String(state.status);
     if (name === '#') return String(state.params.length);
     if (name === '0') return this.host.name;
-    if (/^\d+$/u.test(name)) return state.params[Number(name) - 1] ?? '';
+    const none = state.nounset && name !== '@' && name !== '*' ? undefined : '';
+    if (/^\d+$/u.test(name)) return state.params[Number(name) - 1] ?? none;
     // A shell always has its cwd in PWD.
-    return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : '');
+    return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : none);
+  }
+
+  /** `set -u`: the line ends; an interactive shell goes on. */
+  private unset(name: string, state: State, fds: Fds, at: number): never {
+    const positional = this.bash && /^\d/u.test(name) ? '$' : '';
+    const why = this.bash ? 'unbound variable' : 'parameter not set';
+    this.report(fds, at, `${positional}${name}: ${why}`);
+    const bash = state.inner || state.errexit ? 1 : 127;
+    throw new Exit(this.bash ? bash : 2, false);
   }
 
   private async substitute(
@@ -571,6 +680,9 @@ export class Runner {
       only.redirects[0]!.op === '<';
     const output = pipe();
     const exit = await this.subshell(async (own) => {
+      // bash starts it without `set -e`; dash without the test around it.
+      if (this.bash) own.errexit = false;
+      else own.tested = false;
       const inner = new Map(fds).set(1, output.output);
       if (!reads) return this.list(body, own, inner, false);
       const chunk = await (await this.redirect(only.redirects, own, inner)).get(0)?.reader?.read();
@@ -588,6 +700,12 @@ export class Runner {
     return decoder.decode(output.bytes()).replaceAll('\0', '').replace(/\n+$/u, '');
   }
 }
+
+const invert = (state: State): void => {
+  state.status = state.status === 0 ? 1 : 0;
+};
+
+const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
 
 /**
  * An unquoted text cut at each `~` that is a home directory: at the word's start, in an assignment

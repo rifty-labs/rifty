@@ -1,0 +1,136 @@
+/**
+ * Random programs of loops, lists, subshells and `set` options, as live bash 5 runs them typed and
+ * dash 0.5.12 by `sh -c`: output, diagnostics and status. A seed names its programs again.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+const SEED = Number(process.env.RIFTY_TEST_SEED ?? 11);
+const COUNT = Number(process.env.RIFTY_TEST_FUZZ ?? 150);
+const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C' };
+
+const SIMPLE = [
+  ...['true', 'false', 'echo $i$j', 'echo "$? $i"', 'echo "$x" $#', 'read v; echo "v=$v"'],
+  ...['break', 'continue', 'break 2', 'continue 2', 'exit 3', 'exit', '(exit 2)', '! break'],
+  ...['x=$(false)', 'x=$(echo $i; false; echo b)', 'echo $(false; echo c)', 'x=$(break; echo in)'],
+  ...['[ "$i" = 1 ]', '[ "$j" = b ]', '[ -f f ]', '[ -f nope ]', '[ $i -gt 1 ] 2>/dev/null'],
+  ...['set -e', 'set +e', 'set -o pipefail', 'set +o pipefail', 'set -u', 'echo "$NOPE"'],
+  ...['X=1', 'export X=2', 'unset x', 'set -- p "q r"', 'set --', 'for a; do echo "$a"; done'],
+  ...['echo z > nope/x', 'false | true', 'true | false', 'echo q | read x', 'command false'],
+  ...['x=$i false', 'nosuch 2>/dev/null', '{ false; } 2>/dev/null', '{ echo a; } > nope/x'],
+];
+
+function programs(seed: number, count: number): string[] {
+  let state = seed;
+  const below = (limit: number): number => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+    return (state >>> 8) % limit;
+  };
+  const pick = <T>(from: readonly T[]): T => from[below(from.length)]!;
+  const command = (depth: number): string => {
+    if (depth <= 0 || below(9) < 4) return pick(SIMPLE);
+    const name = pick(['i', 'j']);
+    const body = (): string => list(depth - 1);
+    switch (below(8)) {
+      case 0:
+      case 1:
+        return `for ${name} in ${pick(['1 2 3', 'a b', '$x', '"$@"', ''])}; do ${body()}; done`;
+      case 2:
+        return `printf "1\\n2\\n3\\n" | while read ${name}; do ${body()}; done`;
+      case 3:
+        return `while read ${name}; do ${body()}; done < g`;
+      // Counted in the condition: `continue` ends it too.
+      case 4:
+        return `${pick(['while [ "$n" != .... ] &&', 'until [ "$n" = .... ] || !'])} n=$n.; do ${body()}; done`;
+      case 5:
+        return `if ${body()}; then ${body()}; else ${body()}; fi`;
+      case 6:
+        return pick(['{', '(']) === '{' ? `{ ${body()}; }` : `( ${body()} )`;
+      default:
+        return `{ ${body()}; } | cat`;
+    }
+  };
+  const list = (depth: number): string => {
+    let out = command(depth);
+    for (let more = below(3); more > 0; more--)
+      out += `${pick(['; ', '; ', '; ', ' && ', ' || '])}${pick(['', '', '', '! '])}${command(depth)}`;
+    return out;
+  };
+  const options = ['', '', 'set -e; ', 'set -eu; ', 'set -eo pipefail; ', 'set -u; '];
+  return Array.from({ length: count }, () => `${pick(options)}${list(3)}; echo "end $?"`);
+}
+
+// `! !` is no syntax to dash; bash forgets the `!` of a compound whose redirect fails.
+const rows = programs(SEED, COUNT).map((line) =>
+  line.replaceAll('! ! ', '! ').replaceAll('! { echo a; } >', '{ echo a; } >'),
+);
+
+interface Answer {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function live(path: string, argv0: string, line: string): Promise<Answer> {
+  const cwd = mkdtempSync(join(tmpdir(), 'rifty-control-flow-'));
+  try {
+    writeFileSync(join(cwd, 'f'), 'x');
+    writeFileSync(join(cwd, 'g'), '1\n2\n');
+    const run = spawn(path, ['-c', line], { argv0, cwd, env: ENV, timeout: 10_000 });
+    run.stdin.end();
+    const text = { stdout: '', stderr: '' };
+    for (const stream of ['stdout', 'stderr'] as const)
+      run[stream].setEncoding('utf8').on('data', (chunk) => {
+        text[stream] += chunk;
+      });
+    const [status] = await once(run, 'close');
+    return { status, ...text, stderr: text.stderr.replace(/^bash: line \d+: /gmu, 'bash: ') };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+async function own(dash: boolean, line: string): Promise<Answer> {
+  const fileSystem = new MemoryFsSync();
+  fileSystem.mkdirSync('/w', { recursive: true });
+  const enc = new TextEncoder();
+  fileSystem.writeFileSync('/w/f', enc.encode('x'));
+  fileSystem.writeFileSync('/w/g', enc.encode('1\n2\n'));
+  const shell = new Shell({ cwd: '/w', env: ENV, fileSystem, ...(dash ? { shName: 'sh' } : {}) });
+  const signal = AbortSignal.timeout(2000);
+  const run = await shell.run(line, { stdin: { read: async () => null }, signal });
+  return { status: run.exitCode, stdout: run.stdout, stderr: run.stderr };
+}
+
+const answers = (path: string, args: readonly string[], text: string): boolean =>
+  (spawnSync(path, args, { encoding: 'utf8' }).stdout ?? '').includes(text);
+const shells = [
+  ['bash', '/bin/bash', answers('/bin/bash', ['--version'], 'version 5.')],
+  ['dash', '/bin/dash', answers('/bin/dash', ['-c', 'echo ok'], 'ok')],
+] as const;
+
+for (const [name, path, present] of shells)
+  describe.runIf(process.platform === 'linux' && present)(`control flow vs live ${name}`, () => {
+    it(`seed ${SEED}: ${COUNT} programs`, async () => {
+      const differ: unknown[] = [];
+      const queue = [...rows];
+      const dash = name === 'dash';
+      const worker = async (): Promise<void> => {
+        for (let line = queue.pop(); line !== undefined; line = queue.pop()) {
+          const [mine, theirs] = [
+            await own(dash, line),
+            await live(path, dash ? 'sh' : 'bash', line),
+          ];
+          if (JSON.stringify(mine) !== JSON.stringify(theirs)) differ.push({ line, mine, theirs });
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, worker));
+      expect(differ).toEqual([]);
+    }, 60_000);
+  });

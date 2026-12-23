@@ -4,7 +4,8 @@
  * refused by name before anything runs.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { DASH_SH_BUILTINS, LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { missingOption } from './line-builtins.ts';
 
 /** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
 export type Dialect = 'file' | 'sh' | 'bash';
@@ -37,6 +38,9 @@ interface Branch {
 export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
+  /** Without `words`: over `"$@"`. */
+  | { kind: 'for'; name: string; words?: Word[]; body: Program }
+  | ({ kind: 'while' | 'until' } & Branch)
   | { kind: 'case'; subject: Word; arms: Arm[] }
   | { kind: 'subshell' | 'group'; body: Program }
   /** `text`: the list as written, for the job notices. */
@@ -67,14 +71,14 @@ const endings = names('in then elif else fi do done esac }');
 const unsupported = names('for while until { !');
 /** A line's reserved words this shell refuses; a sh file runs `case`. */
 const COMPOUND: Readonly<Record<'sh' | 'bash', ReadonlySet<string>>> = {
-  sh: names('for while until case time'),
-  bash: names('for while until case select function time coproc [['),
+  sh: names('case time'),
+  bash: names('case select function time coproc [['),
 };
 /** Reserved as a literal first word of a typed command. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set([
   ...endings,
   ...COMPOUND.bash,
-  ...names('if { ! ]]'),
+  ...names('if for while until { ! ]]'),
 ]);
 // dash rejects special builtins as function names, including its own local.
 const specialBuiltins = new Set(
@@ -82,7 +86,7 @@ const specialBuiltins = new Set(
     ' ',
   ),
 );
-const builtins = new Set(['test', '[', 'command', 'export', 'exec', 'exit']);
+const builtins = new Set([':', 'test', '[', 'command', 'export', 'exec', 'exit']);
 const boundary = /[ \t\n;|&<>()]/u;
 const parameter = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])/u;
 
@@ -90,12 +94,13 @@ const parameter = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])/u;
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
   compound: [
     'compound-command',
-    'for/while/until/case/select, functions, [[ … ]] and time are not supported yet — use if and lists, or a node script',
+    'case/select, functions, [[ … ]] and time are not supported yet — use if, for, while and [ … ], or a node script',
   ],
   builtin: [
     'builtin',
-    'this shell builtin (exit, export, set, unset, test/[, source, read, …) is not implemented yet — use NAME=value cmd, or a node script',
+    'this shell builtin (source, eval, exec, trap, shift, wait, …) is not implemented yet — use a node script',
   ],
+  option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   arithmetic: ['arithmetic', 'arithmetic is not supported yet — compute it with node -p'],
   parameter: ['parameter-expansion', 'only $NAME and ${NAME} are supported'],
   special: ['special-parameter', '$$, $! and $- have no value here'],
@@ -506,7 +511,10 @@ class Parser {
 
   private pipeline(): { stages: Command[]; negate: boolean } {
     let negate = false;
-    while (this.dialect !== 'file' && this.eat('!')) negate = !negate;
+    while (this.dialect !== 'file' && this.eat('!')) {
+      if (negate && this.dialect === 'sh') this.unexpected('unexpected !', { at: 0, raw: '!' });
+      negate = !negate;
+    }
     // bash: `!` alone is a negated empty command.
     if (negate && this.dialect === 'bash' && ['', '\n', ';', '&&', '||'].includes(this.peek().raw))
       return { stages: [{ kind: 'simple', assignments: [], words: [], redirects: [] }], negate };
@@ -535,6 +543,12 @@ class Parser {
       const otherwise = this.eat('else') ? this.list(['fi']) : [];
       this.need('fi');
       return { kind: 'if', branches, otherwise, redirects: this.redirects() };
+    }
+    if (this.dialect !== 'file' && this.eat('for')) return this.forLoop();
+    if (this.dialect !== 'file' && (t.raw === 'while' || t.raw === 'until')) {
+      this.take();
+      const condition = this.list(['do']);
+      return { kind: t.raw, condition, body: this.loopBody(), redirects: this.redirects() };
     }
     if (this.eat('case')) {
       const subject = this.readWord();
@@ -625,6 +639,34 @@ class Parser {
     return { kind: 'simple', words, assignments, redirects };
   }
 
+  private forLoop(): Command {
+    if (this.dialect === 'bash' && this.peek().raw === '(' && this.char === '(')
+      this.gap('arithmetic', 'for ((', this.peek().at);
+    const { raw: name } = this.readWord();
+    if (!/^[a-zA-Z_]\w*$/u.test(name))
+      throw new ScriptSyntaxError(
+        this.dialect === 'bash'
+          ? `shell: \`${name}': not a valid identifier`
+          : 'shell: syntax error: Bad for loop variable',
+      );
+    let words: Word[] | undefined;
+    this.lines();
+    if (this.eat('in')) {
+      words = [];
+      while ('parts' in this.peek()) words.push(this.readWord());
+      if (!this.eat(';') && !this.eat('\n')) this.unexpected('expected do');
+    } else this.eat(';');
+    this.lines();
+    const body = this.loopBody();
+    return { kind: 'for', name, ...(words ? { words } : {}), body, redirects: this.redirects() };
+  }
+  private loopBody(): Program {
+    this.need('do');
+    const body = this.list(['done']);
+    this.need('done');
+    return body;
+  }
+
   /** Words bash reads as more than a word: an array, `{fd}>`. The word's end is the read position. */
   private bashWord({ raw, at }: Word, leads: boolean): void {
     if (
@@ -638,11 +680,19 @@ class Parser {
 
   private checkBuiltin(words: Word[]): void {
     if (this.dialect !== 'file') {
-      // Quotes do not hide a builtin; a `sh -c` line runs `exit`.
-      const name = literalText(words[0]!);
-      const runs = name === 'exit' && this.dialect === 'sh';
-      if (name && MISSING_BUILTIN_NAMES.has(name) && !runs) this.gap('builtin', name, words[0]!.at);
-      return;
+      // Quotes do not hide a builtin, nor does `command`.
+      const texts = words.map(literalText);
+      const bash = this.dialect === 'bash';
+      for (let index = 0; ; index++) {
+        const name = texts[index];
+        const at = words[index]?.at ?? 0;
+        if (name === undefined) return;
+        if (MISSING_BUILTIN_NAMES.has(name)) this.gap('builtin', name, at);
+        const missing = missingOption(name, texts.slice(index + 1), bash);
+        if (missing) this.gap('option', missing, at);
+        if (name !== 'command' || texts[index + 1]?.startsWith('-v')) return;
+        if (texts[index + 1] === '--') index++;
+      }
     }
     const literal = (word: Word | undefined) =>
       word?.parts.map((p) => (p.kind === 'literal' ? p.text : '\0')).join('');
@@ -656,7 +706,7 @@ class Parser {
     // dash's own only: `source` is a program to it.
     if (
       name &&
-      MISSING_BUILTIN_NAMES.has(name) &&
+      (MISSING_BUILTIN_NAMES.has(name) || LINE_BUILTIN_NAMES.has(name)) &&
       DASH_SH_BUILTINS.has(name) &&
       !builtins.has(name)
     )

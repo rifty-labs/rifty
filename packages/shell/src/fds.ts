@@ -34,10 +34,24 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+/** Input held whole: `read`'s next line without a read per byte. */
+export interface LineReader extends StdinReader {
+  /** The bytes through the next `delimiter`, or all that is left; `null`: none. */
+  until(delimiter: number): Uint8Array | null;
+}
+
 /** Bytes read from `load` at the first read, then in the reader's lengths. */
-function lazyReader(load: () => Uint8Array): StdinReader {
+function lazyReader(load: () => Uint8Array): LineReader {
   let rest: Uint8Array | undefined;
   return {
+    until(delimiter) {
+      rest ??= load();
+      if (rest.byteLength === 0) return null;
+      const found = rest.indexOf(delimiter);
+      const line = found < 0 ? rest : rest.subarray(0, found + 1);
+      rest = rest.subarray(line.byteLength);
+      return line;
+    },
     async read(_signal, length) {
       rest ??= load();
       if (rest.byteLength === 0) return null;

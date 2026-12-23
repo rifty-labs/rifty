@@ -4,7 +4,8 @@
  * Rows that start node or npm run on their product surfaces: `tests/e2e/shell-command-lines.spec.ts`,
  * `tests/no-coi/no-coi-shell-command-lines.spec.ts`.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -109,25 +110,37 @@ describe('command lines vs bash 5', () => {
 
 const live = spawnSync('bash', ['--version'], { encoding: 'utf8' }).stdout ?? '';
 describe.runIf(process.platform === 'linux' && live.includes('version 5.'))('live bash 5', () => {
-  it('still answers as captured (status and stdout; its words differ between 5.x)', () => {
-    const differ = rows.filter((c) => {
+  it('still answers as captured (status and stdout; its words differ between 5.x)', async () => {
+    const answers = async (c: (typeof rows)[number]): Promise<boolean> => {
       const cwd = mkdtempSync(join(tmpdir(), 'rifty-bash-live-'));
       try {
         for (const [path, body] of Object.entries(c.setup)) {
           mkdirSync(dirname(join(cwd, path)), { recursive: true });
           writeFileSync(join(cwd, path), body);
         }
-        const run = spawnSync('bash', ['--noprofile', '--norc', '-c', c.command], {
+        const run = spawn('bash', ['--noprofile', '--norc', '-c', c.command], {
           cwd,
           env: { ...bash.capture.env },
-          input: '',
-          encoding: 'utf8',
+          stdio: ['pipe', 'pipe', 'ignore'],
         });
-        return run.status !== c.bash.exit || run.stdout !== c.bash.stdout;
+        run.stdin.end();
+        let stdout = '';
+        run.stdout.setEncoding('utf8').on('data', (chunk) => {
+          stdout += chunk;
+        });
+        const [status] = await once(run, 'close');
+        return status === c.bash.exit && stdout === c.bash.stdout;
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
-    });
-    expect(differ.map((c) => c.id)).toEqual([]);
-  });
+    };
+    const differ: string[] = [];
+    const queue = [...rows];
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        for (let c = queue.pop(); c; c = queue.pop()) if (!(await answers(c))) differ.push(c.id);
+      }),
+    );
+    expect(differ).toEqual([]);
+  }, 30_000);
 });

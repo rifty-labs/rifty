@@ -55,41 +55,20 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   'true',
 ]);
 
+/** A line's own commands that read or change the shell (line-builtins.ts). */
+export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  ': [ break command continue exit export read set test unset'.split(' '),
+);
+
 /**
- * POSIX shell builtins this shell lacks (npm scripts use them): a named
- * refusal, never `command not found` — 127 would read as a missing program,
- * and `[ … ] && a || b` would branch on it.
+ * POSIX shell builtins this shell lacks: a named refusal, never `command not found` (127 would
+ * read as a missing program, and `a && b || c` would branch on it).
  */
-export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set([
-  '.',
-  '[',
-  'alias',
-  'break',
-  'command',
-  'continue',
-  'eval',
-  'exec',
-  'exit',
-  'export',
-  'getopts',
-  'hash',
-  'local',
-  'read',
-  'readonly',
-  'return',
-  'set',
-  'shift',
-  'source',
-  'test',
-  'times',
-  'trap',
-  'type',
-  'ulimit',
-  'umask',
-  'unalias',
-  'unset',
-  'wait',
-]);
+export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  '. alias eval exec getopts hash local readonly return shift source times trap type ulimit umask unalias wait'.split(
+    ' ',
+  ),
+);
 
 /** dash 0.5.12's builtins: `command -v` prints the name (measured). */
 export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
