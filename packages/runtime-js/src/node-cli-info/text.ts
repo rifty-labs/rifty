@@ -6,6 +6,9 @@ import type { NodeOptionValue } from '../internal/node-command-line.ts';
 import { aliases, options, types } from './generated/option-info.js';
 import printHelp from './generated/print-help.js';
 
+// Made as the chunk loads, before a preload could replace `Map`.
+const info = { options: new Map(options), aliases: new Map(aliases) };
+
 /** Node's `internal/main/print_help`, for a stdout of `columns` (undefined: no terminal). */
 export function helpText(
   primordials: Readonly<Record<string, unknown>>,
@@ -25,7 +28,7 @@ export function helpText(
       markBootstrapComplete() {},
     },
     'internal/options': {
-      getCLIOptionsInfo: () => ({ options: new Map(options), aliases: new Map(aliases) }),
+      getCLIOptionsInfo: () => info,
       getOptionValue: (name: string) => given.get(name),
     },
     'internal/console/global': {
