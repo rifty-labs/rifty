@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import * as primitives from '../src/primitives.ts';
 import * as root from '../src/index.ts';
+import * as primitives from '../src/primitives.ts';
 
 /** The root's stream stack (`streams/host.ts`): all it has beyond `./internal/primitives`. */
 const STREAMS = [
@@ -37,5 +37,9 @@ it('the root is ./internal/primitives, the same bindings, plus its stream stack'
       Object.is(root[name as keyof typeof root], primitives[name as keyof typeof primitives]),
       name,
     ).toBe(true);
-  expect(Object.keys(root).filter((name) => !(name in primitives)).sort()).toEqual(STREAMS);
+  expect(
+    Object.keys(root)
+      .filter((name) => !(name in primitives))
+      .sort(),
+  ).toEqual(STREAMS);
 });

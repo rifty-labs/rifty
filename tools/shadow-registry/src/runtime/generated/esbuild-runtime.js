@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError } from '@riftydev/io';
 import { createEsbuildCallbackFs } from "../esbuild-runtime-fs.ts";
 const module = { exports: {} };
 let startEsbuildRuntime;
