@@ -18,7 +18,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | POST request body | ✅ | Readable streaming request body, chunk boundaries, `drain`, and `end` |
 | 204 / 304 null-body statuses | ✅ | No invalid fetch `Response` body |
 | Length-less bodied request framing | ✅ | Adds Node-shaped body framing for body parsers |
-| `server.close()` | ✅ | Unregisters port and callback fires |
+| `server.close()` | ⚠️ | Unregisters port and callback fires, at once: Node waits for the exchanges still open (backlog `net/server-close-reply-in-flight`) |
 | `listen` on a bound port | ✅ | Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns |
 | `listen(0)` / `listen({ port: 0 })` ephemeral | ✅ | Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned) |
 | `http.Server.address()` / `net.Server.address()` | ⚠️ | Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315) |

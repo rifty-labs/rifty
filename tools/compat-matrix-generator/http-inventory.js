@@ -38,7 +38,11 @@ export const httpMatrix = {
     ],
     ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
-    ['`server.close()`', '✅', 'Unregisters port and callback fires'],
+    [
+      '`server.close()`',
+      '⚠️',
+      'Unregisters port and callback fires, at once: Node waits for the exchanges still open (backlog `net/server-close-reply-in-flight`)',
+    ],
     [
       '`listen` on a bound port',
       '✅',

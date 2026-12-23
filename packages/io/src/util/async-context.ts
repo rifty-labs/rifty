@@ -116,12 +116,16 @@ function yielded(state: GeneratorState, value: unknown): void {
 
 function recover(state: State): void {
   if (state.f === undefined || state.f === 0) return;
-  if (cell.n === 0) {
-    if ((state as GeneratorState).yields) resumedBy(state as GeneratorState);
+  const { yields, given, queued } = state as GeneratorState;
+  let own = cell.n;
+  // A method taken off before the first store, called in a frame: no job begins in one.
+  if (yields && !given && queued === 0 && cell.c !== null) own = undefined;
+  if (own === 0) {
+    if (yields) resumedBy(state as GeneratorState);
     cell.c = state.f;
   } else taken(state); // a generator, in its caller's frame
   (state as GeneratorState).yields = false;
-  state.f = cell.n;
+  state.f = own;
 }
 
 function park(state: State): void {
@@ -272,7 +276,8 @@ const cell = asyncContext;
 
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
-export function inFrame(value: unknown): unknown {
+/** `at`: the frame, which its giver may still take back. */
+export function inFrame(value: unknown, at?: { f: object | null }): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
   let then: unknown;
   try {
@@ -287,10 +292,10 @@ export function inFrame(value: unknown): unknown {
     };
   }
   if (typeof then !== 'function') return value;
-  const frame = cell.c;
+  const frame = at ?? { f: cell.c };
   return {
     then(resolve: unknown, reject: unknown): unknown {
-      cell.c = frame;
+      cell.c = frame.f;
       try {
         return apply(then as () => unknown, value, [resolve, reject]);
       } finally {
@@ -425,7 +430,8 @@ export function activateAsyncContext(): void {
   const returned = (native: Callback, generator: object, value: unknown): unknown => {
     const state = generators.get(generator);
     if (state === undefined) return apply(native, generator, [value]);
-    let promise = apply(resolve as Callback, NativePromise, [inFrame(value)]) as object;
+    const at = { f: cell.c };
+    let promise = apply(resolve as Callback, NativePromise, [inFrame(value, at)]) as object;
     const prototype = getPrototypeOf(promise);
     // A frozen one takes no probe; one job more, then.
     if (!setPrototypeOf(promise, probe)) {
@@ -442,7 +448,7 @@ export function activateAsyncContext(): void {
         park(state);
         state.given = true;
         calling = undefined;
-      }
+      } else at.f = null; // queued: Node reads the value in the frame of the call before it
       setPrototypeOf(promise, prototype);
     }
   };

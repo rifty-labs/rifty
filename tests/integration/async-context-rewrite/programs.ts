@@ -1,3 +1,5 @@
+import { tokenizer } from './acorn.ts';
+
 /** Random programs whose output tells what their declarations, closures and jobs did. */
 export function* programs(seed: number, count: number): Generator<string> {
   let state = seed;
@@ -43,6 +45,12 @@ export function* programs(seed: number, count: number): Generator<string> {
       return one(
         () => `L(yield ${literal()});`,
         'yield* [1, 2];',
+        'yield;',
+        'yield;',
+        () => `L(${one('', 'await 1, ')}yield);`,
+        () => `var ${name()} = yield;`,
+        () => `if (${below(2)}) yield; else ${log()}`,
+        () => `if (${below(9)} === 0) return yield;`,
         () => `yield* (async function* () { ${depth > 0 ? body(depth - 1) : ''} })();`,
         () => `try { yield ${literal()}; } catch (e) { L(e); }`,
         () => `try { yield* [1, 2]; } finally { ${log()} }`,
@@ -79,10 +87,35 @@ export function* programs(seed: number, count: number): Generator<string> {
       () => `if (${below(6)} === 0) throw ${literal()};`,
       () => `await ${literal()};`,
       () => `await ${literal()};`,
+      // What goes on with the line before it where that has no `;`.
+      () => `[${literal()}].forEach(L);`,
+      () => `(() => { ${log()} })();`,
+      () => `/${literal()}/.test('1') && ${log()}`,
+      () => `\`\${L(${literal()})}\`;`,
+      () => `${one('+', '-', '++', '--')}n.i;`,
     );
   }
   function body(depth: number): string {
     return Array.from({ length: 1 + below(4) }, () => statement(depth)).join(' ');
+  }
+  /** Line ends for `;`, line ends and comments between any two tokens, where it is a program still. */
+  function noisy(source: string): string {
+    let text = source;
+    for (let i = 0; i < 12; i++) {
+      const from = text.indexOf('\nover(');
+      const tokens = [...tokenizer(text, { ecmaVersion: 'latest' })].filter((t) => t.start > from);
+      const semicolons = tokens.filter((t) => text[t.start] === ';' && t.end === t.start + 1);
+      const drop = semicolons.length > 0 && below(3) > 0;
+      const token = (drop ? semicolons : tokens)[below(drop ? semicolons.length : tokens.length)];
+      if (!token) break;
+      const space = one('\n', '\n', '/* ; */', '/*\n*/', '// ;\n', ' ');
+      const next = text.slice(0, token.start) + space + text.slice(drop ? token.end : token.start);
+      try {
+        new Function(next);
+        text = next;
+      } catch {} // no program so
+    }
+    return text;
   }
   for (let made = 0; made < count; ) {
     generator = below(3) === 0;
@@ -108,10 +141,11 @@ export function* programs(seed: number, count: number): Generator<string> {
     }
     made++;
     yield source;
+    yield noisy(source);
   }
 }
 
-const PRELUDE = `const log = [];
+const PRELUDE = `const log = [], n = { i: 0 };
 const text = (v) => { try { return typeof v === 'function' ? 'fn ' + v.name + String(v) : typeof v === 'object' && v ? 'object' : typeof v + ' ' + String(v); } catch { return 'no text'; } };
 const L = (v) => { log.push(text(v)); };
 const P = (v) => Promise.resolve(v);

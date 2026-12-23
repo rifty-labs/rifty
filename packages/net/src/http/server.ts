@@ -16,7 +16,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
-import { bindFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
 import {
   type PortHandler,
@@ -184,6 +184,8 @@ export class HttpServer extends EventEmitter {
       this.boundAddress = null;
     }
     this.pendingPort = null;
+    // Node tells it in the store of the last exchange to end; with one open, none here.
+    const frame = this.liveReplies.size + this.upgradeSockets.size > 0 ? null : asyncContext.c;
     for (const socket of this.upgradeSockets.values()) socket.destroy();
     this.upgradeSockets.clear();
     for (const channel of this.upgradeChannels) {
@@ -191,10 +193,11 @@ export class HttpServer extends EventEmitter {
       channel.close();
     }
     this.upgradeChannels.length = 0;
-    queueMicrotask(() => {
+    const closed = () => {
       this.emit('close');
       cb?.();
-    });
+    };
+    runInFrame(frame, queueMicrotask, undefined, [closed]);
     return this;
   }
 

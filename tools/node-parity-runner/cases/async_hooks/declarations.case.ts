@@ -12,6 +12,25 @@ const c: ParityCase = {
     show('function of eval', async () => { await 1; function g() { return 1; } eval('function g() { return 2; }'); return g(); });
     show('twice', async () => { await 1; function g() { return 1; } function g() { return 2; } return g(); });
     show('var', async () => { await 1; function g() { return 1; } var g; return g(); });
+    const all = async (it) => { const out = []; for await (const x of it) out.push(x); return out.join(); };
+    show('yield, an array below', () => all((async function* () {
+      yield
+      [1, 2].forEach((n) => console.log('below', n))
+      const a = yield
+      [3].forEach((n) => console.log('below', a, n))
+      if (a) yield
+      else yield
+      (() => console.log('below, called'))()
+      yield
+      /x/.test('x')
+      yield
+      \`text\`
+      yield
+      +1
+      for (var i = yield; i;) break
+      return yield
+      [4].forEach((n) => console.log('never', n))
+    })()));
     show('parameter', async function (g) { await 1; function g() { return arguments.length; } return g(1); });
   `,
 };

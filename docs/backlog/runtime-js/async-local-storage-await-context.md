@@ -17,7 +17,9 @@ rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call tha
 
 - `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data,
   `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` and write callbacks of an
-  HTTP message whose buffer was full (Node: the first writer's).
+  HTTP message whose buffer was full (Node: the first writer's);
+- `'close'` of a server closed with an exchange open: with `net/server-close-reply-in-flight`, in the
+  store of the last exchange.
 
 Limits of the rewrite:
 
@@ -38,7 +40,8 @@ Limits of the rewrite:
   unrewritten;
 - code of `vm.runInContext`/`runInNewContext` after an `await`;
 - a promise callback registered before the program first reads `AsyncLocalStorage`; an async
-  generator's `next`/`throw`/`return` taken off it before that; a yielded thenable that rejects.
+  generator's `next`/`throw`/`return` taken off it before that, its call queued behind another; a lazy
+  thenable given to a queued `return()`; a yielded thenable that rejects.
 
 ## Next
 

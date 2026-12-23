@@ -98,8 +98,14 @@ export function catches(process: SignalEmitter, signal: SignalName): boolean {
   return signalNames(signal).some((name) => process.listenerCount(name) > 0);
 }
 
-export function emitSignal(process: SignalEmitter, signal: SignalName): void {
-  for (const name of signalNames(signal)) process.emit(name, name, SIGNALS[name]);
+/** `frames`: the async context of each name's listeners. */
+export function emitSignal(
+  process: SignalEmitter,
+  signal: SignalName,
+  frames?: ReadonlyMap<SignalName, object | null>,
+): void {
+  for (const name of signalNames(signal))
+    runInFrame(frames?.get(name) ?? null, process.emit, process, [name, name, SIGNALS[name]]);
 }
 
 export interface ProcessSignalsHost {
@@ -141,10 +147,7 @@ export class ProcessSignals {
   receive(signal: SignalName, pid?: number): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
     // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else {
-      const frame = this.#frames.get(signal) ?? null;
-      runInFrame(frame, emitSignal, undefined, [this.#host.process, signal]);
-    }
+    else emitSignal(this.#host.process, signal, this.#frames);
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -159,7 +162,7 @@ export class ProcessSignals {
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
-      if (!catches(process, event)) this.#frames.set(event, asyncContext.c);
+      if (process.listenerCount(event) === 0) this.#frames.set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {

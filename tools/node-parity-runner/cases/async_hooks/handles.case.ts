@@ -24,6 +24,9 @@ const c: ParityCase = {
       if (owner) S.run(owner, listen); else listen();
       S.run('sender', () => process.kill(process.pid, signal));
     }
+    const io = () => {}; S.run('gone', () => process.on('SIGIO', io));
+    over.push(new Promise((r) => S.run('two', () => process.on('SIGPOLL', () => { seen.SIGPOLL = [g()]; r(); }))));
+    process.off('SIGIO', io); process.kill(process.pid, 'SIGPOLL');
     for (const name of ['w1', 'w2']) fs.writeFileSync(name, '');
     fs.mkdirSync('w3');
     const watch = (owner, name) => S.run(owner, () => { const w = fs.watch(name, () => { (seen['watch ' + name] ??= new Set()).add(g()); }); over.push(new Promise((r) => w.on('change', () => setTimeout(() => { w.close(); r(); }, 1)))); return w; });

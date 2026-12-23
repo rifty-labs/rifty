@@ -12,6 +12,7 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
   'the async context rewrite against its source',
   () => {
     const corpus = process.env.RIFTY_TEST262 ? ['test262', 'wrapped'] : [];
+    if (process.env.RIFTY_JS_TREES) corpus.push('trees');
     it.each(['programs', ...corpus])(
       '%s',
       async (kind) => {
@@ -19,6 +20,7 @@ describe.skipIf(process.env.RIFTY_ASYNC_CONTEXT_DIFFERENTIAL !== '1')(
           Array.from({ length: PARTS }, async (_, part) => {
             const args = [
               '--no-warnings',
+              '--experimental-vm-modules',
               '--import',
               'tsx',
               run,

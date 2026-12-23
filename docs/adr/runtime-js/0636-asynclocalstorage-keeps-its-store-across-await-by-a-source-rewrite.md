@@ -61,13 +61,14 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | Kept in | Given by | Resumed or called in a way rifty does not see |
 |---|---|---|
 | a function suspended at an `await`, `for await`, `await using` | itself, at the suspension | none: only the engine resumes it |
-| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store. Methods taken off the prototype before the first read of `AsyncLocalStorage` |
+| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store: a method taken off the prototype before the first read of `AsyncLocalStorage`, its call queued behind another; the `then` of a lazy value in a queued `return()` |
 | a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
 | a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
 | an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |
 | an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgraded socket's data, `'drain'` and a write callback after a full buffer: no store |
+| a server's `'close'` | the caller of `close()`; with an exchange open, nobody (Node waits for the last one and tells it in that one's store) | none |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
-| a signal's listeners | the call that added its first one, whoever sends it, as in Node | none |
+| a signal's listeners | the call that added the first one under its name, whoever sends it, as in Node | none |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |

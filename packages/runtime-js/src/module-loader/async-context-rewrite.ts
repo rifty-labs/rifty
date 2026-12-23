@@ -274,7 +274,7 @@ export function collectAsyncContextWraps(
   const wrap = (start: number, end: number, open: string, close: string): void => {
     if (start < end) wraps.push({ start, end, open, close });
   };
-  const disposes = /\bawait\s+using\b/.test(source);
+  const disposes = /\bawait\s*(?:\/\*[\s\S]*?)?\busing\b/.test(source);
   const program = suspending[0] as Node | undefined;
   const top: Scope = {
     async: false,
@@ -285,6 +285,7 @@ export function collectAsyncContextWraps(
   let guards = 0;
   let callee: unknown;
   let iterable: unknown;
+  let head: unknown;
   walk(suspending, top);
   return marked(source, wraps, top.suspends);
 
@@ -343,7 +344,19 @@ export function collectAsyncContextWraps(
     }
     const node = value as Node;
     if (typeof node.type !== 'string') return;
+    // Ended by the line's end after a bare `yield`, which the helper's member read is not.
+    if (
+      scope.generator &&
+      node !== head &&
+      /^(?:Expression|Return|Throw)Statement$|^VariableDeclaration$/.test(node.type) &&
+      source.startsWith('yield', node.end - 5)
+    )
+      wrap(node.start, node.end, '', ';');
     switch (node.type) {
+      case 'ForStatement':
+      case 'ForInStatement':
+        head = node.init ?? node.left;
+        break;
       case 'FunctionDeclaration':
       case 'FunctionExpression':
       case 'ArrowFunctionExpression':
