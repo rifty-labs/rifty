@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryVfs, joinPath } from '@riftydev/vfs';
+import { MemoryBackend } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { readExistingLockfile } from './installer-lockfile-reader.ts';
@@ -687,6 +688,46 @@ describe('install — partial lockfile reuse', () => {
     expect(await vfs.exists('/proj/node_modules/tool/node_modules/dep')).toBe(false);
     expect(await vfs.exists('/proj/node_modules/dep/kept.js')).toBe(true);
     expect(await vfs.exists('/proj/src')).toBe(true);
+  });
+
+  it('replaces a linked package and leaves the linked directory alone, as npm does', async () => {
+    const db = new Map<string, Map<string, FakeRegistryEntry>>();
+    db.set('tool', new Map([['1.0.0', await makeEntry('tool', '1.0.0', { dep: '1.0.0' })]]));
+    db.set(
+      'dep',
+      new Map([
+        ['1.0.0', await makeEntry('dep', '1.0.0')],
+        ['2.0.0', await makeEntry('dep', '2.0.0')],
+      ]),
+    );
+    const backend = new MemoryBackend();
+    const vfs = new MemoryVfs(backend);
+    await vfs.mkdir('/work/node_modules/dep', { recursive: true });
+    await vfs.writeFile('/work/package.json', 'mine');
+    await vfs.writeFile('/work/node_modules/dep/package.json', 'mine');
+    await vfs.mkdir('/proj', { recursive: true });
+    const at = (dependencies: Record<string, string>) =>
+      install('root', '1.0.0', dependencies, {
+        vfs,
+        cwd: '/proj',
+        registry: new CountingFakeRegistry(db),
+      });
+    await at({ tool: '1.0.0', dep: '2.0.0' });
+    const steps: [Record<string, string>, boolean][] = [
+      [{ tool: '1.0.0', dep: '2.0.0' }, true],
+      [{ tool: '1.0.0', dep: '1.0.0' }, true],
+      [{ dep: '1.0.0' }, false],
+    ];
+    for (const [dependencies, installed] of steps) {
+      await vfs.rm('/proj/node_modules/tool', { recursive: true });
+      backend.symlink('/work', '/proj/node_modules/tool');
+      await at(dependencies);
+      expect(
+        (await vfs.readdir('/proj/node_modules')).find(({ name }) => name === 'tool')?.isDirectory,
+      ).toBe(installed ? true : undefined);
+      expect(await vfs.readFileText('/work/package.json')).toBe('mine');
+      expect(await vfs.readFileText('/work/node_modules/dep/package.json')).toBe('mine');
+    }
   });
 
   it('rebases retained descendants under the actual path of a relocated parent', async () => {

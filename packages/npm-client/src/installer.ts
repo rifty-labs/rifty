@@ -27,7 +27,7 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
-import { joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -566,8 +566,9 @@ export async function install(
 }
 
 /**
- * Removes directories the last install filled with another version or with a package now gone from
- * there, as npm does: a nested copy left behind hides the one the new tree means to be found.
+ * Removes what npm would before it links: a directory the last install filled with another version
+ * or with a package now gone from there (a nested copy left behind hides the one the new tree means
+ * to be found), and a link where a package goes (`npm link`), so nothing is written through it.
  */
 async function removeReplacedPackages(
   vfs: Vfs,
@@ -576,10 +577,26 @@ async function removeReplacedPackages(
   next: Lockfile,
   checkpoint: () => void,
 ): Promise<void> {
-  for (const [path, { version }] of Object.entries(prior?.packages ?? {})) {
+  const before = prior?.packages ?? {};
+  const links = new Map<string, ReadonlySet<string>>();
+  const isLink = async (path: string) => {
+    const dir = dirname(path);
+    let names = links.get(dir);
+    if (names === undefined) {
+      const entries = (await vfs.exists(dir)) ? await vfs.readdir(dir) : [];
+      names = new Set(entries.filter((entry) => entry.isSymbolicLink).map((entry) => entry.name));
+      links.set(dir, names);
+    }
+    return names.has(basename(path));
+  };
+  // Sorted: a linked package goes before anything the lockfile names inside it.
+  for (const path of new Set([...Object.keys(before), ...Object.keys(next.packages)].sort())) {
     if (!path.startsWith('node_modules/') || normalizePath(path) !== path) continue;
-    if (next.packages[path]?.version === version) continue;
     checkpoint();
-    await vfs.rm(joinPath(cwd, path), { recursive: true, force: true });
+    const target = joinPath(cwd, path);
+    const entry = next.packages[path];
+    const replaced = before[path] !== undefined && before[path].version !== entry?.version;
+    if (replaced || (entry && (await isLink(target))))
+      await vfs.rm(target, { recursive: true, force: true });
   }
 }
