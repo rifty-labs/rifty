@@ -11,7 +11,7 @@ import { expect, test } from './fixtures/test.ts';
 const exec = promisify(execFile);
 const root = process.cwd().replaceAll('\\', '/');
 
-test('callsites, get-caller-file, import-fresh and depd find the calling module, as native Node', async ({
+test('callsites, get-caller-file, import-fresh and depd find the calling module, jiti loads TypeScript, as native Node', async ({
   page,
   baseURL,
 }) => {

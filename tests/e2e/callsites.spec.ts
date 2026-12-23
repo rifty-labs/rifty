@@ -4,6 +4,7 @@ import {
   CALLSITES_FILES,
   CALLSITES_LOCK,
   CALLSITES_OUTPUT,
+  JITI_LINE,
   LOG_LINES,
 } from './fixtures/callsites.ts';
 import {
@@ -17,7 +18,7 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 // ADR-0638, Workbench terminal (COI). The expected output is native Node's, checked in
 // `no-coi/no-coi-callsites.spec.ts`.
-test('callsites, get-caller-file, import-fresh, depd and pino transports find the calling module', async ({
+test('callsites, get-caller-file, import-fresh, depd and pino transports find the calling module; jiti loads TypeScript', async ({
   page,
   browserName,
 }) => {
@@ -50,6 +51,7 @@ test('callsites, get-caller-file, import-fresh, depd and pino transports find th
   await run('npm install', 0, 300_000);
   await run('node main.js', 0, 120_000);
   await run('node log.js', 0, 120_000);
-  for (const line of [...CALLSITES_OUTPUT.trim().split('\n'), ...LOG_LINES])
+  await run('npx jiti app.ts x', 0, 120_000);
+  for (const line of [...CALLSITES_OUTPUT.trim().split('\n'), ...LOG_LINES, JITI_LINE])
     await expectTerminalContains(page, line, 10_000);
 });

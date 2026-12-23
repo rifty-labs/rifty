@@ -165,7 +165,7 @@ compound/update/destructuring, `var`/function declarations incl. statement-posit
 `var`, for-in/of targets, `delete`) land on the context; top-level functions hoist; declaration
 statements keep Node's empty completion value; a declared `var` stays readable after the run and in
 later runs. Unsupported
-execution controls (`timeout`/`displayErrors`/`cachedData`/`contextExtensions`/…) throw loudly.
+execution controls (`timeout`/`displayErrors: true`/`cachedData`/`contextExtensions`/…) throw loudly.
 `createContext` accepts Node's `name` metadata. The default QuickJS engine enforces
 `codeGeneration.strings: false` and `codeGeneration.wasm: false`; the rewrite opt-in throws loudly
 for either false policy instead of claiming isolation it cannot enforce. `origin` and
@@ -254,7 +254,7 @@ opt-in; supersedes ADR-0138, which had recorded the rewrite direct-eval leak as 
 | Owner bypass: `delete Error.prepareStackTrace`, an error formatted inside a hook, stack overflow | ❌ | Offset frames show the encoded identity `rifty-vm://<lineOffset>/<columnOffset>/<escaped filename>` until the next offset script (never a plausible `file:line:col`) |
 | `eval` / `new Function` called inside an offset script | ❌ | Eval origin shows the encoded identity without position (Node: `eval at f (file:line:col)`). Tracked in `backlog/runtime-js/vm-host-realm-frame-naming` |
 | Host-realm frame shape (any offsets) | ❌ | Eval frames: top level `at eval (…)`, `isEval()` true, `getFileName()` undefined (so with an own `sourceURL`, `getFileName() \|\| getScriptNameOrSourceURL()` is that name; Node: the filename), `getEvalOrigin()` = filename. Tracked in `backlog/runtime-js/vm-host-realm-frame-naming` |
-| Default `displayErrors` decoration | ❌ | Absent on errors thrown synchronously out of `runInThisContext` / `Script`. Tracked in `backlog/runtime-js/vm-display-errors-decoration` |
+| `displayErrors` decoration | ❌ | `false` runs as in Node; `true` throws by name. By default the decoration is absent on errors thrown synchronously out of `runInThisContext` / `Script`, and on syntax errors. Tracked in `backlog/runtime-js/vm-display-errors-decoration` |
 | Zero-offset filename omitted, or not a valid `sourceURL` (whitespace) | ❌ | Frames show `<anonymous>` (Node: the filename / `evalmachine.<anonymous>`); the omitted-filename frame nests `eval at <anonymous>` around rifty's own `vm/index.ts` path. Tracked in `backlog/runtime-js/vm-host-realm-frame-naming` |
 | Frozen `Error` (non-configurable `stackTraceLimit` / `prepareStackTrace`) | ❌ | `NotImplementedError('vm.runInThisContext.frozenError')` for an offset script or code that spells `sourceURL` (Node runs both); other code runs |
 

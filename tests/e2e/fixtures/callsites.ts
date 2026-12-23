@@ -1,5 +1,6 @@
 /**
- * Packages that find the calling module through CallSites (ADR-0638).
+ * Packages that find the calling module through CallSites (ADR-0638), and jiti, which compiles a
+ * TypeScript config through `vm.runInThisContext` with `displayErrors: false`.
  * The output is Node v24.16.0's: `no-coi/no-coi-callsites.spec.ts` runs `main.js` in both.
  * The tree: `tests/registry-locks/e2e-callsites`.
  */
@@ -21,6 +22,13 @@ module.exports = ({ tag }) => new Writable({
   write(chunk, _, done) { console.log(tag, String(chunk).trim()); done(); },
 });
 `,
+  'cfg.ts': `import { join } from 'node:path';
+enum Port { dev = 3000 }
+export default { port: Port.dev as number, out: join('a', 'b') };
+`,
+  'app.ts': `import cfg from './cfg';
+console.log('jiti app', cfg.port, process.argv.slice(2).join());
+`,
   'main.js': `console.log('caller', require('./lib/who')().join(' '));
 const fresh = require('import-fresh');
 console.log('fresh', fresh('./lib/counter') !== fresh('./lib/counter'));
@@ -29,6 +37,7 @@ process.on('deprecation', (e) => {
   console.log('depd', e.message, site !== undefined);
 });
 require('./lib/old').run();
+console.log('jiti', JSON.stringify(require('jiti').createJiti(__filename)('./cfg.ts').default));
 `,
   'log.js': `const pino = require('pino');
 const quiet = { base: null, timestamp: false };
@@ -42,7 +51,11 @@ byName.info('by name');
 export const CALLSITES_OUTPUT = `caller main.js main.js
 fresh true
 depd run() is gone true
+jiti {"port":3000,"out":"a/b"}
 `;
+
+/** `npx jiti app.ts x`. */
+export const JITI_LINE = 'jiti app 3000 x';
 
 /** `log.js`: two pino transports, each in its own worker thread, so in no order (COI: they share memory). */
 export const LOG_LINES = ['own {"level":30,"msg":"by path"}', 'INFO: by name'];

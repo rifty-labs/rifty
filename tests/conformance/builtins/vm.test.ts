@@ -555,7 +555,7 @@ describe('node:vm subset', () => {
     expect(() => vm.runInThisContext('1 + 1', { cachedData: new Uint8Array() })).toThrow(
       NotImplementedError,
     );
-    expect(() => vm.runInThisContext('1 + 1', { displayErrors: false })).toThrow(
+    expect(() => vm.runInThisContext('1 + 1', { displayErrors: true })).toThrow(
       NotImplementedError,
     );
     expect(() => vm.createContext({}, { origin: 'https://sandbox.test' })).toThrow(
