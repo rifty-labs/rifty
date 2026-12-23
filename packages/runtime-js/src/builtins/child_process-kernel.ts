@@ -11,6 +11,7 @@ import {
   getKernelDispatcher,
   globalProcessManager,
 } from '@riftydev/kernel';
+import type { FsSync } from '@riftydev/vfs';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { installRuntimeJsExecSyncHandler, runtimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import {
@@ -44,18 +45,17 @@ import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 /** Install the runtime-js `'execSync'` handler on the current kernel dispatcher
  * (idempotent; for a host that does not require `child_process`). */
 export function ensureExecSyncHandlerInstalled(): void {
-  installRuntimeJsExecSyncHandler(getKernelDispatcher(), readScript);
+  installRuntimeJsExecSyncHandler(getKernelDispatcher(), scriptReader(syncMirror()));
 }
 
 /** What the builtin's registration answers with (`groups/child-process.ts`). */
-export const answerExecSync: SyncRpcHandler = (payload, caller) =>
-  runtimeJsExecSyncHandler(readScript)(payload, caller);
+export const answerExecSync = (
+  files: FsSync,
+  ...[payload, caller]: Parameters<SyncRpcHandler>
+): ReturnType<SyncRpcHandler> => runtimeJsExecSyncHandler(scriptReader(files))(payload, caller);
 
-function readScript(path: string): Uint8Array | null {
-  const mirror = syncMirror();
-  if (!mirror.existsSync(path)) return null;
-  return mirror.readFileBytesSync(path);
-}
+const scriptReader = (files: FsSync) => (path: string) =>
+  files.existsSync(path) ? files.readFileBytesSync(path) : null;
 
 /** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
 export function spawnWorkerChild(

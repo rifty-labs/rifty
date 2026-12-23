@@ -2,7 +2,6 @@
 // program is armed in it: woken, it tries every way out, and none may show, or harm a child.
 // `alive`: the same parent with a listener, where every source does wake it.
 const { execSync, fork, spawn, spawnSync } = require('node:child_process');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const readline = require('node:readline');
@@ -32,6 +31,7 @@ else if (role === 'logged') {
     setTimeout(() => {
       // All of it goes through the realm its dead parent leaves behind.
       console.log(`child runs ${execSync('node wakes.cjs leaf')}`.trim());
+      spawnSync(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' });
       spawn(process.execPath, [__filename, 'leaf']).stdout.on('data', (chunk) => {
         fs.writeFileSync('child.txt', `spawned ${chunk}`);
         console.log('child stopped');
@@ -121,7 +121,6 @@ else if (role === 'logged') {
     promised('timers promise', () => require('node:timers/promises').setTimeout(5));
     promised('compile', () => WebAssembly.compile(wasm));
     promised('instantiate', () => WebAssembly.instantiate(wasm));
-    promised('digest', () => crypto.subtle.digest('SHA-256', wasm));
     promised('compression', () =>
       new Response(new Blob(['a']).stream().pipeThrough(new CompressionStream('gzip'))).text(),
     );

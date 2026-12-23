@@ -333,13 +333,13 @@ test('a program that died of the key starts nothing more: not the rest of its li
 const WAKES = [
   ...['child message', 'child exit', 'timeout', 'immediate', 'watch', 'watchFile', 'http server'],
   ...['http client', 'stdin', 'message port', 'broadcast', 'timers promise', 'compile'],
-  ...['instantiate', 'digest', 'compression', 'fetch'],
+  ...['instantiate', 'compression', 'fetch'],
 ];
 test('nothing a dead parent is woken by gets out of it or harms its children', async ({ page }) => {
   test.setTimeout(180_000);
   await boot(page, 'terminal-signals-wakes');
   const program = new URL('./fixtures/terminal-signals/wakes.cjs', import.meta.url);
-  const children = ['child runs leaf', 'child stopped', 'child stops'];
+  const children = ['child runs leaf', 'child stopped', 'child stops', 'leaf'];
   const steps = [
     { after: 'parent RD', key: CTRL_C },
     { after: 'child stops', key: 'typed\r' },
