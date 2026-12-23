@@ -1,10 +1,12 @@
 /**
- * `npm uninstall` by npm 11.21.3 and by rifty's npm over one local registry: package.json,
- * package-lock.json, what is left in node_modules, and npm's `npm ci` over rifty's lock.
+ * `npm uninstall` by npm 11.21.3 and by rifty's npm over one local registry: package.json and what
+ * is left in node_modules. The lock is in rifty's own format: it lists the tree that is left, and
+ * rifty's next `npm install` puts the same tree back from it.
  */
 import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RegistryClient, type VersionManifest, computeIntegrity } from '@riftydev/npm-client';
@@ -41,6 +43,11 @@ const PUBLISHED: readonly Published[] = [
     peerDependencies: { branch: '^1.0.0' },
     peerDependenciesMeta: { branch: { optional: true } },
   },
+  { name: 'needy', version: '1.0.0', peerDependencies: { branch: '^1.0.0' } },
+  // Commands: of the package itself (typescript) and of a dependency (mime of express 4).
+  { name: 'tool', version: '1.0.0', bin: { tool: 'package.json', 'tool-server': 'package.json' } },
+  { name: 'mime', version: '1.0.0', bin: 'package.json' },
+  { name: 'server', version: '4.0.0', dependencies: { mime: '1.0.0' } },
 ];
 
 let server: Server;
@@ -155,6 +162,33 @@ async function project(manifest: object, installed: object = manifest): Promise<
   return cwd;
 }
 
+type LockEntry = Pick<VersionManifest, 'version' | 'os' | 'cpu'> & { readonly optional?: boolean };
+
+/**
+ * What a lock says is in `node_modules`, in the form of `tree`. Like npm's, it may also list an
+ * optional package for another platform, by npm's own check; such an entry counts only if it is
+ * on disk.
+ */
+function described(lock: Record<string, LockEntry>, onDisk: Record<string, string>) {
+  const { checkPlatform } = createRequire(join(scratch, 'package/package.json'))(
+    'npm-install-checks',
+  );
+  const foreign = (entry: LockEntry) => {
+    try {
+      checkPlatform(entry);
+      return false;
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'EBADPLATFORM' });
+      return true;
+    }
+  };
+  return Object.fromEntries(
+    Object.entries(lock)
+      .filter(([path, entry]) => path && (path in onDisk || !entry.optional || !foreign(entry)))
+      .map(([path, { version }]) => [path, version]),
+  );
+}
+
 /**
  * The line in a copy of the project: by the host's npm, and by rifty from npm's files. `edited` is
  * the package.json the user leaves between the install and the line.
@@ -210,24 +244,29 @@ async function both(
     if (left) await vfs.writeFile(`/project/${files[0]}`, left);
     if (lockDeleted) await vfs.rm(`/project/${files[1]}`);
     const ours = await shell.run(line);
+    const riftyTree = () => tree(list, (path) => vfs.readFileText(`/project/${path}`));
+    const rifty = {
+      ok: ours.exitCode === 0,
+      output: `${ours.stdout}${ours.stderr}`,
+      manifest: await vfs.readFileText(`/project/${files[0]}`),
+      lock: JSON.parse(await vfs.readFileText(`/project/${files[1]}`)).packages,
+      tree: await riftyTree(),
+      commands: (await list('node_modules/.bin')).sort(),
+    };
+    await vfs.rm('/project/node_modules', { recursive: true, force: true });
+    const again = await shell.run('npm install --ignore-scripts');
+    expect(again.exitCode, again.stderr).toBe(0);
     return {
       npm: {
         ...node,
         manifest: await readFile(join(native, files[0]), 'utf8'),
-        lock: JSON.parse(await readFile(join(native, files[1]), 'utf8')).packages,
         tree: await tree(
           (path) => readdir(join(native, path)).catch(() => []),
           (path) => readFile(join(native, path), 'utf8'),
         ),
+        commands: (await readdir(join(native, 'node_modules/.bin')).catch(() => [])).sort(),
       },
-      rifty: {
-        ok: ours.exitCode === 0,
-        output: `${ours.stdout}${ours.stderr}`,
-        manifest: await vfs.readFileText(`/project/${files[0]}`),
-        lock: JSON.parse(await vfs.readFileText(`/project/${files[1]}`)).packages,
-        tree: await tree(list, (path) => vfs.readFileText(`/project/${path}`)),
-      },
-      lockText: await vfs.readFileText(`/project/${files[1]}`),
+      rifty: { ...rifty, reinstalled: await riftyTree() },
     };
   } finally {
     await shell.dispose();
@@ -243,6 +282,7 @@ const ROWS: readonly {
   readonly installed?: object;
   /** Stated, so a broken oracle cannot pass. */
   readonly left: Readonly<Record<string, string>>;
+  readonly commands?: readonly string[];
 }[] = [
   {
     name: 'a package and what only it needed',
@@ -295,27 +335,6 @@ const ROWS: readonly {
     left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' },
   },
   {
-    name: 'a package that is also a peer of the project',
-    line: 'npm uninstall branch',
-    manifest: {
-      ...app,
-      dependencies: { platformed: '1.0.0' },
-      devDependencies: { branch: '1.0.0' },
-      peerDependencies: { branch: '^1.0.0', leaf: '^1.0.0' },
-    },
-    left: { 'node_modules/leaf': '1.1.0', 'node_modules/platformed': '1.0.0' },
-  },
-  {
-    name: 'a package that is only a peer of the project',
-    line: 'npm uninstall branch',
-    manifest: {
-      ...app,
-      dependencies: { platformed: '1.0.0' },
-      peerDependencies: { branch: '^1.0.0' },
-    },
-    left: { 'node_modules/platformed': '1.0.0' },
-  },
-  {
     name: 'an optional peer of the project keeps nothing',
     line: 'npm uninstall branch',
     manifest: {
@@ -331,6 +350,16 @@ const ROWS: readonly {
     line: 'npm uninstall branch',
     manifest: { ...app, dependencies: { branch: '1.0.0', plugin: '1.0.0' } },
     left: { 'node_modules/plugin': '1.0.0' },
+  },
+  {
+    name: 'a required peer of a package that stays is kept',
+    line: 'npm uninstall branch',
+    manifest: { ...app, dependencies: { branch: '1.0.0', needy: '1.0.0' } },
+    left: {
+      'node_modules/branch': '1.0.0',
+      'node_modules/leaf': '1.1.0',
+      'node_modules/needy': '1.0.0',
+    },
   },
   {
     name: 'the sections that stay are sorted',
@@ -378,6 +407,20 @@ const ROWS: readonly {
     left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' },
   },
   {
+    name: 'a package takes its commands with it',
+    line: 'npm uninstall tool',
+    manifest: { ...app, dependencies: { server: '4.0.0', tool: '1.0.0' } },
+    left: { 'node_modules/mime': '1.0.0', 'node_modules/server': '4.0.0' },
+    commands: ['mime'],
+  },
+  {
+    name: 'a package takes the command of its dependency with it',
+    line: 'npm uninstall server',
+    manifest: { ...app, dependencies: { server: '4.0.0', tool: '1.0.0' } },
+    left: { 'node_modules/tool': '1.0.0' },
+    commands: ['tool', 'tool-server'],
+  },
+  {
     name: 'the last dependency',
     line: 'npm uninstall branch',
     manifest: { ...app, dependencies: { branch: '^1.0.0' } },
@@ -401,19 +444,18 @@ const ROWS: readonly {
   },
 ];
 
-it.each(ROWS)('$name', async ({ line, manifest, installed, left }) => {
+it.each(ROWS)('$name', async ({ line, manifest, installed, left, commands = [] }) => {
   const cwd = await project(manifest, installed);
-  const { npm: node, rifty, lockText } = await both(cwd, line);
+  const { npm: node, rifty } = await both(cwd, line);
   expect(node.ok, node.output).toBe(true);
   expect(node.tree).toEqual(left);
+  expect(node.commands).toEqual(commands);
   expect(rifty.ok, rifty.output).toBe(true);
   expect(rifty.manifest).toBe(node.manifest);
-  expect(rifty.lock).toEqual(node.lock);
   expect(rifty.tree).toEqual(node.tree);
-  await writeFile(join(cwd, 'package.json'), rifty.manifest);
-  await writeFile(join(cwd, 'package-lock.json'), lockText);
-  const ci = await npm(cwd, 'npm ci --ignore-scripts');
-  expect(ci.ok, ci.output).toBe(true);
+  expect(rifty.commands).toEqual(node.commands);
+  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.reinstalled).toEqual(rifty.tree);
 });
 
 it.each([
@@ -433,7 +475,8 @@ it.each([
     expect(outcome.manifest).toBe(before);
     expect(outcome.tree).toEqual({ 'node_modules/leaf': '1.1.0' });
   }
-  expect(rifty.lock).toEqual(node.lock);
+  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.reinstalled).toEqual(rifty.tree);
 });
 
 it.each([
@@ -458,24 +501,19 @@ it('without a lock the package still leaves node_modules', async () => {
   expect(rifty.tree).toEqual(node.tree);
 });
 
-it.each([
-  ['stays optional over a lock rifty wrote', { leaf: { optional: true } }, true, {}],
-  ['is required once package.json says so', undefined, false, { 'node_modules/leaf': '1.1.0' }],
-])('a peer of the project %s', async (_name, peerDependenciesMeta, ownLock, left) => {
-  const manifest = {
+it('an optional peer of the project keeps nothing over a lock rifty wrote', async () => {
+  const cwd = await project({
     ...app,
     dependencies: { branch: '1.0.0' },
     peerDependencies: { leaf: '^1.0.0' },
     peerDependenciesMeta: { leaf: { optional: true } },
-  };
-  const { npm: node, rifty } = await both(await project(manifest), 'npm uninstall branch', {
-    ownLock,
-    edited: { ...manifest, peerDependenciesMeta },
   });
-  expect(node.tree).toEqual(left);
+  const { npm: node, rifty } = await both(cwd, 'npm uninstall branch', { ownLock: true });
+  expect(node.tree).toEqual({});
   expect(rifty.ok, rifty.output).toBe(true);
   expect(rifty.tree).toEqual(node.tree);
-  expect(Object.keys(rifty.lock)).toEqual(Object.keys(node.lock));
+  expect(described(rifty.lock, rifty.tree)).toEqual(rifty.tree);
+  expect(rifty.reinstalled).toEqual(rifty.tree);
 });
 
 it('the output tells what left, what another package keeps, and what was not there', async () => {

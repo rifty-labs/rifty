@@ -107,8 +107,8 @@ function createIncrementalSource(
 
   return {
     source: {
-      hasLockEntry(name, ctx): boolean {
-        return locked.hasLockEntry?.(name, ctx) ?? false;
+      hasLockedPeer(name, ctx): boolean {
+        return locked.hasLockedPeer?.(name, ctx) ?? false;
       },
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
@@ -152,7 +152,10 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    hasLockEntry(name, ctx): boolean {
+    hasLockedPeer(name, ctx): boolean {
+      const parent = lockfile.packages[ctx.parentLockfilePath];
+      // npm: after a removal an optional peer keeps no package.
+      if (opts.uninstall && parent?.peerDependenciesMeta?.[name]?.optional) return false;
       return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath) !== undefined;
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {

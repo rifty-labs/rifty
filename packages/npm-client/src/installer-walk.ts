@@ -155,7 +155,8 @@ export interface ResolutionSource {
     onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
-  hasLockEntry?(name: string, ctx: ResolveContext): boolean;
+  /** The lock holds this peer of `ctx`'s package, and the install follows it. */
+  hasLockedPeer?(name: string, ctx: ResolveContext): boolean;
 }
 
 export type LockfileReuseDecision =
@@ -555,9 +556,9 @@ export async function walkAndPin(
     for (const [depName, depRange] of optionalDependencies) {
       await visitOptional(depName, depRange, childContext);
     }
-    if (pin.origin === 'lockfile' && source.hasLockEntry) {
+    if (pin.origin === 'lockfile' && source.hasLockedPeer) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-        if (source.hasLockEntry(peerName, childContext)) {
+        if (source.hasLockedPeer(peerName, childContext)) {
           await visit(peerName, peerRange, childContext, optional);
         }
       }

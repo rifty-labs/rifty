@@ -67,7 +67,7 @@ export function recordReplaySkippedError(
  * `@img/sharp-libvips-<platform>`). They are reachable through the skipped
  * boundary, so they are recorded skips for the coverage gate and the lock
  * rewrite — never unreached orphans. Same walk-up lookup as `resolve`/
- * `hasLockEntry` (`pinnedEntryForParent`) — no second copy. */
+ * `hasLockedPeer` (`pinnedEntryForParent`) — no second copy. */
 export function expandReplaySkipClosure(
   lockfile: Lockfile,
   accounting: LockfileReplayAccounting,
