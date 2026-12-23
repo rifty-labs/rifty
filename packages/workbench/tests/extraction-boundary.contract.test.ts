@@ -408,7 +408,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
     // 206 → 208 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
-    expect(packageProductionFiles).toHaveLength(208);
+    // 208 → 209 (ADR-0645): workers/owner-epoch.ts, out of owner-vfs-authority.ts (≤ 800 lines).
+    expect(packageProductionFiles).toHaveLength(209);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
