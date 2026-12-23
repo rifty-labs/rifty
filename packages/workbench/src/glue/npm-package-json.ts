@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import valid from 'semver/functions/valid.js';
 import subset from 'semver/ranges/subset.js';

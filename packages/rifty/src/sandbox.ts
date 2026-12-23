@@ -27,6 +27,7 @@ import type { CapabilityCheck } from './capabilities.ts';
 import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
+import { admitModeOptions } from './sandbox-mode-options.ts';
 import {
   type SandboxProject,
   type SandboxProjectOptions,
@@ -67,6 +68,8 @@ export interface GenericCreateSandboxOptions extends CreateSandboxCommonOptions 
   readonly requireCrossOriginIsolation?: boolean;
   /** Bundler-resolved generic `@riftydev/runtime-js/worker` URL. */
   readonly workerUrl: string | URL;
+  /** Guests see min(host logical cores, this); default 4 (ADR-0629). Toolchain mode refuses it. */
+  readonly maxCpus?: number;
   readonly toolchain?: undefined;
 }
 
@@ -324,9 +327,7 @@ async function bootSandbox(
   const detect = deps.detect ?? detectCapabilities;
   const capabilities = detect();
 
-  if (options.toolchain === undefined && 'serviceWorkerScope' in options) {
-    throw new TypeError('sandbox serviceWorkerScope requires toolchain mode');
-  }
+  const { maxCpus } = admitModeOptions(options);
   if (options.toolchain !== undefined && requireCrossOriginIsolation !== false) {
     throw new TypeError('sandbox toolchain mode requires requireCrossOriginIsolation: false');
   }
@@ -367,7 +368,7 @@ async function bootSandbox(
   const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
 
   const spawn = deps.spawn ?? spawnRuntime;
-  const native = spawn({ workerUrl: String(options.workerUrl) });
+  const native = spawn({ workerUrl: String(options.workerUrl), ...(maxCpus && { maxCpus }) });
   const detach = native.on(events.emit);
   const dispose = () => {
     detach();

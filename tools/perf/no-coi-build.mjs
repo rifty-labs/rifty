@@ -4,17 +4,27 @@
  * `npm install` (`no-coi-build/README.md`).
  *   pnpm bench:no-coi-build run --out <file> [--runs 5]   (0: no times, what load does not change)
  *   pnpm bench:no-coi-build report <file> [<head file>]
+ *   pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage <memory|opfs> --out <file>
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { cpus, tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpus, loadavg, tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { registryUpstream } from '../registry/src/registry-mode.ts';
-import { runScenario } from './src/no-coi-build-browser.mjs';
+import { bootRun, runScenario } from './src/no-coi-build-browser.mjs';
 import { bundleSandbox } from './src/no-coi-build-bundle.mjs';
+import {
+  PLAN,
+  SIDES,
+  isQuiet,
+  readSeries,
+  renderPairs,
+  valuesOf,
+} from './src/no-coi-build-pairs.mjs';
 import {
   accountBytes,
   distDifferences,
@@ -31,7 +41,8 @@ const STORAGES = { memory: 'ephemeral', opfs: 'required' };
 /** The user's route first: the goal's numbers speak of it. */
 const ROUTES = ['snapshot', 'install'];
 
-const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const git = (...args) => gitIn(ROOT, ...args);
 const readJson = (path) => JSON.parse(readFileSync(resolve(path), 'utf8'));
 
 /** Relative path → base64, for every file under `dir`. */
@@ -205,19 +216,154 @@ async function measure(out, runs) {
   console.log(`\n${renderReport(result)}\n\n→ ${resolve(out)}`);
 }
 
+/** Every built file a bundle of `root` can take, path and bytes, as one hash. */
+function distHash(root) {
+  const dirs = [
+    ...readdirSync(resolve(root, 'packages')).map((name) => `packages/${name}/dist`),
+    'tools/shadow-registry/dist',
+  ].filter((dir) => existsSync(resolve(root, dir)));
+  const hash = createHash('sha256');
+  let count = 0;
+  for (const dir of dirs) {
+    const paths = readdirSync(resolve(root, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+      .sort();
+    for (const path of paths) {
+      hash
+        .update(`${path}\0`)
+        .update(readFileSync(resolve(root, path)))
+        .update('\0');
+      count++;
+    }
+  }
+  return `${hash.digest('hex').slice(0, 16)} (${count} files)`;
+}
+
+/**
+ * One boot run, launch to close; past it the run fails. Records hold pairs, not runs: the slowest
+ * in PR #1008's series (`review-1008-evidence/k1-oldhead-opfs.json`, pair 3) took 6.6 s for its 15
+ * runs, so no run took longer; 30 s is 4.5× that.
+ */
+const RUN_DEADLINE_MS = 30_000;
+
+/** Boot pairs of two built trees, `no-coi-build/README.md` §"Not slower"; the record after each pair. */
+async function takePairs({ base, head, storage, out }) {
+  const path = resolve(out);
+  if (existsSync(path)) throw new Error(`${path} exists: a series starts fresh`);
+  const roots = { base: resolve(base), head: resolve(head) };
+  const hashes = () => ({ base: distHash(roots.base), head: distHash(roots.head) });
+  const record = {
+    kind: 'no-coi-build boot pairs',
+    generatedAt: new Date().toISOString(),
+    storage,
+    network: 'localhost',
+    plan: PLAN,
+    trees: Object.fromEntries(
+      Object.entries(roots).map(([side, root]) => [
+        side,
+        {
+          root,
+          gitSha: gitIn(root, 'rev-parse', 'HEAD'),
+          dirty: gitIn(root, 'status', '--porcelain') !== '',
+        },
+      ]),
+    ),
+    environment: {
+      node: process.version,
+      cpu: cpus()[0]?.model ?? 'unknown',
+      platform: `${process.platform}-${process.arch}`,
+    },
+    hashes: { before: hashes() },
+    pairs: [],
+    readings: [],
+    verdict: 'more pairs',
+  };
+  const files = { base: await bundleSandbox(roots.base), head: await bundleSandbox(roots.head) };
+  files.base2 = files.base;
+  const upstream = registryUpstream(process.env);
+  const cacheDir = resolve(ROOT, 'node_modules/.cache/rifty-no-coi-build');
+  const boot = async (side) => {
+    const server = await startBenchServer({
+      files: files[side],
+      upstream,
+      cacheDir,
+      network: 'localhost',
+    });
+    try {
+      const run = await bootRun({
+        server,
+        persistence: STORAGES[storage],
+        deadlineMs: RUN_DEADLINE_MS,
+      });
+      record.environment.browser = run.browserVersion;
+      return run.bootMs;
+    } finally {
+      await server.close();
+    }
+  };
+  const uptime = () => execFileSync('uptime', { encoding: 'utf8' }).trim();
+  const save = () => {
+    const { readings, verdict } = readSeries(record.pairs, record.hashes);
+    Object.assign(record, { readings, verdict });
+    publishPerfArtifact(path, `${JSON.stringify(record, null, 2)}\n`);
+  };
+
+  while (!readSeries(record.pairs, record.hashes).stop) {
+    const waiting = Date.now();
+    while (loadavg()[0] > PLAN.startLoad && Date.now() - waiting < PLAN.waitMs) await sleep(5_000);
+    const pair = {
+      at: new Date().toISOString(),
+      waitedMs: Date.now() - waiting,
+      loadBefore: loadavg()[0],
+      uptimeBefore: uptime(),
+      runs: Object.fromEntries(SIDES.map((side) => [side, []])),
+    };
+    for (let run = 0; run < PLAN.runsPerSide; run++) {
+      for (const side of SIDES) pair.runs[side].push(await boot(side));
+    }
+    Object.assign(pair, { loadAfter: loadavg()[0], uptimeAfter: uptime() }, valuesOf(pair.runs));
+    pair.quiet = isQuiet(pair);
+    record.pairs.push(pair);
+    save();
+    const sides = SIDES.map((side) => `${side} ${pair[side].toFixed(1)}`).join(' ');
+    const quiet = pair.quiet ? '' : ' (not quiet)';
+    console.log(
+      `pair ${record.pairs.length}: load1 ${pair.loadBefore} → ${pair.loadAfter}${quiet}, ms ${sides}`,
+    );
+  }
+  record.hashes.after = hashes();
+  save();
+  console.log(`\n${renderPairs(record)}\n\n→ ${path}`);
+}
+
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2).filter((argument) => argument !== '--'),
   allowPositionals: true,
-  options: { out: { type: 'string' }, runs: { type: 'string', default: '5' } },
+  options: {
+    out: { type: 'string' },
+    runs: { type: 'string', default: '5' },
+    base: { type: 'string' },
+    head: { type: 'string' },
+    storage: { type: 'string' },
+  },
 });
 const [command, ...paths] = positionals;
 const runs = Number(values.runs);
 if (command === 'run' && values.out !== undefined && Number.isInteger(runs) && runs >= 0) {
   await measure(values.out, runs);
+} else if (
+  command === 'pairs' &&
+  values.out !== undefined &&
+  values.base !== undefined &&
+  values.head !== undefined &&
+  Object.hasOwn(STORAGES, values.storage ?? '')
+) {
+  await takePairs(values);
 } else if (command === 'report' && (paths.length === 1 || paths.length === 2)) {
   console.log(renderReport(...paths.map(readJson)));
 } else {
   throw new TypeError(
-    'usage: run --out <file> [--runs <n>] | report <file> [<head file>]; "not slower": no-coi-build/README.md',
+    'usage: run --out <file> [--runs <n>] | report <file> [<head file>] | pairs --base <tree> --head <tree> --storage <memory|opfs> --out <file>; "not slower": no-coi-build/README.md',
   );
 }

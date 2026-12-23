@@ -1,0 +1,1 @@
+- `createSandbox` (generic mode) takes `maxCpus`: guests see `min(host logical cores, maxCpus)` CPUs, default 4; invalid values reject before any effect; toolchain mode refuses it. ADR-0629.

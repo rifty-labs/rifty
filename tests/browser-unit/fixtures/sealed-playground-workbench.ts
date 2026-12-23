@@ -33,6 +33,8 @@ export interface SealedWorkbenchBootOptions {
   readonly plan?: PlaygroundProjectPlan;
   /** ADR-0531 Workbench option; unset = the shipped default. */
   readonly publicProjectRoot?: string;
+  /** ADR-0629 Workbench option; unset = the shipped default (4). */
+  readonly maxCpus?: number;
 }
 
 export interface HostAssets {
@@ -281,6 +283,7 @@ export async function openSealedWorkbenchFixture(
       ...(options.publicProjectRoot === undefined
         ? {}
         : { publicProjectRoot: options.publicProjectRoot }),
+      ...(options.maxCpus === undefined ? {} : { maxCpus: options.maxCpus }),
     });
     const definition = workbench.playground.define(plan);
     await workbench.playground.catalog.createScratch({

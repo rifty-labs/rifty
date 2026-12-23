@@ -219,9 +219,9 @@ export const FRAMES = `
  * `sleep(ms)`, `now()`, `waitFor(probe, ms)`, `until(probe)` (no deadline of its own: the test's
  * timeout bounds it), `settle(promise)` (a rejection → `{rejected: message, code}`),
  * `sampleChildren()` (`.stop()` → peak child count), `cpu(pid)` (CPU seconds, `undefined` once gone),
- * `burnedBeside(pid, ms)` (CPU seconds `pid` burned while this process spun `ms` of its own CPU:
+ * `burnedBeside(pid, ms, upTo)` (CPU seconds `pid` burned while this process spun `ms` of its own CPU:
  * a window paced by progress, not by the clock, so a runnable thread there burns about as much,
- * however loaded or fast the machine).
+ * however loaded or fast the machine; with `upTo`, it ends early once `pid` has burned that much).
  * The consumer ends by `process.exit` after the body unless `naturalExit`.
  */
 export async function consumer(
@@ -255,12 +255,12 @@ export async function consumer(
         return t === '' ? undefined : t.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
       } catch { return undefined; }
     };
-    const burnedBeside = (pid, ms) => {
+    const burnedBeside = (pid, ms, upTo = Infinity) => {
       // A process that ends inside the window keeps its last reading, never a free zero.
       const from = cpu(pid);
       let last = from;
       const start = process.cpuUsage();
-      for (;;) { const u = process.cpuUsage(start); if (u.user + u.system >= ms * 1000) break; last = cpu(pid) ?? last; }
+      for (;;) { const u = process.cpuUsage(start); if (u.user + u.system >= ms * 1000 || last - from >= upTo) break; last = cpu(pid) ?? last; }
       return from === undefined ? 0 : last - from;
     };
     const settle = (p) => p.then((r) => r, (e) => ({ rejected: String(e && e.message), code: e && e.code }));
