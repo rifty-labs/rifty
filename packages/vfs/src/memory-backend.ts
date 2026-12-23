@@ -261,7 +261,7 @@ export class MemoryBackend {
     // Replacing a child node (even same name) can flip its dirent kind, so
     // invalidate the dirent cache on every set (perf audit 2026-06-05).
     parentNode.sortedDirents = null;
-    parentNode.mtime = Date.now();
+    if (!existing) parentNode.mtime = Date.now();
   }
 
   /** ADR-0576 §2: an existing file only (`ENOENT`/`EISDIR`/`ENOTDIR`), never truncated. */
