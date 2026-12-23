@@ -31,7 +31,7 @@ export async function pinToPackage(
   const embeddedDependencies = assertRegistryShadowEmbeddedManifests(pin, files, installPath);
   const bin = normalizePackageBin(
     pin.registryName ?? pin.name,
-    pin.shadow
+    pin.shadow && !pin.isAskedByName
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }

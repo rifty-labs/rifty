@@ -5,7 +5,7 @@
  */
 import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -164,6 +164,15 @@ const PUBLISHED: readonly Published[] = [
       }) as Published,
   ),
   { name: 'napi-wasm', version: '1.1.3' },
+  // No `exports` entry for Node: it cannot stand in for lightningcss, whose recipe refuses it.
+  { name: 'lightningcss', version: '1.33.1' },
+  {
+    name: 'lightningcss-wasm',
+    version: '1.33.1',
+    dependencies: { 'napi-wasm': '^1.0.1' },
+    bundleDependencies: ['napi-wasm'],
+  } as Published,
+  { name: 'tries-css', version: '1.0.0', optionalDependencies: { lightningcss: '1.33.1' } },
   { name: '@rollup/wasm-node', version: '4.71.1', bin: { rollup: 'dist/bin/rollup' } },
 ];
 
@@ -173,7 +182,7 @@ const tarballPath = ({ name, version }: Published) => `/${name}/-/${name}-${vers
 async function tarballOf(manifest: Published): Promise<Uint8Array> {
   const { name, version, exports, bin = {} } = manifest;
   const { bundleDependencies = [] } = manifest as { bundleDependencies?: readonly string[] };
-  const files = new Map([['package.json', JSON.stringify({ name, version, exports })]]);
+  const files = new Map([['package.json', JSON.stringify({ name, version, exports, bin })]]);
   const entries = (exports as { '.'?: { node?: Record<string, string> } })?.['.']?.node ?? {};
   for (const file of [
     ...(typeof bin === 'string' ? [bin] : Object.values(bin)),
@@ -235,6 +244,7 @@ function realLock(name: string): { lock: string; packageJson: string } {
 
 let manifests: (Published & { dist: { path: string; integrity: string } })[] = [];
 let server: Server;
+const requests: string[] = [];
 let origin = '';
 let scratch = '';
 
@@ -251,6 +261,7 @@ beforeAll(async () => {
   );
   server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
+    requests.push(path);
     const tarball = tarballs.get(path);
     if (tarball && path !== '/lost/-/lost-1.0.0.tgz') return response.end(tarball);
     const versions = manifests.filter(({ name }) => `/${name}` === path);
@@ -291,7 +302,10 @@ interface Outcome {
   readonly entries: Readonly<Record<string, unknown>>;
   /** Every path under node_modules with a file the case may assert on. */
   readonly installed: readonly string[];
+  /** Command → the package its launcher runs. */
+  readonly bins: Readonly<Record<string, string | undefined>>;
 }
+const binOwner = (launcher: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(launcher)?.[1];
 
 /** The lock facts of installed packages: rifty records no skipped optional and fewer npm fields. */
 function lockEntries(lock: string | null, installed: readonly string[]) {
@@ -348,7 +362,11 @@ async function npm(files: Files, line: string, env: Files = {}): Promise<Outcome
     .map((name) => `node_modules/${name}`)
     .sort();
   const lock = await read('package-lock.json');
+  const bins: Record<string, string | undefined> = {};
+  for (const name of await readdir(join(cwd, 'node_modules/.bin')).catch(() => [] as string[]))
+    bins[name] = binOwner(await readlink(join(cwd, 'node_modules/.bin', name)));
   return {
+    bins,
     ok: result,
     output,
     manifest: JSON.parse((await read('package.json')) ?? 'null'),
@@ -395,7 +413,14 @@ async function rifty(
     .map((name) => `node_modules/${name}`)
     .sort();
   const lock = await read('package-lock.json');
+  const bins: Record<string, string | undefined> = {};
+  if (await vfs.exists('/project/node_modules/.bin'))
+    for (const entry of await vfs.readdir('/project/node_modules/.bin')) {
+      const name = typeof entry === 'string' ? entry : entry.name;
+      bins[name] = binOwner((await read(`node_modules/.bin/${name}`)) ?? '');
+    }
   return {
+    bins,
     ok: result.exitCode === 0,
     output: `${result.stdout}${result.stderr}`,
     manifest: JSON.parse((await read('package.json')) ?? 'null'),
@@ -1476,6 +1501,7 @@ it.each([
           [field]: Object.fromEntries(names.map((n) => [n, version])),
         }),
       };
+      const real = await npm(files, 'npm install --ignore-scripts');
       for (const _ of ['first', 'again']) {
         const ours = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
         expect(ours.ok, ours.output).toBe(true);
@@ -1487,6 +1513,7 @@ it.each([
           p,
           e.version,
         ]);
+        expect(ours.bins, `${field} ${names}`).toEqual(real.bins);
         trees.push({ installed: ours.installed, versions, own });
         files = { ...files, 'package-lock.json': ours.lock as string };
       }
@@ -1536,5 +1563,37 @@ it.each([
       const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
       expect(npms).toEqual(JSON.parse(wanted.lock as string));
     }
+  },
+);
+
+it('a substitute met before the package it replaces costs no second look at an optional one', async () => {
+  for (const names of [
+    ['esbuild-wasm', 'esbuild'],
+    ['esbuild', 'esbuild-wasm'],
+  ]) {
+    const dependencies = Object.fromEntries(names.map((name) => [name, '0.28.0']));
+    const files = {
+      'package.json': manifest({ dependencies, optionalDependencies: { absent: '1.0.0' } }),
+    };
+    requests.length = 0;
+    const ours = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    expect(requests.filter((path) => path === '/absent')).toHaveLength(1);
+  }
+});
+
+it.each([[['lightningcss-wasm', 'tries-css']], [['tries-css', 'lightningcss-wasm']]])(
+  'an optional package whose substitute is refused leaves the substitute asked for by name: %j',
+  async (names) => {
+    const versions: Record<string, string> = {
+      'lightningcss-wasm': '1.33.1',
+      'tries-css': '1.0.0',
+    };
+    const dependencies = Object.fromEntries(names.map((name) => [name, versions[name]]));
+    const files = { 'package.json': manifest({ dependencies }) };
+    const ours = await rifty(files, 'npm install', {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(expect.arrayContaining(names.map((n) => `node_modules/${n}`)));
+    expect(JSON.parse(ours.lock as string)).not.toHaveProperty('rifty');
   },
 );

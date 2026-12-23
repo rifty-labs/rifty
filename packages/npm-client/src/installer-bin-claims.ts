@@ -55,7 +55,7 @@ export function installPackageBinSources(
   const sources: PackageBinSource[] = packages.map((prepared) => ({
     package:
       companionOnlyInstallPaths.has(prepared.relativePath) ||
-      pinnedShadowSubstitutions.has(prepared.package)
+      pinnedShadowSubstitutions.get(prepared.package)?.substitution.acquisition.kind === 'synthetic'
         ? { name: prepared.package.name }
         : prepared.package,
     nodeModulesDir: prepared.nodeModulesDir,

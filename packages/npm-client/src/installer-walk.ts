@@ -95,6 +95,8 @@ export interface ResolvedPin {
   /** Preferred recorded install path. The mixed walk may relocate it when another identity owns
    *  that path. */
   readonly installPath?: string;
+  /** A substitute the project also asks for by its own name keeps its commands. */
+  readonly isAskedByName?: true;
   readonly shadow?: Readonly<{
     recipe: BuiltinShadowSubstitutionRecipe;
     projection?: ShadowRegistryDependencyProjection;
@@ -253,6 +255,16 @@ export function rangeIsUnconstrained(range: string | null | undefined): boolean 
   return !range || range === '*' || range === 'latest' || range === '';
 }
 
+interface PlacedPackage {
+  readonly identity: string;
+  ordinaryBinDemand: boolean;
+  required: boolean;
+  pin: ResolvedPin;
+  /** Dependencies visited for `pin` before it turned out a substitute, which has no use for them. */
+  unused?: ReadonlySet<string>;
+  readonly requireChildren: () => Promise<void>;
+}
+
 /** Exact package identity shared by direct reservation, placement, and fetch dedup. */
 function resolvedPinIdentity(pin: ResolvedPin): string {
   return `${pin.name}\0${pin.version}\0${pin.resolved}\0${pin.integrity ?? ''}`;
@@ -279,12 +291,7 @@ export async function walkAndPin(
   rootName: string,
   fetchCtx: FetchAndUnpackCtx,
   onPackage?: (event: InstallProgressEvent) => void,
-  /** Packages an ordinary edge reached before the edge they are the substitute for. */
-  substitutes: Map<string, ResolvedPin> = new Map(),
-  /** Collapse concurrent same-package acquisitions to one network call. */
-  inFlight: Map<string, Promise<PinAcquisitionResult>> = new Map(),
 ): Promise<WalkAndPinResult> {
-  const knownSubstitutes = substitutes.size;
   // Direct roots resolve first and reserve flat slots before descendant DFS.
   // Tarball fetches parallelize (bounded semaphore, `inFlight` dedup); bytes
   // never feed the dep walk, so fetch order cannot perturb layout. ONE
@@ -301,18 +308,12 @@ export async function walkAndPin(
     Object.create(null);
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
-  const scheduled = new Map<
-    string,
-    {
-      readonly identity: string;
-      ordinaryBinDemand: boolean;
-      required: boolean;
-      readonly substitutes: boolean;
-      readonly requireChildren: () => Promise<void>;
-    }
-  >();
+  const scheduled = new Map<string, PlacedPackage>();
+  const edges: { readonly parent: string; readonly name: string; readonly child: string }[] = [];
   /** Paths reached by at least one non-optional edge; demand only strengthens. */
   const requiredDemandPaths = new Set<string>();
+  /** Collapse concurrent same-package acquisitions to one network call. */
+  const inFlight = new Map<string, Promise<PinAcquisitionResult>>();
   /** Optional direct roots materialized before they may reserve a flat slot. */
   const preparedOptionalPackages = new Map<string, PinnedPackage>();
   /** Deferred fetch tasks; `optional` carries the warn descriptor (or null). */
@@ -347,6 +348,21 @@ export async function walkAndPin(
             ?.bundledDependencies ?? [])
         : (pin.bundled ?? []);
     return Object.entries(dependencies).filter(([name]) => !bundled.includes(name));
+  }
+
+  const dependencyNames = (pin: ResolvedPin): string[] =>
+    [pin.dependencies, pin.optionalDependencies].flatMap((dependencies) =>
+      traversedDependencyEntries(pin, dependencies).map(([name]) => name),
+    );
+
+  /** Leaves out what only `unused` dependencies brought. */
+  function reachedPaths(): (path: string) => boolean {
+    if (![...scheduled.values()].some(({ unused }) => unused?.size)) return () => true;
+    const reached = new Set(['']);
+    for (const path of reached)
+      for (const { parent, name, child } of edges)
+        if (parent === path && !scheduled.get(path)?.unused?.has(name)) reached.add(child);
+    return (path) => reached.has(path);
   }
 
   function acquirePin(pin: ResolvedPin): Promise<PinAcquisitionResult> {
@@ -411,7 +427,7 @@ export async function walkAndPin(
     ordinaryBinDemand = true,
     preparedPin?: ResolvedPin,
   ): Promise<void> {
-    let pin = preparedPin ?? (await source.resolve(name, range, ctx));
+    const pin = preparedPin ?? (await source.resolve(name, range, ctx));
     // ADR-0188: a shimmed package outside its shim's proven range must fail
     // loudly BEFORE anything installs — never a stale shim silently applied.
     assertShimSupported(pin);
@@ -446,6 +462,7 @@ export async function walkAndPin(
       flatByName.set(pin.name, { version: pin.version, identity: key });
     }
     if (optional === null) requiredDemandPaths.add(installPath);
+    edges.push({ parent: ctx.parentInstallPath, name, child: installPath });
     const scheduledPackage = scheduled.get(installPath);
     if (scheduledPackage !== undefined) {
       if (!answered && scheduledPackage.identity !== key) {
@@ -462,12 +479,17 @@ export async function walkAndPin(
         scheduledPackage.required = true;
         await scheduledPackage.requireChildren();
       }
-      if (pin.shadow && !scheduledPackage.substitutes)
-        substitutes.set(`${key}\0${installPath}`, pin);
+      const first = scheduledPackage.pin;
+      if (pin.shadow ? !first.shadow : first.shadow && !first.isAskedByName) {
+        const both: ResolvedPin = { ...(pin.shadow ? pin : first), isAskedByName: true };
+        pinned.set(installPath, await pinToPackage(both, await acquirePin(both), installPath));
+        const used = new Set(dependencyNames(both));
+        scheduledPackage.unused = new Set(dependencyNames(first).filter((dep) => !used.has(dep)));
+        scheduledPackage.pin = both;
+      }
       return;
     }
     if (answered) return;
-    pin = substitutes.get(`${key}\0${installPath}`) ?? pin;
     const childContext: ResolveContext = {
       parentName: pin.name,
       parentInstallPath: installPath,
@@ -484,14 +506,14 @@ export async function walkAndPin(
             ]
           : ctx.lockfilePathTranslations,
     };
-    const placed = pin;
-    scheduled.set(installPath, {
+    const placed: PlacedPackage = {
       identity: key,
       ordinaryBinDemand,
       required: optional === null,
-      substitutes: pin.shadow !== undefined,
-      requireChildren: () => visitChildren(placed, childContext, null),
-    });
+      pin,
+      requireChildren: () => visitChildren(placed.pin, childContext, null),
+    };
+    scheduled.set(installPath, placed);
     const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 
     const p = acquirePin(pin);
@@ -660,19 +682,7 @@ export async function walkAndPin(
     await Promise.allSettled([...inFlight.values()]);
     throw traversalFailure.error;
   }
-  // The substitute's dependencies differ from the ordinary package's: walk again knowing it.
-  if (substitutes.size > knownSubstitutes) {
-    return walkAndPin(
-      source,
-      topLevelDependencies,
-      topLevelOptionalDependencies,
-      rootName,
-      fetchCtx,
-      onPackage,
-      substitutes,
-      inFlight,
-    );
-  }
+  const isReached = reachedPaths();
 
   // The ordered walk has assigned every installPath; now await the parallelized
   // fetches and build `pinned`. Settle all before publishing any failure.
@@ -680,7 +690,7 @@ export async function walkAndPin(
   for (let i = 0; i < fetchTasks.length; i++) {
     const task = fetchTasks[i];
     const outcome = results[i];
-    if (!task || !outcome) continue;
+    if (!task || !outcome || !isReached(task.installPath)) continue;
     const optionalFailure = requiredDemandPaths.has(task.installPath) ? null : task.optional;
     if (outcome.status === 'rejected') {
       throwIfAborted(fetchCtx.signal);
@@ -699,6 +709,7 @@ export async function walkAndPin(
       warnOptional(optionalFailure, error);
     }
   }
+  for (const path of pinned.keys()) if (!isReached(path)) pinned.delete(path);
   const companionOnlyBinInstallPaths = new Set<string>();
   for (const [installPath, scheduledPackage] of scheduled) {
     if (!scheduledPackage.ordinaryBinDemand && pinned.has(installPath)) {
