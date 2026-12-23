@@ -66,6 +66,7 @@ type Call =
   | { readonly op: 'open'; readonly path: string; readonly lookup: number; readonly oflags: number }
   | { readonly op: 'readlink'; readonly path: string; readonly buf: number }
   | { readonly op: 'symlink'; readonly target: string; readonly path: string }
+  | { readonly op: 'link'; readonly from: string; readonly lookup: number; readonly path: string }
   /** Open `dl` as a directory fd, re-point it at `d2`, stat `f` (in `d`) and `y` (in `d2`) through the fd. */
   | { readonly op: 'dirfd-relinked' };
 
@@ -229,6 +230,13 @@ function run(side: Side, call: Call): Record<string, unknown> {
     const rc = call32.path_symlink?.(1536, t.length, fd, 1024, len) as number;
     return { rc, target: side.target(call.path) };
   }
+  if (call.op === 'link') {
+    const from = new TextEncoder().encode(call.from);
+    bytes().set(from, 1536);
+    const len = put(call.path);
+    const rc = call32.path_link?.(fd, call.lookup, 1536, from.length, fd, 1024, len) as number;
+    return { rc, made: side.exists('new') };
+  }
   if (call.op === 'dirfd-relinked') {
     const len = put('dl');
     // uvwasi grants a zero rights set nothing: ask for path_open, path_filestat_get, fd_readdir.
@@ -357,6 +365,19 @@ const rows: readonly (readonly [string, Call])[] = [
   ['symlink onto an existing name', { op: 'symlink', target: 'x', path: 'ln' }],
   ['symlink at an absolute path', { op: 'symlink', target: 'x', path: '/s13' }],
   ['symlink at a path above the base', { op: 'symlink', target: 'x', path: '../s14' }],
+  // path_link: a directory (EPERM on every filesystem) and what fails before that.
+  ['link a dir', { op: 'link', from: 'd', lookup: 0, path: 'new' }],
+  ['link a dir link, followed', { op: 'link', from: 'dl', lookup: F, path: 'new' }],
+  ['link onto a file', { op: 'link', from: 'target.txt', lookup: 0, path: 'phys.txt' }],
+  ['link onto a dangling link', { op: 'link', from: 'target.txt', lookup: 0, path: 'dangling' }],
+  ['link a missing file', { op: 'link', from: 'nope', lookup: 0, path: 'new' }],
+  ['link a dangling link, followed', { op: 'link', from: 'dangling', lookup: F, path: 'new' }],
+  ['link a loop, followed', { op: 'link', from: 'loop-a', lookup: F, path: 'new' }],
+  ['link under a missing dir', { op: 'link', from: 'target.txt', lookup: 0, path: 'no/new' }],
+  ['link under a file', { op: 'link', from: 'target.txt', lookup: 0, path: 'phys.txt/new' }],
+  ['link from above the base', { op: 'link', from: '../outside/f', lookup: 0, path: 'new' }],
+  ['link to above the base', { op: 'link', from: 'target.txt', lookup: 0, path: '../new' }],
+  ['link a final link out, followed', { op: 'link', from: 'escf', lookup: F, path: 'new' }],
   // path_readlink buffer.
   ['readlink buf < len', { op: 'readlink', path: 'ln', buf: 9 }],
   ['readlink buf = len', { op: 'readlink', path: 'ln', buf: 10 }],
