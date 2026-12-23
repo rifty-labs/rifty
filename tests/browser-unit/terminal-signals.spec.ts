@@ -35,9 +35,14 @@ async function boot(page: Page, workspaceId: string): Promise<void> {
   });
 }
 
+/** A colour, and a frame of npm's spinner with its own erasure. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they are terminal controls
+const UNSEEN = /\x1b\[[0-9;]*m|[⠀-⣿]\x1b\[1G\x1b\[0K/g;
+
 /** Lines as the screen shows them; two processes of one group print in either order. */
 const lines = (text: string) =>
   text
+    .replace(UNSEEN, '')
     .replace('^C', '^C\n')
     .replaceAll('\r', '')
     .split('\n')

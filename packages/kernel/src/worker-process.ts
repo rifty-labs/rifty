@@ -470,7 +470,9 @@ export function startWorkerProcess(
       if (!manager.isLive(record) || this.#terminalFinishing) return false;
       if (this.#terminalOutcome !== null) return false;
       fenceWorker(record);
-      this.#terminalOutcome = outcome;
+      // Dead of that signal already, whatever its program does while its descendants end.
+      const signal = outcome.kind === 'exit' ? record.dyingOf : undefined;
+      this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }
     _workerError(message: string, invalidOutput?: { readonly report: string }): void {

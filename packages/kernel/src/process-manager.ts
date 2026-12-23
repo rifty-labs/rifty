@@ -240,8 +240,9 @@ export class ProcessManager {
       record.terminationRequested = true;
       const errors: unknown[] = [];
       const outcomePublished = handle.exitCode !== null || handle.signalCode !== null;
-      const exitCode = outcomePublished ? handle.exitCode : code;
-      const signalCode = outcomePublished ? handle.signalCode : signal;
+      // Dead of `dyingOf` already, whatever its program does while its descendants end.
+      const signalCode = outcomePublished ? handle.signalCode : (signal ?? record.dyingOf ?? null);
+      const exitCode = outcomePublished ? handle.exitCode : signalCode === null ? code : null;
       try {
         manager.terminateDescendants(pid, signalCode ?? 'SIGTERM', undefined, true);
       } catch (error) {

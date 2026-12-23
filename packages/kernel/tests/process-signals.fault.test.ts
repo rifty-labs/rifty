@@ -266,6 +266,28 @@ describe('ProcessManager.signal', () => {
     expect(handle.signalCode).toBe('SIGTERM');
   });
 
+  it('a dying process that ends by itself first still died of the signal', async () => {
+    const manager = new ProcessManager();
+    const { handle, port } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    port.postMessage({ kind: 'control:self-exit', code: 0 });
+    await vi.waitFor(() => expect([handle.exitCode, handle.signalCode]).toEqual([null, 'SIGINT']));
+
+    // sh of `npm run`: it runs in npm's realm and goes on with its line when its child ends.
+    let finish!: () => void;
+    const sh = manager.spawn(
+      'sh',
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await Promise.resolve();
+    manager.signalHosted(sh.pid, 'SIGINT', true);
+    finish();
+    await vi.waitFor(() => expect([sh.exitCode, sh.signalCode]).toEqual([null, 'SIGINT']));
+  });
+
   it('refuses a malformed dying frame', () => {
     const frame = { kind: 'control:signal', signal: 'SIGINT', pid: 7, dying: true };
     expect(decodeIpcFrame(frame)).toEqual(frame);
