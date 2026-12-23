@@ -62,6 +62,20 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
 });
 
 describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
+  // Node strips the types; this host has no file to read the stripper from (compat isolate-host.md).
+  it('types in the source: the JavaScript error, with the missing stripper named', async () => {
+    const code = 'let n: number = 1; console.log(n)';
+    expect(await nodeEval(code)).toMatchObject({ code: 0, stdout: '1\n', stderr: '' });
+    const result = await runCode(code);
+    expect({ stdout: result.stdout, exitCode: result.exitCode }).toEqual({
+      stdout: '',
+      exitCode: 1,
+    });
+    expect(result.stderr).toMatch(
+      /^\[eval\]:1\nlet n: number = 1; console\.log\(n\)\n {5}\^\n.*module-loader\.typescript.*\n\nSyntaxError: Unexpected token ':'\n/,
+    );
+  });
+
   // In Node the call is a pool or child request whose completion never comes; a gap is loud at
   // the call, and its rejection is an `'exit'` listener's own (PR #486; compat isolate-host.md).
   for (const [api, call] of [
