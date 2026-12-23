@@ -496,8 +496,7 @@ export async function walkAndPin(
     // Only an optional boundary is fetched BEFORE its children are visited: its failure skips the
     // whole subtree (warned by the parent), so no required grandchild is left orphaned.
     if (isOptionalBoundary) {
-      // Awaits here (and pins on success) instead of deferring to `fetchTasks`,
-      // so acquisition and archive parsing both belong to the boundary.
+      // Pinned here, not from `fetchTasks`: acquisition and parsing both belong to the boundary.
       try {
         const result = await p;
         if (!pinned.has(installPath)) {
@@ -527,9 +526,8 @@ export async function walkAndPin(
     childContext: ResolveContext,
     optional: OptionalEdge | null,
   ): Promise<void> {
-    // Deps come from the pin, not tarball bytes. Required children of an
-    // optional boundary INHERIT `optional`: failed grandchild warns-and-skips,
-    // survivors pin (salvage, not npm's rollback; pinned — Q-2026-06-07-324).
+    // Deps come from the pin, not tarball bytes. Required children of an optional boundary INHERIT
+    // `optional`: a failed one is skipped, survivors pin (not npm's rollback; Q-2026-06-07-324).
     const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
     prefetchDependencyEntries(requiredDependencies, childContext);
     for (const [depName, depRange] of requiredDependencies) {
