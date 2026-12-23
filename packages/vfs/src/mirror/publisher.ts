@@ -256,14 +256,20 @@ export class ShmMirrorPublisher implements FsSync {
     this.#refresh(entry, prefix);
   }
 
-  /** One store call, then `publish` in one section; a call on the root or above starts over. */
+  /**
+   * One store call, then `publish` in one section when it named a path under the root (none
+   * outside it: readers stay local); a call on the root or above starts over, off or not (a root
+   * covered before it exists comes on when created).
+   */
   #after<T>(apply: () => T, touched: readonly string[], publish: () => void): T {
-    if (!this.#on) return apply();
+    const root = this.#root;
+    if (root === null) return apply();
+    const restart = touched.some((path) => within(path, root));
+    if (!restart && (!this.#on || !touched.some((path) => within(root, path)))) return apply();
     try {
       return apply();
     } finally {
-      const root = this.#root as string;
-      if (touched.some((path) => within(path, root))) this.#reset();
+      if (restart) this.#reset();
       else this.#publish(publish);
     }
   }

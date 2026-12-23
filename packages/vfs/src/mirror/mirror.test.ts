@@ -850,3 +850,25 @@ it('nothing reachable from the object mirrorReads returns is shared memory', () 
   scan(mirrorReads(store, publisher.buffer), 'view');
   expect(shared).toEqual([]);
 });
+
+it('a call outside the root opens no section: readers of the root are not sent to the owner', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  store.mkdirSync('/tmp', {});
+  const { fs, publisher } = mirrored(store, ROOT);
+  const ver = () => Atomics.load(new Int32Array(publisher.buffer, 0, 8), VER);
+  const before = ver();
+  fs.writeFileSync('/tmp/x', new Uint8Array(1));
+  fs.renameSync('/tmp/x', '/tmp/y');
+  fs.writeFileSync('/tmp/../tmp/z', new Uint8Array(1));
+  expect(ver()).toBe(before);
+});
+
+it('a root covered before the store holds it is mirrored once a call creates it', () => {
+  const store = new MemoryFsSync();
+  const { fs, client } = mirrored(store, `${ROOT}/p`);
+  expect(client.existsSync(`${ROOT}/p`)).toBeUndefined();
+  fs.mkdirSync(`${ROOT}/p`, { recursive: true });
+  fs.writeFileSync(`${ROOT}/p/f`, new Uint8Array(3));
+  expect(client.lstatSync(`${ROOT}/p/f`)?.size).toBe(3);
+});
