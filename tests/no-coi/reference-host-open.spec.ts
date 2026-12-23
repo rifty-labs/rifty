@@ -57,11 +57,12 @@ test('reference host explicitly prepares or opens saved files without snapshot i
         probeBaseUrl: '/browser-support-probes/',
         storage: { persistence: 'required', namespace: 'reference-explicit-open' },
         workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        // Served as JavaScript: a failing registration crashed traced Chromium (#1006).
         serviceWorkerUrl: '/sw.js',
       };
       const storageBefore = { ...localStorage };
       let host = await openReferenceHost(connections);
+      // A URL answered as HTML only warns (`swError`); it once crashed traced Chromium (#1006).
+      const swErrors = [host.sandbox.swError ?? null];
       try {
         await host.prepare({
           snapshot: { assetUrl: '/reference-initial', snapshotId: first, templateId: 'opfs-ms' },
@@ -76,6 +77,7 @@ test('reference host explicitly prepares or opens saved files without snapshot i
         const lock = await host.project.fs.readFile('package-lock.json', 'utf8');
         await host.close();
         host = await openReferenceHost(connections);
+        swErrors.push(host.sandbox.swError ?? null);
         await host.call(() => host.sandbox.toolchain.open({ cwd: '/project' }));
         const reopened = await host.project.run('node main.cjs').completion;
         const conflict = await host
@@ -85,6 +87,7 @@ test('reference host explicitly prepares or opens saved files without snapshot i
           })
           .then(() => 'applied', sandboxErrorKind);
         return {
+          swErrors,
           reopened,
           conflict,
           manifest,
@@ -101,6 +104,7 @@ test('reference host explicitly prepares or opens saved files without snapshot i
     },
     { root, first: first.snapshotId, next: next.snapshotId },
   );
+  expect(result.swErrors).toEqual([null, null]);
   expect(fetches).toEqual(['initial', 'changed']);
   expect(result.reopened).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'saved 3000\n' });
   expect(result.conflict).toBe('snapshot-conflict');
