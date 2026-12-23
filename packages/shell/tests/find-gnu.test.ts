@@ -1,0 +1,211 @@
+/**
+ * `find` against GNU findutils 4.10 in `C.UTF-8`: every argument list's recorded status, stdout,
+ * stderr and removed paths (`fixtures/find/linux.json`, `capture.mjs`).
+ */
+import { readFileSync } from 'node:fs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { Shell, type ShellOptions } from '../src/index.ts';
+
+type Row = readonly [readonly string[], number, string, string, (readonly string[])?];
+const fixture = JSON.parse(
+  readFileSync(new URL('../fixtures/find/linux.json', import.meta.url), 'utf8'),
+) as {
+  readonly files: Readonly<Record<string, readonly [text: string, age: number, mode?: number]>>;
+  readonly directories: readonly string[];
+  readonly links: Readonly<Record<string, string>>;
+  readonly rows: readonly Row[];
+};
+
+function tree(): MemoryFsSync {
+  const fs = new MemoryFsSync();
+  const now = Date.now();
+  for (const [name, [text, age, mode]] of Object.entries(fixture.files)) {
+    const path = `/t/${name}`;
+    fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+    fs.writeFileSync(path, new TextEncoder().encode(text));
+    fs.chmodSync(path, mode ?? 0o644);
+    fs.utimes(path, now - age, now - age);
+  }
+  for (const name of fixture.directories) fs.mkdirSync(`/t/${name}`, {});
+  for (const [name, target] of Object.entries(fixture.links)) fs.symlinkSync(target, `/t/${name}`);
+  return fs;
+}
+
+function paths(fs: MemoryFsSync, dir = '/t'): string[] {
+  return fs.readdirSync(dir).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    return entry.isDirectory ? [path.slice(3), ...paths(fs, path)] : [path.slice(3)];
+  });
+}
+
+const quoted = (args: readonly string[]) => args.map((word) => `'${word}'`).join(' ');
+// As capture.mjs sorts them.
+const lines = (text: string) =>
+  text
+    .split(/(?<=[\n\0])/)
+    .sort()
+    .join('');
+const listed = (text: string, args: readonly string[]) =>
+  args.at(-1) === '+' ? text.split(/[ \n]/).sort().join(' ') : lines(text);
+
+function shell(more: Partial<ShellOptions> = {}) {
+  const fs = tree();
+  return { fs, sh: new Shell({ cwd: '/t', fileSystem: fs, execBin: async () => 0, ...more }) };
+}
+
+describe('find against the recorded GNU rows', () => {
+  for (const [args, status, stdout, stderr, gone = []] of fixture.rows) {
+    it(JSON.stringify(args), async () => {
+      const { fs, sh } = shell();
+      const before = paths(fs);
+      const got = await sh.run(`find ${quoted(args)}`);
+      const left = new Set(paths(fs));
+      expect({
+        status: got.exitCode,
+        stdout: listed(got.stdout, args),
+        stderr: lines(got.stderr),
+        gone: before.filter((path) => !left.has(path)).sort(),
+      }).toEqual({ status, stdout, stderr, gone });
+    });
+  }
+});
+
+describe('what find leaves out is refused by name before any effect', () => {
+  const REFUSED: ReadonlyArray<readonly [string, string]> = [
+    ['-L d', 'shell.find.-L'],
+    ['-H d', 'shell.find.-H'],
+    ['-O3 d', 'shell.find.-O'],
+    ['-D tree d', 'shell.find.-D'],
+    ["d -regex '.*'", 'shell.find.-regex'],
+    ['d -perm 644', 'shell.find.-perm'],
+    ["d -printf '%p'", 'shell.find.-printf'],
+    ['d -ls', 'shell.find.-ls'],
+    ["d -execdir echo '{}' ';'", 'shell.find.-execdir'],
+    ["d -ok echo ';'", 'shell.find.-ok'],
+    ['d -fprint out', 'shell.find.-fprint'],
+    ['d -xdev', 'shell.find.-xdev'],
+    ['d -newermt 2026-01-01', 'shell.find.-newermt'],
+    ['d -user root', 'shell.find.-user'],
+    ['d -type D', 'shell.find.-type D'],
+    ["d -exec test -f '{}' ';'", 'shell.builtin'],
+    ["d -exec [ -f '{}' ] ';'", 'shell.builtin'],
+  ];
+  for (const [words, feature] of REFUSED) {
+    it(words, async () => {
+      const { fs, sh } = shell();
+      const before = paths(fs);
+      // `-print -delete` would run first.
+      const got = await sh.run(`find ${words.replace(/^d /, 'd -print -delete ')}`);
+      expect(got.exitCode).not.toBe(0);
+      expect(got.stdout).toBe('');
+      expect(got.stderr).toContain(feature);
+      expect(paths(fs)).toEqual(before);
+    });
+  }
+
+  it('-executable where user, group and others differ', async () => {
+    const { fs, sh } = shell();
+    fs.chmodSync('/t/d/a.ts', 0o744);
+    expect((await sh.run('find d/a.ts -executable')).stderr).toContain('shell.find.-executable');
+  });
+});
+
+it('files come sorted by name, each before what is in it', async () => {
+  const { stdout } = await shell().sh.run('find d -maxdepth 2 -not -name ".git*"');
+  expect(stdout.split('\n')).toEqual(
+    'd|d/.git/config|d/B.JS|d/a.ts|d/b.js|d/big|d/dang|d/l|d/ld|d/node_modules|d/node_modules/m|d/s|d/s/c.ts|d/s/t|d/void|d/w x|'.split(
+      '|',
+    ),
+  );
+});
+
+it('-delete asks the host for each path, in order', async () => {
+  const asked: VfsMutationIntent[] = [];
+  const { fs, sh } = shell({
+    mutationGuard: (intents, apply) => {
+      asked.push(...intents);
+      return apply();
+    },
+  });
+  expect(await sh.run('find d/s -delete')).toMatchObject({ exitCode: 0, stderr: '' });
+  expect(asked).toEqual(
+    ['c.ts', 't/[x]', 't/é.ts', 't', ''].map((name) => ({
+      kind: 'rm',
+      path: `/t/d/s/${name}`.replace(/\/$/, ''),
+    })),
+  );
+  expect(fs.existsSync('/t/d/s')).toBe(false);
+});
+
+describe('programs of -exec', () => {
+  it('a file gets its path, the environment, the cwd and the terminal', async () => {
+    const seen: unknown[] = [];
+    const { fs, sh } = shell({
+      env: { PATH: '/t/bin:/usr/bin', A: '1' },
+      execBin: async (entry, args, ctx) => {
+        seen.push([entry, args, ctx.cwd, ctx.env.A]);
+        return args.includes('d/a.ts') ? 0 : 3;
+      },
+    });
+    fs.mkdirSync('/t/bin', {});
+    fs.writeFileSync('/t/bin/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+    fs.chmodSync('/t/bin/tool', 0o755);
+    const got = await sh.run("find d -name '*.ts' -exec tool -x {} \\; -print");
+    expect(got).toMatchObject({ exitCode: 0, stdout: 'd/a.ts\n', stderr: '' });
+    expect(seen).toEqual(
+      ['d/a.ts', 'd/s/c.ts', 'd/s/t/é.ts'].map((path) => ['/t/bin/tool', ['-x', path], '/t', '1']),
+    );
+  });
+
+  it('one ended by a signal', async () => {
+    const { fs, sh } = shell({ execBin: async () => ({ code: null, signal: 'SIGTERM' }) });
+    fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+    fs.chmodSync('/t/tool', 0o755);
+    const stderr = "find: './tool' terminated by signal 15\n";
+    expect(await sh.run('find extra -exec ./tool \\; -print')).toMatchObject({
+      exitCode: 0,
+      stdout: '',
+      stderr,
+    });
+    expect(await sh.run('find extra -exec ./tool {} +')).toMatchObject({ exitCode: 1, stderr });
+  });
+
+  it('a cancelled run stops there', async () => {
+    const stop = new AbortController();
+    let runs = 0;
+    const { fs, sh } = shell({
+      execBin: async () => {
+        runs++;
+        stop.abort();
+        return { code: null, signal: 'SIGINT' };
+      },
+    });
+    fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+    fs.chmodSync('/t/tool', 0o755);
+    const got = await sh.run("find d -exec ./tool ';' , -print -exec rm {} +", {
+      signal: stop.signal,
+    });
+    expect(got).toMatchObject({ exitCode: 130, stdout: '' });
+    expect(runs).toBe(1);
+  });
+});
+
+describe('typed lines', () => {
+  const LINES: ReadonlyArray<readonly [string, string]> = [
+    [
+      'find . -type f -name "*.ts" -not -path "*/node_modules/*" | head -2',
+      './d/a.ts\n./d/s/c.ts\n',
+    ],
+    ['find d -type f -exec grep -l import {} \\;', 'd/a.ts\n'],
+    ['find d -name "*.ts" -exec grep -n "import" {} +', 'd/a.ts:1:import x\n'],
+    ['find d -name node_modules -prune -exec rm -rf {} + ; find d -name "*.js"', 'd/b.js\n'],
+    ['find d \\( -name "*.js" -o -name big \\) -size +1k | wc -l', '2\n'],
+  ];
+  for (const [line, stdout] of LINES) {
+    it(line, async () => {
+      expect(await shell().sh.run(line)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+    });
+  }
+});

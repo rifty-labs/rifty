@@ -24,10 +24,10 @@ export function fnmatch(glob: string, ignoreCase = false): (name: string) => boo
       if (quoted === undefined) return () => false;
       plain(quoted);
     } else if (c === '[') {
-      const set = readSet(chars, i + 1, code);
+      const set = readSet(chars, i + 1, cased);
       if (set === null) plain('[');
       else {
-        char((x) => set.tests.some((test) => test(cased(x))) !== set.negate);
+        char((x) => set.has(x) !== set.negate);
         i = set.end;
       }
     } else plain(c);
@@ -39,7 +39,7 @@ export function fnmatch(glob: string, ignoreCase = false): (name: string) => boo
 
 interface CharSet {
   readonly negate: boolean;
-  readonly tests: readonly CharTest[];
+  readonly has: CharTest;
   /** Where its `]` stands. */
   readonly end: number;
 }
@@ -48,8 +48,9 @@ interface CharSet {
 function readSet(
   chars: readonly string[],
   from: number,
-  code: (char: string) => number,
+  cased: (c: number) => number,
 ): CharSet | null {
+  const code = (char: string): number => cased(char.codePointAt(0)!);
   const negate = chars[from] === '!' || chars[from] === '^';
   const first = negate ? from + 1 : from;
   const tests: CharTest[] = [];
@@ -78,8 +79,8 @@ function readSet(
       const high = member();
       if (high === null) return null;
       // `[z-a]`: no character is in it.
-      if (typeof high === 'number') tests.push((c) => c >= low && c <= high);
-    } else tests.push((c) => c === low);
+      if (typeof high === 'number') tests.push((c) => cased(c) >= low && cased(c) <= high);
+    } else tests.push((c) => cased(c) === low);
   }
-  return { negate, tests, end: i };
+  return { negate, has: (c) => tests.some((test) => test(c)), end: i };
 }

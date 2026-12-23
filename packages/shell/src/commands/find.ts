@@ -1,194 +1,211 @@
-import { NotImplementedError } from '@riftydev/io';
-import type { FsSync } from '@riftydev/vfs';
-import type { ShellCommand } from '../types.ts';
-import { matchSegment } from './_glob.ts';
-import { commandFileSystem, isWalkErrno, readPath, resolve, strerror } from './_shared.ts';
-import { walk } from './_walk.ts';
-
-type TypeFilter = 'f' | 'd' | 'l';
-
-interface Opts {
-  name: string | null; // -name GLOB (basename match via matchSegment)
-  type: TypeFilter | null; // -type f|d|l
-  maxDepth: number; // -maxdepth N (start path = depth 0); default +Inf
-  minDepth: number; // -mindepth N; default 0
-}
-
-/** Predicates GNU `find` supports that we don't yet — each throws, never no-ops. */
-const UNIMPLEMENTED = new Set([
-  '-exec',
-  '-print0',
-  '-mtime',
-  '-size',
-  '-newer',
-  '-regex',
-  '-prune',
-  '-delete',
-  '-empty',
-  '-o',
-  '-a',
-  '-path',
-]);
-
-/** Parse an integer flag value; a non-integer is a usage error GNU rejects. */
-function parseIntFlag(flag: string, value: string | undefined): number {
-  if (value === undefined || !/^\d+$/.test(value)) {
-    throw new NotImplementedError(`shell.find.${flag}`, `${flag} needs a non-negative integer`);
-  }
-  return Number(value);
-}
-
-function parse(args: string[]): { paths: string[]; opts: Opts } {
-  const paths: string[] = [];
-  const opts: Opts = { name: null, type: null, maxDepth: Number.POSITIVE_INFINITY, minDepth: 0 };
-  let i = 0;
-  // GNU options before the paths: -P (never follow, the default) only; -H/-L would follow links.
-  for (; i < args.length && /^-[HLP]$/.test(args[i]!); i++) {
-    if (args[i] !== '-P') {
-      throw new NotImplementedError(
-        `shell.find.${args[i]}`,
-        `${args[i]} (follow links) not implemented`,
-      );
-    }
-  }
-  // GNU grammar: leading operands are start PATHs; the first `-`/expression token
-  // ends the path list, after which everything is a predicate.
-  while (i < args.length && !args[i]!.startsWith('-')) {
-    paths.push(args[i]!);
-    i++;
-  }
-  for (; i < args.length; i++) {
-    const arg = args[i]!;
-    switch (arg) {
-      case '-name':
-        opts.name = args[++i] ?? '';
-        break;
-      case '-type': {
-        const t = args[++i];
-        if (t !== 'f' && t !== 'd' && t !== 'l') {
-          // -type c/b/p/s (devices, fifo, socket) unsupported in VFS.
-          throw new NotImplementedError('shell.find.-type', `-type ${t ?? ''} not supported`);
-        }
-        opts.type = t;
-        break;
-      }
-      case '-maxdepth':
-        opts.maxDepth = parseIntFlag('-maxdepth', args[++i]);
-        break;
-      case '-mindepth':
-        opts.minDepth = parseIntFlag('-mindepth', args[++i]);
-        break;
-      default:
-        if (UNIMPLEMENTED.has(arg)) {
-          throw new NotImplementedError(`shell.find.${arg}`, `predicate ${arg} not implemented`);
-        }
-        throw new NotImplementedError('shell.find', `unknown predicate ${arg}`);
-    }
-  }
-  if (paths.length === 0) paths.push('.');
-  return { paths, opts };
-}
-
-/** Last path segment of the start path AS GIVEN — the name `-name` matches at depth 0. */
-function startName(p: string): string {
-  const trimmed = p.replace(/\/+$/, '');
-  const slash = trimmed.lastIndexOf('/');
-  const seg = slash === -1 ? trimmed : trimmed.slice(slash + 1);
-  return seg === '' ? p : seg; // '/' or '' → whole path
-}
-
 /**
- * Join a relative walk path onto the start path AS GIVEN — preserving it
- * verbatim (`.` → `./a`, `/abs` → `/abs/a`). NOT joinPath/normalizePath, which
- * would drop the leading `./` GNU keeps.
+ * `find [-P] [PATH…] [EXPRESSION]` as GNU findutils 4.10 (`_find-expression.ts` reads it). Files come
+ * sorted by name; links are never followed. `-exec` runs programs as `env` does.
  */
-function joinAsGiven(startPath: string, rel: string): string {
-  const base = startPath.replace(/\/+$/, '');
-  return base === '' ? `/${rel}` : `${base}/${rel}`;
+
+import type { FsStat } from '@riftydev/vfs';
+import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
+import {
+  type ExecAction,
+  type Expression,
+  type FileKind,
+  type FindPlan,
+  FindUsageError,
+  type Found,
+  parseFind,
+} from './_find-expression.ts';
+import {
+  childName,
+  commandFileSystem,
+  isWalkErrno,
+  readPath,
+  resolve,
+  strerror,
+} from './_shared.ts';
+import { type EnvPrograms, assertProgram, execvp } from './env.ts';
+
+const kindOf = (entry: { isDirectory: boolean; isSymbolicLink?: boolean }): FileKind =>
+  entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
+
+/** A start path's own name: its last segment, `/` for the root. */
+function startName(path: string): string {
+  const trimmed = path.replace(/\/+$/u, '');
+  return trimmed === '' ? path.slice(0, 1) : trimmed.slice(trimmed.lastIndexOf('/') + 1);
 }
 
-/** The entry's own kind (`-P`: a link is `l`, never what it names). */
-function kindOf(entry: { isDirectory: boolean; isSymbolicLink?: boolean }): TypeFilter {
-  return entry.isSymbolicLink ? 'l' : entry.isDirectory ? 'd' : 'f';
+/** Every `-exec` of the expression, as written. */
+function execs(of: Expression): ExecAction[] {
+  if (of.kind === 'exec') return [of];
+  if (of.kind === 'not') return execs(of.of);
+  return 'left' in of ? [...execs(of.left), ...execs(of.right)] : [];
 }
 
-function typeMatches(filter: TypeFilter | null, kind: TypeFilter): boolean {
-  return filter === null || filter === kind;
+class Search {
+  status = 0;
+  /** `-quit`, or the run was cancelled. */
+  private ended = false;
+  private pruned = false;
+  /** The paths each `-exec … +` has yet to run with. */
+  private readonly waiting = new Map<ExecAction, string[]>();
+  private readonly fs;
+
+  constructor(
+    private readonly plan: FindPlan,
+    private readonly programs: EnvPrograms,
+    private readonly ctx: CommandContext,
+  ) {
+    this.fs = commandFileSystem(ctx);
+  }
+
+  async run(): Promise<number> {
+    for (const path of this.plan.paths) {
+      if (this.ended) break;
+      const start = this.start(path);
+      if (start) await this.visit(start, 0);
+    }
+    for (const exec of execs(this.plan.expression)) {
+      const paths = this.waiting.get(exec);
+      if (paths && !this.ctx.signal?.aborted && !(await this.exec([...exec.words, ...paths])))
+        this.status = 1;
+    }
+    return this.ctx.signal?.aborted ? 130 : this.status;
+  }
+
+  private report(message: string): void {
+    this.ctx.stderr.write(`find: ${message}\n`);
+    this.status = 1;
+  }
+
+  /** `run`, or `undefined` once the file's walk error is reported. */
+  private reporting<T>(shown: string, run: () => T): T | undefined {
+    try {
+      return run();
+    } catch (error) {
+      if (!isWalkErrno(error)) throw error;
+      this.report(`'${shown}': ${strerror(error)}`);
+      return undefined;
+    }
+  }
+
+  private start(shown: string): Found | undefined {
+    return this.reporting(shown, () => {
+      const at = resolve(this.ctx.cwd, shown);
+      // `link/` and `link/.` ask for the directory.
+      const asked = readPath(this.ctx.cwd, shown);
+      const stat = asked === at ? this.fs.lstatSync(at) : this.fs.statSync(asked);
+      const kind = kindOf(stat);
+      // The directory itself, as an open one: `d/sub/..` outlives `d/sub`.
+      const dir = kind === 'd' ? this.fs.realpathSync(asked) : at;
+      return { shown, name: startName(shown), at: dir, kind, stat: () => stat };
+    });
+  }
+
+  private async visit(file: Found, depth: number): Promise<void> {
+    const { depthFirst, minDepth, maxDepth, expression } = this.plan;
+    this.pruned = false;
+    if (!depthFirst && depth >= minDepth) await this.holds(expression, file);
+    if (file.kind === 'd' && depth < maxDepth && !this.pruned && !this.ended) {
+      const entries = this.reporting(file.shown, () => [...this.fs.readdirSync(file.at)]) ?? [];
+      for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        // Appended, never normalized: a `..` stays for the view to take physically.
+        const at = childName(file.at, entry.name);
+        const shown = childName(file.shown, entry.name);
+        let known: FsStat | undefined;
+        const stat = (): FsStat => {
+          known ??= this.fs.lstatSync(at);
+          return known;
+        };
+        await this.visit({ shown, name: entry.name, at, kind: kindOf(entry), stat }, depth + 1);
+        if (this.ended) return;
+      }
+    }
+    if (depthFirst && depth >= minDepth) await this.holds(expression, file);
+    if (this.ctx.signal?.aborted) this.ended = true;
+  }
+
+  private async holds(of: Expression, file: Found): Promise<boolean> {
+    switch (of.kind) {
+      case 'test':
+        return this.reporting(file.shown, () => of.test(file)) ?? false;
+      case 'not':
+        return !(await this.holds(of.of, file)) && !this.ended;
+      case 'and':
+        return (await this.holds(of.left, file)) && !this.ended && this.holds(of.right, file);
+      case 'or':
+        return (await this.holds(of.left, file)) || (!this.ended && this.holds(of.right, file));
+      case 'list':
+        await this.holds(of.left, file);
+        return !this.ended && this.holds(of.right, file);
+      case 'print':
+      case 'print0':
+        this.ctx.stdout.write(`${file.shown}${of.kind === 'print' ? '\n' : '\0'}`);
+        return true;
+      case 'prune':
+        // GNU stats a file here, not a directory: one that `-exec rm` took is reported.
+        if (this.plan.depthFirst || file.kind === 'd') this.pruned = true;
+        else return this.reporting(file.shown, file.stat) !== undefined;
+        return true;
+      case 'quit':
+        this.ended = true;
+        return true;
+      case 'delete':
+        return this.delete(file);
+      case 'exec': {
+        if (!of.all)
+          return this.exec(of.words.map((word) => word.replaceAll('{}', () => file.shown)));
+        const paths = this.waiting.get(of);
+        if (paths) paths.push(file.shown);
+        else this.waiting.set(of, [file.shown]);
+        return true;
+      }
+    }
+  }
+
+  private async delete(file: Found): Promise<boolean> {
+    if (file.shown === '.') return true;
+    try {
+      // rmdir(2) of `d/.`, and of `link/`.
+      if (/(?:^|\/)\.\/*$/u.test(file.shown)) throw new VfsError('EINVAL', file.shown);
+      const at = resolve(this.ctx.cwd, file.shown);
+      if (file.shown.endsWith('/') && this.fs.lstatSync(at).isSymbolicLink)
+        throw new VfsError('ENOTDIR', file.shown);
+      await guardVfsMutations(this.ctx.mutationGuard, [{ kind: 'rm', path: at }], () => {
+        if (file.kind === 'd' && this.fs.readdirSync(at).length > 0)
+          throw new VfsError('ENOTEMPTY', at);
+        this.fs.rmSync(at, { recursive: file.kind === 'd' });
+      });
+      return true;
+    } catch (error) {
+      if (!(error instanceof VfsError)) throw error;
+      this.report(`cannot delete '${file.shown}': ${strerror(error)}`);
+      return false;
+    }
+  }
+
+  /** Whether the program ran and exited with 0. */
+  private async exec([name, ...args]: string[]): Promise<boolean> {
+    const result: ShellCommandResult = await execvp(this.programs, 'find', name!, args, this.ctx);
+    if (this.ctx.signal?.aborted) this.ended = true;
+    else if (typeof result !== 'number' && result.signal !== null)
+      this.ctx.stderr.write(
+        `find: '${name}' terminated by signal ${result.signal === 'SIGINT' ? 2 : 15}\n`,
+      );
+    return (typeof result === 'number' ? result : result.code) === 0;
+  }
 }
 
-function nameMatches(name: string | null, basename: string): boolean {
-  return name === null || matchSegment(name, basename);
-}
-
-/** Emit one start path's tree. Returns 0, or 1 if the start path is missing. */
-function walkOne(
-  fs: FsSync,
-  startPath: string,
-  opts: Opts,
-  stdout: { write(s: string): void },
-  stderr: { write(s: string): void },
-  cwd: string,
-): number {
-  let root: string;
-  let rootKind: TypeFilter;
-  try {
-    root = resolve(cwd, startPath);
-    // A start path that is a link is not followed (`-P`) unless it asks for a directory (`l/`, `l/.`).
-    const asked = readPath(cwd, startPath);
-    rootKind = kindOf(asked === root ? fs.lstatSync(root) : fs.statSync(asked));
-  } catch (e) {
-    if (isWalkErrno(e)) {
-      stderr.write(`find: '${startPath}': ${strerror(e)}\n`);
+export function findCmd(programs: EnvPrograms): ShellCommand {
+  return async (args, ctx) => {
+    let plan: FindPlan;
+    try {
+      plan = parseFind(args, commandFileSystem(ctx), ctx.cwd);
+    } catch (error) {
+      if (!(error instanceof FindUsageError)) throw error;
+      ctx.stderr.write(`find: ${error.message}\n`);
       return 1;
     }
-    throw e;
-  }
-
-  // Depth 0: the start path itself (walk never yields the root).
-  if (
-    opts.minDepth <= 0 &&
-    opts.maxDepth >= 0 &&
-    typeMatches(opts.type, rootKind) &&
-    nameMatches(opts.name, startName(startPath))
-  ) {
-    stdout.write(`${startPath}\n`);
-  }
-
-  if (rootKind !== 'd') return 0; // a file or link start point has no descendants
-
-  // walk yields depth 1+; its maxDepth caps descent (entries at maxDepth kept,
-  // children not visited) — pass the SAME cap so -maxdepth bounds the walk too.
-  const cap = opts.maxDepth === Number.POSITIVE_INFINITY ? undefined : opts.maxDepth;
-  for (const entry of walk(root, { maxDepth: cap, includeDirs: true }, fs)) {
-    if (entry.depth < opts.minDepth || entry.depth > opts.maxDepth) continue;
-    if (!typeMatches(opts.type, kindOf(entry))) continue;
-    if (!nameMatches(opts.name, entry.name)) continue;
-    const rel = entry.path.slice(root.length).replace(/^\/+/, '');
-    stdout.write(`${joinAsGiven(startPath, rel)}\n`);
-  }
-  return 0;
+    for (const { words } of execs(plan.expression)) assertProgram('find', words[0] ?? '');
+    return new Search(plan, programs, ctx).run();
+  };
 }
-
-/**
- * `find [-P] [PATH...] [-name GLOB] [-type f|d|l] [-maxdepth N] [-mindepth N]` —
- * recursive path lister (default PATH `.`).
- *
- * GNU traversal: the start path is emitted first (depth 0), then descendants
- * depth-first, byte-sorted within each directory (per {@link walk}). Child paths
- * are the start path AS GIVEN joined with the relative walk path — never
- * absolutized (`find .` → `.`, `./a`, …). `-name` matches the basename via
- * {@link matchSegment}; `-type f|d|l` filters; links are never followed (`-P`); `-maxdepth`/`-mindepth` bound depth.
- *
- * Exit 0 normally; a missing start path is reported to stderr and forces exit 1
- * (other paths still walk). Unimplemented predicates (`-exec`, `-print0`, …)
- * throw {@link NotImplementedError} rather than silently no-op.
- */
-export const find: ShellCommand = async (args, ctx) => {
-  const { paths, opts } = parse(args);
-  const fs = commandFileSystem(ctx);
-  let exit = 0;
-  for (const p of paths) {
-    if (walkOne(fs, p, opts, ctx.stdout, ctx.stderr, ctx.cwd) !== 0) exit = 1;
-  }
-  return exit;
-};

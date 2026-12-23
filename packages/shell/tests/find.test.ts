@@ -3,20 +3,20 @@
  * the root '.' is emitted first (GNU style) and child paths are joined onto the
  * start path AS GIVEN (./a, not absolutized), -name matches the basename via
  * matchSegment, -type f/d filters, -maxdepth bounds descent, a missing start
- * path is exit 1, and an unimplemented flag throws loudly.
- *
- * FIXTURE NOTE: gfind (GNU findutils) is not installed on this box, so there is
- * NO frozen GNU fixture for find. These are hand-asserted conformance cases
- * pinned to known GNU behavior. See parityOrFixtureFollowup for the deferral.
+ * path is exit 1. Against GNU's own output: `find-gnu.test.ts`.
  */
 
-import { NotImplementedError } from '@riftydev/io';
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { find } from '../src/commands/find.ts';
+import { findCmd } from '../src/commands/find.ts';
 import { makeCtx } from './_ctx.ts';
 
 const enc = new TextEncoder();
+const find = findCmd({
+  host: () => undefined,
+  shell: () => undefined,
+  fileSystem: () => syncMirror(),
+});
 
 /** Expected stdout: each line terminated by '\n' (GNU prints one path per line). */
 function lines(...paths: string[]): string {
@@ -150,20 +150,4 @@ it('a missing path still lets a valid path emit, but exit stays 1', async () => 
   expect(code).toBe(1);
   expect(out()).toBe('empty\n');
   expect(err()).toBe("find: 'nope': No such file or directory\n");
-});
-
-it('-exec (and the other unimplemented predicates) throws NotImplementedError', async () => {
-  // Failure mode: silently ignoring -exec (a destructive no-op lie).
-  seedTree();
-  const { ctx } = makeCtx({ cwd: '/proj' });
-  await expect(find(['.', '-exec', 'rm', '{}', ';'], ctx)).rejects.toBeInstanceOf(
-    NotImplementedError,
-  );
-});
-
-it('an unknown -flag throws rather than being silently ignored', async () => {
-  // Failure mode: treating an unrecognized predicate as a harmless no-op.
-  seedTree();
-  const { ctx } = makeCtx({ cwd: '/proj' });
-  await expect(find(['.', '-size', '+1k'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
 });
