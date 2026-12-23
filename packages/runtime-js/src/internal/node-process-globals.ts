@@ -1,6 +1,7 @@
 import { isMarkedAsUntransferable } from '@riftydev/io';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
+import { putBackStackHook } from './error-stack-hook.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -190,6 +191,7 @@ function captureSlots(target: object, name: string, selected?: readonly string[]
       // Only ADR-0601 and ADR-0581 losses refuse another node in this shell line.
       if (!selected && key !== 'arch' && key !== 'platform') continue;
       identityLost = true;
+      if (selected && key === 'prepareStackTrace' && putBackStackHook(descriptor?.value)) continue;
       const after = descriptorOf(target, key);
       if (!sameValue(after, descriptor))
         lostValue ??= lostValueCase(name, String(key), descriptor, after);

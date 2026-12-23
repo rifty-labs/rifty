@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12-23
 
-> TL;DR: Once a module whose source names `prepareStackTrace` is loaded, a guest's `Error.prepareStackTrace` hook gets the frames of loader-compiled modules with Node's file name, `isEval()` false and source columns, through ADR-0450's accessor.
+> TL;DR: Once a module whose source assigns `Error.prepareStackTrace` is loaded, a guest's `Error.prepareStackTrace` hook gets the frames of loader-compiled modules with Node's file name, `isEval()` false and source columns, through ADR-0450's accessor.
 
 Widens ADR-0450 §3: the accessor comes with an offset script or with such a module.
 
@@ -22,8 +22,9 @@ cannot tell V8's read from a guest's.
 1. The loader records each module it compiles under its `sourceURL` (`nameModuleFrames`): the path,
    for an ES module its `file:` URL, and the CommonJS wrapper's line-1 columns. The fatal report
    reads the same record.
-2. A source that holds the text `prepareStackTrace` installs ADR-0450's accessor before it runs.
-   A program without one keeps Node's data property.
+2. A source that holds `prepareStackTrace =` (or `['prepareStackTrace'] =`) installs ADR-0450's
+   accessor before it runs. A program without one, a reader of the slot included, keeps Node's
+   data property.
 3. A guest hook then gets a projection of each frame of a recorded module: `getFileName()`,
    `getScriptNameOrSourceURL()`, `isEval()`, `getEvalOrigin()`, `getFunctionName()` (null for the
    wrapper and for a nameless function), and CommonJS columns. The rest is V8's CallSite.
@@ -46,7 +47,7 @@ cannot tell V8's read from a guest's.
   assigned hook reads back as a wrapper: `Error.prepareStackTrace === myHook` is false. Found one
   reader, `@cspotcode/source-map-support` (ts-node) at uninstall: it leaves its disabled hook, which
   delegates.
-- (-) A hook assigned by a computed name (`Error['prepare' + x]`) in a program with no other mention
+- (-) A hook assigned by a computed name (`Error['prepare' + x]`) in a program with no other assignment
   gets V8's CallSites. So does one put there with `Object.defineProperty`.
 - Guard: parity `modules/callsite-file-names`; node-file rows `stack-callsite-shape`,
   `stack-guest-hooks` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.

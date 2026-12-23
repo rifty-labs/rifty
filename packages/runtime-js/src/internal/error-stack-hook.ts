@@ -11,7 +11,7 @@
  * hands every hook projected CallSites; the ADR-0136 window reads and writes
  * the slot through {@link readPrepareStackTrace} / {@link writePrepareStackTrace}.
  *
- * A module whose source names `prepareStackTrace` installs the same accessor, so a
+ * A module whose source assigns `prepareStackTrace` installs the same accessor, so a
  * guest hook gets the frames of loader-compiled modules as Node's: a file name, no
  * `eval` ({@link nameModuleFrames}). The default text is not touched.
  *
@@ -32,6 +32,7 @@ interface StackHookOwner {
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
+  readonly putBack: (value: unknown) => boolean;
   readonly nameModule: (url: string, frames: ModuleFrames, source: string) => void;
   readonly modules: (url: string) => ModuleFrames | undefined;
 }
@@ -79,6 +80,11 @@ export function installStackProjection(): boolean {
   return owner.installProjection();
 }
 
+/** Assigns `value` through this owner's accessor, when a sealed `Error` keeps it from being replaced. */
+export function putBackStackHook(value: unknown): boolean {
+  return owner.putBack(value);
+}
+
 /**
  * The frames of a module the loader compiles under `sourceURL` `url`: V8 gives an eval script no
  * file name. The accessor comes with the first source that can assign a hook; a frozen `Error`
@@ -110,7 +116,10 @@ function createOwner(): StackHookOwner {
   const WeakMapPrototypeSet = WeakMap.prototype.set;
   const MapPrototypeGet = Map.prototype.get;
   const MapPrototypeSet = Map.prototype.set;
-  const StringPrototypeIncludes = String.prototype.includes;
+  const RegExpPrototypeExec = RegExp.prototype.exec;
+  const isFrozen = Object.isFrozen;
+  /** `Error.prepareStackTrace = …`, `Error['prepareStackTrace'] = …`; a source that only reads the slot keeps Node's data property. */
+  const ASSIGNS_HOOK = /prepareStackTrace['"`]?\s*\]?\s*=(?!=)/;
 
   /** By `sourceURL`: the last module compiled under it. */
   const moduleFrames = new Map<string, ModuleFrames>();
@@ -220,10 +229,16 @@ function createOwner(): StackHookOwner {
       else ErrorCtor.prepareStackTrace = value;
     },
     installProjection,
+    putBack(value) {
+      // Frozen: Node's slot is read-only then.
+      if (!isAccessorInstalled() || isFrozen(ErrorCtor)) return false;
+      setPrepareStackTrace(value);
+      return true;
+    },
     modules,
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);
-      if (apply(StringPrototypeIncludes, source, ['prepareStackTrace'])) installProjection();
+      if (apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) installProjection();
     },
   };
 }

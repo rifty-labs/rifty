@@ -2,7 +2,11 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** CallSites handed to a guest's `Error.prepareStackTrace` name the module file: callsites, depd, pino, import-fresh. */
 export default {
-  code: String.raw`const first = require('./who.js')(); const R = __dirname;
+  // A folder of its own: at the root every absolute path of the host would be the program's.
+  code: "require('./project/main.js');",
+  setup: {
+    files: {
+      'project/main.js': String.raw`const first = require('./who.js')(); const R = __dirname;
 const who = require('./who.js');
 const show = (label, sites) => { for (const s of sites) console.log(label, JSON.stringify(s).replaceAll(R, '<R>')); };
 show('line 1', first);
@@ -21,9 +25,7 @@ show('Function', new Function('who', 'return who()')(who).slice(0, 1).map((s) =>
 require('./dep.js');
 (async () => { await null; show('async', (await (async function later() { await 0; return who(); })())); show('awaited', await require('./awaited.js')); await import('./esm.mjs'); })();
 `,
-  setup: {
-    files: {
-      'who.js': `module.exports = function who() {
+      'project/who.js': `module.exports = function who() {
   const prev = Error.prepareStackTrace;
   Error.prepareStackTrace = (_, sites) => sites;
   const sites = new Error().stack;
@@ -36,14 +38,14 @@ require('./dep.js');
   }));
 };
 `,
-      'dep.js': `const who = require('./who.js');
+      'project/dep.js': `const who = require('./who.js');
 for (const s of who()) console.log('dep', JSON.stringify([s.file, s.line, s.fn, s.isEval]).replaceAll(__dirname, '<R>'));
 `,
       // Frames behind an `await`, on the wrapper's line 1 and below: both column corrections at once.
-      'awaited.js': `const who = require('./who.js'); module.exports = (async () => { await 0; const one = (await 1, who()); const two = await inner(await 2);
+      'project/awaited.js': `const who = require('./who.js'); module.exports = (async () => { await 0; const one = (await 1, who()); const two = await inner(await 2);
   await 0; return [...one, ...two, ...(await 3, who())]; })(); async function inner(v) { await v; return who(); }
 `,
-      'esm.mjs': `import who from './who.js';
+      'project/esm.mjs': `import who from './who.js';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 const R = dirname(fileURLToPath(import.meta.url));

@@ -65,7 +65,7 @@ const stackback = Object.fromEntries(
 
 export const stackHookPrograms: readonly NodeFileProgram[] = [
   {
-    // No module of the program names the slot: Node's data property, a hook read back (ADR-0638).
+    // No module of the program assigns the slot by its name: Node's data property, a hook read back (ADR-0638).
     name: 'stack-slot-unnamed',
     files: {
       'main.js': `const slot = 'prepareStack' + 'Trace';
