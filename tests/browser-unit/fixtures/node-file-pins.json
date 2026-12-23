@@ -637,7 +637,12 @@
     },
     "throw-spaced-path": {
       "stdout": "main.js,9,13,false\n",
-      "stderr": "Error: spaced\n    at fail (<root>/my%20app/main.js:11:9)\n    at Object.<anonymous> (<root>/my%20app/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my%20app%20(1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my%20app%20(1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-text": {
+      "stdout": "",
+      "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n",
       "exitCode": 1
     },
     "throw-node-error": {
@@ -1445,7 +1450,12 @@
     },
     "throw-spaced-path": {
       "stdout": "main.js,9,13,false\n",
-      "stderr": "Error: spaced\n    at fail (<root>/my%20app/main.js:11:9)\n    at Object.<anonymous> (<root>/my%20app/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my%20app%20(1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my%20app%20(1)/main.js:13:1)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:1:106)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-text": {
+      "stdout": "",
+      "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n",
       "exitCode": 1
     },
     "throw-node-error": {
@@ -2154,7 +2164,12 @@
     },
     "throw-spaced-path": {
       "stdout": "main.js,9,13,false\n",
-      "stderr": "Error: spaced\n    at fail (<root>/my app/main.js:11:9)\n    at Object.<anonymous> (<root>/my app/main.js:13:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n\nNode.js v24.0.0\n",
+      "stderr": "Error: spaced\n    at fail (<root>/my app (1)/main.js:11:9)\n    at Object.<anonymous> (<root>/my app (1)/main.js:13:1)\n    at Object.<anonymous> (<root>/main.js:1:1)\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-text": {
+      "stdout": "",
+      "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
     "throw-node-error": "node",

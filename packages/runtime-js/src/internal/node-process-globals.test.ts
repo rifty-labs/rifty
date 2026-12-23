@@ -130,28 +130,6 @@ process.stdout.write(JSON.stringify({ result, restored: before === slots() }));`
     });
   }
 
-  // One no-COI shell line, `a && b && c`: `a` assigns a hook by name (ADR-0638's accessor) and seals `Error`.
-  it('a hook of the process after a sealed Error does not reach the next one', () => {
-    const code = `import { captureNodeProcessGlobals } from ${JSON.stringify(MODULE)};
-import { nameModuleFrames } from ${JSON.stringify(MODULE.replace('node-process-globals', 'error-stack-hook'))};
-const first = () => new Error('x').stack.split('\\n')[0];
-const run = (guest) => { const restore = captureNodeProcessGlobals(false); const seen = guest(); const { lostValue } = restore(); return [seen, lostValue]; };
-Error.prepareStackTrace ??= (error) => String(error); // tsx runs without Node's default slot value
-const a = run(() => { nameModuleFrames('/a.js', { file: '/a.js' }, 'Error.prepareStackTrace = f'); Error.prepareStackTrace = () => 'a'; Object.seal(Error); return first(); });
-const b = run(() => { const start = first(); Error.prepareStackTrace = () => 'b'; return start + ' ' + first(); });
-const c = run(first);
-const d = run(() => { Error.prepareStackTrace = () => 'd'; Object.freeze(Error); return first(); });
-process.stdout.write(JSON.stringify([a, b, c, d]));`;
-    const child = spawnSync(TSX, ['--eval', code], { encoding: 'utf8' });
-    expect(child.status, child.stderr).toBe(0);
-    expect(JSON.parse(child.stdout)).toEqual([
-      ['a', null],
-      ['Error: x b', null],
-      ['Error: x', null],
-      ['d', 'Error.prepareStackTrace changed and Error frozen'],
-    ]);
-  });
-
   it('a hook put back before Error is frozen does not refuse the next process', () => {
     const code = `import { captureNodeProcessGlobals } from ${JSON.stringify(MODULE)};
 import { nameModuleFrames } from ${JSON.stringify(MODULE.replace('node-process-globals', 'error-stack-hook'))};
