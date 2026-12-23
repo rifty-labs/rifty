@@ -92,6 +92,14 @@ function guardSafeInteger(value: SqlValue): SqlValue {
   return value;
 }
 
+export interface SqliteColumn {
+  readonly column: string | null;
+  readonly database: string | null;
+  readonly name: string;
+  readonly table: string | null;
+  readonly type: string | null;
+}
+
 /**
  * Synchronous `node:sqlite` `StatementSync` shim backed by a sql.js prepared
  * `Statement` (ADR-0065). Constructed only by {@link DatabaseSync.prepare}; the
@@ -281,21 +289,33 @@ export class StatementSync {
   }
 
   /**
-   * Return per-column metadata. NOT supported: Node returns the full shape
-   * `{ column, database, name, table, type }`, which needs SQLite's
-   * `SQLITE_ENABLE_COLUMN_METADATA` build (the `sqlite3_column_table_name` etc.
-   * exports). The prebuilt sql.js WASM is compiled WITHOUT it (only
-   * `sqlite3_column_name`), so a partial shape would be a silent stub — this
-   * throws (ADR-0065 D4, ❌, `docs/backlog/net/sqlite-column-metadata.md`). Not on opencode's path.
-   *
-   * @throws {NotImplementedError} Always — engine lacks column metadata.
+   * One record per result column. `name` is real; `column`, `database`, `table` and `type` need
+   * SQLite's `SQLITE_ENABLE_COLUMN_METADATA`, which the prebuilt sql.js WASM lacks: reading one
+   * throws (`docs/backlog/net/sqlite-column-metadata.md`).
    */
-  columns(): never {
-    throw new NotImplementedError(
-      'sqlite.StatementSync.columns',
-      'the prebuilt sql.js WASM is built without SQLITE_ENABLE_COLUMN_METADATA, ' +
-        "so the column's table/database/declared-type are unavailable (ADR-0065)",
-    );
+  columns(): SqliteColumn[] {
+    return this.#stmt.getColumnNames().map((name) => {
+      const column: Record<string, unknown> = Object.create(null);
+      for (const key of ['column', 'database', 'name', 'table', 'type']) {
+        if (key === 'name') column.name = name;
+        else
+          Object.defineProperty(column, key, {
+            enumerable: true,
+            configurable: true,
+            get: () => {
+              throw new NotImplementedError(
+                `sqlite.StatementSync.columns.${key}`,
+                'the prebuilt sql.js WASM is built without SQLITE_ENABLE_COLUMN_METADATA',
+              );
+            },
+          });
+      }
+      return column as unknown as SqliteColumn;
+    });
+  }
+
+  setAllowUnknownNamedParameters(_enabled: boolean): never {
+    throw new NotImplementedError('sqlite.StatementSync.setAllowUnknownNamedParameters');
   }
 
   /**
@@ -312,10 +332,10 @@ export class StatementSync {
     if (this.#returnArrays) {
       return this.#stmt.get().map(guardSafeInteger);
     }
-    const obj = this.#stmt.getAsObject();
-    for (const key of Object.keys(obj)) {
-      obj[key] = guardSafeInteger(obj[key] as SqlValue);
-    }
-    return obj;
+    const row: Record<string, SqlValue> = Object.create(null);
+    const values = this.#stmt.get();
+    for (const [i, name] of this.#stmt.getColumnNames().entries())
+      row[name] = guardSafeInteger(values[i] as SqlValue);
+    return row;
   }
 }
