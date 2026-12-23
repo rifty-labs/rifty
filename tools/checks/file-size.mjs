@@ -87,7 +87,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
-  { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 811 },
+  { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 808 },
 ];
 
 /** @returns {{ file: string, lines: number }[]} every prod source file under `rel` */
