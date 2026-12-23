@@ -1,7 +1,6 @@
-import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute } from '@riftydev/vfs/internal';
 import { walkPath } from '@riftydev/vfs/internal';
-import { isOp, tokenize } from './tokenize.ts';
+import { scanLine } from './script-syntax.ts';
 
 export type ShellCompletionMode = 'repl' | 'dev' | 'real-vite';
 export type ShellInputValidation = 'complete' | 'incomplete';
@@ -38,12 +37,6 @@ export interface ShellCompletionDeps {
 const COMMAND = '#7fb2ff';
 const STRING = '#c4f042';
 const OPERATOR = '#98a1b6';
-const OPEN_TO_CLOSE = new Map([
-  ['(', ')'],
-  ['[', ']'],
-  ['{', '}'],
-]);
-const CLOSE = new Set(OPEN_TO_CLOSE.values());
 
 function isWhitespace(ch: string | undefined): boolean {
   return ch === ' ' || ch === '\t';
@@ -102,33 +95,6 @@ function tokenRange(
   return { start: cursor, end: cursor };
 }
 
-function isEnvAssignment(value: string): boolean {
-  const equal = value.indexOf('=');
-  return equal > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/u.test(value.slice(0, equal));
-}
-
-function isArgvZeroPosition(line: string, tokenStart: number): boolean {
-  let expectCommand = true;
-  let expectRedirectTarget = false;
-  for (const token of tokenize(line.slice(0, tokenStart))) {
-    if (isOp(token)) {
-      if (token.op === '>' || token.op === '>>' || token.op === '<') {
-        expectRedirectTarget = true;
-      } else {
-        expectCommand = true;
-        expectRedirectTarget = false;
-      }
-      continue;
-    }
-    if (expectRedirectTarget) {
-      expectRedirectTarget = false;
-    } else if (expectCommand && !isEnvAssignment(token.value)) {
-      expectCommand = false;
-    }
-  }
-  return expectCommand && !expectRedirectTarget;
-}
-
 function isMissingDirectory(error: unknown): boolean {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     return error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ELOOP';
@@ -141,14 +107,10 @@ export function createShellCompleter(deps: ShellCompletionDeps) {
     if (deps.mode() === 'repl') return null;
     const { start, end } = tokenRange(line, cursor);
     const fragment = line.slice(start, cursor);
-    let argvZero: boolean;
-    try {
-      argvZero = isArgvZeroPosition(line, start);
-    } catch (error) {
-      // Syntax the shell rejects loudly (heredoc, `$(…)`) has nothing to complete.
-      if (error instanceof NotImplementedError) return null;
-      throw error;
-    }
+    // The parser says what a word here is; what the shell rejects has nothing to complete.
+    const scan = scanLine(`${line.slice(0, start)}x`);
+    if (scan.error !== undefined) return null;
+    const argvZero = scan.commands.has(start);
     const pathLike = line.slice(start, end).includes('/');
 
     // A slash in argv-0 is an explicit path, not a bare command lookup. Route
@@ -225,53 +187,11 @@ export function shellLineHighlightSpans(line: string): readonly ShellHighlightSp
   return spans;
 }
 
+/**
+ * `incomplete`: Enter starts another line, as bash's `PS2` does — an open quote, substitution,
+ * compound or heredoc, a trailing `\\`, `&&`, `||` or `|`. What the shell refuses is complete:
+ * it answers when submitted.
+ */
 export function validateShellInput(line: string, _cursor = line.length): ShellInputValidation {
-  let quote: '"' | "'" | null = null;
-  let escaped = false;
-  let wordStart = true;
-  let comment = false;
-  let previous = '';
-  const stack: string[] = [];
-  for (const ch of line) {
-    if (comment) {
-      comment = ch !== '\n';
-      continue;
-    }
-    if (escaped) {
-      escaped = false;
-      // Backslash-newline is a continuation: it leaves the word state as it was.
-      if (ch !== '\n') {
-        wordStart = false;
-        previous = '';
-      }
-      continue;
-    }
-    if (ch === '\\') {
-      escaped = true;
-      continue;
-    }
-    if (quote) {
-      if (ch === quote) quote = null;
-      continue;
-    }
-    // Same rule as `tokenize`: a word-initial `#` comments out the line.
-    if (ch === '#' && wordStart) {
-      comment = true;
-      continue;
-    }
-    // A heredoc fails loudly on submit; its body must not hold Enter as unfinished.
-    if (ch === '<' && previous === '<') return 'complete';
-    previous = ch;
-    wordStart = /[\s;&|<>]/u.test(ch);
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (OPEN_TO_CLOSE.has(ch)) {
-      stack.push(OPEN_TO_CLOSE.get(ch) ?? '');
-      continue;
-    }
-    if (CLOSE.has(ch) && stack.at(-1) === ch) stack.pop();
-  }
-  return quote || escaped || stack.length > 0 ? 'incomplete' : 'complete';
+  return scanLine(line).unfinished ? 'incomplete' : 'complete';
 }

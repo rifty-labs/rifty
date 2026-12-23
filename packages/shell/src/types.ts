@@ -71,6 +71,8 @@ export interface CommandContext {
    * width on this (ADR-0089): emitting SGR into a file/stream corrupts it.
    */
   readonly isTTY?: boolean;
+  /** `true` when its stderr is the terminal (`2>f`, `2>&1 | …`: not). */
+  readonly stderrIsTTY?: boolean;
   /** stdout targets a shell file redirect rather than a pipe. */
   readonly stdoutIsFile?: boolean;
   /** Terminal width / height when {@link isTTY}; consumers fall back to 80×24. */

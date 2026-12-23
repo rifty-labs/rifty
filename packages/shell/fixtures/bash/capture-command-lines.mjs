@@ -1,0 +1,410 @@
+#!/usr/bin/env node
+/**
+ * Captures `command-lines-bash-5.json`: live GNU bash 5 over the corpus of command lines
+ * (ADR-0093 frozen tier). `program-*` rows run real `node` and `npm` from this process's PATH.
+ *
+ * Re-capture is a reviewed act: `node packages/shell/fixtures/bash/capture-command-lines.mjs`
+ * on Linux with bash 5 and the reference Node.
+ */
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BASH = '/bin/bash';
+const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C', LANG: 'C' };
+const PACKAGE = JSON.stringify({
+  name: 'app',
+  version: '1.0.0',
+  scripts: { test: 'node test.js' },
+});
+const TEST = "for (let i = 1; i <= 30; i++) (i % 2 ? console.log : console.error)('line', i);\n";
+const MIX = "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n";
+const READ =
+  "let s = '';\nprocess.stdin.on('data', (c) => (s += c)).on('end', () => console.log(JSON.stringify(s)));\n";
+const TREE = {
+  'index.ts': '',
+  'src/index.ts': 'src\n',
+  'src/a.ts': '',
+  'src/lib/index.ts': '',
+  'docs/index.ts': 'docs\n',
+  'docs/.hidden': '',
+  '.git/config': '',
+};
+
+/** [id, command, setup files] — setup paths are relative to the case cwd. */
+const CASES = [
+  ['newline-separates', 'echo a\necho b'],
+  ['newline-redirects', 'echo hi > a.txt\necho bye > b.txt'],
+  ['newline-after-and', 'true &&\necho b'],
+  ['newline-after-or', 'false ||\necho b'],
+  ['newline-after-pipe', 'echo a |\ncat'],
+  ['newline-after-semicolon', 'echo a;\necho b'],
+  ['newline-blank-lines', '\n\necho a\n\n'],
+  ['newline-blank-after-and', 'true &&\n\necho b'],
+  ['newline-keeps-exit', 'false\n'],
+  ['newline-no-short-circuit', 'false\necho ran'],
+  ['newline-and-chain', 'false &&\necho skipped\necho next'],
+  ['newline-crlf', 'echo a\r\necho b'],
+  ['assign-newline-expand', 'X=1\necho $X'],
+  ['assign-semicolon-expand', 'X=1; echo $X'],
+  ['assign-and-expand', 'X=1 && echo $X'],
+  ['assign-prefix-not-expanded', 'X=outer; X=inner echo $X'],
+  ['assign-pipeline-subshell', 'X=1 | cat\necho [$X]'],
+  ['assign-path-later-line', 'D=out\nmkdir $D\necho hi > $D/f.txt'],
+  ['continuation-between-words', 'echo a \\\necho b'],
+  ['continuation-in-word', 'ec\\\nho a'],
+  ['continuation-before-space', 'echo a\\\n b'],
+  ['continuation-at-start', '\\\necho a'],
+  ['continuation-then-space', '\\\n echo a'],
+  ['continuation-joins-operators', 'echo a >\\\n> f.txt\ntrue &\\\n& echo b'],
+  ['continuation-joins-expansion', 'X=v; echo $\\\nX'],
+  ['continuation-escaped-backslash', 'echo a\\\\\necho b'],
+  ['continuation-after-mid-word-hash', 'echo a#b \\\nc'],
+  ['literal-escaped-parens', 'echo \\( a \\)'],
+  ['double-quoted-newline', 'echo "a\nb"'],
+  ['single-quoted-newline', "echo 'a\nb'"],
+  ['double-quoted-continuation', 'echo "a\\\nb"'],
+  ['single-quoted-continuation', "echo 'a\\\nb'"],
+  ['comment-trailing', 'echo a # c'],
+  ['comment-only', '# only'],
+  ['comment-lines', '# c1\necho a # c2\necho b'],
+  ['comment-mid-word', 'echo a#b'],
+  ['comment-quoted-escaped', 'echo \'#x\' "#y" \\#z'],
+  ['comment-after-semicolon', 'echo a;#c'],
+  ['comment-after-and', 'echo a && # c\necho b'],
+  ['comment-hides-syntax', "echo a # it's $(x) <<EOF & if `"],
+  ['comment-backslash-not-continuation', 'echo a #c \\\necho b'],
+  ['comment-after-escaped-space', 'echo a\\ #b'],
+  ['comment-keeps-exit', 'false # c'],
+  ['comment-after-continuation', "echo \\\n# it's a comment"],
+  ['reserved-words-as-arguments', 'echo if then fi do done { } ! [[ ]] in'],
+  ['reserved-word-quoted', "'if' true"],
+  ['reserved-word-redirect-target', 'echo hi > done; cat < done'],
+  ['reserved-word-escaped', '\\if'],
+  ['reserved-word-empty-quotes', "i''f"],
+  ['reserved-word-expanded', 'CMD=if; $CMD'],
+  ['reserved-word-after-expansion', '${X}if'],
+  ['heredoc-quoted', "cat <<'EOF'\ntouch heredoc-body-ran\nEOF"],
+  ['heredoc-unquoted', 'X=v; cat <<EOF\nhello $X\nEOF'],
+  ['heredoc-strip-tabs', 'cat <<-EOF\n\thello\n\tEOF'],
+  ['heredoc-no-space', 'cat<<EOF\nx\nEOF'],
+  ['heredoc-literal-body', "cat > f.js <<'JS'\nconst s = `t` & 1;\nJS"],
+  ['heredoc-after-side-effect', 'echo pre > pre.txt; cat <<EOF\nx\nEOF'],
+  ['heredoc-continued-operator', 'echo pre > pre.txt; cat <\\\n<EOF\ntouch body-ran\nEOF'],
+  ['here-string', 'cat <<< hi'],
+  ['here-string-after-side-effect', 'touch t; cat <<< hi'],
+  ['here-string-continued-operator', 'echo pre > pre.txt; cat <\\\n<\\\n< hi'],
+  ['heredoc-operator-quoted', 'echo \'<<\' "<<<" a\\<\\<b'],
+  ['compound-if-multiline', 'if [ -f nope ]\nthen\nrm -rf dist\nfi', { 'dist/keep.txt': 'k\n' }],
+  ['compound-if-one-line', 'echo a; if true; then echo b; fi'],
+  ['compound-for', 'for f in a b\ndo\necho $f\ndone'],
+  ['compound-while', 'while false\ndo\necho x\ndone'],
+  ['compound-until', 'until true\ndo\necho x\ndone'],
+  ['compound-case', 'case a in\na) echo A;;\nesac'],
+  ['compound-group', '{ echo a\necho b\n}'],
+  ['compound-group-close-later', 'echo a\n}'],
+  ['compound-subshell', '( echo a )'],
+  ['compound-subshell-word', '(cd . && echo a)'],
+  ['compound-arithmetic', '(( 1 ))'],
+  ['compound-function-keyword', 'function f {\necho a\n}\nf'],
+  ['compound-function-definition', 'f() { echo in; }; f'],
+  ['compound-function-subshell-body', 'f() ( echo in ); f'],
+  [
+    'compound-function-spaced-subshell',
+    'echo pre > pre.txt; f () (echo body\ntouch body-ran\ntrue)',
+  ],
+  ['compound-after-and', 'true && ! false'],
+  ['compound-after-or', 'false || ! false'],
+  ['compound-after-pipe', 'echo x | ! cat'],
+  ['compound-paren-argument', 'echo (a)'],
+  ['compound-bang', '! false && echo neg'],
+  ['compound-double-bracket', '[[ -d . ]] && echo d'],
+  ['reserved-then', 'echo a; then'],
+  ['reserved-elif', 'echo a; elif'],
+  ['reserved-else', 'echo a; else'],
+  ['reserved-fi', 'echo a; fi'],
+  ['reserved-do', 'echo a; do'],
+  ['reserved-done', 'echo a; done'],
+  ['reserved-esac', 'echo a; esac'],
+  ['reserved-in', 'echo a; in'],
+  ['reserved-close-brace', 'echo a; }'],
+  ['reserved-close-bracket', 'echo a\n]]'],
+  ['syntax-leading-and', 'echo a\n&& echo b'],
+  ['syntax-leading-pipe', 'echo a\n| cat'],
+  ['syntax-dangling-redirect-newline', 'echo hi >\ntouch x'],
+  ['syntax-spaced-heredoc', 'cat < <EOF\ntouch x\nEOF'],
+  ['syntax-redirect-before-comment', 'echo a >#b'],
+  ['syntax-trailing-redirect', 'echo a >'],
+  ['syntax-dropped-newline-semicolon', 'echo a;\n;'],
+  ['fd-dup-stderr', 'echo x 2>&1'],
+  ['fd-dup-to-stderr', 'echo x >&2'],
+  ['fd-dup-input', 'cat <&0'],
+  ['fd-read-write', 'echo x <>f'],
+  ['fd-clobber', 'echo a >| b'],
+  ['fd-both', 'echo x &>f'],
+  ['fd-io-number-stderr', 'echo x 2>err.txt'],
+  ['fd-io-number-devnull', 'echo x 2>/dev/null'],
+  ['fd-io-number-high', 'echo x 10>f'],
+  ['fd-io-number-input', 'echo IN > in.txt; cat 3<in.txt'],
+  ['io-number-stdout', 'echo x 1>out.txt'],
+  ['io-number-append', 'echo a 1>o.txt; echo b 1>>o.txt'],
+  ['io-number-stdin', 'echo IN > in.txt; cat 0<in.txt'],
+  ['io-number-quoted-is-argument', "echo '2'>f; echo \\3>g"],
+  ['op-append', 'echo a > f; echo b >> f'],
+  ['op-input', 'echo IN > in.txt; cat < in.txt'],
+  ['op-pipe', 'echo a | cat'],
+  ['background-prohibited', 'true &'],
+  ['process-substitution-input', 'cat < <(echo hi)'],
+  ['process-substitution-output', 'echo a > >(cat)'],
+  ['process-substitution-append', 'echo a >> >(cat)'],
+  ['process-substitution-io-number', 'cat 0< <(echo hi)'],
+  ['process-substitution-argument', 'cat <(echo x)'],
+  ['compound-dsemi', 'echo a;; echo b'],
+  ['compound-close-paren', 'echo a\n)'],
+  ['compound-select', 'select x in a; do echo $x; done'],
+  ['compound-time', 'time true'],
+  ['fd-file-then-dup', 'ls nope > o.txt 2>&1; echo $?'],
+  ['fd-dup-then-file', 'ls nope 2>&1 > o.txt'],
+  ['fd-swap', '{ echo out; echo err >&2; } 3>&1 1>&2 2>&3 | cat > p.txt'],
+  ['fd-stderr-null', 'ls nope 2>/dev/null || echo "exit $?"'],
+  ['fd-stderr-append', 'ls no1 2>e.txt; ls no2 2>>e.txt'],
+  ['fd-both-append', 'echo a &>f; ls nope &>>f'],
+  ['fd-both-word', 'echo hi >&word.txt'],
+  ['fd-pipe-both', 'ls nope |& cat'],
+  ['fd-pipe-stderr', 'ls nope 2>&1 | tail -n 20'],
+  ['fd-bad', 'echo x >&5; echo $?'],
+  ['fd-close-stderr', 'echo a 2>&-'],
+  ['fd-every-target-opened', 'echo a > b.txt > c.txt'],
+  ['fd-target-expanded', 'D=out; mkdir $D; echo x > "$D/f.txt" 2> $D/e.txt'],
+  ['fd-opened-before-miss', 'echo old > f; nosuchcmd > f; echo $?; cat f'],
+  ['fd-failed-open-runs-nothing', 'echo k > f; mkdir d; mv f d > nodir/x; echo $?; ls'],
+  ['fd-failed-open-list', 'echo x > nodir/y || echo "status $?"'],
+  ['fd-missing-input', 'cat < nope; echo $?'],
+  ['fd-read-own-output', 'echo a > f; cat < f > f; cat f; echo done'],
+  ['fd-no-command', '> empty; echo $?'],
+  ['fd-ambiguous', 'X="a b"; echo hi > $X; echo $?'],
+  ['fd-target-glob', 'echo x > one.txt; echo y > *.txt; cat one.txt'],
+  ['fd-dev-stderr', '{ echo x > /dev/stderr; } 2> f; cat f'],
+  ['fd-dev-null-input', 'cat < /dev/null; echo $?'],
+  ['fd-group', '{ echo a; ls nope; echo b; } > all.txt 2>&1'],
+  ['fd-group-pipe', '{ echo a; echo b >&2; } 2>&1 | cat'],
+  ['fd-group-failed', '{ echo a; } > nodir/x; echo $?'],
+  ['fd-subshell', '(echo a; ls nope) 2> e.txt'],
+  ['fd-if', 'if true; then echo a; ls nope; fi &> all.txt'],
+  ['fd-stderr-of-redirect-error', '2>/dev/null cat < nope; echo $?'],
+  ['heredoc-to-file-then-run', "cat > a.txt <<'EOF' && cat a.txt\nconst a = `b$c`;\nEOF"],
+  ['heredoc-append', "echo a > f\ncat >> f <<'EOF'\n$X\nEOF"],
+  ['heredoc-pipe', 'cat <<EOF | tail -n 1\na\nb\nEOF'],
+  ['heredoc-two', 'cat <<A; cat <<B\n1\nA\n2\nB'],
+  [
+    'heredoc-expansion',
+    'X=v; cat <<EOF\n$X ${X}s $(echo "sub  x") `echo tick` \\$X \\\\ "q" \\" \'$X\'\nEOF',
+  ],
+  ['heredoc-continuation', 'cat <<EOF\na\\\nb\nEOF'],
+  ['heredoc-in-substitution', 'X=$(cat <<EOF\nin\nEOF\n); echo "[$X]"'],
+  ['heredoc-in-if', 'if true; then cat <<EOF\nx\nEOF\nfi; echo after'],
+  ['heredoc-empty', 'cat <<EOF\nEOF\necho after'],
+  ['heredoc-unterminated', 'cat <<EOF\nx'],
+  ['heredoc-fd', 'cat 3<<EOF <&3\nthree\nEOF'],
+  ['here-string-expansion', 'X="a   b"; cat <<< $X; cat <<< "[$X]"'],
+  ['status', 'false; echo $?; echo $?'],
+  ['status-miss', 'nosuchcmd; echo $?'],
+  ['status-in-list', 'true && false; echo "exit $?"'],
+  ['status-substitution', 'echo $(false) $?'],
+  ['status-assignment', 'X=$(false); echo $?; X=1; echo $?'],
+  ['status-pipeline', 'false | true; echo $?; true | false; echo $?'],
+  ['special-parameters', 'echo "$#" "$0" "[$@]" "[$*]" "[$1]" ${#}'],
+  ['substitution', 'echo $(echo a b) "$(echo "a  b")" `echo c`'],
+  ['substitution-nested', 'echo $(echo $(echo deep)) `echo \\`echo tick\\``'],
+  ['substitution-splits', 'mkdir $(echo a b); ls'],
+  ['substitution-newlines', 'X=$(printf "a\\nb\\n\\n"); echo "[$X]"; echo $X'],
+  ['substitution-file', 'echo hi > f; echo "$(< f)"'],
+  ['substitution-stderr', 'X=$(ls nope 2>&1); echo "got: $X"'],
+  ['substitution-assigns-nothing', 'X=1; Y=$(X=2; echo $X); echo $X $Y'],
+  ['splitting', 'X="a  b"; echo $X "$X" [$X]'],
+  ['splitting-command', 'CMD="echo hi"; $CMD there'],
+  ['splitting-empty', 'X=; echo [$X] ["$X"] a $X b'],
+  ['splitting-glob', 'echo 1 > a.txt; echo 2 > b.txt; X="*.txt"; echo $X "$X"'],
+  ['glob', 'echo 1 > a.txt; echo 2 > b.txt; cat *.txt; echo *.md'],
+  ['glob-directories', 'echo */index.ts */*.ts src/*/index.ts */nope', TREE],
+  ['glob-directories-only', 'echo */*/ s*/*/index.ts/', TREE],
+  ['glob-dotfiles', 'echo */* .*/* */.*', TREE],
+  ['glob-star-star', 'echo ** src/** **/index.ts', TREE],
+  ['glob-quoted-directory', 'echo "*"/index.ts "src"/*/i*.ts */"*"', TREE],
+  ['glob-parent', 'echo src/*/../*.ts ./s*//*.ts', TREE],
+  ['glob-variable-directories', 'P="*/index.ts"; cat $P; echo "$P"', TREE],
+  ['brace-list', 'mkdir -p x/{a,b}; ls x; echo {a,b}{1,2} pre{a,}post {,} "{a,b}" \\{a,b}'],
+  ['brace-nested', 'echo {a,{b,c}d,e}f {{a,b},c} {a,b}{ {a,b}} {a}b,c}'],
+  ['brace-malformed', 'echo {} {a} {a,b a,b} {a,b}} {{a,b} {,'],
+  ['brace-text', 'echo 3{}{a,b}c,d} 3{}{a,b}c {..{a,b}} /{{1..3}..b}3 {a,{}b,c}d'],
+  ['brace-range', 'echo {1..5} {5..1..2} {01..10..3} {-2..1} {a..e} {e..a..2} {1..3..0} {4..4}'],
+  ['brace-range-not', 'echo {1..} {1..a} {1.5..2} {aa..b} {1..$X} {"1"..3}'],
+  ['brace-range-case', 'echo {Y..b}'],
+  ['brace-expansions', 'X=1 Y={a,b}; echo $X{a,b} "$X y"{a,b} {$X,$(echo s t)} $Y ${X},{a,b}'],
+  ['brace-tilde', 'echo {~,a}/x ~/{a,b} X={~,a}'],
+  ['brace-glob', 'echo src/{*.ts,lib/*} {src,docs}/*.ts', TREE],
+  ['brace-command', '{echo,a,b}; X={a,b} echo c'],
+  ['brace-redirect', 'echo a > {a,b}; echo b > c{,}; echo d > {e}; cat <<< {a,b}'],
+  ['brace-copy', 'echo 1 > a.txt; cp a.txt{,.bak}; cat a.txt.bak'],
+  ['assign-append', 'X=a; X+=b; echo $X'],
+  ['tilde', 'echo ~ ~/x "~" a~ X=~/b:~/c; Y=~/d:~; echo $Y'],
+  ['subshell-cwd', 'mkdir sub; echo 1 > sub/in; (cd sub && ls); ls'],
+  ['subshell-variables', 'X=1; (X=2; echo $X); echo $X'],
+  ['pipeline-stage-cwd', 'mkdir sub; echo 1 > sub/in; cd sub | cat; ls'],
+  ['group-cwd', 'mkdir sub; echo 1 > sub/in; { cd sub; }; ls'],
+  ['group-status', 'false || { echo a; false; }; echo $?'],
+  ['group-nested', '{ { echo a; } }; ( (echo b) )'],
+  ['negation-status', '! true; echo $?; ! false; echo $?; ! ! true; echo $?'],
+  ['negation-pipeline', '! true | false; echo $?'],
+  ['negation-alone', '!; echo $?'],
+  ['if-else', 'if false; then echo a; elif ! true; then echo b; else echo c; fi'],
+  ['if-no-branch', 'false; if false; then echo a; fi; echo $?'],
+  ['if-pipeline', 'if echo abc | grep b > /dev/null; then echo yes; fi | cat'],
+  ['if-nested', 'if true; then if false; then echo a; else echo b; fi; fi'],
+  ['syntax-eof-and', 'true &&'],
+  ['syntax-eof-pipe', 'echo a |'],
+  ['syntax-eof-quote', 'echo "abc'],
+  ['syntax-eof-if', 'if true; then echo a'],
+  ['syntax-eof-group', '{ echo a;'],
+  ['syntax-eof-substitution', 'echo $(echo a'],
+  ['syntax-paren-after-words', 'echo a (b)'],
+  ['syntax-word-after-fi', 'if true; then echo a; fi echo b'],
+  ['syntax-empty-subshell', '( )'],
+  ['gap-parameter-default', 'echo ${X:-d}'],
+  ['gap-parameter-length', 'X=abc; echo ${#X}'],
+  ['gap-arithmetic', 'echo $((1 + 2))'],
+  ['gap-ansi-c', "echo $'a\\tb'"],
+  ['gap-array', 'a=(1 2); echo ${a[1]}'],
+  ['gap-array-element', 'a[0]=1; echo ${a[0]}'],
+  ['gap-export', 'export X=1; echo $X'],
+  ['gap-test', '[ -d . ] && echo d'],
+  ['gap-exit', 'echo a; exit 3'],
+  ['gap-set', 'set -e; false; echo no'],
+  ['gap-read', 'echo x | read y'],
+  ['gap-move-fd', 'ls nope 3>&2-'],
+  ['gap-ifs', 'IFS=,; X=a,b; echo $X'],
+  [
+    'program-heredoc',
+    "cat > build.js <<'EOF' && node build.js\nconsole.log(`built ${1 + 1}`);\nEOF",
+  ],
+  ['program-missing', 'node missing.js 2>/dev/null || echo "exit $?"'],
+  ['program-npm-test', 'npm test 2>&1 | tail -n 20', { 'package.json': PACKAGE, 'test.js': TEST }],
+  [
+    'program-brace-glob',
+    `mkdir -p out/{a,b} && node -p "process.argv.slice(1).join(' ')" src/*/index.js {1..3} out/*`,
+    { 'src/a/index.js': '', 'src/b/index.js': '' },
+  ],
+  ['program-both', 'node mix.js 2>&1 | cat', { 'mix.js': MIX }],
+  ['program-log', 'node mix.js > out.log 2>&1; cat out.log', { 'mix.js': MIX }],
+  ['program-stderr-file', 'node mix.js 2> err.txt; cat err.txt', { 'mix.js': MIX }],
+  ['program-stdout-null', 'node mix.js > /dev/null', { 'mix.js': MIX }],
+  ['program-substitution', 'V=$(node -p "1 + 1"); echo "v=$V"'],
+  ['program-status', 'node fail.js; echo "exit $?"', { 'fail.js': 'process.exit(3);\n' }],
+  [
+    'program-if',
+    'if node ok.js > /dev/null 2>&1; then echo passes; else echo fails; fi',
+    { 'ok.js': MIX },
+  ],
+  [
+    'program-or-group',
+    'node fail.js || { echo "failed $?"; echo cleanup; }',
+    { 'fail.js': 'process.exit(3);\n' },
+  ],
+  ['program-stdin-heredoc', 'node read.js <<EOF\nline "one"\nEOF', { 'read.js': READ }],
+  ['program-stdin-here-string', 'node read.js <<< "x  y"', { 'read.js': READ }],
+  ['program-env', 'X=1 node -p "process.env.X" | cat'],
+  ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
+];
+
+function snapshot(root, rel = '') {
+  const out = {};
+  for (const name of readdirSync(join(root, rel)).sort()) {
+    const path = rel ? `${rel}/${name}` : name;
+    if (statSync(join(root, path)).isDirectory()) {
+      out[`${path}/`] = '';
+      Object.assign(out, snapshot(root, path));
+    } else out[path] = readFileSync(join(root, path), 'utf8');
+  }
+  return out;
+}
+
+const version = spawnSync(BASH, ['--version'], { encoding: 'utf8' }).stdout.split('\n')[0];
+if (!version.startsWith('GNU bash, version 5.')) {
+  throw new Error(`refusing to capture: ${BASH} is ${version}`);
+}
+
+const npmCache = mkdtempSync(join(tmpdir(), 'rifty-bash-npm-'));
+const cases = CASES.map(([id, command, setup = {}]) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rifty-bash-lines-'));
+  try {
+    for (const [path, body] of Object.entries(setup)) {
+      mkdirSync(dirname(join(cwd, path)), { recursive: true });
+      writeFileSync(join(cwd, path), body);
+      if (body.startsWith('#!')) chmodSync(join(cwd, path), 0o755);
+    }
+    const program = id.startsWith('program-');
+    const run = spawnSync(BASH, ['--noprofile', '--norc', '-c', command], {
+      argv0: 'bash',
+      cwd,
+      env: program
+        ? {
+            ...ENV,
+            PATH: `${dirname(process.execPath)}:${ENV.PATH}`,
+            HOME: cwd,
+            npm_config_cache: npmCache,
+          }
+        : ENV,
+      input: '',
+      encoding: 'utf8',
+    });
+    return {
+      id,
+      command,
+      setup,
+      bash: {
+        stdout: run.stdout,
+        // Normalized: the line number of `bash -c` (a typed line has none) and `time` durations.
+        stderr: run.stderr
+          .replace(/^bash: (?:-c: )?line \d+: /gm, 'bash: ')
+          .replace(/\d+m\d+\.\d+s/g, '<duration>'),
+        exit: run.status,
+        files: snapshot(cwd),
+      },
+    };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+const keywords = spawnSync(BASH, ['-c', 'compgen -k'], { encoding: 'utf8' }).stdout;
+rmSync(npmCache, { recursive: true, force: true });
+
+const npm = spawnSync(join(dirname(process.execPath), 'npm'), ['--version'], { encoding: 'utf8' });
+const fixture = {
+  reference: 'frozen shell-conformance capture (ADR-0093), not a live oracle',
+  capture: {
+    shell: version,
+    invocation: `${BASH} --noprofile --norc -c <command>, argv[0] bash, stdin empty`,
+    env: ENV,
+    node: process.version,
+    npm: npm.stdout.trim(),
+    script: 'packages/shell/fixtures/bash/capture-command-lines.mjs',
+  },
+  // `compgen -k`: what bash reserves at a command's start.
+  reservedWords: keywords.trim().split('\n'),
+  cases,
+};
+const out = fileURLToPath(new URL('./command-lines-bash-5.json', import.meta.url));
+writeFileSync(out, `${JSON.stringify(fixture, null, 2)}\n`);
+console.log(`${cases.length} cases → ${out}`);

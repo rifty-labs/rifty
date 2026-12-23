@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
 import { Shell } from '../src/index.ts';
 
@@ -92,59 +92,27 @@ const rows: [line: string, reading: Reading, argv0?: string][] = [
 ];
 
 // A failed redirect on a special builtin ends the shell, status 2; a pipeline stage's ends that
-// stage. [line, dash's stderr, rifty's]: the redirect diagnostics are the line Shell's own (compat
-// row «When a `>` / `>>` target is opened»).
-const failedRedirects: [line: string, reading: Reading, dashStderr: string][] = [
-  [
-    'exit 7 < /missing; echo after',
-    [2, '', 'exit: /missing: No such file or directory\n'],
-    'sh: 1: cannot open /missing: No such file\n',
-  ],
-  [
-    ': < /missing; echo after',
-    [2, '', ':: /missing: No such file or directory\n'],
-    'sh: 1: cannot open /missing: No such file\n',
-  ],
-  [
-    ': > /nodir/f; echo after',
-    [2, '', ':: redirect write failed: /nodir/f: ENOENT: /nodir/f [EREDIRECT]\n'],
-    'sh: 1: cannot create /nodir/f: Directory nonexistent\n',
-  ],
-  [
-    'exit 3 > /nodir/f; echo after',
-    [2, '', 'exit: redirect write failed: /nodir/f: ENOENT: /nodir/f [EREDIRECT]\n'],
-    'sh: 1: cannot create /nodir/f: Directory nonexistent\n',
-  ],
-  [
-    'echo | exit 3 < /missing',
-    [2, '', 'exit: /missing: No such file or directory\n'],
-    'sh: 1: cannot open /missing: No such file\n',
-  ],
-  [
-    ': < /missing | cat; echo after',
-    [0, 'after\n', ':: /missing: No such file or directory\n'],
-    'sh: 1: cannot open /missing: No such file\n',
-  ],
-];
+// stage.
+rows.push(
+  ...[
+    ['exit 7 < /missing; echo after', '', 'open /missing: No such file'],
+    [': < /missing; echo after', '', 'open /missing: No such file'],
+    [': > /nodir/f; echo after', '', 'create /nodir/f: Directory nonexistent'],
+    ['exit 3 > /nodir/f; echo after', '', 'create /nodir/f: Directory nonexistent'],
+    ['echo | exit 3 < /missing', '', 'open /missing: No such file'],
+    [': < /missing | cat; echo after', 'after\n', 'open /missing: No such file'],
+  ].map(([line, stdout, why]): [string, Reading] => [
+    line!,
+    [stdout ? 0 : 2, stdout!, `sh: 1: cannot ${why}\n`],
+  ]),
+  // The diagnostic names the line the command is on.
+  ['echo a\nexit x; echo b', [2, 'a\n', 'sh: 2: exit: Illegal number: x\n']],
+);
 
 describe('exit and : in a sh -c line', () => {
   it.each(rows)('%j', async (line, reading, argv0) => {
     if (hasDash) expect(dash(line, argv0)).toEqual(reading);
     expect(await rifty(line, argv0)).toEqual(reading);
-  });
-
-  it.each(failedRedirects)('%j', async (line, reading, dashStderr) => {
-    if (hasDash) expect(dash(line)).toEqual([reading[0], reading[1], dashStderr]);
-    expect(await rifty(line)).toEqual(reading);
-  });
-
-  // Declared: the line Shell keeps no line numbers; dash names line 2.
-  it('an illegal operand after a newline is a named refusal', async () => {
-    const line = 'echo a\nexit x; echo b';
-    if (hasDash) expect(dash(line)).toEqual([2, 'a\n', 'sh: 2: exit: Illegal number: x\n']);
-    const [status, stdout, stderr] = await rifty(line);
-    expect([status, stdout]).toEqual([1, 'a\n']);
-    expect(stderr).toContain('shell.exit.line-number');
   });
 
   // The terminal's own `sh -c` is the same sh line.
@@ -167,51 +135,33 @@ describe('exit and : in a sh -c line', () => {
     expect((await shell.run('echo "[$X]"')).stdout).toBe('[]\n');
   });
 
-  // A Shell's later line runs whole after an earlier one's `exit`; a background job keeps `exit`.
-  it('a sh Shell ends only the line that ran exit; its background job runs exit', async () => {
+  // A Shell's later line runs whole after an earlier one's `exit`.
+  it('a sh Shell ends only the line that ran exit', async () => {
     const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
     expect((await shell.run('exit 5')).exitCode).toBe(5);
     expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
-    const chunks: string[] = [];
-    let done = (): void => {};
-    const ended = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    await shell.run('exit 3 &', {
-      onChunk: (chunk) => {
-        chunks.push(chunk);
-        if (chunk.includes('Exit')) done();
-      },
-    });
-    await ended;
-    expect(chunks.join('')).toBe('[1] Running exit 3\n[1] Exit 3 exit 3\n');
   });
 
-  // dash: `false; exit & wait $!` → 1; a job's `exit x` after a newline names line 2.
+  // dash prints no job notices in a line: the job's own status and output are what shows.
   it.each([
-    ['false; exit &', '[1] Running exit\n[1] Exit 1 exit\n'],
-    [
-      'echo a\nexit x &',
-      'a\n[1] Running exit x\nexit: Not implemented: shell.exit.line-number (exit x)\n[1] Exit 1 exit x\n',
-    ],
-  ])('a background exit sees the status and line where it started: %j', async (line, output) => {
+    ['false; exit &', '[1] Exit 1 exit\n', ''],
+    ['exit 3 &', '[1] Exit 3 exit 3\n', ''],
+    ['echo a\nexit x &', '[1] Exit 2 exit x\n', 'sh: 2: exit: Illegal number: x\n'],
+  ])('a background exit sees the status and line it started on: %j', async (line, jobs, stderr) => {
     if (hasDash) {
       const waited = dash(`${line}\nwait $!; echo "status $?"`);
-      expect(waited[1]).toContain(line.startsWith('false') ? 'status 1' : 'status 2');
+      expect(waited[1]).toContain(`status ${/Exit (\d)/u.exec(jobs)?.[1]}`);
+      expect(waited[2]).toBe(stderr);
     }
     const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
-    const chunks: string[] = [];
-    let done = (): void => {};
-    const ended = new Promise<void>((resolve) => {
-      done = resolve;
+    const r = await shell.run(line);
+    let listed = '';
+    await vi.waitFor(async () => {
+      listed = (await shell.run('jobs')).stdout;
+      expect(listed).toContain('Exit');
     });
-    await shell.run(line, {
-      onChunk: (chunk) => {
-        chunks.push(chunk);
-        if (/\] (Done|Exit)/u.test(chunk)) done();
-      },
-    });
-    await ended;
-    expect(chunks.join('')).toBe(output);
+    expect(listed).toBe(jobs);
+    expect(r.stdout).toBe(line.startsWith('echo') ? 'a\n' : '');
+    expect(r.stderr).toBe(stderr);
   });
 });

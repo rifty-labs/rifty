@@ -42,3 +42,7 @@ a text-only shell plumbing.
   (docs/backlog/shell/byte-exact-command-output.md).
 - Terminal display of binary output shows replacement chars — display-plane
   decode is lossy BY DESIGN; the data plane is not.
+
+## Decisions
+
+- 2026-12-23 — stderr has the byte data plane too: redirects and `2>&1` hand a command's fd 2 to any writer. Files are written as the command writes, not at its end.

@@ -1,0 +1,3248 @@
+{
+  "reference": "frozen shell-conformance capture (ADR-0093), not a live oracle",
+  "capture": {
+    "shell": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+    "invocation": "/bin/bash --noprofile --norc -c <command>, argv[0] bash, stdin empty",
+    "env": {
+      "PATH": "/usr/bin:/bin",
+      "HOME": "/home/web",
+      "LC_ALL": "C",
+      "LANG": "C"
+    },
+    "node": "v24.16.0",
+    "npm": "11.21.3",
+    "script": "packages/shell/fixtures/bash/capture-command-lines.mjs"
+  },
+  "reservedWords": [
+    "if",
+    "then",
+    "else",
+    "elif",
+    "fi",
+    "case",
+    "esac",
+    "for",
+    "select",
+    "while",
+    "until",
+    "do",
+    "done",
+    "in",
+    "function",
+    "time",
+    "{",
+    "}",
+    "!",
+    "[[",
+    "]]",
+    "coproc"
+  ],
+  "cases": [
+    {
+      "id": "newline-separates",
+      "command": "echo a\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-redirects",
+      "command": "echo hi > a.txt\necho bye > b.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "hi\n",
+          "b.txt": "bye\n"
+        }
+      }
+    },
+    {
+      "id": "newline-after-and",
+      "command": "true &&\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-after-or",
+      "command": "false ||\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-after-pipe",
+      "command": "echo a |\ncat",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-after-semicolon",
+      "command": "echo a;\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-blank-lines",
+      "command": "\n\necho a\n\n",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-blank-after-and",
+      "command": "true &&\n\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-keeps-exit",
+      "command": "false\n",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-no-short-circuit",
+      "command": "false\necho ran",
+      "setup": {},
+      "bash": {
+        "stdout": "ran\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-and-chain",
+      "command": "false &&\necho skipped\necho next",
+      "setup": {},
+      "bash": {
+        "stdout": "next\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "newline-crlf",
+      "command": "echo a\r\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\r\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-newline-expand",
+      "command": "X=1\necho $X",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-semicolon-expand",
+      "command": "X=1; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-and-expand",
+      "command": "X=1 && echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-prefix-not-expanded",
+      "command": "X=outer; X=inner echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "outer\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-pipeline-subshell",
+      "command": "X=1 | cat\necho [$X]",
+      "setup": {},
+      "bash": {
+        "stdout": "[]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "assign-path-later-line",
+      "command": "D=out\nmkdir $D\necho hi > $D/f.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out/": "",
+          "out/f.txt": "hi\n"
+        }
+      }
+    },
+    {
+      "id": "continuation-between-words",
+      "command": "echo a \\\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a echo b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-in-word",
+      "command": "ec\\\nho a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-before-space",
+      "command": "echo a\\\n b",
+      "setup": {},
+      "bash": {
+        "stdout": "a b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-at-start",
+      "command": "\\\necho a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-then-space",
+      "command": "\\\n echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-joins-operators",
+      "command": "echo a >\\\n> f.txt\ntrue &\\\n& echo b",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f.txt": "a\n"
+        }
+      }
+    },
+    {
+      "id": "continuation-joins-expansion",
+      "command": "X=v; echo $\\\nX",
+      "setup": {},
+      "bash": {
+        "stdout": "v\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-escaped-backslash",
+      "command": "echo a\\\\\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\\\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "continuation-after-mid-word-hash",
+      "command": "echo a#b \\\nc",
+      "setup": {},
+      "bash": {
+        "stdout": "a#b c\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "literal-escaped-parens",
+      "command": "echo \\( a \\)",
+      "setup": {},
+      "bash": {
+        "stdout": "( a )\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "double-quoted-newline",
+      "command": "echo \"a\nb\"",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "single-quoted-newline",
+      "command": "echo 'a\nb'",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "double-quoted-continuation",
+      "command": "echo \"a\\\nb\"",
+      "setup": {},
+      "bash": {
+        "stdout": "ab\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "single-quoted-continuation",
+      "command": "echo 'a\\\nb'",
+      "setup": {},
+      "bash": {
+        "stdout": "a\\\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-trailing",
+      "command": "echo a # c",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-only",
+      "command": "# only",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-lines",
+      "command": "# c1\necho a # c2\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-mid-word",
+      "command": "echo a#b",
+      "setup": {},
+      "bash": {
+        "stdout": "a#b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-quoted-escaped",
+      "command": "echo '#x' \"#y\" \\#z",
+      "setup": {},
+      "bash": {
+        "stdout": "#x #y #z\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-after-semicolon",
+      "command": "echo a;#c",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-after-and",
+      "command": "echo a && # c\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-hides-syntax",
+      "command": "echo a # it's $(x) <<EOF & if `",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-backslash-not-continuation",
+      "command": "echo a #c \\\necho b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-after-escaped-space",
+      "command": "echo a\\ #b",
+      "setup": {},
+      "bash": {
+        "stdout": "a #b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-keeps-exit",
+      "command": "false # c",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "comment-after-continuation",
+      "command": "echo \\\n# it's a comment",
+      "setup": {},
+      "bash": {
+        "stdout": "\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-words-as-arguments",
+      "command": "echo if then fi do done { } ! [[ ]] in",
+      "setup": {},
+      "bash": {
+        "stdout": "if then fi do done { } ! [[ ]] in\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-word-quoted",
+      "command": "'if' true",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: if: command not found\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-word-redirect-target",
+      "command": "echo hi > done; cat < done",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "done": "hi\n"
+        }
+      }
+    },
+    {
+      "id": "reserved-word-escaped",
+      "command": "\\if",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: if: command not found\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-word-empty-quotes",
+      "command": "i''f",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: if: command not found\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-word-expanded",
+      "command": "CMD=if; $CMD",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: if: command not found\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-word-after-expansion",
+      "command": "${X}if",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: if: command not found\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-quoted",
+      "command": "cat <<'EOF'\ntouch heredoc-body-ran\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "touch heredoc-body-ran\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-unquoted",
+      "command": "X=v; cat <<EOF\nhello $X\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "hello v\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-strip-tabs",
+      "command": "cat <<-EOF\n\thello\n\tEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "hello\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-no-space",
+      "command": "cat<<EOF\nx\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-literal-body",
+      "command": "cat > f.js <<'JS'\nconst s = `t` & 1;\nJS",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f.js": "const s = `t` & 1;\n"
+        }
+      }
+    },
+    {
+      "id": "heredoc-after-side-effect",
+      "command": "echo pre > pre.txt; cat <<EOF\nx\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "heredoc-continued-operator",
+      "command": "echo pre > pre.txt; cat <\\\n<EOF\ntouch body-ran\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "touch body-ran\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "here-string",
+      "command": "cat <<< hi",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "here-string-after-side-effect",
+      "command": "touch t; cat <<< hi",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "t": ""
+        }
+      }
+    },
+    {
+      "id": "here-string-continued-operator",
+      "command": "echo pre > pre.txt; cat <\\\n<\\\n< hi",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "heredoc-operator-quoted",
+      "command": "echo '<<' \"<<<\" a\\<\\<b",
+      "setup": {},
+      "bash": {
+        "stdout": "<< <<< a<<b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-if-multiline",
+      "command": "if [ -f nope ]\nthen\nrm -rf dist\nfi",
+      "setup": {
+        "dist/keep.txt": "k\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "dist/": "",
+          "dist/keep.txt": "k\n"
+        }
+      }
+    },
+    {
+      "id": "compound-if-one-line",
+      "command": "echo a; if true; then echo b; fi",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-for",
+      "command": "for f in a b\ndo\necho $f\ndone",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-while",
+      "command": "while false\ndo\necho x\ndone",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-until",
+      "command": "until true\ndo\necho x\ndone",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-case",
+      "command": "case a in\na) echo A;;\nesac",
+      "setup": {},
+      "bash": {
+        "stdout": "A\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-group",
+      "command": "{ echo a\necho b\n}",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-group-close-later",
+      "command": "echo a\n}",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `}'\nbash: `}'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-subshell",
+      "command": "( echo a )",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-subshell-word",
+      "command": "(cd . && echo a)",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-arithmetic",
+      "command": "(( 1 ))",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-function-keyword",
+      "command": "function f {\necho a\n}\nf",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-function-definition",
+      "command": "f() { echo in; }; f",
+      "setup": {},
+      "bash": {
+        "stdout": "in\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-function-subshell-body",
+      "command": "f() ( echo in ); f",
+      "setup": {},
+      "bash": {
+        "stdout": "in\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-function-spaced-subshell",
+      "command": "echo pre > pre.txt; f () (echo body\ntouch body-ran\ntrue)",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "compound-after-and",
+      "command": "true && ! false",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-after-or",
+      "command": "false || ! false",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-after-pipe",
+      "command": "echo x | ! cat",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `!'\nbash: `echo x | ! cat'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-paren-argument",
+      "command": "echo (a)",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `a'\nbash: `echo (a)'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-bang",
+      "command": "! false && echo neg",
+      "setup": {},
+      "bash": {
+        "stdout": "neg\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-double-bracket",
+      "command": "[[ -d . ]] && echo d",
+      "setup": {},
+      "bash": {
+        "stdout": "d\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-then",
+      "command": "echo a; then",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `then'\nbash: `echo a; then'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-elif",
+      "command": "echo a; elif",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `elif'\nbash: `echo a; elif'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-else",
+      "command": "echo a; else",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `else'\nbash: `echo a; else'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-fi",
+      "command": "echo a; fi",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `fi'\nbash: `echo a; fi'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-do",
+      "command": "echo a; do",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `do'\nbash: `echo a; do'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-done",
+      "command": "echo a; done",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `done'\nbash: `echo a; done'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-esac",
+      "command": "echo a; esac",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `esac'\nbash: `echo a; esac'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-in",
+      "command": "echo a; in",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `in'\nbash: `echo a; in'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-close-brace",
+      "command": "echo a; }",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `}'\nbash: `echo a; }'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "reserved-close-bracket",
+      "command": "echo a\n]]",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `]]'\nbash: `]]'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-leading-and",
+      "command": "echo a\n&& echo b",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `&&'\nbash: `&& echo b'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-leading-pipe",
+      "command": "echo a\n| cat",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `|'\nbash: `| cat'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-dangling-redirect-newline",
+      "command": "echo hi >\ntouch x",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `newline'\nbash: `echo hi >'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-spaced-heredoc",
+      "command": "cat < <EOF\ntouch x\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `<'\nbash: `cat < <EOF'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-redirect-before-comment",
+      "command": "echo a >#b",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `newline'\nbash: `echo a >#b'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-trailing-redirect",
+      "command": "echo a >",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `newline'\nbash: `echo a >'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-dropped-newline-semicolon",
+      "command": "echo a;\n;",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `;'\nbash: `;'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-dup-stderr",
+      "command": "echo x 2>&1",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-dup-to-stderr",
+      "command": "echo x >&2",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "x\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-dup-input",
+      "command": "cat <&0",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-read-write",
+      "command": "echo x <>f",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "fd-clobber",
+      "command": "echo a >| b",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "b": "a\n"
+        }
+      }
+    },
+    {
+      "id": "fd-both",
+      "command": "echo x &>f",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "x\n"
+        }
+      }
+    },
+    {
+      "id": "fd-io-number-stderr",
+      "command": "echo x 2>err.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "err.txt": ""
+        }
+      }
+    },
+    {
+      "id": "fd-io-number-devnull",
+      "command": "echo x 2>/dev/null",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-io-number-high",
+      "command": "echo x 10>f",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "fd-io-number-input",
+      "command": "echo IN > in.txt; cat 3<in.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "in.txt": "IN\n"
+        }
+      }
+    },
+    {
+      "id": "io-number-stdout",
+      "command": "echo x 1>out.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out.txt": "x\n"
+        }
+      }
+    },
+    {
+      "id": "io-number-append",
+      "command": "echo a 1>o.txt; echo b 1>>o.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "o.txt": "a\nb\n"
+        }
+      }
+    },
+    {
+      "id": "io-number-stdin",
+      "command": "echo IN > in.txt; cat 0<in.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "IN\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "in.txt": "IN\n"
+        }
+      }
+    },
+    {
+      "id": "io-number-quoted-is-argument",
+      "command": "echo '2'>f; echo \\3>g",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "2\n",
+          "g": "3\n"
+        }
+      }
+    },
+    {
+      "id": "op-append",
+      "command": "echo a > f; echo b >> f",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "a\nb\n"
+        }
+      }
+    },
+    {
+      "id": "op-input",
+      "command": "echo IN > in.txt; cat < in.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "IN\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "in.txt": "IN\n"
+        }
+      }
+    },
+    {
+      "id": "op-pipe",
+      "command": "echo a | cat",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "background-prohibited",
+      "command": "true &",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "process-substitution-input",
+      "command": "cat < <(echo hi)",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "process-substitution-output",
+      "command": "echo a > >(cat)",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "process-substitution-append",
+      "command": "echo a >> >(cat)",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "process-substitution-io-number",
+      "command": "cat 0< <(echo hi)",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "process-substitution-argument",
+      "command": "cat <(echo x)",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-dsemi",
+      "command": "echo a;; echo b",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `;;'\nbash: `echo a;; echo b'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-close-paren",
+      "command": "echo a\n)",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "bash: syntax error near unexpected token `)'\nbash: `)'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-select",
+      "command": "select x in a; do echo $x; done",
+      "setup": {},
+      "bash": {
+        "stdout": "\n",
+        "stderr": "1) a\n#? ",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "compound-time",
+      "command": "time true",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "\nreal\t<duration>\nuser\t<duration>\nsys\t<duration>\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-file-then-dup",
+      "command": "ls nope > o.txt 2>&1; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "o.txt": "ls: cannot access 'nope': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "fd-dup-then-file",
+      "command": "ls nope 2>&1 > o.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "ls: cannot access 'nope': No such file or directory\n",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "o.txt": ""
+        }
+      }
+    },
+    {
+      "id": "fd-swap",
+      "command": "{ echo out; echo err >&2; } 3>&1 1>&2 2>&3 | cat > p.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "out\n",
+        "exit": 0,
+        "files": {
+          "p.txt": "err\n"
+        }
+      }
+    },
+    {
+      "id": "fd-stderr-null",
+      "command": "ls nope 2>/dev/null || echo \"exit $?\"",
+      "setup": {},
+      "bash": {
+        "stdout": "exit 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-stderr-append",
+      "command": "ls no1 2>e.txt; ls no2 2>>e.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "e.txt": "ls: cannot access 'no1': No such file or directory\nls: cannot access 'no2': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "fd-both-append",
+      "command": "echo a &>f; ls nope &>>f",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "f": "a\nls: cannot access 'nope': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "fd-both-word",
+      "command": "echo hi >&word.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "word.txt": "hi\n"
+        }
+      }
+    },
+    {
+      "id": "fd-pipe-both",
+      "command": "ls nope |& cat",
+      "setup": {},
+      "bash": {
+        "stdout": "ls: cannot access 'nope': No such file or directory\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-pipe-stderr",
+      "command": "ls nope 2>&1 | tail -n 20",
+      "setup": {},
+      "bash": {
+        "stdout": "ls: cannot access 'nope': No such file or directory\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-bad",
+      "command": "echo x >&5; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: 5: Bad file descriptor\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-close-stderr",
+      "command": "echo a 2>&-",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-every-target-opened",
+      "command": "echo a > b.txt > c.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "b.txt": "",
+          "c.txt": "a\n"
+        }
+      }
+    },
+    {
+      "id": "fd-target-expanded",
+      "command": "D=out; mkdir $D; echo x > \"$D/f.txt\" 2> $D/e.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out/": "",
+          "out/e.txt": "",
+          "out/f.txt": "x\n"
+        }
+      }
+    },
+    {
+      "id": "fd-opened-before-miss",
+      "command": "echo old > f; nosuchcmd > f; echo $?; cat f",
+      "setup": {},
+      "bash": {
+        "stdout": "127\n",
+        "stderr": "bash: nosuchcmd: command not found\n",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "fd-failed-open-runs-nothing",
+      "command": "echo k > f; mkdir d; mv f d > nodir/x; echo $?; ls",
+      "setup": {},
+      "bash": {
+        "stdout": "1\nd\nf\n",
+        "stderr": "bash: nodir/x: No such file or directory\n",
+        "exit": 0,
+        "files": {
+          "d/": "",
+          "f": "k\n"
+        }
+      }
+    },
+    {
+      "id": "fd-failed-open-list",
+      "command": "echo x > nodir/y || echo \"status $?\"",
+      "setup": {},
+      "bash": {
+        "stdout": "status 1\n",
+        "stderr": "bash: nodir/y: No such file or directory\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-missing-input",
+      "command": "cat < nope; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: nope: No such file or directory\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-read-own-output",
+      "command": "echo a > f; cat < f > f; cat f; echo done",
+      "setup": {},
+      "bash": {
+        "stdout": "done\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "fd-no-command",
+      "command": "> empty; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "empty": ""
+        }
+      }
+    },
+    {
+      "id": "fd-ambiguous",
+      "command": "X=\"a b\"; echo hi > $X; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: $X: ambiguous redirect\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-target-glob",
+      "command": "echo x > one.txt; echo y > *.txt; cat one.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "y\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "one.txt": "y\n"
+        }
+      }
+    },
+    {
+      "id": "fd-dev-stderr",
+      "command": "{ echo x > /dev/stderr; } 2> f; cat f",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "x\n"
+        }
+      }
+    },
+    {
+      "id": "fd-dev-null-input",
+      "command": "cat < /dev/null; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-group",
+      "command": "{ echo a; ls nope; echo b; } > all.txt 2>&1",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "all.txt": "a\nls: cannot access 'nope': No such file or directory\nb\n"
+        }
+      }
+    },
+    {
+      "id": "fd-group-pipe",
+      "command": "{ echo a; echo b >&2; } 2>&1 | cat",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-group-failed",
+      "command": "{ echo a; } > nodir/x; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: nodir/x: No such file or directory\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "fd-subshell",
+      "command": "(echo a; ls nope) 2> e.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "e.txt": "ls: cannot access 'nope': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "fd-if",
+      "command": "if true; then echo a; ls nope; fi &> all.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 2,
+        "files": {
+          "all.txt": "a\nls: cannot access 'nope': No such file or directory\n"
+        }
+      }
+    },
+    {
+      "id": "fd-stderr-of-redirect-error",
+      "command": "2>/dev/null cat < nope; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-to-file-then-run",
+      "command": "cat > a.txt <<'EOF' && cat a.txt\nconst a = `b$c`;\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "const a = `b$c`;\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "const a = `b$c`;\n"
+        }
+      }
+    },
+    {
+      "id": "heredoc-append",
+      "command": "echo a > f\ncat >> f <<'EOF'\n$X\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "a\n$X\n"
+        }
+      }
+    },
+    {
+      "id": "heredoc-pipe",
+      "command": "cat <<EOF | tail -n 1\na\nb\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-two",
+      "command": "cat <<A; cat <<B\n1\nA\n2\nB",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-expansion",
+      "command": "X=v; cat <<EOF\n$X ${X}s $(echo \"sub  x\") `echo tick` \\$X \\\\ \"q\" \\\" '$X'\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "v vs sub  x tick $X \\ \"q\" \\\" 'v'\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-continuation",
+      "command": "cat <<EOF\na\\\nb\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "ab\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-in-substitution",
+      "command": "X=$(cat <<EOF\nin\nEOF\n); echo \"[$X]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "[in]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-in-if",
+      "command": "if true; then cat <<EOF\nx\nEOF\nfi; echo after",
+      "setup": {},
+      "bash": {
+        "stdout": "x\nafter\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-empty",
+      "command": "cat <<EOF\nEOF\necho after",
+      "setup": {},
+      "bash": {
+        "stdout": "after\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-unterminated",
+      "command": "cat <<EOF\nx",
+      "setup": {},
+      "bash": {
+        "stdout": "x\n",
+        "stderr": "bash: warning: here-document at line 1 delimited by end-of-file (wanted `EOF')\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-fd",
+      "command": "cat 3<<EOF <&3\nthree\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "three\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "here-string-expansion",
+      "command": "X=\"a   b\"; cat <<< $X; cat <<< \"[$X]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "a   b\n[a   b]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status",
+      "command": "false; echo $?; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status-miss",
+      "command": "nosuchcmd; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "127\n",
+        "stderr": "bash: nosuchcmd: command not found\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status-in-list",
+      "command": "true && false; echo \"exit $?\"",
+      "setup": {},
+      "bash": {
+        "stdout": "exit 1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status-substitution",
+      "command": "echo $(false) $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status-assignment",
+      "command": "X=$(false); echo $?; X=1; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "status-pipeline",
+      "command": "false | true; echo $?; true | false; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "special-parameters",
+      "command": "echo \"$#\" \"$0\" \"[$@]\" \"[$*]\" \"[$1]\" ${#}",
+      "setup": {},
+      "bash": {
+        "stdout": "0 bash [] [] [] 0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "substitution",
+      "command": "echo $(echo a b) \"$(echo \"a  b\")\" `echo c`",
+      "setup": {},
+      "bash": {
+        "stdout": "a b a  b c\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "substitution-nested",
+      "command": "echo $(echo $(echo deep)) `echo \\`echo tick\\``",
+      "setup": {},
+      "bash": {
+        "stdout": "deep tick\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "substitution-splits",
+      "command": "mkdir $(echo a b); ls",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a/": "",
+          "b/": ""
+        }
+      }
+    },
+    {
+      "id": "substitution-newlines",
+      "command": "X=$(printf \"a\\nb\\n\\n\"); echo \"[$X]\"; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "[a\nb]\na b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "substitution-file",
+      "command": "echo hi > f; echo \"$(< f)\"",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "hi\n"
+        }
+      }
+    },
+    {
+      "id": "substitution-stderr",
+      "command": "X=$(ls nope 2>&1); echo \"got: $X\"",
+      "setup": {},
+      "bash": {
+        "stdout": "got: ls: cannot access 'nope': No such file or directory\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "substitution-assigns-nothing",
+      "command": "X=1; Y=$(X=2; echo $X); echo $X $Y",
+      "setup": {},
+      "bash": {
+        "stdout": "1 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "splitting",
+      "command": "X=\"a  b\"; echo $X \"$X\" [$X]",
+      "setup": {},
+      "bash": {
+        "stdout": "a b a  b [a b]\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "splitting-command",
+      "command": "CMD=\"echo hi\"; $CMD there",
+      "setup": {},
+      "bash": {
+        "stdout": "hi there\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "splitting-empty",
+      "command": "X=; echo [$X] [\"$X\"] a $X b",
+      "setup": {},
+      "bash": {
+        "stdout": "[] [] a b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "splitting-glob",
+      "command": "echo 1 > a.txt; echo 2 > b.txt; X=\"*.txt\"; echo $X \"$X\"",
+      "setup": {},
+      "bash": {
+        "stdout": "a.txt b.txt *.txt\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "1\n",
+          "b.txt": "2\n"
+        }
+      }
+    },
+    {
+      "id": "glob",
+      "command": "echo 1 > a.txt; echo 2 > b.txt; cat *.txt; echo *.md",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n2\n*.md\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "1\n",
+          "b.txt": "2\n"
+        }
+      }
+    },
+    {
+      "id": "glob-directories",
+      "command": "echo */index.ts */*.ts src/*/index.ts */nope",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "docs/index.ts src/index.ts docs/index.ts src/a.ts src/index.ts src/lib/index.ts */nope\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-directories-only",
+      "command": "echo */*/ s*/*/index.ts/",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "src/lib/ s*/*/index.ts/\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-dotfiles",
+      "command": "echo */* .*/* */.*",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "docs/index.ts src/a.ts src/index.ts src/lib .git/config docs/.hidden\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-star-star",
+      "command": "echo ** src/** **/index.ts",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "docs index.ts src src/a.ts src/index.ts src/lib docs/index.ts src/index.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-quoted-directory",
+      "command": "echo \"*\"/index.ts \"src\"/*/i*.ts */\"*\"",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "*/index.ts src/lib/index.ts */*\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-parent",
+      "command": "echo src/*/../*.ts ./s*//*.ts",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "src/lib/../a.ts src/lib/../index.ts ./src/a.ts ./src/index.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "glob-variable-directories",
+      "command": "P=\"*/index.ts\"; cat $P; echo \"$P\"",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "docs\nsrc\n*/index.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "brace-list",
+      "command": "mkdir -p x/{a,b}; ls x; echo {a,b}{1,2} pre{a,}post {,} \"{a,b}\" \\{a,b}",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\na1 a2 b1 b2 preapost prepost {a,b} {a,b}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "x/": "",
+          "x/a/": "",
+          "x/b/": ""
+        }
+      }
+    },
+    {
+      "id": "brace-nested",
+      "command": "echo {a,{b,c}d,e}f {{a,b},c} {a,b}{ {a,b}} {a}b,c}",
+      "setup": {},
+      "bash": {
+        "stdout": "af bdf cdf ef a b c a{ b{ a} b} a}b c\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-malformed",
+      "command": "echo {} {a} {a,b a,b} {a,b}} {{a,b} {,",
+      "setup": {},
+      "bash": {
+        "stdout": "{} {a} {a,b a,b} a} b} {a {b {,\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-text",
+      "command": "echo 3{}{a,b}c,d} 3{}{a,b}c {..{a,b}} /{{1..3}..b}3 {a,{}b,c}d",
+      "setup": {},
+      "bash": {
+        "stdout": "3}ac 3}bc 3d 3{}ac 3{}bc {..a} {..b} /{1..b}3 /{2..b}3 /{3..b}3 ad {}bd cd\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-range",
+      "command": "echo {1..5} {5..1..2} {01..10..3} {-2..1} {a..e} {e..a..2} {1..3..0} {4..4}",
+      "setup": {},
+      "bash": {
+        "stdout": "1 2 3 4 5 5 3 1 01 04 07 10 -2 -1 0 1 a b c d e e c a 1 2 3 4\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-range-not",
+      "command": "echo {1..} {1..a} {1.5..2} {aa..b} {1..$X} {\"1\"..3}",
+      "setup": {},
+      "bash": {
+        "stdout": "{1..} {1..a} {1.5..2} {aa..b} {1..} {1..3}\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-range-case",
+      "command": "echo {Y..b}",
+      "setup": {},
+      "bash": {
+        "stdout": "Y Z [  ] ^ _ ` a b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-expansions",
+      "command": "X=1 Y={a,b}; echo $X{a,b} \"$X y\"{a,b} {$X,$(echo s t)} $Y ${X},{a,b}",
+      "setup": {},
+      "bash": {
+        "stdout": "1 ya 1 yb 1 s t {a,b} 1,a 1,b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-tilde",
+      "command": "echo {~,a}/x ~/{a,b} X={~,a}",
+      "setup": {},
+      "bash": {
+        "stdout": "/home/web/x a/x /home/web/a /home/web/b X=~ X=a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-glob",
+      "command": "echo src/{*.ts,lib/*} {src,docs}/*.ts",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "src/a.ts src/index.ts src/lib/index.ts src/a.ts src/index.ts docs/index.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
+      "id": "brace-command",
+      "command": "{echo,a,b}; X={a,b} echo c",
+      "setup": {},
+      "bash": {
+        "stdout": "a b\nc\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "brace-redirect",
+      "command": "echo a > {a,b}; echo b > c{,}; echo d > {e}; cat <<< {a,b}",
+      "setup": {},
+      "bash": {
+        "stdout": "{a,b}\n",
+        "stderr": "bash: {a,b}: ambiguous redirect\nbash: c{,}: ambiguous redirect\n",
+        "exit": 0,
+        "files": {
+          "{e}": "d\n"
+        }
+      }
+    },
+    {
+      "id": "brace-copy",
+      "command": "echo 1 > a.txt; cp a.txt{,.bak}; cat a.txt.bak",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.txt": "1\n",
+          "a.txt.bak": "1\n"
+        }
+      }
+    },
+    {
+      "id": "assign-append",
+      "command": "X=a; X+=b; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "ab\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "tilde",
+      "command": "echo ~ ~/x \"~\" a~ X=~/b:~/c; Y=~/d:~; echo $Y",
+      "setup": {},
+      "bash": {
+        "stdout": "/home/web /home/web/x ~ a~ X=/home/web/b:/home/web/c\n/home/web/d:/home/web\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "subshell-cwd",
+      "command": "mkdir sub; echo 1 > sub/in; (cd sub && ls); ls",
+      "setup": {},
+      "bash": {
+        "stdout": "in\nsub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": "1\n"
+        }
+      }
+    },
+    {
+      "id": "subshell-variables",
+      "command": "X=1; (X=2; echo $X); echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "pipeline-stage-cwd",
+      "command": "mkdir sub; echo 1 > sub/in; cd sub | cat; ls",
+      "setup": {},
+      "bash": {
+        "stdout": "sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": "1\n"
+        }
+      }
+    },
+    {
+      "id": "group-cwd",
+      "command": "mkdir sub; echo 1 > sub/in; { cd sub; }; ls",
+      "setup": {},
+      "bash": {
+        "stdout": "in\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": "1\n"
+        }
+      }
+    },
+    {
+      "id": "group-status",
+      "command": "false || { echo a; false; }; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "group-nested",
+      "command": "{ { echo a; } }; ( (echo b) )",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "negation-status",
+      "command": "! true; echo $?; ! false; echo $?; ! ! true; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n0\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "negation-pipeline",
+      "command": "! true | false; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "negation-alone",
+      "command": "!; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "if-else",
+      "command": "if false; then echo a; elif ! true; then echo b; else echo c; fi",
+      "setup": {},
+      "bash": {
+        "stdout": "c\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "if-no-branch",
+      "command": "false; if false; then echo a; fi; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "if-pipeline",
+      "command": "if echo abc | grep b > /dev/null; then echo yes; fi | cat",
+      "setup": {},
+      "bash": {
+        "stdout": "yes\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "if-nested",
+      "command": "if true; then if false; then echo a; else echo b; fi; fi",
+      "setup": {},
+      "bash": {
+        "stdout": "b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-and",
+      "command": "true &&",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error: unexpected end of file\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-pipe",
+      "command": "echo a |",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error: unexpected end of file\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-quote",
+      "command": "echo \"abc",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: unexpected EOF while looking for matching `\"'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-if",
+      "command": "if true; then echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error: unexpected end of file from `if' command on line 1\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-group",
+      "command": "{ echo a;",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error: unexpected end of file from `{' command on line 1\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-eof-substitution",
+      "command": "echo $(echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: unexpected EOF while looking for matching `)'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-paren-after-words",
+      "command": "echo a (b)",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `('\nbash: `echo a (b)'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-word-after-fi",
+      "command": "if true; then echo a; fi echo b",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `echo'\nbash: `if true; then echo a; fi echo b'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "syntax-empty-subshell",
+      "command": "( )",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: syntax error near unexpected token `)'\nbash: `( )'\n",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-parameter-default",
+      "command": "echo ${X:-d}",
+      "setup": {},
+      "bash": {
+        "stdout": "d\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-parameter-length",
+      "command": "X=abc; echo ${#X}",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-arithmetic",
+      "command": "echo $((1 + 2))",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-ansi-c",
+      "command": "echo $'a\\tb'",
+      "setup": {},
+      "bash": {
+        "stdout": "a\tb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-array",
+      "command": "a=(1 2); echo ${a[1]}",
+      "setup": {},
+      "bash": {
+        "stdout": "2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-array-element",
+      "command": "a[0]=1; echo ${a[0]}",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-export",
+      "command": "export X=1; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-test",
+      "command": "[ -d . ] && echo d",
+      "setup": {},
+      "bash": {
+        "stdout": "d\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-exit",
+      "command": "echo a; exit 3",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 3,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-set",
+      "command": "set -e; false; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-read",
+      "command": "echo x | read y",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-move-fd",
+      "command": "ls nope 3>&2-",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "",
+        "exit": 2,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-ifs",
+      "command": "IFS=,; X=a,b; echo $X",
+      "setup": {},
+      "bash": {
+        "stdout": "a b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-heredoc",
+      "command": "cat > build.js <<'EOF' && node build.js\nconsole.log(`built ${1 + 1}`);\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "built 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "build.js": "console.log(`built ${1 + 1}`);\n"
+        }
+      }
+    },
+    {
+      "id": "program-missing",
+      "command": "node missing.js 2>/dev/null || echo \"exit $?\"",
+      "setup": {},
+      "bash": {
+        "stdout": "exit 1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-npm-test",
+      "command": "npm test 2>&1 | tail -n 20",
+      "setup": {
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.js\"}}",
+        "test.js": "for (let i = 1; i <= 30; i++) (i % 2 ? console.log : console.error)('line', i);\n"
+      },
+      "bash": {
+        "stdout": "line 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.js\"}}",
+          "test.js": "for (let i = 1; i <= 30; i++) (i % 2 ? console.log : console.error)('line', i);\n"
+        }
+      }
+    },
+    {
+      "id": "program-brace-glob",
+      "command": "mkdir -p out/{a,b} && node -p \"process.argv.slice(1).join(' ')\" src/*/index.js {1..3} out/*",
+      "setup": {
+        "src/a/index.js": "",
+        "src/b/index.js": ""
+      },
+      "bash": {
+        "stdout": "src/a/index.js src/b/index.js 1 2 3 out/a out/b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out/": "",
+          "out/a/": "",
+          "out/b/": "",
+          "src/": "",
+          "src/a/": "",
+          "src/a/index.js": "",
+          "src/b/": "",
+          "src/b/index.js": ""
+        }
+      }
+    },
+    {
+      "id": "program-both",
+      "command": "node mix.js 2>&1 | cat",
+      "setup": {
+        "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+      },
+      "bash": {
+        "stdout": "out 1\nerr 1\nout 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+        }
+      }
+    },
+    {
+      "id": "program-log",
+      "command": "node mix.js > out.log 2>&1; cat out.log",
+      "setup": {
+        "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+      },
+      "bash": {
+        "stdout": "out 1\nerr 1\nout 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n",
+          "out.log": "out 1\nerr 1\nout 2\n"
+        }
+      }
+    },
+    {
+      "id": "program-stderr-file",
+      "command": "node mix.js 2> err.txt; cat err.txt",
+      "setup": {
+        "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+      },
+      "bash": {
+        "stdout": "out 1\nout 2\nerr 1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "err.txt": "err 1\n",
+          "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+        }
+      }
+    },
+    {
+      "id": "program-stdout-null",
+      "command": "node mix.js > /dev/null",
+      "setup": {
+        "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+      },
+      "bash": {
+        "stdout": "",
+        "stderr": "err 1\n",
+        "exit": 0,
+        "files": {
+          "mix.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+        }
+      }
+    },
+    {
+      "id": "program-substitution",
+      "command": "V=$(node -p \"1 + 1\"); echo \"v=$V\"",
+      "setup": {},
+      "bash": {
+        "stdout": "v=2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-status",
+      "command": "node fail.js; echo \"exit $?\"",
+      "setup": {
+        "fail.js": "process.exit(3);\n"
+      },
+      "bash": {
+        "stdout": "exit 3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "fail.js": "process.exit(3);\n"
+        }
+      }
+    },
+    {
+      "id": "program-if",
+      "command": "if node ok.js > /dev/null 2>&1; then echo passes; else echo fails; fi",
+      "setup": {
+        "ok.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+      },
+      "bash": {
+        "stdout": "passes\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "ok.js": "console.log('out 1');\nconsole.error('err 1');\nconsole.log('out 2');\n"
+        }
+      }
+    },
+    {
+      "id": "program-or-group",
+      "command": "node fail.js || { echo \"failed $?\"; echo cleanup; }",
+      "setup": {
+        "fail.js": "process.exit(3);\n"
+      },
+      "bash": {
+        "stdout": "failed 3\ncleanup\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "fail.js": "process.exit(3);\n"
+        }
+      }
+    },
+    {
+      "id": "program-stdin-heredoc",
+      "command": "node read.js <<EOF\nline \"one\"\nEOF",
+      "setup": {
+        "read.js": "let s = '';\nprocess.stdin.on('data', (c) => (s += c)).on('end', () => console.log(JSON.stringify(s)));\n"
+      },
+      "bash": {
+        "stdout": "\"line \\\"one\\\"\\n\"\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "read.js": "let s = '';\nprocess.stdin.on('data', (c) => (s += c)).on('end', () => console.log(JSON.stringify(s)));\n"
+        }
+      }
+    },
+    {
+      "id": "program-stdin-here-string",
+      "command": "node read.js <<< \"x  y\"",
+      "setup": {
+        "read.js": "let s = '';\nprocess.stdin.on('data', (c) => (s += c)).on('end', () => console.log(JSON.stringify(s)));\n"
+      },
+      "bash": {
+        "stdout": "\"x  y\\n\"\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "read.js": "let s = '';\nprocess.stdin.on('data', (c) => (s += c)).on('end', () => console.log(JSON.stringify(s)));\n"
+        }
+      }
+    },
+    {
+      "id": "program-env",
+      "command": "X=1 node -p \"process.env.X\" | cat",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "program-subshell-cwd",
+      "command": "(cd sub && node -p \"2 + 2\") && ls",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "4\nsub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    }
+  ]
+}

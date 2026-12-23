@@ -46,7 +46,7 @@ export function coreCommandNames(): string[] {
 }
 
 export function builtinCommands(
-  setCwd: (p: string) => void,
+  setCwd: Parameters<typeof cd>[0],
   resolveCommand: Parameters<typeof which>[0],
   listJobs: () => readonly ShellJobListItem[],
   listRegisteredCommandNames: () => readonly string[],

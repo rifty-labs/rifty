@@ -14,6 +14,7 @@ export async function runNestedShellCommand(
       },
       signal: ctx.signal,
       isTTY: ctx.isTTY,
+      stderrIsTTY: ctx.stderrIsTTY,
       cols: ctx.cols,
       rows: ctx.rows,
       stdin: ctx.stdin,

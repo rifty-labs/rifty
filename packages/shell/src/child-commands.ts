@@ -74,6 +74,7 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
+    stderrIsTTY: ctx.stderrIsTTY === true,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
   };
 }
@@ -129,6 +130,7 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
         ...(io.signal === undefined ? {} : { signal: io.signal }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
         ...(io.terminal ? { isTTY: true, terminal: io.terminal, ...io.terminal.current() } : {}),
+        stderrIsTTY: io.stderrIsTTY === true,
         ...(io.terminalInput ? { terminalInput: io.terminalInput } : {}),
         onOutput: (bytes, stream) => (stream === 'stdout' ? io.stdout : io.stderr).write(bytes),
         awaitAbortSettlement: true,

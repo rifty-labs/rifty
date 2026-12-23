@@ -254,13 +254,14 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
-                log: (chunk) => ctx.stdout.write(chunk),
+                log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
                   cfg: childCfg,
                   env: { ...ctx.env },
                   guestRoots,
                   previewScope: createPreviewScope(),
                   isTTY: ctx.isTTY === true,
+                  stderrIsTTY: ctx.stderrIsTTY,
                   cols: ctx.cols ?? 80,
                   rows: ctx.rows ?? 24,
                   terminal: ctx.terminal,

@@ -1,0 +1,73 @@
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+
+/** Bash's own readings: fixtures/bash/command-lines-bash-5.json. */
+describe('Shell — multi-line input', () => {
+  it('reserves only literal words: escaped, quoted or expanded `if` is a command name', async () => {
+    const shell = new Shell({ env: { CMD: 'if' } });
+    shell.registerCommand('if', async (_args, ctx) => {
+      ctx.stdout.write('custom-if\n');
+      return 0;
+    });
+    for (const line of ['\\if', "i''f", '$CMD']) {
+      expect((await shell.run(line)).stdout).toBe('custom-if\n');
+    }
+    await expect(shell.run('if')).rejects.toThrow('unexpected end of file');
+  });
+
+  it("an `&` in a heredoc's body is no background job", async () => {
+    const shell = new Shell({ allowBackground: false });
+    expect((await shell.run("cat <<'JS'\na & b\nJS")).stdout).toBe('a & b\n');
+  });
+
+  it('expands a later line with the variable an earlier line assigned', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.mkdirSync('/p/dist', { recursive: true });
+    fileSystem.writeFileSync('/p/keep.txt', new Uint8Array([107]));
+    fileSystem.writeFileSync('/p/dist/old.js', new Uint8Array([111]));
+    const shell = new Shell({ cwd: '/p', fileSystem });
+
+    const result = await shell.run('DIR=dist\nrm -rf $DIR/*');
+
+    expect(result.exitCode).toBe(0);
+    expect(fileSystem.existsSync('/p/keep.txt')).toBe(true);
+    expect(fileSystem.existsSync('/p/dist/old.js')).toBe(false);
+  });
+
+  it('starts a trailing background command followed by a newline', async () => {
+    const shell = new Shell();
+    let finish: () => void = () => {};
+    shell.registerCommand(
+      'slow',
+      async () =>
+        new Promise<number>((resolve) => {
+          finish = () => resolve(0);
+        }),
+    );
+
+    const run = await shell.run('# start\nslow &\n');
+
+    expect(run.stdout).toBe('[1] Running slow\n');
+    finish();
+  });
+
+  it('expands a background command after its foreground prefix ran', async () => {
+    const shell = new Shell();
+    const seen: string[] = [];
+    let done: () => void = () => {};
+    const ran = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    shell.registerCommand('show', async (args) => {
+      seen.push(args.join(' '));
+      done();
+      return 0;
+    });
+
+    await shell.run('X=v; show $X &');
+    await ran;
+
+    expect(seen).toEqual(['v']);
+  });
+});

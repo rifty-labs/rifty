@@ -70,9 +70,12 @@ describe('createShellCompleter', () => {
     expect(complete('cat nope/a', 10)).toBeNull();
   });
 
-  it('returns null after syntax the shell rejects loudly', () => {
-    const complete = makeCompleter();
-    expect(complete('cat <<EOF src/ma', 16)).toBeNull();
+  it('completes an argument after a redirect', () => {
+    expect(makeCompleter()('cat <<EOF src/ma', 16)?.items[0]?.value).toBe('src/main.ts ');
+  });
+
+  it('returns null after syntax the shell rejects', () => {
+    expect(makeCompleter()('echo a; ; cat src/ma', 20)).toBeNull();
   });
 });
 
@@ -189,7 +192,9 @@ describe('validateShellInput', () => {
 
   it('keeps trailing continuations and open shell brackets incomplete', () => {
     expect(validateShellInput('echo \\')).toBe('incomplete');
-    expect(validateShellInput('echo {')).toBe('incomplete');
+    for (const open of ['{ echo a', '(echo a', 'if true', 'echo $(date', 'echo a &&', 'echo a |'])
+      expect(validateShellInput(open), open).toBe('incomplete');
+    expect(validateShellInput('echo {')).toBe('complete');
   });
 
   it('ignores quotes and brackets inside a word-initial comment', () => {
@@ -201,9 +206,22 @@ describe('validateShellInput', () => {
     expect(validateShellInput("echo a;# it's")).toBe('complete');
   });
 
-  it('submits a heredoc whatever its body holds, so the shell rejects it loudly', () => {
+  it('waits for the line that ends a heredoc, whatever its body holds', () => {
+    for (const typed of [
+      "cat <<'EOF'",
+      "cat <<'EOF'\ndon't",
+      'cat <<EOF\n EOF',
+      'cat <<-EOF\n  EOF',
+    ])
+      expect(validateShellInput(typed), typed).toBe('incomplete');
     expect(validateShellInput("cat <<'EOF'\ndon't\nEOF")).toBe('complete');
-    expect(validateShellInput("cat <\\\n<EOF\n(it's")).toBe('complete');
+    expect(validateShellInput("cat <\\\n<EOF\n(it's\nEOF")).toBe('complete');
+    expect(validateShellInput('cat <<-EOF\n\tEOF')).toBe('complete');
     expect(validateShellInput("echo '<<' \"it's")).toBe('incomplete');
+  });
+
+  it('submits a line the shell refuses, so the refusal is seen', () => {
+    for (const refused of ['echo a; ; b', 'fi', 'for i in a; do echo $i; done'])
+      expect(validateShellInput(refused), refused).toBe('complete');
   });
 });
