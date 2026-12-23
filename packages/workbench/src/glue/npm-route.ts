@@ -93,7 +93,7 @@ export function parseNpmArguments(argv: readonly string[]): NpmArguments {
   let rest = argv;
   const said = { usage: false, version: false, versions: false };
   const keep = (index: number, operand = argv[index]!, ...option: string[]) => {
-    if (remain.length === 0) rest = argv.toSpliced(index, 1, ...option);
+    if (remain.length === 0) rest = [...argv.slice(0, index), ...option, ...argv.slice(index + 1)];
     remain.push(operand);
   };
   for (let index = 0; index < argv.length; index++) {
