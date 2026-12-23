@@ -119,6 +119,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
       expect(Object.keys(functions).sort()).toEqual([
         'call',
         'exhausted',
+        'memoryUsage',
         'now',
         'random',
         'subtleRelease',
