@@ -1,7 +1,7 @@
 import { primordials } from '@riftydev/io';
-import { evalWrap } from './async-context-rewrite.ts';
+import { markOf } from './async-context-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument, staticString } from './direct-eval-import.ts';
-import type { EsmEdit, EsmReplacement } from './esm-edits.ts';
+import type { EsmEdit, EsmReplacement, EsmWrap } from './esm-edits.ts';
 
 /**
  * The rewrites that give a module's runtime-built code its `import()` base (ADR-0171, ADR-0641):
@@ -339,6 +339,15 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
       return;
     }
   }
+}
+
+/** Text a direct or `(0, eval)(…)` eval compiles goes through the rewrite when it runs. */
+function evalWrap(argument: SiteNode, source: string): EsmWrap {
+  const mark = markOf(source);
+  const { start, end } = argument;
+  // A comma operand stays one argument.
+  const [open, close] = argument.type === 'SequenceExpression' ? ['(', ')'] : ['', ''];
+  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}/*${mark}*/).ª` };
 }
 
 /** A direct `eval` (a local one too) whose literal text names `Function`: it may declare one. */

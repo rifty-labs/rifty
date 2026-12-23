@@ -891,7 +891,7 @@ Emitted 'error' event${ctorInfo} at:
         validateAbortSignal(signal, "options.signal");
         if (signal?.aborted)
           throw new AbortError(void 0, { cause: signal.reason });
-        return new Promise2((resolve, reject) => {
+        return new \u00AA.w(new Promise2((resolve, reject) => {
           const errorListener = /* @__PURE__ */ __name((err) => {
             emitter.removeListener(name, resolver);
             if (signal != null) {
@@ -928,7 +928,7 @@ Emitted 'error' event${ctorInfo} at:
               { __proto__: null, once: true, [kResistStopPropagation]: true }
             );
           }
-        });
+        })).\u00AA;
       }
       __name(once, "once");
       function createIterResult(value, done) {

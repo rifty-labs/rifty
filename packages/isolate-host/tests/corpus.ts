@@ -1,4 +1,7 @@
+import alsPortServer from '../../../tools/node-parity-runner/cases/async_hooks/message-port-server.case.ts';
+import sharedGenerators from '../../../tools/node-parity-runner/cases/async_hooks/shared-generators.case.ts';
 import sharedSources from '../../../tools/node-parity-runner/cases/async_hooks/shared-sources.case.ts';
+import alsStreams from '../../../tools/node-parity-runner/cases/async_hooks/streams.case.ts';
 import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
 import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -103,6 +106,13 @@ export const CORPUS: readonly Row[] = [
   },
   // ADR-0636: 24 concurrent requests, each keeps its own store.
   { label: 'async-local-storage-shared-sources', code: sharedSources.code },
+  { label: 'async-local-storage-shared-generators', code: sharedGenerators.code },
+  { label: 'async-local-storage-streams', code: alsStreams.code },
+  { label: 'async-local-storage-port-server', code: alsPortServer.code },
+  {
+    label: 'async-local-storage-eval',
+    code: "const S = new (require('async_hooks').AsyncLocalStorage)(); const g = () => S.getStore(); S.run(1, async () => { await 1; console.log(await eval('(async () => { await 1; await null; return g() })()'), await eval(\"eval('(async () => { await 1; await null; return g() })()')\"), await new Function('g', 'return (async () => { await 1; await null; return g() })()')(g), g(), String(Promise.prototype.then), String(queueMicrotask)); })",
+  },
   { label: 'exit-code', code: "process.exitCode = 3; console.log('set')" },
   { label: 'exit-explicit', code: "console.log('a'); process.exit(7); console.log('b')" },
   {

@@ -68,6 +68,18 @@ console.log(await ask('GET', '/fail', 'r-last'), '/', store.getStore());
 server.close();
 `;
 
+/** Two prompts in a row, answered at the keyboard. */
+export const PROMPTS_PROGRAM = `import { AsyncLocalStorage } from 'node:async_hooks';
+import { input, select } from '@inquirer/prompts';
+
+const store = new AsyncLocalStorage();
+await store.run('kept', async () => {
+  const name = await input({ message: 'name?' });
+  const color = await select({ message: 'color?', choices: [{ value: 'red' }, { value: 'blue' }] });
+  console.log('ANSWERED', name, color, store.getStore());
+});
+`;
+
 export const ASYNC_LOCAL_STORAGE_OUTPUT = `checkbox [ 'a' ]
 input xyz
 spans inner1<outer1 inner2<outer2 inner3<outer3 outer1< outer2< outer3<

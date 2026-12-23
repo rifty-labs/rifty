@@ -82,9 +82,8 @@ export interface ExecScriptArgs {
   inboundIpc: EventEmitter;
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
-  /** Bus shared with the outer ChildProcess wrapper so `__process.send`
-   * can surface `'message'` events on it. */
-  outboundMessages: EventEmitter;
+  /** `process.send`: the outer ChildProcess's 'message'. */
+  toParent: (message: unknown) => void;
   stdinPipe: SameRealmStdinPipe;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -463,9 +462,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         const serialization = a.opts.serialization ?? 'json';
         const payload = encodeNodeIpcMessage(msg, serialization);
         queueMicrotask(() =>
-          a.parent.deliverQueued(() =>
-            a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
-          ),
+          a.parent.deliverQueued(() => a.toParent(decodeNodeIpcMessage(payload, serialization))),
         );
         return true;
       };

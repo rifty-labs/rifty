@@ -13,7 +13,6 @@ import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-proce
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
-import { rewriteScript } from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
@@ -54,6 +53,7 @@ import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.t
 import { hasUnmappedExtension } from './resolved-module-read.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 

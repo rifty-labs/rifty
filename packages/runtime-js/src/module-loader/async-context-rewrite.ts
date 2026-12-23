@@ -5,8 +5,8 @@
 // `ªc` is the function's state (`State` there); a function that has resumed runs in a job of its
 // own and clears the frame wherever that job ends: at its next suspension and when it is over.
 //
-//   await X        new(ª.a)(await new(ª.w)(X,ªc).ª,ªc).ª      `yield X` of an async generator too
-//   yield* X       new(ª.a)(yield* ª.i(X,"…",ªc,1),ªc).ª
+//   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª    `yield X` of an async generator too
+//   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
 //   return X       return new(ª.w)(X).ª                       async functions
 //   catch {…}      catch {ªc.r;…}                             when the try can suspend
 //   for await (a of X) S
@@ -15,17 +15,17 @@
 //   {await using a = X; …}
 //                  {/*ª*/try{await using a = X;using ªg0=ªc.k;…}finally{ªc.r}}
 //   the body       const ªc=new ª.s;try{/*ª*/…}finally{ªc.x}
-//   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs
+//   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the
-// text around it, where a call takes the name away and a target's joins it. Its messages read `(intermediate value).ª`
-// for `(intermediate value)`; a stack's header has it back (`internal/async-context-text.ts`).
+// text around it, where a call takes the name away and a target's joins it. `?.` for V8's messages:
+// they call the value `(intermediate value)`, as the source's.
 //
 // A store lost, never another one read: code this does not see, and what the engine calls between
 // its own suspension and the next statement (`docs/public/compat`).
 import { asyncContext } from '@riftydev/io/internal';
 import { type Options, Parser, type Program } from 'acorn';
-import { type EsmWrap, applyEdits } from './esm-edits.ts';
+import type { EsmWrap } from './esm-edits.ts';
 
 interface Node {
   readonly type: string;
@@ -36,17 +36,11 @@ interface Node {
 
 const { defineProperty, hasOwn } = Object;
 
-asyncContext.e = class {
-  ª: unknown;
-  constructor(text: unknown) {
-    this.ª = typeof text === 'string' ? rewriteScript(text).source : text;
-  }
-};
 /**
  * The cell's global name: `ª`, or a longer run than any in the source, so no name of it is taken.
  * A global, because a rewritten script (`eval`, `node:vm`) has no scope of the loader's.
  */
-function markOf(source: string): string {
+export function markOf(source: string): string {
   let mark = 'ª';
   while (source.includes(mark)) mark += 'ª';
   if (!hasOwn(globalThis, mark))
@@ -239,6 +233,7 @@ export interface AsyncContextRewrite {
 /** Around a body that suspends. */
 const STATE = 'const ªc=new ª.s;try{';
 const OPEN = `${STATE}/*ª*/`;
+const GENERATOR_OPEN = OPEN.replace('ª.s', 'ª.g');
 const CLOSE = '}finally{ªc.x}';
 /** Not the property `ª` of a helper's instance. */
 const NAME = /(?<!\.)\u00AA/g;
@@ -255,34 +250,6 @@ function marked(source: string, wraps: readonly EsmWrap[], topLevel: boolean): A
   };
 }
 
-/** Text a direct or `(0, eval)(…)` eval compiles goes through the rewrite when it runs. */
-export function evalWrap(argument: { start: number; end: number }, source: string): EsmWrap {
-  const mark = markOf(source);
-  const { start, end } = argument;
-  return { start, end, open: `new(${mark}.e)(`, close: `/*${mark}*/).ª` };
-}
-
-/** Script text compiled outside the module loader (`eval`, `node:vm`). */
-export function rewriteScript(source: string): { source: string; shifts: readonly number[] } {
-  const unchanged = { source, shifts: [] };
-  if (!asyncToken.test(source)) return unchanged;
-  let suspending: readonly Node[];
-  try {
-    ({ suspending } = parseNotingAsync(source, {
-      ecmaVersion: 'latest',
-      allowNewTargetOutsideFunction: true,
-      allowSuperOutsideMethod: true,
-      checkPrivateFields: false,
-    } as Options));
-  } catch {
-    return unchanged; // the engine reports it
-  }
-  const { wraps } = collectAsyncContextWraps(suspending, source);
-  if (wraps.length === 0) return unchanged;
-  const { body, columnShifts } = applyEdits(source, [wraps]);
-  return { source: body, shifts: columnShifts };
-}
-
 export function collectAsyncContextWraps(
   suspending: readonly unknown[],
   source: string,
@@ -294,6 +261,7 @@ export function collectAsyncContextWraps(
   const top: Scope = { async: false, generator: false, suspends: false };
   let guards = 0;
   let callee: unknown;
+  let iterable: unknown;
   walk(suspending, top);
   return marked(source, wraps, top.suspends);
 
@@ -334,7 +302,7 @@ export function collectAsyncContextWraps(
       wraps[at] = {
         start,
         end: body.end - 1,
-        open: start === body.start + 1 ? OPEN : `;${OPEN}`,
+        open: `${start === body.start + 1 ? '' : ';'}${scope.generator ? GENERATOR_OPEN : OPEN}`,
         close: CLOSE,
       };
   }
@@ -442,7 +410,14 @@ export function collectAsyncContextWraps(
           walk(key === 'declarations' ? init[key] : node[key], scope);
         return;
       }
+      case 'ArrayExpression':
+        for (const element of node.elements as (Node | null)[]) {
+          if (element?.type === 'SpreadElement') iterable = element.argument;
+          walk(element, scope);
+        }
+        return;
       case 'ForOfStatement': {
+        iterable = node.right;
         const left = node.left as Node;
         const using = left.kind === 'await using';
         if ((node.await !== true && !using) || scope.skipped) break;
@@ -473,13 +448,14 @@ export function collectAsyncContextWraps(
 
   /** A callee is no member of the helper's instance: that would be its `this`. */
   function resumed(node: Node): void {
-    if (node === callee) wrap(node.start, node.end, '(/*ª*/0,new(ª.a)(', ',ªc).ª/*ª*/)');
+    if (node === callee) wrap(node.start, node.end, '(/*ª*/0,new(ª?.a)(', ',ªc)?.ª/*ª*/)');
     else
       wraps.push({
         start: node.start,
         end: node.end,
-        open: 'new(ª.a)(',
-        close: ',ªc).ª',
+        open: 'new(ª?.a)(',
+        // Of an optional member V8 loses the place there; a stack's header has the text back.
+        close: node === iterable ? ',ªc).ª' : ',ªc)?.ª',
         value: true,
       });
   }

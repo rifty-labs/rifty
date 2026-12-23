@@ -14,7 +14,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { setColumnShifts } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
 import { outOfRange } from '../../internal/node-received.ts';
-import { rewriteScript } from '../../module-loader/async-context-rewrite.ts';
+import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { recordDivergence } from '../../telemetry/divergence-sink.ts';
 import { selectEngine } from './engine-config.ts';
 import { hostScriptSourceURL } from './script-offsets.ts';
@@ -493,7 +493,9 @@ export function compileFunction(
       throw new TypeError('Function parameters must be strings.');
     }
   }
-  return new HostFunction(...params, asSource(code)) as (...args: unknown[]) => unknown;
+  return new HostFunction(...params, rewriteScript(asSource(code)).source) as (
+    ...args: unknown[]
+  ) => unknown;
 }
 
 const vmModule = {

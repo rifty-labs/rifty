@@ -3,12 +3,7 @@ import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import {
-  asyncToken,
-  collectAsyncContextWraps,
-  parseNotingAsync,
-  rewriteScript,
-} from './async-context-rewrite.ts';
+import { asyncToken, collectAsyncContextWraps, parseNotingAsync } from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { cjsHelperNames } from './cjs-source-rewrite.ts';
@@ -25,6 +20,7 @@ import {
 } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;

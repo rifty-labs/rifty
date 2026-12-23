@@ -228,6 +228,7 @@ class Timeout {
       this.#id = scope.nextId++;
       this[asyncId] = this.#id;
       this[triggerId] = scope.currentId;
+      this[contextFrame] = asyncContext.c ?? undefined;
       this._destroyed = false;
     }
     this._idlePrev = this._idleNext = new TimersList(ms);

@@ -4,11 +4,13 @@ import {
   ASYNC_LOCAL_STORAGE_LOCK,
   ASYNC_LOCAL_STORAGE_OUTPUT,
   ASYNC_LOCAL_STORAGE_PROGRAM,
+  PROMPTS_PROGRAM,
 } from './fixtures/async-local-storage.ts';
 import {
   bootShell,
   expectTerminalContains,
   openShellTerminal,
+  runTerminalLine,
   runTerminalLineSettled,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
@@ -50,5 +52,15 @@ test.describe('packages on AsyncLocalStorage', () => {
     await run('node use.js', 120_000);
     for (const line of ASYNC_LOCAL_STORAGE_OUTPUT.trim().split('\n'))
       await expectTerminalContains(page, line, 10_000);
+
+    await run(write('ask.js', PROMPTS_PROGRAM));
+    await runTerminalLine(page, 'node ask.js');
+    await expectTerminalContains(page, '? name?', 60_000);
+    await page.keyboard.type('bob');
+    await page.keyboard.press('Enter');
+    await expectTerminalContains(page, '? color?', 10_000);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expectTerminalContains(page, 'ANSWERED bob blue kept', 10_000);
   });
 });

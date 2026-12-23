@@ -1,6 +1,6 @@
 // A set of Node's builtin modules, unedited, behind Node's builtin loader (ADR-0575 §1 pipeline,
 // first written for the stream core, PR #471; here shared). From the roots it takes:
-// - whole modules: the file unedited, as the body of Node's builtin wrapper `function (exports,
+// - whole modules: the file unedited but for the async context rewrite (`async-context.mjs`), as the body of Node's builtin wrapper `function (exports,
 //   require, module, process, internalBinding, primordials)`;
 // - selected modules: the top-level statements the others read (closure by name; `E()`
 //   registrations by error code), each unedited and in upstream order, under a narrowed
@@ -11,6 +11,7 @@
 // read against `expected` — a new upstream input is drift, not a silent gap.
 import { createRequire } from 'node:module';
 import { transform } from 'esbuild';
+import { carried } from './async-context.mjs';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
@@ -397,7 +398,7 @@ ${head}export default function ${factory}(${own ? '' : 'setPrimordials, '}setInt
     if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('${label}: no primordial ' + PRIMORDIALS[i]);
 ${guard}  const defs = {
     __proto__: null,
-${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
+${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${carried(text)}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
   };
   const cache = { __proto__: null };
   function load(id) {

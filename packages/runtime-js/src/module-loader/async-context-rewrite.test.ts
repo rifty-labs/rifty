@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withoutInsertions } from '../internal/async-context-text.ts';
-import { rewriteScript } from './async-context-rewrite.ts';
+import { rewriteScript } from './script-rewrite.ts';
 
 const FORMS: Record<string, string> = {
   await: 'async function f(a) { await a; await (a, 1); await/**/a }',
@@ -51,7 +51,7 @@ describe('the async context rewrite', () => {
       writable: false,
     });
     expect(rewriteScript('async (ª) => { await ª }').source).toContain(
-      'new(ªª.a)(await new(ªª.w)(',
+      'new(ªª?.a)(await new(ªª.w)(',
     );
   });
 });

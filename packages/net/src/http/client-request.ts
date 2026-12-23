@@ -202,6 +202,8 @@ export class ClientRequest extends EventEmitter {
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
+  /** Its response's events run in the async context the request was made in, whoever ends it. */
+  readonly #frame = asyncContext.c;
   /** Write callbacks the socket holds while it connects (`#connect`); `null` once connected. */
   #connectWrites: ((err?: Error) => void)[] | null = [];
   /** Node `outputSize`: what `outputData` held until `_flush`; the close's drop leaves it. */
@@ -716,7 +718,6 @@ export class ClientRequest extends EventEmitter {
   }
 
   async #dispatch(socket: ClientSocket): Promise<void> {
-    const frame = asyncContext.c;
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
@@ -752,11 +753,10 @@ export class ClientRequest extends EventEmitter {
       const failed = closedByPeer(err)
         ? () => deferTick(() => socket.peerEnded())
         : () => socket.destroy(systemCause(err) ?? (err as Error));
-      runInFrame(frame, failed, undefined, []);
+      runInFrame(this.#frame, failed, undefined, []);
       return;
     }
-    // Its events run in the async context the request was made in.
-    runInFrame(frame, this.#receive, this, [socket, result]);
+    runInFrame(this.#frame, this.#receive, this, [socket, result]);
   }
 
   #receive(socket: ClientSocket, result: TransportResult): void {

@@ -32,6 +32,18 @@ export default {
       console.log(await one('timeout', { agent: false, timeout: 1 }));
       console.log(await one('refused', { agent: undefined, port: 1 }));
       console.log(await one('destroyed', { agent: false }, true));
+      // The store is the request's own, whoever ends it, writes to it or frees its connection.
+      await S.run('request', () => new Promise((resolve) => {
+        const seen = {};
+        const at = (name) => { (seen[name] ??= new Set()).add(S.getStore()); };
+        const req = http.request({ host: '127.0.0.1', port, agent: false, method: 'POST' }, (res) => {
+          at('callback');
+          for (const e of ['data', 'end']) res.on(e, () => at('res ' + e));
+        });
+        for (const e of ['finish', 'response', 'close']) req.on(e, () => at(e));
+        req.on('close', () => { console.log('ended elsewhere:', Object.keys(seen).sort().map((k) => k + '=' + [...seen[k]]).join(' ')); resolve(); });
+        req.on('socket', () => S.run('writer', () => { req.write('x'); setTimeout(() => S.run('ender', () => req.end()), 20); }));
+      }));
       const got = await S.run('axios', async () => { const res = await new Promise((r) => http.get({ host: '127.0.0.1', port, agent }, r)); let n = 0; for await (const c of res) n += c.length; return n + ' ' + S.getStore(); });
       console.log(got, S.getStore());
       agent.destroy();

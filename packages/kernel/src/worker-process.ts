@@ -5,6 +5,7 @@
  */
 
 import { type Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
@@ -125,6 +126,8 @@ export function startWorkerProcess(
     signalCode: string | null = null;
     readonly ports = ports;
 
+    /** Output is read in the async context of the spawn. */
+    readonly #push = bindFrame((to: Readable, bytes: Uint8Array | null) => to.push(bytes));
     #stdoutReadable: Readable;
     #stderrReadable: Readable;
     #stdinWritable: Writable | null = null;
@@ -152,7 +155,7 @@ export function startWorkerProcess(
       const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
         this.#outputProjected = true;
         if (inherited) inherited.project(stream, bytes);
-        else (stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable).push(bytes);
+        else this.#push(stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable, bytes);
       };
       this.#outputReceiver = bindWorkerStdioOutputReceiver(
         { stdout: ports.stdout, stderr: ports.stderr },
@@ -279,8 +282,8 @@ export function startWorkerProcess(
     }
     /** Internal: push EOF on the read-side streams; called once on exit. */
     _signalEof(): void {
-      this.#stdoutReadable.push(null);
-      this.#stderrReadable.push(null);
+      this.#push(this.#stdoutReadable, null);
+      this.#push(this.#stderrReadable, null);
       if (this.#stdinWritable && !this.#stdinWritable._writableState.ending) {
         this.#stdinWritable.end();
       }
@@ -593,7 +596,7 @@ export function startWorkerProcess(
         if (this.#terminalDiagnostics.length) {
           for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
             if (inherited) inherited.project('stderr', diagnostic);
-            else this.#stderrReadable.push(diagnostic);
+            else this.#push(this.#stderrReadable, diagnostic);
           }
           queueMicrotask(finish);
           return;
