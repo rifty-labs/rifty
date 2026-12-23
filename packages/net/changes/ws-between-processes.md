@@ -1,0 +1,1 @@
+- `ws` clients reach a server in another process of the project (a forked worker, a second terminal command); before, the client got `ECONNREFUSED`. When either process ends or is killed, the other side's socket closes with 1006. An open client connection keeps its process running, as in Node.

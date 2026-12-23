@@ -4,7 +4,7 @@ import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 
 export interface WebSocketBridgeFrame {
-  type: 'open' | 'open-ack' | 'msg' | 'close';
+  type: 'open' | 'accept' | 'open-ack' | 'msg' | 'close';
   cid: string;
   data?: WsMessage;
   opcode?: number;
@@ -16,7 +16,7 @@ export interface WebSocketBridgeFrame {
   key?: string;
   protocols?: readonly string[];
   protocol?: string;
-  /** `open`: the client's realm (`realm-life.ts`). */
+  /** `open`, `accept` (the port's owner has the upgrade): the sender's realm (`realm-life.ts`). */
   realm?: string;
 }
 export interface WebSocketUpgradeSocketOptions {

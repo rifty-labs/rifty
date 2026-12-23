@@ -17,16 +17,16 @@ import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { DirectSocket, socketRefusal } from './client-socket.ts';
-import { transportDecodedHeaders } from './decoded-headers.ts';
-import { isLoopbackHost } from './loopback.ts';
-import { fetchHttp } from './registry-route.ts';
-import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
   isWebSocketUpgradeHeaders,
   openNativeWebSocketClientUpgrade,
   openWebSocketClientUpgrade,
-} from './server.ts';
+} from './client-upgrade.ts';
+import { transportDecodedHeaders } from './decoded-headers.ts';
+import { isLoopbackHost } from './loopback.ts';
+import { fetchHttp } from './registry-route.ts';
+import type { IncomingMessageFromFetch } from './request.ts';
 
 export { ClientRequest, transportDecodedHeaders };
 
@@ -131,7 +131,6 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
   }
   if (isWebSocketUpgradeHeaders(headers)) {
-    if (route.kind === 'refused') throw connRefusedError(route.address, route.port);
     const opts = {
       url: out.url,
       headers,
@@ -140,9 +139,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
       onFailure: (err: Error) => req.socket?.destroy(err),
     };
     const opened =
-      route.kind === 'local'
-        ? openWebSocketClientUpgrade({ ...opts, port: route.port })
-        : openNativeWebSocketClientUpgrade(opts);
+      route.kind === 'fetch'
+        ? openNativeWebSocketClientUpgrade(opts)
+        : openWebSocketClientUpgrade({ ...opts, address: '127.0.0.1', ...route });
     return { upgrade: opened };
   }
   if (out.body !== null && (out.method === 'GET' || out.method === 'HEAD')) {
