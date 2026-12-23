@@ -1,5 +1,13 @@
 import { syncChildCase } from '../../src/sync-child-case.ts';
 
+const OUTER = `try {
+  require('node:child_process').execSync('node -p "process.env.KEY" && node err.cjs && exit ' + process.argv[2],
+    { cwd: process.cwd(), stdio: 'pipe', env: { ...process.env, KEY: 'value' } });
+} catch (e) {
+  console.log(JSON.stringify([e.message, e.status, String(e.stdout), String(e.stderr)]));
+  process.exitCode = e.status;
+}`;
+
 /**
  * `spawnSync`, `execFileSync`, `execSync`: what each returns or throws, by option and by the way
  * the child ended. Real pids are not compared, only that there is one.
@@ -55,6 +63,10 @@ row('file-code', () => cp.execFileSync('node', ['-e', 'process.stderr.write("E")
 row('spawn-code', () => cp.spawnSync('node', ['-e', 'process.exit(3)']));
 row('spawn-signal', () => cp.spawnSync('node', ['-e', 'process.kill(process.pid,"SIGTERM");' + wait]));
 
+// Two levels, as jest's resolver gets its binding: a child on this process's own stdout runs a
+// command itself, reads why it failed and passes the code on.
+row('two-levels', () => cp.execFileSync('node', ['outer.cjs', '5'], { stdio: 'inherit' }));
+
 // One that never started.
 row('spawn-missing', () => cp.spawnSync('nope_x', ['a']));
 row('file-missing', () => cp.execFileSync('nope_x', ['a']));
@@ -81,8 +93,14 @@ row('empty-file', () => cp.spawnSync(''));
 row('nul-file', () => cp.spawnSync('a\\0b'));
 `,
   {
-    setup: { files: { 'sub/here.txt': 'in sub\n', 'err.cjs': "process.stderr.write('err\\n')" } },
+    setup: {
+      files: {
+        'sub/here.txt': 'in sub\n',
+        'err.cjs': "process.stderr.write('err\\n')",
+        'outer.cjs': OUTER,
+      },
+    },
     stderr: true,
-    expectedPhysicalWorkers: 17,
+    expectedPhysicalWorkers: 20,
   },
 );

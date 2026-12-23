@@ -1,0 +1,110 @@
+/** What packages do with the synchronous forms of `child_process`. */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const SYNC_FILES: Record<string, string> = {
+  'sub/note.txt': 'in sub\n',
+  'fail.cjs': `process.stdout.write('out'); process.stderr.write('why'); process.exitCode = 5;`,
+  // The same program again, one process deeper: its own parent then answers its calls.
+  'nested.cjs': `
+require('node:child_process')
+  .spawn(process.execPath, [process.argv[2]], { stdio: 'inherit' })
+  .on('close', (code) => { process.exitCode = code; });`,
+  'options.cjs': `
+const { execSync, execFileSync, spawnSync } = require('node:child_process');
+const show = (name, value) => console.log(name, JSON.stringify(value));
+const failure = (run) => {
+  try { return run(); } catch (e) {
+    return [e.message, e.status, e.signal, String(e.stdout), String(e.stderr)];
+  }
+};
+show('encoding', execSync('echo hi', { encoding: 'utf8' }));
+show('bytes', [...execSync('echo hi')]);
+show('input', execSync('cat', { input: 'typed', encoding: 'utf8' }));
+show('cwd', execSync('cat note.txt', { cwd: 'sub', encoding: 'utf8' }));
+show('env', execSync('echo $WHO', { env: { ...process.env, WHO: 'me' }, encoding: 'utf8' }));
+show('shell', spawnSync('echo a && echo b', { shell: true, encoding: 'utf8' }).stdout);
+show('ignore', execSync('echo hi', { stdio: 'ignore' }));
+show('exec-code', failure(() => execSync('node fail.cjs', { stdio: 'pipe' })));
+show('file-code', failure(() => execFileSync('node', ['fail.cjs'], { stdio: 'pipe' })));
+show('missing', spawnSync('no-such-program', ['x']).error.code);
+// jest's resolver: a child on this terminal runs a command of its own and reads why it failed.
+show('two-levels', failure(() => execFileSync('node', ['outer.cjs'], { stdio: 'inherit' })));`,
+  'outer.cjs': `
+try {
+  require('node:child_process').execSync('node fail.cjs', { stdio: 'pipe', env: process.env });
+} catch (e) {
+  console.log('outer', JSON.stringify([e.status, String(e.stdout), String(e.stderr)]));
+  process.exitCode = e.status;
+}`,
+  'release.cjs': `
+const { execSync, execFileSync, spawnSync } = require('node:child_process');
+const shell = require('shelljs');
+const show = (name, value) => console.log(name, JSON.stringify(value));
+Object.assign(process.env, {
+  GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid',
+  GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' });
+process.chdir('work');
+execSync('git init', { stdio: 'ignore' });
+show('ignored', execSync('git add a.txt', { stdio: 'ignore' }));
+execSync('git commit -m "first one"', { stdio: 'ignore' });
+const head = execSync('git rev-parse HEAD', { encoding: 'utf8' });
+show('head', /^[0-9a-f]{40}\\n$/.test(head));
+show('short', execSync('git rev-parse --short HEAD').toString().trim() === head.slice(0, 7));
+show('log', execFileSync('git', ['log', '--format=%s'], { encoding: 'utf8' }));
+const nope = spawnSync('git', ['rev-parse', '--verify', 'nope'], { encoding: 'utf8' });
+show('nope', [nope.status, nope.stdout, nope.stderr]);
+// husky's bin link runs spawnSync('git', ['config', 'core.hooksPath', ...]).
+show('husky', execSync('../node_modules/.bin/husky', { encoding: 'utf8' }));
+show('hooks', execSync('git config core.hooksPath', { encoding: 'utf8' }));
+// shelljs runs a node child synchronously, and that child runs the line.
+const asked = shell.exec('git rev-parse HEAD', { silent: true });
+show('shelljs', [asked.code, asked.stdout === head]);
+const failed = shell.exec('node ../fail.cjs', { silent: true });
+show('shelljs-code', [failed.code, failed.stdout, failed.stderr]);`,
+  'work/a.txt': 'a\n',
+  'ask.cjs': `
+process.stdout.write('name? ');
+process.stdin.once('data', (line) => { console.log('hello ' + String(line).trim()); process.exit(3); });`,
+  'asking.cjs': `
+const { execSync } = require('node:child_process');
+try { execSync('echo ready && node ask.cjs', { stdio: 'inherit' }); }
+catch (e) { console.log('status', e.status, String(e.stdout)); }`,
+  'hold.cjs': `console.log('holding'); setInterval(() => {}, 60_000);`,
+  'holding.cjs': `
+try { require('node:child_process').execSync('node hold.cjs', { stdio: 'inherit' }); }
+finally { console.log('resumed'); }`,
+};
+
+/** Live Node over the same files. */
+export function nodeSyncOutput(entry: string, prepare?: (dir: string) => void): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-sync-'));
+  try {
+    for (const [path, text] of Object.entries(SYNC_FILES)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    prepare?.(dir);
+    return execFileSync(process.execPath, [entry], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** `release.cjs` under Node 24.16.0 with git 2.53.0, husky 9.1.7, shelljs 0.10.0 (2026-12-23). */
+export const RELEASE_OUTPUT = String.raw`ignored null
+head true
+short true
+log "first one\n"
+nope [128,"","fatal: Needed a single revision\n"]
+husky ""
+hooks ".husky/_\n"
+shelljs [0,true]
+shelljs-code [5,"out","why"]
+`;

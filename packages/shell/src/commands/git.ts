@@ -51,6 +51,7 @@ import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-erro
 import { warnSkippedHooks } from './_git-hooks.ts';
 import { withRepoLock } from './_git-lock.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
+import { doRevParse } from './_git-rev-parse.ts';
 import { doSwitch } from './_git-switch.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
@@ -2515,6 +2516,7 @@ const REPO_VERBS = new Set([
   'fetch',
   'pull',
   'push',
+  'rev-parse',
 ]);
 
 async function cloneWorktreeIntents(
@@ -2889,14 +2891,12 @@ async function runGit(
   prepared?: PreparedGitInvocation,
 ): Promise<number> {
   if (ctx.signal?.aborted) return 130;
-
   const sub = args[0];
   const vfs = commandVfs(ctx);
   if (!vfs) {
     ctx.stderr.write('git: no filesystem\n');
     return 128;
   }
-
   // `init`/`clone` CREATE a repo → no repository-existence guard.
   if (sub === 'init') {
     if (hasEmptyInitDir(args)) {
@@ -2994,6 +2994,8 @@ async function runGit(
         return doApply(args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, vfs, root);
+      case 'rev-parse':
+        return doRevParse(g, args, ctx, root, vfs);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
