@@ -31,6 +31,7 @@ import {
   type FileDescriptor,
   RIGHTS_DIR_BASE,
   RIGHTS_FD_FILESTAT_SET_SIZE,
+  RIGHTS_FD_FILESTAT_SET_TIMES,
   RIGHTS_FD_READ,
   RIGHTS_FD_SEEK,
   RIGHTS_FD_WRITE,
@@ -345,7 +346,8 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;
       // stdio: no such right on a pipe (uvwasi).
-      return entry.path ? setTimes(entry.path, true, atim, mtim, fstFlags) : E_NOTCAPABLE;
+      if (!entry.path || !hasRight(entry, RIGHTS_FD_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
+      return setTimes(entry.path, true, atim, mtim, fstFlags);
     },
     fd_readdir: (fd: number, bufPtr: number, bufLen: number, cookie: bigint, bufUsed: number) => {
       const entry = ctx.fds.get(fd);

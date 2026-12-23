@@ -48,6 +48,7 @@ export const RIGHTS_FD_READ = 1n << 1n;
 export const RIGHTS_FD_SEEK = 1n << 2n;
 export const RIGHTS_FD_WRITE = 1n << 6n;
 export const RIGHTS_FD_FILESTAT_SET_SIZE = 1n << 22n;
+export const RIGHTS_FD_FILESTAT_SET_TIMES = 1n << 23n;
 
 /**
  * Default `fs_rights_base` for a newly-opened file fd when the caller passes
@@ -89,6 +90,7 @@ export const RIGHTS_DIR_BASE =
   /* path_filestat_set_size */ (1n << 19n) |
   /* path_filestat_set_times */ (1n << 20n) |
   /* fd_filestat_get */ (1n << 21n) |
+  /* fd_filestat_set_times */ (1n << 23n) |
   /* path_remove_directory */ (1n << 25n) |
   /* path_unlink_file */ (1n << 26n);
 

@@ -41,15 +41,19 @@ const c: ParityCase = {
     const FILESTAT_SET_TIMES = 1n << 23n;
     calls.path_open(3, 0, ...name('f'), 0, 2n | FILESTAT_SET_TIMES, 0n, 0, 9200);
     const fd = view.getUint32(9200, true);
+    calls.path_open(3, 0, ...name('f'), 0, 2n, 0n, 0, 9200);
+    const reader = view.getUint32(9200, true);
     for (const [row, on, flags] of [
       ['both', fd, ATIM | MTIM],
       ['mtim now', fd, MTIM_NOW],
       ['none', fd, 0],
+      ['without the right', reader, ATIM | MTIM],
+      ['a directory', 3, ATIM | MTIM],
       ['bad fd', 99, ATIM | MTIM],
       ['stdout', 1, ATIM | MTIM],
     ]) {
       reset();
-      console.log('fd', row, calls.fd_filestat_set_times(on, ns(5000), ns(6000), flags), JSON.stringify(shown('f')));
+      console.log('fd', row, calls.fd_filestat_set_times(on, ns(5000), ns(6000), flags), JSON.stringify(['f', '.'].map(shown)));
     }
   `,
 };
