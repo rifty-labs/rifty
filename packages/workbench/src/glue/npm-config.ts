@@ -1,9 +1,23 @@
 import type { Vfs } from '@riftydev/vfs';
 
-/** nopt's Boolean reading of a config string, which `.npmrc`, `npm_config_*` and `--x=y` share. */
+type Env = Readonly<Record<string, string>>;
+
+/** nopt's Boolean reading of a config string. */
 function npmBoolean(value: string): boolean {
   if (value === 'null' || value === 'false') return false;
   return Number.isNaN(Number(value)) || Number(value) !== 0;
+}
+
+/** @npmcli/config's reading of `.npmrc` and `npm_config_*`: only an empty text as written is true. */
+function configBoolean(text: string, env: Env): boolean {
+  const value = text.trim();
+  if (value === '') return true;
+  return npmBoolean(
+    value.replace(
+      /\$\{([^${}?]+)(\?)?\}/gu,
+      (reference, name: string, optional?: string) => env[name] ?? (optional ? '' : reference),
+    ),
+  );
 }
 
 /**
@@ -13,31 +27,28 @@ function npmBoolean(value: string): boolean {
  */
 export async function npmIgnoreScripts(
   vfs: Vfs,
-  { cwd, env = {} }: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> },
+  { cwd, env = {} }: { readonly cwd: string; readonly env?: Env },
   flag?: boolean,
 ): Promise<boolean> {
   if (flag !== undefined) return flag;
   for (const [name, value] of Object.entries(env)) {
-    if (/^npm_config_ignore[_-]scripts$/i.test(name) && value !== '') return npmBoolean(value);
+    if (/^npm_config_ignore[_-]scripts$/i.test(name) && value !== '')
+      return configBoolean(value, env);
   }
   const path = `${cwd}/.npmrc`;
   if (!(await vfs.exists(path))) return false;
   return npmrcBoolean(await vfs.readFileText(path), 'ignore-scripts', env);
 }
 
-/** One top-level key of an ini file, last one wins; a bare key and an empty value are true. */
-function npmrcBoolean(text: string, key: string, env: Readonly<Record<string, string>>): boolean {
+/** One top-level key of an ini file, last one wins. */
+function npmrcBoolean(text: string, key: string, env: Env): boolean {
   let result = false;
   for (const raw of text.split(/[\r\n]+/u)) {
     const line = raw.trim();
     if (line.startsWith('[')) break;
     const [name = '', ...rest] = line.split('=');
     if (iniText(name) !== key) continue;
-    const value = iniText(rest.join('=')).replace(
-      /\$\{([^}]+)\}/gu,
-      (reference, variable: string) => env[variable] ?? reference,
-    );
-    result = value === '' || npmBoolean(value);
+    result = configBoolean(iniText(rest.join('=')), env);
   }
   return result;
 }
@@ -69,7 +80,7 @@ export function takeIgnoreScripts(args: readonly string[]): {
       value = next;
       index += 1;
     }
-    ignoreScripts = (value === undefined || npmBoolean(value)) !== (flag[1] !== undefined);
+    ignoreScripts = (!value || npmBoolean(value)) !== (flag[1] !== undefined);
   }
   return { ignoreScripts, rest };
 }

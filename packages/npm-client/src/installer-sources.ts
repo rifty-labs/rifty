@@ -298,6 +298,9 @@ function createLockfileSource(
         integrity: entry.integrity,
         dependencies,
         bin: entry.bin,
+        ...(override?.source === 'baked' && installName !== effectiveName
+          ? { linksNoCommands: true as const }
+          : {}),
         peerDependencies,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
@@ -587,9 +590,10 @@ function createRegistrySource(
           shadowProjection === undefined
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
-        // At another package's name a substitute brings no launchers: bcrypt has none, bcryptjs does.
-        bin:
-          override?.source === 'baked' && installName !== effectiveName ? undefined : manifest.bin,
+        bin: manifest.bin,
+        ...(override?.source === 'baked' && installName !== effectiveName
+          ? { linksNoCommands: true as const }
+          : {}),
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies

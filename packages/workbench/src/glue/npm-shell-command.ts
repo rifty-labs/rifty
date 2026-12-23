@@ -414,6 +414,11 @@ async function runPackageScript(
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
   const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
+  // npm hands its flags to the scripts, whose own `npm run` reads them.
+  const scriptContext =
+    ignoreScripts === undefined
+      ? ctx
+      : { ...ctx, env: { ...ctx.env, npm_config_ignore_scripts: String(ignoreScripts) } };
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
@@ -422,7 +427,7 @@ async function runPackageScript(
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
     ctx.stdout.write(`> ${scriptCommand}\n`);
-    result = await deps.runScript(name, scriptCommand, ctx);
+    result = await deps.runScript(name, scriptCommand, scriptContext);
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;

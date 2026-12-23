@@ -434,7 +434,7 @@ export async function install(
           eddyFallbackCause ?? new Error(`Eddy acquisition failed: ${eddyFallbackReason}`),
           registryError,
         ],
-        'npm install failed after Eddy fallback',
+        `npm install failed after Eddy fallback: ${registryError.message}`,
       );
     }
     throw error;
@@ -505,9 +505,8 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   // Refuses BEFORE any mutation/linking/lock rewrite.
-  if (existingLockfile !== null)
-    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   if (fullLockfileReplay) {
+    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
       existingLockfile!,
       resolved.replayAccounting.reachedLockfilePaths,
