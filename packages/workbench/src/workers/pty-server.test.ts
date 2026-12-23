@@ -569,13 +569,6 @@ describe('pty-server', () => {
       rows: 24,
       isTTY: true,
     });
-    expect(
-      await settledOr(
-        firstRun.then(() => 'settled' as const),
-        'pending',
-      ),
-    ).toBe('pending');
-
     expect(out).toContainEqual(
       expect.objectContaining({
         type: 'pty:exit',
@@ -585,8 +578,12 @@ describe('pty-server', () => {
       }),
     );
 
+    const exits = () => out.flatMap((frame) => (frame.type === 'pty:exit' ? [frame.rid] : []));
+    expect(exits()).toEqual(['run-b']);
+
     gate.resolve();
     await firstRun;
+    expect(exits()).toEqual(['run-b', 'run-a']);
   });
 
   it('corrupt-input fault: duplicate active rid cannot emit a false exit for run A', async () => {
