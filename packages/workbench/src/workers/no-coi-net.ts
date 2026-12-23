@@ -24,13 +24,16 @@ export type NoCoiNet = typeof noCoiNet;
 async function startBin(
   input: Extract<ToolchainRequest, { op: 'start-bin' }>['input'],
   twinSubstitution: RunNodeEntryOptions['twinSubstitution'],
-  saveWrites: () => Promise<void>,
+  owner: {
+    onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
+    saveWrites(): Promise<void>;
+  },
 ) {
   // The exact bytes, as a project command's: the console fallback ends each write with a line.
   const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
   setDefaultProcessOutputSink((fd, bytes) => {
-    const type = fd === 1 ? 'stdout' : 'stderr';
-    self.postMessage({ type, chunk: decoders[type].decode(bytes, { stream: true }) });
+    const stream = fd === 1 ? 'stdout' : 'stderr';
+    owner.onOutput(decoders[stream].decode(bytes, { stream: true }), stream);
   });
   const started = await startResidentNodeEntry({
     vfs: syncMirror(),
@@ -39,7 +42,7 @@ async function startBin(
     args: input.args,
     requestedPort: input.port,
     twinSubstitution,
-    saveWrites,
+    saveWrites: owner.saveWrites,
   });
   serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
   return started;
