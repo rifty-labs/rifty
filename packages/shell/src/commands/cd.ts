@@ -1,5 +1,5 @@
 /**
- * `cd [-L|-P] [DIR|-]` — change the shell's cwd. No arg ⇒ `$HOME` (falls back to `/`).
+ * `cd [-L|-P] [DIR|-]` — change the shell's cwd. No arg ⇒ `$HOME`, exported or not; unset, bash refuses and dash stays.
  *
  * Factory closure: takes the (sub)shell `ctx` belongs to, without a reverse import. dash ignores operands after the first;
  * `bash` refuses them. Errors (missing / not-a-dir) exit 1.
@@ -17,6 +17,7 @@ import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
 export interface Cwd {
   move(path: string, ctx: CommandContext): void;
+  home(ctx: CommandContext): string | undefined;
   /** `$OLDPWD`. */
   previous(ctx: CommandContext): string | undefined;
 }
@@ -59,11 +60,11 @@ export const cd =
     }
     const back = args[0] === '-';
     const previous = back ? shell.previous(ctx) : undefined;
-    if (back && previous === undefined && bash) {
-      ctx.stderr.write('cd: OLDPWD not set\n');
-      return 1;
+    const target = back ? (previous ?? (bash ? undefined : ctx.cwd)) : (args[0] ?? shell.home(ctx));
+    if (target === undefined) {
+      if (bash) ctx.stderr.write(`cd: ${back ? 'OLDPWD' : 'HOME'} not set\n`);
+      return bash ? 1 : 0;
     }
-    const target = (back ? (previous ?? ctx.cwd) : args[0]) ?? ctx.env.HOME ?? '/';
     const fs = commandFileSystem(ctx);
     const failed = (error: VfsError): number => {
       ctx.stderr.write(`cd: ${bash ? `${target}: ${strerror(error)}` : `can't cd to ${target}`}\n`);

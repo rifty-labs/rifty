@@ -51,8 +51,8 @@ export interface Call {
   readonly args: readonly string[];
   readonly state: State;
   readonly fds: Fds;
-  /** The command's own assignments. */
-  readonly assigned: ReadonlyMap<string, string>;
+  /** The command's own assignments: a builtin's go with it, but those `export` takes out. */
+  readonly assigned: Map<string, string>;
   /** The shell's exported variables and `assigned`. */
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
@@ -317,7 +317,7 @@ export class Runner {
     } else if (command.kind === 'count') {
       const from = { state, fds: own, at: command.init.at };
       const value = async (expression: Word): Promise<bigint | undefined> => {
-        if (expression.parts.length > 0) return this.arithmetic(expression, from);
+        if (expression.raw.trim() !== '') return this.arithmetic(expression, from);
         await this.xtrace.line('(( 1 ))', from);
         return 1n;
       };
@@ -377,17 +377,17 @@ export class Runner {
           return true;
       return false;
     };
-    let ran = false;
+    // Of the last body run; `$?` in a pattern or a body is the last command's.
+    let result: ProcessExit = { code: 0, signal: null };
     let falls = false;
     for (const { patterns, body, end } of command.arms) {
       if (!falls && !(await matched(patterns))) continue;
-      ran ||= body.length > 0;
-      if (body.length === 0) state.status = 0;
       await this.list(body, state, fds, main);
-      if (end === ';;') return;
+      result = body.length > 0 ? state.exit : { code: 0, signal: null };
+      if (end === ';;') break;
       falls = end === ';&';
     }
-    if (!ran) state.status = 0;
+    state.exit = result;
   }
 
   /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
@@ -468,40 +468,37 @@ export class Runner {
       if (split)
         for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
       else fields.push(this.expansion.join(word, pieces, state, true));
-      // dash decides on the first field but `command`, however the words before it expanded.
-      const declares = this.bash ? fields[0] : fields.find((f) => f !== 'command');
+      // bash decides on the word as written, dash on the first field but `command`.
+      const declares = this.bash ? words[0]!.raw : fields.find((f) => f !== 'command');
       declaration = declares === 'export' || declares === 'local';
     }
-    // Each assignment sees the ones before it.
-    const scope = state.clone();
-    scope.inner = state.inner;
-    // `Y=${X:=1} cmd`: `X` stays.
-    scope.outer = state;
-    const assignments: [string, string][] = [];
+    const [name, ...args] = fields;
+    // Each assignment sees the ones before it, a program in it too; a command's stay with it.
+    const names = new Set<string>();
+    const scope = name === undefined ? state : state.clone();
+    if (scope !== state) {
+      scope.inner = state.inner;
+      scope.outer = { state, own: names };
+    }
     for (const word of command.assignments) {
-      const [, name, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+      const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
       const read = this.expansion.read(word, { ...from, state: scope });
       const pieces = read instanceof Promise ? await read : read;
       const value = this.expansion.join(word, pieces, scope, true);
-      const pair: [string, string] = [
-        name!,
-        (append ? (scope.vars.get(name!) ?? '') : '') + value.slice(value.indexOf('=') + 1),
-      ];
-      scope.vars.set(...pair);
-      assignments.push(pair);
+      names.add(key!);
+      if (scope !== state) scope.exported.add(key!);
+      const before = append ? (scope.vars.get(key!) ?? '') : '';
+      const added = value.slice(value.indexOf('=') + 1);
+      scope.assign(key!, before + added);
       if (!this.bash || !state.xtrace) continue;
-      const alone = append && fields.length === 0;
-      await this.xtrace.line(
-        alone
-          ? quoteAssignment(`${name}+`, value.slice(value.indexOf('=') + 1))
-          : quoteAssignment(...pair),
-        from,
-      );
+      const alone = append && name === undefined;
+      const traced = alone
+        ? quoteAssignment(`${key}+`, added)
+        : quoteAssignment(key!, before + added);
+      await this.xtrace.line(traced, from);
     }
-    const keep = (): void => {
-      for (const [name, value] of assignments) state.assign(name, value);
-    };
-    const [name, ...args] = fields;
+    // A later one can have changed it: `x=1 y=$((x += 1))`.
+    const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
     const called = name === undefined ? undefined : state.functions.get(name);
     const special = name !== undefined && !called && this.host.special(name);
     if (name !== undefined && !called) {
@@ -515,22 +512,18 @@ export class Runner {
     }
     if (state.xtrace) await this.xtrace.command(fields, assignments, from);
     // In bash a special builtin's assignments are its own; in dash they stay.
-    if (name === undefined || (special && !this.bash)) keep();
+    if (special && !this.bash) for (const pair of assignments) state.assign(...pair);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
     const assigned = new Map(assignments);
     const callOn = (on: Fds): Call => {
       const report = (message: string): void => this.report(on, at, message);
-      const text = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
-      const evaluate = this.bash
-        ? (source: Source): Promise<void> => state.assigning(assignments, () => text(source))
-        : text;
+      const evaluate = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
       return { name: name!, args, state, fds: on, assigned, env, search, report, evaluate };
     };
-    // Behind a host guard; under `set -u` the text can end the line, the file opened.
     const input =
-      name !== undefined && !called && this.host.guard && !state.nounset
-        ? loneOutput(command.redirects, name, args)
+      name !== undefined && !called && this.host.guard
+        ? loneOutput(command.redirects, name, args, state.nounset)
         : undefined;
     const whole = input && (await this.whole(input, state, callOn, at));
     let redirected: Fds;

@@ -8,7 +8,7 @@ import type { ProcessExit } from './types.ts';
 export class Exit {
   constructor(
     readonly code: number,
-    /** False: only the line ends, an interactive shell goes on. */
+    /** False: an error; only the line ends, an interactive shell goes on. */
     readonly ends = true,
   ) {}
 }
@@ -64,8 +64,8 @@ export class State {
   depth = 0;
   /** A subshell, not the shell itself. */
   inner = false;
-  /** The shell whose assignment is being read: what `${x:=…}` and `$((x = …))` set there stays. */
-  outer?: State;
+  /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there, but for the names assigned (`own`). */
+  outer?: { readonly state: State; readonly own: ReadonlySet<string> };
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
@@ -93,7 +93,7 @@ export class State {
   }
 
   assign(name: string, value: string): void {
-    this.outer?.assign(name, value);
+    if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value);
     this.vars.set(name, value);
     if (this.allexport) this.exported.add(name);
   }
@@ -113,35 +113,31 @@ export class State {
     return true;
   }
 
-  /** `X=1 f`: the assignments hold, exported, until `run` ended; `saved` returns to what it was. */
-  private async scoped(
-    assigned: Iterable<readonly [string, string]>,
-    run: () => Promise<void>,
-    saved: Saved,
-  ): Promise<void> {
+  private hold(assigned: ReadonlyMap<string, string>, saved: Saved): void {
     for (const [name, value] of assigned) {
       this.save(saved, name);
       this.vars.set(name, value);
       this.exported.add(name);
     }
-    try {
-      await run();
-    } finally {
-      for (const [name, { value, exported }] of saved) {
-        if (value === undefined) this.vars.delete(name);
-        else this.vars.set(name, value);
-        if (exported) this.exported.add(name);
-        else this.exported.delete(name);
-      }
+  }
+
+  private restore(saved: Saved): void {
+    for (const [name, { value, exported }] of saved) {
+      if (value === undefined) this.vars.delete(name);
+      else this.vars.set(name, value);
+      if (exported) this.exported.add(name);
+      else this.exported.delete(name);
     }
   }
 
-  /** bash's `X=1 eval …`, `X=1 . file`. */
-  assigning(
-    assigned: Iterable<readonly [string, string]>,
-    run: () => Promise<void>,
-  ): Promise<void> {
-    return this.scoped(assigned, run, new Map());
+  /**
+   * A builtin's own assignments, in force and exported until the returned call takes them back; a
+   * name gone from `assigned` by then stays.
+   */
+  lend(assigned: ReadonlyMap<string, string>): () => void {
+    const saved: Saved = new Map();
+    this.hold(assigned, saved);
+    return () => this.restore(new Map([...saved].filter(([name]) => assigned.has(name))));
   }
 
   /** `local -`: the options too. */
@@ -157,15 +153,17 @@ export class State {
   /** A function's call. */
   async call(
     params: readonly string[],
-    assigned: Iterable<readonly [string, string]>,
+    assigned: ReadonlyMap<string, string>,
     run: () => Promise<void>,
   ): Promise<void> {
     const { params: outer, loops, frame } = this;
     const own: Frame = { locals: new Map() };
     Object.assign(this, { params, loops: 0, frame: own });
+    this.hold(assigned, own.locals);
     try {
-      await this.scoped(assigned, async () => void (await this.returning(run)), own.locals);
+      await this.returning(run);
     } finally {
+      this.restore(own.locals);
       Object.assign(this, { params: outer, loops, frame }, own.options);
     }
   }

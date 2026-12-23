@@ -90,9 +90,9 @@ printf 'break\n' > e.sh; for i in 1 2; do . ./e.sh; echo $i; done; echo end $i
 printf 'exit 5\n' > e.sh; . ./e.sh; echo no
 printf 'echo x\nfalse\n' > e.sh; set -e; . ./e.sh; echo no
 : > e.sh; false; . ./e.sh; echo $?
-mkdir d; echo 'echo in d' > d/e.sh; PATH=./d:$PATH; . e.sh; echo $?
+echo 'echo in d' > d/e.sh; PATH=./d:$PATH; . e.sh; echo $?
 . /dev/stdin <<EOF⏎echo "std $HOME"⏎EOF
-mkdir d; cd d; cd - > /dev/null; cd -P d; cd ..; cd nope; echo $?; command -p echo a
+cd d; cd - > /dev/null; cd -P d; cd ..; cd nope; echo $?; command -p echo a
 set -x; echo a > /dev/null; X=1; ls nope 2>/dev/null; > o; { set +x; } 2>/dev/null; echo b
 set -x; f() { echo "$1"; }; f q; unset -f f; cd /; exit 3
 set -x; if true; then echo y; fi; while false; do :; done; ! true; true && false || :
@@ -121,7 +121,7 @@ X=1 eval 'X=2; Y=$X; env | grep ^X='; echo "[$X][$Y]"
 eval -- 'echo a'; eval -x 'echo a'; echo $?
 f() { local a=1; }; command -v . eval return local shift source f
 printf 'echo "$1 $#"; shift\n' > e.sh; set -- p q; . ./e.sh z; echo "$1 $#"; X=1 source ./e.sh; echo "[$X]"
-. ./nope.sh; echo $?; . nope.sh; echo $?; mkdir d; . ./d; echo $?; . ''; echo $?
+. ./nope.sh; echo $?; . nope.sh; echo $?; . ./d; echo $?; . ''; echo $?
 printf 'echo a\n\necho z > nodir/x\necho $NOPE\n' > e.sh; set -u; . ./e.sh; echo no
 printf 'f() { echo ${1?gone}; }\n' > e.sh; . ./e.sh; f
 echo 'echo e' > e.sh; source e.sh; source /dev/stdin <<< 'echo std'
@@ -147,7 +147,7 @@ for i in 1 2; do f() { break; }; f; echo $i; done
 f() { echo x; }; unset f; f; f() echo hi; f
 f() { X=1 return 5; }; f; echo "$? [$X]"; X=2 eval 'echo $X'; echo "[$X]"
 command shift 5; echo $?; command . ./nope.sh; echo $?; . ./nope.sh; echo no
-mkdir d; . ./d; echo $?; .; echo $?; command -v source; echo $?
+. ./d; echo $?; .; echo $?; command -v source; echo $?
 printf 'set -- $1 z\n' > e.sh; set -- p; . ./e.sh q; echo "$1 $2"
 printf 'echo a\n\necho z > nodir/x\n: > nodir/x\n' > e.sh; . ./e.sh; echo no
 echo a⏎eval '⏎export 1a'; echo no

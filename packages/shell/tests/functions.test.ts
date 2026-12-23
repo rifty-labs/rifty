@@ -42,6 +42,29 @@ describe('a terminal keeps functions', () => {
     expect((await sh.run('echo $a $#')).stdout).toBe('out 0\n');
   });
 
+  it.each(['. /dev/stdin', 'eval "a=in; . /dev/stdin"'])(
+    'Ctrl+C ends %j that waits for the terminal, and takes back its own assignment',
+    async (line) => {
+      const { sh } = shell();
+      let reading!: () => void;
+      const asked = new Promise<void>((resolve) => {
+        reading = resolve;
+      });
+      const read = (signal?: AbortSignal) =>
+        new Promise<null>((resolve) => {
+          signal?.addEventListener('abort', () => resolve(null));
+          reading();
+        });
+      await sh.run('a=out');
+      const abort = new AbortController();
+      const run = sh.run(`a=own ${line}; echo late`, { stdin: { read }, signal: abort.signal });
+      await asked;
+      abort.abort();
+      expect(await run).toMatchObject({ exitCode: 130, stdout: '' });
+      expect((await sh.run('echo $a')).stdout).toBe('out\n');
+    },
+  );
+
   it('Ctrl+C ends one that never returns', async () => {
     const { sh } = shell();
     await sh.run('f() { while :; do g; done; }; g() { :; }');

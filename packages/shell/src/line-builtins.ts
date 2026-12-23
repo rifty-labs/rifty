@@ -35,6 +35,8 @@ export interface BuiltinHost {
   readonly bash: boolean;
   readonly fs: FsSync;
   readonly signal: AbortSignal;
+  /** Ctrl+C ends the wait, and the line. */
+  wait<T>(work: Promise<T>): Promise<T>;
   /** Runs `command`'s operand. */
   run(call: Call): Promise<ShellCommandResult>;
   /** What `command -v` prints for a name that runs. */
@@ -97,11 +99,14 @@ const exportCommand: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
-    const value = equals < 0 ? assigned.get(name) : operand.slice(equals + 1);
-    if (value !== undefined)
-      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + value);
+    if (equals >= 0)
+      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + operand.slice(equals + 1));
     if (parsed.flags.has('n')) state.exported.delete(name);
-    else state.exported.add(name);
+    else {
+      state.exported.add(name);
+      // bash: `X=1 export X` keeps it.
+      if (bash) assigned.delete(name);
+    }
   }
   return status;
 };
@@ -183,7 +188,8 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
       `exit: ${n === undefined ? `${word}: numeric argument required` : 'too many arguments'}`,
     );
   // 5.3 goes on after a wrong number; 5.2 and dash end, as the line asks.
-  throw new Exit(n === undefined ? 2 : more === undefined ? Number(BigInt.asUintN(8, n)) : 1);
+  if (n === undefined) throw new Exit(2);
+  throw more === undefined ? new Exit(Number(BigInt.asUintN(8, n))) : new Exit(1, false);
 };
 
 /** The one number `return` and `shift` take; none: `otherwise`. */
@@ -293,7 +299,7 @@ async function runText(call: Call, bash: boolean, source: Source): Promise<Shell
 }
 
 /** `.`, bash's `source`. */
-const source: Builtin = async (call, { bash, fs }) => {
+const source: Builtin = async (call, { bash, fs, wait }) => {
   const { name, state, fds, search, report } = call;
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
@@ -324,7 +330,8 @@ const source: Builtin = async (call, { bash, fs }) => {
   try {
     const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    for (let chunk = await reader?.read(); chunk; chunk = await reader?.read())
+    const next = async () => reader && wait(reader.read());
+    for (let chunk = await next(); chunk; chunk = await next())
       text += decoder.decode(chunk, { stream: true });
     text += decoder.decode();
   } catch (error) {
@@ -378,11 +385,11 @@ const jump =
     throw new Jump('break', state.loops);
   };
 
-const read: Builtin = async (call, { bash, signal }) => {
+const read: Builtin = async (call, { bash, signal, wait }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   const { flags, rest } = parsed;
-  const { state, assigned, fds, report } = call;
+  const { state, fds, report } = call;
   if (!bash && rest.length === 0) {
     report('read: arg count');
     return 2;
@@ -393,8 +400,8 @@ const read: Builtin = async (call, { bash, signal }) => {
   const raw = flags.has('r');
   const delimiter = flags.has('d') ? (flags.get('d')!.codePointAt(0) ?? 0) : 10;
   if (delimiter > 127) throw new NotImplementedError('shell.read', '-d with a non-ASCII delimiter');
-  const { text, ended } = await readRecord(input?.reader, delimiter, raw, signal);
-  const ifs = assigned.get('IFS') ?? state.vars.get('IFS') ?? ' \t\n';
+  const { text, ended } = await wait(readRecord(input?.reader, delimiter, raw, signal));
+  const ifs = state.vars.get('IFS') ?? ' \t\n';
   // Without a name bash keeps the line whole.
   const names = rest.length > 0 ? rest : ['REPLY'];
   const values: readonly string[] =

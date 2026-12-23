@@ -80,4 +80,21 @@ describe('Shell — multi-line input', () => {
   ])('a heredoc typed line by line is whole at its delimiter: %j', (line, state) => {
     expect(validateShellInput(line)).toBe(state);
   });
+
+  it.each(['echo $((1 + (2 * 3))', '((1 + (2 * 3))', 'echo $((1 + 1)', "echo $((echo ')'"])(
+    'Enter before the last `)` asks for more: %s',
+    (line) => {
+      expect(validateShellInput(line)).toBe('incomplete');
+    },
+  );
+
+  it.each(['${#a[@]}', '${#a[0]}', '$((a[1] + 1))', '$((a[1]=2))'])(
+    'an array is refused before anything runs: %s',
+    async (word) => {
+      const fileSystem = new MemoryFsSync();
+      const shell = new Shell({ cwd: '/', fileSystem });
+      await expect(shell.run(`echo a > ran; echo ${word}`)).rejects.toThrow('shell.array');
+      expect(fileSystem.existsSync('/ran')).toBe(false);
+    },
+  );
 });

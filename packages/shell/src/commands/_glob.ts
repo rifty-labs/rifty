@@ -31,10 +31,23 @@ export interface PatternOptions {
  * Translate a pattern into RegExp source (flag `u`). `*`, `?`, `[…]` (`!`/`^` negate when
  * unquoted). An unterminated `[` is literal. Quoted characters are always literal; an
  * unquoted `\` escapes the next char literally.
+ *
+ * What stands between two `*` is taken where it first occurs and never tried again (a lookahead
+ * is atomic): every `*` that could give back would multiply the time.
  */
 export function patternSource(pattern: string, options: PatternOptions): string {
   const any = options.path ? '[^/]' : '[^]';
   let src = '';
+  /** What stands before each `*`. */
+  const before: string[] = [];
+  const whole = (last: string): string => {
+    if (before.length === 0) return last;
+    const [first, ...middle] = before;
+    const taken = middle
+      .filter((text) => text !== '')
+      .map((text, k) => `(?=(?<m${k}>${any}*?${text}))\\k<m${k}>`);
+    return `${first}${taken.join('')}${any}*${options.lazy ? '?' : ''}${last}`;
+  };
   let i = 0;
   const n = pattern.length;
   while (i < n) {
@@ -42,14 +55,15 @@ export function patternSource(pattern: string, options: PatternOptions): string 
     if (c === '\\') {
       const nextCp = pattern.codePointAt(i + 1);
       // A dangling pattern escape (from an unquoted expansion) names no file; in a text it is itself.
-      if (nextCp === undefined) return options.path ? '(?!)' : `${src}\\\\`;
+      if (nextCp === undefined) return options.path ? '(?!)' : whole(`${src}\\\\`);
       const next = String.fromCodePoint(nextCp);
       src += escapeRegExp(next);
       i += 1 + next.length;
       continue;
     }
     if (c === '*') {
-      src += `${any}*${options.lazy ? '?' : ''}`;
+      before.push(src);
+      src = '';
       i++;
       continue;
     }
@@ -72,23 +86,25 @@ export function patternSource(pattern: string, options: PatternOptions): string 
     src += escapeRegExp(c);
     i++;
   }
-  return src;
+  return whole(src);
 }
 
 /** `[:name:]` inside a bracket expression. */
 const CLASS = /\[:([a-z]+):\]/uy;
+/** Not the no-break ones. */
+const SPACES = '\\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000';
 const CLASSES: Readonly<Record<string, readonly [ascii: string, unicode: string]>> = {
   alpha: ['a-zA-Z', '\\p{L}'],
   digit: ['0-9', '0-9'],
-  alnum: ['a-zA-Z0-9', '\\p{L}0-9'],
+  alnum: ['a-zA-Z0-9', '\\p{L}\\p{Nd}\\p{Nl}'],
   upper: ['A-Z', '\\p{Lu}'],
   lower: ['a-z', '\\p{Ll}'],
-  space: [' \\t\\n\\v\\f\\r', ' \\t\\n\\v\\f\\r'],
-  blank: [' \\t', ' \\t'],
-  punct: ['!-\\/:-@\\[-`\\{-~', '!-\\/:-@\\[-`\\{-~\\p{P}'],
+  space: [' \\t\\n\\v\\f\\r', ` \\t\\n\\v\\f\\r${SPACES}`],
+  blank: [' \\t', ` \\t${SPACES}`],
+  punct: ['!-\\/:-@\\[-`\\{-~', '!-\\/:-@\\[-`\\{-~\\p{P}\\p{S}\\p{M}\\p{No}'],
   cntrl: ['\\0-\\x1f\\x7f', '\\0-\\x1f\\x7f'],
-  graph: ['!-~', '!-~\\p{L}\\p{P}\\p{S}'],
-  print: [' -~', ' -~\\p{L}\\p{P}\\p{S}'],
+  graph: ['!-~', '!-~\\p{L}\\p{N}\\p{P}\\p{S}\\p{M}'],
+  print: [' -~', ` -~\\p{L}\\p{N}\\p{P}\\p{S}\\p{M}${SPACES}`],
   xdigit: ['0-9a-fA-F', '0-9a-fA-F'],
 };
 function classAt(pattern: string, at: number): { name: string; length: number } | undefined {

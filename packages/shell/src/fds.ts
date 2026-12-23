@@ -245,13 +245,15 @@ export class Display {
 }
 
 /** Read twice, a word is the same and changes nothing. */
-const repeatable = (word: Word): boolean =>
+const repeatable = (word: Word, nounset: boolean): boolean =>
   word.parts.every((part) => {
     if (part.kind !== 'parameter') return part.kind === 'literal';
     const { op } = part;
+    if (op?.kind === 'default') return '-+'.includes(op.test) && repeatable(op.word, nounset);
+    // Under `set -u` it can end the line, the file opened.
+    if (nounset) return false;
     if (op === undefined || op.kind === 'length') return true;
-    if (op.kind === 'default') return '-+'.includes(op.test) && repeatable(op.word);
-    return op.kind === 'trim' && repeatable(op.pattern);
+    return op.kind === 'trim' && repeatable(op.pattern, nounset);
   });
 /** They print their words. */
 const PRINTS = new Set(['echo', 'printf']);
@@ -264,12 +266,13 @@ export function loneOutput(
   redirects: readonly Redirect[],
   name: string,
   args: readonly string[],
+  nounset: boolean,
 ): readonly Redirect[] | undefined {
   const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
   const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
   if (output?.fd !== 1 || (output.op !== '>' && output.op !== '>|')) return undefined;
   if (others.length > 0 || input.length > 1) return undefined;
-  if (!redirects.every(({ target }) => repeatable(target))) return undefined;
+  if (!redirects.every(({ target }) => repeatable(target, nounset))) return undefined;
   const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
   return reads ? undefined : input;
 }

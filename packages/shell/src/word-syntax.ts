@@ -110,6 +110,7 @@ export abstract class WordSyntax {
     const plain =
       inside?.kind === 'body' || (inside?.kind === 'arithmetic' && this.dialect !== 'bash');
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
+    const sums = inside?.kind === 'arithmetic';
     let inner = false;
     let level = 0;
     let opening = at;
@@ -141,10 +142,11 @@ export abstract class WordSyntax {
           opening = start;
           quotedStart = parts.length;
         } else if (parts.length === quotedStart) literal('', true);
-      } else if (!double && c === "'") {
+      } else if (c === "'" && (!double || (sums && !inner && this.dialect === 'bash'))) {
         const end = this.source.indexOf("'", this.i);
         if (end < 0) this.unterminated('unterminated single quote', "'", start);
-        literal(this.source.slice(this.i, end), true);
+        // No quote to an expression, but bash looks for its end past them.
+        literal(double ? this.source.slice(start, end + 1) : this.source.slice(this.i, end), true);
         this.i = end + 1;
       } else if (c === '\\') {
         const next = this.char;
@@ -176,7 +178,7 @@ export abstract class WordSyntax {
         if (part) parts.push(part);
         else literal(c, double);
       } else {
-        if (inside?.kind === 'arithmetic') level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        if (sums && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
         literal(c, double);
       }
     }
@@ -192,12 +194,17 @@ export abstract class WordSyntax {
     if (!this.char) this.unterminated('missing ))', ')', start);
     if (this.source[++this.i] === ')') {
       this.i++;
+      const element = (part: Part): boolean =>
+        part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
+      if (this.dialect === 'bash' && expression.parts.some(element))
+        this.gap('array', this.source.slice(start, this.i), start);
       return expression;
     }
     if (this.dialect !== 'bash')
       throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
         "shell: syntax error: Missing '))'",
       );
+    if (!this.char) this.unterminated('missing ))', ')', start);
     this.i = from;
     return undefined;
   }
@@ -248,6 +255,7 @@ export abstract class WordSyntax {
   private braced(start: number, quoted: boolean): Part {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
+    if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
     const length = /^#(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])\}/u.test(rest);
     if (length) this.i++;
     const name = NAME.exec(this.source.slice(this.i))?.[0] ?? '';
@@ -283,6 +291,7 @@ export abstract class WordSyntax {
     if (!token || (this.dialect !== 'bash' && !/[-=?+#%]/u.test(token))) return null;
     if (this.dialect !== 'bash' && token.startsWith('/')) return null;
     this.i += token.length;
+    if (token === ':' && this.char === '}') return null;
     const operand = (stops = '}', slash = false): Word =>
       this.word({ kind: 'operand', quoted: false, stops, slash });
     switch (token[0]) {

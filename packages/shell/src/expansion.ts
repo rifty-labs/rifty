@@ -161,9 +161,14 @@ export class Expansion {
     const value = list ? undefined : this.value(name, state);
     if (op?.kind === 'default') {
       const text = list ? list.join(' ') : value;
-      const has = (list ? list.length > 0 : value !== undefined) && !(op.empty && text === '');
+      // dash: `$@` is set without parameters too.
+      const set = list ? !this.bash || list.length > 0 : value !== undefined;
+      const has = set && !(op.empty && text === '');
       if (has !== (op.test === '+')) {
-        if (op.test === '+') return [{ quoted, text: '' }];
+        if (op.test === '+')
+          return [
+            list && this.bash ? { quoted, list: [], star: name === '*' } : { quoted, text: '' },
+          ];
         return [list ? { quoted, list, star: name === '*' } : { quoted, text: value! }];
       }
       if (op.test === '-' || op.test === '+') return yield* this.operand(op.word, quoted, from);
@@ -177,6 +182,8 @@ export class Expansion {
       const length = this.bash ? [...text].length : new TextEncoder().encode(text).length;
       return [{ quoted, text: String(length) }];
     }
+    // Nothing to edit: the operands are not read.
+    if (op && !list && value === undefined) return [{ quoted, text: '' }];
     if (op?.kind === 'substring') {
       const all = list ? [this.host.name, ...list] : [...(value ?? '')];
       const cut = yield* this.slice(all, op, list !== undefined, from);
@@ -242,16 +249,12 @@ export class Expansion {
     const clamp = (n: bigint): number => Number(n > 2n ** 31n ? 2n ** 31n : n);
     const given = clamp(yield* this.number(offset, from));
     const start = given < 0 ? all.length + given : given;
-    if (length === undefined) return start < 0 ? [] : all.slice(start);
-    const count = clamp(yield* this.number(length, from));
     if (start < 0 || start > all.length) return [];
+    if (length === undefined) return all.slice(start);
+    const count = clamp(yield* this.number(length, from));
     const end = count < 0 ? all.length + count : start + count;
     if (count < 0 && (list || end < start))
-      this.host.fail(
-        `${this.join(length, yield* this.pieces(length, from), from.state)}: substring expression < 0`,
-        1,
-        from,
-      );
+      this.host.fail(`${length.raw}: substring expression < 0`, 1, from);
     return all.slice(start, end);
   }
 
@@ -272,7 +275,7 @@ export class Expansion {
       };
       return (text) => [...text].map((c, i) => (i === 0 || op.all ? change(c) : c)).join('');
     }
-    const by = op.by ? yield* this.pieces(op.by, from) : [];
+    const by = op.by ? yield* this.operand(op.by, false, from) : [];
     // bash 5.2: an unquoted `&` is what matched.
     const replacement = (match: string): string =>
       by
@@ -391,9 +394,11 @@ export class Expansion {
           unquoted(piece.list.join(separator));
           continue;
         }
+        // One text: dash joins `$@` as `$*`.
+        const joint = piece.star || !this.bash ? (separator ?? '') : ' ';
         for (const [i, param] of piece.list.entries()) {
           if (i > 0) {
-            if (!split) plain(' ');
+            if (!split) plain(joint);
             else {
               if (whole) kept = true;
               end();
