@@ -273,25 +273,27 @@ describe('ESM transform store faults (ADR-0631; fault-classes.md)', () => {
       ESM_STORE_PUT,
       encodeEsmStorePut(key, new TextDecoder().decode(first.store.read(key))),
     );
-    // Dead while writing: the request never leaves WRITING.
+    // Dead while writing: half a frame, the request never leaves WRITING.
     const o = owner();
     const dead = createSabRing();
     o.dispatcher.attach(dead.ring);
     const words = new Int32Array(dead.sab);
-    expect(Atomics.compareExchange(words, dead.ring.header.REQ_STATE >> 2, 0, 3)).toBe(0);
+    const state = dead.ring.header.REQ_STATE >> 2;
+    expect(Atomics.compareExchange(words, state, 0, 3)).toBe(0);
     new Uint8Array(dead.sab).set(
       frame.subarray(0, frame.length >> 1),
       dead.ring.header.REQ_PAYLOAD_OFFSET,
     );
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    o.dispatcher.detach(dead.ring);
-    expect(o.store.bytes).toBe(0);
-    // Published, then dead before its reply: the owner takes the whole frame.
+    // Published, then dead before reading its reply: the owner takes the whole frame.
     const late = createSabRing();
     o.dispatcher.attach(late.ring);
     late.ring.writeRequest(frame);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await late.ring.waitReplyAsync(10_000);
+    expect(Atomics.load(words, state)).toBe(3);
+    o.dispatcher.detach(dead.ring);
     o.dispatcher.detach(late.ring);
+    // One admit, the whole record: the torn half was never read.
+    expect(o.counts.admits).toBe(1);
     expect(o.store.read(key)).toEqual(first.store.read(key));
     expect(await o.child(data)).toEqual(await child(data));
     expect(o.counts).toMatchObject({ hits: 1, admits: 1 });
