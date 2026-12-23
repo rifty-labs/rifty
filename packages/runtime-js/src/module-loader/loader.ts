@@ -342,9 +342,11 @@ function createModuleLoaderCore(
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
     const text = source ?? resolved.source;
-    // The read of a file this handler owns has looked for ES module syntax: no second parse.
-    detected = viaJsHook(filename) ? { ...resolved, source: text } : undefined;
-    module._compile(text, filename, formatOf(resolved));
+    const format = formatOf(resolved);
+    // The read has looked for ES module syntax where nothing names the format: no second parse.
+    const looked = format === undefined && viaJsHook(filename);
+    detected = looked ? { ...resolved, source: text } : undefined;
+    module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     module.exports = jsonParsePrimordial(consumePendingResolved(filename).source) as Record<

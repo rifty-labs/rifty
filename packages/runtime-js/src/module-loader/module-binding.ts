@@ -112,7 +112,8 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         this.exports = requireEsm(esm, { ...seams.deps() });
         return undefined;
       }
-      return compileCjsSource(this as CjsModule, content, filename, seams.deps());
+      const script = content.replace(/^#!.*/, '');
+      return compileCjsSource(this as CjsModule, script, filename, seams.deps());
     },
     importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,

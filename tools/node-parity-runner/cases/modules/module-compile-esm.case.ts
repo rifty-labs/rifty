@@ -20,6 +20,11 @@ const c: ParityCase = {
       'plain/as-is.ts': 'export const v = 1;',
       'plain/imported.js': "module.exports = 'imported';",
       'plain/late.js': "module.exports = 'late';",
+      'module/cjs.js': "module.exports = 'cjs text';",
+      'plain/throws.ts': '1;',
+      'plain/cycle.js': '1;',
+      'plain/back.cjs':
+        "try { require('./cycle.js'); exports.code = 'none'; } catch (e) { exports.code = e.code; }",
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -50,6 +55,7 @@ const c: ParityCase = {
     row('format commonjs, esm text', Array.isArray(compile('ce.js', 'export const v = 1;', 'commonjs')));
     row('no known format', [compile('fn.js', 'exports.v = 1;', null), compile('fj.js', 'exports.v = 1;', 'json')]);
     row('commonjs', compile('cc.js', "exports.v = typeof module; return 'returned';"));
+    row('hashbang', [compile('h.js', '#!/usr/bin/env node\\nexports.v = 1;').exports, compile('hc.js', '#!x', 'commonjs').exports, Array.isArray(compile('hb.js', '\uFEFF#!x\\nexports.v = 1;'))]);
     row('module.exports name', compile('me.js', "const f = { own: true }; export { f as 'module.exports' }; export default 1;").exports);
     row('top-level await', compile('tla.js', 'export const v = await 1;')[1]);
     row('throws', compile('t.js', "export const v = 1; throw new RangeError('from the module');"));
@@ -101,6 +107,21 @@ const c: ParityCase = {
       js(m, filename);
     };
     for (const name of ['./plain/esm.js', './module/a.js']) row(name, [require(name).default, require(name) === require(name)]);
+
+    // Its \`_compile\` drops the format: the text alone tells, whatever the package says.
+    Module._extensions['.js'] = (m, filename) => {
+      const compile = m._compile;
+      m._compile = function (content, name) { return compile.call(this, content, name); };
+      js(m, filename);
+    };
+    row('no format passed on', [require('./module/cjs.js'), require('./typed/a.js')]);
+
+    // The text runs once: its error is kept, and a \`require\` back into it is a cycle.
+    Module._extensions['.ts'] = (m, filename) => m._compile("globalThis.runs = (globalThis.runs || 0) + 1; export {}; throw new Error('run ' + runs);", filename);
+    row('throws once', [0, 0].map(() => { try { require('./plain/throws'); } catch (e) { return e.message; } }));
+    Module._extensions['.js'] = (m, filename) => m._compile("import back from './back.cjs'; export const code = back.code;", filename);
+    Module._extensions['.cjs'] = js;
+    row('cycle', require('./plain/cycle.js'));
 
     // Hooks as pirates installs them: the text they compile is ES module text.
     const hook = (m, filename) => m._compile("export const from = '" + path.basename(filename) + "'; export default typeof module;", filename);

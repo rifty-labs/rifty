@@ -1,3 +1,4 @@
+import { requireCycleError } from './esm-job-state.ts';
 import type { CjsModule, ModuleRecord, ModuleRegistry } from './registry.ts';
 
 const objectHasOwn = Object.hasOwn;
@@ -40,5 +41,9 @@ export function cachedExports(
   if (visible === undefined || (visible === existing && existing.state === 'errored'))
     return CJS_CACHE_MISS;
   attachCjsChild(parent, visible);
+  // Node `getExportsForCircularRequire`: a hook's module whose ES module text is still running.
+  if (existing?.kind === 'esm' && existing.state === 'loading' && visible.loaded === false) {
+    throw requireCycleError(existing.id);
+  }
   return visible.exports;
 }

@@ -4,3 +4,4 @@
 - `createRequire('/dir/')` resolves from a file in the directory: `resolve.paths` and the `requireStack` are Node's.
 - `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions` (`node -r ts-node/register script.ts`).
 - `require('./x/')`, `require('.')` and `require('..')` load a directory only: `x/index.js`, never `x.js`.
+- `module._compile` takes a CommonJS text with a `#!` line.
