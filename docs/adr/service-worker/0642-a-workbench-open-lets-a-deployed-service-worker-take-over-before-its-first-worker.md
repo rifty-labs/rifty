@@ -68,6 +68,7 @@ with a request every 400 ms. That is inside or after an open.
   check (seconds after load) can still take over under a second open in that
   time (seen: Worker asked for at 1.3 s, control changed at 2.4 s; no loss seen).
   Accepted: asking at every open would trade it for the silent server above.
+  Revisit on a reproduced hang there.
 - Not covered: a deploy taken over by another tab while this one starts Workers,
   a replacement held longer than 5 s (above), and the no-COI SDK, which starts its
   Worker beside `registerServiceWorker`:

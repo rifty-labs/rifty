@@ -75,7 +75,9 @@ update need to wait for clients instead of claiming? No carrier chosen.
   the update. Measured, still open: requests under way through the earlier
   service worker, the loading page's own included, can hold the replacement for
   more than 5 s (3 of 94, 3 of 21; a stream 2 of 2, ADR-0642); the open then goes
-  on under the earlier one and the hazard is back.
+  on under the earlier one and the hazard is back. Accepted in ADR-0642: a deploy
+  between two opens of one page in the first seconds after its load; trigger to
+  return: a reproduced hang there.
 - INFERRED, not observed: the subresource is dispatched to a redundant
   controller; browser-side `EnsureControllerServiceWorker` drops it when the
   client has no controller → reconnect fails twice → `net::ERR_FAILED`
