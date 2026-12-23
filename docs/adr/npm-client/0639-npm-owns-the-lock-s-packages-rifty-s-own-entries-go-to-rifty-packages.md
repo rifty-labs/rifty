@@ -31,7 +31,9 @@ Oracle: npm 11.21.3 leaves a lock untouched on `npm install` when package.json m
 - **`rifty.packages`** holds lock entries: the recipe's facade over npm's record, and every
   installed package that npm's edges do not reach (twin, its bundled copies, companion). Readers see
   `packages` with `rifty.packages` over it, `rifty.shadowSubstitutions` unchanged (ADR-0361).
-- **`npm ci`** writes only a recipe the lock does not name.
+- **`npm ci`** never changes `packages`, and a lock without a package rifty substitutes not at all.
+  A recipe the lock does not name goes to `rifty`: a saved tree reopened after a page load has its
+  adapters from the lock on disk. npm's own `ci` writes nothing.
 - **The lock outranks Eddy.** A lock that covers the request preempts a fresh bundle also where only
   rifty's own substitute or companion is missing. Eddy resolves from the dependency set and has no
   request by lock, so it cannot serve that lock's versions. Extends the trigger-pin rule of ADR-0361;

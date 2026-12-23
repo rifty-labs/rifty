@@ -100,7 +100,8 @@ export function assertLockfileReplayCoverage(
  * only where this install resolved a package anew or removed its last parent; what a recipe
  * installs beside or instead of it goes to `rifty.packages`. `installed` is the lock of what is in
  * `node_modules`; at `coveredPaths` that is a substitute for the package `source` pins. `npm ci`
- * (`frozen`) only adds a recipe `source` does not name. `version` is package.json's.
+ * (`frozen`) never changes `packages`: it adds a recipe `source` does not name to `rifty`, where
+ * the next page load finds it. `version` is package.json's.
  */
 export function updateSourceLockfile(
   source: Lockfile,
@@ -112,20 +113,33 @@ export function updateSourceLockfile(
   const recorded = withRecipePackages(source).packages;
   const isRecorded = ([path, entry]: [string, LockfileEntry]) =>
     recorded[path]?.riftyShadowRecipe === entry.riftyShadowRecipe && path in recorded;
+  // A recipe installs the package without the optional ones npm records.
+  const isRecipes = (before: LockfileEntry, entry: LockfileEntry) =>
+    before.riftyShadowRecipe !== entry.riftyShadowRecipe ||
+    !sameStringRecord(before.optionalDependencies, entry.optionalDependencies);
   if (frozen && Object.entries(installed.packages).every(isRecorded)) return source;
 
   const packages = { ...source.packages };
+  // A lock rifty wrote from scratch marks recipes in `packages`: a mark goes with its trace fact.
+  for (const [path, entry] of Object.entries(source.packages))
+    if (entry.riftyShadowRecipe && !installed.packages[path]) delete packages[path];
+  if (frozen) {
+    const own = Object.entries(installed.packages).filter(([path, entry]) => {
+      const before = source.packages[path];
+      const isRedirect = coveredPaths.has(path) && !entry.riftyShadowRecipe;
+      return before === undefined || (path !== '' && !isRedirect && isRecipes(before, entry));
+    });
+    const rifty = { ...installed.rifty, packages: Object.fromEntries(own) } as Lockfile['rifty'];
+    return asWritten({ ...source, packages, rifty });
+  }
+
   const own: Lockfile['packages'] = {};
   const recordedVersion = source.packages['']?.version ?? NO_VERSION;
   const root = { ...NO_EDGES, ...installed.packages[''], version };
   const rootChanged =
     recordedVersion !== (version ?? NO_VERSION) ||
     !lockfileRootMatchesRequest(source, installed.packages['']!);
-  if (!frozen && rootChanged)
-    packages[''] = { ...NPM_HEAD, ...source.packages[''], ...root } as LockfileEntry;
-  // A lock rifty wrote from scratch marks recipes in `packages`: a mark goes with its trace fact.
-  for (const [path, entry] of Object.entries(source.packages))
-    if (entry.riftyShadowRecipe && !installed.packages[path]) delete packages[path];
+  if (rootChanged) packages[''] = { ...NPM_HEAD, ...source.packages[''], ...root } as LockfileEntry;
   for (const [path, entry] of Object.entries(installed.packages)) {
     const before = source.packages[path];
     const covered = coveredPaths.get(path) === entry.version;
@@ -141,12 +155,7 @@ export function updateSourceLockfile(
       if (hit && hit !== nested && !bundled) delete packages[nested];
     }
     if (same) {
-      // A recipe installs the package without the optional ones npm records.
-      if (
-        before.riftyShadowRecipe !== entry.riftyShadowRecipe ||
-        !sameStringRecord(before.optionalDependencies, entry.optionalDependencies)
-      )
-        own[path] = entry;
+      if (isRecipes(before, entry)) own[path] = entry;
       // What rifty's own entry of a twin lacks once it is npm's package.
       else if (
         !covered &&
@@ -221,8 +230,12 @@ export function updateSourceLockfile(
   }
   const sorted = Object.entries(packages).sort(([a], [b]) => a.localeCompare(b, 'en'));
   // npm leaves the lock's own version when package.json drops its.
-  const head = frozen ? {} : { version: version ?? source.version };
-  const written = { ...source, ...head, packages: Object.fromEntries(sorted), rifty };
+  const written = {
+    ...source,
+    version: version ?? source.version,
+    packages: Object.fromEntries(sorted),
+    rifty,
+  };
   return asWritten({ ...NPM_HEAD, ...written });
 }
 

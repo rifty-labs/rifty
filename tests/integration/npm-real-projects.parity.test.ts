@@ -1774,3 +1774,20 @@ it.each([
     }
   },
 );
+
+it("npm ci leaves npm's `packages` as they are where a substitute takes another place", async () => {
+  const dependencies = { 'uses-b': '1.0.0', 'esbuild-wasm': '0.28.0' };
+  const packageJson = manifest({ dependencies });
+  const theirs = await npm({ 'package.json': packageJson }, 'npm install --package-lock-only');
+  let files: Files = { 'package.json': packageJson, 'package-lock.json': theirs.lock as string };
+  for (const _ of ['first', 'again']) {
+    const ours = await rifty(files, 'npm ci --ignore-scripts', {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    const { rifty: own, ...npms } = JSON.parse(ours.lock as string);
+    expect(npms).toEqual(JSON.parse(theirs.lock as string));
+    expect(own.packages).toHaveProperty(['node_modules/uses-b/node_modules/esbuild']);
+    files = { ...files, 'package-lock.json': ours.lock as string };
+  }
+  const next = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
+  expect(next.ok, next.output).toBe(true);
+});
