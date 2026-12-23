@@ -125,6 +125,14 @@ const PUBLISHED: readonly Published[] = [
     { name: `a-tries-${name}`, version: '1.0.0', optionalDependencies: { [name]: '1.0.0' } },
     { name: `b-${name}`, version: '1.0.0', dependencies: { [name]: '1.0.0' } },
   ]),
+  // Vite 7 needs esbuild, Vite 8 has it as an optional peer.
+  { name: 'sheds', version: '1.0.0', dependencies: { plain: '^1.0.0' } },
+  {
+    name: 'sheds',
+    version: '2.0.0',
+    peerDependencies: { plain: '^1.0.0' },
+    peerDependenciesMeta: { plain: { optional: true } },
+  } as Published,
   { name: 'grows', version: '1.0.0' },
   { name: 'grows', version: '1.1.0', dependencies: { absent: '1.0.0' } },
   { name: 'b-grows', version: '1.0.0', dependencies: { grows: '^1.0.0' } },
@@ -183,6 +191,7 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { 'napi-wasm': '^1.0.1' },
     bundleDependencies: ['napi-wasm'],
   } as Published,
+  { name: 'uses-any-css', version: '1.0.0', dependencies: { lightningcss: '^1.32.0' } },
   { name: 'uses-css', version: '1.0.0', dependencies: { lightningcss: '1.33.0' } },
   { name: 'uses-css-wasm', version: '1.0.0', dependencies: { 'lightningcss-wasm': '1.32.0' } },
   { name: 'tries-css', version: '1.0.0', optionalDependencies: { lightningcss: '1.33.1' } },
@@ -1079,6 +1088,11 @@ const MOVED_ON: readonly (readonly [string, object, object])[] = [
     { version: undefined, dependencies: { plain: one } },
   ],
   [
+    'an upgrade to a version that has its dependency as an optional peer',
+    { dependencies: { sheds: one } },
+    { dependencies: { sheds: '2.0.0' } },
+  ],
+  [
     'an upgrade of a package others depend on',
     { dependencies: { loose: one, plain: one } },
     { dependencies: { loose: one, plain: '1.1.0' } },
@@ -1687,6 +1701,10 @@ it.each([
       const ours = await rifty(files, line.join(' && '), {}, undefined, 'coi');
       expect(ours.ok, ours.output).toBe(true);
       expect(ours.bins, steps[i]).toEqual(real.bins);
+      // Real `npm ci` makes the command of the lock's `bin`.
+      const bin = (lock: string | null) =>
+        JSON.parse(lock as string).packages[`node_modules/${twin}`]?.bin;
+      if (i > 0) expect(bin(ours.lock), steps[i]).toEqual(bin(real.lock));
     }
   },
 );
@@ -1790,4 +1808,17 @@ it("npm ci leaves npm's `packages` as they are where a substitute takes another 
   }
   const next = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
   expect(next.ok, next.output).toBe(true);
+});
+
+it('no COI: a version the project asks for by name replaces the one in the lock', async () => {
+  const files = await locked({ dependencies: { 'uses-any-css': '1.0.0' } });
+  const line = 'npm install lightningcss@1.32.0 && npm install && npm ci';
+  const [real, ours] = [await npm(files, line), await rifty(files, line, {}, undefined, 'no-coi')];
+  expect(real.ok, real.output).toBe(true);
+  expect(ours.ok, ours.output).toBe(true);
+  const at = (lock: string | null) =>
+    JSON.parse(lock as string).packages['node_modules/lightningcss'].version;
+  expect(at(files['package-lock.json'])).not.toBe('1.32.0');
+  expect(at(real.lock)).toBe('1.32.0');
+  expect(at(ours.lock)).toBe('1.32.0');
 });

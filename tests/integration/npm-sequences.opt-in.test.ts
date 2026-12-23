@@ -51,6 +51,8 @@ interface State {
   readonly step: string;
   readonly ok: boolean;
   readonly output: string;
+  /** The ranges in package.json. */
+  readonly saved: Tree;
   readonly tree: Tree;
   readonly bins: Record<string, string>;
   readonly lockTree: Tree;
@@ -210,10 +212,12 @@ async function follow({ engine, sequence, start }: Task): Promise<Result> {
       for (const name of await project.list('node_modules/.bin'))
         bins[name] = await project.owner(name);
       const tree = await treeOf(project);
+      const after = JSON.parse((await project.read('package.json')) as string);
       states.push({
         step,
         ok,
         output: ok ? '' : output.replaceAll(origin, NPMJS).slice(-600),
+        saved: { ...after.dependencies, ...after.devDependencies, ...after.optionalDependencies },
         tree,
         bins,
         lockTree: lockTreeOf(lock),
@@ -283,35 +287,45 @@ const some = (label: string, paths: readonly string[], tree: Tree) =>
       ]
     : [];
 
-/** Where `here` fails or is further from npm than `base` is. */
+/** Where `here` fails or is further from npm than `base` is. Once the base fails a step it goes on
+ * from another project than npm, so the rest is not compared; `npm ci`, new here, ends each. */
 function worse(npm: Result, base: Result, here: Result): string[] {
-  const found = npm.states.flatMap(({ step, tree, bins, lockTree }, index) => {
-    const [was, is] = [base.states[index]!, here.states[index]!];
-    if (!was.ok) return [];
-    if (!is.ok) return [`${step}: fails: ${is.output}`];
-    const more = (list: typeof lacks, theirs: Tree, before: Tree, now: Tree) => {
-      const known = new Set(list(theirs, before));
-      return list(theirs, now).filter((path) => !known.has(path));
-    };
-    return [
-      ...some('tree lacks', more(lacks, tree, was.tree, is.tree), tree),
-      ...some('tree has extra', more(extras, tree, was.tree, is.tree), is.tree),
-      ...some('command differs', more(lacks, bins, was.bins, is.bins), bins),
-      ...some('extra command', more(extras, bins, was.bins, is.bins), is.bins),
-      ...some('lock lacks', more(lacks, lockTree, was.lockTree, is.lockTree), lockTree),
-    ].map((text) => `${step}: ${text}`);
-  });
-  const refused = base.npmCi === '' && here.npmCi !== '' ? [`npm ci refuses: ${here.npmCi}`] : [];
+  const fails = base.states.findIndex(({ ok }) => !ok);
+  const failed = fails === -1 ? npm.states.length : fails;
+  const found = npm.states
+    .slice(0, failed)
+    .flatMap(({ saved, tree, bins, lockTree, ...at }, index) => {
+      const [was, is] = [base.states[index]!, here.states[index]!];
+      const step = `${index + 1} ${at.step}`;
+      if (!is.ok) return [`${step}: fails: ${is.output}`];
+      const more = (list: typeof lacks, theirs: Tree, before: Tree, now: Tree) => {
+        const known = new Set(list(theirs, before));
+        return list(theirs, now).filter((path) => !known.has(path));
+      };
+      return [
+        ...some('saves another range', more(lacks, saved, was.saved, is.saved), is.saved),
+        ...some('tree lacks', more(lacks, tree, was.tree, is.tree), tree),
+        ...some('tree has extra', more(extras, tree, was.tree, is.tree), is.tree),
+        ...some('command differs', more(lacks, bins, was.bins, is.bins), bins),
+        ...some('extra command', more(extras, bins, was.bins, is.bins), is.bins),
+        ...some('lock lacks', more(lacks, lockTree, was.lockTree, is.lockTree), lockTree),
+      ].map((text) => `${step}: ${text}`);
+    });
+  const isSame = failed >= npm.states.length - 1;
+  const refused =
+    isSame && base.npmCi === '' && here.npmCi !== '' ? [`npm ci refuses: ${here.npmCi}`] : [];
   return [...found, ...refused];
 }
 
-/** The first thing in which a result is not npm's; '' if none. Extra copies are not counted. */
+/** The first thing before `npm ci` in which a result is not npm's; '' if none. Extra copies are not
+ * counted. */
 function unlike(npm: Result, mine: Result): string {
-  for (const [index, theirs] of npm.states.entries()) {
+  for (const [index, theirs] of npm.states.slice(0, -1).entries()) {
     const state = mine.states[index]!;
-    const at = `${theirs.step}: `;
+    const at = `${index + 1} ${theirs.step}: `;
     if (state.ok !== theirs.ok) return `${at}${state.ok ? 'npm fails' : state.output}`;
     const [first] = [
+      ...some('saves another range', lacks(theirs.saved, state.saved), state.saved),
       ...some('tree lacks', lacks(theirs.tree, state.tree), theirs.tree),
       ...some('command differs', lacks(theirs.bins, state.bins), theirs.bins),
     ];
@@ -332,6 +346,8 @@ async function report(): Promise<string[]> {
   const differs: string[] = [];
   const like = { base: 0, here: 0 };
   const taken = { base: 0, here: 0 };
+  const through = { base: 0, here: 0 };
+  const ci = { base: 0, here: 0 };
   let count = 0;
   for (const sequence of SEQUENCES) {
     const npm = await resultOf({ engine: 'npm', sequence, start: 'no lock' });
@@ -349,6 +365,9 @@ async function report(): Promise<string[]> {
         if (difference === '') like[engine] += 1;
         else if ((engine as Engine) === 'here') differs.push(`${name}: ${difference}`);
         if (result.npmCi === '') taken[engine] += 1;
+        if (result.states.slice(0, -1).every(({ ok }, index) => ok || !npm.states[index]!.ok))
+          through[engine] += 1;
+        if (result.states.at(-1)!.ok) ci[engine] += 1;
       }
       bad.push(...worse(npm, base, here).map((text) => `${name}: ${text}`));
     }
@@ -356,6 +375,8 @@ async function report(): Promise<string[]> {
   const line = (text: string) => `- ${text.replace(/\s+/gu, ' ')}`;
   const text = [
     `Sequences: ${count} (${SEQUENCES.length} projects × ${STARTS.join(', ')})`,
+    `No step fails that npm does: base ${through.base}, here ${through.here}`,
+    `rifty's npm ci at the end: base ${ci.base}, here ${ci.here}`,
     `As npm at every step: base ${like.base}, here ${like.here}`,
     `Real npm ci takes the last lock: base ${taken.base}, here ${taken.here}`,
     `## Worse than the base (${bad.length})`,

@@ -192,7 +192,8 @@ export function updateSourceLockfile(
     kinds.includes('optional') &&
     packages[parent] !== source.packages[parent] &&
     !Object.hasOwn(installed.packages, hit) &&
-    !matchesRange(packages[hit]!.version, range);
+    // npm drops what the old version needed, also where the new one has it as an optional peer.
+    (kinds.includes('peer') || !matchesRange(packages[hit]!.version, range));
   const reachable = reachableLockfilePaths(lockfile, isStale);
   const changed =
     Object.keys(source.packages).some((path) => !(path in packages)) ||

@@ -101,6 +101,8 @@ function createIncrementalSource(
   const registry = createRegistrySource(opts, substitutions);
   let metadataUsed = false;
   const coveredPaths = new Map<string, string>();
+  // What the project itself asks for anew is recorded anew, whoever else has the locked one.
+  const replacedPaths = new Set<string>();
   const isUpdated = (name: string, ctx: ResolveContext) =>
     !opts.frozenLockfile && ctx.parentOrigin === 'root' && !!opts.updateNames?.includes(name);
   const coveredPath = (name: string, range: string | null, ctx: ResolveContext) => {
@@ -152,6 +154,10 @@ function createIncrementalSource(
       },
       async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
         const covered = coveredPath(name, range, ctx);
+        if (covered === undefined && ctx.parentOrigin === 'root') {
+          replacedPaths.add(`node_modules/${name}`);
+          coveredPaths.delete(`node_modules/${name}`);
+        }
         const isFresh = useRegistry(name, range, ctx);
         if (isFresh) metadataUsed = true;
         const pin = isFresh
@@ -164,7 +170,8 @@ function createIncrementalSource(
             )
           : await locked.resolve(name, range, ctx, onSelection);
         if (covered === undefined) return pin;
-        coveredPaths.set(covered, pin.shadow?.trigger.version ?? pin.version);
+        if (!replacedPaths.has(covered))
+          coveredPaths.set(covered, pin.shadow?.trigger.version ?? pin.version);
         // A substitute goes beside the package the lock has it for.
         return isFresh ? { ...pin, installPath: covered.slice(0, -name.length) + pin.name } : pin;
       },

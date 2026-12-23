@@ -23,13 +23,12 @@ and changes package.json. A lock that matches package.json stays as npm wrote it
 | `ms` → + `sass-embedded@1.100.0` | 49 entries less: its dependencies, platform packages, `@parcel/watcher-*` | `Missing: @bufbuild/protobuf@2.17.0` |
 | `ms` → + `vite@7.3.6`; `vite` 7.1.12 → 7.3.6 | no new `@esbuild/*`, `@rollup/rollup-*` | `Missing: @esbuild/aix-ppc64@0.28.2` |
 | `vite@7.3.6` → + `esbuild@0.25.12`; `vite@7.1.0` → + `esbuild@0.28.0` | no `@esbuild/*` of the added version | `Missing: @esbuild/aix-ppc64@0.25.12` |
-| no COI, npm's lock: `vite@8.0.16` → + `lightningcss@1.32.0` | stays 1.33.0: the tier installs 1.32.0 for both requests | `Invalid: lock file's lightningcss@1.33.0 does not satisfy lightningcss@1.32.0` |
 | `@tailwindcss/postcss` 4.3.3 → 4.3.5 | no new `oxide-*`; bundled `@emnapi/*` keep the old versions | `Missing: @tailwindcss/oxide-android-arm64@4.3.5` |
 | `jsonwebtoken@9.0.2`, `semver` 6.3.1 → latest | the nested `semver@7.8.6` stays, npm drops it | passes |
 | `tsconfck@3.1.6`, `typescript` 5.9.3 → 6.0.3 | 5.9.3 goes under `tsconfck`, npm keeps none | passes |
 | npm's lock, no change: `a` needs `lightningcss@1.33.0`, `b` needs `lightningcss-wasm@1.32.0` | 1.33.0 of the substitute takes the root, `b`'s 1.32.0 is recorded under `b` | passes |
 | npm's lock, no change, `npm install`: `vite@7.1.0`, `esbuild-wasm@0.28.0` | `esbuild` 0.25.12 moves under `vite`, without `resolved` and `@esbuild/*` | passes; Vite's `esbuild` throws `MODULE_NOT_FOUND` |
-| npm's lock: `npm install -E bcrypt@6.0.0` over the same version | `bcryptjs@3.0.3` in the entry of `bcrypt`, its dependencies go | `Invalid: lock file's bcryptjs@3.0.3 does not satisfy bcrypt@6.0.0` |
+| `npm install bcrypt`, also over the same version in npm's lock | `bcryptjs@3.0.3` in the entry of `bcrypt`, its dependencies go | `Invalid: lock file's bcryptjs@3.0.3 does not satisfy bcrypt@6.0.0` |
 | no lock, `lightningcss@1.32.0` | no `lightningcss-*` | passes; `require('lightningcss')` throws `MODULE_NOT_FOUND` |
 
 The same cause without a lock: `x` needs `y@^1.0.0`, the project pins `y@1.0.0`, and `y@1.1.0`
@@ -48,6 +47,13 @@ substitute is required and the recipe refuses it for a package only an optional 
 order of package.json fails with the recipe's name and the other installs with a warning. Another
 version of the substitute (`esbuild@0.28.0`, `esbuild-wasm@0.25.12`) is refused with
 `EINSTALLPATHCONFLICT`.
+
+rifty's own `npm ci` refuses such a lock too: npm's lock of `vite@7.1.0`, then
+`npm install -D rollup@4.40.0 && npm ci` ends in `Invalid: lock file's @rollup/rollup-darwin-x64@4.71.1
+does not satisfy …@4.40.0`.
+
+A lock edited by hand so that a bundled package of a substitute has `dependencies` is refused with
+`EBROKENLOCK` after `node_modules` and the lock are written, not before.
 
 An override of a substituted package does not reach the version the lock pins: `vite@7.1.0` with
 `overrides: { esbuild: '0.28.0' }` over npm's lock installs 0.25.12, npm 0.28.0; the lock's pin is
