@@ -53,7 +53,7 @@ import {
   type ProjectTerminalNamespace,
   createProjectTerminalNamespace,
 } from './project-terminal-namespace.ts';
-import { type PtyServer, createPtyServer } from './pty-server.ts';
+import { createPtyServer } from './pty-server.ts';
 
 export interface WorkbenchProjectRuntimeOptions {
   /** Materializer-owned root. Page claims and project ids are resolved before this seam. */
@@ -223,7 +223,6 @@ export function createWorkbenchProjectRuntime(
     options.send(frame);
   };
   const previews = createPreviewRegistry({ send, previewPrefix: options.previewPrefix });
-  const serverRef: { current?: PtyServer } = {};
   let binSequence = 0;
   let nodeSequence = 0;
   let closePromise: Promise<void> | undefined;
@@ -255,13 +254,14 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
-                log: (chunk) => ctx.stdout.write(chunk),
+                log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
                   cfg: childCfg,
                   env: { ...ctx.env },
                   guestRoots,
                   previewScope: createPreviewScope(),
                   isTTY: ctx.isTTY === true,
+                  stderrIsTTY: ctx.stderrIsTTY,
                   cols: ctx.cols ?? 80,
                   rows: ctx.rows ?? 24,
                   terminal: ctx.terminal,
@@ -280,8 +280,6 @@ export function createWorkbenchProjectRuntime(
         })()
       : null;
 
-  const activeAdmission = (ptySid: string) => serverRef.current?.activeAdmission(ptySid) ?? null;
-
   /** `env` as is: the login baseline is the session's (`pty:open`), never a child's. */
   const makeShell = (
     cwd: string | undefined,
@@ -289,7 +287,7 @@ export function createWorkbenchProjectRuntime(
     ptySid: string,
     shName?: string,
   ): Shell => {
-    const captureOrigin = createPreviewOriginCapture(activeAdmission, ptySid);
+    const captureOrigin = createPreviewOriginCapture(ptySid);
     const childBinExecutor = createOwnerChildBinExecutor(
       options.nodeEntryWorkerUrl,
       options.nodeWorkerRuntimeEnv,
@@ -384,7 +382,7 @@ export function createWorkbenchProjectRuntime(
         scriptArgs,
         ctx,
         createNodePreviewRunHooks({
-          captureOrigin,
+          origin: captureOrigin(ctx),
           previews,
           cwd: ctx.cwd,
           sid,
@@ -439,7 +437,6 @@ export function createWorkbenchProjectRuntime(
     onDevConfig: () =>
       Promise.reject(new Error('Workbench project config is immutable for the active project')),
   });
-  serverRef.current = ptyServer;
 
   const close = (): Promise<void> => {
     if (closePromise !== undefined) return closePromise;

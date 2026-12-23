@@ -40,10 +40,10 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `node-crypto.wasm` sibling, read by a
-program's first `node:crypto` key, signature, cipher or password hash (0.7 MB gzipped; a call without it
-fails naming its URL). Copy one complete package build and do not serve these
-unhashed files with `Cache-Control: immutable` (revalidate or version the asset
+sibling, and every worker its unhashed `zlib.wasm` and `node-crypto.wasm` siblings, read by a
+program's or a git commit's first compression (26 KB gzipped; git works without it) and first `node:crypto` key, signature,
+cipher or password hash (0.7 MB gzipped; a call without its file fails naming it, its URL and what
+to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
 No host Worker/SW bundling or builtin aliases.
 
@@ -71,11 +71,11 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). `node-crypto.wasm` needs a step only where your bundler does not emit
-`new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the dev servers of
-Vite 5 and 7 do not for a pre-bundled worker): serve
-`@riftydev/runtime-js/node-crypto.wasm` beside the emitted worker files, or set
-`globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in the worker to its URL (ADR-0630). In the rifty source repository (not inside the npm tarball),
+(ADR-0352). The files read on first use (`zlib.wasm`, `node-crypto.wasm`) need a step only where your bundler
+does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
+dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
+copy every `.wasm` of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+`globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`, and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
@@ -293,7 +293,8 @@ Other limits:
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.
 Omit registryUrl and Eddy configuration. Fresh projects require a compatible
 snapshot; a needed missing/corrupt snapshot rejects with its reason before
-startup. Valid saved projects still ignore unused new snapshots. Explicit
+startup (a core `openWorkbench` project opens without its packages instead, ADR-0635).
+Valid saved projects still ignore unused new snapshots. Explicit
 `npm install` can replay available lock/cache bytes; required missing bytes fail
 without registry/Eddy requests. Local scripts and installed bins remain usable.
 Snapshot replay cache carries substitution acquisitions; full npm installs may
@@ -452,6 +453,29 @@ installed project with a lockfile throws. In original npm mode, open refuses
 a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. Without
 that marker, open only creates a missing lock or reuses byte-identical input.
 It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
+
+## Projects whose packages are not restored
+
+`openProject` resolves when the project's files are readable. If its packages cannot
+be restored, the files, `package.json`, `package-lock.json` and any old `node_modules`
+stay as saved, and `workbench.health` says why:
+
+```js
+const issue = workbench.health.snapshot().issues.find(({ scope }) => scope === 'packages');
+if (issue) showNotice(issue.summary);
+```
+
+Causes: a lock written by a rifty with another substitution catalog (usual after an
+upgrade), a broken lock or manifest, an unreachable registry, a range no version
+satisfies, storage that refuses the write. When storage runs out while the packages are
+being written, they work in this session only and the old `node_modules` may be gone from
+disk; your own files stay. The summary names the way out, for a lock
+from another catalog `rm -f package-lock.json && npm install` in a project terminal;
+installed versions may change, so the Workbench never does it by itself. An open writes none
+of your files except the `package-lock.json` of an install it completed; if that file or
+`package.json` is a symbolic link, it installs nothing. The issue clears when storage keeps an `npm install`, its lock included.
+Until the project is reopened, `project.run()` runs `npm install` before the dev server, in
+the run terminal (ADR-0635).
 
 ## Opening progress
 

@@ -50,11 +50,7 @@ async function previewFacts(page) {
   return facts;
 }
 
-/**
- * Before a project closes. One edit can update twice (backlog
- * runtime-js/fs-watch-per-watcher-poll-phase): with the page still loaded, the close cuts off the
- * second update.
- */
+/** Before a project closes: an update still loading when it does is a page error. */
 export async function unloadPreview(page) {
   await page.evaluate(
     () =>

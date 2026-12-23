@@ -40,6 +40,11 @@ the `fromCharCode.apply` batching came from it, hex stayed per byte — the numb
 that rating. `perf/io-bytes-to-string-decode-helper` is the fs copy (a different cost). Traps and
 ADR §Declined concepts: none.
 
+Memory too (PR #1080 review, 2026-12-23, linux-x64, Node v24.16.0 in-process, default heap):
+`Buffer.alloc(1e8).toString('hex')` ends the process, `FATAL ERROR: Ineffective mark-compacts near
+heap limit`; Node returns the 200000000 characters. So does `crypto.hash('shake128', 'x', { outputLength: 2 ** 28 })`,
+hex by default; Node: `ERR_STRING_TOO_LONG`.
+
 ## Next
 
 Owner io; trigger: a claimed program decoding large buffers to hex/base64 (or a stream with
