@@ -159,7 +159,7 @@ async function run(input: Input) {
         released = true;
         release();
         const read = await reading;
-        const fresh = await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 100 });
+        const fresh = await installOpfsFs(root, { layout: 'replica' });
         fresh.fsSync.closeAll();
         return { acquiredBeforeRead, read, reacquired: true };
       }

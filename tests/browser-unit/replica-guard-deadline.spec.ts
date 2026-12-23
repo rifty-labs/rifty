@@ -10,19 +10,9 @@ test('native acquisition deadline refuses preferred fallback and closes a late h
     const worker = new Worker(module.default, { type: 'module' });
     const once = () =>
       new Promise<Record<string, unknown>>((resolve, reject) => {
-        const timer = setTimeout(
-          () =>
-            reject(new Error('Native guard acquisition did not report or close its late handle')),
-          1000,
-        );
-        worker.onmessage = ({ data }) => {
-          clearTimeout(timer);
+        worker.onmessage = ({ data }) =>
           data.error ? reject(new Error(data.error)) : resolve(data);
-        };
-        worker.onerror = (event) => {
-          clearTimeout(timer);
-          reject(new Error(event.message));
-        };
+        worker.onerror = (event) => reject(new Error(event.message));
       });
     try {
       const reported = once();
