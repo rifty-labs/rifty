@@ -150,7 +150,7 @@ test.describe('M1 - terminal shell', () => {
 
     await runTerminalLine(
       page,
-      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find g -name node_modules -exec rm -rf {} +; find g',
+      'find g -name node_modules -prune -o -type f -exec grep -l foo {} \\;; find g -name node_modules -exec rm -rf {} +; find . -type d -mtime +0; find g',
     );
     await expectTerminalContains(page, /\ng\/a\.ts\s+g\s+g\/a\.ts\s+>/u);
   });

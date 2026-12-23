@@ -35,7 +35,7 @@ const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
 
 /** `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md). */
 export function assertProgram(caller: string, name: string): void {
-  if (PROGRAM_FILE_BUILTINS.has(name))
+  if (PROGRAM_FILE_BUILTINS.has(programDirName(name) ?? name))
     throw new NotImplementedError(
       'shell.builtin',
       `${caller} ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,

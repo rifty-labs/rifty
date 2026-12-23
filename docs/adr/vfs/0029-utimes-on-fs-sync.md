@@ -43,3 +43,5 @@ Consumers stop backend-sniffing: `packages/shell/src/builtins.ts` drops the `@ri
 ## Corrections (active)
 
 2026-09-12 — ADR-0425: Replica mode persists access/modification metadata; standalone per-file mode retains its memory-only times.
+
+2026-12-23 — a path without a stored time reads as the time the store was opened, not `0`: `find -type d -mtime +7 -exec rm -rf {} +` took fresh directories for old ones. `OpfsFsSync` stamps a directory at `mkdir` and when an entry in it is created, removed or renamed, as `MemoryFsSync`; the replica stores it.

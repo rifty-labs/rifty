@@ -1,6 +1,6 @@
 // Records GNU find over the argument lists below: exit status, stdout, stderr and the paths it removed.
 // find prints in directory order, so stdout (by line or NUL, a `+` run's by word) and stderr are sorted. `find`'s programs are GNU's (`BIN`: a directory with echo, rm,
-// true, false). On Linux: `BIN=… node capture.mjs > linux.json`, then `biome format`.
+// mv, true, false; not as root). On Linux: `BIN=… node capture.mjs > linux.json`, then `biome format`.
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,8 +15,8 @@ const files = {
   'd/a.ts': ['import x\n', 90 * MINUTE],
   'd/b.js': ['x'.repeat(1500), 1.5 * DAY, 0o755],
   'd/B.JS': ['', 2.5 * DAY],
-  'd/big': ['y'.repeat(3000), 8.5 * DAY],
-  'd/s/c.ts': ['z', 4.5 * MINUTE],
+  'd/big': ['y'.repeat(3000), 8.5 * DAY, 0o655],
+  'd/s/c.ts': ['z', 4.5 * MINUTE, 0o744],
   'd/s/t/[x]': ['q', 10.5 * DAY],
   'd/s/t/é.ts': ['q', 2.5 * MINUTE],
   'd/node_modules/m/i.js': ['m', 100.5 * DAY],
@@ -63,6 +63,9 @@ const rows = [
     d -mindepth 1 -maxdepth 1 -type d
     d -mindepth 3 -maxdepth 1
     d -name s -o -maxdepth 1
+    d/s/.. -maxdepth 1
+    d/ld/.. -maxdepth 1
+    d/s/../../extra
     d ! -maxdepth 1
   `),
   // Tests.
@@ -82,6 +85,8 @@ const rows = [
     d -name ?.ts
     d -name .*
     d -name *[[:upper:]]
+    d -name [![:nope:]]*
+    d -name [a[:nope:]]*
     d -iname *.js
     d -iname b.JS
     d -iname [A-B]*
@@ -100,6 +105,12 @@ const rows = [
     d -type f -newer d/a.ts
     d -type f -newer d/l
     d ! -newer d/big -type f
+    d -newer extra/
+    d -newer d/a.ts/.
+    d -newer d/ld/ -type f
+    d -type d -mtime 0
+    d -type d -mtime +0
+    d -type d -mmin -5
     d -true
     d -false
   `),
@@ -152,6 +163,9 @@ const rows = [
     d -name big -print -quit
     d -name big -quit
     d/s/t d -quit
+    d/s extra -print -quit
+    d/void extra -type d -o -quit
+    d/void -quit -o -name void
     d -depth
     d -depth -type d
     extra -depth -mindepth 1
@@ -196,6 +210,13 @@ const rows = [
     d -mindepth 1 -delete
     d -maxdepth 1 -type f -delete
     d -name nope -delete
+    d/s/.. -exec rm -rf d/s ; -print
+    d/s/.. -delete
+    d/s/t/../../../d -delete
+    d/ld/.. -maxdepth 1 -name ld -delete , -name void -delete
+    d -newer extra/ -delete
+    d/void -exec mv {} old ; -exec mv d/ld {} ; -print
+    d/void -exec mv {} old ; -exec mv d/ld {} ; , -type f -exec rm {} ;
     d -depth -name s -prune -delete
     d -name a.ts -delete -name nope
     d -name node_modules -exec rm -rf {} +

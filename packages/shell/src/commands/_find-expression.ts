@@ -7,7 +7,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsStat } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { fnmatch } from './_fnmatch.ts';
-import { isWalkErrno, present, resolve, strerror } from './_shared.ts';
+import { isWalkErrno, present, readPath, resolve, strerror } from './_shared.ts';
 
 export type FileKind = 'f' | 'd' | 'l';
 
@@ -16,7 +16,7 @@ export interface Found {
   /** As printed: the start path as given, then the names below it. */
   readonly shown: string;
   readonly name: string;
-  /** Where the file system has it. */
+  /** Where the file system has it (a start path: as given, its last link followed if it asks). */
   readonly at: string;
   readonly kind: FileKind;
   /** Its own (a link's) stat, taken once; a vanished file throws. */
@@ -137,7 +137,7 @@ export function parseFind(args: readonly string[], fs: LinkResolvingFsSync, cwd:
     add({ kind: 'primary', of: { kind: 'test', test: of } });
   const action = (of: Action): void => {
     if (of.kind === 'prune') prunes = true;
-    else acts = true;
+    else if (of.kind !== 'quit') acts = true;
     add({ kind: 'primary', of });
   };
 
@@ -406,22 +406,15 @@ function ageTest(word: '-mtime' | '-mmin', value: string, now: number): (file: F
 
 function referenceTime(path: string, fs: LinkResolvingFsSync, cwd: string): number {
   try {
-    return fs.lstatSync(resolve(cwd, path)).mtime ?? 0;
+    return fs.lstatSync(readPath(cwd, path)).mtime ?? 0;
   } catch (error) {
     if (isWalkErrno(error)) return fail(`'${path}': ${strerror(error)}`);
     throw error;
   }
 }
 
-/** `access(X_OK)`: a link's target; whose bits apply is known only when the three agree (as `test -x`). */
+/** `access(X_OK)`: a link's target. Every file is the guest's own: the owner's bits answer (ADR-0596). */
 function executable(file: Found, fs: LinkResolvingFsSync): boolean {
   const stat = fs.statSyncOrNull(file.at);
-  const mode = stat === null ? 0 : (stat.mode ?? (stat.isDirectory ? 0o755 : 0));
-  const bits = mode & 0o111;
-  if (bits !== 0 && bits !== 0o111)
-    throw new NotImplementedError(
-      'shell.find.-executable',
-      `find -executable: ${file.shown} has mode ${mode.toString(8)}`,
-    );
-  return bits !== 0;
+  return stat !== null && ((stat.mode ?? (stat.isDirectory ? 0o755 : 0)) & 0o100) !== 0;
 }

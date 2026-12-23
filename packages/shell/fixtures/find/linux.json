@@ -11,9 +11,10 @@
     "d/B.JS": ["", 216000000],
     "d/big": [
       "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
-      734400000
+      734400000,
+      429
     ],
-    "d/s/c.ts": ["z", 270000],
+    "d/s/c.ts": ["z", 270000, 484],
     "d/s/t/[x]": ["q", 907200000],
     "d/s/t/é.ts": ["q", 150000],
     "d/node_modules/m/i.js": ["m", 8683200000],
@@ -128,6 +129,19 @@
       "d\nd/.git\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/s\nd/void\nd/w x\n",
       ""
     ],
+    [
+      ["d/s/..", "-maxdepth", "1"],
+      0,
+      "d/s/..\nd/s/../.git\nd/s/../B.JS\nd/s/../a.ts\nd/s/../b.js\nd/s/../big\nd/s/../dang\nd/s/../l\nd/s/../ld\nd/s/../node_modules\nd/s/../s\nd/s/../void\nd/s/../w x\n",
+      ""
+    ],
+    [
+      ["d/ld/..", "-maxdepth", "1"],
+      0,
+      "d/ld/..\nd/ld/../.git\nd/ld/../B.JS\nd/ld/../a.ts\nd/ld/../b.js\nd/ld/../big\nd/ld/../dang\nd/ld/../l\nd/ld/../ld\nd/ld/../node_modules\nd/ld/../s\nd/ld/../void\nd/ld/../w x\n",
+      ""
+    ],
+    [["d/s/../../extra"], 0, "d/s/../../extra\n", ""],
     [["d", "!", "-maxdepth", "1"], 0, "", ""],
     [
       ["d", "-type", "f"],
@@ -164,6 +178,8 @@
     [["d", "-name", "?.ts"], 0, "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n", ""],
     [["d", "-name", ".*"], 0, "d/.git\n", ""],
     [["d", "-name", "*[[:upper:]]"], 0, "d/B.JS\n", ""],
+    [["d", "-name", "[![:nope:]]*"], 0, "", ""],
+    [["d", "-name", "[a[:nope:]]*"], 0, "d/a.ts\n", ""],
     [["d", "-iname", "*.js"], 0, "d/B.JS\nd/b.js\nd/node_modules/m/i.js\n", ""],
     [["d", "-iname", "b.JS"], 0, "d/B.JS\nd/b.js\n", ""],
     [["d", "-iname", "[A-B]*"], 0, "d/B.JS\nd/a.ts\nd/b.js\nd/big\n", ""],
@@ -178,7 +194,7 @@
     [["d", "-empty"], 0, "d/B.JS\nd/void\n", ""],
     [["d", "-type", "f", "-empty"], 0, "d/B.JS\n", ""],
     [["d", "-type", "d", "-empty"], 0, "d/void\n", ""],
-    [["d", "-executable", "-type", "f"], 0, "d/b.js\n", ""],
+    [["d", "-executable", "-type", "f"], 0, "d/b.js\nd/s/c.ts\n", ""],
     [
       ["d", "-type", "f", "-newer", "d/a.ts"],
       0,
@@ -190,6 +206,22 @@
       ["d", "!", "-newer", "d/big", "-type", "f"],
       0,
       "d/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-newer", "extra/"], 1, "", "find: 'extra/': Not a directory\n"],
+    [["d", "-newer", "d/a.ts/."], 1, "", "find: 'd/a.ts/.': Not a directory\n"],
+    [["d", "-newer", "d/ld/", "-type", "f"], 0, "", ""],
+    [
+      ["d", "-type", "d", "-mtime", "0"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["d", "-type", "d", "-mtime", "+0"], 0, "", ""],
+    [
+      ["d", "-type", "d", "-mmin", "-5"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
       ""
     ],
     [
@@ -503,6 +535,9 @@
     [["d", "-name", "big", "-print", "-quit"], 0, "d/big\n", ""],
     [["d", "-name", "big", "-quit"], 0, "", ""],
     [["d/s/t", "d", "-quit"], 0, "", ""],
+    [["d/s", "extra", "-print", "-quit"], 0, "d/s\n", ""],
+    [["d/void", "extra", "-type", "d", "-o", "-quit"], 0, "d/void\n", ""],
+    [["d/void", "-quit", "-o", "-name", "void"], 0, "", ""],
     [
       ["d", "-depth"],
       0,
@@ -819,6 +854,108 @@
       ["d/B.JS", "d/a.ts", "d/b.js", "d/big", "d/w x"]
     ],
     [["d", "-name", "nope", "-delete"], 0, "", ""],
+    [
+      ["d/s/..", "-exec", "rm", "-rf", "d/s", ";", "-print"],
+      1,
+      "d/s/..\n",
+      "find: 'd/s/..': No such file or directory\n",
+      ["d/s", "d/s/c.ts", "d/s/t", "d/s/t/[x]", "d/s/t/é.ts"]
+    ],
+    [
+      ["d/s/..", "-delete"],
+      1,
+      "",
+      "find: cannot delete 'd/s/..': No such file or directory\n",
+      [
+        "d/.git",
+        "d/.git/config",
+        "d/B.JS",
+        "d/a.ts",
+        "d/b.js",
+        "d/big",
+        "d/dang",
+        "d/l",
+        "d/ld",
+        "d/node_modules",
+        "d/node_modules/m",
+        "d/node_modules/m/i.js",
+        "d/s",
+        "d/s/c.ts",
+        "d/s/t",
+        "d/s/t/[x]",
+        "d/s/t/é.ts",
+        "d/void",
+        "d/w x"
+      ]
+    ],
+    [
+      ["d/s/t/../../../d", "-delete"],
+      1,
+      "",
+      "find: cannot delete 'd/s/t/../../../d': No such file or directory\n",
+      [
+        "d/.git",
+        "d/.git/config",
+        "d/B.JS",
+        "d/a.ts",
+        "d/b.js",
+        "d/big",
+        "d/dang",
+        "d/l",
+        "d/ld",
+        "d/node_modules",
+        "d/node_modules/m",
+        "d/node_modules/m/i.js",
+        "d/s",
+        "d/s/c.ts",
+        "d/s/t",
+        "d/s/t/[x]",
+        "d/s/t/é.ts",
+        "d/void",
+        "d/w x"
+      ]
+    ],
+    [
+      ["d/ld/..", "-maxdepth", "1", "-name", "ld", "-delete", ",", "-name", "void", "-delete"],
+      0,
+      "",
+      "",
+      ["d/ld", "d/void"]
+    ],
+    [["d", "-newer", "extra/", "-delete"], 1, "", "find: 'extra/': Not a directory\n"],
+    [
+      ["d/void", "-exec", "mv", "{}", "old", ";", "-exec", "mv", "d/ld", "{}", ";", "-print"],
+      1,
+      "d/void\n",
+      "find: 'd/void': Not a directory\n",
+      ["d/ld"]
+    ],
+    [
+      [
+        "d/void",
+        "-exec",
+        "mv",
+        "{}",
+        "old",
+        ";",
+        "-exec",
+        "mv",
+        "d/ld",
+        "{}",
+        ";",
+        ",",
+        "-type",
+        "f",
+        "-exec",
+        "rm",
+        "{}",
+        ";"
+      ],
+      1,
+      "",
+      "find: 'd/void': Not a directory\n",
+      ["d/ld"]
+    ],
     [
       ["d", "-depth", "-name", "s", "-prune", "-delete"],
       1,

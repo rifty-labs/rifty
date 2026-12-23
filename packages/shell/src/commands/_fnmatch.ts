@@ -65,7 +65,8 @@ function readSet(
       const name = chars.slice(i + 1, close).join('');
       if (close !== -1) {
         i = close + 2;
-        return type === ':' ? (charClass(name) ?? (() => false)) : code(name);
+        // glibc: a class it does not know, `[!…]` too, takes no character.
+        return type === ':' ? (charClass(name) ?? (() => negate)) : code(name);
       }
     }
     return c === undefined ? null : code(c);

@@ -20,6 +20,7 @@ import {
   entryImage,
   followed,
   imageEntry,
+  linkChild,
   linkEntry,
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
@@ -64,6 +65,8 @@ export class OpfsFsSync implements FsSync {
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
+  /** The time of a path whose own is not known: never "old" (`find -mtime +7 -delete`). */
+  private readonly opened = Date.now();
 
   private readonly root: FileSystemDirectoryHandle;
   private readonly replica: ReplicaPersistence | undefined;
@@ -160,10 +163,12 @@ export class OpfsFsSync implements FsSync {
     for (const entry of options.initialImage ?? []) {
       this.index.set(entry.path, imageEntry(entry));
       if (entry.kind === 'link') this.links++;
-      this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
+      // A directory's 0: stored before directories had times.
+      if (entry.kind !== 'dir' || entry.mtime !== 0)
+        this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
       if (entry.kind === 'file') this.content.set(entry.path, entry.bytes);
     }
-    for (const path of this.index.keys()) this.attachChild(path);
+    for (const path of this.index.keys()) linkChild(this.index, path);
   }
 
   /** Worker-only mount/index/preload; paired surface owns write-through (ADR-0072/0402). */
@@ -296,16 +301,19 @@ export class OpfsFsSync implements FsSync {
     this.handles.clear();
   }
 
-  /** Keep the parent child set and sorted-dirent cache coherent. */
+  private timesOf(path: string): { readonly atime: number; readonly mtime: number } {
+    return this.times.get(path) ?? { atime: this.opened, mtime: this.opened };
+  }
+
+  private stampDirectory(path: string): void {
+    const now = Date.now();
+    this.times.set(path, { atime: this.times.get(path)?.atime ?? now, mtime: now });
+  }
+
+  /** `path` is a new entry of its parent, whose mtime it changes. */
   private attachChild(path: string): void {
-    if (path === '/') return;
-    // `path` is always a normalized index key here (#10) — skip the re-normalize.
-    const parent = dirnameNormalized(path);
-    const parentEntry = this.index.get(parent);
-    if (parentEntry?.kind === 'dir' && parentEntry.children) {
-      parentEntry.children.add(basenameNormalized(path));
-      parentEntry.sortedDirents = null; // child added — invalidate dirent cache
-    }
+    linkChild(this.index, path);
+    this.stampDirectory(dirnameNormalized(path));
   }
 
   /** Removes `path`'s basename from its parent's `children` set. Idempotent. */
@@ -317,6 +325,7 @@ export class OpfsFsSync implements FsSync {
     if (parentEntry?.kind === 'dir' && parentEntry.children) {
       parentEntry.children.delete(basenameNormalized(path));
       parentEntry.sortedDirents = null; // child removed — invalidate dirent cache
+      this.stampDirectory(parent);
     }
   }
 
@@ -596,7 +605,7 @@ export class OpfsFsSync implements FsSync {
   private replicaImage(path: string): ReplicaImage {
     const entry = this.index.get(path);
     if (!entry) throw new VfsError('EIO', path, 'Replica image lost an indexed path');
-    const times = this.times.get(path) ?? { atime: 0, mtime: 0 };
+    const times = this.timesOf(path);
     return entryImage(path, entry, times, () => new Uint8Array(this.readCachedContent(path, path)));
   }
 
@@ -625,8 +634,9 @@ export class OpfsFsSync implements FsSync {
     }
     const current = new Set<string>();
     for (const path of touched) {
-      if (!this.index.has(path)) continue;
+      // A removal changes its parent's time: the nearest directory left is written too.
       let parent = path;
+      while (!this.index.has(parent)) parent = dirnameNormalized(parent);
       for (;;) {
         current.add(parent);
         if (parent === '/') break;
@@ -752,13 +762,8 @@ export class OpfsFsSync implements FsSync {
       assertMissWalk(this.index, normalized, path);
       throw new VfsError('ENOENT', path);
     }
-    // mtime: prefer `utimes` side-table; fall back to 0 — OPFS exposes no
-    // native mtime to the sync surface (ADR-0029).
-    const mtime = this.times.get(normalized)?.mtime ?? 0;
-    return opfsStat(entry, normalized, this.index, {
-      atime: this.times.get(normalized)?.atime ?? 0,
-      mtime,
-    });
+    // OPFS exposes no native mtime to the sync surface (ADR-0029).
+    return opfsStat(entry, normalized, this.index, this.timesOf(normalized));
   }
 
   statSyncOrNull(path: string): FsStat | null {
@@ -909,6 +914,7 @@ export class OpfsFsSync implements FsSync {
         throw new VfsError('ENOENT', path);
       }
       this.index.set(cumulative, dirEntry(options.mode));
+      this.stampDirectory(cumulative);
       this.attachChild(cumulative);
     }
     // Mirror is source of truth for sync callers; OPFS catches up best-effort.
@@ -933,6 +939,7 @@ export class OpfsFsSync implements FsSync {
             this.removeSubtree(`/${name}`);
           }
           rootEntry.sortedDirents = null; // subtree removed — invalidate root cache
+          this.stampDirectory('/');
           for (const name of names) {
             this.persistRmAsync(`/${name}`, true);
           }

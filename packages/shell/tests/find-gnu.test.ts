@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Shell, type ShellOptions } from '../src/index.ts';
 
 type Row = readonly [readonly string[], number, string, string, (readonly string[])?];
@@ -91,7 +91,18 @@ describe('what find leaves out is refused by name before any effect', () => {
     ['d -type D', 'shell.find.-type D'],
     ["d -exec test -f '{}' ';'", 'shell.builtin'],
     ["d -exec [ -f '{}' ] ';'", 'shell.builtin'],
+    ["d -exec /usr/bin/test -f '{}' ';'", 'shell.builtin'],
   ];
+  it('a program the host does not allow', async () => {
+    const assertCommand = (name: string) => {
+      if (name === 'rm') throw new Error('rm is not allowed');
+    };
+    const { fs, sh } = shell({ assertCommand });
+    const before = paths(fs);
+    await sh.run("find d -delete , -exec rm {} ';'").catch(() => {});
+    expect(paths(fs)).toEqual(before);
+  });
+
   for (const [words, feature] of REFUSED) {
     it(words, async () => {
       const { fs, sh } = shell();
@@ -104,12 +115,6 @@ describe('what find leaves out is refused by name before any effect', () => {
       expect(paths(fs)).toEqual(before);
     });
   }
-
-  it('-executable where user, group and others differ', async () => {
-    const { fs, sh } = shell();
-    fs.chmodSync('/t/d/a.ts', 0o744);
-    expect((await sh.run('find d/a.ts -executable')).stderr).toContain('shell.find.-executable');
-  });
 });
 
 it('files come sorted by name, each before what is in it', async () => {
@@ -137,6 +142,17 @@ it('-delete asks the host for each path, in order', async () => {
     })),
   );
   expect(fs.existsSync('/t/d/s')).toBe(false);
+});
+
+it('-delete through a link asks the host for the file itself', async () => {
+  const asked: VfsMutationIntent[] = [];
+  const mutationGuard: ShellOptions['mutationGuard'] = (intents, apply) => {
+    asked.push(...intents);
+    return apply();
+  };
+  const { sh } = shell({ mutationGuard });
+  expect(await sh.run('find d/ld/ -name c.ts -delete')).toMatchObject({ exitCode: 0, stderr: '' });
+  expect(asked).toEqual([{ kind: 'rm', path: '/t/d/s/c.ts' }]);
 });
 
 describe('programs of -exec', () => {
@@ -172,23 +188,75 @@ describe('programs of -exec', () => {
     expect(await sh.run('find extra -exec ./tool {} +')).toMatchObject({ exitCode: 1, stderr });
   });
 
-  it('a cancelled run stops there', async () => {
-    const stop = new AbortController();
-    let runs = 0;
+  it('+ gives one run every path as its own argument', async () => {
+    const seen: unknown[] = [];
     const { fs, sh } = shell({
-      execBin: async () => {
-        runs++;
-        stop.abort();
-        return { code: null, signal: 'SIGINT' };
+      execBin: async (_entry, args) => {
+        seen.push(args);
+        return 0;
       },
     });
     fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
     fs.chmodSync('/t/tool', 0o755);
-    const got = await sh.run("find d -exec ./tool ';' , -print -exec rm {} +", {
-      signal: stop.signal,
+    await sh.run("find d -name '?*[ g]*' -type f -exec ./tool -x {} +");
+    expect(seen).toEqual([['-x', 'd/.git/config', 'd/big', 'd/w x']]);
+  });
+
+  describe('a cancelled run stops there', () => {
+    const LINES = [
+      "find d -exec rm -rf {} + -exec ./tool ';'",
+      "find d -exec ./tool ';' , -delete",
+      "find d -exec ./tool ';' -o -delete",
+      "find d ! -exec ./tool ';' -delete",
+      "find d extra -exec ./tool ';' -o -exec rm -rf {} ';'",
+    ];
+    for (const line of LINES) {
+      it(line, async () => {
+        const stop = new AbortController();
+        let runs = 0;
+        const { fs, sh } = shell({
+          execBin: async () => {
+            runs++;
+            stop.abort();
+            return { code: null, signal: 'SIGINT' };
+          },
+        });
+        fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+        fs.chmodSync('/t/tool', 0o755);
+        const before = paths(fs);
+        const got = await sh.run(line, { signal: stop.signal });
+        expect(got).toMatchObject({ exitCode: 130, stdout: '' });
+        expect(paths(fs)).toEqual(before);
+        expect(runs).toBe(1);
+      });
+    }
+
+    it('in the middle of a deletion', async () => {
+      const stop = new AbortController();
+      const mutationGuard: ShellOptions['mutationGuard'] = async (_intents, apply) => {
+        const done = await apply();
+        stop.abort();
+        return done;
+      };
+      const { fs, sh } = shell({ mutationGuard });
+      const got = await sh.run("find d/a.ts -delete , -exec rm d/big ';'", { signal: stop.signal });
+      expect(got.exitCode).toBe(130);
+      expect([fs.existsSync('/t/d/a.ts'), fs.existsSync('/t/d/big')]).toEqual([false, true]);
     });
-    expect(got).toMatchObject({ exitCode: 130, stdout: '' });
-    expect(runs).toBe(1);
+
+    it('while the walk itself never waits', async () => {
+      let clock = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => {
+        clock += 20;
+        return clock;
+      });
+      const stop = new AbortController();
+      setTimeout(() => stop.abort());
+      const { sh } = shell();
+      const got = await sh.run('find d -exec true {} + -print', { signal: stop.signal });
+      vi.restoreAllMocks();
+      expect(got.exitCode).toBe(130);
+    });
   });
 });
 
