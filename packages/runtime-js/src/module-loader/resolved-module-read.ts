@@ -85,6 +85,8 @@ export interface ResolvedModule {
   readonly hooked?: boolean;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
   readonly typescript?: boolean;
+  /** A stripped TypeScript file's text as written. */
+  readonly written?: string;
 }
 
 /** One instance per URL (Node): what the registry and a graph know an ES module by. */

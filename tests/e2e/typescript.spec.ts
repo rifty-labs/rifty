@@ -1,7 +1,7 @@
-import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Page, type TestInfo, expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import {
   type NativeRun,
   hostReport,
@@ -24,20 +24,13 @@ import {
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
+import { seedFiles } from './helpers/seed-files.ts';
 
 /** `node` runs TypeScript as Node 24 does (ADR-0643), from the terminal, beside real Node. */
 
 const path = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 const LOCK = path('../registry-locks/e2e-typescript-hooks');
 const HOOKS = path('../fixtures/typescript-hooks');
-
-async function seed(page: Page, testInfo: TestInfo, content: Record<string, string>) {
-  const file = testInfo.outputPath('files.json');
-  writeFileSync(file, JSON.stringify(content));
-  const line = `node -e "fetch('${new URL(page.url()).origin}/@fs${file}').then((r)=>r.json()).then((files)=>{const fs=require('fs');for(const f in files){fs.mkdirSync(require('path').dirname(f),{recursive:true});fs.writeFileSync(f,files[f])}console.log('SEEDED')})"`;
-  await runTerminalLineSettled(page, line, 60_000);
-  expect(await terminalHistoryExitCode(page, line)).toBe(0);
-}
 
 /** What the terminal shows for `line`, without its wrapping. */
 async function shown(page: Page, line: string): Promise<{ text: string; code: number | null }> {
@@ -60,7 +53,7 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
   });
   await bootShell(page);
   await openShellTerminal(page);
-  await seed(page, testInfo, { ...typeScriptFiles, ...typeScriptFailures });
+  await seedFiles(page, testInfo, { ...typeScriptFiles, ...typeScriptFailures });
   expect(requests).toEqual([]);
   const expected = nativeTypeScriptRuns();
   for (const name of [...typeScriptPrograms, typeScriptThread]) {
@@ -127,7 +120,7 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
   });
   await bootShell(page);
   await openShellTerminal(page);
-  await seed(page, testInfo, {
+  await seedFiles(page, testInfo, {
     'package.json': readFileSync(join(LOCK, 'package.json'), 'utf8'),
     ...Object.fromEntries(names.map((name) => [name, readFileSync(join(HOOKS, name), 'utf8')])),
   });
@@ -164,7 +157,7 @@ test("tsx's API runs TypeScript Node refuses, through module.registerHooks()", a
   const names = readdirSync(TSX, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(TSX, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
-  await seed(page, testInfo, {
+  await seedFiles(page, testInfo, {
     'package.json': readFileSync(join(TSX_LOCK, 'package.json'), 'utf8'),
     ...Object.fromEntries(names.map((name) => [name, readFileSync(join(TSX, name), 'utf8')])),
   });
