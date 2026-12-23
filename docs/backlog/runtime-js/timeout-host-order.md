@@ -30,6 +30,13 @@ refed timeout clearing the interval instead, Node prints `1`, rifty `1 2`
 At 5bfcc7b28, delaying a due follower behind an unrefed head lost the last
 host ref and the child's close event. Never lose the second tick.
 
+Unequal delays can swap too, when the expiries are about 1 ms apart
+(2026-12-23, #1048): a `setInterval(f, 10)` callback that arms an 11 ms timeout
+clearing the interval and then runs for 0.7 ms. Node ticks once more first in 297 of
+297 runs; the isolate cleared it before that tick in 46 of 297, load average 103.
+Each timer is its own host timer, rounded to whole ms when armed. Rounding the
+re-arm delay up instead made it worse (135 of 301).
+
 `timeout-state-clamped-order`: Node prints `one zero refresh omitted`.
 Chromium can run the two initial zero-delay requests first, keeping order
 within each host delay. `timeout-state-inspect-console`: Node shows the

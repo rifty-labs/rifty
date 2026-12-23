@@ -170,31 +170,39 @@ it('a refed interval survives an unrefed same-delay timeout', () => {
   expect(run(implementation)).toBe('1\n2\n');
 }, 30_000);
 
-it('an interval deducts no more than the time its callback took, across a clock millisecond', () => {
-  // Real clock, real host timers. Each tick starts just before a millisecond boundary and its
-  // callback ends just after: two truncated readings differ by 1 there. The delay asked of the
-  // host is read, never changed.
-  const source = `const host = globalThis.setTimeout, clock = () => performance.now(), short = [];
-let asked, ticks = 0;
-globalThis.setTimeout = (fire, delay, ...args) => {
-  asked = delay;
-  return host((...a) => {
-    while (clock() % 1 < 0.9);
-    const before = clock();
-    fire(...a);
-    if (ticks < 20 && asked < 10 - (clock() - before)) short.push(asked);
-  }, delay, ...args);
-};
-const { setInterval, clearInterval } = await import(${JSON.stringify(implementation)});
-const interval = setInterval(() => {
-  const ms = Math.trunc(clock());
-  while (Math.trunc(clock()) === ms);
-  if (++ticks === 20) { clearInterval(interval); console.log(JSON.stringify(short)); }
-}, 10);`;
-  const result = execFileSync(
-    process.execPath,
-    ['--import', 'tsx', '--input-type=module', '--eval', source],
-    { encoding: 'utf8', timeout: 10_000 },
-  );
-  expect(JSON.parse(result)).toEqual([]);
+it('an interval that ticks early by its own clock does not lose that time', () => {
+  // The host counts whole ms of its own clock: in a busy loop its timer runs right at that
+  // clock's boundary, up to 1 ms early by the scheduler's. The offsets shift the scheduler's
+  // clock against the host's, as an isolate's own origin does; 0 is the plain clock. Node's
+  // `_idleStart` never moves by less than the period.
+  const short = (module: string) => {
+    // A module instance per clock: the scheduler captures it at load.
+    const fresh = module === implementation ? " + '?' + offset" : '';
+    const source = `const real = performance.now.bind(performance), { setImmediate } = globalThis, short = [];
+let busy = true;
+(function spin() { if (busy) setImmediate(spin); })();
+for (const offset of [0, 0.25, 0.5, 0.75]) {
+  const clock = performance.now = () => real() + offset;
+  const { setInterval, clearInterval } = await import(${JSON.stringify(module)}${fresh});
+  const starts = [];
+  await new Promise((done) => {
+    const interval = setInterval(() => {
+      starts.push(interval._idleStart);
+      if (starts.length === 20) { clearInterval(interval); done(); }
+      for (const ms = Math.trunc(clock()); Math.trunc(clock()) === ms;);
+    }, 10);
+  });
+  short.push(starts.filter((start, i) => start - starts[i - 1] < 10).length);
+}
+busy = false;
+console.log(JSON.stringify(short));`;
+    return JSON.parse(
+      execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', source], {
+        encoding: 'utf8',
+        timeout: 10_000,
+      }),
+    );
+  };
+  expect(short('node:timers')).toEqual([0, 0, 0, 0]);
+  expect(short(implementation)).toEqual([0, 0, 0, 0]);
 }, 30_000);
