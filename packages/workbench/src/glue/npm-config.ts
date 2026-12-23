@@ -6,38 +6,66 @@ function npmBoolean(value: string): boolean {
   return Number.isNaN(Number(value)) || Number(value) !== 0;
 }
 
+interface NpmConfigSource {
+  readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
 /**
- * npm's `ignore-scripts`: command line, then `npm_config_ignore_scripts`, then the project's
- * `.npmrc`. The only `.npmrc` key the built-in npm reads; `~/.npmrc` is not read
+ * One npm setting as its text: `npm_config_*`, then the project's `.npmrc`. `~/.npmrc` is not read
  * (docs/public/compat/package-tooling.md).
  */
+export async function npmConfigValue(
+  vfs: Vfs,
+  { cwd, env = {} }: NpmConfigSource,
+  key: 'ignore-scripts' | 'loglevel',
+): Promise<{ readonly value: string; readonly from: string } | undefined> {
+  const inherited = npmEnvValue(env, key);
+  if (inherited !== undefined) return { value: inherited, from: 'the environment' };
+  const path = `${cwd}/.npmrc`;
+  if (!(await vfs.exists(path))) return undefined;
+  const value = npmrcValue(await vfs.readFileText(path), key, env);
+  return value === undefined ? undefined : { value, from: '.npmrc' };
+}
+
+/** `npm_config_<key>` in any case; an empty one is not set. */
+export function npmEnvValue(
+  env: Readonly<Record<string, string>> | undefined,
+  key: string,
+): string | undefined {
+  const name = `npm_config_${key}`.replaceAll('-', '_');
+  return Object.entries(env ?? {}).find(
+    ([variable, value]) => variable.toLowerCase().replaceAll('-', '_') === name && value !== '',
+  )?.[1];
+}
+
+/** npm's `ignore-scripts`: the command line, then {@link npmConfigValue}. */
 export async function npmIgnoreScripts(
   vfs: Vfs,
-  { cwd, env = {} }: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> },
+  source: NpmConfigSource,
   flag?: boolean,
 ): Promise<boolean> {
   if (flag !== undefined) return flag;
-  for (const [name, value] of Object.entries(env)) {
-    if (/^npm_config_ignore[_-]scripts$/i.test(name) && value !== '') return npmBoolean(value);
-  }
-  const path = `${cwd}/.npmrc`;
-  if (!(await vfs.exists(path))) return false;
-  return npmrcBoolean(await vfs.readFileText(path), 'ignore-scripts', env);
+  const set = await npmConfigValue(vfs, source, 'ignore-scripts');
+  return set !== undefined && (set.value === '' || npmBoolean(set.value));
 }
 
-/** One top-level key of an ini file, last one wins; a bare key and an empty value are true. */
-function npmrcBoolean(text: string, key: string, env: Readonly<Record<string, string>>): boolean {
-  let result = false;
+/** One top-level key of an ini file, last one wins; a bare key is an empty value. */
+function npmrcValue(
+  text: string,
+  key: string,
+  env: Readonly<Record<string, string>>,
+): string | undefined {
+  let result: string | undefined;
   for (const raw of text.split(/[\r\n]+/u)) {
     const line = raw.trim();
     if (line.startsWith('[')) break;
     const [name = '', ...rest] = line.split('=');
     if (iniText(name) !== key) continue;
-    const value = iniText(rest.join('=')).replace(
+    result = iniText(rest.join('=')).replace(
       /\$\{([^}]+)\}/gu,
       (reference, variable: string) => env[variable] ?? reference,
     );
-    result = value === '' || npmBoolean(value);
   }
   return result;
 }

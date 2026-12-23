@@ -1,4 +1,5 @@
 import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -297,14 +298,17 @@ export function createNpmScriptShellCommand(
 
 function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCommand {
   return async (rawArgs, rawContext) => {
-    const invocation = npmPrefixInvocation(rawArgs, rawContext);
+    const { flag, rest } = takeLogLevel(rawArgs);
+    const invocation = npmPrefixInvocation(rest, rawContext);
     if (invocation === null) return 1;
     const { args } = invocation;
     const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
     if (invocation.explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
-    const ctx = invocation.explicitPrefix
+    const prefixed = invocation.explicitPrefix
       ? mapped
       : { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+    const ctx = await atLogLevel(deps.vfs, prefixed, flag);
+    if (ctx === null) return 1;
     const sub = args[0];
     // Bare `npm` and the help flags print the command list (one per line), but
     // keep npm's observable usage-exit contract: these forms return 1.
@@ -323,7 +327,12 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
       );
     }
     if (sub === 'install' || sub === 'i' || sub === 'add') {
-      return install(args.slice(1), ctx);
+      try {
+        return await install(args.slice(1), ctx);
+      } catch (error) {
+        if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
+        throw error;
+      }
     }
     if (sub === 'run' || sub === 'run-script') {
       return runPackageScript(args.slice(1), ctx, deps);
@@ -392,8 +401,11 @@ async function runPackageScript(
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
   const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
+  const log = npmLog(ctx);
   const scriptName = args[0];
   if (!scriptName) {
+    // npm lists the scripts here, and lists nothing at this level.
+    if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
     return 1;
   }
@@ -405,7 +417,7 @@ async function runPackageScript(
   const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
   const command = packageScripts[scriptName];
   if (!command) {
-    ctx.stderr.write(`npm: missing script '${scriptName}'\n`);
+    log.error(`npm: missing script '${scriptName}'\n`);
     return 1;
   }
   if (!deps.runScript) {
@@ -421,7 +433,7 @@ async function runPackageScript(
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
-    ctx.stdout.write(`> ${scriptCommand}\n`);
+    log.output(`> ${scriptCommand}\n`);
     result = await deps.runScript(name, scriptCommand, ctx);
     if (shellCommandExitCode(result) !== 0) return result;
   }
@@ -583,6 +595,7 @@ export async function executeNpmInstallOperation(
     }
 > {
   const { target, prefer, packageSpecs: pkgSpecs } = request;
+  const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   if (deps.registry === undefined && deps.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
@@ -655,7 +668,7 @@ export async function executeNpmInstallOperation(
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
-      ctx.stdout.write('npm: no dependencies to install\n');
+      log.output('npm: no dependencies to install\n');
       return {
         status: 'noop',
         packageJsonText,
@@ -677,7 +690,7 @@ export async function executeNpmInstallOperation(
 
   let intendedSave: string | undefined;
   const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : 'all from package.json';
-  ctx.stdout.write(`npm: installing ${requested}…\n`);
+  log.output(`npm: installing ${requested}…\n`);
   const start = performance.now();
 
   const installFn = deps.install ?? realInstall;
@@ -730,14 +743,12 @@ export async function executeNpmInstallOperation(
       ...(deps.resolverBundleBaseUrl ? { resolverBundleBaseUrl: deps.resolverBundleBaseUrl } : {}),
       ...(resolverPrefetch ? { resolverPrefetch } : {}),
       onPackage: (event) => {
-        ctx.stdout.write(
-          `npm: + ${event.name}@${event.version}${event.cacheHit ? ' (cached)' : ''}\n`,
-        );
+        log.output(`npm: + ${event.name}@${event.version}${event.cacheHit ? ' (cached)' : ''}\n`);
       },
       // Shadow-registry provenance lines (ADR-0188) belong in the npm output,
       // not the worker devtools console.
       onSubstitution: (line) => {
-        ctx.stdout.write(`${line}\n`);
+        log.output(`${line}\n`);
       },
     });
     const elapsedMs = Math.round(performance.now() - start);
@@ -805,7 +816,7 @@ export async function executeNpmInstallOperation(
     if (stalePinServed && eddyRequest && deps.learnedPins) {
       const { learnedPins } = deps;
       const servedHash = learnedPin.closureHash;
-      ctx.stdout.write(
+      log.output(
         `npm: eddy cached resolution (as-of ${result.resolvedAt ?? 'unknown'}), refreshing in background\n`,
       );
       void Promise.resolve()
@@ -813,7 +824,7 @@ export async function executeNpmInstallOperation(
         .catch((err) => {
           // Async by design (the prompt already returned); the pin is
           // untouched — the next stale install retries the refresh.
-          ctx.stderr.write(
+          log.warn(
             `npm: WARNING: eddy pin refresh failed (${(err as Error).message}) — retrying on the next install\n`,
           );
         });
@@ -839,16 +850,16 @@ export async function executeNpmInstallOperation(
         .catch((err) => {
           const message = `npm: learned pin write failed: ${(err as Error).message}`;
           console.warn(message);
-          ctx.stderr.write(`${message}\n`);
+          log.warn(`${message}\n`);
         });
     }
     if (result.provenance.eddyFallback) {
-      ctx.stderr.write(
+      log.warn(
         `npm: fast install (eddy) unavailable, using standard install — ${result.provenance.eddyFallback.reason}\n`,
       );
     }
     const via = result.source === 'eddy' ? ' via eddy (fast)' : '';
-    ctx.stdout.write(
+    log.output(
       `npm: installed ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
     return { result, packageJsonText: packageJsonTextAtInstall };
@@ -964,7 +975,7 @@ function reportInstallError(err: unknown, ctx: CommandContext): number {
     return 1;
   }
   if (e.code === 'EINTEGRITY') {
-    ctx.stderr.write(
+    npmLog(ctx).error(
       `npm: integrity mismatch for ${e.packageName ?? '?'}: expected ${
         e.expected ?? '?'
       }, got ${e.actual ?? '?'}\n`,
@@ -982,6 +993,7 @@ function reportInstallError(err: unknown, ctx: CommandContext): number {
     );
     return 1;
   }
-  ctx.stderr.write(`npm: install failed: ${e.message}\n`);
+  if (!npmLog(ctx).silent || !isNpmFailure(err))
+    ctx.stderr.write(`npm: install failed: ${e.message}\n`);
   return 1;
 }

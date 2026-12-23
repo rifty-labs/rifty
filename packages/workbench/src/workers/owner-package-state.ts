@@ -18,6 +18,7 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,
   createNpmShellCommand,
@@ -456,7 +457,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           hasFirstMaterialization(config)
         ) {
           const packageSpecs = request.argv.length === 0 ? '' : ` ${request.argv.join(' ')}`;
-          context.stdout.write(`$ npm install${packageSpecs}\n`);
+          npmLog(context).output(`$ npm install${packageSpecs}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)
