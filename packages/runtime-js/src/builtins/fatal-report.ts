@@ -77,6 +77,9 @@ export function setFatalEvalSource(source: string | null): void {
   evalRejection = null;
 }
 
+/** Node's `getOptionValue('--eval')`: `''` for a file entry. */
+export const runningEvalSource = (): string => evalSource ?? '';
+
 /** The running `-e`'s `[eval]` decoration of a fatal rejection, for one its drain no longer claims. */
 export function setFatalEvalRejection(project: (reason: unknown) => unknown): void {
   evalRejection = project;
