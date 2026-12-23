@@ -6,7 +6,7 @@
 
 import { Buffer, getInspectMaxBytes } from '../buffer.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { isDate, isMap } from '../util/util-types.ts';
+import { isDate } from '../util/util-types.ts';
 import { type Stylize, colorTables, markStackFrames } from './inspect-colors.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
@@ -26,6 +26,7 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
+const SafeMap = primordials.SafeMap as MapConstructor;
 const datePrototype = Date.prototype;
 const objectPrototype = Object.prototype;
 const datePrimordialGetTime = Date.prototype.getTime;
@@ -222,7 +223,8 @@ function inspectValue(
   // paths so a Buffer never falls through to a key dump.
   if (Buffer.isBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
   // Node's `SafeMap` (a monitor's `percentiles`) is no `instanceof Map`.
-  if (value instanceof Map || isMap(value)) return formatMap(value, depth, context, maxDepth);
+  if (value instanceof Map || value instanceof SafeMap)
+    return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
   if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);

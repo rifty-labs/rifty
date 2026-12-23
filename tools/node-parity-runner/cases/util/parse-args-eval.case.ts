@@ -20,7 +20,16 @@ const c: ParityCase = {
   kind: 'node-cli-eval',
   code: '',
   cwd: '/project',
-  setup: { files: { 'project/child.cjs': `console.log(${program})` } },
+  // At entry and in a promise continuation, where a same-realm child is not the active process.
+  setup: {
+    files: {
+      'project/child.cjs': `(async () => {
+        const entry = ${program};
+        await 0;
+        console.log(entry, ${program});
+      })()`,
+    },
+  },
   expectedPhysicalWorkers: sequential.length,
   nodeCliEval: { sequential },
 };

@@ -1,7 +1,7 @@
 import { NotImplementedError, primordials, registerBuiltin } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
 import { format, inspect, readHistogramHook } from '@riftydev/io/internal';
-import { markAsUncloneable } from '../internal/clone-marks.ts';
+import { assertCloneable, markAsUncloneable } from '../internal/clone-marks.ts';
 import { Buffer } from './buffer.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
@@ -116,7 +116,13 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     },
     // A bare reference reserves the identifier in esbuild and renames the isolate's public function.
     'internal/worker/js_transferable': {
-      structuredClone: clone,
+      // For a mark's or measure's `detail`: the captured clone checks no marks.
+      structuredClone: isolateEvents
+        ? clone
+        : (value: unknown) => {
+            assertCloneable(value);
+            return clone(value);
+          },
       // Only histograms call it. Unmarked, the host clones a monitor to `{}`.
       markTransferMode: markAsUncloneable,
       kClone: Symbol('messaging_clone_symbol'),

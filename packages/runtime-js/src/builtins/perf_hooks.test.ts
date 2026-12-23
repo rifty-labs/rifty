@@ -36,6 +36,13 @@ it.each(['createHistogram', 'monitorEventLoopDelay'])(
   },
 );
 
+it('a mark or measure whose detail holds a monitor is refused', () => {
+  const detail = { delay: Reflect.get(perfHooks as object, 'monitorEventLoopDelay')() };
+  const refused = expect.objectContaining({ name: 'DataCloneError' });
+  expect(() => perfHooks.performance.mark('m', { detail })).toThrow(refused);
+  expect(() => perfHooks.performance.measure('m', { start: 0, detail })).toThrow(refused);
+});
+
 it('a refused native observation leaves resource observation usable', () => {
   const obs = new perfHooks.PerformanceObserver(() => {});
   expect(() => obs.observe({ type: 'gc' })).toThrow(NotImplementedError);

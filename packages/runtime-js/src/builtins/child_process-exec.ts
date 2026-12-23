@@ -62,6 +62,7 @@ import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
+import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -558,6 +559,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
+      if (loadBuiltin('util') === utilModule)
+        overrides.set('node:util', childUtilModule(childProcess));
       if (loadBuiltin('timers') === timersModule)
         overrides.set('node:timers', {
           setTimeout: localSetTimeout,
