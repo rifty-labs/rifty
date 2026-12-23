@@ -254,7 +254,7 @@ describe('node:module', () => {
     ]);
   });
 
-  it('a parent whose paths search other node_modules than its own chain is a named gap', () => {
+  it('a bare request searches the paths of its parent, wherever they lead', () => {
     const loader = setup({
       '/app/node_modules/pkg/index.js': "module.exports = 'app';",
       '/other/node_modules/pkg/index.js': "module.exports = 'other';",
@@ -265,7 +265,7 @@ describe('node:module', () => {
         const make = (paths) => { const m = new M(file, null); m.filename = file; m.paths = paths; return m; };
         // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
         const fake = make(M._nodeModulePaths(file));
-        // Node: 'other' for each (a relative entry is taken from the cwd).
+        // A relative entry is taken from the cwd.
         const other = make(['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
         const relative = make(['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
         const missing = make(['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
@@ -286,8 +286,8 @@ describe('node:module', () => {
         'app',
         '/app/node_modules/pkg/index.js',
         'app',
-        'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename (pkg',
+        'other',
+        'other',
         '/other/node_modules/pkg/index.js',
       ]);
     } finally {

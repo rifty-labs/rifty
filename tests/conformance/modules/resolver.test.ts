@@ -3399,6 +3399,17 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     expect(id).toBe('/proj/src/foo.js');
   });
 
+  it('an alias wins in every CommonJS lookup: require, module.require, options.paths', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/proj/src/foo.js': 'module.exports = 1;',
+      '/proj/main.js':
+        "module.exports = [require('@/foo'), module.require('@/foo'), require.resolve('@/foo', { paths: ['/other'] })];",
+    });
+    const loader = createModuleLoader(vfs, { paths: { '@/*': '/proj/src/*' } });
+    expect(loader.require('./main.js', '/proj/entry.js')).toEqual([1, 1, '/proj/src/foo.js']);
+  });
+
   it('resolves a `.ts` extension through an alias (ADR-0053 extension set)', () => {
     const id = resolveId(
       { '/proj/src/account/account.ts': 'export const Account = {};' },

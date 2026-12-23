@@ -16,7 +16,7 @@ const c: ParityCase = {
         exports === require('node:' + id),
         typeof exports,
         Object.getPrototypeOf(exports) === Object.prototype,
-        // Bare \`require.resolve(id)\`: backlog runtime-js/require-resolve-bare-builtin-id.
+        require.resolve(id),
         require.resolve('node:' + id),
         mod.isBuiltin(id),
         mod.isBuiltin('node:' + id),
