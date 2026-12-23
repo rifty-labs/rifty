@@ -8,6 +8,8 @@ import { childProcessFiles } from './fixtures/child-process-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const exec = promisify(execFile);
+const shared = Object.keys(childProgramFiles).filter((path) => path in childProcessFiles);
+if (shared.length > 0) throw new Error(`two child programs share a file name: ${shared.join(' ')}`);
 const root = process.cwd().replaceAll('\\', '/');
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
 const archive = join(

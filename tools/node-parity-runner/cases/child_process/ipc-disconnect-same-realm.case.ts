@@ -5,5 +5,5 @@ export default {
   patchesSharedRealm: true,
   setup: { files: DISCONNECT_FILES },
   cwd: '/project',
-  code: disconnectProgram(['disconnect.cjs']),
+  code: disconnectProgram(['peer.cjs']),
 } satisfies ParityCase;

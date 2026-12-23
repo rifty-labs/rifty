@@ -19,8 +19,8 @@ if (mode === 'child') {
 `;
 
 export const DISCONNECT_FILES = {
-  'project/disconnect.cjs': CHILD,
-  'project/disconnect.mjs': CHILD,
+  'project/peer.cjs': CHILD,
+  'project/peer.mjs': CHILD,
 };
 
 /** `files`: the children that connect late; a same-realm child is a CommonJS file. */
@@ -29,7 +29,7 @@ const { fork } = require('node:child_process');
 // In-process the free process is the host's.
 const { cwd: here, nextTick } = require('node:process');
 const cwd = here();
-const run = (mode, drive, file = 'disconnect.cjs') => new Promise((resolve) => {
+const run = (mode, drive, file = 'peer.cjs') => new Promise((resolve) => {
   const child = fork(file, [mode], { silent: true, cwd });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });

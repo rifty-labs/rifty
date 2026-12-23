@@ -20,13 +20,17 @@ const CASES: Record<string, ParityCase> = {
 /** Parity programs a browser host runs as `node <entry>`. */
 export const childProgramEntries = Object.keys(CASES);
 
-/** The programs and what they load, in one flat directory. */
-export const childProgramFiles: Record<string, string> = Object.fromEntries(
-  Object.entries(CASES).flatMap(([entry, { code, setup }]) => [
-    [entry, code],
-    ...Object.entries(setup?.files ?? {}).map(([path, body]) => [
-      path.slice('project/'.length),
-      String(body),
-    ]),
+const files = Object.entries(CASES).flatMap(([entry, { code, setup }]) => [
+  [entry, code],
+  ...Object.entries(setup?.files ?? {}).map(([path, body]) => [
+    path.slice('project/'.length),
+    String(body),
   ]),
-);
+]);
+
+/** The programs and what they load, in one flat directory. */
+export const childProgramFiles: Record<string, string> = Object.fromEntries(files);
+// One case's file over another's would run a program its case never wrote.
+if (Object.keys(childProgramFiles).length !== files.length) {
+  throw new Error(`two child programs share a file name: ${files.map(([path]) => path).join(' ')}`);
+}

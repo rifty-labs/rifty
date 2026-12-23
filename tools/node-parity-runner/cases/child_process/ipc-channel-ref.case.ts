@@ -31,7 +31,7 @@ ${Object.entries(HOLDS)
 `,
       'project/idle.cjs': "process.on('message', () => {});",
       // The child outlives its parent's interest: only `channel.unref()` lets this process end.
-      'project/parent.cjs': `
+      'project/holder.cjs': `
 const child = require('node:child_process').fork('idle.cjs');
 child.unref();
 if (process.argv[2] === 'unref') child.channel.unref();
@@ -56,7 +56,7 @@ const run = (start) => new Promise((resolve) => {
   console.log(c.channel);
   const names = ${JSON.stringify(Object.keys(HOLDS))};
   console.log((await Promise.all(names.map((name) => run(() => fork('child.cjs', [name], { silent: true }))))).join('\\n'));
-  for (const mode of ['ref', 'unref']) console.log(await run(() => spawn('node', ['parent.cjs', mode])));
+  for (const mode of ['ref', 'unref']) console.log(await run(() => spawn('node', ['holder.cjs', mode])));
 })();
 `,
   kind: 'child-worker',
