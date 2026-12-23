@@ -5,7 +5,7 @@ title: POSIX shell builtins (`exit`, `test`/`[`, `export`, `.` …) run as sh ru
 created: 2026-12-09
 why: "npm scripts branch with `[ -f x ] && a || b`, `test -d dist || mkdir dist`, end with `exit 1`, set env with `export`; rifty refuses the whole line (`NotImplementedError('shell.builtin')`, sh exits 1) where dash runs it"
 sources: [docs/public/compat/shell.md, docs/backlog/shell/shell-state-environment-profile.md, docs/backlog/shell/shell-script-support-surface.md]
-code: [packages/shell/src/tokenize.ts, packages/shell/src/command-names.ts]
+code: [packages/shell/src/shell.ts, packages/shell/src/command-names.ts]
 ---
 
 ## Context
@@ -26,7 +26,7 @@ rifty (parity harness, `exec`, head 385e362df): each exits 1, stderr
 nothing runs. The list: `MISSING_BUILTIN_NAMES` in `command-names.ts`. Since PR t3/sh-line-exit
 `exit` runs as dash's in a `sh -c` line (`exit-status.ts`, shared with the sh-file executor) and
 `:` everywhere; typed at the terminal `exit` stays refused (`shell/terminal-exit`). They run
-before command lookup (`Shell.specialBuiltin`), so `hasCommand(':')`/`commandNames()` do not list
+before command lookup, so `hasCommand(':')`/`commandNames()` do not list
 `:` (ADR-0362's one inventory: open).
 `export`/`unset` semantics are also owned by `shell/shell-state-environment-profile`
 (env model); this item is the builtin set as a whole.

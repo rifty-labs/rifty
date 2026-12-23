@@ -45,14 +45,15 @@ export function coreCommandNames(): string[] {
 }
 
 export function builtinCommands(
-  setCwd: (p: string) => void,
+  setCwd: Parameters<typeof cd>[0],
+  bash: boolean,
   resolveCommand: Parameters<typeof which>[0],
   listJobs: () => readonly ShellJobListItem[],
   listRegisteredCommandNames: () => readonly string[],
 ): Record<string, ShellCommand> {
   return {
     pwd,
-    cd: cd(setCwd),
+    cd: cd(setCwd, bash),
     echo,
     ls,
     cat,
