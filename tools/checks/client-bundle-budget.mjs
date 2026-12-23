@@ -35,8 +35,8 @@
  * (#1002, #1001 in; merge queue) 1563459/500625 (375 B left), #1005 merged with it @26ee258bb
  * 1563910/500724 (+451/+99). Toolchain, boot caps unchanged.
  * 2026-12-23, sizes only (ADR-0640): `zlib.wasm` left the bundle for a file, about 35.9 KB gzip off
- * generic and 35.8 off toolchain. Packed run, this change over main 07a9ef608: generic 1448300/462668,
- * toolchain start set 213673/71847, start set + runner 1597969/524529. Caps unchanged, the manager's
+ * generic and 35.8 off toolchain. Packed run in CI @7da29f8af: generic 1454503/465227,
+ * toolchain start set 214273/72135, start set + runner 1604521/527157. Caps unchanged, the manager's
  * decision: PRs in work take most of the room; they go down in a PR of their own after those.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */

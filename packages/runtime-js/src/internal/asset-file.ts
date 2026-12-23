@@ -25,6 +25,8 @@ const readNodeFile = ((): ReadFile | undefined => {
   return getBuiltinModule?.('node:fs').readFileSync;
 })();
 const HostURL = URL;
+/** The loader runs in a page too (`@riftydev/runtime-js/loader`). */
+const inDocument = typeof document === 'object';
 
 function assetUrl({ name, sibling }: AssetFile): string {
   const directory = (globalThis as Record<string, unknown>)[ASSETS_URL_ENV];
@@ -35,17 +37,26 @@ function assetUrl({ name, sibling }: AssetFile): string {
 function read(url: string): BufferSource {
   if (readNodeFile !== undefined)
     return readNodeFile(url.startsWith('file:') ? new HostURL(url) : url);
-  // A worker's synchronous request takes a `responseType`; only a window's does not.
-  const xhr = new (HostXhr as typeof XMLHttpRequest)();
+  if (HostXhr === undefined) throw new Error('a service worker cannot read a file synchronously');
+  const xhr = new HostXhr();
   xhr.open('GET', url, false);
-  xhr.responseType = 'arraybuffer';
+  // A document's synchronous request takes no `responseType`: its bytes come as U+0000–7F, U+F780–F7FF.
+  if (inDocument) xhr.overrideMimeType('text/plain; charset=x-user-defined');
+  else xhr.responseType = 'arraybuffer';
   try {
     xhr.send();
   } catch (cause) {
-    throw new Error('no answer (offline, or a CSP whose connect-src does not allow it)', { cause });
+    throw new Error(
+      'no answer (offline, another origin without CORS, or a CSP whose connect-src does not allow it)',
+      { cause },
+    );
   }
   if (xhr.status !== 200) throw new Error(`HTTP ${xhr.status}`);
-  return xhr.response as ArrayBuffer;
+  if (!inDocument) return xhr.response as ArrayBuffer;
+  const text = xhr.responseText;
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
 }
 
 /** `open`'s value over the file's bytes, read now. A failure keeps nothing: the next call reads again. */

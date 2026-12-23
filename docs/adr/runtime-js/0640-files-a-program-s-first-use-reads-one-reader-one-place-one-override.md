@@ -17,17 +17,17 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
 
 ## Decision
 
-1. `runtime-js/src/internal/asset-file.ts` reads every such file: a worker's synchronous request, or
-   `readFileSync` in a Node-hosted runtime. A caller gives the name, the module that needs it, its
+1. `runtime-js/src/internal/asset-file.ts` reads every such file: a synchronous request in a worker or
+   a document (the published loader runs there; a service worker has none and says so), or `readFileSync` in a Node-hosted runtime. A caller gives the name, the module that needs it, its
    sibling URL (`new URL('./<name>', import.meta.url)`, literal so bundlers emit the file) and what to
    make of the bytes.
-2. One override for all: `__RIFTY_ASSETS_URL`, the directory. It replaces ADR-0630's
+2. One override for all: `__RIFTY_ASSETS_URL`, the directory. It replaces ADR-0630 §5's
    `__RIFTY_NODE_CRYPTO_WASM_URL`, no longer read: a global per file grows an embedder's setup
    with each.
 3. A file that does not come, is another (an HTML fallback) or is cut fails the call that needs it:
    `rifty: node:zlib could not load zlib.wasm (<url>): <reason>. Serve … there, or set …`. It is not
-   kept: the next call reads again. No fallback engine. The call itself throws, in the callback and
-   stream forms too, as `node:crypto`'s does: a host set up wrong, not data a program handles.
+   kept: the next call reads again. No fallback engine. The call itself throws, in the callback form
+   and a stream's `write()` too, as `node:crypto`'s does: a host set up wrong, not data a program handles.
    `new CompressionStream()` and `new DecompressionStream()` read the file and throw where they are
    made: isomorphic-git, which commits a new project in the Workbench's owner, drops the promise of its
    trial's `close()` (an unhandled rejection ended the owner) and deflates by itself on a throw.
@@ -52,12 +52,12 @@ rounds, loaded machine; median (range), ms, inline base64 → file:
 - First compressed reply of Express with `compression`: 13.6 (12.0–83.3) → 26.4 (15.1–36.4); the next
   4.7 → 4.6; first reply of a second server 5.1 → 4.9.
 
-A network adds one request (63 KB, 27 KB if the host compresses it), once per HTTP cache.
+A network adds one request (63 KB, 26 KB if the host compresses it), once per HTTP cache.
 
 ## Consequences
 
 - A host that bundles the worker with a tool that does not emit `new URL('./file', import.meta.url)`
-  (esbuild) copies the runtime's `.wasm` files; without it Vite's `vite build` in a guest fails by
+  (esbuild) copies the runtime's `.wasm` files; without it Vite 7's `vite build` in a guest fails by
   name, at its gzip size report. The packed consumer proves the copied form.
 - The Workbench's owner reads the file at open when it commits a new project to git; without it git uses its
   own deflate and projects open.
