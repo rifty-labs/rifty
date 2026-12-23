@@ -39,7 +39,8 @@ export const ANSWERS = [
   'part+destroy',
   'whole+req.destroy',
 ] as const;
-/** A `net.Server`'s: raw bytes on the socket. `split`: in two writes, the first ends as chunks do. */
+/** A `net.Server`'s: raw bytes on the socket. `length-split`: in two writes, the first ends as chunks do.
+ * `chunked-open`: its last CRLF comes apart. */
 export const RAW_ANSWERS = [
   'none',
   'part-open',

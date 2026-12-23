@@ -556,6 +556,9 @@ function defineServer(): ServerConstructor {
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
+/** `100`, `102`, `103`: heads before the one of the reply. */
+const INTERIM = /^(?:HTTP\/1\.\d 1(?!01)\d\d\b[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n)+/;
+
 /** Whether the bytes so far are the whole reply by its own framing: a client waits for no more. */
 function wholeReply(method: string): (bytes: Uint8Array) => boolean {
   let text = '';
@@ -565,12 +568,15 @@ function wholeReply(method: string): (bytes: Uint8Array) => boolean {
   return (bytes) => {
     text += unpooledCopy(bytes).toString('latin1');
     if (due === undefined) {
+      text = text.replace(INTERIM, '');
       const end = text.indexOf('\r\n\r\n') + 4;
       if (end < 4) return false;
       const head = text.slice(0, end);
       text = text.slice(end);
       if (method === 'HEAD' || /^HTTP\/1\.\d (204|304)\b/.test(head)) return true;
-      chunked = /\r\ntransfer-encoding:[^\r\n]*\bchunked[ \t]*\r\n/i.test(head);
+      // Its last coding is the one that counts.
+      const coding = head.match(/\r\ntransfer-encoding:[^\r\n]*/gi)?.at(-1);
+      chunked = /[:,][ \t]*chunked *$/i.test(coding ?? '');
       const length = /\r\ncontent-length:[ \t]*(\d+)[ \t]*\r\n/i.exec(head)?.[1];
       due = chunked ? 0 : Number(length ?? Number.POSITIVE_INFINITY);
     }
@@ -581,8 +587,10 @@ function wholeReply(method: string): (bytes: Uint8Array) => boolean {
       if (!chunked || due > 0) return due === 0;
       const size = /^([0-9a-f]+)[^\r\n]*\r\n/i.exec(text);
       if (!size) return false;
-      due = Number.parseInt(size[1] as string, 16) + 2;
-      if (due === 2) return /^[^\r\n]+\r\n(?:[^\r\n]+\r\n)*\r\n/.test(text);
+      const length = Number.parseInt(size[1] as string, 16);
+      // The last one: kept with its trailers until they are whole.
+      if (length === 0) return /^[^\r\n]+\r\n(?:[^\r\n]+\r\n)*\r\n/.test(text);
+      due = length + 2;
       text = text.slice(size[0].length);
     }
   };
@@ -590,10 +598,11 @@ function wholeReply(method: string): (bytes: Uint8Array) => boolean {
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
 export function framedReply(chunks: Uint8Array[]): Response {
-  const all = unpooledConcat(chunks);
-  if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+  const written = unpooledConcat(chunks);
   // One character per byte: the body stays bytes.
-  const text = all.toString('latin1');
+  const text = written.toString('latin1').replace(INTERIM, '');
+  if (!text) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+  const all = written.subarray(written.byteLength - text.length);
   const sep = text.indexOf('\r\n\r\n');
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
   const lines = text.slice(0, sep).split('\r\n');

@@ -18,7 +18,8 @@ an `http.Server` connection (ADR-0631). Bytes, latin1 headers, repeated headers 
 (`pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`, Node v24.16.0).
 
 `Transfer-Encoding: chunked` with `3\r\nbad\r\n0\r\n\r\n`: Node `bad`; rifty the framing too. A status
-outside 200-599 fails the exchange with `ECONNRESET`; Node passes 700.
+outside 200-599 fails the exchange with `ECONNRESET`; Node passes 700. `100`, `102`, `103` before the
+reply are skipped: the client's `'continue'` and `'information'` do not come.
 
 ## Question
 

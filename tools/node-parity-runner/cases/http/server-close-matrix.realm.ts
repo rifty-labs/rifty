@@ -164,7 +164,7 @@ interface Served {
 
 const RAW_204 = 'HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n';
 const RAW_CHUNKED =
-  'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nwhole\r\n0\r\n\r\n';
+  'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nwhole\r\n0\r\n';
 const RAW_SPLIT =
   'HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nab\r\n0\r\n\r\n';
 const RAW_HEAD = 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n';
@@ -203,7 +203,10 @@ function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error)
     const reply = (): void => {
       if (cell.answer === 'part-open') raw.write(`${RAW_HEAD}pa`);
       if (cell.answer === 'length-open') raw.write(`${RAW_HEAD}whole`);
-      if (cell.answer === 'chunked-open') raw.write(RAW_CHUNKED);
+      if (cell.answer === 'chunked-open') {
+        raw.write(RAW_CHUNKED);
+        setTimeout(() => raw.write('\r\n'), 20);
+      }
       if (cell.answer === 'length-split') {
         raw.write(RAW_SPLIT);
         setTimeout(() => raw.end('tail'), 20);

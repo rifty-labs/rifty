@@ -843,6 +843,24 @@ describe('server.close() — waits for the answer, not for its reader', () => {
     await vi.waitFor(() => expect(closed()).toBe(true));
   });
 
+  it('a slow reader that takes parts for longer than the limit holds it to the last one', async () => {
+    const { response, closed } = await serve((res) => {
+      for (let i = 0; i < 10; i++) res.write(PART);
+      res.once('drain', () => res.end('tail'));
+    });
+    const reader = response.body!.getReader();
+    let bytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes < PART.length * 9) expect(closed()).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    expect(bytes).toBe(PART.length * 10 + 4);
+    await vi.waitFor(() => expect(closed()).toBe(true));
+  });
+
   it('a reader that comes after close() finished gets all of it', async () => {
     const { response, closed } = await serve((res) => res.end(new Uint8Array(PART.length * 16)));
     await vi.waitFor(() => expect(closed()).toBe(true));
@@ -890,14 +908,14 @@ describe('a Content-Length reached without end()', () => {
 });
 
 describe('a raw reply of net.Server', () => {
-  const reply = async (head: string, ...writes: string[]): Promise<string> => {
+  const reply = async (head: string, writes: string[], end: boolean): Promise<string> => {
     const server = net.createServer((socket) => {
       socket.once('data', async () => {
         for (const bytes of [`HTTP/1.1 ${head}\r\n\r\n${writes[0]}`, ...writes.slice(1)]) {
           socket.write(bytes);
           await new Promise((resolve) => setTimeout(resolve, 5));
         }
-        if (writes.length > 1) socket.end();
+        if (end) socket.end();
       });
     });
     server.listen(0);
@@ -915,9 +933,21 @@ describe('a raw reply of net.Server', () => {
     ['chunks', chunked, '5\r\nwhole\r\n0\r\n\r\n'],
     ['chunks with an extension', chunked, '5;a=b\r\nwhole\r\n0;a=b\r\n\r\n'],
     ['chunks with trailers', chunked, '5\r\nwhole\r\n0\r\nX-Info: hi\r\n\r\n'],
+    [
+      'the last of two codings',
+      '200 OK\r\nTransfer-Encoding: x, chunked',
+      '5\r\nwhole\r\n0\r\n\r\n',
+    ],
+    [
+      'after interim replies',
+      '100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5',
+      'whole',
+    ],
     ['204', '204 No Content', ''],
   ])('is whole by its head: %s', async (_name, head, body) => {
-    expect(await reply(head, body)).toBe(body);
+    expect(await reply(head, [body], false)).toBe(body);
+    // In any parts.
+    if (body) expect(await reply(head, [...body], false)).toBe(body);
   });
 
   // Its first write ends as chunks do.
@@ -925,8 +955,15 @@ describe('a raw reply of net.Server', () => {
     ['Content-Length', '200 OK\r\nContent-Length: 13', ['abc\r\n0\r\n\r\n', 'xyz']],
     ['no framing', '200 OK', ['abc\r\n0\r\n\r\n', 'xyz']],
     ['a chunk', chunked, ['d\r\nabc\r\n0\r\n\r\n', 'xyz\r\n0\r\n\r\n']],
+    ['another coding', '200 OK\r\nTransfer-Encoding: x-chunked', ['0\r\n\r\n', 'tail']],
+    [
+      'a coding after it',
+      '200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: x',
+      ['0\r\n\r\n', 'tail'],
+    ],
+    ['its parameter', '200 OK\r\nTransfer-Encoding: x; mode=chunked', ['0\r\n\r\n', 'tail']],
   ])('is not cut inside its body: %s', async (_name, head, writes) => {
-    expect(await reply(head, ...writes)).toBe(writes.join(''));
+    expect(await reply(head, writes, true)).toBe(writes.join(''));
   });
 });
 
