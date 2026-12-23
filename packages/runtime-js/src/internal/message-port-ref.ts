@@ -11,6 +11,7 @@ import { runtimeProxy } from './proxy-identity.ts';
 
 import { NotImplementedError } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { type MessagePortSync, installMessagePortSync } from './message-port-sync.ts';
 import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
@@ -19,6 +20,9 @@ interface PortRecord {
   closed: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
   moved: boolean;
+  /** It posted something here: its peer's messages did not all come from where it moved. */
+  posted: boolean;
+  readonly port: MessagePort;
   peer: PortRecord;
 }
 
@@ -29,6 +33,8 @@ interface MessagePortRefState {
   readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
+  readonly peer: (port: object) => MessagePort | undefined;
+  readonly sync: MessagePortSync;
 }
 
 type NativeMethod = (this: unknown, ...args: unknown[]) => unknown;
@@ -198,6 +204,16 @@ export function messagePortOwner(port: object) {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
 }
 
+/** The other end of a pair made here, if it stays here and hears the thread `port` moves into alone. */
+export function keptPeer(port: object): MessagePort | undefined {
+  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.peer(port);
+}
+
+/** The realm's synchronous reads (`message-port-sync.ts`); absent on a host with Node's own ports. */
+export function messagePortSync(): MessagePortSync | undefined {
+  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.sync;
+}
+
 /** Node's "already detached" port: its own `close()` ran, or (recorded ports) an earlier transfer moved it. */
 export function isDetachedMessagePort(port: object): boolean {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
@@ -229,6 +245,13 @@ export function installMessagePortReference(
     Reflect.apply(portBrand, port, []); // TypeError: Illegal invocation, as in Node
     return records.get(port as object);
   };
+  const unheld = {
+    owner: undefined,
+    referenced: false,
+    closed: false,
+    moved: false,
+    posted: false,
+  };
   const release = (record: PortRecord): void => {
     record.closed = true;
     if (!record.referenced) return;
@@ -241,17 +264,13 @@ export function installMessagePortReference(
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
       markUncountedSource();
       const owner = readOwner?.();
-      const first = { owner, referenced: false, closed: false, moved: false } as PortRecord;
-      const second: PortRecord = {
-        owner,
-        referenced: false,
-        closed: false,
-        moved: false,
-        peer: first,
-      };
+      const record = (port: MessagePort) => ({ ...unheld, owner, port }) as PortRecord;
+      const first = record(Reflect.apply(port1, created, []) as MessagePort);
+      const second = record(Reflect.apply(port2, created, []) as MessagePort);
       first.peer = second;
-      records.set(Reflect.apply(port1, created, []) as object, first);
-      records.set(Reflect.apply(port2, created, []) as object, second);
+      second.peer = first;
+      records.set(first.port, first);
+      records.set(second.port, second);
       return created;
     },
   });
@@ -288,8 +307,20 @@ export function installMessagePortReference(
 
   // Node detaches only the end closed (or moved), never its peer.
   const closedEnds = new WeakSet<object>();
+  const detached = (port: object): boolean =>
+    closedEnds.has(port) || records.get(port)?.moved === true;
+  const sync = installMessagePortSync(Port, {
+    detached,
+    own(port) {
+      const record = { ...unheld, posted: true, port } as PortRecord;
+      record.peer = { ...unheld, posted: true, port } as PortRecord;
+      records.set(port, record);
+      return () => release(record);
+    },
+  });
   // Node: closing either end closes the pair. A moved end's close is a native no-op.
   wrapMethod(Port.prototype, 'close', (native, receiver, args) => {
+    if (isObject(receiver)) sync.closing(receiver);
     const result = Reflect.apply(native, receiver, args);
     if (isObject(receiver)) closedEnds.add(receiver);
     const record = records.get(receiver as object);
@@ -313,7 +344,10 @@ export function installMessagePortReference(
       const read = readTransfer(args[1], sequenceOverload);
       if (read === null) return apply(native, receiver, args);
       const moving: PortRecord[] = [];
+      const synced: object[] = [];
       for (let i = 0; i < read.list.length; i++) {
+        const item = read.list[i];
+        if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
         if (record.referenced || record.peer.referenced) {
@@ -325,7 +359,7 @@ export function installMessagePortReference(
         setOwn(moving, moving.length, record);
       }
       const forwarded = copyList(args);
-      if (moving.length === 0) {
+      if (moving.length === 0 && synced.length === 0) {
         setOwn(forwarded, 1, read.forward(read.list));
         return apply(native, receiver, forwarded);
       }
@@ -340,6 +374,7 @@ export function installMessagePortReference(
           record.moved = true;
           release(record);
         }
+        for (let i = 0; i < synced.length; i++) sync.moved(synced[i] as object);
       }
       return result;
     };
@@ -355,6 +390,23 @@ export function installMessagePortReference(
     };
 
   wrapMethod(Port.prototype, 'postMessage', transferring(branded(portBrand), true));
+  wrapMethod(Port.prototype, 'postMessage', (native, receiver, args) => {
+    const record = records.get(receiver as object);
+    if (record !== undefined) record.posted = true;
+    const outbox = sync.outbox(receiver as object);
+    if (outbox === undefined || args.length === 0) return apply(native, receiver, args);
+    // One clone for both ways: a getter runs once, and what the port refuses is never recorded.
+    const list = readTransfer(args[1], true)?.list ?? [];
+    if (list.includes(receiver)) return apply(native, receiver, args);
+    let sent: { value: unknown; transfer: unknown[] };
+    try {
+      sent = cloneTransferring({ value: args[0], transfer: list }, list) as typeof sent;
+    } catch (error) {
+      throw outbox.refusal(error);
+    }
+    outbox.record(sent.value);
+    return apply(native, receiver, [sent.value, sent.transfer]);
+  });
   const WorkerCtor = realm.Worker;
   if (typeof WorkerCtor === 'function') {
     const workerBrand = nativeGetter(WorkerCtor.prototype, 'onmessage');
@@ -383,14 +435,19 @@ export function installMessagePortReference(
   });
   const globalChannel = Object.getOwnPropertyDescriptor(realm, 'MessageChannel');
   Object.defineProperty(realm, 'MessageChannel', { ...globalChannel, value: channel });
-  const detached = (port: object): boolean =>
-    closedEnds.has(port) || records.get(port)?.moved === true;
   Object.defineProperty(realm, STATE, {
     value: {
       channel,
       structuredClone: realm.structuredClone,
       detached,
       owner: (port) => records.get(port)?.owner,
+      peer: (port) => {
+        const record = records.get(port);
+        return record === undefined || record.posted || record.peer.moved || record.peer.closed
+          ? undefined
+          : record.peer.port;
+      },
+      sync,
     } satisfies MessagePortRefState,
   });
 }

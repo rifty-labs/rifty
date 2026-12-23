@@ -28,6 +28,7 @@ const SAB_ONLY = [
   'kernel/src/worker-stdio-drain.ts',
   'runtime-js/src/builtins/child_process-kernel.ts',
   'runtime-js/src/builtins/worker_threads-kernel.ts',
+  'runtime-js/src/builtins/worker_threads-receive.ts',
   'runtime-js/src/builtins/worker_threads-stdio.ts',
   'runtime-js/src/ipc/handlers.ts',
   'runtime-js/src/ipc/recursive-runner.ts',

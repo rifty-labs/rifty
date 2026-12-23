@@ -146,6 +146,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0639 | process.memoryUsage() reads measured memory: the tab or the isolate |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
+| 0653 | receiveMessageOnPort reads a byte log beside a port moved at construction |
 
 ### runtime-wasi
 

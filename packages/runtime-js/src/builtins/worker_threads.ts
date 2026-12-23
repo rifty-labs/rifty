@@ -568,6 +568,7 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
     return null;
   }
   const launch = bootstrap.launch;
+  if (launch.ports !== undefined) kernelWorkers().adoptThreadPorts(launch.ports);
   const context: WorkerThreadContext = {
     parentPort: kernelWorkers().threadPort(proc, (port, msg) =>
       withSameRealmWorkerContextSync(context, () => deliverToPort(port, msg)),
@@ -589,6 +590,8 @@ export function createWorkerThreadsModule(ctor = Worker): Record<string, unknown
     markAsUntransferable,
     isMarkedAsUntransferable,
     markAsUncloneable,
+    receiveMessageOnPort: (port: unknown) =>
+      kernelWorkers().receiveMessageOnPort(port, activeWorkerContext()?.parentPort),
   };
 
   Object.defineProperties(worker_threads, {

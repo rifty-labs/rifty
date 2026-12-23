@@ -1612,6 +1612,7 @@
       "exitCode": 0
     },
     "worker-threads-wait-on-eval-worker": "node",
+    "worker-threads-receive-message-on-port": "node",
     "worker-threads-wait-on-starting-worker": "node",
     "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",
@@ -1712,11 +1713,7 @@
       "exitCode": 0
     },
     "worker-data-transfer-list": "node",
-    "worker-data-transfer-list-port": {
-      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port]))\"\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-data-transfer-list-port": "node",
     "worker-transfer-list-forms": "node",
     "worker-transfer-list-stream": {
       "stdout": "ctor NotImplementedError Not implemented: worker_threads.Worker.transferList.TransformStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.ReadableStream (Node moves a web stream to the other thread; rifty does not carry it)\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.WritableStream (Node moves a web stream to the other thread; rifty does not carry it)\nexit 0\n",

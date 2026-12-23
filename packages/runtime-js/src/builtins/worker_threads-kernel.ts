@@ -12,9 +12,16 @@ import {
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import { assertCloneable } from '../internal/clone-marks.ts';
-import { cloneTransferring } from '../internal/message-port-ref.ts';
+import { createPortLog } from '../internal/message-port-log.ts';
+import {
+  cloneTransferring,
+  isDetachedMessagePort,
+  keptPeer,
+  messagePortSync,
+} from '../internal/message-port-ref.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import {
+  type NodeEntryThreadPort,
   buildConfiguredNodeEntryWorkerEntry,
   getConfiguredNodeEntryWorkerUrl,
 } from './node-entry-runtime-config.ts';
@@ -56,6 +63,9 @@ interface ThreadEvents {
 
 const POST = 'worker_threads.Worker.postMessage';
 
+/** Before a guest may replace `crypto`. */
+const randomUUID = globalThis.crypto?.randomUUID?.bind(globalThis.crypto);
+
 export class KernelThread {
   /** ADR-0449 §1: Node's stdout/stderr streams. */
   readonly stdio: WorkerStdio;
@@ -64,6 +74,8 @@ export class KernelThread {
   private ended = false;
   /** The structured clone taken at construction, carried to the thread as is. */
   private workerData: KernelMessage | undefined;
+  /** Its ports whose kept ends this realm reads (`receiveMessageOnPort`). */
+  private ports: readonly NodeEntryThreadPort[] = [];
 
   constructor(owner: unknown, capture: { readonly stdout: boolean; readonly stderr: boolean }) {
     this.stdio = new WorkerStdio(owner as { stdout?: unknown }, capture);
@@ -77,7 +89,16 @@ export class KernelThread {
   takeWorkerData(value: unknown, transferList: unknown): void {
     const transfer = readConstructorTransferList(transferList);
     if (value === undefined && transfer.length === 0) return;
+    const kept = transfer.map(keptPeer);
     this.workerData = cloneAtCall(value, transfer, 'worker_threads.Worker.workerData');
+    this.ports = this.workerData.transfer.flatMap((port, i) => {
+      const peer = kept[i];
+      const log = peer && !isDetachedMessagePort(peer) ? createPortLog() : null;
+      if (!peer || log === null) return [];
+      const link = { log, closed: `rifty.port.closed.${randomUUID?.()}` };
+      messagePortSync()?.keep(peer, link);
+      return [{ port: port as MessagePort, ...link }];
+    });
   }
 
   start(thread: ThreadStart, events: ThreadEvents): void {
@@ -95,6 +116,7 @@ export class KernelThread {
       ...(thread.source === undefined ? {} : { source: thread.source }),
       // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
       ...(workerData === undefined ? {} : { workerData }),
+      ...(this.ports.length === 0 ? {} : { ports: this.ports }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });
     if (thread.process === null) {

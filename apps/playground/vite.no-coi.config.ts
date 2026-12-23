@@ -5,6 +5,7 @@ import { buildSupportAssets, supportAssets } from '../../tools/publishing/build-
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
+import { typescriptCjsNames } from './build/typescript-cjs-names.ts';
 
 const port = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
 
@@ -44,7 +45,13 @@ function browserSupportProbes(): Plugin {
 export default defineConfig({
   cacheDir: `node_modules/.vite-no-coi-${port}`,
   customLogger: recordDepOptimize(createLogger()),
-  plugins: [rifySwPlugin(), stalledRegistryPlugin(), browserSupportProbes(), riftyRegistry()],
+  plugins: [
+    typescriptCjsNames(),
+    rifySwPlugin(),
+    stalledRegistryPlugin(),
+    browserSupportProbes(),
+    riftyRegistry(),
+  ],
   server: {
     host: '127.0.0.1',
     port,
@@ -58,10 +65,6 @@ export default defineConfig({
       perf_hooks: '@riftydev/runtime-js/builtins/perf_hooks',
       fs: '@riftydev/runtime-js/builtins/fs',
     },
-  },
-  define: {
-    __filename: '"/typescript.js"',
-    __dirname: '"/"',
   },
   optimizeDeps: {
     // Pre-bundle at the shipped ES2022 floor (ADR-0469), not Vite's es2020 default: esbuild's

@@ -7,12 +7,15 @@
 import { groupHooks } from '../internal/group-hooks.ts';
 import { answerExecSync, spawnWorkerChild } from './child_process-kernel.ts';
 import { KernelThread, kernelThreadPort } from './worker_threads-kernel.ts';
+import { adoptThreadPorts, receiveMessageOnPort } from './worker_threads-receive.ts';
 
 export interface KernelWorkers {
   readonly spawnChild: typeof spawnWorkerChild;
   readonly answerExecSync: typeof answerExecSync;
   readonly Thread: typeof KernelThread;
   readonly threadPort: typeof kernelThreadPort;
+  readonly adoptThreadPorts: typeof adoptThreadPorts;
+  readonly receiveMessageOnPort: typeof receiveMessageOnPort;
 }
 
 export function installKernelWorkers(): void {
@@ -21,5 +24,7 @@ export function installKernelWorkers(): void {
     answerExecSync,
     Thread: KernelThread,
     threadPort: kernelThreadPort,
+    adoptThreadPorts,
+    receiveMessageOnPort,
   };
 }

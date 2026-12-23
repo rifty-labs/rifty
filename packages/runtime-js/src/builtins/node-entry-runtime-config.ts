@@ -4,6 +4,7 @@ import {
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import type { PortLink } from '../internal/message-port-sync.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;
 
@@ -63,6 +64,11 @@ export interface NodeEntryEvalLaunch {
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
 }
 
+/** A port of `workerData` or its `transferList` with the log its creator reads (ADR-0653). */
+export interface NodeEntryThreadPort extends PortLink {
+  readonly port: MessagePort;
+}
+
 export interface NodeEntryWorkerThreadLaunch {
   readonly kind: 'worker-thread';
   readonly remoteFs: boolean;
@@ -75,6 +81,7 @@ export interface NodeEntryWorkerThreadLaunch {
   readonly source?: string;
   /** `structuredClone` of the parent's `workerData`; opaque here, never copied or frozen (Node). */
   readonly workerData?: unknown;
+  readonly ports?: readonly NodeEntryThreadPort[];
   readonly runtimeBindings?: readonly NodeEntryRuntimeBinding[];
   /** Exact Node startup tokens (ADR-0449); omitted ≡ `[]`. */
   readonly execArgv?: readonly string[];
@@ -457,6 +464,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
         'threadId',
         'source',
         'workerData',
+        'ports',
         'runtimeBindings',
         'execArgv',
       ],
@@ -473,6 +481,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     if (source !== undefined && typeof source !== 'string')
       throw new TypeError('node-entry bootstrap launch.source must be a string');
     const workerData = optionalOwnField(record, 'workerData');
+    const ports = optionalOwnField(record, 'ports') as readonly NodeEntryThreadPort[] | undefined;
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = Object.hasOwn(record, 'execArgv')
       ? stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch')
@@ -485,6 +494,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       threadId,
       ...(source === undefined ? {} : { source }),
       ...(workerData === undefined ? {} : { workerData }),
+      ...(ports === undefined ? {} : { ports }),
       ...(runtimeBindings === undefined
         ? {}
         : { runtimeBindings: snapshotNodeEntryRuntimeBindings(runtimeBindings) }),
