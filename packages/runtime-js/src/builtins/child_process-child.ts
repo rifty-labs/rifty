@@ -72,7 +72,6 @@ export class ChildProcess extends EventEmitter {
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
-  #killing = false;
   /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
   #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
@@ -218,7 +217,8 @@ export class ChildProcess extends EventEmitter {
     handle.on('exit', (code, signal) => {
       // A throwing disconnect listener must not interrupt exit and pipe cleanup.
       if (receiver && ipc !== null) terminal(() => this.finishIpc());
-      terminal(() => exit(code, signal), this.#killing);
+      // A signal can end it inside the sender's own call, whose code goes on first.
+      terminal(() => exit(code, signal), signal !== null);
     });
     const close = (code: unknown, signal: unknown) => {
       const ended = parentEnded();
@@ -389,12 +389,7 @@ export class ChildProcess extends EventEmitter {
       queueMicrotask(() => handle.signal(name));
       return true;
     }
-    this.#killing = true;
-    try {
-      return handle.signal(name);
-    } finally {
-      this.#killing = false;
-    }
+    return handle.signal(name);
   }
 }
 

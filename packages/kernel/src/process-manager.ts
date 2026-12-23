@@ -542,12 +542,15 @@ export class ProcessManager {
    * the reply says only that the signal was sent.
    */
   signal(pid: number, signal: SignalName | null): SignalOutcome {
+    const record = this.table.get(pid);
+    // Its `'exit'` event is running: Node has reaped it.
+    if (record?.handle && (record.handle.exitCode ?? record.handle.signalCode) !== null)
+      return 'ESRCH';
     const upstream = readKernelSyncApi();
     if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
       return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;
     }
     if (pid === 1) return signal === null ? 'ok' : 'EPERM';
-    const record = this.table.get(pid);
     if (record === undefined) return this.pendingRemote.has(pid) ? 'ok' : 'ESRCH';
     if (record.hostOwned) return 'EPERM';
     if (signal !== null) this.signalRecord(record, signal);
@@ -561,15 +564,23 @@ export class ProcessManager {
     if (record !== undefined) this.signalRecord(record, signal);
     else if (route !== undefined) {
       this.physicalOwnerHandle(route.ownerPid, route.ownerRoute)?.controlSignal?.(pid, signal);
-    } // Neither: it ended meanwhile.
+    } else {
+      // A no-COI realm's children report to the root past it: the process, if it lives, is below.
+      for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal);
+    }
   }
 
   private signalRecord(record: ProcessRecord, signal: SignalName): boolean {
     if (!this.isLive(record)) return false;
     // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
-    if (!record.terminationRequested || signal === 'SIGKILL')
+    if (record.terminationRequested && signal !== 'SIGKILL') return true;
+    if (record.remoteOwnerPid === undefined) {
       deliverSignal(record, signal, (end) => this.killRecordTree(record, end));
-    return true;
+      return true;
+    }
+    // The physical owner knows the listeners: it decides.
+    const owner = this.physicalOwnerHandle(record.remoteOwnerPid, record.remoteOwnerRoute);
+    return owner?.controlSignal?.(record.pid, signal) ?? false;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -689,9 +700,6 @@ export class ProcessManager {
       return true;
     };
     record.killPendingCut = () => record.terminate('SIGKILL');
-    // The physical owner knows the listeners: it decides.
-    record.catchSignal = (signal) =>
-      this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal) ?? false;
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;

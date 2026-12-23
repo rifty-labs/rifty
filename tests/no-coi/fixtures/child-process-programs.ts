@@ -196,4 +196,36 @@ if (process.argv[2] === 'caught') {
 setInterval(() => {}, 1000);
 console.log('ready');
 `,
+  // Three processes deep: the root knows only the realm nearest to it.
+  'deep-signal.cjs': `
+const { spawn } = require('node:child_process');
+const run = signal => {
+  const child = spawn(process.execPath, ['node_modules/helper/deep.cjs', '1']);
+  let output = '';
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  child.stdout.on('data', chunk => {
+    const sent = output.includes('\\n');
+    output += chunk;
+    if (!sent && output.includes('\\n')) console.log(signal, process.kill(Number.parseInt(output), signal));
+  });
+  child.on('close', (code, end) => {
+    console.log(output.replace(/^[0-9]+/, 'pid').trim(), '| closed', code, end);
+    if (signal !== 'SIGKILL') run(signal === 'SIGTERM' ? 'SIGHUP' : 'SIGKILL');
+  });
+};
+run('SIGTERM');
+`,
+  'node_modules/helper/deep.cjs': `
+const { spawn } = require('node:child_process');
+const level = Number(process.argv[2]);
+if (level === 3) {
+  process.on('SIGTERM', () => { console.log('caught'); process.exit(8); });
+  setInterval(() => {}, 1000);
+  console.log(process.pid);
+} else {
+  const child = spawn(process.execPath, [__filename, String(level + 1)]);
+  child.stdout.on('data', chunk => process.stdout.write(chunk));
+  child.on('close', (code, signal) => console.log('level', level, 'saw', code, signal));
+}
+`,
 };

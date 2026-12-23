@@ -13,9 +13,4 @@ export {
 } from './bin-preparation.ts';
 export { preparePackageManifest } from './manifest-preparation.ts';
 
-export {
-  VITE_CONFIG_FILENAMES,
-  DEFAULT_VITE8_VERSION,
-  DEFAULT_VITE8_CONFIG_PATH,
-  DEFAULT_VITE8_CONFIG_JS,
-} from './project-defaults.ts';
+export { DEFAULT_VITE8_VERSION } from './project-defaults.ts';

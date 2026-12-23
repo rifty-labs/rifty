@@ -23,7 +23,6 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
-import { isIgnoredByDefault } from '@riftydev/kernel/internal';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -45,7 +44,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { createKill } from './process-kill.ts';
+import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -372,15 +371,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         submitted.size > 0 ||
         (childProcess.connected === true && childProcess.listenerCount('message') > 0));
     const catchSignal = (signal: SignalName): boolean => {
-      if (childProcess.listenerCount(signal) === 0) return false;
+      if (!catches(childProcess, signal)) return false;
       hostSetTimeout(() => {
         // As in Node, the loop does not wait for it: an idle process ends first.
         if (!holdsLoop()) return;
-        invokeGuest(() => {
-          // Its last listener can go while the signal is on its way.
-          if (!childProcess.emit(signal, signal, SIGNALS[signal]) && !isIgnoredByDefault(signal))
-            a.ownHandle.kill(signal);
-        });
+        invokeGuest(() => emitSignal(childProcess, signal));
       }, 0);
       return true;
     };
@@ -438,6 +433,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ownPid: () => a.ownHandle.pid,
         raise: (signal) => {
           a.ownHandle.signal(signal);
+          // It ended: unwind the program, as its `exit()` does.
+          if (retired()) life.reallyExit(128 + SIGNALS[signal]);
         },
         send: (pid, signal) => globalProcessManager.signal(pid, signal),
       }),

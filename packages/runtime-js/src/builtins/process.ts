@@ -543,7 +543,7 @@ export class NodeProcess extends EventEmitter {
     isThread: () => this.#workerThread,
     post: (frame) => this.#postControl(frame),
     table: () => this.#descendantAuthority ?? globalProcessManager,
-    endUnowned: (status) => this.#exit.reallyExit(status),
+    end: (status) => this.#exit.reallyExit(status),
     park: () => {
       this.#sealOutput?.();
       if (!hasSpawnedWorker()) this.#awaitTermination?.();

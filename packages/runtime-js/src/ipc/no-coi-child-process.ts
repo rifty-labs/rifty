@@ -13,6 +13,7 @@ import {
   snapshotChildEnvironment,
 } from '../builtins/child_process-worker.ts';
 import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts';
+import { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 import { resolveVmEngineName } from '../builtins/vm/engine-name.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { NO_COI_CHILD_NAME, openNoCoiChildRoute } from './no-coi-child-transport.ts';
@@ -38,11 +39,10 @@ export function spawnNoCoiChild(
   if (evaluation === undefined && plan.entryPath === undefined) {
     throw new Error('child entry path is missing');
   }
-  // An eval child's argv is Node's `[execPath, ...scriptArgs]`.
   const argv =
     evaluation === undefined || plan.entryPath !== undefined
-      ? ['node', plan.entryPath as string, ...args.slice(1)]
-      : ['node', ...args];
+      ? [NODE_PROCESS_IDENTITY.execPath, plan.entryPath as string, ...args.slice(1)]
+      : [NODE_PROCESS_IDENTITY.execPath, ...args];
   const env = snapshotChildEnvironment(options.env, parent.env);
   const vmEngine = resolveVmEngineName();
   const route = openNoCoiChildRoute(parent.federated);
