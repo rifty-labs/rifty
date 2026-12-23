@@ -6,8 +6,10 @@
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
+import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
-import { escapeRegExp, strerror } from './commands/_shared.ts';
+import { strerror } from './commands/_shared.ts';
+import { Expansion, type Reading } from './expansion.ts';
 import {
   type Fd,
   type Fds,
@@ -18,14 +20,12 @@ import {
   textFd,
   writerOf,
 } from './fds.ts';
-import { type Field, expandGlob } from './glob-expand.ts';
 import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
-import type { Command, Dialect, Part, Program, Redirect, Word } from './script-syntax.ts';
+import type { Command, Dialect, Program, Redirect, Word } from './script-tree.ts';
 import { Exit, Jump, type State } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const encoder = new TextEncoder();
 
 /** A redirect failed, its diagnostic written: the command does not start. */
 class RedirectFailed {}
@@ -83,6 +83,7 @@ export interface RunnerHost {
 export class Runner {
   private readonly file: boolean;
   private readonly bash: boolean;
+  private readonly expansion: Expansion;
   /** When a loop last let the host's events in. */
   private turned = performance.now();
   constructor(
@@ -92,6 +93,14 @@ export class Runner {
   ) {
     this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
+    this.expansion = new Expansion({
+      ...{ dialect: host.dialect, name: host.name, fs: host.fs },
+      substitute: (body, from) => this.substitute(body, from),
+      fail: (message, status, { fds, at }) => {
+        this.report(fds, at, message);
+        throw new Exit(status, false);
+      },
+    });
   }
 
   /** The shell's own diagnostic: dash names the line. */
@@ -123,7 +132,8 @@ export class Runner {
       }
       await run();
       const { kind } = stages[0]!;
-      if (stages.length > 1 || kind === 'simple' || kind === 'subshell') this.failed(state);
+      if (stages.length > 1 || kind === 'simple' || kind === 'subshell' || kind === 'arithmetic')
+        this.failed(state);
     }
   }
 
@@ -256,20 +266,69 @@ export class Runner {
         await this.list(command.body, state, own, main);
         return true;
       });
-    } else if (command.kind === 'case') {
-      // dash matches bytes: `?` is one byte of a UTF-8 character.
-      const subject = await this.text(command.subject, state, own);
-      const bytes = new TextDecoder('latin1').decode(encoder.encode(subject));
-      for (const arm of command.arms) {
-        for (const pattern of arm.patterns) {
-          if (patternOf(pattern).test(bytes)) {
-            if (arm.body.length === 0) state.status = 0;
-            return this.list(arm.body, state, own, main);
-          }
-        }
-      }
-      state.status = 0;
+    } else if (command.kind === 'count') {
+      const from = { state, fds: own, at: command.init.at };
+      const value = async (expression: Word): Promise<bigint | undefined> =>
+        expression.parts.length === 0 ? 1n : this.arithmetic(expression, from);
+      if ((await value(command.init)) === undefined) return;
+      let started = false;
+      let wrong = false;
+      await this.loop(state, async () => {
+        const stepped = started ? await value(command.step) : 0n;
+        started = true;
+        const test = stepped === undefined ? undefined : await value(command.test);
+        wrong = test === undefined;
+        if (!test) return false;
+        await this.list(command.body, state, own, main);
+        return true;
+      });
+      if (wrong) state.status = 1;
+    } else if (command.kind === 'arithmetic') {
+      const { expression } = command;
+      const value = await this.arithmetic(expression, { state, fds: own, at: expression.at });
+      if (value !== undefined) state.status = value === 0n ? 1 : 0;
+    } else if (command.kind === 'case') await this.case(command, state, own, main);
+  }
+
+  /** `((…))`; `undefined`: an error, its diagnostic written. */
+  private async arithmetic(expression: Word, from: Reading): Promise<bigint | undefined> {
+    try {
+      return await this.expansion.compute(expression, from);
+    } catch (error) {
+      if (!(error instanceof ArithmeticError)) throw error;
+      this.report(from.fds, from.at, `((: ${error.message}`);
+      from.state.status = 1;
+      return undefined;
     }
+  }
+
+  private async case(
+    command: Extract<Command, { kind: 'case' }>,
+    state: State,
+    fds: Fds,
+    main: boolean,
+  ): Promise<void> {
+    const track = { status: 0 };
+    const subject = await this.expansion.text(command.subject, {
+      ...{ state, fds, at: command.subject.at, track },
+    });
+    const matched = async (patterns: readonly Word[]): Promise<boolean> => {
+      for (const pattern of patterns)
+        if (await this.expansion.matches(subject, pattern, { state, fds, at: pattern.at }))
+          return true;
+      return false;
+    };
+    let ran = false;
+    let falls = false;
+    for (const { patterns, body, end } of command.arms) {
+      if (!falls && !(await matched(patterns))) continue;
+      ran ||= body.length > 0;
+      if (body.length === 0) state.status = 0;
+      await this.list(body, state, fds, main);
+      if (end === ';;') return;
+      falls = end === ';&';
+    }
+    if (!ran) state.status = 0;
   }
 
   /** `turn` runs one body, or says the loop is over; `last`: how the body before it ended. */
@@ -329,6 +388,8 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     const track = { status: 0 };
+    const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
+    const from: Reading = { state, fds, at, track };
     const fields: string[] = [];
     // `export` takes its `name=value` operands as assignments: not split.
     let declaration = false;
@@ -338,23 +399,27 @@ export class Runner {
       const split = !(declaration && assigns);
       // `export`'s operands, its name literal or not: `~` and `IFS` outside, as an assignment's.
       if (!split && this.file) assignment(word);
-      const read = this.values(word, state, fds, track);
-      const values = read instanceof Promise ? await read : read;
+      const read = this.expansion.read(word, from);
+      const pieces = read instanceof Promise ? await read : read;
       // bash reads `~` in any `name=value` word as in an assignment.
       const tilde = this.bash && assigns;
-      if (split) for (const field of this.fields(word, values, state, tilde)) fields.push(field);
-      else fields.push(this.join(word, values, state, true));
+      if (split)
+        for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
+      else fields.push(this.expansion.join(word, pieces, state, true));
       // dash decides on the first field but `command`, however the words before it expanded.
       declaration = (this.bash ? fields[0] : fields.find((f) => f !== 'command')) === 'export';
     }
     // Each assignment sees the ones before it.
     const scope = state.clone();
     scope.inner = state.inner;
+    // `Y=${X:=1} cmd`: `X` stays.
+    scope.outer = state;
     const assignments: [string, string][] = [];
     for (const word of command.assignments) {
       const [, name, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
-      const read = this.values(word, scope, fds, track);
-      const value = this.join(word, read instanceof Promise ? await read : read, scope, true);
+      const read = this.expansion.read(word, { ...from, state: scope });
+      const pieces = read instanceof Promise ? await read : read;
+      const value = this.expansion.join(word, pieces, scope, true);
       const pair: [string, string] = [
         name!,
         (append ? (scope.vars.get(name!) ?? '') : '') + value.slice(value.indexOf('=') + 1),
@@ -365,7 +430,6 @@ export class Runner {
     const keep = (): void => {
       for (const [name, value] of assignments) state.assign(name, value);
     };
-    const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
     const [name, ...args] = fields;
     const special = name !== undefined && this.host.special(name);
     if (name !== undefined) {
@@ -412,9 +476,13 @@ export class Runner {
   private async words(words: readonly Word[], state: State, fds: Fds): Promise<string[]> {
     const fields: string[] = [];
     for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of this.fields(word, await this.values(word, state, fds), state))
-        fields.push(field);
+      for (const field of await this.split(word, state, fds)) fields.push(field);
     return fields;
+  }
+
+  private async split(word: Word, state: State, fds: Fds): Promise<string[]> {
+    const pieces = await this.expansion.read(word, { state, fds, at: word.at });
+    return this.expansion.fields(word, pieces, state);
   }
 
   /** Apply redirects in order, each target opened before the command starts. */
@@ -461,11 +529,11 @@ export class Runner {
     };
     for (const { op, fd, target } of redirects) {
       if (op === '<<' || op === '<<<') {
-        const text = await this.text(target, state, fds);
+        const text = await this.expansion.text(target, { state, fds, at });
         own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
         continue;
       }
-      const word = await this.target(target, state, fds, fail);
+      const word = await this.target(target, { state, fds, at }, fail);
       this.host.checkRedirect?.(op, fd, word);
       if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
       else if (word === '-') own.delete(fd);
@@ -481,14 +549,13 @@ export class Runner {
 
   private async target(
     target: Word,
-    state: State,
-    fds: Fds,
+    from: Reading,
     fail: (message: string) => never,
   ): Promise<string> {
-    if (!this.bash) return this.text(target, state, fds);
+    if (!this.bash) return this.expansion.text(target, from);
     const fields: string[] = [];
     for (const word of expandBraces(target))
-      fields.push(...this.fields(word, await this.values(word, state, fds), state));
+      fields.push(...(await this.split(word, from.state, from.fds)));
     return fields.length === 1 ? fields[0]! : fail(`${target.raw}: ambiguous redirect`);
   }
 
@@ -513,187 +580,7 @@ export class Runner {
     return fail(`cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`);
   }
 
-  /**
-   * What each part of a word reads, left to right. Without a substitution it is known at once: a
-   * command starts in the turn its line was submitted.
-   */
-  private values(
-    { parts, at }: Word,
-    state: State,
-    fds: Fds,
-    track?: { status: number },
-  ): readonly string[] | Promise<readonly string[]> {
-    const read = (part: Exclude<Part, { kind: 'substitution' }>): string =>
-      part.kind === 'literal'
-        ? part.text
-        : (this.parameter(part.name, state) ?? this.unset(part.name, state, fds, at));
-    if (!parts.some((part) => part.kind === 'substitution'))
-      return parts.map((part) => read(part as Parameters<typeof read>[0]));
-    return (async () => {
-      const values: string[] = [];
-      for (const part of parts)
-        values.push(
-          part.kind === 'substitution'
-            ? await this.substitute(part.body, state, fds, track)
-            : read(part),
-        );
-      return values;
-    })();
-  }
-
-  /** A word as one text: an assignment, a `case` subject, a heredoc body. */
-  private join(word: Word, values: readonly string[], state: State, assigns = false): string {
-    return this.expand(word, values, state, false, assigns)
-      .map((field) => field.value)
-      .join('');
-  }
-
-  private async text(word: Word, state: State, fds: Fds): Promise<string> {
-    return this.join(word, await this.values(word, state, fds), state);
-  }
-
-  /** A word's fields: split, then each a pathname pattern. */
-  private fields(word: Word, values: readonly string[], state: State, assigns = false): string[] {
-    const fields = this.expand(word, values, state, true, assigns);
-    // A sh file refuses a pattern where it could expand (script-commands.ts, `expand`).
-    if (this.file || state.noglob) return fields.map((field) => field.value);
-    return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs));
-  }
-
-  /** Quoted text stays whole, unquoted expansions split on IFS whitespace. */
-  private expand(
-    word: Word,
-    values: readonly string[],
-    state: State,
-    split: boolean,
-    assigns = false,
-  ): Field[] {
-    const fields: Field[] = [];
-    let value = '';
-    let pattern = '';
-    let kept = false;
-    /** The field before ended at a blank: a separator after it is the same one. */
-    let blank = false;
-    const end = (): void => {
-      if (value !== '' || kept) fields.push({ value, pattern });
-      value = '';
-      pattern = '';
-      kept = false;
-    };
-    const quoted = (text: string): void => {
-      value += text;
-      pattern += text.replace(/[^/]/gsu, '\\$&');
-    };
-    const plain = (text: string): void => {
-      value += text;
-      pattern += text;
-    };
-    const unquoted = (text: string): void => {
-      if (!split) {
-        plain(text);
-        return;
-      }
-      const ifs = state.vars.get('IFS') ?? ' \t\n';
-      if (this.file && ifs !== ' \t\n')
-        throw new NotImplementedError(
-          'shell.script.ifs',
-          `field splitting on ${JSON.stringify(ifs)}`,
-        );
-      if (this.file && /[*?[]/u.test(text))
-        throw new NotImplementedError('shell.script.pathname', word.raw);
-      for (const char of text) {
-        if (!ifs.includes(char)) {
-          plain(char);
-          continue;
-        }
-        const blanks = ' \t\n'.includes(char);
-        if (value !== '' || kept) {
-          end();
-          blank = blanks;
-        } else if (!blanks) {
-          if (!blank) fields.push({ value: '', pattern: '' });
-          blank = false;
-        }
-      }
-    };
-    const home = this.file ? undefined : state.vars.get('HOME');
-    for (const [index, part] of word.parts.entries()) {
-      if (part.kind === 'literal') {
-        const last = index === word.parts.length - 1;
-        if (part.quoted) quoted(part.text);
-        else if (home === undefined) plain(part.text);
-        // `~`'s text is quoted: no pattern in it.
-        else
-          for (const [i, text] of tildes(part.text, index === 0, last, assigns).entries()) {
-            if (i > 0) quoted(home);
-            plain(text);
-          }
-        kept ||= part.quoted;
-        continue;
-      }
-      if (part.kind === 'parameter' && (part.name === '@' || part.name === '*')) {
-        if (part.quoted && part.name === '*') {
-          quoted(state.params.join((state.vars.get('IFS') ?? ' ').slice(0, 1)));
-          kept = true;
-          continue;
-        }
-        const [separator] = state.vars.get('IFS') ?? ' ';
-        if (this.bash && split && !part.quoted && separator) {
-          // bash splits them as one text.
-          unquoted(state.params.join(separator));
-          continue;
-        }
-        for (const [i, param] of state.params.entries()) {
-          if (i > 0) {
-            if (!split) plain(' ');
-            else if (part.quoted) {
-              kept = true;
-              end();
-            } else end();
-          }
-          if (part.quoted) {
-            quoted(param);
-            kept = true;
-          } else unquoted(param);
-        }
-        continue;
-      }
-      const text = values[index]!;
-      if (part.quoted) {
-        quoted(text);
-        kept = true;
-      } else unquoted(text);
-    }
-    end();
-    return fields;
-  }
-
-  /** `undefined`: unset, and `set -u` minds. */
-  private parameter(name: string, state: State): string | undefined {
-    if (name === '?') return String(state.status);
-    if (name === '#') return String(state.params.length);
-    if (name === '0') return this.host.name;
-    const none = state.nounset && name !== '@' && name !== '*' ? undefined : '';
-    if (/^\d+$/u.test(name)) return state.params[Number(name) - 1] ?? none;
-    // A shell always has its cwd in PWD.
-    return state.vars.get(name) ?? (name === 'PWD' ? state.cwd : none);
-  }
-
-  /** `set -u`: the line ends; an interactive shell goes on. */
-  private unset(name: string, state: State, fds: Fds, at: number): never {
-    const positional = this.bash && /^\d/u.test(name) ? '$' : '';
-    const why = this.bash ? 'unbound variable' : 'parameter not set';
-    this.report(fds, at, `${positional}${name}: ${why}`);
-    const bash = state.inner || state.errexit ? 1 : 127;
-    throw new Exit(this.bash ? bash : 2, false);
-  }
-
-  private async substitute(
-    body: Program,
-    state: State,
-    fds: Fds,
-    track?: { status: number },
-  ): Promise<string> {
+  private async substitute(body: Program, { state, fds, track }: Reading): Promise<string> {
     // bash: `$(< file)` is the file.
     const only = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     const reads =
@@ -731,41 +618,3 @@ const invert = (state: State): void => {
 };
 
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
-
-/**
- * An unquoted text cut at each `~` that is a home directory: at the word's start, in an assignment
- * after its first `=` and each `:`; alone or before a `/`.
- */
-function tildes(text: string, first: boolean, last: boolean, assigns: boolean): string[] {
-  const out: string[] = [];
-  let from = 0;
-  for (const { index: at } of text.matchAll(/~/gu)) {
-    const before = text.slice(0, at);
-    const after = text[at + 1];
-    const starts = assigns
-      ? (first && /^[^=]*=$/u.test(before)) || before.endsWith(':')
-      : first && at === 0;
-    if (!starts || !(after === undefined ? last : after === '/' || (assigns && after === ':')))
-      continue;
-    out.push(text.slice(from, at));
-    from = at + 1;
-  }
-  return [...out, text.slice(from)];
-}
-
-/** A checked case pattern (literal ASCII): quoted text literal, unquoted `*` and `?` match. */
-function patternOf(word: Word): RegExp {
-  let source = '';
-  for (const part of word.parts) {
-    const text = part.kind === 'literal' ? part.text : '';
-    for (const c of text)
-      source += part.quoted
-        ? escapeRegExp(c)
-        : c === '*'
-          ? '.*'
-          : c === '?'
-            ? '.'
-            : escapeRegExp(c);
-  }
-  return new RegExp(`^${source}$`, 's');
-}

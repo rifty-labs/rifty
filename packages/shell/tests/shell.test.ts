@@ -288,13 +288,8 @@ describe('Shell — single vs double quotes', () => {
     expect(await argv('args $NOPE end')).toEqual(['end']);
   });
 
-  it('refuses a parameter operator and arithmetic before anything runs', async () => {
-    for (const [line, feature] of [
-      ['args ${X:-y}', 'shell.parameter-expansion'],
-      ['args $((1+1))', 'shell.arithmetic'],
-    ] as const) {
-      await expect(argv(line)).rejects.toMatchObject({ feature });
-    }
+  it('a parameter operator and arithmetic are one word in quotes, fields without', async () => {
+    expect(await argv('args "${X:-a b}" ${X:-a b} $((1+1))')).toEqual(['a b', 'a', 'b', '2']);
   });
 });
 

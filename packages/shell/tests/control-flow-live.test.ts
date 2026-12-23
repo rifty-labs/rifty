@@ -1,6 +1,7 @@
 /**
- * Random programs of loops, lists, subshells and `set` options, as live bash 5 runs them typed and
- * dash 0.5.12 by `sh -c`: output, diagnostics and status. A seed names its programs again.
+ * Random programs of loops, lists, subshells and `set` options, and lines of expansions, as live
+ * bash 5 runs them typed and dash 0.5.12 by `sh -c`: output, diagnostics and status. A seed names its
+ * programs again.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -10,10 +11,11 @@ import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { random, written } from './_expansion-lines.ts';
 
 const SEED = Number(process.env.RIFTY_TEST_SEED ?? 11);
 const COUNT = Number(process.env.RIFTY_TEST_FUZZ ?? 150);
-const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C' };
+const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C.UTF-8' };
 
 const SIMPLE = [
   ...['true', 'false', 'echo $i$j', 'echo "$? $i"', 'echo "$x" $#', 'read v; echo "v=$v"'],
@@ -118,22 +120,25 @@ const shells = [
 /** Ubuntu 24.04's dash 0.5.12 has no `pipefail`; a newer build of it has, and rifty's `sh -c` too. */
 const pipefail = answers('/bin/dash', ['-c', 'set -o pipefail; echo ok'], 'ok');
 
+async function compare(dash: boolean, path: string, lines: readonly string[]): Promise<void> {
+  const differ: unknown[] = [];
+  const queue = [...lines];
+  const worker = async (): Promise<void> => {
+    for (let line = queue.pop(); line !== undefined; line = queue.pop()) {
+      const [mine, theirs] = [await own(dash, line), await live(path, dash ? 'sh' : 'bash', line)];
+      if (JSON.stringify(mine) !== JSON.stringify(theirs)) differ.push({ line, mine, theirs });
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  expect(differ).toEqual([]);
+}
+
 for (const [name, path, present] of shells)
-  describe.runIf(process.platform === 'linux' && present)(`control flow vs live ${name}`, () => {
-    it(`seed ${SEED}: ${COUNT} programs`, async () => {
-      const differ: unknown[] = [];
-      const dash = name === 'dash';
-      const queue = rows.filter((line) => !dash || pipefail || !line.includes('pipefail'));
-      const worker = async (): Promise<void> => {
-        for (let line = queue.pop(); line !== undefined; line = queue.pop()) {
-          const [mine, theirs] = [
-            await own(dash, line),
-            await live(path, dash ? 'sh' : 'bash', line),
-          ];
-          if (JSON.stringify(mine) !== JSON.stringify(theirs)) differ.push({ line, mine, theirs });
-        }
-      };
-      await Promise.all(Array.from({ length: 6 }, worker));
-      expect(differ).toEqual([]);
-    }, 60_000);
+  describe.runIf(process.platform === 'linux' && present)(`a line vs live ${name}`, () => {
+    const dash = name === 'dash';
+    const flow = rows.filter((line) => !dash || pipefail || !line.includes('pipefail'));
+    it(`seed ${SEED}: ${COUNT} programs`, () => compare(dash, path, flow), 60_000);
+    it('expansions', () => compare(dash, path, written(dash)), 60_000);
+    const lines = random(dash, SEED, COUNT);
+    it(`seed ${SEED}: ${COUNT} random expansions`, () => compare(dash, path, lines), 60_000);
   });

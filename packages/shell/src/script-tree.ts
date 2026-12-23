@@ -1,0 +1,70 @@
+/** The syntax tree of a sh file or a line (script-syntax.ts reads it, runner.ts runs it). */
+/** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
+export type Dialect = 'file' | 'sh' | 'bash';
+
+export type Part = { quoted: boolean } & (
+  | { kind: 'literal'; text: string }
+  /** `bare`: `$NAME`, which a name character after it would lengthen. */
+  | { kind: 'parameter'; name: string; bare?: boolean; op?: ParameterOp }
+  | { kind: 'substitution'; body: Program }
+  | { kind: 'arithmetic'; expression: Word }
+  /** `${…}` that is no expansion: an error where it is reached. */
+  | { kind: 'bad'; raw: string }
+);
+/** What stands after the name in `${…}`. */
+export type ParameterOp =
+  | { kind: 'length' }
+  /** `${x:-word}` and its kin; `empty`: with the `:`, for an empty value too. */
+  | { kind: 'default'; test: '-' | '=' | '?' | '+'; empty: boolean; word: Word }
+  | { kind: 'trim'; side: '#' | '%'; longest: boolean; pattern: Word }
+  | { kind: 'substring'; offset: Word; length?: Word }
+  | { kind: 'replace'; where: '' | '/' | '#' | '%'; pattern: Word; by?: Word }
+  | { kind: 'case'; upper: boolean; all: boolean; pattern: Word };
+export interface Word {
+  at: number;
+  raw: string;
+  parts: Part[];
+}
+export interface Redirect {
+  fd: number;
+  op: '>' | '>>' | '>|' | '>&' | '<' | '<&' | '<<' | '<<<';
+  /** The file or fd; for `<<` the body. */
+  target: Word;
+}
+export interface Arm {
+  patterns: Word[];
+  body: Program;
+  /** `;&` runs the next body too, `;;&` tries the next patterns. */
+  end: ';;' | ';&' | ';;&';
+}
+export interface Branch {
+  condition: Program;
+  body: Program;
+}
+export type Command = { redirects: Redirect[] } & (
+  | { kind: 'simple'; assignments: Word[]; words: Word[] }
+  | { kind: 'if'; branches: Branch[]; otherwise: Program }
+  /** Without `words`: over `"$@"`. */
+  | { kind: 'for'; name: string; words?: Word[]; body: Program }
+  | ({ kind: 'while' | 'until' } & Branch)
+  /** bash's `for ((init; test; step))`. */
+  | { kind: 'count'; init: Word; test: Word; step: Word; body: Program }
+  /** bash's `((…))`. */
+  | { kind: 'arithmetic'; expression: Word }
+  | { kind: 'case'; subject: Word; arms: Arm[] }
+  | { kind: 'subshell' | 'group'; body: Program }
+  /** `text`: the list as written, for the job notices. */
+  | { kind: 'background'; body: Program; text: string }
+);
+export type Join = ';' | '&&' | '||';
+export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
+
+/** A word's text when no part needs expansion; `undefined` otherwise. */
+export function literalText(word: Word): string | undefined {
+  let text = '';
+  for (const part of word.parts) {
+    if (part.kind !== 'literal') return;
+    text += part.text;
+  }
+  return text;
+}

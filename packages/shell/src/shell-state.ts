@@ -33,6 +33,8 @@ export class State {
   loops = 0;
   /** A subshell, not the shell itself. */
   inner = false;
+  /** The shell whose assignment is being read: what `${x:=…}` and `$((x = …))` set there stays. */
+  outer?: State;
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
@@ -49,6 +51,7 @@ export class State {
   }
 
   assign(name: string, value: string): void {
+    this.outer?.assign(name, value);
     this.vars.set(name, value);
     if (this.allexport) this.exported.add(name);
   }

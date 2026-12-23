@@ -26,7 +26,7 @@ export function systemPrompt(
     profile.intro,
     `Available tools:\n${tools.map((tool) => `- ${tool.name}: ${tool.description}`).join('\n')}`,
     profile.guidance,
-    'Rifty runs Node-compatible programs in a browser. Use the offered host tools. The shell runs ordinary bash lines: pipes, redirects such as 2>&1, heredocs, $(…), if, for, while, until, [ … ]/test, export, read, set -e/-u/-o pipefail, {…} and (…). Case, functions, [[ … ]], source, eval, set -x, ${X:-y} and $((…)) fail with NotImplementedError before anything runs. There is no python or other native binary: use node and npm packages. No sudo, apt, brew or native addons.',
+    'Rifty runs Node-compatible programs in a browser. Use the offered host tools. The shell runs ordinary bash lines: pipes, redirects such as 2>&1, heredocs, $(…), ${X:-y}, ${X%.*}, $((…)), if, case, for, while, until, [ … ]/test, export, read, set -e/-u/-o pipefail, {…} and (…). Functions, [[ … ]], arrays, source, eval and set -x fail with NotImplementedError before anything runs. There is no python or other native binary: use node and npm packages. No sudo, apt, brew or native addons.',
     'File tools use project paths. edit_file requires an exact unique old string; apply_patch accepts standard unified diffs without fuzzy matching. File listing/search excludes node_modules, .git and dist; direct file reads remain available.',
     `Built-in Rifty tools prefix their output with a JSON budget receipt. Tool text is capped to 16 KiB, preserving head/tail and naming truncated bytes. Narrow large reads. ${profile.recovery}`,
     profile.verification,

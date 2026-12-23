@@ -2988,36 +2988,51 @@
       }
     },
     {
-      "id": "gap-parameter-default",
-      "command": "echo ${X:-d}",
+      "id": "syntax-count-short",
+      "command": "echo a; for ((i = 0; i < 2)); do :; done",
       "setup": {},
       "bash": {
-        "stdout": "d\n",
-        "stderr": "",
-        "exit": 0,
+        "stdout": "",
+        "stderr": "bash: syntax error: arithmetic expression required\nbash: syntax error: `((i = 0; i < 2))'\n",
+        "exit": 2,
         "files": {}
       }
     },
     {
-      "id": "gap-parameter-length",
-      "command": "X=abc; echo ${#X}",
+      "id": "syntax-count-long",
+      "command": "echo a; for ((;;;)); do :; done",
       "setup": {},
       "bash": {
-        "stdout": "3\n",
-        "stderr": "",
-        "exit": 0,
+        "stdout": "",
+        "stderr": "bash: syntax error: `;' unexpected\nbash: syntax error: `((;;;))'\n",
+        "exit": 2,
         "files": {}
       }
     },
     {
-      "id": "gap-arithmetic",
-      "command": "echo $((1 + 2))",
+      "id": "gap-parameter-indirect",
+      "command": "echo pre > pre.txt; echo ${!X}",
       "setup": {},
       "bash": {
-        "stdout": "3\n",
+        "stdout": "",
+        "stderr": "bash: X: invalid indirect expansion\n",
+        "exit": 1,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-parameter-quote",
+      "command": "echo pre > pre.txt; echo ${X@Q}",
+      "setup": {},
+      "bash": {
+        "stdout": "\n",
         "stderr": "",
         "exit": 0,
-        "files": {}
+        "files": {
+          "pre.txt": "pre\n"
+        }
       }
     },
     {
@@ -3154,6 +3169,122 @@
         "stderr": "",
         "exit": 2,
         "files": {}
+      }
+    },
+    {
+      "id": "parameter-default",
+      "command": "echo ${X:-d}",
+      "setup": {},
+      "bash": {
+        "stdout": "d\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-length",
+      "command": "X=abc; echo ${#X}",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-trim",
+      "command": "f=src/app.test.ts; echo \"${f##*/} ${f%.test.ts} ${f%%/*}\" ${f/app/lib}",
+      "setup": {},
+      "bash": {
+        "stdout": "app.test.ts src/app src src/lib.test.ts\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-required",
+      "command": ": ${X:?set X}; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: X: set X\n",
+        "exit": 127,
+        "files": {}
+      }
+    },
+    {
+      "id": "parameter-bad",
+      "command": "echo ${X.y}; echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: ${X.y}: bad substitution\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic",
+      "command": "echo $((1 + 2))",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic-count",
+      "command": "for ((i = 0; i < 3; i++)); do ((i == 1)) && continue; echo $i; done",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "arithmetic-error",
+      "command": "echo $((1 / 0)); echo no",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: 1 / 0: division by 0 (error token is \"0\")\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "case-ends",
+      "command": "for x in a b c; do case $x in a) echo 1 ;& b) echo 2 ;;& [bc]) echo 3 ;; *) echo 4 ;; esac; done",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n2\n4\n2\n3\n3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "glob-class",
+      "command": "echo [[:upper:]]* [z-a]*",
+      "setup": {
+        "README.md": "",
+        "src": ""
+      },
+      "bash": {
+        "stdout": "README.md [z-a]*\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "README.md": "",
+          "src": ""
+        }
       }
     },
     {
@@ -4280,6 +4411,39 @@
         "files": {
           "dist/": "",
           "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3\"}}"
+        }
+      }
+    },
+    {
+      "id": "program-expansions",
+      "command": "for f in src/*.test.js; do n=$((n + 1)); node -p \"process.argv[1]\" \"$n-$(basename \"${f%.test.js}\")\"; done; echo \"${n:-none}\"",
+      "setup": {
+        "src/a.test.js": "",
+        "src/b.test.js": ""
+      },
+      "bash": {
+        "stdout": "1-a\n2-b\n2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "src/": "",
+          "src/a.test.js": "",
+          "src/b.test.js": ""
+        }
+      }
+    },
+    {
+      "id": "program-npm-expansions",
+      "command": "MODE=ci npm run start 2> /dev/null | tail -n 2",
+      "setup": {
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"start\":\"case \\\"${MODE:-dev}\\\" in ci|prod) export PORT=\\\"${PORT:-3000}\\\";; *) exit 9;; esac; node -p \\\"process.env.PORT\\\"; echo \\\"next $((PORT + 1))\\\"\"}}"
+      },
+      "bash": {
+        "stdout": "3000\nnext 3001\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"start\":\"case \\\"${MODE:-dev}\\\" in ci|prod) export PORT=\\\"${PORT:-3000}\\\";; *) exit 9;; esac; node -p \\\"process.env.PORT\\\"; echo \\\"next $((PORT + 1))\\\"\"}}"
         }
       }
     },

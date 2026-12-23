@@ -1,0 +1,3 @@
+- Lines run `${x:-word}`, `:=`, `:?`, `:+`, `${#x}`, `${x#p}`, `##`, `%`, `%%`, `$((…))` and `case … esac`: typed lines as bash, `sh -c` and npm lines as dash. Typed lines also run bash's `${x:1:2}`, `${x/a/b}`, `${x^^}`, `((…))`, `for ((…))`, `;&` and `;;&`. All were named refusals before.
+- Patterns read `[[:alpha:]]` and the other POSIX classes; a backwards range (`[z-a]*`) matches nothing instead of throwing `SyntaxError`.
+- `$((a) | b)` and `((a); b)` on a typed line are commands, as in bash.

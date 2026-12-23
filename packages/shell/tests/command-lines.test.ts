@@ -111,9 +111,7 @@ describe('command lines vs bash 5', () => {
 
   it('has a row for every operator', () => {
     const commands = rows.map((c) => c.command.replaceAll('\\\n', '')).join('\n');
-    // `;&` and `;;&` stand only in the `case` a line refuses.
-    const missing = [...OPERATORS.bash].filter((op) => !commands.includes(op));
-    expect(missing).toEqual([';&', ';;&']);
+    expect([...OPERATORS.bash].filter((op) => !commands.includes(op))).toEqual([]);
   });
 });
 

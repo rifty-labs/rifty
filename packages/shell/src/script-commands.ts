@@ -8,13 +8,8 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { DASH_SH_BUILTINS, SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { programDirName, reach } from './program-dirs.ts';
-import {
-  type Command,
-  type Program,
-  type Word,
-  literalText,
-  parseScript,
-} from './script-syntax.ts';
+import { parseScript } from './script-syntax.ts';
+import { type Command, type Program, type Word, literalText } from './script-tree.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { StdinReader, Writer } from './types.ts';
 

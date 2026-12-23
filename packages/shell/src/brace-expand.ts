@@ -3,7 +3,7 @@
  * or expanded later is one opaque item. Follows bash's own scan (braces.c), malformed braces included.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import type { Part, Word } from './script-syntax.ts';
+import type { Part, Word } from './script-tree.ts';
 
 /** One unquoted character, or a quoted or expanded part. */
 type Item = string | Part;

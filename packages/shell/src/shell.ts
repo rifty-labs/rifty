@@ -23,7 +23,8 @@ import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
-import { type Command, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
+import { type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
+import type { Command } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import { Exit, State } from './shell-state.ts';
 import type {

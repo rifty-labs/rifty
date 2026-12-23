@@ -296,9 +296,10 @@ const CASES = [
   ['syntax-paren-after-words', 'echo a (b)'],
   ['syntax-word-after-fi', 'if true; then echo a; fi echo b'],
   ['syntax-empty-subshell', '( )'],
-  ['gap-parameter-default', 'echo ${X:-d}'],
-  ['gap-parameter-length', 'X=abc; echo ${#X}'],
-  ['gap-arithmetic', 'echo $((1 + 2))'],
+  ['syntax-count-short', 'echo a; for ((i = 0; i < 2)); do :; done'],
+  ['syntax-count-long', 'echo a; for ((;;;)); do :; done'],
+  ['gap-parameter-indirect', 'echo pre > pre.txt; echo ${!X}'],
+  ['gap-parameter-quote', 'echo pre > pre.txt; echo ${X@Q}'],
   ['gap-ansi-c', "echo $'a\\tb'"],
   ['gap-array', 'a=(1 2); echo ${a[1]}'],
   ['gap-array-element', 'a[0]=1; echo ${a[0]}'],
@@ -310,6 +311,19 @@ const CASES = [
   ['gap-shopt', 'shopt -s globstar; echo **/*'],
   ['gap-pushd', 'pushd sub > /dev/null; rm -rf dist; popd > /dev/null; ls', { 'sub/in': '' }],
   ['gap-move-fd', 'ls nope 3>&2-'],
+  ['parameter-default', 'echo ${X:-d}'],
+  ['parameter-length', 'X=abc; echo ${#X}'],
+  ['parameter-trim', 'f=src/app.test.ts; echo "${f##*/} ${f%.test.ts} ${f%%/*}" ${f/app/lib}'],
+  ['parameter-required', ': ${X:?set X}; echo no'],
+  ['parameter-bad', 'echo ${X.y}; echo no'],
+  ['arithmetic', 'echo $((1 + 2))'],
+  ['arithmetic-count', 'for ((i = 0; i < 3; i++)); do ((i == 1)) && continue; echo $i; done'],
+  ['arithmetic-error', 'echo $((1 / 0)); echo no'],
+  [
+    'case-ends',
+    'for x in a b c; do case $x in a) echo 1 ;& b) echo 2 ;;& [bc]) echo 3 ;; *) echo 4 ;; esac; done',
+  ],
+  ['glob-class', 'echo [[:upper:]]* [z-a]*', { 'README.md': '', src: '' }],
   ['for-words', 'X="a b"; for f in $X "$X" {1..2} *.none; do echo "<$f>"; done; echo $f', {}],
   ['for-glob', 'for f in src/*.ts; do [ -s "$f" ] && echo "$f"; done; echo $?', TREE],
   ['for-lines', 'for x\nin a \\\n b\ndo\necho $x\ndone | cat; for x in; do echo no; done; echo $?'],
@@ -508,6 +522,25 @@ const CASES = [
         scripts: {
           build:
             'set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3',
+        },
+      }),
+    },
+  ],
+  [
+    'program-expansions',
+    'for f in src/*.test.js; do n=$((n + 1)); node -p "process.argv[1]" "$n-$(basename "${f%.test.js}")"; done; echo "${n:-none}"',
+    { 'src/a.test.js': '', 'src/b.test.js': '' },
+  ],
+  [
+    'program-npm-expansions',
+    'MODE=ci npm run start 2> /dev/null | tail -n 2',
+    {
+      'package.json': JSON.stringify({
+        name: 'app',
+        version: '1.0.0',
+        scripts: {
+          start:
+            'case "${MODE:-dev}" in ci|prod) export PORT="${PORT:-3000}";; *) exit 9;; esac; node -p "process.env.PORT"; echo "next $((PORT + 1))"',
         },
       }),
     },

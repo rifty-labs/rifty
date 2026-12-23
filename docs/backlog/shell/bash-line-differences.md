@@ -41,7 +41,10 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
 - **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
   `differs-bang-compound-redirect`.
-- **`((a); b)` and `$((a) | b)`** are read as arithmetic and refused (`shell.arithmetic`).
+- **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
+  runs the next.
+- **`[[=a=]]`, `[[.a.]]`** in a pattern are plain members of the bracket.
+- **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`

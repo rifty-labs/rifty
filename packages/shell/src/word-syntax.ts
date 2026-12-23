@@ -1,0 +1,352 @@
+/** The words of script-syntax.ts: quotes, `$…` in all its forms, backticks; and what a parse error says. */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import type { Dialect, Part, Program, Redirect, Word } from './script-tree.ts';
+
+/** A line's refusals: the feature named, and what to do meanwhile. */
+const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
+  compound: [
+    'compound-command',
+    'select, functions, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
+  ],
+  builtin: [
+    'builtin',
+    'this shell builtin (source, eval, exec, trap, shift, wait, …) is not implemented yet — use a node script',
+  ],
+  option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
+  disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
+  parameter: ['parameter-expansion', '${!NAME}, ${NAME@Q} and ${NAME~} are not supported yet'],
+  special: ['special-parameter', '$$, $! and $- have no value here'],
+  array: ['array', 'arrays are not supported yet'],
+  'ansi-c': ['ansi-c-quoting', "$'…' is not supported yet — use printf"],
+  process: [
+    'process-substitution',
+    'process substitution is not supported — write the output to a file first',
+  ],
+  fd: ['fd-redirect', '<>, {fd}> and moving a descriptor (2>&1-) are not supported'],
+  background: ['background', 'background execution is prohibited'],
+  nesting: ['nesting', 'the line nests too deep'],
+};
+
+export class ScriptSyntaxError extends SyntaxError {}
+/** The input ends inside a construct: more text can complete it. */
+export class UnfinishedInput extends ScriptSyntaxError {}
+
+export interface Heredoc {
+  readonly at: number;
+  readonly redirect: Redirect;
+  readonly delimiter: string;
+  readonly literal: boolean;
+  readonly strip: boolean;
+}
+
+const boundary = /[ \t\n;|&<>()]/u;
+const NAME = /^(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])/u;
+const FILE_NAME = /^(?:[a-zA-Z_]\w*|0|[1-9]\d{0,8}|[@?#*])$/u;
+
+/** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
+interface Inside {
+  readonly kind: 'body' | 'arithmetic' | 'operand';
+  /** Double-quoted from its start. */
+  readonly quoted: boolean;
+  /** Ends before one of these, outside quotes and the parentheses it opened. */
+  readonly stops: string;
+  /** A `/` it starts with is no stop. */
+  readonly slash?: boolean;
+}
+
+export abstract class WordSyntax {
+  readonly warnings: string[] = [];
+  /** Complete to run, but the input ends on a `\\` or inside a heredoc body. */
+  unfinished = false;
+  protected i = 0;
+  /** Open `$(`s. */
+  protected substituting = 0;
+  /** Heredocs whose bodies start at the next newline. */
+  protected heredocs: Heredoc[] = [];
+  constructor(
+    protected readonly source: string,
+    protected readonly path: string,
+    protected depth: number,
+    protected readonly dialect: Dialect = 'file',
+    protected readonly background = true,
+  ) {}
+
+  /** The program of a `$(`, up to its `)` and past it. */
+  protected abstract substitution(): Program;
+  /** The program that is all of `source`, read as this one is. */
+  protected abstract nestedProgram(source: string, at: number): Program;
+
+  protected line(at: number): number {
+    return this.source.slice(0, at).split('\n').length;
+  }
+  protected location(at: number): string {
+    return `${this.path}:${this.line(at)}`;
+  }
+  protected syntax(why: string, at: number): never {
+    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`);
+  }
+  protected unterminated(why: string, closing: string, at: number): never {
+    if (this.dialect === 'file') this.syntax(why, at);
+    throw new UnfinishedInput(`shell: unexpected EOF while looking for matching \`${closing}'`);
+  }
+  protected gap(name: string, what: string, at: number): never {
+    if (this.dialect === 'file')
+      throw new NotImplementedError(`shell.script.${name}`, `${this.location(at)}: ${what}`);
+    const [feature, hint] = LINE_GAPS[name]!;
+    throw new NotImplementedError(`shell.${feature}`, `\`${what}\`: ${hint}`);
+  }
+  protected get char(): string {
+    return this.source[this.i] ?? '';
+  }
+  protected continuations(): void {
+    while (this.source.startsWith('\\\n', this.i)) this.i += 2;
+  }
+
+  protected word(inside?: Inside): Word {
+    const at = this.i;
+    const parts: Part[] = [];
+    const outer = inside?.quoted ?? false;
+    /** `"` is itself. */
+    const plain =
+      inside?.kind === 'body' || (inside?.kind === 'arithmetic' && this.dialect !== 'bash');
+    const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
+    let inner = false;
+    let level = 0;
+    let opening = at;
+    let quotedStart = 0;
+    let raw = '';
+    let from = at;
+    const literal = (text: string, quoted: boolean) => {
+      const last = parts.at(-1);
+      if (last?.kind === 'literal' && last.quoted === quoted) last.text += text;
+      else parts.push({ kind: 'literal', text, quoted });
+    };
+    const ends = (): boolean => {
+      if (!inside) return !inner && boundary.test(this.char);
+      return (
+        !inner &&
+        level === 0 &&
+        inside.stops.includes(this.char) &&
+        !(inside.slash && this.char === '/' && this.i === at)
+      );
+    };
+    while (this.char && !ends()) {
+      const double = outer || inner;
+      const start = this.i;
+      const c = this.source[this.i++]!;
+      if (c === '$') this.continuations();
+      if (c === '"' && !plain) {
+        inner = !inner;
+        if (inner) {
+          opening = start;
+          quotedStart = parts.length;
+        } else if (parts.length === quotedStart) literal('', true);
+      } else if (!double && c === "'") {
+        const end = this.source.indexOf("'", this.i);
+        if (end < 0) this.unterminated('unterminated single quote', "'", start);
+        literal(this.source.slice(this.i, end), true);
+        this.i = end + 1;
+      } else if (c === '\\') {
+        const next = this.char;
+        if (next === '\n') {
+          raw += this.source.slice(from, start);
+          from = ++this.i;
+        } else if (!next || (double && !escapes.includes(next))) {
+          if (!next && inside?.kind !== 'body') this.unfinished = true;
+          literal(c, double || !next);
+        } else {
+          literal(next, true);
+          this.i++;
+        }
+      } else if (c === '`') {
+        const body = this.backticks(start, double && !plain);
+        parts.push({ kind: 'substitution', quoted: double, body });
+      } else if (c === '$' && this.char === '(') {
+        this.i++;
+        this.continuations();
+        const expression = this.char === '(' ? this.arithmetic(start) : undefined;
+        if (expression) parts.push({ kind: 'arithmetic', quoted: double, expression });
+        else parts.push({ kind: 'substitution', quoted: double, body: this.substitution() });
+      } else if (c === '$' && !double && this.dialect === 'bash' && this.char === "'") {
+        this.gap('ansi-c', "$'", start);
+      } else if (c === '$' && !double && this.dialect === 'bash' && this.char === '"') {
+        // A locale string: untranslated, it is the double-quoted text.
+      } else if (c === '$') {
+        const part = this.parameter(start, double);
+        if (part) parts.push(part);
+        else literal(c, double);
+      } else {
+        if (inside?.kind === 'arithmetic') level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        literal(c, double);
+      }
+    }
+    if (inner) this.unterminated('unterminated double quote', '"', opening);
+    return { at, raw: raw + this.source.slice(from, this.i), parts };
+  }
+
+  /** At the second `(` of `((`: the expression, past its `))`. bash: `undefined`, nothing read, when they are commands' own. */
+  protected arithmetic(start: number): Word | undefined {
+    if (this.dialect === 'file') this.gap('arithmetic', '$((', start);
+    const from = this.i++;
+    const expression = this.word({ kind: 'arithmetic', quoted: true, stops: ')' });
+    if (!this.char) this.unterminated('missing ))', ')', start);
+    if (this.source[++this.i] === ')') {
+      this.i++;
+      return expression;
+    }
+    if (this.dialect !== 'bash')
+      throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
+        "shell: syntax error: Missing '))'",
+      );
+    this.i = from;
+    return undefined;
+  }
+
+  private parameter(start: number, quoted: boolean): Part | undefined {
+    if (this.char === '{') {
+      this.i++;
+      this.continuations();
+      return this.dialect === 'file'
+        ? { kind: 'parameter', name: this.fileName(start), quoted }
+        : this.braced(start, quoted);
+    }
+    let name = /^(?:[a-zA-Z_]\w*|[0-9@?#*!$-])/u.exec(this.source.slice(this.i))?.[0];
+    if (!name) return;
+    this.i += name.length;
+    const bare = /^[a-zA-Z_]/u.test(name);
+    while (bare && this.source.startsWith('\\\n', this.i)) {
+      this.continuations();
+      const rest = /^\w+/u.exec(this.source.slice(this.i))?.[0];
+      if (!rest) break;
+      name += rest;
+      this.i += rest.length;
+    }
+    this.special(name, `$${name}`, start);
+    return { kind: 'parameter', name, quoted, bare };
+  }
+
+  /** A sh file's `${NAME}`. */
+  private fileName(start: number): string {
+    const end = this.source.indexOf('}', this.i);
+    if (end < 0) this.unterminated('missing }', '}', start);
+    const name = this.source.slice(this.i, end).replaceAll('\\\n', '');
+    this.i = end + 1;
+    const what = this.source.slice(start, this.i);
+    if (!FILE_NAME.test(name)) this.gap('parameter', what, start);
+    this.special(name, what, start);
+    return name;
+  }
+
+  /** Special parameters without a value here; a sh file's `$*` too. */
+  private special(name: string, what: string, at: number): void {
+    const file = this.dialect === 'file';
+    if (/^[!$-]$/u.test(name) || (name === '*' && file))
+      this.gap(file ? 'parameter' : 'special', what, at);
+  }
+
+  /** `${` is read. */
+  private braced(start: number, quoted: boolean): Part {
+    const bash = this.dialect === 'bash';
+    const rest = this.source.slice(this.i);
+    const length = /^#(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])\}/u.test(rest);
+    if (length) this.i++;
+    const name = NAME.exec(this.source.slice(this.i))?.[0] ?? '';
+    this.i += name.length;
+    this.continuations();
+    if (bash && name === '!' && /[\w@*#]/u.test(this.char)) this.lacks(start, 'parameter');
+    if (bash && name && this.char === '[') this.lacks(start, 'array');
+    const op = length ? ({ kind: 'length' } as const) : name ? this.operation(start, quoted) : null;
+    if (op === null) {
+      this.word({ kind: 'operand', quoted, stops: '}' });
+      this.close(start);
+      return { kind: 'bad', raw: this.source.slice(start, this.i), quoted };
+    }
+    this.close(start);
+    this.special(name, this.source.slice(start, this.i), start);
+    return { kind: 'parameter', name, quoted, ...(op ? { op } : {}) };
+  }
+  private close(start: number): void {
+    if (this.char !== '}') this.unterminated('missing }', '}', start);
+    this.i++;
+  }
+  private lacks(start: number, name: 'parameter' | 'array'): never {
+    const end = this.source.indexOf('}', this.i);
+    this.gap(name, this.source.slice(start, end < 0 ? undefined : end + 1), start);
+  }
+
+  /** What follows the name, its `}` left; `null`: no expansion of this shell's. */
+  private operation(start: number, quoted: boolean) {
+    if (this.char === '}') return undefined;
+    const token = /^(?::?[-=?+]|##?|%%?|:|\/[/#%]?|\^\^?|,,?|[@~])/u.exec(
+      this.source.slice(this.i),
+    )?.[0];
+    if (!token || (this.dialect !== 'bash' && !/[-=?+#%]/u.test(token))) return null;
+    if (this.dialect !== 'bash' && token.startsWith('/')) return null;
+    this.i += token.length;
+    const operand = (stops = '}', slash = false): Word =>
+      this.word({ kind: 'operand', quoted: false, stops, slash });
+    switch (token[0]) {
+      case '#':
+      case '%':
+        return {
+          kind: 'trim',
+          side: token[0],
+          longest: token.length === 2,
+          pattern: operand(),
+        } as const;
+      case '/': {
+        const where = token.slice(1) as '' | '/' | '#' | '%';
+        // `${x////.}`: the pattern is `/`.
+        const pattern = operand('/}', where === '/');
+        if (this.char !== '/') return { kind: 'replace', where, pattern } as const;
+        this.i++;
+        return { kind: 'replace', where, pattern, by: operand() } as const;
+      }
+      case '^':
+      case ',':
+        return {
+          kind: 'case',
+          upper: token[0] === '^',
+          all: token.length === 2,
+          pattern: operand(),
+        } as const;
+      case '@':
+      case '~':
+        return this.lacks(start, 'parameter');
+    }
+    if (token === ':') {
+      const offset = this.word({ kind: 'arithmetic', quoted: true, stops: ':}' });
+      if (this.char !== ':') return { kind: 'substring', offset } as const;
+      this.i++;
+      const length = this.word({ kind: 'arithmetic', quoted: true, stops: '}' });
+      return { kind: 'substring', offset, length } as const;
+    }
+    return {
+      kind: 'default',
+      test: token.at(-1) as '-' | '=' | '?' | '+',
+      empty: token.length === 2,
+      // bash reads the message of `"${x?…}"` as if outside the quotes.
+      word: this.word({
+        kind: 'operand',
+        quoted: quoted && !(token.endsWith('?') && this.dialect === 'bash'),
+        stops: '}',
+      }),
+    } as const;
+  }
+
+  private backticks(start: number, double: boolean): Program {
+    let body = '';
+    while (this.char) {
+      const c = this.source[this.i++]!;
+      if (c === '`') return this.nestedProgram(body, start);
+      if (
+        c === '\\' &&
+        (this.char === '\n' || '\\`$'.includes(this.char) || (double && this.char === '"'))
+      ) {
+        if (this.char !== '\n') body += this.char;
+        this.i++;
+      } else body += c;
+    }
+    this.unterminated('unterminated backtick', '`', start);
+  }
+}
