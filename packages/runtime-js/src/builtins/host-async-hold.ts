@@ -31,11 +31,15 @@ export const isObject = (value: unknown): value is object =>
 
 const { add, delete: remove } = Set.prototype;
 
-/** A logical child drains its own submitted work, independently of the root. */
+/** A logical child drains its own submitted work, independently of the root. Released once. */
 export function holdHostIo(owner?: SameRealmCallbacks): () => void {
   if (!owner) {
+    let held = true;
     keepaliveRef();
-    return keepaliveUnref;
+    return () => {
+      if (held) keepaliveUnref();
+      held = false;
+    };
   }
   // The host promise can outlive the process that released it.
   let child: SameRealmCallbacks | undefined = owner.retired() ? undefined : owner;

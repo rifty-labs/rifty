@@ -47,12 +47,15 @@ flattened to an object, a server process's death unseen.
 - A guest cannot reach a dev server on the user's machine by `localhost`; Node on that machine
   could. The guest's `localhost` is the project, as in a container; the host is reachable under
   another name (tests: `outside.localhost`).
-- A refused connection takes the 500 ms probe (ADR-0180), where Node's is immediate.
+- A refused connection takes the 500 ms probe (ADR-0180), where Node's is immediate. Silence alone
+  refuses nothing: the owner holds a Web Lock while its port is bound, so a server busy in
+  synchronous code (a build) for longer than the probe is waited for, as its backlog is in Node.
 - Not carried: undici's 300 s header and body timeouts, its connection pool, `upgrade`/`connect`
   (`undici.upgrade`), `FormData`/`Blob` bodies of `undici.request` (`undici.request.body`).
 
 ## Mechanism sweep (`fault-classes.md` §Class-kill)
 
 - Correlation: none added; the sibling route leaves the preview's request ids.
-- Lock: `navigator.locks` guards OPFS owners elsewhere; here it signals death, guards no state.
+- Lock: `navigator.locks` guards OPFS owners elsewhere; here it signals a realm's death and a bound
+  port, guards no state.
 - Backpressure: one credit per chunk; the WebSocket bridge and the preview have none to share.

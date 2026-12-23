@@ -51,7 +51,8 @@ const LAST_FRAMES_MS = 100;
 /** Past any timer: only its hold on the event loop is used. */
 const NEVER_MS = 2 ** 31 - 1;
 
-const portChannelName = (port: number): string => `rifty:loopback-port:${port}`;
+/** The port's channel, and the lock its owner holds while it is bound. */
+const portName = (port: number): string => `rifty:loopback-port:${port}`;
 
 const randomId = (): string => Math.random().toString(36).slice(2);
 
@@ -299,9 +300,23 @@ class RealmExchange {
 
 /** A bound port answers the other realms until the returned teardown. */
 export function serveSiblingRealms(port: number, handler: PortHandler): () => void {
-  const channel = openHostBroadcastChannel(portChannelName(port));
+  const channel = openHostBroadcastChannel(portName(port));
   channel.onmessage = ({ data }: MessageEvent<OpenFrame>) => void answer(data, handler);
-  return () => channel.close();
+  const bound = new AbortController();
+  // Without Web Locks (the isolate, an insecure page) no realm asks for it.
+  void holdPort(port, bound.signal).catch(() => {});
+  return () => {
+    channel.close();
+    bound.abort();
+  };
+}
+
+/** Says the port is bound when its realm cannot: a server busy in synchronous code. */
+async function holdPort(port: number, signal: AbortSignal): Promise<void> {
+  const unbound = new Promise<void>((resolve) => {
+    signal.addEventListener('abort', () => resolve());
+  });
+  await navigator.locks.request(portName(port), { signal }, () => unbound);
 }
 
 async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
@@ -341,8 +356,8 @@ async function answer(frame: OpenFrame, handler: PortHandler): Promise<void> {
 }
 
 /**
- * The client. No `accept` within `probeMs`: no realm owns the port, `refused`. A lost connection
- * rejects, or errors the response's body.
+ * The client. No `accept` within `probeMs` and no realm holds the port's lock, or no longer does:
+ * `refused`. A lost connection rejects, or errors the response's body.
  */
 export async function requestSiblingRealm(
   port: number,
@@ -355,9 +370,11 @@ export async function requestSiblingRealm(
   return new Promise((resolve, reject) => {
     const requestId = randomId();
     const socket = setInterval(() => {}, NEVER_MS);
-    const portChannel = openHostBroadcastChannel(portChannelName(port));
+    const portChannel = openHostBroadcastChannel(portName(port));
+    const accepted = new AbortController();
     const probed = (): void => {
       clearTimeout(probe);
+      accepted.abort();
       portChannel.close();
     };
     const lost = (err: Error): void => {
@@ -371,7 +388,13 @@ export async function requestSiblingRealm(
     });
     const abort = (): void => exchange.reset(signal.reason);
     signal.addEventListener('abort', abort);
-    const probe = setTimeout(() => exchange.reset(refused), probeMs);
+    const probe = setTimeout(() => {
+      navigator.locks
+        .request(portName(port), { mode: 'shared', signal: accepted.signal }, () =>
+          exchange.reset(refused),
+        )
+        .catch(() => {}); // Accepted, or over, first.
+    }, probeMs);
     exchange.onAccept = probed;
     exchange.onHead = (head) => {
       // A client that drops the response closes the connection.

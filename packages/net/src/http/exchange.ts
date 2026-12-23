@@ -11,8 +11,8 @@ import { connRefusedError } from './server.ts';
 
 // Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
 // owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
-// ms), so this is generous headroom; no `accept` within it → ECONNREFUSED. The
-// no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
+// ms), so this is generous headroom; no `accept` within it, and no realm holding
+// the port's lock → ECONNREFUSED. The no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
 // it — loopback-only, in-browser).
 const CROSS_REALM_PROBE_MS = 500;
 

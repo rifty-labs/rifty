@@ -4,6 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
 const server = `
 const http = require('node:http');
 const log = (line) => process.send({ line });
+let late;
 const server = http.createServer(async (req, res) => {
   const url = req.url;
   const headers = Object.fromEntries(['host', 'user-agent', 'cookie', 'accept-encoding', 'content-length', 'transfer-encoding'].map((name) => [name, req.headers[name]]));
@@ -31,6 +32,14 @@ const server = http.createServer(async (req, res) => {
   } else if (url === '/reset-body') {
     res.write('first');
     setTimeout(() => res.destroy(), 20);
+  } else if (url === '/late') {
+    late = res;
+  } else if (url === '/answer-late') {
+    res.end();
+    setTimeout(() => late.end('late'), 50);
+  } else if (url === '/busy') {
+    res.end();
+    setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000), 0);
   } else {
     res.writeHead(302, { location: '/echo' });
     res.end();
@@ -76,6 +85,17 @@ const get = (path) => new Promise((resolve, reject) => {
     parts.push((await reader.read()).done);
     return parts;
   });
+  await row('one answer waited for, others done', async () => {
+    const late = fetch(base + '/late');
+    for (let i = 0; i < 4; i++) await (await fetch(base + '/echo')).text();
+    await (await fetch(base + '/answer-late')).text();
+    return (await late).text();
+  });
+  await row('a server busy for a second', async () => {
+    await (await fetch(base + '/busy')).text();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return [(await fetch(base + '/echo')).status, (await get('/echo'))[0]];
+  });
   await row('endless', async () => {
     const reader = (await fetch(base + '/endless')).body.getReader();
     await reader.read();
@@ -99,6 +119,7 @@ const c: ParityCase = {
   code: `
     const { fork } = require('node:child_process');
     const lines = [];
+    let tries = 0;
     const server = fork('server.cjs');
     server.on('message', ({ port, line }) => {
       if (line) return void lines.push(line);
@@ -109,7 +130,8 @@ const c: ParityCase = {
       client.on('close', (code) => {
         console.log(output + 'client exit ' + code);
         const finish = () => {
-          if (lines.length < 3) return setTimeout(finish, 5);
+          // Bounded: a row that failed shows as a diff.
+          if (lines.length < 3 && tries++ < 400) return setTimeout(finish, 5);
           console.log(lines.sort().join('\\n'));
           server.send('stop');
         };
