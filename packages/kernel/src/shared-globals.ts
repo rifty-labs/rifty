@@ -119,7 +119,6 @@ export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
 export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
-export const KERNEL_SYNC_REQUEST_ROOT_KEY = '__riftySyncRequestRoot__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -264,24 +263,6 @@ export function markWorkerSpawned(): void {
  */
 export function hasSpawnedWorker(): boolean {
   return (globalThis as Record<string, unknown>)[KERNEL_SPAWNED_WORKER_KEY] === true;
-}
-
-/**
- * This realm answers its children's sync requests itself, never through a guest realm's loop
- * (the Workbench owner, before any spawn). Unmarked: a spawn here is `relayed` (ADR-0631).
- */
-export function markSyncRequestRoot(): void {
-  Reflect.defineProperty(globalThis, KERNEL_SYNC_REQUEST_ROOT_KEY, {
-    value: true,
-    writable: false,
-    configurable: true,
-    enumerable: false,
-  });
-}
-
-/** {@link markSyncRequestRoot} happened in this realm. */
-export function isSyncRequestRoot(): boolean {
-  return (globalThis as Record<string, unknown>)[KERNEL_SYNC_REQUEST_ROOT_KEY] === true;
 }
 
 interface RealmExit {

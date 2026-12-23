@@ -61,8 +61,11 @@ export function installProjectEsmTransformStore(
   dispatcher.register(
     ESM_STORE_PUT,
     (put) => {
-      const frame = put as ReturnType<typeof decodeEsmStorePut>;
-      if (frame !== null && frame.key.length <= MAX_KEY) store.admit(frame.key, frame.record);
+      // A decoded frame only; a JSON put, or a frame that did not decode, is ignored.
+      const { key, record } = (put ?? {}) as { key?: unknown; record?: unknown };
+      if (typeof key === 'string' && key.length <= MAX_KEY && record instanceof Uint8Array) {
+        store.admit(key, record);
+      }
       return null;
     },
     { decodeBinaryRequest: decodeEsmStorePut },

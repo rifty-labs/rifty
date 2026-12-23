@@ -79,7 +79,7 @@ function at(root: string, files: Record<string, string>): Record<string, string>
 function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
   const dispatcher = new SyncRpcDispatcher();
   // `served`: records the children's clients handed their loaders.
-  const counts = { hits: 0, misses: 0, admits: 0, served: 0, sent: 0, keys: [] as string[] };
+  const counts = { hits: 0, misses: 0, admits: 0, served: 0, keys: [] as string[] };
   const counted: OwnerEsmTransformStore = {
     admit(key, record) {
       counts.admits++;
@@ -111,7 +111,6 @@ function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
       try {
         const reply = await run({ ...data, sab });
         counts.served += reply.served;
-        counts.sent += reply.sent;
         return reply.outcomes;
       } finally {
         dispatcher.detach(ring);
@@ -213,16 +212,6 @@ describe('ESM transform store (ADR-0631)', () => {
     expect(o.counts).toMatchObject({ admits: 1, hits: 1 });
   }, 60_000);
 
-  it('a parent that serves no store (a guest realm that marked itself a root): the first ask fails, the client turns off, the rest loads as main', async () => {
-    // Two modules above the floor: without the turn-off the second would ask too.
-    const data = { files: at(P, program()), entries: [`${P}/m.mjs`, `${P}/throws.mjs`] };
-    const main = await child(data);
-    const o = owner();
-    o.close(); // its dispatcher now has no store method, as a guest realm's never has
-    expect(await o.child(data)).toEqual(main);
-    expect(o.counts).toMatchObject({ sent: 1, served: 0, admits: 0, hits: 0, misses: 0 });
-  }, 60_000);
-
   it('no store (never installed, or the project closed) runs as main; reopen starts empty', async () => {
     const data = { files: at(P, program()), entries: [`${P}/m.mjs`] };
     const main = await child(data);
@@ -281,6 +270,28 @@ describe('ESM transform store faults (ADR-0631; fault-classes.md)', () => {
     store.admit('k', new Uint8Array([9, 9, 9, 9]));
     expect(store.read('k')).toBe(first);
     expect(store.bytes).toBe('k'.length + first.length);
+  });
+
+  it('corrupt-input: a put without a decoded frame is ignored, never thrown; a frame is admitted', () => {
+    const store = createOwnerEsmTransformStore();
+    const dispatcher = new SyncRpcDispatcher();
+    installProjectEsmTransformStore(dispatcher, store);
+    const put = (payload: unknown) => dispatcher.dispatch({ method: ESM_STORE_PUT, payload });
+    const bad = [
+      {},
+      null,
+      'k',
+      { key: 'k' },
+      { key: 'k', record: 'r' },
+      { key: 1, record: new Uint8Array(1) },
+    ];
+    expect(bad.map(put)).toEqual(bad.map(() => null));
+    const frame = (payload: Uint8Array) =>
+      dispatcher.dispatch({ binary: true, method: ESM_STORE_PUT, payload });
+    expect(frame(new Uint8Array(0))).toBeNull();
+    expect(store.bytes).toBe(0);
+    expect(frame(encodeEsmStorePut('k', 'r'))).toBeNull();
+    expect(store.read('k')).toEqual(new TextEncoder().encode('r'));
   });
 
   it('corrupt-input: a record this code cannot use is a miss, the module transforms as main', async () => {

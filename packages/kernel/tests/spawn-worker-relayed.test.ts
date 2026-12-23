@@ -7,12 +7,13 @@ import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing } from '../src/ipc/sab-ring.ts';
 import { decodeReply, encodeRequest } from '../src/ipc/sync-rpc.ts';
 import { ProcessManager } from '../src/process-manager.ts';
-import { KERNEL_SYNC_REQUEST_ROOT_KEY, markSyncRequestRoot } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
   clearKernelDispatcher,
   clearKernelWorkerUrl,
+  clearSyncRequestRoot,
   clearWorkerFactoryForTests,
+  markSyncRequestRoot,
   setKernelWorkerUrl,
   setWorkerFactoryForTests,
 } from '../src/spawn-worker.ts';
@@ -34,7 +35,7 @@ beforeEach(() => {
 
 afterEach(() => {
   inits.length = 0;
-  Reflect.deleteProperty(globalThis, KERNEL_SYNC_REQUEST_ROOT_KEY);
+  clearSyncRequestRoot();
   clearWorkerFactoryForTests();
   clearKernelWorkerUrl();
   clearKernelDispatcher();
@@ -82,5 +83,14 @@ describe('WorkerSpawnSpec.relayed (ADR-0631)', () => {
 
   it('an unmarked realm (a guest Node realm) stamps every child relayed', async () => {
     expect(await stamps()).toEqual({ program: true, thread: true, spawnSync: true });
+  });
+
+  it('a guest that sets the old global mark itself still stamps every child relayed', async () => {
+    Reflect.set(globalThis, '__riftySyncRequestRoot__', true);
+    try {
+      expect(await stamps()).toEqual({ program: true, thread: true, spawnSync: true });
+    } finally {
+      Reflect.deleteProperty(globalThis, '__riftySyncRequestRoot__');
+    }
   });
 });
