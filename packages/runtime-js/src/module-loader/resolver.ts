@@ -244,19 +244,13 @@ export function createResolver(
       }
     }
 
-    if (opts.lookup !== undefined && !isAbsolute(specifier)) {
-      const found = resolveInLookup(vfs, pkgCache, specifier, opts.lookup, orderFor(false));
-      if (found === null) throw moduleNotFound(specifier, opts.fromFile, opts.esm);
-      return fileTarget(found, opts.esm);
-    }
-
     // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
     // the full node_modules walk; cached CJS requires can then hit `require.cache`
     // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
     // a miss leaves the memo untouched so a later-created file resolves, and
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-    const cached = resolveCache.get(resolveKey);
+    const cached = opts.lookup ? undefined : resolveCache.get(resolveKey);
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const filePath = resolveSpecifierToFile(
@@ -266,11 +260,12 @@ export function createResolver(
       fromDir,
       opts.esm,
       orderFor(opts.esm),
+      opts.lookup,
     );
     if (filePath === null) {
       throw moduleNotFound(specifier, opts.fromFile, opts.esm);
     }
-    resolveCache.set(resolveKey, filePath);
+    if (!opts.lookup) resolveCache.set(resolveKey, filePath);
     return fileTarget(filePath, opts.esm);
   };
   return {
@@ -409,34 +404,28 @@ function resolveSpecifierToFile(
   fromDir: string,
   esm: boolean,
   order: FileDirResolutionOrder,
+  lookup?: Iterable<string>,
 ): string | null {
   if (isRelativeSpecifier(specifier)) {
-    const base = joinPath(fromDir, specifier);
-    return resolveAsFileOrDir(vfs, pkgCache, base, order);
+    for (const dir of lookup ?? [fromDir]) {
+      // Node skips a listed entry that is not a directory, a file `x` for `../y` included.
+      if (lookup && vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
+      const found = resolveAsFileOrDir(vfs, pkgCache, joinPath(dir, specifier), order);
+      if (found !== null) return found;
+    }
+    return null;
   }
   if (isAbsolute(specifier)) {
     return resolveAsFileOrDir(vfs, pkgCache, normalizePath(specifier), order);
   }
-  return resolveBareSpecifier(vfs, pkgCache, specifier, nodeModulesPaths(fromDir), esm, order);
-}
-
-/** Node `Module._findPath` over a caller's list: CommonJS only. */
-function resolveInLookup(
-  vfs: FsSync,
-  pkgCache: PkgCache,
-  specifier: string,
-  lookup: Iterable<string>,
-  order: FileDirResolutionOrder,
-): string | null {
-  if (!isRelativeSpecifier(specifier))
-    return resolveBareSpecifier(vfs, pkgCache, specifier, lookup, false, order);
-  for (const dir of lookup) {
-    // Node skips an entry that is not a directory, a file `x` for `../y` included.
-    if (vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
-    const found = resolveAsFileOrDir(vfs, pkgCache, joinPath(dir, specifier), order);
-    if (found !== null) return found;
-  }
-  return null;
+  return resolveBareSpecifier(
+    vfs,
+    pkgCache,
+    specifier,
+    lookup ?? nodeModulesPaths(fromDir),
+    esm,
+    order,
+  );
 }
 
 /**
