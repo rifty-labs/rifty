@@ -4,6 +4,7 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { notePromise } from '@riftydev/io/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -581,6 +582,7 @@ export function dispatchUnhandledRejection(
   active.exit.settleReports();
   if (active.exit.alreadyDead) return HANDLED;
   try {
+    if (typeof promise === 'object' && promise !== null) notePromise(promise, 'rejected', reason);
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {
     if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };

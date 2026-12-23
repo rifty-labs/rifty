@@ -38,13 +38,12 @@ import {
 import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
-import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
-import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { installPerformance } from './perf_hooks.ts';
+import { notePromiseState } from './print-promise.ts';
 import {
   type UncaughtOrigin,
   completeNodeProcessFatal,
@@ -77,8 +76,6 @@ function publishMainModule(module: object): void {
 interface NodeEvalTerminalProcess {
   /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */
   printer(): (value: unknown) => void;
-  /** The global console's options for stdout (a promise's `-p` line). */
-  printOptions(): InspectOptions;
   writeStderr(chunk: string): void;
   terminateFatal(reason: unknown): unknown;
 }
@@ -113,7 +110,6 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
       const log = programConsole.log as (value: unknown) => void;
       return (value) => reflectApplyPrimordial(log, undefined, [value]);
     },
-    printOptions: () => autoInspectOptions(stdout),
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
@@ -366,8 +362,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         if (!(completion instanceof PromisePrimordial)) return void print(completion);
         const promise = completion;
         return (async () => {
-          const options = terminalProcess.printOptions();
-          print(await formatNodeEvalPrintValue(promise, options));
+          await notePromiseState(promise);
+          print(promise);
         })();
       },
       projectUnhandled: (reason, origin) =>

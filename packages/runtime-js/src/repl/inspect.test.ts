@@ -1,6 +1,7 @@
 import { format } from '@riftydev/io/internal';
 import { describe, expect, it } from 'vitest';
-import { formatNodeEvalPrintValue, inspect } from './inspect.ts';
+import { notePromiseState } from '../builtins/print-promise.ts';
+import { inspect } from './inspect.ts';
 
 describe('inspect', () => {
   it('formats primitives', () => {
@@ -61,7 +62,9 @@ describe('inspect', () => {
       'Error: print-nope\n    at eval ([eval]:1:16)\n    at /project/runtime-js/loader.ts:1:1';
     const originalStack = error.stack;
 
-    await expect(formatNodeEvalPrintValue(Promise.reject(error), {})).resolves.toBe(
+    const promise = Promise.reject(error);
+    await notePromiseState(promise);
+    expect(inspect(promise)).toBe(
       'Promise {\n  <rejected> Error: print-nope\n      at [eval]:1:16\n}',
     );
     expect(error.stack).toBe(originalStack);
@@ -80,16 +83,17 @@ describe('inspect', () => {
       },
     });
 
-    let pendingOutput: Promise<string>;
+    const pending = new Promise(() => {});
+    let noted: Promise<void>;
     let interceptedCalls: number;
     try {
-      pendingOutput = formatNodeEvalPrintValue(new Promise(() => {}), {});
+      noted = notePromiseState(pending);
       interceptedCalls = calls;
     } finally {
       Object.defineProperty(Promise, 'resolve', descriptor);
     }
-    const output = await pendingOutput;
-    expect(output).toBe('Promise { <pending> }');
+    await noted;
+    expect(inspect(pending)).toBe('Promise { <pending> }');
     expect(interceptedCalls).toBe(0);
   });
 });

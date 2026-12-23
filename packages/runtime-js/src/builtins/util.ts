@@ -1,20 +1,21 @@
 /**
- * Node-compatible `node:util` (subset). `inspect` is backed by our REPL
- * inspector; `format` shims the printf-style %s/%d/%j specifiers.
+ * Node-compatible `node:util` (subset). `inspect`, `format`, `formatWithOptions` and
+ * `stripVTControlCharacters` are Node's own (`@riftydev/io/internal`).
  */
 import { admitTick } from '@riftydev/io';
 import {
+  type Inspect,
   bindDebugProcess,
   debug,
   debuglog,
   format,
   formatWithOptions,
-  utilInvalidArgType as invalidArgType,
+  inspect as nodeInspect,
+  stripVTControlCharacters,
 } from '@riftydev/io/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
-import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runningEvalSource } from './fatal-report.ts';
 import { createParseArgs } from './perf/parse-args.ts';
@@ -26,7 +27,7 @@ import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
-export const inspect = inspectImpl;
+export const inspect: Inspect = nodeInspect;
 
 // Read the ACTIVE realm process (the spec-seeded one in a kernel child, ADR-0157)
 // so `debuglog` honours NODE_DEBUG / pid / stderr of THIS process — not the
@@ -37,7 +38,10 @@ function activeProcess(): NodeProcess {
 }
 
 bindDebugProcess(activeProcess);
-export { debug, debuglog, format, formatWithOptions };
+
+const invalidArgType = (name: string, expected: string, value: unknown): TypeError =>
+  withCode(new TypeError(invalidArgTypeMessage(name, expected, value)), 'ERR_INVALID_ARG_TYPE');
+export { debug, debuglog, format, formatWithOptions, stripVTControlCharacters };
 export type { DebugLogFunction } from '@riftydev/io/internal';
 
 const STYLE_CODES = {
@@ -114,7 +118,7 @@ function invalidStyle(format: unknown): TypeError {
       : format === null
         ? 'null'
         : Array.isArray(format)
-          ? inspectImpl(format)
+          ? nodeInspect(format)
           : String(format);
   return Object.assign(
     new TypeError(
@@ -218,17 +222,6 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
   const styles = normalizeStyles(format);
   if (styles.length === 0 || !apply) return text;
   return wrapStyles(styles, text);
-}
-
-const VT_CONTROL_PATTERN = [
-  String.raw`(?:\x1B\][^\x07]*(?:\x07|\x1B\\)|`,
-  String.raw`\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]))`,
-].join('');
-const VT_CONTROL_RE = new RegExp(VT_CONTROL_PATTERN, 'g');
-
-export function stripVTControlCharacters(str: unknown): string {
-  if (typeof str !== 'string') throw invalidArgType('str', 'string', str);
-  return str.replace(VT_CONTROL_RE, '');
 }
 
 function isDotEnvSpace(char: string): boolean {
@@ -403,7 +396,7 @@ function falsyRejection(reason: unknown): Error {
 }
 
 const notFunction = (name: string, value: unknown): TypeError =>
-  withCode(new TypeError(invalidArgTypeMessage(name, 'function', value)), 'ERR_INVALID_ARG_TYPE');
+  invalidArgType(name, 'function', value);
 
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   fn: T,

@@ -1,5 +1,5 @@
 import { primordials } from '../primordials/node-primordials.ts';
-import { inspect } from '../repl/inspect.ts';
+import { inspect } from './inspect.ts';
 import { withCode } from './primordial-error.ts';
 
 /** On io's `primordials`: `nextTick` describes its argument while a guest may have replaced intrinsics. */

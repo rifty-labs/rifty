@@ -33,13 +33,13 @@
  * `const { Console } = require('node:console')` work.
  */
 import { primordials } from '@riftydev/io';
+import { getStringWidth, inspect } from '@riftydev/io/internal';
 import { invalidArgType, invalidArgValue } from '../internal/node-received.ts';
 import { withCode } from '../internal/primordial-error.ts';
-import { inspect } from '../repl/inspect.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { shouldColorize } from './tty-colors.ts';
 import { isMap } from './util-types.ts';
-import { formatWithOptions, stripVTControlCharacters } from './util.ts';
+import { formatWithOptions } from './util.ts';
 
 const {
   ArrayIsArray,
@@ -97,20 +97,12 @@ function inspectOptionsFor(
   return color ? COLOR_OPTIONS : NO_COLOR_OPTIONS;
 }
 
-/** `node -p`: the global console's stdout decision (`'auto'`, no `inspectOptions`). */
-export function autoInspectOptions(stream: unknown): InspectOptions {
-  return inspectOptionsFor('auto', undefined, stream);
-}
-
 function consoleWritableStream(name: StreamName): TypeError {
   return withCode(
     new TypeError(`Console expects a writable stream instance for ${name}`),
     'ERR_CONSOLE_WRITABLE_STREAM',
   );
 }
-
-/** Node's `getStringWidth` for the ASCII and SGR cells rifty renders: escapes take no column. */
-const width = (text: string): number => stripVTControlCharacters(text).length;
 
 /**
  * Re-implements Node's `lib/internal/cli_table.js`. Each column carries a header
@@ -120,14 +112,14 @@ const width = (text: string): number => stripVTControlCharacters(text).length;
 function renderTable(columns: readonly TableColumn[]): string {
   const rows = columns.length === 0 ? 0 : Math.max(...columns.map((c) => c.cells.length));
   const widths = columns.map((col) => {
-    let w = width(col.header);
+    let w = getStringWidth(col.header);
     // A row a column has no cell for is `''` (`cli_table.js` `ObjectPrototypeHasOwnProperty`).
-    for (let r = 0; r < rows; r++) w = Math.max(w, width(col.cells[r] ?? ''));
+    for (let r = 0; r < rows; r++) w = Math.max(w, getStringWidth(col.cells[r] ?? ''));
     return w;
   });
 
   const HORIZ = '─';
-  const pad = (s: string, w: number): string => ` ${s}${' '.repeat(w - width(s))} `;
+  const pad = (s: string, w: number): string => ` ${s}${' '.repeat(w - getStringWidth(s))} `;
   const line = (left: string, mid: string, right: string): string =>
     left + widths.map((w) => HORIZ.repeat(w + 2)).join(mid) + right;
 
@@ -358,8 +350,20 @@ export class Console {
     }
     if (data === null || typeof data !== 'object') return this.log(data);
     const keysOf = properties as readonly PropertyKey[] | undefined;
-    // Node's `_inspect`: each cell through inspect with stdout's options (colours included).
-    const cell = (value: unknown): string => inspect(value, { ...this.#options('stdout') });
+    // Node's `_inspect`: an object of more than two keys by its name alone.
+    const cell = (value: unknown): string =>
+      inspect(value, {
+        depth:
+          value !== null &&
+          typeof value === 'object' &&
+          !ArrayIsArray(value) &&
+          ObjectKeys(value).length > 2
+            ? -1
+            : 0,
+        maxArrayLength: 3,
+        breakLength: Number.POSITIVE_INFINITY,
+        ...this.#options('stdout'),
+      });
     const map = { __proto__: null } as unknown as Record<PropertyKey, string[]>;
     let hasPrimitives = false;
     const valuesKeyArray: string[] = [];

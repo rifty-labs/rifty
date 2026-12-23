@@ -5,7 +5,6 @@ import { NotImplementedError, kIsNodeError } from '../../errors.ts';
 import { EventEmitter } from '../../event-emitter.ts';
 import { resistingOnceOptions } from '../../node-event-target-symbols.ts';
 import { primordials } from '../../primordials/node-primordials.ts';
-import { inspect } from '../../repl/inspect.ts';
 /**
  * Bindings of Node v24.16.0's generated stream core (ADR-0575 §2; `generated/node-streams.js`): the
  * `internalBinding(id)` and `require(id)` of what its modules read outside the generated set. A host
@@ -42,7 +41,8 @@ import { inspect } from '../../repl/inspect.ts';
  */
 import { AsyncResource } from '../../util/async-resource.ts';
 import { debuglog } from '../../util/debuglog.ts';
-import { format } from '../../util/format.ts';
+import { format } from '../../util/inspect.ts';
+import { inspect } from '../../util/inspect.ts';
 import stringDecoderModule from '../../util/string_decoder.ts';
 import { isNativeError, isPromise } from '../../util/util-types.ts';
 

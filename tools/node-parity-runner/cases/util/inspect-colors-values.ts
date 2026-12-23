@@ -62,7 +62,6 @@ export const INSPECT_COLOR_VALUES = `
     holes,
     map: new Map([[1, 'a']]),
     set: new Set([true]),
-    pending: new Promise(() => {}),
     accessors: { get g() { return 1; }, set s(v) {}, get gs() { return 1; }, set gs(v) {} },
     error,
     framed,

@@ -311,12 +311,12 @@ it("require() of a top-level-await module reads Node's `Error [ERR_REQUIRE_ASYNC
   expect(head(report)).toBe(head(nodeFileExpected(oracle, 'v24.0.0').stderr));
 });
 
-it('a non-enumerable `cause` accessor prints `[cause]: [Getter]` and never runs', () => {
-  const report = riftyReport(
-    "const e = new Error('x');\nObject.defineProperty(e, 'cause', { get() { globalThis.__riftyCauseRan = true; return 1; } });\nthrow e;\n",
+it('a non-enumerable `cause` accessor prints `[cause]: [Getter]` and is read for its frames, as Node', async () => {
+  const { node, rifty } = await againstNode(
+    "const e = new Error('x');\nfunction f() {\n  return new Error('c');\n}\nconst c = f();\nObject.defineProperty(e, 'cause', { get() { e.stack = c.stack.replace('c', 'x'); return c; } });\nthrow e;\n",
   );
-  expect(report).toMatch(/\{\n {2}\[cause\]: \[Getter\]\n\}/u);
-  expect(Reflect.get(globalThis, '__riftyCauseRan')).toBeUndefined();
+  expect(node).toMatch(/\{\n {2}\[cause\]: \[Getter\]\n\}/u);
+  expect(rifty).toBe(node.slice(node.indexOf('\n\n') + 2));
 });
 
 /** Arrays with holes and extra keys as prop values, at any depth (generator vs live Node). */
@@ -351,11 +351,8 @@ it('120 generated array-valued props: Node bytes but the header', async () => {
     const { node, rifty } = await againstNode(source);
     expect(node).toMatch(/^Error: x\n/mu);
     if (/'-1'|'1\.5'|x: |'a-b'|Symbol\(s\)/u.test(node)) extraKeys += 1;
-    // Line breaking of nested values is rifty's declared layout: compare the content.
-    const flat = (text: string) => text.replace(/\s*\n\s+(?!at )/gu, ' ');
     const expected = node.slice(node.indexOf('\n\n') + 2);
-    if (flat(rifty) !== flat(expected))
-      wrong.push(`${source}\n--- node\n${node}\n--- rifty\n${rifty}`);
+    if (rifty !== expected) wrong.push(`${source}\n--- node\n${node}\n--- rifty\n${rifty}`);
   }
   expect(wrong.slice(0, 3)).toEqual([]);
   // Not vacuous: the programs die of the generated error, extra keys included.

@@ -125,6 +125,12 @@ const c: ParityCase = {
     url.pathToFileURL = savedPathToFileURL;
     show('replaced-pathToFileURL', viaUrl);
 
+    // Options as Node reads them: the legacy depth, an own stylize, own enumerable colors only.
+    show('legacy-depth', util.inspect({ a: { b: 1 } }, false, 0));
+    show('own-stylize', util.inspect([1], { stylize: (t, st) => '<' + st + '|' + t + '>' }));
+    show('colors-inherited', util.inspect([1], Object.create({ colors: true })));
+    show('colors-hidden', util.inspect([1], Object.defineProperty({}, 'colors', { value: true })));
+
     // Colours through util.formatWithOptions; %s, %d, %i, %f, %j stay plain, as format's defaults.
     show('format-default', util.format('%o %O', { a: 1 }, { b: 'x' }));
     show('format-directives', util.formatWithOptions({ colors: true }, '%o|%O|%s|%s|%s|%d|%i|%f|%j|%c|', { a: 1 }, { b: 'x' }, { c: 1 }, 5, Symbol('q'), 6, 7, 1.5, { d: 1 }, 'css'));

@@ -2,9 +2,19 @@
 // without loading the inspector and decoder for consumers of io's root.
 export { AsyncResource } from './async-resource.ts';
 export * from './debuglog.ts';
-export { format, formatWithOptions, invalidArgType as utilInvalidArgType } from './format.ts';
-export * from '../repl/inspect.ts';
-export { setInspectFileHref } from '../repl/inspect-colors.ts';
+export {
+  type Inspect,
+  type InspectOptions,
+  format,
+  formatWithOptions,
+  getStringWidth,
+  inspect,
+  inspectWithStacks,
+  notePromise,
+  setInspectPathToFileURL,
+  stripVTControlCharacters,
+} from './inspect.ts';
+export { icuStringWidth } from '../internals/inspect-bindings.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';

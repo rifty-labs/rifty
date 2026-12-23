@@ -19,8 +19,19 @@ type Fn = (...args: never[]) => unknown;
 const P = primordials as unknown as Readonly<Record<string, Fn | undefined>>;
 const call = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
 const objToString = Object.prototype.toString;
+const { getOwnPropertyDescriptor, getPrototypeOf } = Object;
+const toStringTag: typeof Symbol.toStringTag = Symbol.toStringTag;
+/** The tag is an accessor: V8's predicates run no guest getter, and no brand asked here has one. */
+function hasTagGetter(value: object): boolean {
+  for (let o: object | null = value; o !== null; o = getPrototypeOf(o) as object | null) {
+    const tag = getOwnPropertyDescriptor(o, toStringTag);
+    if (tag !== undefined) return tag.get !== undefined;
+  }
+  return false;
+}
 /** V8 `[[Class]]` brand, e.g. `"Map Iterator"`, `"Arguments"`, `"Number"`. */
 function brand(value: unknown): string {
+  if (isObjectLike(value) && toStringTag in value && hasTagGetter(value)) return '';
   return (call(objToString as Fn, value, []) as string).slice(8, -1);
 }
 
@@ -151,11 +162,15 @@ export function isGeneratorObject(value: unknown): boolean {
 }
 
 export function isAsyncFunction(value: unknown): boolean {
-  return typeof value === 'function' && brand(value) === 'AsyncFunction';
+  if (typeof value !== 'function') return false;
+  const b = brand(value);
+  return b === 'AsyncFunction' || b === 'AsyncGeneratorFunction';
 }
 
 export function isGeneratorFunction(value: unknown): boolean {
-  return typeof value === 'function' && brand(value) === 'GeneratorFunction';
+  if (typeof value !== 'function') return false;
+  const b = brand(value);
+  return b === 'GeneratorFunction' || b === 'AsyncGeneratorFunction';
 }
 
 export const isNumberObject = slot(Number.prototype.valueOf as Fn);

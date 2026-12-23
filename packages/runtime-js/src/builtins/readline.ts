@@ -10,9 +10,9 @@ import {
   primordials,
 } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
+import { icuStringWidth } from '@riftydev/io/internal';
 import { publicNodeProcess } from './process-public.ts';
 import createNodeReadline from './readline/generated/node-readline.js';
-import { CODE_POINT_WIDTH_RUNS } from './readline/generated/string-width.js';
 import { isNativeError, isPromise } from './util-types.ts';
 import { debuglog, format, inspect } from './util.ts';
 
@@ -23,30 +23,6 @@ const gap = (feature: string): never => {
 const builtin = (id: string): Mod => loadBuiltin(id) ?? gap(id);
 // Node's internals (`util`, `types`, `debuglog`, `isWritable`) are module bindings, never public
 // slots a guest can replace before loading readline (`util.format = …`).
-
-/** ICU's column width of one code point (Node v24.16.0's answer, generated). */
-function codePointWidth(cp: number): number {
-  const runs = CODE_POINT_WIDTH_RUNS;
-  let lo = 0;
-  let hi = runs.length / 2 - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((runs[mid * 2] as number) <= cp) lo = mid;
-    else hi = mid - 1;
-  }
-  return runs[lo * 2 + 1] as number;
-}
-
-/** `internalBinding('icu').getStringWidth(str)` with Node's defaults: the sum over code points. */
-export function icuStringWidth(str: string): number {
-  let width = 0;
-  for (let i = 0; i < str.length; i++) {
-    const cp = primordials.StringPrototypeCodePointAt(str, i) as number;
-    if (cp > 0xffff) i++;
-    width += codePointWidth(cp);
-  }
-  return width;
-}
 
 const internalBindings: Record<string, () => unknown> = {
   __proto__: null,

@@ -1,4 +1,4 @@
-import { format } from './format.ts';
+import { format } from './inspect.ts';
 
 interface DebugProcess {
   env: { NODE_DEBUG?: string };

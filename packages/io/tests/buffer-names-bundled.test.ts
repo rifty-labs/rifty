@@ -94,7 +94,8 @@ for (const [label, options] of BUILDS) {
         name: Object.getOwnPropertyDescriptor(Ctor, 'name'),
         instance: instance.constructor.name,
         inspect: io.inspect(Ctor),
-        format: io.format('%O', instance),
+        // Without the async ids a Node instance holds under own symbols (rifty: no async ids).
+        format: io.format('%O', Object.create(Ctor.prototype)),
         error: io.invalidArgTypeMessage('value', 'string', instance),
         withoutNew: callWithoutNew(Ctor),
       };

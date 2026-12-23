@@ -157,8 +157,6 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'text-codec',
     code: "const enc = new TextEncoder().encode('añ€😀'); console.log(enc, new TextDecoder().decode(enc), new TextDecoder().decode(new Uint8Array([0xff, 0x61])))",
-    ceiling:
-      'util.inspect: typed-array header and >6-element grouping (runtime-js/util-surface-completions)',
   },
   {
     label: 'base64-globals',
@@ -246,7 +244,6 @@ export const CORPUS: readonly Row[] = [
     // Node reads a Proxy's target without traps: `{ a: 1 }` and its ERR_INVALID_HTTP_TOKEN.
     label: 'util-format-percent-s-throwing-trap',
     code: "const g = new Proxy({ a: 1 }, { get(t, k, r) { if (k === 'toString') throw new Error('GET'); return Reflect.get(t, k, r) } }); try { console.log(util.format('%s', g)) } catch (e) { console.log('throw', e.message) } try { http.validateHeaderName(g) } catch (e) { console.log(e.code, e.message) }",
-    ceiling: 'a throwing Proxy trap throws in %s (backlog/runtime-js/format-inspect-proxy-traps)',
   },
   { label: 'throw-sync', code: "console.log('before'); throw new Error('boom')", evalError: true },
   { label: 'reject-unhandled', code: "Promise.reject(new Error('rej'))", evalError: true },

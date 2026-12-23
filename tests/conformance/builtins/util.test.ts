@@ -11,8 +11,9 @@ describe('node:util.format', () => {
   it('extra args get appended', () => {
     expect(util.format('%s', 'a', 'b')).toBe('a b');
   });
-  it('%% escapes percent', () => {
-    expect(util.format('100%%')).toBe('100%');
+  it('%% escapes percent only with arguments', () => {
+    expect(util.format('100%%')).toBe('100%%');
+    expect(util.format('100%%', 1)).toBe('100% 1');
   });
   it('non-string first arg joins all args via inspect/strings', () => {
     expect(util.format(1, 2)).toBe('1 2');

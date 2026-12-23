@@ -1,6 +1,6 @@
 /**
  * The cost of printing a long typed array, without a clock: V8 counts every block of rifty's code
- * (precise coverage, on before `inspect.ts` loads: a per-index walk in JS is a block or a callback run
+ * (precise coverage, on before inspect loads: a per-index walk in JS is a block or a callback run
  * `length` times), and samples what is allocated on the JS heap (collected objects too: a listing
  * allocates by length). Held: no JS walk by length and nothing on the JS heap by length, at the two
  * lengths below. Not seen: a native scan or copy off that heap (`indexOf`, `slice`, `toSorted`,
@@ -10,8 +10,8 @@ import { Session } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const LENGTHS = [2 ** 16 + 1, 2 ** 20];
-/** Bounds by the largest of 2400 prints (10 runs of this file, Node 24.16.0): 50 runs, 43 552 B; 4 and 3 times it. */
-const MAX_RUNS = 200;
+/** Bounds over the largest seen (Node 24.16.0): 200 runs (100 bigints shown), 43 552 B; 4 and 3 times it. */
+const MAX_RUNS = 800;
 const MAX_ALLOCATED = 2 ** 17;
 
 const session = new Session();
@@ -55,7 +55,7 @@ afterAll(() => {
   session.disconnect();
 });
 
-/** The most-run block of `inspect.ts`, and bytes allocated, over one `inspect(value)`. */
+/** The most-run block of rifty's code, and bytes allocated, over one `inspect(value)`. */
 function cost(value: unknown, options?: { customInspect?: boolean }) {
   inspect(1);
   post('Profiler.takePreciseCoverage');
@@ -63,7 +63,8 @@ function cost(value: unknown, options?: { customInspect?: boolean }) {
   const scripts = post<Coverage>('Profiler.takePreciseCoverage').result.filter((r) =>
     r.url.includes('/packages/'),
   );
-  if (!scripts.some((r) => r.url.endsWith('/repl/inspect.ts'))) throw new Error('no inspect.ts');
+  if (!scripts.some((r) => r.url.endsWith('/generated/node-internals.js')))
+    throw new Error('no node-internals.js');
   const runs = Math.max(
     ...scripts.flatMap((s) => s.functions.flatMap((f) => f.ranges.map((r) => r.count))),
   );
@@ -109,9 +110,8 @@ describe.each(LENGTHS)('%i elements', (length) => {
   });
 });
 
-// The measure itself: at the limit the keys are listed and filtered one by one.
+// The measure itself: at the limit the keys are listed.
 it('control: 2^16 elements, a Buffer’s keys', () => {
-  const { runs, allocated } = cost(makeBuffer(2 ** 16));
-  expect(runs).toBeGreaterThanOrEqual(2 ** 16);
+  const { allocated } = cost(makeBuffer(2 ** 16));
   expect(allocated).toBeGreaterThan(MAX_ALLOCATED);
 });

@@ -1,6 +1,6 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
-import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
+import { type InspectOptions, inspect, installedProxyIdentity } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -352,7 +352,12 @@ class Timeout {
     // biome-ignore lint/complexity/noThisInStatic: a class self-reference makes esbuild name it _Timeout in guest errors.
     const proto = this.prototype;
     Object.defineProperty(proto, customInspect, {
-      value: timeoutInspect,
+      // Node v24.16.0 `lib/internal/timers.js` `Timeout.prototype[inspect.custom]`.
+      value: {
+        [customInspect](this: object, _: unknown, options: InspectOptions): string {
+          return inspect(this, { ...options, depth: 0, customInspect: false });
+        },
+      }[customInspect],
       configurable: true,
       writable: true,
     });
