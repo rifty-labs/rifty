@@ -13,9 +13,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { REPO, buildRealm } from './realm-build.ts';
 import type { Fate, Realm } from './server-busy.realm.ts';
 
-/** Twice what a client of rifty's waits where no one holds the port. */
-const BUSY_MS = 1_000;
-
 const dir = mkdtempSync(join(tmpdir(), 'server-busy-'));
 const entries = { node: join(dir, 'node.mjs'), rifty: join(dir, 'rifty.mjs') };
 
@@ -36,17 +33,12 @@ async function freePort(): Promise<number> {
 
 async function outcome(entry: string, fate: Fate): Promise<string> {
   const port = await freePort();
-  const blocked = new Int32Array(new SharedArrayBuffer(4));
-  blocked[0] = 1;
+  const asked = new Int32Array(new SharedArrayBuffer(4));
   const workers: Worker[] = [];
   const start = (role: Realm['role']): Worker => {
-    const worker = new Worker(entry, { workerData: { role, fate, port, blocked } satisfies Realm });
+    const worker = new Worker(entry, { workerData: { role, fate, port, asked } satisfies Realm });
     workers.push(worker);
     return worker;
-  };
-  const unblock = (): void => {
-    blocked[0] = 0;
-    Atomics.notify(blocked, 0);
   };
   try {
     let server: Worker | undefined;
@@ -63,12 +55,14 @@ async function outcome(entry: string, fate: Fate): Promise<string> {
     });
     await once(client, 'message');
     if (fate === 'later') start('server');
-    if (server) await Promise.race([said, new Promise((resolve) => setTimeout(resolve, BUSY_MS))]);
-    if (fate === 'killed') await server?.terminate();
-    else unblock();
+    if (server) {
+      asked[0] = 1;
+      Atomics.notify(asked, 0);
+      await once(server, 'message');
+      if (fate === 'killed') await server.terminate();
+    }
     return await said;
   } finally {
-    unblock();
     await Promise.all(workers.map((worker) => worker.terminate()));
   }
 }

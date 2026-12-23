@@ -8,12 +8,15 @@ export interface Realm {
   readonly role: 'server' | 'client';
   readonly fate: Fate;
   readonly port: number;
-  /** 1: the server's thread blocks until it is 0. */
-  readonly blocked: Int32Array;
+  /** The server's thread blocks until the client has asked (1), and {@link BUSY_MS} more. */
+  readonly asked: Int32Array;
 }
 
+/** Twice what a client of rifty's waits where no one holds the port. */
+const BUSY_MS = 1_000;
+
 export function runRealm({ http }: { readonly http: typeof NodeHttp }): void {
-  const { role, fate, port, blocked } = workerData as Realm;
+  const { role, fate, port, asked } = workerData as Realm;
   const post = (message: string): void => parentPort?.postMessage(message);
   if (role === 'client') {
     const req = http.get({ host: '127.0.0.1', port, agent: false }, (res) => {
@@ -33,7 +36,10 @@ export function runRealm({ http }: { readonly http: typeof NodeHttp }): void {
   server.listen(port, '127.0.0.1', () => {
     post('listens');
     if (fate === 'later') return;
-    Atomics.wait(blocked, 0, 1);
+    Atomics.wait(asked, 0, 0);
+    Atomics.wait(asked, 0, 1, BUSY_MS);
+    post('was busy');
+    if (fate === 'killed') Atomics.wait(asked, 0, 1);
     if (fate === 'closes') server.close();
   });
 }
