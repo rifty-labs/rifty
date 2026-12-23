@@ -1,0 +1,1 @@
+- Resolves version ranges with npm's own `semver` 7.8.4, bundled in; its license is in `dist/THIRD_PARTY_NOTICES.md`.
