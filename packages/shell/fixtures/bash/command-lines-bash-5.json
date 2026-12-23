@@ -4150,17 +4150,17 @@
     },
     {
       "id": "program-npm-script",
-      "command": "npm run -s build",
+      "command": "(set -o pipefail; npm run build 2> /dev/null | tail -n 3; echo \"exit $?\")",
       "setup": {
-        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; ls -d dist; exit 3\"}}"
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3\"}}"
       },
       "bash": {
-        "stdout": "a\nb\ndist\n",
+        "stdout": "a\nb\nmade\nexit 3\n",
         "stderr": "",
-        "exit": 3,
+        "exit": 0,
         "files": {
           "dist/": "",
-          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; ls -d dist; exit 3\"}}"
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3\"}}"
         }
       }
     },

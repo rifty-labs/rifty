@@ -14,3 +14,6 @@ code: [packages/shell/src/script-syntax.ts, packages/shell/src/runner.ts]
 bash's readings: fixture rows `compound-case`, `compound-select`, `compound-time`, `compound-double-bracket`, `compound-function-*`. `case` runs in
 sh files already on the same runner. Functions bring `return`, `local`, `shift` (`Jump` in
 `shell-state.ts` carries `break`/`continue` already).
+
+With functions: `sh -c '…' _ a b` gives the line its `$0`, `$1`…, `$@` and `shift` (today a named
+refusal), so `find … -exec sh -c 'cmd "$1"' _ {} \;` and `xargs sh -c '…' _` run.

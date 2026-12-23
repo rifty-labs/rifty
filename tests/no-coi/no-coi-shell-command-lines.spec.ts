@@ -40,7 +40,7 @@ const LINES = [
   'set-e-status',
   'set-u',
   'export-substitution',
-  'exit-or',
+  'for-exit',
 ];
 const GAPS: ReadonlyArray<readonly [id: string, feature: string]> = [
   ['gap-command-builtin', 'shell.builtin'],

@@ -486,14 +486,14 @@ const CASES = [
   ],
   [
     'program-npm-script',
-    'npm run -s build',
+    '(set -o pipefail; npm run build 2> /dev/null | tail -n 3; echo "exit $?")',
     {
       'package.json': JSON.stringify({
         name: 'app',
         version: '1.0.0',
         scripts: {
           build:
-            'set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; ls -d dist; exit 3',
+            'set -e; [ -d dist ] || mkdir dist; for f in a b; do export NAME=$f; node -p process.env.NAME; done; [ -d dist ] && echo made; exit 3',
         },
       }),
     },
