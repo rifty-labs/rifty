@@ -9,6 +9,10 @@ export default {
       'project/plain.ts':
         'const a: number = 1; console.log("plain", a, process.features.typescript);',
       'project/enum.ts': 'enum E { A = 7 }\nconsole.log("enum", E.A as number);',
+      'project/lowered.ts': `enum E { A = 2 }
+namespace N { export const v = 3; }
+class P { constructor(public readonly x: number) {} }
+console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
       'project/lib.mts': 'export namespace N { export const v: number = 5 }',
       'project/uses.mts': 'import { N } from "./lib.mts"; console.log(N.v);',
       'project/required.cjs': 'console.log(".ts" in require.extensions, require("./plain.ts"));',
@@ -48,6 +52,26 @@ export default {
   await run(['-'], { input: 'import fs from "fs"; const a: number = 1; console.log(a)' });
   await run([], { input: 'enum A { B }', show });
   await run(['--input-type=module-typescript', '-'], { input: 'const a: number = 1; console.log(a, typeof require)' });
+  // Node's older spelling, the one of most README files and \`package.json\` scripts.
+  const old = '--experimental-strip-types';
+  const off = '--no-experimental-strip-types';
+  await run([old, 'plain.ts'], { show });
+  await run([old, '--no-warnings', 'lowered.ts'], { show });
+  await run(['plain.ts'], { show, env: { NODE_OPTIONS: old } });
+  await run([off, 'plain.ts'], { show: words });
+  await run(['plain.ts'], { show: words, env: { NODE_OPTIONS: off } });
+  await run([off, '--experimental-transform-types', 'lowered.ts'], { show });
+  await run(['lowered.ts'], { show, env: { NODE_OPTIONS: '--experimental-transform-types' } });
+  for (const [file, execArgv, print] of [['plain.ts', [old], show], ['plain.ts', [off], words],
+    ['lowered.ts', ['--experimental-transform-types'], show]])
+    await new Promise((resolve) => {
+      const child = cp.fork('./' + file, [], { execArgv, silent: true });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('close', (code) => { console.log('fork', execArgv.join(), code, out, JSON.stringify(print(err))); resolve(); });
+    });
   // Off: JavaScript only.
   await e('const a: number = 1', '--no-strip-types');
   await e('const a: number = 1', '--no-strip-types', '--input-type=module-typescript');
@@ -68,5 +92,5 @@ export default {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 37,
+  expectedPhysicalWorkers: 47,
 } satisfies ParityCase;
