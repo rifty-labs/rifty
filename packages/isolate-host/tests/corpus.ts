@@ -208,9 +208,10 @@ export const CORPUS: readonly Row[] = [
     code: 'const s = []; const iv = setInterval(() => { s.push(Date.now()); if (s.length === 4) { clearInterval(iv); const g = [s[2] - s[1], s[3] - s[2]].sort((a, b) => a - b); console.log(g[0] < 275) } const e = Date.now() + 150; while (Date.now() < e); }, 200)',
   },
   {
-    // Never early: Node's `setInterval(f, 10)` averages ≥ 10 ms a tick. Counted from before the
-    // interval: load then only adds. From a tick's own clock read, a late read (the period runs
-    // from the callback's start, before it) shortens the average of a right timer, Node's too.
+    // Never early: Node's `setInterval(f, 10)` averages 10 ms a tick or more, less the whole-ms
+    // rounding of its clock (9.95 over 20). Counted from before the interval: from a tick's own
+    // clock read, a late read (the period runs from the callback's start, before it) shortens
+    // the average, Node's too.
     label: 'interval-never-early',
     code: 'let n = 0; const t0 = performance.now(); const iv = setInterval(() => { if (++n === 20) { clearInterval(iv); console.log((performance.now() - t0) / 20 >= 9.8) } }, 10)',
   },
