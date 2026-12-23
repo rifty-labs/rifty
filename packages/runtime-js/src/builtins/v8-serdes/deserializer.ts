@@ -113,8 +113,9 @@ export class Deserializer {
   #object(): unknown {
     const value = this.#objectInternal();
     // A view follows its buffer.
-    if (types.isAnyArrayBuffer(value) && this.#ends(TAG.arrayBufferView)) return this.#view(value);
-    return value;
+    if (this.#tag(true) !== TAG.arrayBufferView || !types.isAnyArrayBuffer(value)) return value;
+    this.#tag();
+    return this.#view(value);
   }
 
   #objectInternal(): unknown {

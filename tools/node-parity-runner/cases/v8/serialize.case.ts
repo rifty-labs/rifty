@@ -50,7 +50,8 @@ const shared = { s: 1 }; const loop = { shared, again: shared }; loop.self = loo
 hex('references', loop);
 hex('null prototype', Object.assign(Object.create(null), { z: 1 }));
 class Point { constructor() { this.x = 1; } get y() { return 2; } }
-hex('class instance', new Point());
+hex('class instance', new Point()); hex('empty instances', [new (class Empty {})(), new (class { #hidden = 1; })()]);
+hex('hidden element', Object.defineProperty([1, 2], 1, { enumerable: false }));
 hex('getter', { get g() { return 'read'; } });
 hex('deleting getter', { get first() { delete this.second; return 1; }, second: 2 });
 hex('buffer', Buffer.from('hello'));

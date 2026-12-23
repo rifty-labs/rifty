@@ -21,8 +21,9 @@ const P = primordials as unknown as {
   BigIntPrototypeValueOf(value: object): bigint;
   StringPrototypeValueOf(value: object): string;
   TypedArrayPrototypeGetSymbolToStringTag(value: object): string;
+  ObjectPrototypeToString(value: object): string;
+  ObjectPrototypePropertyIsEnumerable(value: object, key: number): boolean;
 };
-const nativeStructuredClone = globalThis.structuredClone;
 
 interface ResizableArrayBuffer extends ArrayBuffer {
   readonly resizable?: boolean;
@@ -46,7 +47,6 @@ const elementKey = (key: string): string | number => {
 /** Kinds V8 refuses that may hold own enumerable properties; the rest are found by `isRefusedLeaf`. */
 const isRefused = (value: object): boolean =>
   typeof value === 'function' ||
-  types.isProxy(value) ||
   types.isArgumentsObject(value) ||
   types.isPromise(value) ||
   types.isWeakMap(value) ||
@@ -58,7 +58,7 @@ const isRefused = (value: object): boolean =>
 /** The realm's own words for a value V8 refuses, without Blink's prefix; `undefined` = it clones. */
 function refusal(value: unknown): string | undefined {
   try {
-    nativeStructuredClone(value);
+    structuredClone(value); // read here: the isolate host installs it after this module loads
     return undefined;
   } catch (error) {
     return (error as Error).message.replace(/^Failed to execute '[^']*' on '[^']*': /u, '');
@@ -172,8 +172,11 @@ export class Serializer {
       return;
     }
     this.#ids.set(value, this.#ids.size);
-    if (isRefused(value)) this.#refuse(refusal(value) as string);
-    if (Array.isArray(value)) this.#array(value);
+    // Plain data first: each brand check below costs a thrown TypeError.
+    if (types.isProxy(value)) this.#refuse(refusal(value) as string);
+    else if (Array.isArray(value)) this.#array(value);
+    else if (P.ObjectPrototypeToString(value) === '[object Object]') this.#plain(value);
+    else if (isRefused(value)) this.#refuse(refusal(value) as string);
     else if (ArrayBuffer.isView(value)) this.#arrayBufferView(value);
     else if (types.isAnyArrayBuffer(value)) this.#arrayBuffer(value as ArrayBuffer);
     else if (types.isMap(value)) this.#collection(value, TAG.beginMap, TAG.endMap);
@@ -197,7 +200,8 @@ export class Serializer {
     const proto = Object.getPrototypeOf(value);
     if (keys.length === 0 && proto !== Object.prototype && proto !== null) {
       const message = refusal(value); // no property to read: the probe runs no guest code
-      if (message !== undefined) this.#refuse(message);
+      // V8 names a refused kind so; a host class (`URL`) is Blink's refusal, a plain object to Node.
+      if (message !== undefined && /^(?:#<|\[object )/u.test(message)) this.#refuse(message);
     }
     this.#byte(TAG.beginObject);
     const written = this.#properties(value, keys);
@@ -223,7 +227,7 @@ export class Serializer {
     let doubles = false;
     let numbers = true;
     for (let i = 0; i < length && dense; i++) {
-      dense = Object.hasOwn(value, i);
+      dense = P.ObjectPrototypePropertyIsEnumerable(value, i);
       if (!dense || !numbers) continue;
       const element = Object.getOwnPropertyDescriptor(value, i)?.value;
       numbers = typeof element === 'number';

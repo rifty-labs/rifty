@@ -157,7 +157,8 @@ export class DatabaseSync {
       });
     if (!hasSqliteFiles()) return null;
     const databases = this.#db.exec('PRAGMA database_list')[0]?.values ?? [];
-    const file = databases.find(([, name]) => name === dbName.toLowerCase())?.[2];
+    const wanted = dbName.toLowerCase();
+    const file = databases.find(([, name]) => `${name}`.toLowerCase() === wanted)?.[2];
     return typeof file === 'string' && file !== '' ? file : null;
   }
 

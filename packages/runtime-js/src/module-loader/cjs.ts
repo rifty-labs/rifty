@@ -178,7 +178,7 @@ interface FunctionRewriteCtx {
 const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 
-function rewriteDynamicImports(source: string, id: string, helperName: string): string {
+export function rewriteDynamicImports(source: string, id: string, helperName: string): string {
   if (!/\bimport\b/.test(source)) return source;
   let program: Program;
   try {
@@ -1749,15 +1749,9 @@ function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteC
   }
 }
 
-export function compileCjsSource(
-  moduleObject: CjsModule,
-  sourceText: string,
-  filename: string,
-  deps: CjsLoaderDeps,
-): unknown {
-  const require = deps.makeRequire(filename, moduleObject);
-  // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
+/** `import()` as code of `filename` calls it. ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome). */
+export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
+  return async (specifier: unknown): Promise<Record<string, unknown>> => {
     importStarted();
     try {
       const dep = deps.resolve(toDynamicImportSpecifier(specifier), filename, true);
@@ -1766,6 +1760,16 @@ export function compileCjsSource(
       importSettled();
     }
   };
+}
+
+export function compileCjsSource(
+  moduleObject: CjsModule,
+  sourceText: string,
+  filename: string,
+  deps: CjsLoaderDeps,
+): unknown {
+  const require = deps.makeRequire(filename, moduleObject);
+  const dynamicImport = createDynamicImport(filename, deps);
 
   type CjsFactory = (
     exports: Record<string, unknown>,

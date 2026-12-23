@@ -37,7 +37,7 @@ import {
 } from '../internal/worker-reference.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
+import { WORKER_EVAL } from './node-entry-eval-name.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import {
   readActiveNodeProcessBootstrap,
@@ -126,6 +126,13 @@ export class Worker extends EventEmitter {
       );
     }
     this.launch = resolveWorkerLaunch(opts);
+    if (entry.kind === 'eval' && !this.launch.kernelBacked) {
+      // TODO(backlog: runtime-js/worker-eval-data-url-entry)
+      throw new NotImplementedError(
+        'worker_threads.Worker.eval.same-realm',
+        "an eval source's bindings are globals: it needs a realm of its own",
+      );
+    }
     // ADR-0594: a port it hands over refs Node's loop while listened to; rifty cannot count that.
     markUncountedSource();
     const processContext = snapshotNodeProcessContext();
@@ -192,7 +199,7 @@ export class Worker extends EventEmitter {
     // event-loop promise, so warn loudly (once per import) but don't throw —
     // conformance + integration paths still rely on same-realm propagation.
     warnSameRealmFallbackOnce();
-    this.startSameRealm(script, source);
+    this.startSameRealm(script);
   }
 
   private startViaKernel(thread: KernelThread, script: string, source?: string): void {
@@ -222,13 +229,13 @@ export class Worker extends EventEmitter {
     }
   }
 
-  private startSameRealm(script: string, source?: string): void {
-    void this.startSameRealmAsync(script, source);
+  private startSameRealm(script: string): void {
+    void this.startSameRealmAsync(script);
   }
 
-  private async startSameRealmAsync(script: string, evalSource?: string): Promise<void> {
+  private async startSameRealmAsync(script: string): Promise<void> {
     try {
-      const source = evalSource ?? bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
+      const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);
@@ -246,7 +253,6 @@ export class Worker extends EventEmitter {
 
       const previousGlobalOnMessage = readGlobalOnMessage();
       if (shouldLoadWithModuleLoader(script, source)) {
-        if (evalSource !== undefined) throw evalModuleGap();
         const create = sameRealmLoader;
         if (create === undefined) {
           throw new NotImplementedError(

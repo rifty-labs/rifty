@@ -980,26 +980,13 @@ function decodeOutput(chunk: unknown): string {
 }
 
 describe('worker_threads Node parity (threadId / online / terminate)', () => {
-  it('runs an eval source, ES module syntax staying a named gap', async () => {
-    const ran = new Worker('parentPort.postMessage([1, workerData])', {
-      eval: true,
-      workerData: 'data',
-    });
-    const message = onceEvent<unknown>(ran, 'message');
-    const ranExit = onceEvent<number>(ran, 'exit');
-    expect(await message).toEqual([1, 'data']);
-    expect(await ranExit).toBe(0);
-
-    const esm = new Worker("import 'node:fs';", { eval: true });
-    const error = onceEvent<NotImplementedError>(esm, 'error');
-    const exit = onceEvent<number>(esm, 'exit');
-    expect(await error).toEqual(
+  it('refuses an eval source without a realm of its own by name', () => {
+    expect(() => new Worker('0', { eval: true })).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.eval.module',
+        feature: 'worker_threads.Worker.eval.same-realm',
       }),
     );
-    expect(await exit).toBe(1);
   });
 
   it('keeps the data-URL success path loud', async () => {

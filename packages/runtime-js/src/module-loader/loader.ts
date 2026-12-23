@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { spacedScriptSourceURL } from '../builtins/vm/script-offsets.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -13,13 +14,16 @@ import { importSettled, importStarted, isSharedRealm } from '../internal/pending
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
+import { createSourceHelperNames } from './cjs-source-rewrite.ts';
 import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsRequire,
+  createDynamicImport,
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
+  rewriteDynamicImports,
   usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -599,8 +603,20 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(name, moduleObject, require);
+      let code = source;
+      // An eval Worker's `import()`; `-e`'s stays the host's (ADR-0557 §5, runtime-js/node-eval-dynamic-import).
+      // Source that is no script keeps V8's own SyntaxError.
+      if (name !== '[eval]' && /\bimport\b/u.test(source) && parsesAsJavaScriptScript(source)) {
+        const helper = createSourceHelperNames(source).sameLength('import'.length);
+        code = rewriteDynamicImports(source, filename, helper);
+        objectDefinePropertyPrimordial(globalThis, helper, {
+          value: createDynamicImport(filename, deps),
+          configurable: true,
+        });
+      }
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${source}\n//# sourceURL=${name}`,
+        `${code}\n//# sourceURL=${url}`,
       ]);
     },
   };

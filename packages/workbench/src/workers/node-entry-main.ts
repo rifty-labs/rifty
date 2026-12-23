@@ -190,12 +190,11 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an
-   * ES module entry whose evaluation stalls ends; `-e` drains after its run, which owns it.
+   * ES module entry whose evaluation stalls ends; a source without a file (`-e`, an eval Worker)
+   * drains after its run: it may first wait for the TypeScript compiler chunk.
    */
   const runEntryToDrain = (options?: Parameters<typeof awaitDrain>[0]): Promise<void> =>
-    launch.kind === 'eval'
-      ? runEntry().then(() => awaitDrain(options))
-      : drainProgramEntry(runEntry(), options);
+    hasNoFile ? runEntry().then(() => awaitDrain(options)) : drainProgramEntry(runEntry(), options);
 
   const runEntry = (): Promise<void> =>
     launch.kind === 'eval'

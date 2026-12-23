@@ -34,7 +34,10 @@ const c: ParityCase = {
       rows.push(await run('syntax', 'let = ;'));
       rows.push(await run('caught', "process.on('uncaughtException', (e) => {" + post('e.message') + "}); throw new Error('c')"));
       rows.push(await run('miss', "try { require('./nope') } catch (e) {" + post("[e.code, e.message.replace(module.filename, 'FILE')]") + '}'));
-      rows.push(await run('import', "import('node:fs').then((fs) => " + post('typeof fs.readFileSync').slice(0, -1) + ')'));
+      rows.push(await run('import', "import('node:os').then((os) => " + post("os.default === require('node:os')").slice(0, -1) + ')'));
+      rows.push(await run('import file', "import('./dep.mjs').then((dep) => " + post('dep.default').slice(0, -1) + ')'));
+      rows.push(await run('import miss', "import('./nope.mjs').catch((e) => " + post("typeof e.code").slice(0, -1) + ')'));
+      rows.push(await run('stack', "function f() { return new Error('x').stack.split('\\\\n')[1].trim(); }\\n" + post('f()')));
       rows.push(await run('relative', post("require('./dep.cjs')")));
       rows.push(await run('hashbang', '#!/usr/bin/env node\\n' + post("'hb'")));
       rows.push(await run('truthy', post("'ran'"), { eval: 1 }));
@@ -52,11 +55,12 @@ const c: ParityCase = {
   `,
   setup: {
     files: {
+      'dep.mjs': "import { sep } from 'node:path';\nexport default 'esm' + sep;\n",
       'dep.cjs': "module.exports = ['dep', module.parent.id, module.parent.children.length];\n",
     },
   },
   kind: 'worker-env',
-  expectedPhysicalWorkers: 14,
+  expectedPhysicalWorkers: 17,
 };
 
 export default c;

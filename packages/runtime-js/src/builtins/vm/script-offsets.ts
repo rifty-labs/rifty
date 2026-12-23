@@ -34,3 +34,8 @@ export function hostScriptSourceURL(
   const ownPart = own === undefined ? '' : `/${encodeFilename(own)}`;
   return `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain ?? DEFAULT_FILENAME)}${ownPart}`;
 }
+
+/** For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it. */
+export function spacedScriptSourceURL(filename: string): string | undefined {
+  return installStackProjection() ? `${SCHEME}0/0/${encodeFilename(filename)}` : undefined;
+}
