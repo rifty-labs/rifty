@@ -291,8 +291,9 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         rethrow();
       });
     },
+    // A program's own `process.emitWarning` may throw.
     deprecate(message: number, code: number): void {
-      guarded(() => deps.deprecate(text(message), text(code)));
+      guarded(() => deps.emitWarning(text(message), 'DeprecationWarning', text(code)));
     },
     fail(what: number, file: number, line: number): never {
       throw new Error(`rifty: node:crypto assertion failed: ${text(what)} (${text(file)}:${line})`);

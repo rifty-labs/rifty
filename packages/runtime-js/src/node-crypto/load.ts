@@ -3,9 +3,16 @@
  * file fetched, compiled and evaluated by the first call that needs it (ADR-0630). This is the
  * part every bundle carries; the file's `rifty:lib` section holds the rest.
  */
-import { NotImplementedError, Writable, admitPool, primordials } from '@riftydev/io';
+import {
+  NotImplementedError,
+  Transform,
+  Writable,
+  admitPool,
+  kMaxLength,
+  primordials,
+} from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
-import { hostBuiltinModule } from '@riftydev/io/internal';
+import { StringDecoder, hostBuiltinModule } from '@riftydev/io/internal';
 import { Buffer } from '../builtins/buffer.ts';
 import { constants } from '../builtins/crypto-constants.ts';
 import { publicNodeProcess } from '../builtins/process-public.ts';
@@ -23,6 +30,7 @@ export const NODE_CRYPTO_WASM_URL_ENV = '__RIFTY_NODE_CRYPTO_WASM_URL' as const;
 export interface NodeCryptoDeps {
   readonly primordials: typeof primordials;
   readonly Buffer: typeof Buffer;
+  readonly kMaxLength: number;
   readonly constants: object;
   readonly format: unknown;
   readonly inspect: unknown;
@@ -32,7 +40,9 @@ export interface NodeCryptoDeps {
   readonly randomFill: (bytes: Uint8Array) => void;
   readonly viewBytes: typeof viewBytes;
   readonly schedule: (run: () => void) => void;
-  readonly deprecate: (message: string, code: string) => void;
+  readonly emitWarning: (...args: unknown[]) => void;
+  readonly StringDecoder: typeof StringDecoder;
+  readonly Transform: typeof Transform;
   readonly Writable: typeof Writable;
   readonly gap: (feature: string) => never;
 }
@@ -81,6 +91,7 @@ function randomFill(bytes: Uint8Array): void {
 const deps: NodeCryptoDeps = {
   primordials,
   Buffer,
+  kMaxLength,
   constants,
   format,
   inspect,
@@ -92,12 +103,10 @@ const deps: NodeCryptoDeps = {
   schedule: (run) => {
     queueIoCompletion(() => admitPool(run));
   },
-  deprecate: (message, code) => {
-    const process = publicNodeProcess() as {
-      emitWarning(message: string, type: string, code: string): void;
-    };
-    process.emitWarning(message, 'DeprecationWarning', code);
-  },
+  emitWarning: (...args) =>
+    (publicNodeProcess() as { emitWarning(...args: unknown[]): void }).emitWarning(...args),
+  StringDecoder,
+  Transform,
   Writable,
   gap: (feature) => {
     throw new NotImplementedError(feature);
