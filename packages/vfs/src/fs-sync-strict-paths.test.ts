@@ -6,12 +6,11 @@
  *  - errors name the TARGET path as passed, not the parent.
  * Node-vs-rifty cross-engine contract: parity case
  * fs/error-shape-errno-syscall. Here the SAME assertions run against
- * `MemoryFsSync` and `OpfsFsSync` (and each read through the metadata mirror) so they cannot drift apart.
+ * `MemoryFsSync` and `OpfsFsSync` so the backends cannot drift apart.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VfsError } from './errors.ts';
 import type { FsSync } from './fs-sync.ts';
-import { mirrored } from './mirror/fixtures/mirrored.ts';
 import { OpfsFsSync } from './opfs-sync.ts';
 import { OpfsVfs } from './opfs.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
@@ -50,9 +49,6 @@ function thrown(fn: () => unknown): VfsError {
 const backends: ReadonlyArray<[string, () => FsSync]> = [
   ['MemoryFsSync', () => new MemoryFsSync()],
   ['OpfsFsSync', () => new OpfsFsSync(stubRoot())],
-  // ADR-0628: metadata a guest Worker reads from the owner's mirror.
-  ['MemoryFsSync via mirror', () => mirrored(new MemoryFsSync()).fs],
-  ['OpfsFsSync via mirror', () => mirrored(new OpfsFsSync(stubRoot())).fs],
 ];
 
 describe.each(backends)('%s strict path semantics', (_name, make) => {

@@ -1,9 +1,9 @@
 /**
  * Worker side of the VFS mirror (ADR-0628): answers the store's metadata calls by looking the path
  * up in the owner's shared index, as the owner's store would (its walk: a miss names the nearest
- * entry above it — a link is `ELINK`, a file `ENOTDIR`). Each call is one section: `VER` even
- * before, the same after, or the answer is dropped (one retry, then the owner). Nothing carries
- * over between calls. `undefined` = ask the owner.
+ * entry above it — a link is `ELINK`, a file `ENOTDIR`). Each call is one look: `STATE` on and
+ * `VER` the same before and after, or the answer is dropped (one retry, then the owner); template
+ * text is kept per generation, only from a look that held. `undefined` = ask the owner.
  */
 import { VfsError, linkAt } from '../errors.ts';
 import type { FsSync } from '../fs-sync.ts';
@@ -35,7 +35,6 @@ import {
   ROOT_PATH_LEN,
   STATE,
   TABLE,
-  TOMB,
   VER,
   hashName,
   loadNumber,
@@ -96,7 +95,7 @@ export class ShmMirrorClient {
       // Not a mirror buffer (shorter than its header): off.
       if (view.length < HEADER_WORDS) return undefined;
       const ver = Atomics.load(view, VER);
-      if ((ver & 1) !== 0 || Atomics.load(view, STATE) !== 1) return undefined;
+      if (Atomics.load(view, STATE) !== 1) return undefined;
       let result: T | typeof ASK | typeof TORN;
       this.#fresh = null;
       try {
@@ -135,7 +134,6 @@ export class ShmMirrorClient {
       const entry = Atomics.load(view, table + 2 * i + 1);
       if (entry === 0) return 0;
       if (
-        entry !== TOMB &&
         Atomics.load(view, table + 2 * i) === hash &&
         Atomics.load(view, entry + E_PARENT) === parent &&
         sameText(

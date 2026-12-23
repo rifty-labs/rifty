@@ -1,4 +1,5 @@
-// Test support: one store, its publisher, and an FsSync that reads metadata as a guest Worker does.
+// Test support: one store, its publisher (covering `root`), and an FsSync that reads metadata as a
+// guest Worker does. Writes go to the store; `publisher.resync()` publishes them.
 import type { FsSync } from '../../fs-sync.ts';
 import type { FsStat } from '../../stat-metadata.ts';
 import type { VfsDirent } from '../../types.ts';
@@ -9,17 +10,16 @@ export const METADATA = MIRRORED_CALLS;
 export type MetadataCall = (typeof METADATA)[number];
 
 export interface Mirrored {
-  /** What the owner's `fs.*` handlers answer from. */
   readonly publisher: ShmMirrorPublisher;
   readonly client: ShmMirrorClient;
-  /** Writes through the publisher; metadata from the mirror, the owner when it declines. */
+  /** Writes to the store; metadata from the mirror, the store when it declines. */
   readonly fs: FsSync;
   /** Metadata calls the mirror handed to the owner. */
   readonly declined: string[];
 }
 
 /**
- * The owner as a guest's RPC reaches it: every call on the publisher, metadata calls recorded. Its
+ * The owner as a guest's RPC reaches it: every call on the store, metadata calls recorded. Its
  * state is `#private`, as a real relay's may be: a wrapper calling it on another receiver throws.
  */
 class Recorder implements FsSync {
@@ -105,7 +105,7 @@ export function mirrored(store: FsSync, root = '/', limits?: MirrorLimits): Mirr
   const publisher = new ShmMirrorPublisher(store, limits);
   publisher.cover(root);
   const declined: string[] = [];
-  const owner = new Recorder(publisher, (call, path) => declined.push(`${call} ${path}`));
+  const owner = new Recorder(store, (call, path) => declined.push(`${call} ${path}`));
   const fs = mirrorReads(owner, publisher.buffer);
   return { publisher, client: new ShmMirrorClient(publisher.buffer), fs, declined };
 }
