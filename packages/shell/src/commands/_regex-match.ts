@@ -68,6 +68,8 @@ type Side = 'edge' | 'word' | 'other';
 
 /** Steps under a repeat. Above it a pattern (`(a{1000}){1000}`) is refused: grep itself does not come back. */
 const MAX_STEPS = 100_000;
+/** How many times a line is read for starts of matches before `startsOf` finds them all. */
+const MAX_WASTE = 4;
 /** The automaton starts over past this many states. */
 const MAX_STATES = 4_000;
 
@@ -271,6 +273,8 @@ export function lineMatcher(branches: readonly RegexNode[], words = false): Line
     }
     return search.ahead(state, 'edge').match;
   };
+  /** Characters of the line at hand read from places where no match begins. */
+  let wasted = 0;
   /** The end of the longest match that begins at `start` and ends by `limit`; -1: none does. */
   const longest = (line: string, start: number, limit: number): number => {
     let end = -1;
@@ -282,7 +286,10 @@ export function lineMatcher(branches: readonly RegexNode[], words = false): Line
         i < limit || i === line.length ? sideAt(line, i) : 'other',
       );
       if (ahead.match) end = i;
-      if (i >= limit || ahead.chars.length === 0) return end;
+      if (i >= limit || ahead.chars.length === 0) {
+        if (end === -1) wasted += i - start;
+        return end;
+      }
       const c = line.codePointAt(i)!;
       state = anchored.after(state, c);
       i += c > 0xffff ? 2 : 1;
@@ -320,13 +327,9 @@ export function lineMatcher(branches: readonly RegexNode[], words = false): Line
     return end;
   };
   let backward: Automaton | undefined;
-  let seen: { line: string; starts: Uint8Array } | undefined;
-  /**
-   * 1 where a match can begin, from one pass over the line from its end: a search that tried each
-   * place would read a long word again from every letter.
-   */
+  let seen: { line: string; starts?: Uint8Array } | undefined;
+  /** 1 where a match can begin, from one pass over the line from its end. */
   const startsOf = (line: string): Uint8Array => {
-    if (seen?.line === line) return seen.starts;
     backward ??= new Automaton(compile(anyOf(branches.map(mirrored))), true);
     const starts = new Uint8Array(line.length + 1);
     let state = backward.start('edge');
@@ -338,14 +341,23 @@ export function lineMatcher(branches: readonly RegexNode[], words = false): Line
       i -= width;
     }
     if (backward.ahead(state, 'edge').match) starts[0] = 1;
-    seen = { line, starts };
     return starts;
   };
   const find = (line: string, from: number): readonly [number, number] | null => {
-    const starts = startsOf(line);
-    for (let at = starts.indexOf(1, from); at !== -1; at = starts.indexOf(1, at + 1)) {
+    if (seen?.line !== line) {
+      seen = { line };
+      wasted = 0;
+    }
+    for (let at = from; at <= line.length; at++) {
+      // A long word is read again from every letter of it: past some of that the pass is cheaper.
+      if (wasted > MAX_WASTE * line.length) {
+        seen.starts ??= startsOf(line);
+        at = seen.starts.indexOf(1, at);
+        if (at === -1) return null;
+      }
       const end = words ? longestWord(line, at, from) : longest(line, at, line.length);
       if (end !== -1) return [at, end];
+      if (at < line.length && line.codePointAt(at)! > 0xffff) at++;
     }
     return null;
   };

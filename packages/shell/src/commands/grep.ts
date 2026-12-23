@@ -357,8 +357,6 @@ class Report {
     this.#matcher = lineMatcher(branches, opts.whole === 'word');
     this.#required = opts.invert ? null : requiredTexts({ kind: 'alt', items: branches });
     this.#color = color;
-    // Built now: a pattern too large for it is refused before any output.
-    if (color || opts.onlyMatching || opts.whole === 'word') this.#matcher.find('', 0);
   }
 
   #paint(color: keyof typeof COLORS, text: string): string {
@@ -402,9 +400,9 @@ class Report {
       return { count, output: '', binary: !listing || max !== Number.POSITIVE_INFINITY };
     }
     const lines = decodeText(bytes, loose).split('\n');
-    /** The last line where no newline ends it: grep reads it apart from the others. */
-    const open = lines.length - 1;
-    if (lines[open] === '') lines.pop();
+    if (lines[lines.length - 1] === '') lines.pop();
+    /** The last line where no newline ends it: grep reads it apart from the others; else -1. */
+    const open = bytes[bytes.length - 1] === 0x0a ? -1 : lines.length - 1;
 
     const out: string[] = [];
     let count = 0;
@@ -412,31 +410,43 @@ class Report {
     let pending = 0;
     /** The line after the last printed one; `null`: none printed. */
     let next: number | null = null;
-    /** `false`: the line is not UTF-8. It is not printed, and trailing context stops before it. */
-    const print = (at: number, selected: boolean): boolean => {
+    /** Where context may begin. */
+    let first = 0;
+    /** A line that is not UTF-8 is not printed; trailing context ends at it. */
+    const print = (at: number, selected: boolean): void => {
       const text = this.#line(lines[at]!, at + 1, selected, prefix);
-      if (text === null) {
-        stray = true;
-        return false;
+      if (text === null) stray = true;
+      else {
+        out.push(text);
+        next = at + 1;
       }
-      out.push(text);
-      next = at + 1;
-      return true;
     };
+    // With nothing printed yet it begins at the first line, as grep's does.
     const trail = (end: number): void => {
-      if (pending > 0) next ??= last === open ? last : 0;
-      while (pending > 0 && (next ?? 0) < end && print(next ?? 0, false)) pending--;
+      if (pending > 0) next ??= first;
+      for (; pending > 0 && next! < end; pending--) print(next!, false);
+    };
+    /**
+     * Before the open line: grep keeps the leading context of it, and forgets that anything was
+     * printed unless that ends where this context begins.
+     */
+    const readOpen = (): void => {
+      trail(open);
+      first = Math.max(next ?? first, open - before);
+      if (first !== next) next = null;
     };
     let last = -1;
-    for (let i = 0; i < lines.length && count < max; i++) {
+    let i = 0;
+    for (; i < lines.length && count < max; i++) {
+      if (i === open) readOpen();
       if (this.#matcher.test(lines[i]!) === invert) continue;
       count++;
       if (listing) return { ...nothing, count };
       if (summary === 'count') continue;
       // Under `-v` adjoining lines are one group; else each line is its own.
-      if (!invert || last !== i - 1 || i === 0) {
+      if (!invert || last !== i - 1 || i === 0 || i === open) {
         trail(i);
-        const start = Math.max(next ?? 0, i - before);
+        const start = Math.max(next ?? first, i - before);
         if (this.#opts.grouped && this.#printed && start !== next) {
           out.push(`${this.#paint('mark', '--')}\n`);
         }
@@ -447,6 +457,7 @@ class Report {
       pending = after;
       last = i;
     }
+    if (i <= open) readOpen();
     trail(lines.length);
     return { count, output: out.join(''), binary: stray && mode === 'message' };
   }
