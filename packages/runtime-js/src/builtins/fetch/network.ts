@@ -9,7 +9,7 @@ import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
-import type { FetchCaller, FetchTransport } from './dispatcher.ts';
+import { type FetchCaller, type FetchTransport, createTransport } from './dispatcher.ts';
 import type { Dispatcher } from './generated/algorithm.js';
 import type { BodyState, FetchClasses, RequestState, UndiciBindings } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
@@ -106,15 +106,19 @@ const fetchCaller = (): FetchCaller => {
   return { owner, end: commandHttpEnd() ?? owner?.end };
 };
 
-/** What takes undici's algorithm: a loopback `fetch`, npm `undici`. The first of them loads it. */
+/**
+ * What takes undici's algorithm: a loopback `fetch`, npm `undici`. The first of them loads it: 10 KB
+ * no boot pays, and a module that imports nothing — a bundler that keeps one file (the isolate's)
+ * wraps in a call all that an `import()` reaches.
+ */
 function lazyTransport(bindings: UndiciBindings) {
   let transport: FetchTransport | undefined;
   return async <T>(caller: FetchCaller, run: (transport: FetchTransport) => T): Promise<T> => {
     if (transport !== undefined) return run(transport);
     const release = holdHostIo(caller.owner);
     try {
-      const { createTransport } = await import('./dispatcher.ts');
-      transport ??= createTransport(bindings, outsideHeaders);
+      const { default: createFetchAlgorithm } = await import('./generated/algorithm.js');
+      transport ??= createTransport(createFetchAlgorithm(...bindings), outsideHeaders);
       if (!caller.end?.aborted) return await run(transport);
     } finally {
       release();

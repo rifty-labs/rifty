@@ -21,11 +21,11 @@ flattened to an object, a server process's death unseen.
    (`registerHttpExchange`): runtime-js imports no net, and an entry without net names the
    capability (ADR-0622).
 2. **undici's algorithm, not ours.** Generated beside the class graph (ADR-0541), over its
-   modules, and loaded with `dispatcher.ts` by the first request that takes it: 10 KB gzip no boot
-   pays. `dispatcher.ts` is the only rifty part: it plays undici's `Dispatcher`. Redirects,
-   decoding, CORS mode, errors (`fetch failed`, `terminated` and their causes) and body rules are
-   upstream's. Its dispatcher sits in undici's global slots (`undici.globalDispatcher.1`/`.2`), so
-   npm `undici` uses it and does not replace it with sockets rifty lacks.
+   modules, and loaded by the first request that takes it: 10 KB gzip no boot pays. `dispatcher.ts`
+   is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
+   (`fetch failed`, `terminated` and their causes) and body rules are upstream's. Its dispatcher
+   sits in undici's global slots (`undici.globalDispatcher.1`/`.2`), so npm `undici` uses it and
+   does not replace it with sockets rifty lacks.
 3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
    first-acceptor rule stay). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A chunk goes only on its reader's `pull`, both

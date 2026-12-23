@@ -1,8 +1,7 @@
 /**
  * Undici's fetch algorithm and dispatcher (ADR-0633) over `node:http`'s transport (`httpExchange`): to
  * a server of the project, or out through the browser. Undici keeps what a browser transport would
- * take over: the headers sent, redirects, content codings, streaming. `network.ts` imports it by the
- * first request that takes it, off the boot graph.
+ * take over: the headers sent, redirects, content codings, streaming.
  */
 import {
   type HttpExchange,
@@ -14,13 +13,12 @@ import {
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';
-import createFetchAlgorithm, {
-  type DispatchHandler,
-  type DispatchOptions,
-  type DispatchRequest,
-  type FetchAlgorithm,
+import type {
+  DispatchHandler,
+  DispatchOptions,
+  DispatchRequest,
+  FetchAlgorithm,
 } from './generated/algorithm.js';
-import type { UndiciBindings } from './generated/classes.js';
 
 /** The process a request is made in. */
 export interface FetchCaller {
@@ -35,10 +33,9 @@ export interface FetchTransport {
 
 /** `outsideHeaders`: what a browser request can carry of undici's. */
 export function createTransport(
-  bindings: UndiciBindings,
+  algorithm: FetchAlgorithm,
   outsideHeaders: (sent: [string, string][]) => [string, string][],
 ): FetchTransport {
-  const algorithm = createFetchAlgorithm(...bindings);
   const send: HttpExchange = (request) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
