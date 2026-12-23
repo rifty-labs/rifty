@@ -22,6 +22,8 @@ import { type SandboxSupportReport, checkSandboxSupport } from '@riftydev/workbe
 
 export interface HostConnections {
   readonly workerUrl: string;
+  /** The copied rifty Service Worker, served as JavaScript; registered at `/`. */
+  readonly serviceWorkerUrl: string;
   readonly probeBaseUrl: string;
   readonly storage: NonNullable<ToolchainCreateSandboxOptions['storage']>;
   readonly startupTimeoutMs?: number;
@@ -60,7 +62,7 @@ export async function openReferenceHost(connections: HostConnections) {
     throw new Error(`Sandbox prerequisites: ${support.modes.nonCoi.unmet.join(', ')}`);
   const opening = createSandbox({
     requireCrossOriginIsolation: false,
-    serviceWorkerUrl: new URL('sw.js', new URL(connections.workerUrl, location.href)).href,
+    serviceWorkerUrl: connections.serviceWorkerUrl,
     storage: connections.storage,
     startupTimeoutMs: connections.startupTimeoutMs,
     toolchain: { workerUrl: connections.workerUrl, registryUrl: connections.registryUrl },
