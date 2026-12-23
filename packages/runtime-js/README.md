@@ -11,7 +11,7 @@ import { createModuleLoader, preloadTsconfigPaths } from '@riftydev/runtime-js/l
 ```
 
 - `spawnRuntime` — host-side controller. Boots a Worker, exposes `eval(code)`, `fs.readFile()` / `fs.writeFile()`, `reset()`, `dispose()`, and an event stream of stdout/stderr/exit/error.
-- `createModuleLoader(vfs, opts)` — pure module loader (CJS + ESM + interop). Browser/worker/Node compatible — tests use it in Node directly. In a service worker `node:zlib` and `node:crypto` keys throw by name: their files need a synchronous read.
+- `createModuleLoader(vfs, opts)` — pure module loader (CJS + ESM + interop). Browser/worker/Node compatible — tests use it in Node directly. `node:zlib` and `node:crypto` keys read their files on first use: serve them as [rifty's README](../rifty/README.md#files-read-on-first-use) says (in a page, set `__RIFTY_ASSETS_URL` there, before the first call). The read is synchronous, so the first call throws by name where the browser allows none: a service worker, a page being left (`pagehide`: compress once earlier), `Permissions-Policy: sync-xhr=()`.
 - `detectCapabilities()` — checks for cross-origin isolation, SAB, OPFS sync handle, etc.
 
 ## Optional tsconfig discovery
