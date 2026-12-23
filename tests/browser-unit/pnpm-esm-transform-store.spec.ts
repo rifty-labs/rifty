@@ -33,8 +33,9 @@ const files = {
 /**
  * Who calls the store, compared with live Node: a guest's `spawn`, `spawnSync` and `execSync`
  * children load big.mjs; a worker_thread loads wait-big.mjs (~5 MB, ~0.7 s to transform) while
- * its parent, past a pause that lets the Worker read it, blocks in `Atomics.wait` on it (the
- * round-4 review's hang).
+ * its parent blocks in `Atomics.wait` on it (the round-4 review's hang). The parent blocks once
+ * the Worker has read the file (`big-read`, made by `countStore`): earlier is the declared gap
+ * of a thread waiting on its own Worker (compat `process.md`), not the store's.
  */
 const relayed = {
   'big.mjs': `export const pad = '${'b'.repeat(70_000)}';\nconsole.log('big=' + pad.length);\n`,
@@ -57,16 +58,18 @@ const relayed = {
   'wait.mjs': [
     "import { Worker } from 'node:worker_threads';",
     "import { once } from 'node:events';",
+    "import { existsSync, rmSync } from 'node:fs';",
     'const flag = new Int32Array(new SharedArrayBuffer(4));',
     "const w = new Worker(new URL('./wait-worker.mjs', import.meta.url), { workerData: flag });",
     "const exited = once(w, 'exit');",
     "await once(w, 'message');",
     "w.postMessage('go');",
-    'await new Promise((resolve) => setTimeout(resolve, 250));',
+    "while (!existsSync('big-read')) await new Promise((resolve) => setTimeout(resolve, 1));",
     '// Node is done by now or wakes it; a Worker that cannot finish leaves 0 after the bound.',
     'Atomics.wait(flag, 0, 0, 10_000);',
     "console.log('loaded=' + Atomics.load(flag, 0));",
     'await exited;',
+    "rmSync('big-read');",
     '',
   ].join('\n'),
   'wait-worker.mjs': [
@@ -99,7 +102,7 @@ async function countStore(page: Page): Promise<() => Promise<Event[]>> {
   for (const worker of page.workers()) {
     const installed = await worker
       .evaluate(
-        async ({ url }) => {
+        async ({ url, bigSize }) => {
           // The owner realm's own module instance (Vite serves each source module at one URL).
           const { getKernelHandlers } = await import(/* @vite-ignore */ url);
           const table = (
@@ -126,9 +129,43 @@ async function countStore(page: Page): Promise<() => Promise<Event[]>> {
             events.push(['put', length((frame as { key: unknown } | null)?.key)]);
             return admit(frame);
           };
+          // The Worker's reads end here (its parent relays them). Its loader's last one before the
+          // transform is package.json's stat, after wait-big.mjs's last bytes: then `big-read`
+          // tells the parent. The parent sees it only after it passed that reply on: it relays
+          // and polls on one thread.
+          const chunk = table.get('fs.readChunk');
+          const stat = table.get('fs.statOrNull');
+          const write = table.get('fs.writeChunk');
+          if (chunk === undefined || stat === undefined || write === undefined) return false;
+          let bytesRead = false;
+          const readChunk = chunk.handler;
+          chunk.handler = (payload) => {
+            const reply = readChunk(payload);
+            const { path, offset } = payload as { path: string; offset: number };
+            if (path.endsWith('/app/wait-big.mjs'))
+              bytesRead = offset + (reply as Uint8Array).length === bigSize;
+            return reply;
+          };
+          const statOrNull = stat.handler;
+          stat.handler = (payload) => {
+            const reply = statOrNull(payload);
+            const { path } = payload as { path: string };
+            if (bytesRead && path.endsWith('/app/package.json')) {
+              bytesRead = false;
+              write.handler({
+                path: path.replace(/package\.json$/, 'big-read'),
+                truncate: true,
+                data: new Uint8Array(1),
+              });
+            }
+            return reply;
+          };
           return true;
         },
-        { url: `/@fs${process.cwd()}/packages/kernel/src/ipc/kernel-dispatcher.ts` },
+        {
+          url: `/@fs${process.cwd()}/packages/kernel/src/ipc/kernel-dispatcher.ts`,
+          bigSize: Buffer.byteLength(relayed['wait-big.mjs']),
+        },
       )
       .catch(() => false);
     if (installed) owners.push(worker);
@@ -170,6 +207,7 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-esm-store-'));
   const nodeDir = mkdtempSync(join(tmpdir(), 'esm-store-relayed-'));
   for (const [name, text] of Object.entries(relayed)) writeFileSync(join(nodeDir, name), text);
+  writeFileSync(join(nodeDir, 'big-read'), ''); // Node's Worker reads without its parent.
   const registry = await replay(dir);
   try {
     const upstream = registryUpstream({});
