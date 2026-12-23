@@ -1,0 +1,1 @@
+- `inspect`, `format` and `formatWithOptions` of `./internal` are Node v24.16.0's own `lib/internal/util/inspect.js` (`InspectOptions` has every Node option). **Breaking**: `depth` defaults to 2 and long values break over lines, as Node.

@@ -3,8 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * `util.format('%s', v)` picks Node's branch (`formatWithOptionsInternal`): a number via
  * `formatNumber` (`-0`), a bigint `<n>n`, a non-object or an object without a built-in
- * `toString` (`hasBuiltInToString`) via `String()`, else `inspect` at depth 0. Rows whose
- * inspect text itself differs (`backlog/runtime-js/inspect-null-prototype-prefix`) stay out.
+ * `toString` (`hasBuiltInToString`) via `String()`, else `inspect` at depth 0.
  */
 const c: ParityCase = {
   code: `

@@ -143,6 +143,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0636 | AsyncLocalStorage keeps its store across await by a source rewrite |
 | 0641 | A guest realm has rifty's own Function |
 | 0661 | One copy of Node's internal errors, util, validators and assert per realm |
+| 0663 | Node's own util.inspect |
 
 ### runtime-wasi
 
@@ -561,6 +562,7 @@ superseded.
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
 | 0575, 0580 §1 and §3, 0593 §1 and §2: each set's own statements of `internal/{assert,errors,util,validators}` | 0661 / notes 2026-12-24 | the realm's one copy |
+| 0580 §5 «the public inspect is main's», `emitterName`, and its inspect rows; 0577, 0590 inspect rows; 0571 the report's own printer | 0663 / notes 2026-12-24 | Node's own `util.inspect` everywhere |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |

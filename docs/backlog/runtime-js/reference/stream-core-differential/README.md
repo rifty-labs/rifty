@@ -57,7 +57,7 @@ Each says in its head what it runs; here, what it found.
 
 ## Pins by owner
 
-46 rows and one race outcome, 2026-12-01; 44 since `fs.writev`/`fsync` landed (2026-12-09); 43 since
+46 rows and one race outcome, 2026-12-01 (`p3`'s 2 went with ADR-0663); 44 since `fs.writev`/`fsync` landed (2026-12-09); 43 since
 the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10).
 
 | owner | rows |
@@ -68,7 +68,6 @@ the empty path is `ENOENT` (vfs `askedPath`, 2026-12-10).
 | `runtime-js/stream-core-abort-listeners-host-event-target` | 3 (`m9`) |
 | `runtime-js/process-get-builtin-module` | 2 (`m10`) |
 | `runtime-js/process-versions-node-honesty` | 2 (`p4`, `e3`) |
-| `runtime-js/inspect-default-format-gaps` | 2 (`p3`) |
 | `runtime-js/file-url-host-error-platform` | 1 (`f1`) |
 | `runtime-js/process-stdio-writable-end-surface` | 1 (`g-process-stderr-pipeline`) |
 | `runtime-js/loop-phase-of-current-turn` | the race outcome (`b1` fs.read vs timer) |

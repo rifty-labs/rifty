@@ -22,6 +22,7 @@ const {
 
 /** Its members read live, as Node's own text does. */
 interface Shown {
+  readonly [index: number]: number;
   readonly length: number;
   hexSlice(start: number, end: number): string;
 }

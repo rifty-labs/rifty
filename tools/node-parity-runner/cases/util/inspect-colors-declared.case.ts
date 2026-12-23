@@ -21,11 +21,14 @@ const c: ParityCase = {
     show('fulfilled', Object.assign(Promise.resolve(4), { k: 1 }));
     show('map-iterator', new Map([[1, 2]]).entries());
     show('set-iterator', [new Set([5]).values()]);
+    // V8 names an object with no reachable constructor by the class that made it.
+    show('cut-chain', Object.setPrototypeOf(new (class A {})(), Object.create(null)));
     show('weak-hidden', new WeakSet([globalThis]), { showHidden: true, depth: -1 });
   `,
   nodeDeclared: (stdout) =>
     stdout
       .replace(`\\u001b[90m${internalFrame}\\u001b[39m`, internalFrame)
+      .replace('A <[Object: null', 'Object <[Object: null')
       .replaceAll('<pending>', '<state unknown>')
       .replace('Promise { 4, k: 1 }', 'Promise { <state unknown>, k: 1 }')
       .replace('[Map Entries] { [ 1, 2 ] }', '[Map Iterator] { <items unknown> }')

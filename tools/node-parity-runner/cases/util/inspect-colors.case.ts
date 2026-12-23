@@ -5,8 +5,7 @@ import { INSPECT_COLOR_CWD, INSPECT_COLOR_VALUES } from './inspect-colors-values
  * `util.inspect` `colors` as Node v24.16.0: every value class of the shared table, the option
  * forms (the legacy 4th argument), live `inspect.styles`/`inspect.colors`
  * (replaced entries, aliases, whole tables), guest-replaced intrinsics on the stack-frame path,
- * and `util.formatWithOptions`, which routes colours through inspect without a console. Rows stay
- * within Node's single-line width: rifty does not break lines (`util-surface-completions`).
+ * and `util.formatWithOptions`, which routes colours through inspect without a console.
  */
 const c: ParityCase = {
   cwd: INSPECT_COLOR_CWD,

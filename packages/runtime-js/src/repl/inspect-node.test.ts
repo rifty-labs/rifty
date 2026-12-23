@@ -1,5 +1,5 @@
 /**
- * rifty's inspect is Node v24.16.0's `lib/internal/util/inspect.js` over JS bindings (ADR-XXXX): each
+ * rifty's inspect is Node v24.16.0's `lib/internal/util/inspect.js` over JS bindings (ADR-0663): each
  * value prints what this Node's own `util.inspect` prints, except the rows declared below (compat
  * process.md `util.inspect`): what only V8 knows.
  */

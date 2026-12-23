@@ -339,3 +339,5 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
 - 2026-12-24 — §Decision 1, 3: `internal/{assert,errors,util,validators}` are the realm's one copy, no longer
   statements of this set (ADR-0661); `bindNodeEventsUtil` is `bindNodeInternalsUtil`
   (`packages/io/src/internals/bindings.ts`), which holds `process`, `util` and `internal/v8/startup_snapshot` too.
+- 2026-12-24 — §Decision 5 and the rows on inspect (emitter names, symbol keys, `inspect.custom`): closed by
+  ADR-0663, `inspect` is Node's own and `emitterName` is deleted.

@@ -21,7 +21,6 @@ export {
   setInspectPathToFileURL,
   stripVTControlCharacters,
 } from './inspect.ts';
-export { icuStringWidth } from '../internals/inspect-bindings.ts';
 export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';

@@ -97,8 +97,6 @@ const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 const IDENTITY = 'runtime-js/process-versions-node-honesty';
 // TODO(backlog: runtime-js/file-url-host-error-platform)
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
-// TODO(backlog: runtime-js/inspect-default-format-gaps)
-const INSPECT = 'runtime-js/inspect-default-format-gaps';
 // TODO(backlog: runtime-js/process-stdio-writable-end-surface)
 interface Pinned {
   readonly owner: string;
@@ -247,19 +245,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced isInteger called',
-    ),
-  },
-  // rifty's util.inspect prints a function without its own properties.
-  'p3-function-names': {
-    Readable: pin(
-      INSPECT,
-      '"Readable"/1 [Function: Readable] { ReadableState: [Function: ReadableState], _fromList: [Function: fromList], from: [Function (anonymous)], fromWeb: [Function (anonymous)], toWeb: [Function (anonymous)], wrap: [Function (anonymous)] }',
-      '"Readable"/1 [Function: Readable]',
-    ),
-    pipeline: pin(
-      INSPECT,
-      '"pipeline"/0 [Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }',
-      '"pipeline"/0 [Function: pipeline]',
     ),
   },
   'p4-binding-paths': {

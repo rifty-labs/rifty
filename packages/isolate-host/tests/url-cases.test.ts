@@ -21,8 +21,6 @@ const loud = (feature: string, why: string): string =>
 
 /** Lines where the guest is not Node, each a declared gap with its owner (compat `isolate-host.md`). */
 const DECLARED: Readonly<Record<string, string>> = {
-  // `util.inspect.custom` is not called by rifty's inspect on any host (`runtime-js/util-surface-completions`).
-  'util.inspect': '["URL {}","URLSearchParams {}"]',
   // No blob URL store in the isolate host (ADR-0590); rifty's `buffer.resolveObjectURL` mints none either.
   'createObjectURL(blob)': loud(
     'isolate-host.URL.createObjectURL',

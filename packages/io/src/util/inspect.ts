@@ -1,5 +1,5 @@
 /**
- * Node v24.16.0's own `lib/internal/util/inspect.js` (ADR-XXXX), over `internals/inspect-bindings.ts`.
+ * Node v24.16.0's own `lib/internal/util/inspect.js` (ADR-0663), over `internals/inspect-bindings.ts`.
  * The one inspector: `node:util`, the console, `node -p`, the fatal report and every message that
  * prints a value read this instance; a guest's `util.inspect = …` replaces none of them.
  */

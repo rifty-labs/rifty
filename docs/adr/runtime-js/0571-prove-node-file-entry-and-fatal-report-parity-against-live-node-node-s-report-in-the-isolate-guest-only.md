@@ -180,3 +180,7 @@ advance and the agent took; the user's words above accept their result.
   review surface (`NODE_FILE_DUMP` regenerates it).
 - Follow-ups: the deferred records above; `backlog/runtime-js/fatal-report-injected-from-guest`
   (the formatter ships in browser bundles without running there).
+
+## Corrections
+
+- 2026-12-24 — the report prints through Node's own `inspect` (ADR-0663); its separate printer is deleted.

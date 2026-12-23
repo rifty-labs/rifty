@@ -1,6 +1,6 @@
 /**
  * What Node v24.16.0's `lib/internal/util/inspect.js` reads from V8, ICU and Node's realm, in JS
- * (ADR-XXXX): `internalBinding('util')`, `internalBinding('icu')`, the type predicates, the names of
+ * (ADR-0663): `internalBinding('util')`, `internalBinding('icu')`, the type predicates, the names of
  * Node's globals, the builtin list and the URL helpers. Written against the shared primordials: a
  * guest's replaced intrinsic does not reach it.
  */

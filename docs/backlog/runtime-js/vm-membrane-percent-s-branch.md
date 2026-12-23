@@ -1,23 +1,18 @@
 ---
 area: runtime-js
 status: draft
-title: util.format('%s') of a node:vm value follows the membrane's shape, not the value's
+title: util.inspect and util.format('%s') of a node:vm Map, Set, boxed value or function show the membrane, not the value
 created: 2026-11-25
-why: "`%s` of a vm context's `Date`/`Error` prints `String()` (`Thu Jan 01 1970 …`, `Error: m`) where Node inspects (ISO date, the stack); the membrane's prototypes have no own `constructor`, so a built-in `toString` reads as a user one — silent, every host with vm"
+why: "the membrane carries no slot of a context's `Map`/`Set`/boxed value, no function source, no array holes or extra keys, so inspect prints `Map {}`, `Number {}`, `[Function: K]` where Node prints the items; silent, every host with vm"
 sources: ["PR #449 external review (manager-relayed, 2026-11-25)", docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/util.ts, packages/runtime-js/src/builtins/vm/membrane.ts]
 ---
 
 ## Context
 
-Probe 2026-11-25, live `node -e` v24.16.0 vs rifty parity-runner (in-process, QuickJS vm),
-`util.format('%s', vm.runInNewContext(src))`:
-
-| `src` | Node | rifty after PR #449 | rifty main |
-|---|---|---|---|
-| `new Date(0)` | `1970-01-01T00:00:00.000Z` | `String(date)` (`Thu Jan 01 1970 …`) | `{}` |
-| `new Error("m")` | its stack | `Error: m` | `{}` |
-| `[1, 2]`, `[]`, `[1,[2]]` | `[ 1, 2 ]` … | as Node (a walk ending in null is inspected) | as Node |
+Since ADR-0663 (Node's own inspect; the membrane shows a guest prototype and its `constructor`) plain objects,
+class instances, `Date`, `Error`, `RegExp`, typed arrays and accessors print as Node (parity `vm/inspect-values`).
+What differs is declared row by row in parity `vm/inspect-values-declared`.
 
 More membrane shapes reached by `%s` (PR #449 review round 2, verified in-process):
 
@@ -28,14 +23,7 @@ More membrane shapes reached by `%s` (PR #449 review round 2, verified in-proces
 - A context function: `%s` of `vm.runInNewContext('(()=>1)')` → Node `()=>1`, rifty
   `function () { [native code] }` (its `toString` is the host wrapper's).
 
-Node: `hasBuiltInToString` finds the prototype owning `toString` and checks its own
-`constructor` name (`Date`, `Error` → built-in → inspect). rifty's membrane prototypes carry
-the methods but no own `constructor`, so `%s` takes `String()`. Also reached: `util.inspect`
-of the same values (`{}`, Node the date/stack; `Map {}` for a vm `Map`,
-`runtime-js/inspect-default-format-gaps`). Pinned:
-`tests/conformance/builtins/util-format-percent-s-declared.test.ts`. The isolate guest has no
-vm (`ensureVmEngineReady` not preloaded). Compat modules.md "`util.format('%s')` of a
-`node:vm` value" ⚠️. Neighbour: `runtime-js/vm-quickjs-seed-readonly-and-brand` (membrane
+The isolate guest has no vm. Compat modules.md "of a `node:vm` value" ⚠️. Neighbour: `runtime-js/vm-quickjs-seed-readonly-and-brand` (membrane
 brand), not a duplicate.
 
 Same membrane, a brand check (PR #462 review n5, verified in-process 2026-11-26):

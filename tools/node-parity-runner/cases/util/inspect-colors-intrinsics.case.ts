@@ -5,8 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
  * colours off, a call that prints on main prints the same under a guest-replaced intrinsic; with
  * colours on, it prints Node's colours. Table: replaced intrinsic × value × call form. A cell runs
  * only where main's plain output is Node's (bit `1 << form` of `CELLS[replacer][value]`); the
- * others are main's own gaps (`runtime-js/post-guest-paths-use-replaceable-intrinsics`, layout:
- * `inspect-default-format-gaps`). Built from a main / head / Node 24.16.0 run (PR #985 round 3).
+ * others are main's own gaps (`runtime-js/post-guest-paths-use-replaceable-intrinsics`). Built from a main / head / Node 24.16.0 run (PR #985 round 3).
  */
 const CELLS = [
   [495, 511, 495, 0, 0, 0, 495, 495, 495, 495, 495, 207, 0],
