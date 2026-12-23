@@ -19,6 +19,9 @@ export function attachCjsChild(parent: CjsModule | null | undefined, child: CjsM
   }
 }
 
+/** Modules whose `_compile` got ES module text (Node's `kRequiredModuleSymbol`). */
+export const esmTextModules = new WeakSet<object>();
+
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
 // Speculative lookup must not run a guest cache accessor twice.
@@ -41,8 +44,8 @@ export function cachedExports(
   if (visible === undefined || (visible === existing && existing.state === 'errored'))
     return CJS_CACHE_MISS;
   attachCjsChild(parent, visible);
-  // Node `getExportsForCircularRequire`: a hook's module whose ES module text is still running.
-  if (existing?.kind === 'esm' && existing.state === 'loading' && visible.loaded === false) {
+  // Node `getExportsForCircularRequire`: its ES module text is still running.
+  if (existing?.kind === 'esm' && existing.state === 'loading' && esmTextModules.has(visible)) {
     throw requireCycleError(existing.id);
   }
   return visible.exports;

@@ -22,6 +22,8 @@ function stringSlice(value: string, start: number, end?: number): string {
 export interface CjsStaticExports {
   readonly names: readonly string[];
   readonly reexports: readonly string[];
+  /** The lexer took no name: the text is not CommonJS. */
+  readonly refused?: boolean;
 }
 
 interface AliasedDefinePropertyKeys {
@@ -46,7 +48,7 @@ export function lexCjsStaticExports(source: string, id: string): CjsStaticExport
     result = parse(source, id);
   } catch {
     // Node's `cjsPreparseModuleExports`: a text the lexer refuses (a hook compiles it) names nothing.
-    return { names: [], reexports: [] };
+    return { names: [], reexports: [], refused: true };
   }
   const aliased = aliasDefinePropertyKeys(source);
   if (aliased.source === source) {

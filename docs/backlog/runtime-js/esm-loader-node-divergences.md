@@ -35,6 +35,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
   loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
+- `c.js` loaded as CommonJS, rewritten as an ES module, `delete require.cache[c]`: a second `require`
+  answers the first exports, Node the new module (PR #1059 review r3).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
@@ -54,6 +56,11 @@ Loud (throws where Node loads, or Node's error under another text):
   `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
+- `import { q } from './dep.ts'` outside `"type": "module"` (ts-node with `"module": "ESNext"`, PR #1059
+  review r3): `NotImplementedError('module-loader.cjs-static-named-exports')`; Node strips the types.
+  The names come before any hook runs. `import()` and `import * as ns` work.
+- `require.resolve('@types/node/index.d.ts')`, a `.d.ts` key of `require.extensions`: `MODULE_NOT_FOUND`
+  (`isDeclarationFile` in `resolver.ts` hides the file from `require` too); Node: the path (same review).
 - `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic

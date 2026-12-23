@@ -1,5 +1,6 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
+import { transformedLoaderOf } from './esm-job-preparation.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
@@ -100,6 +101,8 @@ export function createCjsInteropAuthority(options: {
 
     node.names.add('module.exports');
     const lexed = cachedStaticExports(resolved);
+    // Node reads a `.ts` with its types stripped; here only its hook can tell the names.
+    if (lexed.refused && transformedLoaderOf(resolved) !== null) node.opaque = true;
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
       const child = resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
@@ -164,6 +167,8 @@ export function createCjsInteropAuthority(options: {
   function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
     execute();
     const record = cjsRecord(resolved.id);
+    // Its hook compiled ES module text: that module is what `import` gets.
+    if (record?.kind === 'esm' && record.state === 'loaded') return record.exports;
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
