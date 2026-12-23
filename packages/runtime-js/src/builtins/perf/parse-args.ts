@@ -8,6 +8,7 @@ import { kIsNodeError } from '@riftydev/io/errors';
 import { format, inspect } from '@riftydev/io/internal';
 import { Buffer } from '../buffer.ts';
 import { runningEvalSource } from '../fatal-report.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import createNodePerf from './generated/node-perf.js';
 
@@ -18,7 +19,11 @@ const bindings: Readonly<Record<string, unknown>> = {
   buffer: { Buffer },
   util: { format, inspect },
   'internal/options': {
-    getOptionValue: (name: string) => (name === '--eval' ? runningEvalSource() : gap(name)),
+    getOptionValue(name: string) {
+      if (name !== '--eval') return gap(name);
+      // A same-realm child runs a file, whatever its parent runs.
+      return sameRealmCallbacks() ? '' : runningEvalSource();
+    },
   },
   'perf/util': { kEmptyObject: Object.freeze({ __proto__: null }) },
   'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },

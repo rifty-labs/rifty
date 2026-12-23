@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
+import { assertCloneable } from '../internal/clone-marks.ts';
 import perfHooks, { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 
 describe('perf_hooks.PerformanceObserver', () => {
@@ -23,6 +24,17 @@ describe('perf_hooks.PerformanceObserver', () => {
     );
   });
 });
+
+// Node clones both; the host would make a monitor `{}` without a word.
+it.each(['createHistogram', 'monitorEventLoopDelay'])(
+  'a message holding %s() is refused',
+  (create) => {
+    const histogram = Reflect.get(perfHooks, create)();
+    expect(() => assertCloneable({ histogram })).toThrow(
+      expect.objectContaining({ name: 'DataCloneError' }),
+    );
+  },
+);
 
 it('a refused native observation leaves resource observation usable', () => {
   const obs = new perfHooks.PerformanceObserver(() => {});

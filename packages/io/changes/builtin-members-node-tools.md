@@ -1,0 +1,1 @@
+- `util.inspect` and `console.log` print a `perf_hooks` histogram's readings, as Node (were its class name only).

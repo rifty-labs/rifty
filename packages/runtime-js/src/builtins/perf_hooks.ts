@@ -1,6 +1,7 @@
-import { NotImplementedError, markTransferMode, primordials, registerBuiltin } from '@riftydev/io';
+import { NotImplementedError, primordials, registerBuiltin } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
-import { format, inspect } from '@riftydev/io/internal';
+import { format, inspect, readHistogramHook } from '@riftydev/io/internal';
+import { markAsUncloneable } from '../internal/clone-marks.ts';
 import { Buffer } from './buffer.ts';
 import createNodePerf from './perf/generated/node-perf.js';
 import { type Repeat, performanceBinding } from './perf/histogram-handle.ts';
@@ -12,6 +13,7 @@ const now = clock.now.bind(clock);
 let isolateEvents: object | undefined;
 let clone = globalThis.structuredClone;
 const Exception = globalThis.DOMException;
+const customInspect = Symbol.for('nodejs.util.inspect.custom');
 const hostEvents = {
   Event: globalThis.Event,
   EventTarget: globalThis.EventTarget,
@@ -115,7 +117,8 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     // A bare reference reserves the identifier in esbuild and renames the isolate's public function.
     'internal/worker/js_transferable': {
       structuredClone: clone,
-      markTransferMode,
+      // Only histograms call it. Unmarked, the host clones a monitor to `{}`.
+      markTransferMode: markAsUncloneable,
       kClone: Symbol('messaging_clone_symbol'),
       kDeserialize: Symbol('messaging_deserialize_symbol'),
     },
@@ -123,7 +126,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },
-      customInspectSymbol: Symbol.for('nodejs.util.inspect.custom'),
+      customInspectSymbol: customInspect,
       lazyDOMException: (message: string, name: string) => new Exception(message, name),
       unsupportedObservation: () => gap('PerformanceObserver.observe'),
     },
@@ -134,6 +137,10 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
     (id) => (id === 'performance' ? performanceHandles : gap(id)),
     (id) => bindings[id] ?? gap(id),
     process,
+  );
+  const { createHistogram, Histogram } = load('internal/histogram');
+  readHistogramHook(
+    (Histogram as { prototype: Record<symbol, object> }).prototype[customInspect] as object,
   );
   const { performance, Performance } = load('internal/perf/performance');
   const { PerformanceObserver, PerformanceObserverEntryList } = load('internal/perf/observe');
@@ -159,7 +166,7 @@ export function createPerfHooks(schedule: Schedule, repeat: Repeat, process: obj
           monitorEventLoopDelay: () => gap('monitorEventLoopDelay'),
         }
       : {
-          createHistogram: load('internal/histogram').createHistogram,
+          createHistogram,
           monitorEventLoopDelay: load('internal/perf/event_loop_delay'),
         }),
     constants: { NODE_PERFORMANCE_GC_MAJOR: 4, NODE_PERFORMANCE_GC_MINOR: 1 },

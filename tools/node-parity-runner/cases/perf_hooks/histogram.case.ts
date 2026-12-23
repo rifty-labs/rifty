@@ -81,6 +81,9 @@ const c: ParityCase = {
     small.add(a);
     console.log(readings(a), readings(small));
     console.log(JSON.stringify(a));
+    // Layout aside: rifty's inspect keeps one line.
+    const text = (value) => require('node:util').inspect(value).replace(/\\s+/g, ' ');
+    console.log(text(b), text({ b }), text(empty), text(monitorEventLoopDelay()));
 
     const delta = createHistogram();
     delta.recordDelta();

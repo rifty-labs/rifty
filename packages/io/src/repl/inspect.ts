@@ -6,7 +6,7 @@
 
 import { Buffer, getInspectMaxBytes } from '../buffer.ts';
 import { primordials } from '../primordials/node-primordials.ts';
-import { isDate } from '../util/util-types.ts';
+import { isDate, isMap } from '../util/util-types.ts';
 import { type Stylize, colorTables, markStackFrames } from './inspect-colors.ts';
 
 // rifty's historical default nesting cap. Node's own default is 2; matching that
@@ -221,7 +221,8 @@ function inspectValue(
   // `buffer.INSPECT_MAX_BYTES`. Checked before the generic Uint8Array/object
   // paths so a Buffer never falls through to a key dump.
   if (Buffer.isBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
-  if (value instanceof Map) return formatMap(value, depth, context, maxDepth);
+  // Node's `SafeMap` (a monitor's `percentiles`) is no `instanceof Map`.
+  if (value instanceof Map || isMap(value)) return formatMap(value, depth, context, maxDepth);
   if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
   if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
@@ -538,6 +539,18 @@ export function timeoutInspect(this: object, _: number, options: InspectOptions)
   return inspect(this, { ...options, depth: 0, customInspect: false });
 }
 
+const histogramHooks = new (primordials.SafeWeakSet as WeakSetConstructor)<object>();
+/** Node's own `Histogram.prototype[inspect.custom]`, called by the formatter; a guest's hook is not. */
+export function readHistogramHook(hook: object): void {
+  histogramHooks.add(hook);
+}
+/** The hook, two prototypes up from a histogram of either kind. */
+function isHistogram(proto: object): boolean {
+  const base = getPrototypeOfPrimordial(proto);
+  const hook = base && getOwnPropertyDescriptorPrimordial(base, customInspect)?.value;
+  return typeof hook === 'function' && histogramHooks.has(hook);
+}
+
 function formatObject(
   obj: object,
   depth: number,
@@ -547,7 +560,10 @@ function formatObject(
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
   const proto = getPrototypeOfPrimordial(obj);
-  if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
+  const timeout =
+    proto !== null &&
+    getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect;
+  if (timeout || (proto !== null && isHistogram(proto))) {
     const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
     if (typeof hook === 'function') {
       // With colours, Node's `getUserOptions` (`stylize` and `colors` too); without, main's object,
@@ -572,7 +588,7 @@ function formatObject(
       if (typeof result === 'string') return result;
       if (result !== obj) return inspectValue(result, depth, context, options.depth);
     }
-    if (depth === 0 && maxDepth === 0) {
+    if (timeout && depth === 0 && maxDepth === 0) {
       const s = context.stylize;
       const keys = dateKeys(obj);
       let body = '';
@@ -644,7 +660,8 @@ function formatMap(
     i += 1;
   }
   context.ancestors.delete(map);
-  return `${referencePrefix(map, context)}Map(${map.size}) { ${items.join(', ')} }`;
+  const name = map instanceof Map ? 'Map' : constructorNameOf(map);
+  return `${referencePrefix(map, context)}${name}(${map.size}) { ${items.join(', ')} }`;
 }
 
 function formatSet(

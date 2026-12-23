@@ -6,12 +6,21 @@ const program =
 const sequential: readonly NodeCliEvalInvocation[] = [
   { label: 'print', nodeArgv: ['-p', program, 'one', 'two'] },
   { label: 'eval', nodeArgv: ['-e', `console.log(${program})`, '--', 'one', '--flag=2'] },
+  // A file child of an `-e` parent has a script in its own argv.
+  {
+    label: 'child of eval',
+    nodeArgv: [
+      '-e',
+      "require('node:child_process').spawn('node', ['child.cjs', 'one', '--flag=2']).stdout.on('data', (data) => console.log(String(data)))",
+    ],
+  },
 ];
 
 const c: ParityCase = {
   kind: 'node-cli-eval',
   code: '',
-  cwd: '/',
+  cwd: '/project',
+  setup: { files: { 'project/child.cjs': `console.log(${program})` } },
   expectedPhysicalWorkers: sequential.length,
   nodeCliEval: { sequential },
 };

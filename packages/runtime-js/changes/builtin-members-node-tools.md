@@ -1,4 +1,4 @@
 - `util.parseArgs` is Node's own (mocha 12, json-server and other CLIs read their arguments with it).
-- `perf_hooks.createHistogram` and `perf_hooks.monitorEventLoopDelay` work (piscina): Node's classes over a port of its native histogram. A histogram does not cross `structuredClone` or `postMessage`.
+- `perf_hooks.createHistogram` and `perf_hooks.monitorEventLoopDelay` work (piscina): Node's classes over a port of its native histogram. `structuredClone` and `postMessage` refuse a histogram with a `DataCloneError` (Node shares it).
 - `inspector.url()` returns `undefined`, as Node with no inspector open (vitest 5); `new inspector.Session()` and the rest name themselves in a `NotImplementedError`.
 - `process.cpuUsage()` and `v8.getHeapSpaceStatistics()` throw `NotImplementedError` by name (were `is not a function`): a page has no source for them.
