@@ -30,6 +30,7 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
@@ -281,7 +282,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   try {
     const store = syncMirror();
     const source = store.readFileBytesSync(scriptPath);
-    const code = bytesToString(source, 'utf8');
+    const code = javaScriptOf(bytesToString(source, 'utf8'), scriptPath);
     patchPromiseForNextTick();
     let wakeLifecycle = (): void => {};
     const lifecycleWake = (): void => wakeLifecycle();

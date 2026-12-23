@@ -1,0 +1,68 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/** `node file.ts`: programs, workers and forks written in TypeScript, and what a refused one prints. */
+const c: ParityCase = {
+  kind: 'child-worker',
+  expectedPhysicalWorkers: 19,
+  cwd: '/project',
+  setup: {
+    files: {
+      'project/cfg.ts': 'export const flag: boolean = true;\n',
+      'project/plain.ts': "const n: number = 1;\nconsole.log('plain', n);\n",
+      'project/entry.ts':
+        "import { flag } from './cfg.ts';\nconst n: number = 1;\nconsole.log('entry', flag, n);\n",
+      'project/req.cjs': "console.log('req', require('./cfg.ts').flag);\n",
+      'project/imp.mjs': "import { flag } from './cfg.ts';\nconsole.log('imp', flag);\n",
+      'project/m/package.json': '{ "type": "module" }',
+      'project/m/cfg.ts': 'export const flag: boolean = true;\n',
+      'project/m/main.ts':
+        "import { flag } from './cfg.ts';\nconst n: number = 1;\nconsole.log('m', flag, n);\n",
+      'project/m/main.js': "import { flag } from './cfg.ts';\nconsole.log('mjs', flag);\n",
+      'project/a.mts': "const n: number = 2;\nconsole.log('mts', n, import.meta.main);\n",
+      'project/a.cts': "const n: number = 2;\nconsole.log('cts', n, require.main === module);\n",
+      'project/args.ts': 'console.log(process.argv.slice(2) as string[]);\n',
+      'project/api.ts':
+        "const { stripTypeScriptTypes: strip } = require('node:module') as any;\nconsole.log(strip('let a: 1'), strip('let b: 1'));\n",
+      'project/enum.ts': 'const n: number = 1;\nenum Color { Red }\nconsole.log(Color.Red, n);\n',
+      'project/m/enum.ts': 'enum Color { Red }\nconsole.log(Color.Red);\n',
+      'project/bad.ts': 'const a: = 1;\n',
+      'project/noext.mts': "import './cfg';\n",
+      'project/throws.ts':
+        "interface A {\n  b: number;\n}\nfunction fail(a: A): never {\n  throw new Error('x' + a.b);\n}\nfail({ b: 1 });\n",
+      'project/m/view.tsx': 'export const v: number = 1;\n',
+      'project/node_modules/p/index.ts': 'console.log(1 as number);\n',
+      'project/worker.ts':
+        "import { Worker, isMainThread, parentPort } from 'node:worker_threads';\nif (isMainThread) {\n  const w: Worker = new Worker(new URL('./thread.ts', import.meta.url));\n  w.on('message', (m: unknown) => console.log('from worker', m));\n}\n",
+      'project/thread.ts':
+        "import { parentPort } from 'node:worker_threads';\nconst n: number = 5;\nparentPort!.postMessage(n);\n",
+      'project/fork.cts':
+        "const { fork } = require('node:child_process');\nif (process.send) process.send(7 as number);\nelse fork(__filename).on('message', (m: number) => console.log('from fork', m));\n",
+    },
+  },
+  code: `
+const { spawn } = require('node:child_process');
+const run = (args) => new Promise((resolve) => {
+  const child = spawn(process.execPath, args);
+  const out = ['', ''];
+  child.stdout.on('data', (d) => { out[0] += d; });
+  child.stderr.on('data', (d) => { out[1] += d; });
+  child.on('close', (code) => resolve([code, ...out]));
+});
+(async () => {
+  const programs = [['plain.ts'], ['entry.ts'], ['req.cjs'], ['imp.mjs'], ['m/main.ts'], ['m/main.js'], ['a.mts'], ['a.cts'],
+    ['args.ts', 'x', '--y'], ['api.ts'], ['enum.ts'], ['m/enum.ts'], ['bad.ts'], ['noext.mts'], ['throws.ts'], ['m/view.tsx'],
+    ['node_modules/p/index.ts'], ['worker.ts'], ['fork.cts']];
+  for (const args of programs) {
+    const [code, out, err] = await run(args);
+    console.log(args.join(' '), code);
+    process.stdout.write(out);
+    // This realm prints no props and no \` [CODE]\`: the browser rows compare the whole report.
+    const lines = err.replaceAll(process.cwd(), '<cwd>').split('\\n').map((l) => l.replace(/ \\[ERR_\\w+\\]:/, ':'));
+    const at = lines.findIndex((l) => /^\\w*Error: /.test(l));
+    if (at !== -1) console.log((/TYPESCRIPT_SYNTAX/.test(err) || / not supported| token/.test(lines[at]) ? lines.slice(Math.max(0, lines.findIndex((l) => /ts:\\d+$/.test(l))), at + 1).filter(Boolean) : [lines[at]]).join('\\n'));
+  }
+})();
+`,
+};
+
+export default c;

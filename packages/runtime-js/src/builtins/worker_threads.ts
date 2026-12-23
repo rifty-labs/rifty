@@ -36,6 +36,7 @@ import {
   attachWorkerReferences,
   referenceWorker,
 } from '../internal/worker-reference.ts';
+import { isTypeScriptFile } from '../module-loader/resolved-module-read.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
@@ -518,7 +519,9 @@ function throwWorkerPathError(script: string): never {
 }
 
 function shouldLoadWithModuleLoader(script: string, source: string): boolean {
-  return script.endsWith('.mjs') || /^\s*(?:import|export)\b/m.test(source);
+  return (
+    script.endsWith('.mjs') || isTypeScriptFile(script) || /^\s*(?:import|export)\b/m.test(source)
+  );
 }
 
 function readGlobalOnMessage(): WorkerMessageHandler | null {

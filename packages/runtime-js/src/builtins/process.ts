@@ -35,6 +35,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
+import { typeScriptAvailable } from '../typescript/amaro.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
 import { memoryUsage } from './loud-members.ts';
@@ -300,6 +301,9 @@ export class NodeProcess extends EventEmitter {
   readonly features = {
     get require_module(): boolean {
       return true;
+    },
+    get typescript(): 'strip' | false {
+      return typeScriptAvailable ? 'strip' : false;
     },
   };
   declare readonly release: NodeProcessRelease;

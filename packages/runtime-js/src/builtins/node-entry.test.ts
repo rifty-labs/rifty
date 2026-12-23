@@ -518,30 +518,16 @@ describe('runNodeEntry', () => {
     );
   });
 
-  it('does NOT fake-shape an ESM import() miss into the CJS form (Node uses ERR_MODULE_NOT_FOUND)', async () => {
-    // A nested ESM `import` miss is a DIFFERENT Node error than CJS — real Node
-    // emits `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<abs>' imported
-    // from <parent>` (no requireStack, a `url` prop), NOT the CJS MODULE_NOT_FOUND
-    // form. rifty does not emit that shape yet, so the honest rifty ModuleLoadError
-    // must surface unchanged here — never masquerade as a (wrong) CJS Node error.
-    // The entry-miss reshape stays correct: Node runs a missing `.mjs` entry
-    // through the CJS loader (MODULE_NOT_FOUND), tested above.
-    // TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
+  it("reports an ES module's missing import with Node's error, not the CommonJS one", async () => {
+    // The entry miss above keeps MODULE_NOT_FOUND: Node runs a missing `.mjs` through its CommonJS loader.
     const vfs = new MemoryFsSync();
     vfs.loadFixture({ '/w/app.mjs': "import './missing.mjs';\n" });
-
-    let thrown: unknown;
-    try {
-      await runNodeEntry({ vfs, entryPath: '/w/app.mjs', cwd: '/w' });
-    } catch (e) {
-      thrown = e;
-    }
-
-    const err = thrown as Error & { code?: string; requireStack?: readonly string[] };
-    expect(err.code).toBe('MODULE_NOT_FOUND');
-    expect(err.name).toBe('ModuleLoadError');
-    expect(err.requireStack).toBeUndefined();
-    expect(err.stack ?? '').not.toMatch(/^Error: Cannot find module/);
+    await expect(runNodeEntry({ vfs, entryPath: '/w/app.mjs', cwd: '/w' })).rejects.toMatchObject({
+      name: 'Error',
+      code: 'ERR_MODULE_NOT_FOUND',
+      message: "Cannot find module '/w/missing.mjs' imported from /w/app.mjs",
+      url: 'file:///w/missing.mjs',
+    });
   });
 
   it('reshapes a NESTED require miss with a Node-faithful Require-stack block + populated requireStack', async () => {

@@ -60,12 +60,14 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
   // `new URL('./node-crypto.wasm', import.meta.url)` — the wasm beside it.
   'packages/runtime-js/src/node-crypto/generated/asset-url.ts': 'import.meta.url',
   'packages/runtime-js/src/zlib-engine/generated/asset-url.ts': 'import.meta.url',
+  'packages/runtime-js/src/typescript/generated/asset-url.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',
 };
 
 /** Inlined files whose location tokens are not location reads (same text bundled or not). */
 const LOCATION_INERT: Readonly<Record<string, string>> = {
+  'packages/runtime-js/src/internal/asset-file.ts': 'import.meta.url: in a comment',
   'packages/runtime-js/src/internal/node-startup-options.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':

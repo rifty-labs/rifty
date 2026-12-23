@@ -16,6 +16,7 @@ import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
 import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { inspect } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
@@ -93,7 +94,7 @@ function readGuestSource(file: string): string | null {
   try {
     const vfs = syncMirror();
     if (!vfs.existsSync(path)) return null;
-    return new TextDecoder().decode(vfs.readFileBytesSync(path));
+    return javaScriptOf(new TextDecoder().decode(vfs.readFileBytesSync(path)), path);
   } catch {
     return null;
   }

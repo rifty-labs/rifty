@@ -1,4 +1,3 @@
-import { NotImplementedError } from '@riftydev/io';
 import { ModuleLoadError } from './errors.ts';
 import {
   type AsyncGraph,
@@ -155,13 +154,6 @@ export function requireRaceError(id: string): ModuleLoadError {
     id,
     `Cannot require() ES Module ${id} because it is not yet fully loaded.`,
     id,
-  );
-}
-
-export function syncTransformCeiling(id: string): NotImplementedError {
-  return new NotImplementedError(
-    'module-loader.transformed-esm-via-require',
-    `Synchronous require() cannot run transformed ESM ${id}; the configured TS/TSX/JSX transform is Promise-based (ADR-0052).`,
   );
 }
 

@@ -209,12 +209,19 @@ describe('CJS — module semantics', () => {
 });
 
 describe('TS extension resolution', () => {
-  it('resolves foo.ts when foo.js is absent', () => {
+  it('never completes a specifier with a TypeScript extension or index, as Node', () => {
     const loader = setup({
       '/app/foo.ts': 'export const x: number = 1;',
+      '/app/dir/index.ts': 'export const v: number = 7;',
     });
-    const resolved = loader.resolver.resolve('./foo', { fromFile: '/app/entry.ts', esm: true });
-    expect(resolved.id).toBe('/app/foo.ts');
+    for (const [id, code] of [
+      ['./foo', 'ERR_MODULE_NOT_FOUND'],
+      ['./dir', 'ERR_UNSUPPORTED_DIR_IMPORT'],
+    ] as const) {
+      expect(() => loader.resolver.resolve(id, { fromFile: '/app/entry.ts', esm: true })).toThrow(
+        expect.objectContaining({ code }),
+      );
+    }
   });
 
   it('prefers foo.js over foo.ts when both exist (Node-deviation guard)', () => {
@@ -227,14 +234,6 @@ describe('TS extension resolution', () => {
     expect(resolved.id).toBe('/app/foo.js');
   });
 
-  it('resolves a directory via index.ts', () => {
-    const loader = setup({
-      '/app/dir/index.ts': 'export const v: number = 7;',
-    });
-    const resolved = loader.resolver.resolve('./dir', { fromFile: '/app/entry.ts', esm: true });
-    expect(resolved.id).toBe('/app/dir/index.ts');
-  });
-
   it('detectKind: a .ts under {"type":"module"} classifies as esm', () => {
     const loader = setup({
       '/p/package.json': '{"type":"module"}',
@@ -244,13 +243,13 @@ describe('TS extension resolution', () => {
     expect(resolved.kind).toBe('esm');
   });
 
-  it('detectKind: a .ts under a non-module package.json classifies as cjs', () => {
+  it('detectKind: a .ts under a package.json without a type is decided by its stripped text', () => {
     const loader = setup({
       '/q/package.json': '{"name":"q"}',
       '/q/b.ts': 'export const b = 1;',
     });
     const resolved = loader.resolver.resolve('./b.ts', { fromFile: '/q/entry.js', esm: false });
-    expect(resolved.kind).toBe('cjs');
+    expect(resolved.kind).toBe('typescript');
   });
 
   it('a package that ships both index.ts and index.js still resolves index.js (Node parity)', () => {
@@ -272,61 +271,7 @@ describe('TS extension resolution', () => {
   });
 });
 
-describe('declaration-file exclusion', () => {
-  // review.md correctness-MAJOR: `.ts` entered DEFAULT_EXTENSIONS/INDEX_FILES with
-  // no `.d.ts` exclusion, so a target shipping ONLY a declaration file resolved the
-  // `.d.ts` and tried to EXECUTE it -> acorn SYNTAX_ERROR. Node's own strip-types
-  // loaders deliberately skip `.d.ts`/`.d.cts`/`.d.mts` — they are types-only, never
-  // runnable. The resolver must treat a `.d.ts` candidate as if it did not exist.
-
-  it('does NOT resolve a subpath that ships only foo.d.ts', () => {
-    // `./foo.d` makes `${base}.ts` === `foo.d.ts`; today that matched and resolved
-    // the declaration file. After the fix it must MODULE_NOT_FOUND (no runnable file).
-    const loader = setup({
-      '/app/foo.d.ts': 'export interface Box { n: number }',
-    });
-    expect(() =>
-      loader.resolver.resolve('./foo.d', { fromFile: '/app/entry.ts', esm: true }),
-    ).toThrow(/MODULE_NOT_FOUND|Cannot find module/);
-  });
-
-  it('does NOT resolve an explicit ./foo.d.ts import as a runnable module', () => {
-    // An explicit `.d.ts` specifier hits the `st.isFile` early-return in
-    // resolveAsFileOrDir; that path must also reject declaration files.
-    const loader = setup({
-      '/app/foo.d.ts': 'export interface Box { n: number }',
-    });
-    expect(() =>
-      loader.resolver.resolve('./foo.d.ts', { fromFile: '/app/entry.ts', esm: true }),
-    ).toThrow(/MODULE_NOT_FOUND|Cannot find module/);
-  });
-
-  it('does NOT resolve a directory whose only index is index.d.ts', () => {
-    // A package whose `main` (or directory index) lands on a declaration file must
-    // not resolve it. Uses `main: "./index.d.ts"` so the candidate is reached and
-    // rejected (rather than relying on INDEX_FILES, which carries no `.d.ts` entry).
-    const loader = setup({
-      '/app/main.ts': "import x from './pkg'; export const v = x;",
-      '/app/pkg/package.json': '{"main":"./index.d.ts"}',
-      '/app/pkg/index.d.ts': 'export interface Box { n: number }',
-    });
-    expect(() => loader.resolver.resolve('./pkg', { fromFile: '/app/main.ts', esm: true })).toThrow(
-      /MODULE_NOT_FOUND|Cannot find module/,
-    );
-  });
-
-  it('does NOT resolve a package exports target that points at a .d.ts', () => {
-    // A real package can ship `"exports": { "./types": "./types.d.ts" }`; resolving
-    // that subpath must not hand back the declaration file to be executed.
-    const loader = setup({
-      '/app/node_modules/lib/package.json': '{"exports":{"./types":"./types.d.ts"}}',
-      '/app/node_modules/lib/types.d.ts': 'export interface Box { n: number }',
-    });
-    expect(() =>
-      loader.resolver.resolve('lib/types', { fromFile: '/app/main.ts', esm: true }),
-    ).toThrow(/MODULE_NOT_FOUND|Cannot find module/);
-  });
-
+describe('declaration files', () => {
   it('still resolves a sibling .js when the directory also carries a .d.ts', () => {
     // The exclusion must be surgical: a runnable `foo.js` next to a `foo.d.ts`
     // must still resolve (the `.d.ts` is skipped, the `.js` wins as before).
@@ -407,7 +352,7 @@ describe('exports subpath patterns — effect@4 / opencode-workspace shapes', ()
   it('resolves a scoped workspace package subpath to its .ts source ("./*": "./src/*.ts")', () => {
     // `@opencode-ai/core` ships NO build — `exports: { "./*": "./src/*.ts" }`
     // maps every subpath straight to TypeScript source. The resolver must land on
-    // the `.ts` file (the transformSource hook strips it downstream). This is the
+    // the `.ts` file (its types are stripped downstream). This is the
     // workspace-resolution shape the whole opencode graph rides on.
     const loader = setup({
       '/app/main.mjs': "import { Server } from '@opencode-ai/core/server/server';",
@@ -1479,7 +1424,7 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     vfs.loadFixture({ '/proj/src/foo.js': 'export const x = 1;' });
     const loader = createModuleLoader(vfs);
     expect(() => loader.resolver.resolve('@/foo', { fromFile: '/proj/app.ts', esm: true })).toThrow(
-      /Cannot find module '@\/foo'/,
+      /Cannot find package '@\/foo'/,
     );
   });
 
@@ -1502,7 +1447,7 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     const loader = createModuleLoader(vfs, { paths: { '@/*': '/proj/src/*' } });
     expect(() =>
       loader.resolver.resolve('@/absent', { fromFile: '/proj/app.ts', esm: true }),
-    ).toThrow(/Cannot find module '@\/absent'/);
+    ).toThrow(/Cannot find package '@\/absent'/);
   });
 
   it('auto-discovers JSONC tsconfig paths when enabled', () => {
@@ -1741,7 +1686,7 @@ describe('tsconfig path aliases (ADR-0066)', () => {
     });
     const loader = createModuleLoader(vfs);
     expect(() => loader.resolver.resolve('@/foo', { fromFile: '/proj/app.ts', esm: true })).toThrow(
-      /Cannot find module '@\/foo'/,
+      /Cannot find package '@\/foo'/,
     );
   });
 
@@ -1786,8 +1731,6 @@ describe('tsconfig path aliases (ADR-0066)', () => {
 // Node resolution order: LOAD_AS_FILE before LOAD_AS_DIRECTORY. A file-with-
 // extension sibling wins over a same-named directory. Verified against Node 24
 // (`require('./foo')` with both `foo.js` and `foo/index.js` resolves `foo.js`).
-// opencode's ESM `./migration` (sibling `migration.ts` barrel + `migration/`
-// SQL-files dir with no index) is the motivating ADR-0053 import-profile case.
 describe('file-before-directory precedence (Node parity)', () => {
   function resolveId(
     files: Record<string, string>,
@@ -1810,19 +1753,6 @@ describe('file-before-directory precedence (Node parity)', () => {
       '/app/main.js',
     );
     expect(id).toBe('/app/foo.js');
-  });
-
-  it('ESM `./migration` resolves the `.ts` barrel over a same-named no-index dir', () => {
-    const id = resolveId(
-      {
-        '/pkg/migration.ts': 'export const DatabaseMigration = {};',
-        '/pkg/migration/0001_init.ts': 'export const up = () => {};',
-      },
-      './migration',
-      '/pkg/database.ts',
-      true,
-    );
-    expect(id).toBe('/pkg/migration.ts');
   });
 
   it('directory still resolves when there is no sibling file (no regression)', () => {

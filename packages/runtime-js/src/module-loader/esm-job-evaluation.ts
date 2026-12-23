@@ -21,7 +21,7 @@ import {
 } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
-  ESM_STACK_LINE_OFFSET,
+  type EsmEvaluationIterator,
   type EsmFactory,
   type EsmJob,
   type EsmLoaderDeps,
@@ -30,7 +30,6 @@ import {
 import { routeConstructor } from './function-import-routing.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { guestFunction } from './realm-function.ts';
-import { withStackRemapping } from './source-maps.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
 interface EvaluationDfs {
@@ -429,68 +428,26 @@ function invokeAsyncFactory(
   deps: EsmLoaderDeps,
   importNamespaces: ReadonlyMap<string, Record<string, unknown>>,
 ): void | Promise<void> {
-  const directFactory = prepared.directFactory;
-  if (directFactory) {
-    job.generatorStepActive = true;
-    return withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
-      },
-    ).finally(() => {
-      job.generatorStepActive = false;
-    });
-  }
+  const { directFactory } = prepared;
   const iterator = job.evaluationIterator;
-  if (!iterator) throw new Error(`Missing async ESM iterator: ${prepared.resolved.id}`);
+  if (!directFactory && !iterator)
+    throw new Error(`Missing async ESM iterator: ${prepared.resolved.id}`);
   job.generatorStepActive = true;
-  if (prepared.transformed.hasTopLevelAwait) {
-    return withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        const result = await iterator.next();
-        if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
-      },
-    ).finally(() => {
+  if (directFactory || prepared.transformed.hasTopLevelAwait) {
+    const run = async () => {
+      if (directFactory) {
+        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
+        return;
+      }
+      const result = await (iterator as EsmEvaluationIterator).next();
+      if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
+    };
+    return run().finally(() => {
       job.generatorStepActive = false;
     });
   }
-  let threw = false;
-  let thrown: unknown;
   try {
-    const remapping = withStackRemapping(
-      deps.sourceMaps,
-      prepared.resolved.id,
-      ESM_STACK_LINE_OFFSET,
-      async () => {
-        try {
-          const result = withActiveEvaluation(job, () => iterator.next());
-          if (result instanceof Promise) {
-            throw new Error(`Unexpected async ESM iterator: ${prepared.resolved.id}`);
-          }
-          if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
-        } catch (error) {
-          threw = true;
-          thrown = error;
-          throw error;
-        }
-      },
-    );
-    void remapping.catch(() => undefined);
-    if (threw) {
-      if (thrown instanceof Error && thrown.stack && deps.sourceMaps?.has(prepared.resolved.id)) {
-        thrown.stack = deps.sourceMaps.remapStack(
-          thrown.stack,
-          prepared.resolved.id,
-          ESM_STACK_LINE_OFFSET,
-        );
-      }
-      throw thrown;
-    }
+    invokeSyncFactory(job, prepared);
   } finally {
     job.generatorStepActive = false;
   }

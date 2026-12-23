@@ -1,0 +1,17 @@
+{
+  "amaro": {
+    "version": "1.1.9",
+    "url": "https://registry.npmjs.org/amaro/-/amaro-1.1.9.tgz",
+    "sha256": "ed487ed95f40a994959eed0f828efa3e27da56f161a9c45fe575962183923a50",
+    "index": "b878f771a6e0aa2a134c000f4b139fc629f35fa6190d66eb0fc599ca1c9d6ce3"
+  },
+  "wasm": {
+    "bytes": 2811116,
+    "sha256": "49a336e556a36e770c880eeb743360d7d30c7e09dc5258496ae5ba707d2d08b5"
+  },
+  "files": {
+    "amaro.wasm": "49a336e556a36e770c880eeb743360d7d30c7e09dc5258496ae5ba707d2d08b5",
+    "asset-url.ts": "c04c0a26c9fb14471effabc9217c744e8f39ee024bc5d3ef3701e16a4dfef5ae",
+    "LICENSE": "5c3a139d32fb0098481b8e14eadf6436b3f45da554a850162edab9424a6de425"
+  }
+}

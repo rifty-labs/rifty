@@ -2,7 +2,6 @@ import { HostFunction } from '../internal/host-function.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
-import { syncTransformCeiling } from './esm-job-state.ts';
 import type {
   EsmDirectFactory,
   EsmFactory,
@@ -13,46 +12,15 @@ import type {
 import { refuseImportFormat } from './import-format-gap.ts';
 import type { ResolvedModule } from './resolver.ts';
 
-export function transformedLoaderOf({ id, compiled }: ResolvedModule): 'ts' | 'tsx' | 'jsx' | null {
-  if (compiled) return null;
-  if (id.endsWith('.tsx')) return 'tsx';
-  if (id.endsWith('.ts')) return 'ts';
-  if (id.endsWith('.jsx')) return 'jsx';
-  return null;
-}
-
-export function transformedSource(
-  resolved: ResolvedModule,
-  deps: EsmLoaderDeps,
-): string | Promise<string> {
-  const loader = transformedLoaderOf(resolved);
-  if (!loader) return resolved.source;
-  if (!deps.transformSource) {
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      resolved.id,
-      `TS transform not configured for ${resolved.id}: the loader has no transformSource hook, so its .${loader} syntax cannot be stripped before parsing. Inject a transformSource on createModuleLoader (ADR-0052).`,
-      resolved.id,
-    );
-  }
-  return deps.transformSource({
-    source: resolved.source,
-    id: resolved.id,
-    loader,
-    workspace: deps.workspace,
-  });
-}
-
 export function finishPreparation(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
-  source: string,
   mode: 'async' | 'sync',
 ): PreparedEsm {
+  const { source } = resolved;
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
-  deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);
@@ -97,21 +65,6 @@ export function finishPreparation(
       globals,
     ),
   };
-}
-
-export function prepareLocalAsync(
-  resolved: ResolvedModule,
-  deps: EsmLoaderDeps,
-): PreparedEsm | Promise<PreparedEsm> {
-  const source = transformedSource(resolved, deps);
-  return typeof source === 'string'
-    ? finishPreparation(resolved, deps, source, 'async')
-    : source.then((value) => finishPreparation(resolved, deps, value, 'async'));
-}
-
-export function prepareLocalSync(resolved: ResolvedModule, deps: EsmLoaderDeps): PreparedEsm {
-  if (transformedLoaderOf(resolved)) throw syncTransformCeiling(resolved.id);
-  return finishPreparation(resolved, deps, resolved.source, 'sync');
 }
 
 function compileEsmFactory(

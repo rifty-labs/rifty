@@ -86,7 +86,6 @@ import {
 import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { rootedFiles, writeSetupLinks } from './setup-links.ts';
-import { buildTsTransform } from './ts-esm-transform.ts';
 import { ttyKeysTranscript } from './tty-keys-transcript.ts';
 import { attachRiftyTtyKeys, installTtyResizeGlobal, isTtyCase } from './tty-keys.ts';
 import {
@@ -1587,18 +1586,8 @@ export async function runInRiftyInCurrentRealm(
       files[`/work/${rel}`] = content;
     }
   }
-  const ext = testCase.kind === 'esm' || testCase.kind === 'ts-esm' ? 'mjs' : 'js';
-  // `ts-esm` writes the entry (and setup files) as `.ts` so the loader resolves
-  // and strips them; every other kind keeps the historical `.js`/`.mjs` ext.
-  const entryExt = testCase.kind === 'ts-esm' ? 'ts' : ext;
-  files[`/work/main.${entryExt}`] = testCase.code;
-  // `ts-esm` needs `/work` to be a `type:module` package scope so the resolver
-  // classifies `.ts` as ESM (F02-T1 `detectKind`) and `import()` strips it —
-  // otherwise it falls to CJS and `require()` of a `.ts` throws the directed
-  // F02-T4 NotImplementedError. The case author never writes this package.json.
-  if (testCase.kind === 'ts-esm' && !('/work/package.json' in files)) {
-    files['/work/package.json'] = JSON.stringify({ type: 'module' });
-  }
+  const ext = testCase.kind === 'esm' ? 'mjs' : 'js';
+  files[`/work/main.${ext}`] = testCase.code;
   vfs.loadFixture(files);
 
   // Replace the global sync mirror so `fs.readFileSync` / `fs.writeFileSync`
@@ -1647,16 +1636,7 @@ export async function runInRiftyInCurrentRealm(
 
     // As every realm rifty runs guests in (ADR-0641); a case that replaces `Function` restores it.
     installRealmFunction();
-    // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
-    // resolves and its types are stripped before the AST ESM rewrite.
-    const loader =
-      testCase.kind === 'ts-esm'
-        ? createModuleLoader(vfs, {
-            cwd: '/work',
-            workspace: '/work',
-            transformSource: buildTsTransform(),
-          })
-        : createModuleLoader(vfs, { cwd: '/work' });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
 
     // Opt-in sqlite mode: register `node:sqlite` and bring up the sql.js engine so
     // the synchronous `DatabaseSync` constructor in the case `code` resolves and
@@ -1850,9 +1830,7 @@ export async function runInRiftyInCurrentRealm(
         : (seededProcess?.feedStdin(stdinChunks) ??
           Promise.reject(new Error('stdin parity case has no seeded process')));
     const entryEvaluation = Promise.resolve().then(async () => {
-      if (testCase.kind === 'ts-esm') {
-        await loader.import('./main.ts', '/work/__entry.ts');
-      } else if (testCase.kind === 'esm') {
+      if (testCase.kind === 'esm') {
         await loader.import('./main.mjs', '/work/__entry.mjs');
       } else {
         loader.require('./main.js', '/work/__entry.js');
