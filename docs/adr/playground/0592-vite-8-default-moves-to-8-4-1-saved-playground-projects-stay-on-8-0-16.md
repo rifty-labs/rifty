@@ -64,4 +64,8 @@ user; no notice or migration here.
   first request 30 s on the WASI binding, and its HMR socket was unproven. Both work on 8.4.1
   (`tests/browser-unit/vite-without-config.spec.ts`), and it left any CommonJS dependency (React)
   a blank page. Same unreleased step as the version move, so one identity change for embedders;
-  the recovery above is unchanged. Playground starters keep their own visible configs.
+  the definition recovery above is unchanged. Playground starters keep their own visible configs.
+- 2026-12-23 — the recovery restores the definition only. A project saved by 0.12.0 carries a lock of
+  an older substitution catalog, refused on open (`EBROKENLOCK`, ADR-0543: no migration), at any Vite
+  version: its `package-lock.json` must be deleted while still on 0.12.0. Going back after a failed
+  open does not work: 0.12.0 cannot read the storage this release wrote (`opfs.replica.mode`).

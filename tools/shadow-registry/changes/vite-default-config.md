@@ -1,1 +1,1 @@
-- `runtime/common` no longer exports `VITE_CONFIG_FILENAMES`, `DEFAULT_VITE8_CONFIG_PATH` and `DEFAULT_VITE8_CONFIG_JS`: Workbench adds no Vite config.
+- **Breaking:** `runtime` and `runtime/common` no longer export `VITE_CONFIG_FILENAMES`, `DEFAULT_VITE8_CONFIG_PATH` and `DEFAULT_VITE8_CONFIG_JS`: Workbench adds no Vite config. The earlier config's bytes are in the Workbench changelog entry on the Vite 8 default.

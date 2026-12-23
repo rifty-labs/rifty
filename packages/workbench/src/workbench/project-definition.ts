@@ -1,8 +1,10 @@
 import { serializePackageJson } from '@riftydev/npm-client';
-import { preparePackageManifest } from '@riftydev/shadow-registry/runtime/common';
+import {
+  DEFAULT_VITE8_VERSION,
+  preparePackageManifest,
+} from '@riftydev/shadow-registry/runtime/common';
 import { nodeProjectRootShellCommand } from './internal/node-command.ts';
 import { defineOwnEnumerableProperty } from './internal/own-property.ts';
-import { DEFAULT_VITE8_VERSION } from './internal/vite-project-policy.ts';
 import type { PreviewHandle } from './preview-readiness.ts';
 
 declare const projectDefinitionReady: unique symbol;
