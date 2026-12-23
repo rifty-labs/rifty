@@ -508,7 +508,7 @@ export const grep: ShellCommand = async (args, ctx) => {
       (patterns.length === 0
         ? !opts.invert
         : opts.invert && !opts.whole && patterns.every((text) => text === ''));
-    if (never && opts.summary !== 'not-matching') return 1;
+    if (never && (opts.quiet || opts.summary !== 'not-matching')) return 1;
     const { TERM, GREP_COLORS, GREP_COLOR } = ctx.env;
     const color =
       opts.color === 'always' ||

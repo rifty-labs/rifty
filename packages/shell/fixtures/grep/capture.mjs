@@ -21,9 +21,9 @@ const files = {
   crlf: 'foo\r\nbar\r\n',
   e: '',
   pats: 'foo\nTODO\n',
-  json: '{"level":"error"}\n {"a":1}\n<p>{{ x }}</p>\n{{x}}\n{}\n',
-  // Latin-1: a word, then a byte that is not UTF-8.
-  caf: 'caf\xe9\ncaf\ncaf \xe9\nx\ny\n\xe9caf\ncaf\n',
+  json: '{"level":"error"}\n {"a":1}\n<p>{{ x }}</p>\n{{x}}\n{}\n{{}}\n[::]:80 a\n',
+  // Latin-1: a word beside a letter, and beside a mark.
+  caf: 'caf\xe9\ncaf\ncaf \xe9\nx\ny\n\xe9caf\ncaf\ncaf\x92s\n\xa0caf\n',
   words: utf8('é ab-1x ab\n'),
   'd/a.ts': 'import { foo } from "./b";\nexport const bar = foo(1, 2);\n// TODO: foo\n',
   'd/b.test.ts': 'foo\n',
@@ -123,15 +123,28 @@ const rows = [
   // No pattern at all: the files are not looked at.
   ...words('-c|-L|-v|-x|-q').map((o) => [...o, '-f', 'e', 'm']),
   ['-c', '-f', 'e', 'nope'],
+  ['-qL', '-f', 'e', 'nope'],
   // A `{` that begins no interval.
-  ...['^{', '^{"level":"error"', '{{', '^{{', '{{x}}', 'x|^{', '^ *{', '^{}', '^{,'].map((p) => [
-    '-nE',
-    p,
-    'json',
-  ]),
+  ...[
+    '^{',
+    '^{"level":"error"',
+    '{{',
+    '^{{',
+    '{{x}}',
+    'x|^{',
+    '^ *{',
+    '^{}',
+    '^{,',
+    '{{}}',
+    '^{{}}',
+    '({{}})',
+    'x{{}}',
+    'a^{}',
+  ].map((p) => ['-nE', p, 'json']),
+  ...['[::]', '[::1]', '[:a:]', '[^:a:]', '[:a-b:]', '[: :]'].map((p) => ['-c', p, 'json']),
   // `\d` is `d` in either case, next to digits too.
   ...['[0-9]\\d', '[59]\\d', '\\d', '[[:digit:]]\\t'].map((p) => ['-ciE', p, 'r', 'm']),
-  // A byte that is not UTF-8 stands in a word for `\b`, not for `-w`.
+  // A byte that is not UTF-8 is its Latin-1 character for `\b`, no word character for `-w`.
   ...['\\bcaf\\b', 'caf\\b', '\\<caf', '\\Bcaf', 'caf\\>'].flatMap((p) => [
     ['-c', p, 'caf'],
     ['-o', p, 'caf'],

@@ -139,6 +139,18 @@ it('a list of 20000 lines is searched for, and its warnings come before no refus
   expect(refused.stderr).toBe('');
 });
 
+it('a list is searched for, however its lines begin', async () => {
+  const fs = tree();
+  const nested = Array.from({ length: 2000 }, (_, i) => 'a'.repeat(i + 1));
+  const apart = Array.from({ length: 130_000 }, (_, i) => `x${String(i).padStart(6, '0')}`);
+  for (const lines of [nested, apart]) {
+    fs.writeFileSync('/t/list', latin1(`${lines.join('\n')}\n`));
+    fs.writeFileSync('/t/names', latin1(`${lines[1234]}\nzz\n`));
+    const { outcome, stdout } = await run(['-Fxf', 'list', 'names'], { fileSystem: fs });
+    expect([outcome, stdout]).toEqual([0, `${lines[1234]}\n`]);
+  }
+});
+
 it('a line of a million matches prints', async () => {
   const fs = tree();
   fs.writeFileSync('/t/long', latin1('a b '.repeat(250_000)));

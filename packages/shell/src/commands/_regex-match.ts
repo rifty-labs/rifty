@@ -8,43 +8,52 @@ import { NotImplementedError } from '@riftydev/io';
 import { encodeText, encoder } from './_line-text.ts';
 import { type Assertion, type CharTest, type RegexNode, isWord } from './_posix-regex.ts';
 
+const MAX_DEPTH = 200;
+
 /**
  * `alt`, but branches that begin with the same characters share them: a list of thousands of names
  * (`grep -f`) goes on from a character with the few steps it leads to.
  */
 export function anyOf(branches: readonly RegexNode[]): RegexNode {
-  type Rest = readonly RegexNode[];
-  const keyAt = (rest: Rest, at: number): string | undefined => {
+  type Branch = readonly RegexNode[];
+  const keyAt = (rest: Branch, at: number): string | undefined => {
     const node = rest[at];
     return node?.kind === 'char' ? node.key : undefined;
   };
-  const join = (rests: readonly Rest[]): RegexNode => {
+  /** `rests` from `at` on; before it they are alike. Past `MAX_DEPTH` nothing is shared: the stack is finite. */
+  const join = (rests: readonly Branch[], at: number, depth: number): RegexNode => {
+    if (depth > MAX_DEPTH) {
+      return { kind: 'alt', items: rests.map((rest) => ({ kind: 'cat', items: rest.slice(at) })) };
+    }
     const items: RegexNode[] = [];
-    const byKey = new Map<string, Rest[]>();
+    const byKey = new Map<string, Branch[]>();
     for (const rest of rests) {
-      const key = keyAt(rest, 0);
+      const key = keyAt(rest, at);
       const same = key === undefined ? undefined : byKey.get(key);
       if (same !== undefined) same.push(rest);
       else if (key !== undefined) byKey.set(key, [rest]);
-      else items.push({ kind: 'cat', items: rest });
+      else items.push({ kind: 'cat', items: rest.slice(at) });
     }
     for (const same of byKey.values()) {
       const first = same[0]!;
       if (same.length === 1) {
-        items.push({ kind: 'cat', items: first });
+        items.push({ kind: 'cat', items: first.slice(at) });
         continue;
       }
-      let shared = 1;
-      for (let key = keyAt(first, 1); key !== undefined; key = keyAt(first, shared)) {
-        if (same.some((rest) => keyAt(rest, shared) !== key)) break;
-        shared++;
+      let end = at + 1;
+      for (let key = keyAt(first, end); key !== undefined; key = keyAt(first, end)) {
+        if (same.some((rest) => keyAt(rest, end) !== key)) break;
+        end++;
       }
-      const rest = join(same.map((each) => each.slice(shared)));
-      items.push({ kind: 'cat', items: [...first.slice(0, shared), rest] });
+      items.push({ kind: 'cat', items: [...first.slice(at, end), join(same, end, depth + 1)] });
     }
     return items.length === 1 ? items[0]! : { kind: 'alt', items };
   };
-  return join(branches.map((node) => (node.kind === 'cat' ? node.items : [node])));
+  return join(
+    branches.map((node) => (node.kind === 'cat' ? node.items : [node])),
+    0,
+    0,
+  );
 }
 
 type Step =
@@ -140,8 +149,8 @@ interface State {
 }
 
 const isStray = (c: number): boolean => c >= 0xd800 && c <= 0xdfff;
-/** For `\b` and its like glibc takes a stray byte for a word's; for `-w` it is none. */
-const sideOf = (c: number): Side => (isStray(c) || isWord(c) ? 'word' : 'other');
+/** For `\b` and its like glibc takes a stray byte for its Latin-1 character; for `-w` it is no word's. */
+const sideOf = (c: number): Side => (isWord(isStray(c) ? c & 0xff : c) ? 'word' : 'other');
 
 /** The automaton of `steps`; `everywhere`: a match may begin at any position. */
 class Automaton {
@@ -187,7 +196,7 @@ class Automaton {
       const step = this.#steps[at]!;
       if (step.kind === 'char') chars.push(at);
       else if (step.kind === 'match') match = true;
-      else if (step.kind === 'fork') pending.push(...step.to);
+      else if (step.kind === 'fork') for (const to of step.to) pending.push(to);
       else if (holds(step.what, state.before, after)) pending.push(at + 1);
     }
     chars.sort((a, b) => a - b);
@@ -304,14 +313,20 @@ export function lineMatcher(node: RegexNode, words = false): LineMatcher {
   return { test: (line) => (words ? find(line, 0) !== null : matchesFrom(line, 0)), find };
 }
 
-/** Texts one of which every match contains, for a look over a whole file; `null`: none known. */
+/** Above it a look for each text is slower than the automaton. */
+const MAX_TEXTS = 32;
+
+/** Texts one of which every match contains, for a look over a whole file; `null`: none known, or many. */
 export function requiredTexts(node: RegexNode): readonly string[] | null {
   if (node.kind === 'char') return node.text === undefined ? null : [node.text];
   if (node.kind === 'assert') return null;
   if (node.kind === 'repeat') return node.min > 0 ? requiredTexts(node.item) : null;
   if (node.kind === 'alt') {
+    if (node.items.length > MAX_TEXTS) return null;
     const each = node.items.map(requiredTexts);
-    return each.every((texts) => texts !== null) ? each.flat() : null;
+    if (!each.every((texts) => texts !== null)) return null;
+    const all = each.flat();
+    return all.length > MAX_TEXTS ? null : all;
   }
   // The run of plain characters, or the item, whose shortest text is longest.
   const shortest = (texts: readonly string[]) => Math.min(...texts.map((text) => text.length));

@@ -161,12 +161,14 @@ export function parsePattern(
   const bracket = (): RegexNode => {
     if (at >= text.length) throw new PatternError('Invalid regular expression');
     const unmatched = () => new PatternError('Unmatched [, [^, [:, [., or [=');
-    const start = at;
     const negate = text[at] === '^';
     if (negate) {
       at++;
       classes = true;
     }
+    const from = at;
+    /** Has a range or a class. */
+    let ranged = false;
     if (at >= text.length) throw new PatternError('Invalid regular expression');
     const tests: CharTest[] = [];
     const cased = ignoreCase ? upper : (c: number): number => c;
@@ -184,6 +186,7 @@ export function parsePattern(
     const member = (): number | CharTest => {
       const named = special();
       if (named === null) return text[at++]!.codePointAt(0)!;
+      ranged = true;
       if (named.type === ':') {
         if (named.name !== 'digit') classes = true;
         const either = ignoreCase && /^(?:upper|lower)$/.test(named.name);
@@ -205,19 +208,20 @@ export function parsePattern(
       if (text[at] === '-' && text[at + 1] !== ']') {
         at++;
         const high = member();
+        ranged = true;
         if (typeof low !== 'number' || typeof high !== 'number') {
           throw new PatternError('Invalid range end');
         }
         if (!digit(low) || !digit(high)) classes = true;
         // Under `-i` both ends are taken in upper case: `[Z-a]` is `[Z-A]`.
-        const [from, to] = [cased(low), cased(high)];
-        if (from > to) throw new PatternError('Invalid range end');
-        tests.push((c) => cased(c) >= from && cased(c) <= to);
+        const [first, last] = [cased(low), cased(high)];
+        if (first > last) throw new PatternError('Invalid range end');
+        tests.push((c) => cased(c) >= first && cased(c) <= last);
       } else tests.push(typeof low === 'number' ? (c) => cased(c) === cased(low) : low);
     }
-    const inside = text.slice(start, at);
+    const inside = text.slice(from, at).join('');
     at++;
-    if (inside.length > 1 && inside[0] === ':' && inside[inside.length - 1] === ':') {
+    if (!ranged && /^:.*[^:].*:$/su.test(inside)) {
       throw new PatternError('character class syntax is [[:space:]], not [:space:]');
     }
     const listed: CharTest = (c) => tests.some((test) => test(c));
@@ -274,7 +278,9 @@ export function parsePattern(
           continue;
         }
         const bounds =
-          op === '{' ? interval(atStart) : ([op === '+' ? 1 : 0, op === '?' ? 1 : null] as const);
+          op === '{'
+            ? interval(atStart || anchored)
+            : ([op === '+' ? 1 : 0, op === '?' ? 1 : null] as const);
         if (bounds === null) {
           at = from + 1;
           if (atStart) {
@@ -283,8 +289,8 @@ export function parsePattern(
               throw new NotImplementedError('shell.grep.leading-brace', source);
             }
           }
+          // GNU reads on as at the start: `{{}}` is plain, `x{{}}` an error.
           items.push(charNode('{', ignoreCase));
-          atStart = false;
           continue;
         }
         if (atStart && op === '{') {
