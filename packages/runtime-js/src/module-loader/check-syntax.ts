@@ -5,7 +5,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { type Node as AcornNode, type Options, Parser, parse, tokTypes, tokenizer } from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
-import { nodeExtname } from './resolved-module-read.ts';
+import { isTypeScriptFile, nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import { findPackageScope } from './resolver.ts';
 
@@ -27,7 +27,7 @@ function formatOf(vfs: FsSync, path: string): Format {
     const type = findPackageScope(vfs, new Map(), path)?.pkg.type;
     return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  if (!['.cjs', '.json', '.node', '.wasm', '.ts', '.mts', '.cts'].includes(extension))
+  if (!['.cjs', '.json', '.node', '.wasm'].includes(extension) && !isTypeScriptFile(path))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
 }
