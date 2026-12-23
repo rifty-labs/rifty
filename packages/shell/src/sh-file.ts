@@ -9,16 +9,16 @@ import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
 import { physicalCwd, reach } from './program-dirs.ts';
-import { preflightScript } from './script-commands.ts';
+import { parseLine } from './script-syntax.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 /** Node's `argv[1]` for its script as written: `path.resolve` of it from getcwd, as Node. */
 function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
   return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 
-/** A file sh will read: UTF-8 without NUL, whole-file preflight; a refusal names what stops it. */
-export function checkShFile(path: string, bytes: Uint8Array): void {
+function textOf(path: string, bytes: Uint8Array): string {
   let source: string;
   try {
     source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
@@ -26,8 +26,20 @@ export function checkShFile(path: string, bytes: Uint8Array): void {
     throw new NotImplementedError('shell.script.encoding', path);
   }
   if (source.includes('\0')) throw new NotImplementedError('shell.script.encoding', path);
-  preflightScript(source, path);
+  return source;
 }
+
+/** A file sh will read: UTF-8 without NUL, nothing in it rifty lacks. What is no syntax sh itself tells. */
+export function checkShFile(path: string, bytes: Uint8Array): void {
+  const text = textOf(path, bytes);
+  try {
+    parseLine(text, { dialect: 'sh', background: false });
+  } catch (error) {
+    if (!(error instanceof ScriptSyntaxError)) throw error;
+  }
+}
+
+type Failed = { readonly code: number; readonly message: string };
 
 /**
  * `sh file`: dash opens the file itself (no search, `#!` a comment). Nothing once it
@@ -38,14 +50,31 @@ export function openShFile(
   name: string,
   file: string,
   cwd: string,
-): { readonly code: number; readonly message: string } | undefined {
+): Failed | undefined {
+  const opened = open(fs, name, file, cwd);
+  if (!('bytes' in opened)) return opened;
+  checkShFile(opened.path, opened.bytes);
+}
+
+/** The text of the file sh runs, or its end without one. */
+export function readShFile(fs: FsSync, file: string, cwd: string): string | Failed {
+  const opened = open(fs, file, file, cwd);
+  return 'bytes' in opened ? textOf(opened.path, opened.bytes) : opened;
+}
+
+function open(
+  fs: FsSync,
+  name: string,
+  file: string,
+  cwd: string,
+): Failed | { readonly path: string; readonly bytes: Uint8Array } {
   const reached = reach(fs, cwd, file);
   if (reached.kind === 'missing') {
     const why = reached.code === 'ELOOP' ? 'Too many levels of symbolic links' : 'No such file';
     return { code: 2, message: `${name}: 0: cannot open ${file}: ${why}\n` };
   }
   if (reached.kind !== 'file') return { code: 0, message: '' };
-  checkShFile(reached.path, fs.readFileBytesSync(reached.path));
+  return { path: reached.path, bytes: fs.readFileBytesSync(reached.path) };
 }
 
 export type FileExecutor = (

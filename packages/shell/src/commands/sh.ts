@@ -22,11 +22,11 @@ export function shCmd(
       ctx.stderr.write('sh: 0: -c requires an argument\n');
       return 2;
     }
-    const { file, args: rest } = invocation;
+    const { file } = invocation;
     // dash names its diagnostics by its argv[0].
     const name = ctx.argv0 ?? 'sh';
     const failed = openShFile(ctx.fileSystem ?? fileSystem(), name, file, ctx.cwd);
-    if (failed === undefined) return execSh(file, [...rest], ctx);
+    if (failed === undefined) return execSh(args[0]!, args.slice(1), ctx);
     ctx.stderr.write(failed.message);
     return failed.code;
   };

@@ -33,7 +33,9 @@ import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
   type ChildCommandFound,
+  type ChildCommandIo,
   type ChildCommandProgram,
+  type ChildCommandStdinReader,
   MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
@@ -61,6 +63,7 @@ import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
+import { hostTerminalStdio } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
@@ -79,7 +82,7 @@ import {
 } from './child_process-worker.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { inheritedStdin } from './process-stdin-inherit.ts';
+import { type InheritedStdin, inheritedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
 
 /**
@@ -255,19 +258,10 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    (ppid, file, argv, found, stdio, terminal) =>
-      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
-        handed.set(o, found);
-        return launch.builtin.spawn(f, a, o);
-      }),
-    [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+    spawnFound(launch.builtin.spawn),
+    HOST_PROGRAMS,
     childTerminalOf(stdio),
-    inherited && {
-      // The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
-      // (declared, ADR-0619). `startHostCommand` gives every read a signal.
-      read: (signal = new AbortController().signal, length = 64 * 1024) =>
-        inherited.read(signal, length).catch(() => null),
-    },
+    inherited && inputOf(inherited),
   );
   const child = new ChildProcess(childStart, proc.handle, null, {
     ...proc,
@@ -284,6 +278,49 @@ function spawnHostProgram(
     stdio,
   );
   return child;
+}
+
+/** The programs of runtime-js a host program finds by name. */
+const HOST_PROGRAMS = [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath];
+
+/** A host program's child, started as it found it. */
+const spawnFound =
+  (spawn: Launch['builtin']['spawn']): Parameters<typeof startHostCommand>[3] =>
+  (ppid, file, argv, found, stdio, terminal) =>
+    spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
+      handed.set(o, found);
+      return spawn(f, a, o);
+    });
+
+/**
+ * The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
+ * (declared, ADR-0619). `startHostCommand` gives every read a signal.
+ */
+const inputOf = (inherited: InheritedStdin): ChildCommandStdinReader => ({
+  read: (signal = new AbortController().signal, length = 64 * 1024) =>
+    inherited.read(signal, length).catch(() => null),
+});
+
+/** This process as a program of its own (a sh file, ADR-0618): its stdio, its children under its pid. */
+export function processCommandIo(): ChildCommandIo {
+  const { pid, cwd, env } = activeChildProcessContext();
+  const own = resolveWorkerStdio('inherit', activeProcessStdio(), false, false);
+  const { stdout, stderr } = own;
+  const stdin = inheritedStdin(own.stdin);
+  const terminal = childTerminalOf(own);
+  const host = terminal && hostTerminalStdio(terminal, () => pid);
+  const start = spawnFound(child_process.spawn);
+  return {
+    cwd,
+    env,
+    ...(stdin ? { stdin: inputOf(stdin) } : {}),
+    stdout: { write: (chunk) => void stdout!.write(chunk) },
+    stderr: { write: (chunk) => void stderr!.write(chunk) },
+    spawn: (file, argv, found, stdio) =>
+      start(pid, file, argv, found, stdio, host?.childTerminal(stdio)),
+    programs: HOST_PROGRAMS,
+    ...host?.stdio,
+  };
 }
 
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */

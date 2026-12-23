@@ -13,7 +13,9 @@ import { Expansion, type Reading } from './expansion.ts';
 import {
   type Fd,
   type Fds,
+  afterGroup,
   deviceFd,
+  keep,
   loneInput,
   loneOutput,
   openDiagnostic,
@@ -59,6 +61,8 @@ export interface Call {
   readonly search: string | undefined;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
+  /** `exec`: the command's descriptors are the shell's from here. */
+  keep(): void;
   /** `eval`, `.`: runs the text as if it stood here. */
   evaluate(source: Source): Promise<void>;
 }
@@ -221,8 +225,8 @@ export class Runner {
       await run(own);
       return own.ended;
     } catch (error) {
-      if (error instanceof Exit || error instanceof Return)
-        return { code: error.code & 255, signal: null };
+      if (error instanceof Exit) return error.exit;
+      if (error instanceof Return) return { code: error.code & 255, signal: null };
       if (error instanceof Jump) return own.exit;
       throw error;
     }
@@ -261,8 +265,11 @@ export class Runner {
       return this.failed(state);
     }
     if (state.alone) state.inner = true;
+    const made = new Map(own);
     try {
       await this.compound(command, forked ?? state, own, main);
+      // `{ exec > file; } 2> log`: the group takes back its own redirects only.
+      if (own !== fds) keep(fds, afterGroup(fds, made, own));
       if (forked) state.exit = forked.exit;
     } finally {
       await this.settle(own, state);
@@ -279,7 +286,7 @@ export class Runner {
       state.exit = await this.subshell((s) => {
         // `break` knows no loop outside `( )`; in dash it ends the subshell.
         if (this.bash) s.loops = 0;
-        return this.list(command.body, s, own, false);
+        return this.list(command.body, s, new Map(own), false);
       }, state);
     } else if (command.kind === 'group') {
       await this.list(command.body, state, own, main);
@@ -566,7 +573,8 @@ export class Runner {
     const callOn = (on: Fds): Call => {
       const report = (message: string): void => this.report(on, at, message);
       const evaluate = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
-      return { name: name!, args, state, fds: on, assigned, env, search, report, evaluate };
+      const kept = (): void => keep(fds, on);
+      return { name: name!, args, state, fds: on, assigned, env, search, report, keep: kept, evaluate };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
     if (command.redirects.length > 0 && !first) redirected = await open(whole);

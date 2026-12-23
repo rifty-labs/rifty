@@ -57,7 +57,7 @@ export const DASH_BUILTIN_NAMES: ReadonlySet<string> = new Set([
 
 /** A line's own commands that read or change the shell (line-builtins.ts). */
 export const LINE_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  '. : [ break command continue eval exit export local read return set shift source test unset'.split(
+  '. : [ break command continue eval exec exit export local read return set shift source test unset'.split(
     ' ',
   ),
 );
@@ -70,7 +70,7 @@ export const isLineBuiltin = (name: string, bash: boolean): boolean =>
  * read as a missing program, and `a && b || c` would branch on it).
  */
 export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  'alias exec getopts hash readonly times trap type ulimit umask unalias wait'.split(' '),
+  'alias getopts hash readonly times trap type ulimit umask unalias wait'.split(' '),
 );
 
 /** Bash's own on top, missing on a typed line only: to dash they are programs. */

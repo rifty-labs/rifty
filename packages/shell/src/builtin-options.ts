@@ -46,6 +46,12 @@ export const OPTIONS: Readonly<Record<string, Options>> = {
     dash: { runs: '', lacks: '' },
     usage: 'eval [arg ...]',
   },
+  // dash has no options here: `-a` is a program's name to it.
+  exec: {
+    bash: { runs: '', lacks: 'cla:' },
+    dash: { runs: '', lacks: '' },
+    usage: 'exec [-cl] [-a name] [command [argument ...]] [redirection ...]',
+  },
   command: {
     bash: { runs: 'pv', lacks: 'V' },
     dash: { runs: 'pv', lacks: 'V' },

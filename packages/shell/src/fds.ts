@@ -13,12 +13,21 @@ export interface Fd {
   readonly writer?: Writer;
   /** The run's own terminal. */
   readonly tty?: boolean;
+  /** The process's own descriptor of this number, as it started. */
+  readonly own?: number;
   /** A file open for writing: what was written must land before the next command starts. */
   readonly sink?: FileSink;
   /** A pipe's writing side: the background jobs that hold it. */
   readonly held?: Promise<void>[];
 }
 export type Fds = ReadonlyMap<number, Fd>;
+
+/** `exec > file`: what `made` holds is the shell's from here. */
+export function keep(shell: Fds, made: Fds): void {
+  const own = shell as Map<number, Fd>;
+  for (const fd of [...own.keys()]) if (!made.has(fd)) own.delete(fd);
+  for (const [fd, each] of made) own.set(fd, each);
+}
 
 export const toBytes = (chunk: string | Uint8Array): Uint8Array =>
   // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
@@ -301,4 +310,16 @@ export function openDiagnostic(
   const absent = error.code === 'ENOENT' || error.code === 'ENOTDIR';
   if (op === '<') return `cannot open ${target}: ${absent ? 'No such file' : reason}`;
   return `cannot create ${target}: ${absent ? 'Directory nonexistent' : reason}`;
+}
+
+/** The shell's descriptors once a compound with redirects ended: those `exec` changed in it, but its own. */
+export function afterGroup(shell: Fds, made: Fds, ended: Fds): Fds {
+  const after = new Map(shell);
+  for (const fd of new Set([...made.keys(), ...ended.keys()])) {
+    const now = ended.get(fd);
+    if (now === made.get(fd) || made.get(fd) !== shell.get(fd)) continue;
+    if (now) after.set(fd, now);
+    else after.delete(fd);
+  }
+  return after;
 }

@@ -3,7 +3,7 @@
  * dash 0.5.12's for `sh -c` (ADR-0618). An option known to that shell and missing here is refused by
  * name: with the whole line when it is literal (`missingOption`), else when it is reached.
  */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import {
@@ -21,7 +21,7 @@ import {
 import { isLineBuiltin } from './command-names.ts';
 import { resolve, strerror } from './commands/_shared.ts';
 import { DEFAULT_PATH } from './executable-file.ts';
-import { dashNumber, exitStatus } from './exit-status.ts';
+import { dashNumber, exactExit, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
@@ -41,6 +41,8 @@ export interface BuiltinHost {
   run(call: Call): Promise<ShellCommandResult>;
   /** What `command -v` prints for a name that runs. */
   find(name: string, call: Call): string | undefined;
+  /** Runs `exec`'s program: its exit, or the status of there being none, the diagnostic written. */
+  exec(call: Call): Promise<ShellCommandResult>;
   /** `path` is a program of this machine without a file. */
   program(path: string): boolean;
 }
@@ -446,6 +448,18 @@ const command: Builtin = async (call, { bash, run, find }) => {
   return found ? 0 : bash ? 1 : 127;
 };
 
+const exec: Builtin = async (call, { bash, exec: start }) => {
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  const [name, ...args] = parsed.rest;
+  if (name === undefined) {
+    call.keep();
+    return 0;
+  }
+  const result = await start({ ...call, name, args });
+  throw new Exit(shellCommandExitCode(result), true, exactExit(result));
+};
+
 const isSet = (state: State, name: string): boolean =>
   /^\d+$/u.test(name)
     ? name === '0' || Number(name) <= state.params.length
@@ -473,6 +487,7 @@ const BUILTINS: Readonly<Record<string, Builtin>> = {
   command,
   continue: jump('continue'),
   eval: evaluate,
+  exec,
   exit,
   export: exportCommand,
   local,
