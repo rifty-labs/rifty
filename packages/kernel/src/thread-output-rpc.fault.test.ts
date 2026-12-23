@@ -21,7 +21,15 @@ let state: ReturnType<typeof createWorkerOutputState>;
 let channels: MessageChannel[];
 let rpc: SyncRpcHandlers;
 let main: (text: string) => void;
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Behind everything the ports already hold. */
+const portsDelivered = async () => {
+  const { port1, port2 } = new MessageChannel();
+  await new Promise((resolve) => {
+    port1.onmessage = resolve;
+    port2.postMessage(null);
+  });
+  port1.close();
+};
 
 beforeEach(() => {
   shown = [];
@@ -100,8 +108,13 @@ it('a write that waits when the process output ends is shown before the end; a l
   await replies[0];
   expect(shown).toEqual(['stdout 1', 'stdout a', 'drained']);
   fds.stdout.write(bytes('late'));
-  const late = await Promise.race([replies[1]?.then(() => 'replied'), settle().then(() => 'none')]);
-  expect(late).toBe('none');
+  let replied = false;
+  void replies[1]?.then(() => {
+    replied = true;
+  });
+  await portsDelivered();
+  expect(replies).toHaveLength(2);
+  expect(replied).toBe(false);
   expect(shown).toHaveLength(3);
 });
 

@@ -6,6 +6,7 @@ import {
   expectTerminalContains,
   openShellTerminal,
   runTerminalLineSettled,
+  terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
@@ -58,7 +59,9 @@ test('a pino program that just ends, exits or throws prints every line its trans
 
   const run = async (line: string, exitCode = 0, timeout = 60_000) => {
     await runTerminalLineSettled(page, line, timeout);
-    expect(await terminalHistoryExitCode(page, line), line).toBe(exitCode);
+    const code = await terminalHistoryExitCode(page, line);
+    const shown = code === exitCode ? '' : (await terminalBuffer(page)).slice(-3_000);
+    expect(code, `${line}\n${shown}`).toBe(exitCode);
   };
   const write = (file: string, text: string) => {
     const body = JSON.stringify(text)

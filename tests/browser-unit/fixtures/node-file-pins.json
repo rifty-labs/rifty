@@ -1590,7 +1590,11 @@
     "worker-thread-fd-write-while-creator-ends": "node",
     "worker-thread-fd-writeSync-while-creator-ends": "node",
     "worker-thread-fd-write-while-creator-ends-exit": "node",
-    "worker-thread-fd-writeSync-while-creator-ends-throw": "node",
+    "worker-thread-fd-writeSync-while-creator-ends-throw": {
+      "stdout": "main 1\nmain 2\nthread writeSync\nmain 3 true\n",
+      "stderr": "thread 2\nUncaught Error: boom (<root>/main.js:11)\n",
+      "exitCode": 1
+    },
     "worker-thread-fd-order-with-main-thread": "node",
     "worker-thread-fd-past-captured-streams": "node",
     "worker-thread-fd-wasi-past-captured-streams": "node",
