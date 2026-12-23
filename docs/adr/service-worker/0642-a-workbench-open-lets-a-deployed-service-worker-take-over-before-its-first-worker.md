@@ -36,8 +36,8 @@ with a request every 400 ms. That is inside or after an open.
   registration controls; alone it would cost 1 s, Chromium reports it that long
   after the claim.
 - `update()` once per page and registration: later opens only wait for a
-  replacement already under way. Chromium looks for a deploy when a page loads,
-  so none of its own starts under a later open (another tab's: below).
+  replacement already under way. Chromium looks for a deploy once after a page
+  load, delayed while the page is busy; after that none of its own starts.
 - No controller = first install: nothing to replace, no wait.
 - `update()` rejects (offline, script gone): the open goes on.
 - 5 s for the whole wait, then the open goes on as before this ADR, the hazard
@@ -64,6 +64,10 @@ with a request every 400 ms. That is inside or after an open.
   when the server is silent for Chromium's own check after load (measured: blocked
   for over 8 s); now also when it falls silent between that and the page's first
   open. Asked at every open it would hit any later one too: rejected.
+- A deploy that lands after the page's first open and before Chromium's delayed
+  check (seconds after load) can still take over under a second open in that
+  time (seen: Worker asked for at 1.3 s, control changed at 2.4 s; no loss seen).
+  Accepted: asking at every open would trade it for the silent server above.
 - Not covered: a deploy taken over by another tab while this one starts Workers,
   a replacement held longer than 5 s (above), and the no-COI SDK, which starts its
   Worker beside `registerServiceWorker`:
