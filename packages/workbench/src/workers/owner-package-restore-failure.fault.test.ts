@@ -10,6 +10,10 @@ import {
   setSyncMirror,
 } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  registryFixture,
+  registryUrl,
+} from '../../../../tests/integration/fixtures/registry/rollup-companions/fixture.mjs';
 import { installStampPath } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { defineNodeCliProject, inspectProjectDefinition } from '../workbench/project-definition.ts';
@@ -41,6 +45,8 @@ const savedBy = (version: string) =>
     ),
     'utf8',
   );
+
+const rollup = registryFixture();
 
 afterEach(resetSyncMirror);
 
@@ -82,7 +88,15 @@ async function savedProject() {
         : { failures: [], total: 0 }),
     nodeWorkerRuntimeEnv: {},
     log: () => {},
-    registry: vendoredRegistry(undefined, () => faults.offline),
+    registry: vendoredRegistry(
+      undefined,
+      () => faults.offline,
+      // Rollup comes; the wasm companion it needs here does not, and natives are not there.
+      async (url) =>
+        /rollup-|wasm-node/.test(url.replace('rollup-4.63.1.tgz', ''))
+          ? new Response('', { status: url.includes('wasm-node') ? 503 : 404 })
+          : (await rollup).fetch(url.replace(/^packument:/, registryUrl)),
+    ),
     install: (options) => install(options as InstallOptions),
     onPackagesRestored,
     resolverUrl: () => undefined,
@@ -92,7 +106,7 @@ async function savedProject() {
   const write = (path: string, text: string) =>
     authority.writeFileSync(`${ROOT}${path}`, encode(text));
   // As the owner runtime does: the config comes from the disk, else from the definition.
-  const open = () => state.activateAndEnsure(currentWorkbenchPackageConfig(SAVED, ROOT, authority));
+  const open = () => state.activateAndEnsure(currentWorkbenchPackageConfig(SAVED, ROOT, links));
   const tree = () => {
     const files: Record<string, string> = {};
     const walk = (dir: string) => {
@@ -246,10 +260,12 @@ describe('a saved project whose packages cannot be restored', () => {
   );
 
   it.each(['open', 'terminal'])(
-    'every dependency removed, %s: an empty tree and lock, though the old lock has another catalog',
+    'every dependency removed, %s: an empty tree and lock, though the old lock holds a bin',
     async (surface) => {
       const project = await savedProject();
-      project.write('/package-lock.json', savedBy('7.3.6'));
+      const lock = JSON.parse(project.tree()['/package-lock.json']!);
+      lock.packages['node_modules/kleur'].bin = { kleur: 'index.js' };
+      project.write('/package-lock.json', JSON.stringify(lock));
       project.write('/package.json', '{"private":true}\n');
 
       if (surface === 'open')
@@ -301,35 +317,6 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
 
-  it('an emptied manifest the installer refuses leaves the lock alone, mode included', async () => {
-    const project = await savedProject();
-    project.write('/package.json', '{"private":true,"overrides":{"kleur":{"ms":"2.0.0"}}}\n');
-    project.authority.chmodSync(`${ROOT}/package-lock.json`, 0o600);
-    const before = project.authority.statSync(`${ROOT}/package-lock.json`);
-
-    expect(packageRestoreFailure(await project.open())).toMatch(/package-json\.overrides/);
-
-    expect(project.authority.statSync(`${ROOT}/package-lock.json`)).toEqual(before);
-  });
-
-  it.each(['/src/data.json', '/package.json'])(
-    'an emptied manifest and a lock that links to %s: the link is replaced, its target is not written',
-    async (target) => {
-      const project = await savedProject();
-      const { authority } = project;
-      project.write('/package.json', '{"private":true}\n');
-      project.write('/src/data.json', '{"some":"user data"}\n');
-      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
-      authority.symlinkSync(`.${target}`, `${ROOT}/package-lock.json`);
-      const before = authority.readFileBytesSync(`${ROOT}${target}`);
-
-      expect(await project.open()).toMatchObject({ outcome: 'installed', packages: [] });
-
-      expect(authority.readFileBytesSync(`${ROOT}${target}`)).toEqual(before);
-      expect(authority.lstatSync(`${ROOT}/package-lock.json`).isFile).toBe(true);
-    },
-  );
-
   it('a failed npm install in the terminal keeps the old tree too', async () => {
     const project = await savedProject();
     const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
@@ -372,6 +359,25 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.tree()['/node_modules/kleur/stale.js']).toBeUndefined();
   });
 
+  it('storage that takes the new tree but not its lock: says so, and npm install writes the lock again', async () => {
+    const project = await savedProject();
+    const lock = `${ROOT}/package-lock.json`;
+    project.write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
+    project.faults.fullAt = lock;
+
+    expect(packageRestoreFailure(await project.open())).toMatch(
+      /^Packages were not saved: .*package-lock\.json: QuotaExceededError/,
+    );
+
+    // The session holds the right lock already; only writing it again takes it to the disk.
+    project.faults.fullAt = '';
+    const writes = vi.spyOn(project.authority, 'writeFileSync');
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(writes.mock.calls.map(([path]) => path)).toContain(lock);
+    expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
+  });
+
   it('storage that takes the new tree but not the record of it: the notice names the cause', async () => {
     const project = await savedProject();
     project.write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
@@ -411,5 +417,133 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
     expect(project.claimsInstall()).toBe(true);
     expect(await project.open()).toMatchObject({ outcome: 'existing' });
+  });
+});
+
+/** Everything of the user's: kind, bytes or link target, and mode of each entry outside node_modules. */
+function userFiles({ authority }: Saved): Record<string, string> {
+  const entries: Record<string, string> = {};
+  const walk = (dir: string) => {
+    for (const { name } of authority.readdirSync(dir)) {
+      const path = `${dir}/${name}`;
+      if (path === `${ROOT}/node_modules`) continue;
+      const stat = authority.lstatSync(path);
+      const content = stat.isSymbolicLink
+        ? `-> ${authority.readlinkSync(path)}`
+        : stat.isFile
+          ? decode(authority.readFileBytesSync(path))
+          : 'directory';
+      entries[path.slice(ROOT.length)] = `${stat.mode?.toString(8)} ${content}`;
+      if (stat.isDirectory) walk(path);
+    }
+  };
+  walk(ROOT);
+  return entries;
+}
+
+type Damage = (project: Saved) => void;
+const link =
+  (path: string, target: string): Damage =>
+  ({ authority }) => {
+    authority.rmSync(`${ROOT}${path}`, { force: true });
+    authority.symlinkSync(target, `${ROOT}${path}`);
+  };
+const MANIFESTS: Record<string, Damage> = {
+  saved: () => {},
+  changed: ({ write }) => write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' })),
+  'without packages': ({ write }) => write('/package.json', '{"private":true}\n'),
+  'whose companion cannot be downloaded': ({ write }) =>
+    write('/package.json', '{"optionalDependencies":{"rollup":"4.63.1"}}\n'),
+  missing: ({ authority }) => authority.rmSync(`${ROOT}/package.json`, { force: true }),
+  'of no bytes': ({ write }) => write('/package.json', ''),
+  broken: ({ write }) => write('/package.json', '{ "name": '),
+  'a link': (project) => {
+    project.write('/src/manifest.json', manifest({ ms: '2.0.0' }));
+    link('/package.json', 'src/manifest.json')(project);
+  },
+};
+const LOCKS: Record<string, Damage> = {
+  saved: () => {},
+  missing: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
+  broken: ({ write }) => write('/package-lock.json', '<<<<<<< HEAD\n'),
+  'of 0.12.0': ({ write }) => write('/package-lock.json', savedBy('7.3.6')),
+  'a link to the saved lock': (project) => {
+    const { authority, write } = project;
+    write('/src/lock.json', decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`)));
+    link('/package-lock.json', 'src/lock.json')(project);
+  },
+  'a link to a file of the user': (project) => {
+    project.write('/src/data.json', '{"some":"user data"}\n');
+    link('/package-lock.json', 'src/data.json')(project);
+  },
+  'a link to package.json': link('/package-lock.json', 'package.json'),
+  'a link to nothing': link('/package-lock.json', 'src/none.json'),
+};
+const CONDITIONS: Record<string, Damage> = {
+  'all reachable': () => {},
+  offline: ({ faults }) => {
+    faults.offline = true;
+  },
+  'no space for the tree': ({ faults }) => {
+    faults.fullAt = `${ROOT}/node_modules/ms/index.js`;
+  },
+};
+const unreadable = ['missing', 'of no bytes', 'broken'];
+
+describe('an open writes no file of the user', () => {
+  it.each(
+    Object.keys(MANIFESTS).flatMap((wanted) =>
+      Object.keys(LOCKS).flatMap((lock) =>
+        Object.keys(CONDITIONS).map((condition) => ({ wanted, lock, condition })),
+      ),
+    ),
+  )('manifest $wanted, lock $lock, $condition', async ({ wanted, lock, condition }) => {
+    const project = await savedProject();
+    const { authority, write } = project;
+    write(
+      '/package-lock.json',
+      `${decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`))}\n`,
+    );
+    authority.chmodSync(`${ROOT}/package-lock.json`, 0o600);
+    authority.chmodSync(`${ROOT}/src/main.js`, 0o755);
+    LOCKS[lock]!(project);
+    MANIFESTS[wanted]!(project);
+    CONDITIONS[condition]!(project);
+    const before = userFiles(project);
+    const oldTree = authority.existsSync(`${ROOT}/node_modules/kleur/package.json`);
+
+    const failure = packageRestoreFailure(await project.open());
+    await project.state.quiesce();
+
+    const after = userFiles(project);
+    const lockWasLink = lock.startsWith('a link');
+    const installed = failure === undefined || failure.startsWith('Packages were not saved');
+    if (installed && !lockWasLink) {
+      // The one exception: a completed install writes its lock, as npm install does.
+      const { '/package-lock.json': written, ...others } = after;
+      const { '/package-lock.json': _, ...othersBefore } = before;
+      expect(others).toEqual(othersBefore);
+      expect(JSON.parse(written!.slice(written!.indexOf(' ')))).toMatchObject({
+        lockfileVersion: 3,
+      });
+    } else {
+      expect(after).toEqual(before);
+    }
+    if (!installed) {
+      expect(authority.existsSync(`${ROOT}/node_modules/kleur/package.json`)).toBe(oldTree);
+      expect(project.claimsInstall()).toBe(false);
+    }
+    if (unreadable.includes(wanted)) expect(failure).toMatch(/^package\.json|not valid JSON/);
+    // Offline the optional rollup itself is skipped, as npm does.
+    if (wanted.startsWith('whose companion') && condition !== 'offline')
+      expect(failure).toBeDefined();
+    if (wanted.startsWith('whose companion') && lock === 'missing' && condition !== 'offline')
+      expect(failure).toMatch(/wasm-node@4\.63\.1.*could not be downloaded/);
+    if (wanted === 'without packages' && lock === 'saved') {
+      expect(failure).toBeUndefined();
+      expect(authority.existsSync(`${ROOT}/node_modules/kleur`)).toBe(false);
+    }
+    if (wanted !== 'saved' && !unreadable.includes(wanted) && lockWasLink)
+      expect(failure).toBeDefined();
   });
 });

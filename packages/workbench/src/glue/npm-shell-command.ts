@@ -88,9 +88,11 @@ export interface NpmShellCommandDeps {
     },
   ) => Promise<void>;
   /** The installer's `beforeLink`: replaces a stale tree once nothing but writes is left. */
-  readonly beforeLink?: () => void;
-  /** An exact empty manifest: the host replaces the whole tree at `beforeLink`, so the installer
-   * leaves the old lock unread and materializes the canonical empty lock/tree shape. */
+  readonly beforeLink?: InstallOptions['beforeLink'];
+  /** Whether `beforeLink` will replace this tree. Read after `prepareEmptyInstall`. */
+  readonly replacesTree?: () => boolean;
+  /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
+   * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
   /** Executes an `npm run <script>` command in the host shell/session. */
   readonly runScript?: (
@@ -713,7 +715,7 @@ export async function executeNpmInstallOperation(
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
-      ...(nothingToInstall && deps.prepareEmptyInstall ? { ignoreLockfile: true } : {}),
+      ...(deps.replacesTree?.() ? { replacesTree: true } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),

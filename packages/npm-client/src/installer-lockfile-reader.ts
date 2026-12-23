@@ -311,28 +311,25 @@ function sameJsonData(left: unknown, right: unknown): boolean {
 }
 
 /**
- * Write a lockfile only if its JSON value differs from what's on disk.
+ * The text to write when a lockfile's JSON value differs from what's on disk, else null.
  * Preserves raw bytes and mtime on a functional no-op (ADR-0023 promise),
  * including equivalent object insertion order, and avoids OPFS churn.
- *
- * @returns `true` if a write happened, `false` if the JSON value was unchanged.
  */
-export async function writeLockfileIfChanged(
+export async function changedLockfileText(
   vfs: Vfs,
   cwd: string,
   lockfile: Lockfile,
-): Promise<boolean> {
+): Promise<string | null> {
   const path = joinPath(cwd, 'package-lock.json');
   const next = JSON.stringify(lockfile, null, 2);
   if (await vfs.exists(path)) {
     const current = await vfs.readFileText(path);
-    if (current === next) return false;
+    if (current === next) return null;
     try {
-      if (sameJsonData(JSON.parse(current) as unknown, JSON.parse(next) as unknown)) return false;
+      if (sameJsonData(JSON.parse(current) as unknown, JSON.parse(next) as unknown)) return null;
     } catch {
-      // Malformed current bytes are never equivalent; replace them below.
+      // Malformed current bytes are never equivalent; replace them.
     }
   }
-  await vfs.writeFile(path, next);
-  return true;
+  return next;
 }

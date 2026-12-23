@@ -39,7 +39,7 @@ import {
   lockfilePackageBinSources,
   packageLinkTargets,
 } from './installer-bin-claims.ts';
-import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
+import { changedLockfileText, readExistingLockfile } from './installer-lockfile-reader.ts';
 import {
   assertLockfileReplayCoverage,
   expandReplaySkipClosure,
@@ -132,12 +132,9 @@ export interface InstallOptions {
    * write to the tree: a host that replaces `node_modules` clears it here, so an install that
    * cannot complete leaves the old tree (ADR-0635).
    */
-  beforeLink?: () => void;
-  /**
-   * The request is empty and the host clears `node_modules` in `beforeLink`: the old lock has
-   * nothing to pin and no bins to keep, so it is not read, only replaced.
-   */
-  ignoreLockfile?: boolean;
+  beforeLink?: (lockfileChanges: boolean) => void;
+  /** `beforeLink` clears `node_modules`: the old lock's bins are gone with it and claim nothing. */
+  replacesTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -344,7 +341,7 @@ export async function install(
     opts.runtimeTier,
   );
 
-  const priorLockfile = opts.ignoreLockfile ? null : await readExistingLockfile(opts.vfs, opts.cwd);
+  const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
   // Decode once at lockfile ingress; frozen owner-internal consumers receive
   // this plan rather than reparsing the same clone at every dependency edge.
   const priorShadowPlan = priorLockfile ? planShadowSubstitutionsFromLockfile(priorLockfile) : null;
@@ -500,7 +497,7 @@ export async function install(
   const binClaims = preflightPackageBins(
     currentBinSources,
     lockfilePackageBinSources(
-      priorLockfile,
+      opts.replacesTree ? null : priorLockfile,
       priorShadowPlan,
       resolved.companionOnlyBinInstallPaths,
       currentBinSources,
@@ -518,11 +515,24 @@ export async function install(
       existingShadowPlan!,
     );
   }
+  const lockfile = buildPreparedInstallLockfile(
+    rootName,
+    normalizedRootVersion,
+    preparedPackages,
+    shadowPlan,
+    embeddedSources,
+    rootLockfileDependencyMaps,
+  );
+  if (fullLockfileReplay) {
+    preserveSkippedLockfileEntries(
+      lockfile,
+      existingLockfile!,
+      resolved.replayAccounting.skippedLockfilePaths,
+    );
+  }
+  const nextLockfile = await changedLockfileText(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
-  opts.beforeLink?.();
-  // Unlinked, not written through: a lock that is a symlink must not cost the file it names.
-  if (opts.ignoreLockfile)
-    await opts.vfs.rm(joinPath(opts.cwd, 'package-lock.json'), { force: true });
+  opts.beforeLink?.(nextLockfile !== null);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
@@ -542,23 +552,8 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const lockfile = buildPreparedInstallLockfile(
-    rootName,
-    normalizedRootVersion,
-    preparedPackages,
-    shadowPlan,
-    embeddedSources,
-    rootLockfileDependencyMaps,
-  );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
-  // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (nextLockfile !== null)
+    await opts.vfs.writeFile(joinPath(opts.cwd, 'package-lock.json'), nextLockfile);
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {

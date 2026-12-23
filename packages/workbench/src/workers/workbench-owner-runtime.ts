@@ -358,10 +358,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   let packagesRestored = (): void => {};
+  // Packages and the manifest they come from are read through the user's links.
+  const packageFs = followingOwnerAuthority(authority, ownerLinks);
   const packageState = createOwnerPackageState({
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
-    fsSync: followingOwnerAuthority(authority, ownerLinks),
+    fsSync: packageFs,
     installStampClaims,
     flush: () =>
       authority.flush({
@@ -402,7 +404,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           const project = currentWorkbenchPackageConfig(
             request.definition,
             request.projectRoot,
-            authority,
+            packageFs,
           );
           // Original npm installs in the terminal at run time, as in the companion.
           return npmImageUrl
@@ -571,7 +573,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
                   ? workbenchPackageConfig(input.definition, projectRoot, {
                       packageJsonBytes: input.definition.files['/package.json'] as Uint8Array,
                     })
-                  : currentWorkbenchPackageConfig(input.definition, projectRoot, authority),
+                  : currentWorkbenchPackageConfig(input.definition, projectRoot, packageFs),
               authority,
               npm,
               packageState,

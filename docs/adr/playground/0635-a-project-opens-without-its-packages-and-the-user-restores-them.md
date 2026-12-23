@@ -17,11 +17,14 @@ companion's saved projects.
 - A failed package restore never rejects a core `openProject`, fresh or saved: the same call must
   not reject once and resolve the next time. Failures to read or write the project's own files
   still reject.
-- The open writes nothing but the install claim: sources, `package.json`, `package-lock.json` and
-  the old `node_modules` stay byte for byte. The claim is demoted, so nothing reports a completed
-  install, no runtime bindings attach (ADR-0602) and the next open tries again.
+- An open writes and deletes no file of the user: not `package.json`, not `package-lock.json`, not
+  what they link to. Its own are `node_modules` and the install claim. One exception: an install that
+  completes writes its lock, as `npm install` does, but never through a link; an install that would
+  change a linked lock is refused. Checked as a class (manifest × lock × condition), not per case.
+- A failed restore also leaves the old `node_modules`. The claim is demoted, so nothing reports a
+  completed install, no runtime bindings attach (ADR-0602) and the next open tries again.
 - The cause is `workbench.health`: `degraded`, scope `packages`, `recovery: 'none'`, text that ends
-  in a terminal command. It clears when storage keeps an npm install or the project closes.
+  in a terminal command. It clears when storage keeps an npm install, lock included, or the project closes.
   `project.run()` runs `npm install` before the dev server in the same terminal, so a host that
   never reads health shows the cause too.
 - An old `node_modules` is replaced at the installer's `beforeLink`: everything resolved, fetched
@@ -31,10 +34,10 @@ companion's saved projects.
   neither tree, the claim stays pending. The open says so in the same `health` issue; the next open
   or `npm install` with space restores them. Keeping the old tree for a rollback would need room for
   both, on a full disk.
-- A manifest without packages needs no lock: the install empties the tree and replaces the lock,
-  whatever catalog wrote it. If the installer refuses the manifest, both stay.
+- A readable manifest without packages is an ordinary install of an empty tree. The replaced tree's
+  bins, recorded in the old lock, claim nothing.
 - An open does not guess about files npm would read as absent: a `package-lock.json` that is not
-  JSON, or a missing `package.json`, is a restore failure. `npm install` typed by the user keeps
+  JSON, or a missing or empty `package.json`, is a restore failure. `npm install` typed by the user keeps
   npm's reading (ADR-0023).
 - A saved `package.json` the session config cannot use (not JSON, not UTF-8, `"x": ""`) no longer
   hides the project: the definition's own configures the session. What is installed is the file on

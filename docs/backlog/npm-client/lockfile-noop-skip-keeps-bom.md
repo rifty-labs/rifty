@@ -11,7 +11,7 @@ code: [packages/npm-client/src/installer-lockfile-reader.ts, packages/npm-client
 ## Context
 
 REV-12 discovery of the UTF-8 BOM decode fix (2026-11-17), outside its Node
-decode scope. `installer.ts:538` → `writeLockfileIfChanged`
+decode scope. `installer.ts:538` → `changedLockfileText`
 (`installer-lockfile-reader.ts:319`): `vfs.readFileText` strips the BOM
 (`memory.ts:19` default `TextDecoder`), so the :328 `current === next` skip
 fires (:330 `sameJsonData` likewise) — returns `false`, no write. Rifty probe (tsx, MemoryVfs,
@@ -28,7 +28,7 @@ to clean lock. Guest consequence (not probed in rifty):
 binds): `lossy-aggregate` — the no-op gate compares decoded text/JSON value,
 on which BOM'd and npm-saved bytes collide.
 Decoder-dependent: a BOM-keeping `readFileText` makes :330 parse throw → rewrite.
-Dedup: `git grep -i 'writeLockfileIfChanged|installer-lockfile-reader|sameJsonData|shrinkwrap|lockfile.*(bom|indent|newline)'`
+Dedup: `git grep -i 'changedLockfileText|installer-lockfile-reader|sameJsonData|shrinkwrap|lockfile.*(bom|indent|newline)'`
 over docs/backlog, traps.md, ADR README §Declined — no match.
 
 ## Question

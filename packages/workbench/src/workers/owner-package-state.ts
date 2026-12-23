@@ -145,7 +145,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
-  /** Projects that opened without their packages; an install that completes takes them out. */
+  /** Projects that opened without their packages; an install that storage kept takes them out. */
   const unrestored = new Set<string>();
   /** Trees the next install replaces, not merges into: cleared at `beforeLink`, kept if it fails. */
   const staleTrees = new Set<string>();
@@ -317,21 +317,18 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           );
           return;
         }
-        const keepTree = command.fallback === 'install';
-        const manifest = optionalFile(options.fsSync, `${command.project.root}/package.json`);
+        if (command.fallback === 'install') {
+          // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
+          staleTrees.add(command.project.root);
+          assertRestorableInputs(options.fsSync, command.project.root);
+          return;
+        }
         prepareProjectInstallTree(options.fsSync, command.project.root, {
-          keepTree,
-          // Text, not bytes: a BOM or a stray byte is the user's. A deleted manifest stays deleted.
-          ...(manifest === null || decodeChunk(manifest) === command.packageJsonText
-            ? {}
-            : { packageJsonText: command.packageJsonText }),
+          packageJsonText: command.packageJsonText,
           currentSlug: command.project.slug,
           ...(execution.claim.priorSlug ? { priorSlug: execution.claim.priorSlug } : {}),
           priorTrustedTree: false,
         });
-        if (!keepTree) return;
-        staleTrees.add(command.project.root);
-        assertRestorableInputs(options.fsSync, command.project.root);
       },
       planSnapshotRestore: async ({ project, snapshot }) => {
         const payload = snapshot.payload as DepSnapshot | undefined;
@@ -386,7 +383,17 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
           prepareEmptyInstall: async () => void staleTrees.add(root),
-          beforeLink: () => {
+          replacesTree: () => staleTrees.has(root),
+          beforeLink: (lockfileChanges) => {
+            // The lock of a completed install is the one user file an open writes, never through a link.
+            if (
+              request.type === 'ensure' &&
+              lockfileChanges &&
+              lstatOrNull(options.fsSync, `${root}/package-lock.json`)?.isSymbolicLink
+            )
+              throw new Error(
+                'package-lock.json is a symbolic link and this install would change it',
+              );
             if (staleTrees.delete(root))
               options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
           },
@@ -483,6 +490,12 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             operationDeps,
             execution,
           );
+          if (request.type === 'terminal-install' && unrestored.has(root)) {
+            // Storage may have refused this very lock; the installer does not rewrite an equal one.
+            const lockPath = `${root}/package-lock.json`;
+            const lock = optionalFile(options.fsSync, lockPath);
+            if (lock !== null) options.fsSync.writeFileSync(lockPath, lock);
+          }
           if (!('status' in installed) || installed.packageJsonText !== null) {
             await finalizePackageInstallFiles({
               root: request.project.root,
