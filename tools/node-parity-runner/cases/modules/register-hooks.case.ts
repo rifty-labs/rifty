@@ -19,7 +19,7 @@ for (const [from, to] of [
  */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: process.env.RH_ONLY ? 1 : 9,
+  expectedPhysicalWorkers: 9,
   cwd: '/project',
   setup: { files },
   code: `
@@ -32,7 +32,7 @@ const run = (args) => new Promise((resolve) => {
   child.on('close', (code) => resolve([code, out]));
 });
 (async () => {
-  const programs = ${process.env.RH_ONLY ?? ''} [['order.cjs'], ['chain.cjs'], ['fresh.cjs'], ['virtual.cjs'], ['meta.mjs'],
+  const programs = [['order.cjs'], ['chain.cjs'], ['fresh.cjs'], ['virtual.cjs'], ['meta.mjs'],
     ['-r', './pre.cjs', 'main.cjs'], ['-r', './pre.cjs', 'main.mjs'], ['-r', './pre.cjs', 'es.js'], ['-r', './ts.cjs', 'main.ts']];
   for (const args of programs) {
     const [code, out] = await run(args);

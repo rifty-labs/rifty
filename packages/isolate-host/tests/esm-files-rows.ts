@@ -13,6 +13,7 @@ import {
 } from '../../../tools/node-parity-runner/cases/modules/esm-tla-declaration-end-programs.ts';
 import {
   MODULE_REGISTER_FILES,
+  REGISTER_HOOKS_FILES,
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
@@ -97,6 +98,12 @@ const UNKNOWN_FOO =
   'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".foo" for /workspace/cli.foo';
 
 export const ESM_ROWS: readonly EsmRow[] = [
+  {
+    name: 'module.registerHooks()',
+    files: REGISTER_HOOKS_FILES,
+    entry: 'main.mjs',
+    compare: 'all',
+  },
   {
     name: 'mjs entry: builtin and relative imports, import.meta',
     files: {

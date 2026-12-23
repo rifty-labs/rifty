@@ -1,1 +1,1 @@
-module.exports='dual require';
+module.exports = 'dual require';

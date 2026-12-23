@@ -1,1 +1,2 @@
-import d from 'dual'; console.log('main', import.meta.main, d);
+import d from 'dual';
+console.log('main', import.meta.main, d);

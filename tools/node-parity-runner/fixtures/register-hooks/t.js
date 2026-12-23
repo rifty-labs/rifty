@@ -1,1 +1,1 @@
-module.exports='t';
+module.exports = 't';

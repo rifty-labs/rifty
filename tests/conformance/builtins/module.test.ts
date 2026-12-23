@@ -14,37 +14,22 @@ function setup(files: Record<string, string>): ReturnType<typeof createModuleLoa
 }
 
 describe('node:module', () => {
-  it('register and registerHooks (Node loader hooks) are named gaps with Node’s function shape', () => {
+  it('register (Node’s hooks thread) is a named gap with Node’s function shape', () => {
     const loader = setup({
       '/app/main.js': `
         const mod = require('node:module');
-        const rows = [];
-        for (const name of ['register', 'registerHooks']) {
-          const fn = mod[name];
-          let code;
-          try { fn('./hooks.mjs'); } catch (e) { code = e.name + ' ' + e.message.split(' (')[0]; }
-          rows.push([name, typeof fn, fn.name, fn.length, mod.Module[name] === fn, code]);
-        }
-        module.exports = rows;
+        const fn = mod.register;
+        let code;
+        try { fn('./hooks.mjs'); } catch (e) { code = e.name + ' ' + e.message.split(' (')[0]; }
+        module.exports = [typeof fn, fn.name, fn.length, mod.Module.register === fn, code];
       `,
     });
     expect(loader.require('./main.js', '/app/entry.js')).toEqual([
-      [
-        'register',
-        'function',
-        'register',
-        1,
-        true,
-        'NotImplementedError Not implemented: module.register',
-      ],
-      [
-        'registerHooks',
-        'function',
-        'registerHooks',
-        1,
-        true,
-        'NotImplementedError Not implemented: module.registerHooks',
-      ],
+      'function',
+      'register',
+      1,
+      true,
+      'NotImplementedError Not implemented: module.register',
     ]);
   });
 
@@ -144,13 +129,7 @@ describe('node:module', () => {
 
   it('the published builtins/module subpath keeps its named exports', async () => {
     const mod = await import('@riftydev/runtime-js/builtins/module');
-    const names = [
-      'enableCompileCache',
-      'flushCompileCache',
-      'getCompileCacheDir',
-      'register',
-      'registerHooks',
-    ];
+    const names = ['enableCompileCache', 'flushCompileCache', 'getCompileCacheDir', 'register'];
     expect(names.map((name) => typeof (mod as Record<string, unknown>)[name])).toEqual(
       names.map(() => 'function'),
     );

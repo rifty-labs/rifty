@@ -1,1 +1,2 @@
-import './e.mjs'; import 'node:fs';
+import './e.mjs';
+import 'node:fs';

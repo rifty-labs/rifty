@@ -1,1 +1,1 @@
-module.exports='dual custom';
+module.exports = 'dual custom';

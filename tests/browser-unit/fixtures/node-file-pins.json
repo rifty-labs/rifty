@@ -1,5 +1,6 @@
 {
   "no-COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
@@ -802,6 +803,7 @@
     }
   },
   "COI": {
+    "register-hooks": "node",
     "entry-facts": "node",
     "entry-facts-extensionless": "node",
     "entry-main-guard": "node",
