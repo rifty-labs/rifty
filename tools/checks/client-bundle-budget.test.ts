@@ -33,13 +33,14 @@ interface Snapshot {
 }
 
 describe('CI client bundle budgets against real packed reports', () => {
-  it('admits cleaned artifacts with at least 50% headroom', () => {
+  it('admits cleaned artifacts, with at least 50% headroom but for generic (held near its size, 2026-12-23)', () => {
     expect(Object.keys(CLIENT_BUNDLE_BUDGETS)).toEqual(['main', 'sw', 'generic', 'toolchain']);
     const { report, boot } = evidence.cleaned;
     expect(() => assertClientBundleBudgets(report, boot)).not.toThrow();
     for (const [name, limits] of Object.entries(CLIENT_BUNDLE_BUDGETS)) {
       const row = report.rows.find((row) => row.name === name);
       expect(row).toBeDefined();
+      if (name === 'generic') continue;
       expect(limits.min).toBeGreaterThanOrEqual((row?.min ?? Number.POSITIVE_INFINITY) * 1.5);
       expect(limits.gzip).toBeGreaterThanOrEqual((row?.gzip ?? Number.POSITIVE_INFINITY) * 1.5);
     }
