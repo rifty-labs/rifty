@@ -35,12 +35,15 @@ creator yields, and its `fs` still needs the creator.
    realm: the root signals, ends and hears the ports of processes the thread spawned.
 6. A host that cannot construct the Worker answers with its error: the thread ends with exit code 1
    and the reason on its stderr, as when the Worker script fails to load.
+7. A thread's launch carries the project's roots, as its host serves physical paths. The dev server's
+   realm is no node entry and maps paths in its own relay, so it configures its threads' roots.
 
 ## Consequences
 
 - Cost, 30 alternated pairs against main (Chromium 148, dev server, load 80–90): constructor
   0.3 → 1.0 ms; time to the first message not separable (median pair −28 ms, quartiles ±500 ms).
-- A thread's `fs` is answered by the owner directly, not relayed by a busy creator.
+- A thread's `fs` is answered by the owner directly, not relayed by a busy creator, and it shares the
+  ESM transform store (ADR-0631): pnpm's threads no longer transform worker.js each.
 - `spawn` children are still nested in their guest parent; a child whose parent is blocked starts its
   threads when the parent yields, like the child itself. ADR-0548 still covers those children.
 - Chromium runs a busy realm up to ~2 s past `terminate()`, wherever it is nested

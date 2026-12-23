@@ -1,2 +1,3 @@
 - `Atomics.wait` on a `worker_threads` Worker returns as in Node: the Worker starts, gets its first messages, reads files and starts Workers of its own while its creator waits. Before, the creator was never woken; `@tailwindcss/oxide` hung on any real source tree.
 - A Worker that an `'exit'` listener terminates stops at once.
+- A `worker_threads` Worker of a program the Workbench starts reuses the session's transform of a large ES module, as its process does: pnpm's threads no longer transform `worker.js` each.

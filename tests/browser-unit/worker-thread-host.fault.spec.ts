@@ -8,6 +8,7 @@ import {
   execLineKeys,
   execLineUntil,
   gotoHarness,
+  sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
 
@@ -57,6 +58,26 @@ if (!isMainThread) {
   }));
 }
 `;
+
+const SERVER = {
+  '/data.txt': 'data',
+  '/print.cjs': "process.stdout.write(require('node:fs').readFileSync('data.txt', 'utf8'));",
+  '/thread.cjs': `const { Worker, parentPort, workerData } = require('node:worker_threads');
+const seen = {
+  file: __filename.slice(process.cwd().length),
+  read: require('node:fs').readFileSync('data.txt', 'utf8'),
+  command: require('node:child_process').execSync('node print.cjs').toString(),
+};
+if (workerData === 'inner') parentPort.postMessage(seen);
+else new Worker('./thread.cjs', { workerData: 'inner' })
+  .on('message', (inner) => parentPort.postMessage({ ...seen, inner }));
+`,
+  '/server.cjs': `const { Worker } = require('node:worker_threads');
+new Worker('./thread.cjs').on('message', (seen) => {
+  require('node:http').createServer((_, res) => res.end(JSON.stringify(seen))).listen(3459);
+});
+`,
+};
 
 const extra = (page: Page, baseline: readonly Worker[]): number =>
   page.workers().filter((worker) => !baseline.includes(worker)).length;
@@ -150,6 +171,44 @@ console.log(found.length, found.filter((name) => /^(p-|mt-)/.test(name)).length,
     // Live Node 24.16.0, same package version (2026-12-23).
     expect(stripVTControlCharacters(run.out).trim()).toBe('65 60 120');
     expect(run.exit, run.out).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// The project's own server runs in a realm that is no `node <file>` child; its threads are the owner's too.
+test("a thread of the project's server reads the project, starts a thread and runs a command", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-thread-of-server',
+    persistence: 'ephemeral',
+    plan: {
+      kind: 'node-server',
+      id: 'scratch',
+      starterId: 'thread-of-server',
+      templateId: 'browser-unit:thread-of-server',
+      files: { '/package.json': '{"name":"thread-of-server","private":true}\n', ...SERVER },
+      firstMaterialization: { kind: 'install' },
+      entryPath: '/server.cjs',
+      port: 3459,
+    },
+  });
+  try {
+    const body = await page.evaluate(async (fixtureUrl) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      const { url } = await fixture.currentProject().run().ready;
+      return await (await fetch(url)).text();
+    }, sealedWorkbenchFixtureUrl);
+    // Node 24.16.0, the same files.
+    expect(JSON.parse(body)).toEqual({
+      file: '/thread.cjs',
+      read: 'data',
+      command: 'data',
+      inner: { file: '/thread.cjs', read: 'data', command: 'data' },
+    });
   } finally {
     await closeOwner(page);
   }
