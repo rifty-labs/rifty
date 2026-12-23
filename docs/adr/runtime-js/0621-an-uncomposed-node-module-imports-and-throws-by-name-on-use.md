@@ -40,14 +40,19 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > realm's, whatever a guest makes `Promise`; `fetchAbsent`'s captured `Promise.reject` gone; made
 > only for those, no closure for the rest). Node's `exec`/`execFile` custom promise has `child`
 > (flag 32, read from its source): the stand-in's promise has a `child` whose read throws by name.
+> Known differences of that `child` (both paths): an accessor, getter only (Node: a data property
+> holding the `ChildProcess`), so a spread, `JSON.stringify` or `Object.assign` from the promise
+> throws by name, a write throws an unnamed `TypeError` in strict code and is dropped in sloppy;
+> `Object.keys`, `'child' in p` as Node's; `util.inspect` prints `[Getter]`, runs nothing.
 > `util.promisify` (rifty's, as Node's): a custom slot is returned, so `promisify(exec)` with
 > `child_process` absent rejects; the generic wrapper calls inside its promise, so a throwing stand-in
 > rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
 > settles (`promisify(vm.measureMemory)`; Node: TypeError, `measureMemory`'s options check). Composed
 > `child_process` on a set without the shell: rifty's `execFile[util.promisify.custom]` takes a
 > launch's `NotImplementedError` (the shell's absence; also rifty's own `uid`/`gid`/`argv0`/
-> `killSignal` gaps, an unknown `killSignal` among them, Node: `TypeError` at the call) as its
-> rejection, its `child` a getter throwing it (Node's always set); argument errors still throw;
+> `killSignal` gaps, options Node refuses at the call among them: an unknown `killSignal`, `uid:
+> 'abc'`) as its rejection, its `child` a getter throwing it (Node's always set); rifty's other
+> argument errors still throw;
 > `promisify(exec)` rejects through the generic wrapper (rifty's `exec` has no custom slot: backlog
 > `runtime-js/child-process-exec-promisify-custom`). Rows: unit `absent-builtins-node.test.ts` (each
 > listed function's promise checked on live Node), `absent-builtins.test.ts`,
@@ -97,7 +102,7 @@ speculative export table, names from the runtime object).
      | `util.promisify` (rifty's): `promisify(gzip)` a function; `exec`/`execFile` give their `[util.promisify.custom]` | equal |
      | `({}) instanceof f` | equal (`false`; TypeError where Node's has no `prototype`) |
      | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError. Node's async function (`worker_threads.postMessageToThread`): an async stand-in (`util.types.isAsyncFunction`, `[[Prototype]]` as Node's), its call a promise rejected by name, as an async function throws; Node's plain function whose call gives a promise: a promise rejected by name (amendment 2026-12-23) |
-     | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node |
+     | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node; Node's call gives a promise: that promise, rejected (amendment 2026-12-23) |
      | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype`; so does a write (Node's function's `prototype` is writable) |
      | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
      | own statics: any other value (`Agent.defaultMaxSockets`, `WebSocket.OPEN`, natives' `arguments`/`caller`) | its read throws `<module>.<member>.<static>` |

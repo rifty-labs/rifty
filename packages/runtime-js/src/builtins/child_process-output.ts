@@ -68,6 +68,8 @@ export function normalizeBufferedExecutionOptions(
     throw nodeRangeError('options.maxBuffer', 'a positive number', maxBuffer);
   }
 
+  // TODO(backlog: runtime-js/child-process-kill-signal-name-validation): an unknown name is
+  // Node's `ERR_UNKNOWN_SIGNAL` at the call; here the gap below.
   const requestedKillSignal = options.killSignal ?? 'SIGTERM';
   if (typeof requestedKillSignal !== 'string' && typeof requestedKillSignal !== 'number') {
     throw nodeTypeError('options.killSignal', 'string or number', requestedKillSignal);
