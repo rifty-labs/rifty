@@ -49,5 +49,8 @@ test('the network goes before a saved project is opened again: the same', async 
   await bootShell(page);
   await page.context().route(FILE, (route) => route.abort());
   await page.reload();
+  await expect(page.locator('.rf-app[data-workspace-owner="workspace"]')).toBeVisible({
+    timeout: 90_000,
+  });
   await gitWorksAndGzipNamesTheFile(page);
 });
