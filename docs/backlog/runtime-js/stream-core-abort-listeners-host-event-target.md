@@ -642,6 +642,22 @@ specs, owner 8c-b), `events-add-abort-listener-throw` (`node-file-parity`). Move
 `events-add-abort-listener-stop-propagation`, `events-once-signal-stop-propagation`,
 `util-aborted-stop-propagation`, `m9` `addAbortSignal` and `readable.map({signal})`.
 
+## `getMaxListeners` on host targets (2026-12-23, cut E1)
+
+Remainder 1's `getMaxListeners` row, measured (Node 24.16.0). Node: 0 for an `AbortSignal`
+(`new AbortController().signal`, `AbortSignal.abort()`, `AbortSignal.timeout()`; stays 0 after
+`defaultMaxListeners` changes); for an `EventTarget`, `defaultMaxListeners` read at construction.
+rifty throws `ERR_INVALID_ARG_TYPE` for both, in-process and on browser hosts (Workbench/SDK row
+`test-events-getmaxlisteners.js` in `packages/isolate-host/tests/node-events-suite.ts`); the isolate
+has Node's own `EventTarget`. After `setMaxListeners(n, t)` both give `n`; rifty writes its events
+realm's `kMaxEventTargetListeners` pair on the host object beside the host's own, and no
+`MaxListenersExceededWarning` follows (Node warns). Declared row:
+`tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts`. undici's
+`getMaxListeners(new AbortController().signal) > 0` probe takes the same branch on both (false).
+A wrapper answering 0 for host signals before Node's function was prototyped (not shipped): it reads
+`getMaxListeners`, `kMaxEventTargetListeners` and the prototype of a non-signal argument before
+Node's code reads them again, so a Proxy argument's traps run twice.
+
 ## Not verified
 
 - the variants inside the Workbench owner and the SDK sandbox (the probe's realms only; `today`

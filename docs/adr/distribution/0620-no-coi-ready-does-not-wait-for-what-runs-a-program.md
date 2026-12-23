@@ -105,3 +105,14 @@ Hazards found on the way:
   a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
   before guest code). Rows `rpc-handlers-rest.test.ts`,
   `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
+- 2026-12-23 (correction to the Hazard above, cut E1): its 22 ms (first head) and the traced end
+  cost were measured under Playwright, which enables the inspector's `Runtime` domain on every
+  worker. Only then does V8 take a detailed stack for an error (≤200 frames, source positions of
+  each, so the top-level frame's whole file: `isolate.cc` `capture_stack_trace_for_uncaught_exceptions_`,
+  set at `Runtime.enable` by `v8-debugger.cc`). With no inspector neither form pays: an `Error`
+  constructed at a 1.18 MB module's top-level frame (base's form) and one made inside a function it
+  calls (head's first end) re-parse 0 of 8 loads, 8 of 8 under Playwright; the COI kernel worker on
+  main, 0 of 8 against 8 of 8. Only a throw whose throw site is the top-level frame re-parses on
+  every browser. The reason stays made at the first end: correct, tested, and it keeps
+  Playwright-measured boot rows free of an inspector artifact; that, not user cost, is its reason.
+  traps `inspector-only-reparse`.
