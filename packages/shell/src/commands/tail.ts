@@ -14,7 +14,6 @@ const OPTIONS: OptionTable = {
   short: 'c:n:fFqs:vz0123456789',
   long: {
     bytes: 'c:',
-    debug: '--debug',
     follow: '-f::',
     lines: 'n:',
     'max-unchanged-stats': '--max-unchanged-stats:',

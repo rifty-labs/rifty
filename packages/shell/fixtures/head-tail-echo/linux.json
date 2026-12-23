@@ -452,10 +452,27 @@
     ],
     [
       "head",
+      ["-c"],
+      1,
+      "",
+      "head: option requires an argument -- 'c'\nTry 'head --help' for more information.\n"
+    ],
+    [
+      "head",
       ["-qc"],
       1,
       "",
       "head: option requires an argument -- 'c'\nTry 'head --help' for more information.\n"
+    ],
+    ["head", ["-n", "-20", "f"], 0, "", ""],
+    ["head", ["-c", "-20", "open"], 0, "", ""],
+    ["head", ["-n", "-5", "-n", "3", "f"], 0, "1\n2\n3\n", ""],
+    [
+      "head",
+      ["--debug", "f"],
+      1,
+      "",
+      "head: unrecognized option '--debug'\nTry 'head --help' for more information.\n"
     ],
     [
       "head",
@@ -938,10 +955,27 @@
     ],
     [
       "tail",
+      ["-c"],
+      1,
+      "",
+      "tail: option requires an argument -- 'c'\nTry 'tail --help' for more information.\n"
+    ],
+    [
+      "tail",
       ["-qc"],
       1,
       "",
       "tail: option requires an argument -- 'c'\nTry 'tail --help' for more information.\n"
+    ],
+    ["tail", ["-n", "-20", "f"], 0, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n", ""],
+    ["tail", ["-c", "-20", "open"], 0, "a\nb\nc", ""],
+    ["tail", ["-n", "-5", "-n", "3", "f"], 0, "13\n14\n15\n", ""],
+    [
+      "tail",
+      ["--debug", "f"],
+      1,
+      "",
+      "tail: unrecognized option '--debug'\nTry 'tail --help' for more information.\n"
     ],
     [
       "tail",

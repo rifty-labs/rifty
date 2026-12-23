@@ -39,7 +39,11 @@ const both = [
   ...words(
     '--lines=3 f|--lines 3 f|--lin=-3 f|--bytes=+3 f|--quiet f open|--silent f open|--verb f',
   ),
-  ...words('--lines=|--bytes|--lines|--ver f|--quiet=1 f|--bogus f|--bogus=1 f|-x f|-qx f|-n|-qc'),
+  ...words(
+    '--lines=|--bytes|--lines|--ver f|--quiet=1 f|--bogus f|--bogus=1 f|-x f|-qx f|-n|-c|-qc',
+  ),
+  // More than the file has, a later count over an earlier one, an option newer than 9.7.
+  ...words('-n -20 f|-c -20 open|-n -5 -n 3 f|--debug f'),
   // The number.
   ...['1k', '1K', '1kB', '1KiB', '1Ki', '1KD', '1b', '1bB', '2B', '1M', '1G', 'K', 'kB', 'b', 'B']
     .concat(['x', '5x', '1.5', '0x3', '--3', '-', '+', '++5', '-+5', '+-5', '1e2', '99999999999'])

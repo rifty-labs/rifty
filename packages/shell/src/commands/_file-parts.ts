@@ -18,10 +18,14 @@ export function parseCount(text: string): number | null {
   return Number(digits) * unit ** (POWERS.indexOf(power.toUpperCase()) + 1);
 }
 
-/** Where each line begins; an unterminated last line is one, the end after a final newline is not. */
-export function lineStarts(data: Uint8Array): number[] {
+/**
+ * Where each line begins; an unterminated last line is one, the end after a final newline is not.
+ * `last`: the index of the last start wanted, the search ends there.
+ */
+export function lineStarts(data: Uint8Array, last = Number.POSITIVE_INFINITY): number[] {
   const starts = data.length === 0 ? [] : [0];
-  for (let i = data.indexOf(NL); i !== -1 && i + 1 < data.length; i = data.indexOf(NL, i + 1)) {
+  let i = data.indexOf(NL);
+  for (; starts.length <= last && i !== -1 && i + 1 < data.length; i = data.indexOf(NL, i + 1)) {
     starts.push(i + 1);
   }
   return starts;

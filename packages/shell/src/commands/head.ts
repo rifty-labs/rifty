@@ -83,7 +83,7 @@ export const head: ShellCommand = async (args, ctx) => {
   }
   const { unit, count, allBut } = opts;
   const part = (data: Uint8Array): Uint8Array => {
-    const starts = unit === 'lines' ? lineStarts(data) : null;
+    const starts = unit === 'lines' ? lineStarts(data, allBut ? undefined : count) : null;
     const total = starts?.length ?? data.length;
     const end = allBut ? Math.max(0, total - count) : count;
     return data.subarray(0, starts ? starts[end] : end);
