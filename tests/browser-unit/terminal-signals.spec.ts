@@ -351,15 +351,18 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
       .soft(lines(alive.out).filter((line) => line.startsWith('parent woke')))
       .toEqual(WAKES.map((name) => `parent woke: ${name}`).sort());
     // The second start listens on the ports of the first.
-    for (const run of ['first', 'second']) {
-      const { out, exit } = await execLineKeys(page, 'node wakes.cjs', steps);
+    for (const [run, over, status] of [
+      ['node wakes.cjs', [], INTERRUPTED],
+      ['node wakes.cjs over', ['over sees null SIGINT'], { code: 0, signal: null }],
+    ] as const) {
+      const { out, exit } = await execLineKeys(page, run, steps);
       expect
         .soft(
           lines(out).filter((line) => line !== 'typed'),
           run,
         )
-        .toEqual([...children, 'parent RD', '^C'].sort());
-      expect.soft(exit, run).toEqual(INTERRUPTED);
+        .toEqual([...children, ...over, 'parent RD', '^C'].sort());
+      expect.soft(exit, run).toEqual(status);
       expect.soft(await readOwnerFile(page, '/scratch/leak.txt'), run).toMatchObject({ ok: false });
       for (const [name, text] of [
         ['logged.txt', 'logged stops\nlogged stopped\n'],

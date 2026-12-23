@@ -5,11 +5,14 @@ const { execSync, fork, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const readline = require('node:readline');
+const { Worker } = require('node:worker_threads');
 const HTTP = 4611;
 const CHILD = 4612;
 const role = process.argv[2];
-if (role === 'leaf') console.log('leaf');
-else if (role === 'logged') {
+if (role === 'leaf') {
+  console.log('leaf');
+  if (process.argv[3]) fs.writeFileSync(process.argv[3], 'leaf');
+} else if (role === 'logged') {
   // Its stdout is a file of the `sh` between, dead as the parent.
   process.on('SIGINT', () => {
     console.log('logged stops');
@@ -39,9 +42,31 @@ else if (role === 'logged') {
       });
     }, 1500);
   });
-  http.createServer((_, res) => res.end('ok')).listen(CHILD, () => process.send('up'));
+  const leaked = (what) => fs.writeFileSync('leak.txt', what);
+  process.on('message', () => leaked('message'));
+  http
+    .createServer(({ url }, res) => {
+      if (url === '/leak') leaked('request');
+      res.end('ok');
+    })
+    .listen(CHILD, () => process.send('up'));
+} else if (role === 'over') {
+  // The dead parent as somebody's child: what it says, how it ended, a pipe its own child writes on.
+  process.on('SIGINT', () => {});
+  const parent = fork(__filename, ['parent'], { stdio: ['inherit', 'pipe', 'inherit', 'ipc'] });
+  parent.stdout.pipe(process.stdout);
+  parent
+    .on('message', (text) => console.log(`over is told ${text}`))
+    .on('exit', (code, signal) => console.log(`over sees ${code} ${signal}`));
 } else {
-  const dead = () => fs.existsSync('dead.txt');
+  // A call that is refused says so too: the other ways out are still to be tried.
+  const dead = () => {
+    try {
+      return fs.existsSync('dead.txt');
+    } catch {
+      return true;
+    }
+  };
   const alive = role === 'alive';
   if (alive) process.on('SIGINT', () => {});
   for (const name of ['dead.txt', 'logged.up', 'leak.txt', 'logged.txt', 'child.txt'])
@@ -54,6 +79,11 @@ else if (role === 'logged') {
     () => spawnSync(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' }),
     () => process.kill(child.pid, 'SIGKILL'),
     () => child.kill('SIGKILL'),
+    () => execSync('node wakes.cjs leaf leak.txt'),
+    () => fetch(`http://localhost:${CHILD}/leak`),
+    () => new Worker("require('node:fs').writeFileSync('leak.txt', 'thread')", { eval: true }),
+    () => child.send('leak'),
+    () => process.send?.('leak'),
     () => process.exit(7),
   ];
   const arm = (name, start) => {

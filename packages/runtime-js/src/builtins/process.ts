@@ -612,7 +612,6 @@ export class NodeProcess extends EventEmitter {
     };
 
     this.disconnect = (): void => {
-      assertGuestAlive();
       if (this.#ipcDisconnected) return;
       try {
         port.postMessage({ kind: 'ipc:disconnect' } satisfies IpcFrame);
