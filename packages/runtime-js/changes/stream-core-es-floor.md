@@ -1,1 +1,0 @@
-- Read `fs` disposable symbols (`mkdtempDisposableSync`, `promises.mkdtempDisposable`, `FileHandle`) through `@riftydev/io` `primordials` instead of bare `Symbol.dispose` / `Symbol.asyncDispose`, preventing string-keyed `"undefined"` members on Chromium 108 while preserving native symbols on engines that have them.

@@ -163,11 +163,37 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+If the bin ends before it listens on `port`, `startBin` rejects at once with
+`SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
+printed, and the message ends with that stderr (a Node API rifty lacks that ended it: its
+`NotImplementedError`, with the same output). A bin that lives on without the port rejects after
+10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+the bin was launched closes the Worker; files a bin wrote before it ended are kept if storage takes
+them within 10 s. Fix the files in
+`sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin` again. A
+bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout and
+`restart`.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
-without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-crypto.wasm`) → `no-cache`, or an
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
+
+A program's first `node:crypto` key, signature, cipher or password hash reads `node-crypto.wasm` (0.7 MB gzipped) from
+beside the Worker's files: Vite's and webpack's builds emit it there. Another bundler: serve
+`@riftydev/runtime-js/node-crypto.wasm` there, or set `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in
+the Worker to its URL. The dev servers of Vite 5 and 7 (8 does) do not serve it beside a pre-bundled Worker;
+name it in the Worker's file (right in the build too):
+
+```js
+import '@riftydev/workbench/no-coi-toolchain-worker';
+import nodeCrypto from '@riftydev/runtime-js/node-crypto.wasm?url';
+globalThis.__RIFTY_NODE_CRYPTO_WASM_URL = new URL(nodeCrypto, location.href).href;
+```
+
+Under a CSP, `connect-src` must allow that URL. A file that is not there
+fails the call by name and URL; hashing needs none of it.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root

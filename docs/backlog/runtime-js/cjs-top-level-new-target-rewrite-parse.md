@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "A CommonJS file using top-level `new.target` loads as in Node whatever words it contains"
 created: 2026-11-23
-why: Node compiles CJS as a function body, where `new.target` is valid; rifty's rewrite passes parse it as a Script and throw ModuleLoadError once the text contains `import`, `Object`, `Function`, `global`, …
+why: Node compiles CJS as a function body, where `new.target` is valid; rifty's rewrite pass parses it as a Script and throws ModuleLoadError once the text contains `import`, `eval` or `Function`
 sources: [PR-421-external-review-round-3]
 code: [packages/runtime-js/src/module-loader/cjs.ts]
 ---
@@ -24,28 +24,28 @@ rifty: `runCode` from `packages/isolate-host/dist` (built 2026-11-23 00:26,
 after HEAD eccbe3a9d). A `.mjs` with top-level `new.target` is a SyntaxError
 in Node (`new.target expression is not allowed here`): ESM is not affected.
 
-Cause (read): two acorn passes over the CJS source, both `sourceType:
-'script'` at top level — `rewriteDynamicImports` (gated by `/\bimport\b/`) and
-`rewriteCjsFunctionConstructorReferences` (gated by
-`functionRoutingAnalysisToken`: `Function`, `constructor`, `globalThis`,
-`global`, `Object`, `Reflect`, `__defineGetter__`/`__defineSetter__`, `eval`,
-`with`); acorn raises on `new.target` outside a function, Node's
+Cause (read): the acorn pass over the CJS source, `sourceType: 'script'` at
+top level — `rewriteCjsSource`, gated by `routingToken` (`Function`, `import`,
+`eval`); acorn raises on `new.target` outside a function, Node's
 `compileFunction` body accepts it. The gate makes the load depend on a word
 in a comment. Whatever the parse catch consults first (at eccbe3a9d
 `cjsSyntaxError`, a V8 function-body compile that accepts `new.target`), the
 ModuleLoadError wrapper is what reaches the guest.
+Row 4 loads since 2026-12-23 (ADR-0641: `Object` no longer starts the pass).
+Same parse, same refusal: `await` read as a top-level name (`var await = 1; f(await)`), and an
+assignment to a call (`f()++`), which V8 accepts and acorn does not; the second also in a
+`new Function` body that holds `eval` or `import`.
 Dedup: no backlog/traps/ADR-declined match for `new.target`; neighbours, not
 duplicates: `module-compile-error-node-syntax-error` (owns the
 `ModuleLoadError SYNTAX_ERROR` wrapper for real syntax errors),
-`function-constructor-exhaustive-metaprogramming-ceiling` (owns the
-`functionRoutingAnalysisToken` gate). Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
+the `Function`-token gate is ADR-0641's. Fault: `sibling-drift` (analysis parse goal ≠ Node's compile
 goal). No compat row.
 
 ## Acceptance
 
 1. Parity case under `tools/node-parity-runner/cases/modules/`: each table row
-   gives Node's stdout/exit; rows 2–4 RED on current main, row 1 a guard (green
-   today). → scenario
+   gives Node's stdout/exit; rows 2–3 RED on current main, rows 1 and 4 guards
+   (green today). → scenario
 
 ## Challenge
 

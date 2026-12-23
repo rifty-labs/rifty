@@ -552,6 +552,7 @@ export interface SpawnWorkerChildOptions {
   /** `node -e/-p`: an eval launch; `args` are then the script arguments. */
   readonly eval?: {
     readonly source: string;
+    readonly fromStdin?: true;
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };

@@ -1,1 +1,0 @@
-- Each worker entry lists the Node builtins it carries in one `registerBuiltins([…])` call. Every realm keeps the same modules in the same order (ADR-0616).

@@ -40,8 +40,11 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling; copy one complete package build and do not serve unhashed `quickjs.wasm`
-with `Cache-Control: immutable` (revalidate or version the asset directory path).
+sibling, and every worker its unhashed `node-crypto.wasm` sibling, read by a
+program's first `node:crypto` key, signature, cipher or password hash (0.7 MB gzipped; a call without it
+fails naming its URL). Copy one complete package build and do not serve these
+unhashed files with `Cache-Control: immutable` (revalidate or version the asset
+directory path).
 No host Worker/SW bundling or builtin aliases.
 
 Serve JS as JavaScript and WASM as `application/wasm`, from a secure context.
@@ -68,7 +71,11 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). In the rifty source repository (not inside the npm tarball),
+(ADR-0352). `node-crypto.wasm` needs a step only where your bundler does not emit
+`new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the dev servers of
+Vite 5 and 7 do not for a pre-bundled worker): serve
+`@riftydev/runtime-js/node-crypto.wasm` beside the emitted worker files, or set
+`globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in the worker to its URL (ADR-0630). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`, and
 `apps/playground/build/workbench-workers-plugin.ts` are the source examples
@@ -256,34 +263,28 @@ npm install -g pnpm@11.5.2
 You can now type `pnpm add express`. The global install and project dependencies
 survive closing and reopening the project.
 
-pnpm 11.29.1 (`latest-11`) installs the same way (`npm install -g pnpm@11.29.1`) and
-runs `pnpm add express`.
+Package commands run through pnpm’s default `#!/bin/sh` launchers, no setting needed. For
+example, with semver 7.8.4 installed, a package script containing `semver 1.2.3`,
+`pnpm exec semver 1.2.3`, `./node_modules/.bin/semver 1.2.3`, `pnpm dlx semver 1.2.3` and
+`pnpx semver 1.2.3` all print `1.2.3`.
 
-**Package commands need one setting.** pnpm’s default `.bin` launchers are
-`#!/bin/sh` scripts, and the shell does not run script files yet. Without the
-setting below, `pnpm run <script>` calling a package command,
-`pnpm exec <package command>` and a direct `./node_modules/.bin/<name>` exit 1
-today. Before installing project dependencies, put this in
-`pnpm-workspace.yaml`.
+**Prefer 11.5.2 to 11.29.1 (`latest-11`).** 11.29.1 installs the same way and runs
+`pnpm add express`, but:
 
-```yaml
-preferSymlinkedExecutables: true
-```
-
-pnpm then links Node executables directly. For example, with semver 7.8.4
-installed, both a package script containing `semver 1.2.3` and
-`pnpm exec semver 1.2.3` print `1.2.3`
-([terminal test](../../tests/browser-unit/pnpm-terminal.spec.ts)).
-Keep this setting until the shell runs `#!/bin/sh` files
-([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
-It does not enable shell scripts themselves.
-
-`pnpm dlx` and `pnpx` exit 1 today with or without the setting. They install
-into their own cache project, which still gets `#!/bin/sh` launchers when the
-setting is in the project's `pnpm-workspace.yaml`.
+- `pnpm run <script>` exits 1 for every script: pnpm puts a `trap` command before it
+  ([shell builtins](../../docs/backlog/shell/missing-posix-builtins.md)).
+- Its launchers use shell syntax rifty does not run yet
+  ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)), so `pnpm exec`,
+  a direct `./node_modules/.bin/<name>`, `pnpm dlx` and `pnpx` exit 1.
+  `preferSymlinkedExecutables: true` in `pnpm-workspace.yaml`, set before installing
+  dependencies, fixes the first two only.
 
 Other limits:
 
+- A package command whose `#!` line passes options to Node
+  (`#!/usr/bin/env -S node --no-warnings`) does not run, with or without
+  `preferSymlinkedExecutables`
+  ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
 - pnpm copies files that Node hard-links from its store
   ([hard links](../../docs/backlog/runtime-js/fs-hard-links.md)). Contents match.
 - `pnpm approve-builds` exits 1: interactive prompts are not supported yet.

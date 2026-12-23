@@ -68,6 +68,13 @@ export function markSharedRealm(): void {
   sync();
 }
 
+/** The realm's last program starts (a no-COI resident bin): its loop drains as a realm's own. */
+export function forgetSharedRealm(): void {
+  if (!state.shared) return;
+  state.shared = false;
+  sync();
+}
+
 /** No top-level await markers here: no run reports an unsettled entry (ADR-0594 §7). */
 export function isSharedRealm(): boolean {
   return state.shared;

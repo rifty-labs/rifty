@@ -1,1 +1,0 @@
-- The guest keeps Node’s generated stream core alone. The host-only child pipe binding follows the existing child process ceiling (ADR-0557).

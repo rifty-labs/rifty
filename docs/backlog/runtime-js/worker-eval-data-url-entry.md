@@ -18,12 +18,14 @@ match Node. A CommonJS `{ eval: true }` source runs as Node's `[worker eval]`. T
 
 - `new Worker(source, { eval: true })` with ES module syntax emits
   `NotImplementedError('worker_threads.Worker.eval.module')` and exits 1; TypeScript source
-  stops at `runtime-js.node-eval-typescript-context`. The same two contexts `node -e` lacks
-  (`runtime-js/node-cli-esm-eval-context`, `runtime-js/node-cli-typescript-eval-context`).
+  stops at `runtime-js.node-eval-typescript-context`, as `node -e` does
+  (`runtime-js/node-cli-typescript-eval-context`). `node -e` runs ES module source on the browser
+  hosts since 2026-12-23 (`importNodeEvalModule`): the way for a Worker too.
 - Without a realm of its own (no SharedArrayBuffer or no kernel Worker) the constructor throws
   `NotImplementedError('worker_threads.Worker.eval.same-realm')`.
-- Silent: `import()` built by `new Function` or a nested `eval` in the source goes to the host's loader; a
-  `var` of a `'use strict'` source is no global property (Node runs a script, rifty an indirect `eval`).
+- `import()` built by `new Function` rejects with `module-loader.function-constructor-passed` (ADR-0641), in
+  text an indirect `eval` compiles with the browser's error (`runtime-js/eval-text-import`).
+- Silent: a `var` of a `'use strict'` source is no global property (Node runs a script, rifty an indirect `eval`).
 - `new Worker(new URL('data:...'))` is accepted and allocates a thread like Node,
   then emits `NotImplementedError('worker_threads.Worker.data-url')` and exits 1.
 

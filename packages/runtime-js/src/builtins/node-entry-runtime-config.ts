@@ -50,6 +50,8 @@ export interface NodeEntryProgramLaunch {
 export interface NodeEntryEvalLaunch {
   readonly kind: 'eval';
   readonly source: string;
+  /** The program is what the child's stdin delivers; `source` is ''. */
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly execArgv: readonly string[];
   readonly remoteFs: boolean;
@@ -403,6 +405,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       [
         'kind',
         'source',
+        'fromStdin',
         'print',
         'execArgv',
         'remoteFs',
@@ -415,6 +418,10 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       'node-entry bootstrap eval launch',
     );
     const source = stringOwnField(record, 'source', 'node-entry bootstrap launch');
+    const fromStdin = optionalOwnField(record, 'fromStdin');
+    if (fromStdin !== undefined && (fromStdin !== true || source !== '')) {
+      throw new TypeError("node-entry bootstrap launch.fromStdin must be true, with source ''");
+    }
     const print = booleanOwnField(record, 'print', 'node-entry bootstrap launch');
     const execArgv = stringArrayOwnField(record, 'execArgv', 'node-entry bootstrap launch');
     const remoteFs = booleanOwnField(record, 'remoteFs', 'node-entry bootstrap launch');
@@ -426,6 +433,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     return Object.freeze({
       kind: 'eval',
       source,
+      ...(fromStdin === undefined ? {} : { fromStdin }),
       print,
       execArgv,
       remoteFs,

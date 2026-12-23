@@ -1,1 +1,0 @@
-- ES module transforms copy source spans and track newlines in one pass, avoiding per-character string concatenation and a separate line index (#785). Generated code and line maps are unchanged.

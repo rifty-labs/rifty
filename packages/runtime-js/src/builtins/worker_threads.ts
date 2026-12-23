@@ -25,6 +25,7 @@ import {
   markAsUntransferable,
 } from '../internal/clone-marks.ts';
 import { kernelWorkers } from '../internal/group-hooks.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeMessageChannel } from '../internal/message-port-ref.ts';
 import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
@@ -264,7 +265,7 @@ export class Worker extends EventEmitter {
           create(syncMirror(), dirname(script)).import(script, script),
         );
       } else {
-        const fn = new Function(
+        const fn = new HostFunction(
           'parentPort',
           'workerData',
           `${source}\n//# sourceURL=${script}`,

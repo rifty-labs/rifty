@@ -1,2 +1,0 @@
-- Terminal command discovery and completion include files on PATH, including linked CLIs.
-- `which` respects inline PATH assignments. In original npm mode, `#!/usr/bin/env npx` searches PATH for the npx executable.

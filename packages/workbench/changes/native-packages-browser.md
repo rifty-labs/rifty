@@ -1,1 +1,0 @@
-- COI Workbench loads same-version Rollup and Lightning CSS Wasm bindings on demand for original npm trees. Configure registryOrigin and registryUrl. Verified bindings persist outside the project.
