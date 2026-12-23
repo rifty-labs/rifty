@@ -324,10 +324,12 @@ const SORT = 'const a = Array.from({ length: 5e6 }, () => Math.random()); a.sort
 /** The consumer spins this much of its own CPU to see whether a worker still computes (ms). */
 const SPIN = 300;
 /**
- * The same, to see that it still computes after its timeout result: short, since its worker ends
- * `STUCK_GRACE_MS` (1 s) after that result — on a consumer given ≥ 10 % of a CPU, inside it.
+ * CPU seconds a worker still computing after its timeout result burns, waited for as an event
+ * (bounded by `SPIN`): its reading is this much whatever CPU share it gets beside the consumer —
+ * a window of the consumer's CPU read the worker's share instead (#996: 5 ticks on a contended
+ * runner, on the threshold). Short, since its worker ends `STUCK_GRACE_MS` (1 s) after that result.
  */
-const SPIN_STILL = 100;
+const STILL = 0.1;
 
 describe('the isolate of a run ends with it', () => {
   carrier(
@@ -962,14 +964,14 @@ describe('external review round 1 (manager 2026-11-23)', () => {
       const r = await sb.exec('s.js', { timeoutMs: 4000 });
       const pid = children()[0];
       // Its worker burns on after the result (the isolate still sorts), and nothing once destroy() resolves.
-      const after = burnedBeside(pid, ${SPIN_STILL});
+      const after = burnedBeside(pid, ${SPIN}, ${STILL});
       await sb.destroy();
       out({ termination: r.termination, after, destroyed: burnedBeside(pid, ${SPIN}) });`,
         { timeoutMs: 110_000 },
       );
       const { after, destroyed, ...rest } = value as { after: number; destroyed: number };
       expect(rest).toEqual({ termination: 'timeout' });
-      expect(after).toBeGreaterThan(SPIN_STILL / 1000 / 2);
+      expect(after).toBeGreaterThan(STILL / 2);
       expect(destroyed).toBeLessThan(SPIN / 1000 / 4);
     },
     120_000,
