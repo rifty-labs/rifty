@@ -21,7 +21,8 @@ import {
   runNodeEntry,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
-import { type FsSync, NotImplementedError as VfsNotImplementedError } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { NotImplementedError as VfsNotImplementedError } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 
 // The host's: Node's globals replace the realm's timers when they install, and those stop with the
