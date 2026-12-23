@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { quartiles, readSeries, renderPairs, valuesOf } from './no-coi-build-pairs.mjs';
+import { PLAN, quartiles, readSeries, renderPairs, valuesOf } from './no-coi-build-pairs.mjs';
 
 const HASHES = { before: { base: 'a', head: 'b' } };
 const ended = (after: Record<string, string>) => ({ ...HASHES, after });
@@ -17,6 +17,7 @@ const times = (count: number, ratio: number) => Array.from({ length: count }, ()
 
 describe('boot pairs reading', () => {
   it('a side is the median of its runs', () => {
+    expect(PLAN.runsPerSide).toBe(5);
     expect(
       valuesOf({ base: [9, 1, 5, 3, 7], head: [2, 2, 2, 2, 100], base2: [1, 2, 3, 4, 5] }),
     ).toEqual({ base: 5, head: 2, base2: 3 });

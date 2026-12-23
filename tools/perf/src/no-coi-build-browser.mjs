@@ -190,6 +190,8 @@ export async function launchUninspected() {
       `--user-data-dir=${profileDir}`,
       '--no-first-run',
       '--no-default-browser-check',
+      // Chromium's test-only field trials, on by default in Chrome for Testing, not in Chrome.
+      '--disable-field-trial-config',
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
