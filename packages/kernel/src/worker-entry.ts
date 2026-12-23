@@ -61,6 +61,7 @@ import {
   publishKernelSyncApi,
   readKernelSyncApi,
 } from './shared-globals.ts';
+import { processOutput } from './thread-output-rpc.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
   type WorkerOutputState,
@@ -257,6 +258,9 @@ function publishProcessSpec(
     stdio: {
       stdout: bindWorkerStdioOutput(spec.stdio.stdout, spec.outputState, 'stdout', spec.stdio.ipc),
       stderr: bindWorkerStdioOutput(spec.stdio.stderr, spec.outputState, 'stderr', spec.stdio.ipc),
+      ...(spec.hostControl === undefined
+        ? {}
+        : { processOutput: processOutput(readKernelSyncApi()!) }),
       stdin: spec.stdio.stdin,
       ...(spec.stdinMode === 'pull' ? { input: workerInputReader(readKernelSyncApi()!) } : {}),
       ipc: spec.stdio.ipc,

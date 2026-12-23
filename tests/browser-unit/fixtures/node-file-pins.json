@@ -1587,6 +1587,13 @@
     "worker-threads-exit-while-workers-start": "node",
     "worker-threads-exit-beside-spinning-worker": "node",
     "worker-threads-child-of-a-thread": "node",
+    "worker-thread-fd-write-while-creator-ends": "node",
+    "worker-thread-fd-writeSync-while-creator-ends": "node",
+    "worker-thread-fd-write-while-creator-ends-exit": "node",
+    "worker-thread-fd-writeSync-while-creator-ends-throw": "node",
+    "worker-thread-fd-order-with-main-thread": "node",
+    "worker-thread-fd-past-captured-streams": "node",
+    "worker-thread-fd-wasi-past-captured-streams": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
     "worker-threads-terminate-in-exit-listener-uncaught": {

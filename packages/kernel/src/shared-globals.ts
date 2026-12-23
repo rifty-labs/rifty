@@ -58,10 +58,17 @@ export interface KernelStdioInputReader {
   close(): void;
 }
 
+export interface KernelProcessOutput {
+  readonly stdout: KernelStdioOutputWriter;
+  readonly stderr: KernelStdioOutputWriter;
+}
+
 export interface KernelProcessStdioPorts {
   readonly input?: KernelStdioInputReader;
   readonly stdout: KernelStdioOutputWriter;
   readonly stderr: KernelStdioOutputWriter;
+  /** A hosted thread's: fd 1/2 of its process, where `stdout`/`stderr` are the thread's own streams. */
+  readonly processOutput?: KernelProcessOutput;
   readonly stdin: MessagePort;
   readonly ipc: MessagePort;
 }

@@ -31,7 +31,8 @@ export interface WorkerStdioOutputReceiverEvents {
 }
 
 export interface WorkerStdioOutputReceiver {
-  committedPrefix(): Promise<void>;
+  /** What the child has committed so far is projected; `then` runs in that same step. */
+  committedPrefix(then?: () => void): Promise<void>;
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
   cut(targets: unknown): void;
@@ -478,16 +479,17 @@ export function bindWorkerStdioOutputReceiver(
   let lastWitness: WorkerStdioOutputName | null = null;
   let witnessTotal = 0;
   let nextOrder = 0;
-  // One outstanding request on this Worker's ring. A blocked writer has no active admission.
-  let prefix: { end: number; resolve(): void; reject(error: Error): void } | undefined;
+  // Waiting for a committed prefix, in order: counts only grow. A blocked writer has no active admission.
+  let prefixes: { end: number; reached(): void; reject(error: Error): void }[] = [];
   let projecting = false;
   let controlSealSeen = false;
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
   const clearBuffered = (): void => {
-    prefix?.reject(new Error('Worker output closed before inherited spawn'));
-    prefix = undefined;
+    const waiting = prefixes;
+    prefixes = [];
+    for (const { reject } of waiting) reject(new Error('Worker output closed before its prefix'));
     raw.stdout.length = 0;
     raw.stderr.length = 0;
     witnesses.length = 0;
@@ -536,10 +538,7 @@ export function bindWorkerStdioOutputReceiver(
         paired[stream] = streamOrder + 1;
         nextOrder++;
         events.onChunk(stream, bytes);
-        if (prefix && nextOrder >= prefix.end) {
-          prefix.resolve();
-          prefix = undefined;
-        }
+        while (prefixes[0] && nextOrder >= prefixes[0].end) prefixes.shift()?.reached();
       }
     } finally {
       projecting = false;
@@ -593,14 +592,20 @@ export function bindWorkerStdioOutputReceiver(
   }
 
   return {
-    async committedPrefix() {
-      if (phase !== 'open' || prefix)
-        throw new Error('Worker output unavailable for inherited spawn');
+    async committedPrefix(then) {
+      if (phase !== 'open') throw new Error('Worker output is closed');
       const { stdout, stderr } = snapshotTargets(stateAccess(state));
       const end = stdout + stderr;
-      if (nextOrder >= end) return;
+      if (nextOrder >= end) {
+        then?.();
+        return;
+      }
       return new Promise<void>((resolve, reject) => {
-        prefix = { end, resolve, reject };
+        const reached = (): void => {
+          then?.();
+          resolve();
+        };
+        prefixes.push({ end, reached, reject });
       });
     },
     acceptOrderFrame(frame) {

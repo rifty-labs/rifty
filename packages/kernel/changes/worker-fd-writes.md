@@ -1,0 +1,1 @@
+- A hosted `worker_threads` Worker writes its process's stdout and stderr through the realm that serves it, behind what the process has already written. New on `KernelProcessStdioPorts`: `processOutput`.
