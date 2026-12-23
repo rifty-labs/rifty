@@ -8,7 +8,14 @@ const semver = createRequire(
 )('semver');
 const base = process.argv[2];
 const sets = JSON.parse(readFileSync(new URL('./sets.json', import.meta.url), 'utf8'));
-const FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies', 'os', 'cpu'];
+const FIELDS = [
+  'dependencies',
+  'optionalDependencies',
+  'peerDependencies',
+  'peerDependenciesMeta',
+  'os',
+  'cpu',
+];
 const loading = new Map();
 const kept = new Map();
 

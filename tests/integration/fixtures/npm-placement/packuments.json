@@ -224,6 +224,10 @@
         "class-validator": ">=0.13.2",
         "reflect-metadata": "^0.1.12 || ^0.2.0",
         "class-transformer": ">=0.4.1"
+      },
+      "peerDependenciesMeta": {
+        "class-validator": { "optional": true },
+        "class-transformer": { "optional": true }
       }
     }
   },
@@ -243,6 +247,11 @@
         "@nestjs/websockets": "^11.0.0",
         "@nestjs/microservices": "^11.0.0",
         "@nestjs/platform-express": "^11.0.0"
+      },
+      "peerDependenciesMeta": {
+        "@nestjs/websockets": { "optional": true },
+        "@nestjs/microservices": { "optional": true },
+        "@nestjs/platform-express": { "optional": true }
       }
     }
   },
@@ -367,6 +376,10 @@
         "tsrs": ">=7.1.0-beta.tsrs2",
         "typescript": ">=4.8.4 <6.1.0",
         "@typescript/native": "npm:typescript@>=7.1.0-dev.20261009.1 || >=7.1.0-beta <7.1.0-dev"
+      },
+      "peerDependenciesMeta": {
+        "tsrs": { "optional": true },
+        "@typescript/native": { "optional": true }
       }
     }
   },
@@ -615,7 +628,10 @@
   },
   "debug": {
     "3.2.7": { "dependencies": { "ms": "^2.1.1" } },
-    "4.4.3": { "dependencies": { "ms": "^2.1.3" } }
+    "4.4.3": {
+      "dependencies": { "ms": "^2.1.3" },
+      "peerDependenciesMeta": { "supports-color": { "optional": true } }
+    }
   },
   "deep-is": { "0.1.4": {} },
   "define-data-property": {
@@ -851,7 +867,8 @@
         "@humanwhocodes/module-importer": "^1.0.1",
         "json-stable-stringify-without-jsonify": "^1.0.1"
       },
-      "peerDependencies": { "jiti": "*" }
+      "peerDependencies": { "jiti": "*" },
+      "peerDependenciesMeta": { "jiti": { "optional": true } }
     }
   },
   "eslint-config-next": {
@@ -867,7 +884,8 @@
         "eslint-import-resolver-node": "^0.3.6",
         "eslint-import-resolver-typescript": "^3.5.2"
       },
-      "peerDependencies": { "eslint": ">=9.0.0", "typescript": ">=4.8.4 <6.1.0" }
+      "peerDependencies": { "eslint": ">=9.0.0", "typescript": ">=4.8.4 <6.1.0" },
+      "peerDependenciesMeta": { "typescript": { "optional": true } }
     }
   },
   "eslint-import-resolver-node": {
@@ -890,10 +908,19 @@
         "eslint": "*",
         "eslint-plugin-import": "*",
         "eslint-plugin-import-x": "*"
+      },
+      "peerDependenciesMeta": {
+        "eslint-plugin-import": { "optional": true },
+        "eslint-plugin-import-x": { "optional": true }
       }
     }
   },
-  "eslint-module-utils": { "2.14.0": { "dependencies": { "debug": "^3.2.7" } } },
+  "eslint-module-utils": {
+    "2.14.0": {
+      "dependencies": { "debug": "^3.2.7" },
+      "peerDependenciesMeta": { "eslint": { "optional": true } }
+    }
+  },
   "eslint-plugin-import": {
     "2.32.0": {
       "dependencies": {
@@ -1049,7 +1076,12 @@
   "fast-levenshtein": { "2.0.6": {} },
   "fast-safe-stringify": { "2.1.1": {} },
   "fastq": { "1.20.5": { "dependencies": { "reusify": "^1.0.4" } } },
-  "fdir": { "6.5.0": { "peerDependencies": { "picomatch": "^3 || ^4" } } },
+  "fdir": {
+    "6.5.0": {
+      "peerDependencies": { "picomatch": "^3 || ^4" },
+      "peerDependenciesMeta": { "picomatch": { "optional": true } }
+    }
+  },
   "file-entry-cache": {
     "6.0.1": { "dependencies": { "flat-cache": "^3.0.4" } },
     "8.0.0": { "dependencies": { "flat-cache": "^4.0.0" } }

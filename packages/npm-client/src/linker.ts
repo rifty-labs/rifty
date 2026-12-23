@@ -360,6 +360,8 @@ export interface LockfileEntry {
    * tooling (readers ignore unknown fields).
    */
   peerDependencies?: Record<string, string>;
+  /** Without it npm takes every peer above as required, and `npm ci` refuses the lock. */
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   /** Exact built-in recipe attested by `lockfile.rifty.shadowSubstitutions`. */
   riftyShadowRecipe?: string;
 }
@@ -369,6 +371,7 @@ type LockfilePackage = ResolvedPackage & {
   resolved?: string;
   integrity?: string;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
   optionalDependencies?: Record<string, string>;
   cpu?: string[];
   os?: string[];
@@ -450,6 +453,7 @@ function buildPreparedLockfile(
     }
     if (p.peerDependencies && Object.keys(p.peerDependencies).length > 0) {
       entry.peerDependencies = p.peerDependencies;
+      if (p.peerDependenciesMeta) entry.peerDependenciesMeta = p.peerDependenciesMeta;
     }
     if (p.cpu !== undefined) entry.cpu = p.cpu;
     if (p.os !== undefined) entry.os = p.os;

@@ -113,28 +113,32 @@ afterAll(async () => {
 const manifest = (dependencies: Dependencies) =>
   JSON.stringify({ name: 'app', version: '1.0.0', dependencies });
 
+function runNpm(cwd: string, command: 'install' | 'ci'): Promise<void> {
+  const env = {
+    PATH: process.env.PATH,
+    HOME: scratch,
+    npm_config_registry: origin,
+    npm_config_cache: join(cwd, '.cache'),
+    npm_config_update_notifier: 'false',
+  };
+  return new Promise((resolve, reject) => {
+    execFile(
+      'npm',
+      [command, '--no-audit', '--no-fund'],
+      { cwd, env, timeout: 30_000 },
+      (error, stdout, stderr) =>
+        error ? reject(new Error(`${stdout}${stderr}`, { cause: error })) : resolve(),
+    );
+  });
+}
+
 /** The host npm's lock after each step of one project. */
 async function npm(steps: readonly Dependencies[]): Promise<{ text: string; tree: Tree }[]> {
   const cwd = await mkdtemp(join(scratch, 'npm-'));
   const locks: { text: string; tree: Tree }[] = [];
   for (const dependencies of steps) {
     await writeFile(join(cwd, 'package.json'), manifest(dependencies));
-    await new Promise<void>((resolve, reject) => {
-      const env = {
-        PATH: process.env.PATH,
-        HOME: scratch,
-        npm_config_registry: origin,
-        npm_config_cache: join(cwd, '.cache'),
-        npm_config_update_notifier: 'false',
-      };
-      execFile(
-        'npm',
-        ['install', '--no-audit', '--no-fund'],
-        { cwd, env, timeout: 30_000 },
-        (error, stdout, stderr) =>
-          error ? reject(new Error(`${stdout}${stderr}`, { cause: error })) : resolve(),
-      );
-    });
+    await runNpm(cwd, 'install');
     const text = await readFile(join(cwd, 'package-lock.json'), 'utf8');
     const { '': _root, ...tree } = JSON.parse(text).packages;
     locks.push({ text, tree });
@@ -245,6 +249,20 @@ describe('recorded sets', () => {
       }
     });
   }
+
+  it("the host's `npm ci` accepts the lock written for NestJS 11", ROW, async () => {
+    const [step] = SETS['NestJS 11']!;
+    const app = await project();
+    const tree = await app.install(step!);
+    const cwd = await mkdtemp(join(scratch, 'ci-'));
+    for (const file of ['package.json', 'package-lock.json'])
+      await writeFile(join(cwd, file), await app.vfs.readFileText(`/project/${file}`));
+    await runNpm(cwd, 'ci');
+    const { packages } = JSON.parse(
+      await readFile(join(cwd, 'node_modules/.package-lock.json'), 'utf8'),
+    );
+    expect(versions(packages)).toEqual(versions(tree));
+  });
 
   it('installing again repairs the NestJS tree an earlier rifty left', ROW, async () => {
     const [step] = SETS['NestJS 11']!;
