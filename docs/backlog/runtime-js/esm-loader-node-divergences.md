@@ -41,6 +41,12 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
 - `c.js` loaded as CommonJS, rewritten as an ES module, `delete require.cache[c]`: a second `require`
   answers the first exports, Node the new module (PR #1059 review r3).
+- `require` inside a CommonJS `.ts` that `import` loaded asks a registered `.ts` hook (so ts-node lowers an
+  `enum` there); in Node that file has no `require.extensions` and its `.ts` are stripped (PR #1208 review).
+- a CommonJS file rewritten between `import`'s link and its evaluation runs the new text; Node the text it
+  linked (PR #1208 review).
+- `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
+  `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
@@ -52,6 +58,13 @@ Loud (throws where Node loads, or Node's error under another text):
   `[1]` → `TypeError: Cannot read properties of undefined (reading 'map')`. The declaration, its
   `;` included, is replaced by nothing (`esm-declaration-plan.ts` `handleImportDeclaration`), so
   its two neighbours join.
+- a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
+  itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
+  `require.cache`. `.js` and `.ts` alike (PR #1208 review).
+- a second `import()` of a `.ts` rewritten meanwhile to a text the stripper refuses: its `SyntaxError`; Node the
+  module it has (PR #1208 review).
+- an `import` miss a registered hook's extension would find has no `Did you mean to import "./x.ts"?` line
+  (PR #1208 review).
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
 - `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `ERR_MODULE_NOT_FOUND`;

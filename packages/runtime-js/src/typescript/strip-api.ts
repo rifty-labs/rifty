@@ -5,7 +5,8 @@ import { invalidArgType, invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { processTypeScript } from './strip.ts';
 
-let warned = false;
+/** Once a program; without cross-origin isolation programs share this module. */
+const warned = new WeakSet<object>();
 
 export function stripTypeScriptTypes(
   code: string,
@@ -15,9 +16,10 @@ export function stripTypeScriptTypes(
     readonly sourceUrl?: string;
   } = {},
 ): string {
-  if (!warned) {
-    warned = true;
-    (publicNodeProcess() as { emitWarning(text: string, type: string): void }).emitWarning(
+  const process = publicNodeProcess() as { emitWarning(text: string, type: string): void };
+  if (!warned.has(process)) {
+    warned.add(process);
+    process.emitWarning(
       'stripTypeScriptTypes is an experimental feature and might change at any time',
       'ExperimentalWarning',
     );

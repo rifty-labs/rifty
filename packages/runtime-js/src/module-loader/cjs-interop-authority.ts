@@ -104,7 +104,8 @@ export function createCjsInteropAuthority(options: {
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
       const child = resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      if (child.kind !== 'cjs' && child.kind !== 'esm') continue;
+      // Node's lexer reads a `.ts` as written, whatever its format.
+      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
     return node;

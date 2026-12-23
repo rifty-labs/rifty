@@ -18,6 +18,7 @@ const c: ParityCase = {
       'mixed.mjs': "import d, { n } from './mixed.ts'; export { d, n };\n",
       'no-default.ts': "export const q: number = 4;\nthrow new Error('body');\n",
       'no-default.mjs': "import d from './no-default.ts'; console.log('ran', d);\n",
+      'twice.ts': 'exports.t = 1 as number;\n',
       'm/package.json': '{ "type": "module" }',
       'm/a.ts': 'enum Color { Red = 7 }\nmodule.exports = Color.Red as number;\n',
       'm/b.ts': 'export const b: number = 2;\n',
@@ -74,6 +75,12 @@ for (const [text, format] of [
   delete require.extensions['.ts'];
   delete require.cache[require.resolve('./b.ts')];
   show('hook gone', () => require('./b.ts'));
+  // A hook registered after the file was loaded: \`import\` takes the module \`require.cache\` has now.
+  show('before the hook', () => require('./twice.ts').t);
+  delete require.cache[require.resolve('./twice.ts')];
+  require.extensions['.ts'] = (module) => { module.exports = { t: 2 }; };
+  show('after it', () => require('./twice.ts').t);
+  await import('./twice.ts').then((m) => console.log('import after it', m.t, m.default === require('./twice.ts')));
   console.log(JSON.stringify(seen));
 })();
 `,

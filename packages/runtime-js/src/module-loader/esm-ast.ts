@@ -47,8 +47,6 @@ export const RUNTIME_OBJECT_BINDING = '__riftyObject';
 export interface TransformResult {
   /** The rewritten body (no `async () =>` wrapper — caller adds that). */
   readonly body: string;
-  /** 1-based body-line -> 1-based pre-rewrite source line. `0` means generated code. */
-  readonly lineMap: readonly number[];
   /** Every static import / re-export specifier — preloaded by the caller. */
   readonly staticImports: readonly string[];
   /** True when module evaluation itself can suspend (nested functions excluded). */
@@ -143,10 +141,9 @@ export function transformEsm(
       : [];
   // At an equal range the declaration plan's wrap is outermost, then guard wraps.
   const applied = applyEdits(source, [declarationPlan.edits, extraEdits, references, awaitSites]);
-  const body = `${helpers.rebuildExports}();\n${applied.body}`;
+  const body = `${helpers.rebuildExports}();\n${applied}`;
   return {
     body,
-    lineMap: [0, ...applied.lineMap],
     staticImports: declarationPlan.staticImports,
     hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
     linkedExports: declarationPlan.linkedExports,

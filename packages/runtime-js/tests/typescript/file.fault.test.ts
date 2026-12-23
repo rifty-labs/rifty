@@ -84,4 +84,35 @@ describe('amaro.wasm', () => {
       expect(strip('let a: number;')).toBe(native.stripTypeScriptTypes('let a: number;'));
     },
   );
+
+  // Node's process ends with its broken module; without cross-origin isolation programs share a realm.
+  it('a text the module breaks down on fails alone: the next program strips again', async () => {
+    put(readFileSync(FILE));
+    const deep = `let a: ${'['.repeat(20_000)}1${']'.repeat(20_000)};`;
+    vfs.writeFileSync('/app/deep.ts', deep);
+    expect(() => load('./deep.ts')).toThrow();
+    expect(load('./a.ts').a).toBe(2);
+  });
+
+  it('every program gets the ExperimentalWarning of `stripTypeScriptTypes` once', async () => {
+    put(readFileSync(FILE));
+    const { publicNodeProcess } = await import('../../src/builtins/process-public.ts');
+    const { NodeProcess } = await import('../../src/builtins/process.ts');
+    const { stripTypeScriptTypes } = await import('../../src/typescript/strip-api.ts');
+    const host = globalThis.process;
+    const seen: string[] = [];
+    try {
+      for (const name of ['first', 'second']) {
+        globalThis.process = new NodeProcess() as unknown as typeof process;
+        Object.assign(publicNodeProcess(), {
+          emitWarning: (_text: string, type: string) => seen.push(`${name} ${type}`),
+        });
+        stripTypeScriptTypes('let a: 1');
+        stripTypeScriptTypes('let a: 1');
+      }
+    } finally {
+      globalThis.process = host;
+    }
+    expect(seen).toEqual(['first ExperimentalWarning', 'second ExperimentalWarning']);
+  });
 });

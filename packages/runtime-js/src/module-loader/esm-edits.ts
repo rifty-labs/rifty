@@ -25,15 +25,6 @@ export interface EsmWrap {
   readonly close: string;
 }
 
-export interface AppliedEdits {
-  readonly body: string;
-  /**
-   * 1-based output line -> 1-based source line: after a source newline, the next source line;
-   * else its first source character's (its own newline included); else `0` (generated text only).
-   */
-  readonly lineMap: readonly number[];
-}
-
 interface Ranked {
   readonly edit: EsmEdit;
   readonly rank: number;
@@ -48,10 +39,7 @@ function describe(edit: EsmEdit): string {
 }
 
 /** `producers`: edit lists, outermost rank first. */
-export function applyEdits(
-  source: string,
-  producers: readonly (readonly EsmEdit[])[],
-): AppliedEdits {
+export function applyEdits(source: string, producers: readonly (readonly EsmEdit[])[]): string {
   const ranked: Ranked[] = [];
   producers.forEach((edits, rank) => {
     for (const edit of edits) {
@@ -90,14 +78,12 @@ export function applyEdits(
   }
   while (open.length > 0) closeTop();
   out.source(source.length);
-  return { body: out.body, lineMap: out.lineMap };
+  return out.body;
 }
 
-/** The rendered body and its line map, source copied up to an offset or generated text appended. */
+/** The rendered body: source copied up to an offset, or generated text appended. */
 class Output {
   body = '';
-  readonly lineMap: number[] = [0];
-  private sourceLine = 1;
   private cursor = 0;
 
   constructor(private readonly text: string) {}
@@ -105,32 +91,17 @@ class Output {
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
     if (to <= this.cursor) return;
-    this.advance(to, true);
+    this.body += this.text.slice(this.cursor, to);
+    this.cursor = to;
   }
 
   generated(text: string): void {
     this.body += text;
-    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) this.lineMap.push(0);
   }
 
   /** `text` in place of the source up to `to`. */
   replace(text: string, to: number): void {
     this.generated(text);
-    this.advance(to, false);
-  }
-
-  /** Replaced newlines advance the source line without starting an output line. */
-  private advance(to: number, copied: boolean): void {
-    const span = this.text.slice(this.cursor, to);
-    if (copied) {
-      const last = this.lineMap.length - 1;
-      if (!this.lineMap[last]) this.lineMap[last] = this.sourceLine;
-      this.body += span;
-    }
-    for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
-      this.sourceLine++;
-      if (copied) this.lineMap.push(this.sourceLine);
-    }
     this.cursor = to;
   }
 }

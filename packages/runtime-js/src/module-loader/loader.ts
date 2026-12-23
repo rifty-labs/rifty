@@ -231,8 +231,11 @@ function createModuleLoaderCore(
   };
   const cjsInterop = createCjsInteropAuthority({
     registry,
-    // Node's one `Module._cache`: a `.js` hook's CommonJS module is what `import` gets too.
-    cjsRecord: (id) => registry.get(id) ?? customJsRegistry.get(id),
+    // Node's one `Module._cache`: a hook's CommonJS module is what `import` gets too.
+    cjsRecord: (id) => {
+      const hooked = customJsRegistry.get(id);
+      return hooked && cjsCache[id] === hooked ? hooked : (registry.get(id) ?? hooked);
+    },
     resolver,
     loadBuiltin: loadBuiltinForLoader,
   });
