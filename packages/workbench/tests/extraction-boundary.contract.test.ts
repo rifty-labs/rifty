@@ -407,7 +407,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
     // 206 → 207 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
-    expect(packageProductionFiles).toHaveLength(207);
+    // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
+    // workers/guest-esm-transform-store.ts, a direct guest realm's client.
+    expect(packageProductionFiles).toHaveLength(209);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
