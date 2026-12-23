@@ -167,6 +167,26 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
+  it('a port answers other processes from the turn it opened in, until the turn it closed in', async () => {
+    const reg = fakeRegistry();
+    const teardown = vi.fn();
+    const { d } = deps(
+      {
+        runEntry: vi.fn(async () => {
+          await Promise.resolve();
+          reg.listen(3000);
+          expect(d.servePreview).toHaveBeenCalledWith(3000); // The program may keep its thread now.
+          reg.close(3000);
+          expect(teardown).toHaveBeenCalledOnce();
+        }),
+        servePreview: vi.fn(() => teardown),
+      },
+      reg,
+    );
+    await runNodeProgramLifecycle(d);
+    expect(d.exitNaturally).toHaveBeenCalledOnce();
+  });
+
   it('an unref()ed server is served, and the drained process exits', async () => {
     const teardown = vi.fn();
     const { d } = deps(

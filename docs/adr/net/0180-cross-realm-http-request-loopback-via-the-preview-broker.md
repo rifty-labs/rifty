@@ -28,6 +28,8 @@ A pure timeout cannot distinguish "no realm owns this port" (must be `ECONNREFUS
 > - Held, no `accept` in a window: it asks again, every window. Freed → `read ECONNRESET`, as from a closed backlog. Still held → a `probe` frame: a holder that has the request accepts it first, the port's next holder never saw it and says `unseen` → `ECONNRESET`.
 >
 > Rejected: refusing at once where nobody holds it (a client told of the port before the grant would be refused); a longer window (still a clock); waiting for the lock (a pending request per exchange, and two threads of Node 24.16 with pending requests wake each other without end); `locks.query()` (Node 24.16 lists the caller's thread only). Proof: parity `http/server-busy`, e2e `cross-realm-http-loopback`.
+>
+> Limits. A Web Lock is freed in a microtask: a server that calls `close()` and keeps its thread in the same turn counts as busy until that turn ends, then the client gets `ECONNRESET` (Node: `ECONNREFUSED` at once). Lock and channel are one origin's, not one tab's (`net/ports-shared-by-tabs`).
 
 ### D3 — Streaming reuses ADR-0048 v2
 

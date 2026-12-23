@@ -55,7 +55,7 @@ export function holdPort(port: number): () => void {
 }
 
 /** Whether a realm answers for `port`. No `query()`: Node 24.16's tells of its own thread alone. */
-export function portHeld(port: number): Promise<boolean> {
+export async function portHeld(port: number): Promise<boolean> {
   const options = { mode: 'shared', ifAvailable: true } as const;
   return navigator.locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
 }

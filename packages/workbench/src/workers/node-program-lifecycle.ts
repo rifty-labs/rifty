@@ -3,7 +3,7 @@
  * one drain waits for listeners and runtime handles after entry return.
  * The supervised child is serve:true; this owner sends its natural exit.
  */
-import { watchServedPorts } from './port-watch.ts';
+import { serveCurrentPorts, watchServedPorts } from './port-watch.ts';
 
 interface ProcessExitLike {
   code?: unknown;
@@ -70,10 +70,15 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
   };
   // Subscribe BEFORE running the entry: a synchronous listen() during import can
   // never race the subscription (the loop also re-reads listPorts each pass).
-  const unsubscribePorts = deps.onPortsChange(wake);
+  // A port answers other processes at once: its `'listening'` listener may keep the thread. The
+  // owner hears of it below, once the entry has not thrown.
+  const served = new Map<number, () => void>();
+  const unsubscribePorts = deps.onPortsChange(() => {
+    serveCurrentPorts({ ...deps, served });
+    wake();
+  });
 
   let stopPreview: (() => void) | undefined;
-  const served = new Map<number, () => void>();
   const cleanup = (): void => {
     unsubscribePorts();
     stopPreview?.();

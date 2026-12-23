@@ -45,6 +45,10 @@ const CLIENT_SRC =
 const BUSY_CLIENT_SRC =
   'import http from "node:http"; const get = (path, then) => http.get({ port: 4101, path, agent: false }, (res) => { let b = ""; res.on("data", (c) => { b += c; }); res.on("end", () => then(b)); }).on("error", (e) => console.log("XBUSY-ERR:" + e.message)); process.on("exit", (code) => console.log("XBUSY-EXIT:" + code)); get("/block", () => setTimeout(() => get("/users", (b) => console.log("XBUSY-GOT:" + b)), 200));';
 
+// The first turn after the port opened already keeps the server's thread: the usual build on start.
+const FIRST_SRC =
+  'import http from "node:http"; import { fork } from "node:child_process"; if (process.argv[2]) http.createServer((req, res) => res.end("built")).listen(4102, () => { process.send("up"); const t = Date.now(); while (Date.now() - t < 1500); }); else { const child = fork("first.mjs", ["server"]); child.once("message", () => http.get({ port: 4102, agent: false }, (res) => { let b = ""; res.on("data", (c) => { b += c; }); res.on("end", () => { console.log("XFIRST:" + b); child.kill(); }); }).on("error", (e) => { console.log("XFIRST:" + e.message); child.kill(); })); }';
+
 /**
  * Cross-realm `http.request`/`get` loopback end-to-end (ADR-0180), chromium/COI.
  *
@@ -111,5 +115,10 @@ test.describe('cross-realm http loopback between two node realms (ADR-0180)', ()
     await runLineConfirmed(page, 'node busy.js');
     await expectTerminalContains(page, /XBUSY-EXIT:0/, 60_000);
     expect(await terminalBuffer(page)).toMatch(/XBUSY-GOT:\[\{"id":1,"name":"ada"\}\]/);
+
+    await runLineConfirmed(page, `echo '${FIRST_SRC}' > first.mjs`);
+    await runLineConfirmed(page, 'node first.mjs');
+    await expectTerminalContains(page, /XFIRST:(?:built|connect|read|socket)/, 60_000);
+    expect(await terminalBuffer(page)).toMatch(/XFIRST:built/);
   });
 });

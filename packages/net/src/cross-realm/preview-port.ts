@@ -1022,7 +1022,10 @@ export function dispatchCrossRealmLoopback(
       if (!left) channel.postMessage(frame);
       return held;
     });
-    asked.catch(reject);
+    asked.catch((err) => {
+      reject(err);
+      leave();
+    });
     if (opts.signal?.aborted) giveUp();
     else opts.signal?.addEventListener('abort', giveUp, { once: true });
   });

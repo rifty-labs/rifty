@@ -12,7 +12,7 @@
  */
 
 import { once } from 'node:events';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
   dispatchCrossRealmLoopback,
@@ -104,6 +104,22 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
       errno: -104,
       syscall: 'read',
     });
+  });
+
+  it('a host whose locks refuse fails the request, once', async () => {
+    const request = vi.spyOn(navigator.locks, 'request').mockImplementation(() => {
+      throw new TypeError('no locks here');
+    });
+    cleanup.add(() => request.mockRestore());
+    await expect(
+      dispatchCrossRealmLoopback(
+        6013,
+        { url: 'http://localhost:6013/', method: 'GET', headers: {}, body: null },
+        { probeTimeoutMs: 10 },
+      ),
+    ).rejects.toThrow('no locks here');
+    // Vitest fails the run on what its timer would throw.
+    await new Promise((resolve) => setTimeout(resolve, 30));
   });
 
   it('emits an accept frame IMMEDIATELY on a request, before the (slow) reply', async () => {
