@@ -1,4 +1,4 @@
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setTimeout as hostTurn } from 'node:timers/promises';
 import { afterEach, expect, it } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
@@ -12,8 +12,10 @@ import {
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
 
-/** Past the host turns a fork's last messages, its channel's end and its exit take. */
-const turn = () => sleep(20);
+/** The turn of a fork's last messages, its channel's end, its exit. */
+const turn = async () => {
+  for (let i = 0; i < 3; i++) await hostTurn(0);
+};
 
 const previous = readActiveNodeProcessBootstrap();
 afterEach(() => {
