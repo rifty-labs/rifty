@@ -92,6 +92,7 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { plain: '^1.0.0', peered: '1.0.0' },
     bundleDependencies: ['plain'],
   } as Published,
+  { name: 'bundler', version: '3.0.0', dependencies: { plain: '^1.0.0', peered: '1.0.0' } },
   // eslint-config-next beside eslint 10: npm leaves the peer of its plugins out of range.
   {
     name: 'config',
@@ -1048,6 +1049,65 @@ it.each([
     const again = await rifty(project, 'npm ci --ignore-scripts', {}, undefined, 'coi');
     expect(again.ok, again.output).toBe(true);
     expect(again.lock).toBe(ours.lock);
+  },
+);
+
+it('an upgrade to a version that bundles nothing records the dependency it now installs', async () => {
+  const before = { 'package.json': manifest({ dependencies: { bundler: one } }) };
+  const { lock } = await npm(before, 'npm install');
+  const files = { ...before, 'package-lock.json': lock as string };
+  const ours = await rifty(files, 'npm install bundler@3');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(ours.installed).toContain('node_modules/plain');
+  expect(ours.lock).not.toContain('inBundle');
+  const project = {
+    'package.json': JSON.stringify(ours.manifest),
+    'package-lock.json': ours.lock as string,
+  };
+  for (const [run, line] of [
+    [npm, 'npm ci'],
+    [rifty, 'npm ci'],
+    [rifty, 'npm install'],
+  ] as const) {
+    const again = await run(project, line);
+    expect(again.ok, again.output).toBe(true);
+    expect(again.installed).toEqual(ours.installed);
+    expect(again.lock).toBe(ours.lock);
+  }
+});
+
+it.each([
+  ['a packument without the version', { versions: {} }, /esbuild@0\.28\.0/],
+  [
+    'a manifest without a tarball',
+    { versions: { '0.28.0': { name: 'esbuild', version: '0.28.0' } } },
+    /dist\.tarball/,
+  ],
+  ['no registry', undefined, /registry unavailable for esbuild/],
+])(
+  'a new esbuild whose own record is not to be had is refused before any write: %s',
+  async (_name, packument, message) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/project', { recursive: true });
+    const { lock } = await npm({ 'package.json': manifest({}) }, 'npm install');
+    await vfs.writeFile('/project/package.json', manifest({ dependencies: { esbuild: '0.28.0' } }));
+    await vfs.writeFile('/project/package-lock.json', lock as string);
+    const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+    const twin = await registry.getPackument('esbuild-wasm');
+    const packumentCache = new Map([['esbuild-wasm', twin]]);
+    if (packument) packumentCache.set('esbuild', { name: 'esbuild', ...packument } as typeof twin);
+    const tarball = await registry.getTarball(twin.versions['0.28.0']!.dist.tarball);
+    const failed = install({
+      vfs,
+      cwd: '/project',
+      runtimeTier: 'coi',
+      packumentCache,
+      tarballCache: { get: async () => tarball, put: async () => '' },
+      ...(packument ? { registry } : {}),
+    });
+    await expect(failed).rejects.toThrow(message);
+    expect(await vfs.exists('/project/node_modules')).toBe(false);
+    expect(await vfs.readFileText('/project/package-lock.json')).toBe(lock);
   },
 );
 

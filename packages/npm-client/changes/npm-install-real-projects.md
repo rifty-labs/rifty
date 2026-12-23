@@ -10,6 +10,6 @@
 - A lock with packages bundled in a tarball (`inBundle`: Tailwind 4) installs; it was refused with `EBROKENLOCK … missing resolved`.
 - Two versions of a substituted package (`vite` and `tsx` with different esbuild) stay where the lock has them.
 - A lock where npm left a peer out of its range (Next.js with eslint 10) replays as written: `npm ci` refused it, `npm install` rewrote it.
-- `esbuild`, `lightningcss` and `sass-embedded` added or upgraded over a lock get npm's entry in `packages`, read from their own packument.
+- `esbuild`, `lightningcss` and `sass-embedded` added or upgraded over a lock get npm's entry in `packages`, read from their own packument; without it (offline, version not in it) the install is refused before any write.
 - An upgrade of a package that bundles others (Tailwind 4) over its old lock installs; it was refused with `EBROKENLOCK … missing resolved`.
 - A `version` added to or removed from `package.json` reaches the lock as npm writes it.
