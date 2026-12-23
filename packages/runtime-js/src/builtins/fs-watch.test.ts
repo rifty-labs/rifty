@@ -16,7 +16,7 @@ describe('FSWatcher ref/unref drive the keepalive refcount via the poll timer', 
     try {
       installTimerGlobals();
       const watcher = new FSWatcher();
-      watcher._start({ report() {} }, 1000);
+      watcher._start({ take: () => [] }, 1000);
 
       // The poll setInterval is keepalive-counted (an active watcher holds the realm).
       expect(activeRefs()).toBe(1);
@@ -399,6 +399,12 @@ describe('fs.watch watchers of one process share a poll', () => {
     for (const watcher of watchers) watcher.close();
   });
 
+  it('a closed watcher keeps no snapshot of its directory', () => {
+    const [watcher] = setup(['/w']).watchers;
+    watcher!.close();
+    expect(watcher!._watched).toBeUndefined();
+  });
+
   it('a watcher a listener adds reports no change it already read', () => {
     const { watchers } = setup(['/w', '/w/m']);
     const late: string[] = [];
@@ -420,8 +426,8 @@ describe('fs.watch watchers of one process share a poll', () => {
     try {
       installTimerGlobals();
       const [a, b] = [new FSWatcher(), new FSWatcher()];
-      a._start({ report() {} }, 1000);
-      b._start({ report() {} }, 1000);
+      a._start({ take: () => [] }, 1000);
+      b._start({ take: () => [] }, 1000);
       a.unref();
       expect(activeRefs()).toBe(1);
       b.close();

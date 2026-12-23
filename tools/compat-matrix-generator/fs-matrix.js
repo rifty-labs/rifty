@@ -145,7 +145,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms, one write reported to all watchers of a process in one turn; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',

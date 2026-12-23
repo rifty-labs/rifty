@@ -21,6 +21,8 @@ export default {
       const file = fs.watch('src/m.ts', on('file'));
       await sleep(70);
       const late = fs.watch('src/m.ts', on('late'));
+      fs.symlinkSync('src/m.ts', 'link');
+      const link = fs.watch('link', on('link'));
       await sleep(300);
       for (let n = 1; n <= 3; n++) {
         seen = {};
@@ -29,12 +31,13 @@ export default {
         console.log(n, Object.keys(seen).sort().join(), 'turns', new Set(Object.values(seen)).size);
       }
       dir.close();
+      file.on('change', () => late.close());
       seen = {};
       fs.appendFileSync('src/m.ts', 'x');
       await sleep(600);
-      console.log('closed dir', Object.keys(seen).sort().join());
+      console.log('dir closed, late closed by file', Object.keys(seen).sort().join());
       file.close();
-      late.close();
+      link.close();
     })();
   `,
 } satisfies ParityCase;

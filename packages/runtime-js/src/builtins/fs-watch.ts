@@ -19,7 +19,8 @@ import { followedPath, pathToString } from './fs-path.ts';
 import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
-import { onTimerScopeDispose, timerOwner } from './timers.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { onTimerScopeDispose } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -103,11 +104,18 @@ function invalidEncoding(value: string): TypeError {
 }
 
 type ReadEntry = (path: string) => FileSnapshot;
+type WatchReport = readonly [event: WatchEvent, filename: string];
 interface Watched {
-  report(entry: ReadEntry): void;
+  /** The events since the last call. */
+  take(entry: ReadEntry): readonly WatchReport[];
   /** A watched file's own state differs from the one last reported. */
   changed?(entry: ReadEntry): boolean;
 }
+
+type ProcessTimers = Pick<
+  SameRealmCallbacks['timers'],
+  'setInterval' | 'setTimeout' | 'clearInterval'
+>;
 
 /**
  * One timer for all `fs.watch` watchers of a process with one interval. They compare the same
@@ -116,28 +124,31 @@ interface Watched {
  * the watched files alone are read; one changed = everything reports then.
  */
 class WatchPoll {
-  private static readonly byProcess = new WeakMap<object, Map<number, WatchPoll>>();
+  private static readonly byProcess = new WeakMap<ProcessTimers, Map<number, WatchPoll>>();
 
   static join(watcher: FSWatcher, interval: number): WatchPoll {
-    const owner = timerOwner();
-    const polls = WatchPoll.byProcess.get(owner) ?? new Map<number, WatchPoll>();
-    WatchPoll.byProcess.set(owner, polls);
-    const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
+    // A same-realm child's own timers hold it alive and run its callbacks as its own.
+    const timers: ProcessTimers = sameRealmCallbacks()?.timers ?? (globalThis as never);
+    const polls = WatchPoll.byProcess.get(timers) ?? new Map<number, WatchPoll>();
+    WatchPoll.byProcess.set(timers, polls);
+    const poll = polls.get(interval) ?? new WatchPoll(timers, polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
     poll.updateRef();
     return poll;
   }
 
-  readonly timer: ReturnType<typeof setInterval>;
+  readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
+  private readonly undelivered: { watcher: FSWatcher; report: WatchReport }[] = [];
   private halfway = false;
 
   private constructor(
+    private readonly timers: ProcessTimers,
     private readonly polls: Map<number, WatchPoll>,
     private readonly interval: number,
   ) {
-    this.timer = setInterval(() => this.run(), interval / 2);
+    this.timer = timers.setInterval(() => this.run(), interval / 2);
   }
 
   private run(): void {
@@ -149,9 +160,21 @@ class WatchPoll {
       return snapshot;
     };
     if (this.halfway && ![...this.watchers].some((w) => w._watched?.changed?.(entry))) return;
-    // A copy: a watcher a listener adds now has read a newer state than this turn's.
-    for (const watcher of [...this.watchers]) {
-      if (this.watchers.has(watcher)) watcher._watched?.report(entry);
+    for (const watcher of this.watchers) {
+      for (const report of watcher._watched?.take(entry) ?? [])
+        this.undelivered.push({ watcher, report });
+    }
+    this.deliver();
+  }
+
+  /** After all are read, as inotify's: a listener that throws or closes a watcher takes no other's event. */
+  private deliver(): void {
+    try {
+      for (let next = this.undelivered.shift(); next; next = this.undelivered.shift()) {
+        if (this.watchers.has(next.watcher)) next.watcher.emit('change', ...next.report);
+      }
+    } finally {
+      if (this.undelivered.length > 0) this.timers.setTimeout(() => this.deliver(), 0);
     }
   }
 
@@ -159,7 +182,7 @@ class WatchPoll {
     if (!this.watchers.delete(watcher)) return;
     if (this.watchers.size > 0) this.updateRef();
     else {
-      clearInterval(this.timer);
+      this.timers.clearInterval(this.timer);
       this.polls.delete(this.interval);
     }
   }
@@ -206,6 +229,7 @@ export class FSWatcher extends EventEmitter {
     for (const detach of this.detach.splice(0)) detach();
     this.poll?.leave(this);
     this.poll = null;
+    this._watched = undefined;
   }
 
   close(): void {
@@ -379,17 +403,18 @@ export function watch(
     const recursive = opts.recursive ?? false;
     let prev = snapshotDir(target, recursive);
     watched = {
-      report(entry) {
+      take(entry) {
         const next = snapshotDir(target, recursive, entry);
+        const reports: WatchReport[] = [];
         // additions / deletions
         for (const name of next.keys()) {
           if (!prev.has(name)) {
-            watcher.emit('change', 'rename', name);
+            reports.push(['rename', name]);
           }
         }
         for (const name of prev.keys()) {
           if (!next.has(name)) {
-            watcher.emit('change', 'rename', name);
+            reports.push(['rename', name]);
           }
         }
         // modifications; a file↔dir swap under the same name is a 'rename'
@@ -397,12 +422,13 @@ export function watch(
           const old = prev.get(name);
           if (!old) continue;
           if (kindChanged(old, snap)) {
-            watcher.emit('change', 'rename', name);
+            reports.push(['rename', name]);
           } else if (contentOrModeChanged(old, snap)) {
-            watcher.emit('change', 'change', name);
+            reports.push(['change', name]);
           }
         }
         prev = next;
+        return reports;
       },
     };
   } else {
@@ -417,14 +443,12 @@ export function watch(
         const next = read(entry);
         return kindChanged(prev, next) || contentOrModeChanged(prev, next);
       },
-      report(entry) {
+      take(entry) {
+        const old = prev;
         const next = read(entry);
-        if (kindChanged(prev, next)) {
-          watcher.emit('change', 'rename', filename);
-        } else if (next.exists && contentOrModeChanged(prev, next)) {
-          watcher.emit('change', 'change', filename);
-        }
         prev = next;
+        if (kindChanged(old, next)) return [['rename', filename]];
+        return next.exists && contentOrModeChanged(old, next) ? [['change', filename]] : [];
       },
     };
   }

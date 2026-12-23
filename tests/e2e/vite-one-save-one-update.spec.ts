@@ -6,6 +6,9 @@ import {
   runTerminalLineSettled,
 } from './helpers/playground.ts';
 
+/** A second report of a save comes within one poll of `fs.watch` (250 ms). */
+const POLL_MS = 500;
+
 test('Vite: one save is one hot update', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated - chromium only');
   test.setTimeout(180_000);
@@ -30,11 +33,16 @@ test('Vite: one save is one hot update', async ({ page, browserName }) => {
   const updates = () =>
     body.evaluate(() => (Reflect.get(globalThis, '__updates') as unknown[]).length);
 
-  // Counted after the last save: a second report of an earlier one, up to 250 ms late, is in by then.
+  // README.md, in the root: Vite watches the root long after its files, src just after its own.
   await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo 'import "../README.md?raw";' >> src/main.js`);
+  await expect.poll(updates, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(POLL_MS);
+  const before = await updates();
   for (let save = 1; save <= 15; save++) {
-    await runTerminalLineSettled(page, `echo "// save ${save}" >> src/main.js`);
-    await expect.poll(updates, { timeout: 15_000 }).toBeGreaterThanOrEqual(save);
+    await runTerminalLineSettled(page, `echo "save ${save}" >> README.md`);
+    await expect.poll(updates, { timeout: 15_000 }).toBeGreaterThanOrEqual(before + save);
   }
-  expect(await updates(), 'hot updates after 15 saves').toBe(15);
+  await page.waitForTimeout(POLL_MS);
+  expect((await updates()) - before, 'hot updates after 15 saves').toBe(15);
 });
