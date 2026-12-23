@@ -69,10 +69,13 @@ function aliasInstallPath(installPath: string, name: string, into: string): stri
 
 const enc = new TextEncoder();
 
-/** Companion lockstep. Needs only the pinned set, so an install checks it before its first write. */
+/**
+ * Companion lockstep. Needs only the pinned set, so an install checks it before its first write.
+ * `wasRequested`: the install asked for that companion, so its absence is a failed download.
+ */
 export function assertShimCompanions(
   packages: readonly ShimTargetPackage[],
-  fromLockfile = true,
+  wasRequested: (companion: string, version: string) => boolean = () => false,
 ): void {
   const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
   for (const pkg of packages) {
@@ -80,7 +83,7 @@ export function assertShimCompanions(
       // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
       // drift, and an optional companion can fail to download. Loud: "authoritative or error".
       if (installed.has(`${companion}@${pkg.version}`)) continue;
-      if (!fromLockfile)
+      if (wasRequested(companion, pkg.version))
         throw new Error(
           `${companion}@${pkg.version}, which ${pkg.name}@${pkg.version} needs here, could not be downloaded`,
         );

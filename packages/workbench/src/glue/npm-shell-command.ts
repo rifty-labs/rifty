@@ -41,7 +41,7 @@ import {
 } from '../workers/package-acquisition-authority.ts';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
-import { isStampedTreeDamage } from './install-stamp.ts';
+import { installStampPath, isStampedTreeDamage } from './install-stamp.ts';
 
 /**
  * Signature of `@riftydev/npm-client.install`. Inlined so tests stub it without
@@ -893,9 +893,8 @@ function persistFailureLine(report: PersistFailureReport): string {
   return `${report.total} file(s) failed to persist to OPFS${sample}`;
 }
 
-/** Translate the authority's structured durability verdict onto the terminal.
+/** Why an install that completed is not the next boot's, or undefined when nothing is lost.
  * The authority owns drain gates, epochs, identity, and every stamp write. */
-/** Why an install that completed is not the next boot's, or undefined when nothing is lost. */
 export function installNotKeptReason(
   result: InstallStampPromotionResult,
   root: string,
@@ -912,8 +911,10 @@ export function installNotKeptReason(
         persistFailureLine({ failures: example ? [example] : [], total: report.total }),
       );
     }
-    case 'claim-not-durable':
-      return 'the install stamp failed to persist — the next boot re-installs';
+    case 'claim-not-durable': {
+      const failed = result.report?.failures.find(({ path }) => path === installStampPath(root));
+      return `the install stamp failed to persist${failed ? ` (${failed.message})` : ''} — the next boot re-installs`;
+    }
     case 'identity-drift':
       return 'package.json changed during the install — install stamp skipped; the next boot re-installs';
     case 'tree-missing':

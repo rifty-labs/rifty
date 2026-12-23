@@ -30,6 +30,7 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -481,6 +482,16 @@ export async function install(
   warnUnsatisfiedPeers(packages);
   const preparedPackages = preflightPackageInstallPaths(packages);
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
+  // Before the bin claims: without its companion a replayed trigger fails there as a bin collision.
+  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
+  assertShimCompanions(
+    shimTargets,
+    (companion, version) =>
+      plan.resolution() !== 'lockfile' ||
+      Object.entries(existingLockfile?.packages ?? {}).some(
+        ([path, entry]) => path.endsWith(`node_modules/${companion}`) && entry.version === version,
+      ),
+  );
   const currentBinSources = installPackageBinSources(
     preparedPackages,
     shadowPlan,
@@ -507,10 +518,11 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
-  assertShimCompanions(shimTargets, plan.resolution() === 'lockfile');
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
+  // Unlinked, not written through: a lock that is a symlink must not cost the file it names.
+  if (opts.ignoreLockfile)
+    await opts.vfs.rm(joinPath(opts.cwd, 'package-lock.json'), { force: true });
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);

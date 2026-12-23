@@ -3,13 +3,19 @@ import { readFileSync } from 'node:fs';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
 import type { PersistFailureReport } from '@riftydev/vfs';
-import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import {
+  LinkResolvingFsSync,
+  createMemoryFs,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installStampPath } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { defineNodeCliProject, inspectProjectDefinition } from '../workbench/project-definition.ts';
 import { packageRestoreFailure } from '../workbench/project-materialization.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
+import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
 import { currentWorkbenchPackageConfig } from './workbench-package-config.ts';
@@ -45,16 +51,18 @@ async function savedProject() {
     ownerEpoch: 'owner-package-restore-failure',
     initialRoots: ['/'],
   });
-  setSyncMirror(authority, { async: pair.vfs });
-  const faults: { offline: boolean; flush: PersistFailureReport | undefined; full: boolean } = {
+  // As the owner runtime: packages see the store through its links.
+  const links = new LinkResolvingFsSync(authority);
+  setSyncMirror(links, { async: new SyncMirrorVfs() });
+  const faults: { offline: boolean; flush: PersistFailureReport | undefined; fullAt: string } = {
     offline: false,
     flush: undefined,
-    full: false,
+    fullAt: '',
   };
   const fullStorage = (): PersistFailureReport => ({
     failures: [
       {
-        path: `${ROOT}/node_modules/ms/index.js`,
+        path: faults.fullAt,
         op: 'write',
         message: 'QuotaExceededError: no space',
       },
@@ -64,12 +72,12 @@ async function savedProject() {
   const onPackagesRestored = vi.fn();
   const state = createOwnerPackageState({
     vfs: new SyncMirrorVfs(),
-    fsSync: authority,
+    fsSync: followingOwnerAuthority(authority, links),
     installStampClaims,
-    // `full`: the claim fits, the new tree does not.
+    // `fullAt`: the claim fits, then the new tree is written and this path does not.
     flush: async () =>
       faults.flush ??
-      (faults.full && authority.existsSync(`${ROOT}/node_modules/ms`)
+      (faults.fullAt !== '' && authority.existsSync(`${ROOT}/node_modules/ms`)
         ? fullStorage()
         : { failures: [], total: 0 }),
     nodeWorkerRuntimeEnv: {},
@@ -304,6 +312,24 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.authority.statSync(`${ROOT}/package-lock.json`)).toEqual(before);
   });
 
+  it.each(['/src/data.json', '/package.json'])(
+    'an emptied manifest and a lock that links to %s: the link is replaced, its target is not written',
+    async (target) => {
+      const project = await savedProject();
+      const { authority } = project;
+      project.write('/package.json', '{"private":true}\n');
+      project.write('/src/data.json', '{"some":"user data"}\n');
+      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+      authority.symlinkSync(`.${target}`, `${ROOT}/package-lock.json`);
+      const before = authority.readFileBytesSync(`${ROOT}${target}`);
+
+      expect(await project.open()).toMatchObject({ outcome: 'installed', packages: [] });
+
+      expect(authority.readFileBytesSync(`${ROOT}${target}`)).toEqual(before);
+      expect(authority.lstatSync(`${ROOT}/package-lock.json`).isFile).toBe(true);
+    },
+  );
+
   it('a failed npm install in the terminal keeps the old tree too', async () => {
     const project = await savedProject();
     const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
@@ -346,11 +372,21 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.tree()['/node_modules/kleur/stale.js']).toBeUndefined();
   });
 
+  it('storage that takes the new tree but not the record of it: the notice names the cause', async () => {
+    const project = await savedProject();
+    project.write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
+    project.faults.fullAt = installStampPath(ROOT);
+
+    expect(packageRestoreFailure(await project.open())).toMatch(
+      /^Packages were not saved: the install stamp failed to persist .*QuotaExceededError/,
+    );
+  });
+
   it('storage that takes the claim but not the new tree: opens, says so until an install is kept', async () => {
     const project = await savedProject();
     const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
     project.write('/package.json', wanted);
-    project.faults.full = true;
+    project.faults.fullAt = `${ROOT}/node_modules/ms/index.js`;
 
     const failure = packageRestoreFailure(await project.open());
 
@@ -369,7 +405,7 @@ describe('a saved project whose packages cannot be restored', () => {
     await project.state.quiesce();
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
 
-    project.faults.full = false;
+    project.faults.fullAt = '';
     expect((await project.shell.run('npm install')).exitCode).toBe(0);
     await project.state.quiesce();
     expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
