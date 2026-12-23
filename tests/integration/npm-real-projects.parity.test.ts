@@ -108,6 +108,14 @@ const PUBLISHED: readonly Published[] = [
   { name: 'maybe-peer', version: '2.0.0' },
   { name: 'uses-a', version: '1.0.0', dependencies: { esbuild: '0.28.0' } },
   { name: 'uses-b', version: '1.0.0', dependencies: { esbuild: '0.25.12' } },
+  // `absent` is not in the registry; `lost` has a manifest, its tarball answers 404.
+  { name: 'needs-absent', version: '1.0.0', dependencies: { absent: '1.0.0', plain: '1.0.0' } },
+  { name: 'needs-lost', version: '1.0.0', dependencies: { lost: '1.0.0' } },
+  { name: 'lost', version: '1.0.0' },
+  ...['needs-absent', 'needs-lost'].flatMap((name): Published[] => [
+    { name: `a-tries-${name}`, version: '1.0.0', optionalDependencies: { [name]: '1.0.0' } },
+    { name: `b-${name}`, version: '1.0.0', dependencies: { [name]: '1.0.0' } },
+  ]),
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
@@ -121,6 +129,7 @@ const PUBLISHED: readonly Published[] = [
   { name: 'bcryptjs', version: '2.4.3' },
   { name: 'bcryptjs', version: '3.0.3', bin: { bcrypt: 'package.json' } },
   // Substitutes of the packages in REAL_LOCKS.
+  { name: 'esbuild-wasm', version: '0.21.5' },
   { name: 'esbuild-wasm', version: '0.25.12' },
   { name: 'esbuild-wasm', version: '0.28.0' },
   ...['1.32.0', '1.33.0'].map(
@@ -221,7 +230,7 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
     const tarball = tarballs.get(path);
-    if (tarball) return response.end(tarball);
+    if (tarball && path !== '/lost/-/lost-1.0.0.tgz') return response.end(tarball);
     const versions = manifests.filter(({ name }) => `/${name}` === path);
     if (versions.length === 0) return response.writeHead(404).end('{}');
     response.setHeader('content-type', 'application/json');
@@ -470,6 +479,25 @@ it('without --ignore-scripts a package script is a named refusal that says how t
     expect(ours.installed).toEqual([]);
   }
 });
+
+it.each([
+  ['needs-absent', 'absent'],
+  ['needs-lost', 'lost'],
+])(
+  '%s, tried as optional and then required, fails the install without its %s',
+  async (name, dep) => {
+    const files = (dependencies: object) => ({ 'package.json': manifest({ dependencies }) });
+    const optional = { [`a-tries-${name}`]: '1.0.0' };
+    for (const run of [npm, rifty]) {
+      const alone = await run(files(optional), 'npm install');
+      expect(alone.ok, alone.output).toBe(true);
+      const both = await run(files({ ...optional, [`b-${name}`]: '1.0.0' }), 'npm install');
+      expect(both.ok, both.output).toBe(false);
+      expect(both.output).toContain(dep);
+      expect(both.installed).toEqual([]);
+    }
+  },
+);
 
 it('a lock entry naming a platform package in both maps replays as npm replays it', async () => {
   const packageJson = manifest({ dependencies: { 'both-maps': '1.0.0' } });
@@ -788,6 +816,7 @@ it("a project checked out with npm's own lock installs bcryptjs for its bcrypt a
 
 /** The packages rifty installs beside or instead of npm's: only `rifty` in the lock names them. */
 const RECIPE_ENTRIES: Readonly<Record<string, readonly string[]>> = {
+  vite5: ['node_modules/@rollup/wasm-node', 'node_modules/esbuild', 'node_modules/esbuild-wasm'],
   vite7: ['node_modules/@rollup/wasm-node', 'node_modules/esbuild', 'node_modules/esbuild-wasm'],
   vite8: [
     'node_modules/lightningcss',

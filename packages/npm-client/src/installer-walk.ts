@@ -18,6 +18,7 @@ import {
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import {
   type LockfilePathTranslation,
+  type OptionalEdge,
   translateRecordedInstallPath,
   warnOptional,
 } from './installer-lockfile-replay.ts';
@@ -304,7 +305,14 @@ export async function walkAndPin(
     Object.create(null);
   /** Install paths already scheduled this walk (synchronous path-level dedup,
    * replaces `pinned.has` since `pinned` is now populated at the await site). */
-  const scheduled = new Map<string, { readonly identity: string; ordinaryBinDemand: boolean }>();
+  const scheduled = new Map<
+    string,
+    {
+      readonly identity: string;
+      ordinaryBinDemand: boolean;
+      readonly requireChildren: () => Promise<void>;
+    }
+  >();
   /** Paths reached by at least one non-optional edge; demand only strengthens. */
   const requiredDemandPaths = new Set<string>();
   /** Collapse concurrent same-package acquisitions to one network call. */
@@ -316,7 +324,7 @@ export async function walkAndPin(
     promise: Promise<PinAcquisitionResult>;
     pin: ResolvedPin;
     installPath: string;
-    optional: { depName: string; depRange: string; parentName: string } | null;
+    optional: OptionalEdge | null;
   }> = [];
 
   function prefetchPackuments(dependencies: Record<string, string>, ctx: ResolveContext): void {
@@ -398,165 +406,167 @@ export async function walkAndPin(
     return pending;
   }
 
-  function visit(
+  async function visit(
     name: string,
     range: string | null,
     ctx: ResolveContext,
     // Optional subtree descriptor; failures warn-and-skip.
-    optional: { depName: string; depRange: string; parentName: string } | null,
+    optional: OptionalEdge | null,
     ordinaryBinDemand = true,
     preparedPin?: ResolvedPin,
   ): Promise<void> {
-    return (async () => {
-      const pin = preparedPin ?? (await source.resolve(name, range, ctx));
-      // ADR-0188: a shimmed package outside its shim's proven range must fail
-      // loudly BEFORE anything installs — never a stale shim silently applied.
-      assertShimSupported(pin.name, pin.version);
-      const isOptionalBoundary =
-        optional !== null && optional.depName === name && optional.parentName === ctx.parentName;
-      if (isOptionalBoundary) assertOptionalOsAdmitted(pin);
+    const pin = preparedPin ?? (await source.resolve(name, range, ctx));
+    // ADR-0188: a shimmed package outside its shim's proven range must fail
+    // loudly BEFORE anything installs — never a stale shim silently applied.
+    assertShimSupported(pin.name, pin.version);
+    const isOptionalBoundary =
+      optional !== null && optional.depName === name && optional.parentName === ctx.parentName;
+    if (isOptionalBoundary) assertOptionalOsAdmitted(pin);
 
-      // Did THIS visit newly claim the flat slot? An optional-boundary failure
-      // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
-      const flatSlotFreeBefore = !flatByName.has(pin.name);
-      const key = resolvedPinIdentity(pin);
-      let installPath =
-        pin.installPath === undefined
-          ? undefined
-          : translateRecordedInstallPath(pin.installPath, ctx.lockfilePathTranslations);
-      let answered = false;
-      if (installPath === undefined) {
-        installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
-      } else {
-        const preferredIdentity = scheduled.get(installPath)?.identity;
-        const flat =
-          installPath === `node_modules/${pin.name}` ? flatByName.get(pin.name) : undefined;
-        const taken = flat !== undefined && flat.identity !== key;
-        // npm keeps no old copy where the package that took its slot answers this edge too.
-        answered = taken && pin.name === name && matchesRange(flat.version, range);
-        if ((preferredIdentity !== undefined && preferredIdentity !== key) || taken) {
-          if (!answered) installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
-        }
+    // Did THIS visit newly claim the flat slot? An optional-boundary failure
+    // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
+    const flatSlotFreeBefore = !flatByName.has(pin.name);
+    const key = resolvedPinIdentity(pin);
+    let installPath =
+      pin.installPath === undefined
+        ? undefined
+        : translateRecordedInstallPath(pin.installPath, ctx.lockfilePathTranslations);
+    let answered = false;
+    if (installPath === undefined) {
+      installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
+    } else {
+      const preferredIdentity = scheduled.get(installPath)?.identity;
+      const flat =
+        installPath === `node_modules/${pin.name}` ? flatByName.get(pin.name) : undefined;
+      const taken = flat !== undefined && flat.identity !== key;
+      // npm keeps no old copy where the package that took its slot answers this edge too.
+      answered = taken && pin.name === name && matchesRange(flat.version, range);
+      if ((preferredIdentity !== undefined && preferredIdentity !== key) || taken) {
+        if (!answered) installPath = choosePlacement(pin, ctx.parentInstallPath, flatByName);
       }
-      // Record the flat slot so a later live-source visit honours first-wins.
-      if (installPath === `node_modules/${pin.name}` && !flatByName.has(pin.name)) {
-        flatByName.set(pin.name, { version: pin.version, identity: key });
+    }
+    // Record the flat slot so a later live-source visit honours first-wins.
+    if (installPath === `node_modules/${pin.name}` && !flatByName.has(pin.name)) {
+      flatByName.set(pin.name, { version: pin.version, identity: key });
+    }
+    const newlyRequired = optional === null && !requiredDemandPaths.has(installPath);
+    if (newlyRequired) requiredDemandPaths.add(installPath);
+    const scheduledPackage = scheduled.get(installPath);
+    if (scheduledPackage !== undefined) {
+      if (!answered && scheduledPackage.identity !== key) {
+        throw Object.assign(
+          new Error(
+            `EINSTALLPATHCONFLICT: '${installPath}' was assigned to two different package identities`,
+          ),
+          { code: 'EINSTALLPATHCONFLICT', installPath },
+        );
       }
-      if (optional === null) requiredDemandPaths.add(installPath);
-      const scheduledPackage = scheduled.get(installPath);
-      if (scheduledPackage !== undefined) {
-        if (!answered && scheduledPackage.identity !== key) {
-          throw Object.assign(
-            new Error(
-              `EINSTALLPATHCONFLICT: '${installPath}' was assigned to two different package identities`,
-            ),
-            { code: 'EINSTALLPATHCONFLICT', installPath },
-          );
-        }
-        if (ordinaryBinDemand) scheduledPackage.ordinaryBinDemand = true;
-        // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
-        return;
-      }
-      if (answered) return;
-      scheduled.set(installPath, { identity: key, ordinaryBinDemand });
-      const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
+      if (ordinaryBinDemand) scheduledPackage.ordinaryBinDemand = true;
+      // An optional edge came first: what its subtree could skip is required now.
+      if (newlyRequired) await scheduledPackage.requireChildren();
+      // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
+      return;
+    }
+    if (answered) return;
+    const childContext: ResolveContext = {
+      parentName: pin.name,
+      parentInstallPath: installPath,
+      parentLockfilePath:
+        pin.origin === 'lockfile' ? (pin.installPath ?? installPath) : installPath,
+      parentOrigin: pin.origin,
+      lockfilePathTranslations:
+        pin.origin === 'lockfile' &&
+        pin.installPath !== undefined &&
+        pin.installPath !== installPath
+          ? [
+              ...ctx.lockfilePathTranslations,
+              { recordedPrefix: pin.installPath, actualPrefix: installPath },
+            ]
+          : ctx.lockfilePathTranslations,
+    };
+    scheduled.set(installPath, {
+      identity: key,
+      ordinaryBinDemand,
+      requireChildren: () => visitChildren(pin, childContext, null),
+    });
+    const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 
-      const p = acquirePin(pin);
+    const p = acquirePin(pin);
 
-      // Optional-subtree skip-on-failure (npm parity, regression fix): when THIS
-      // node IS the optional boundary (reached as a direct optional child), its
-      // fetch must be awaited BEFORE recursing, exactly like the old serial walk.
-      // If it rejects, the throw propagates to the parent's optional try/catch
-      // (warn-and-skip) before any child `visit` runs, so the WHOLE optional
-      // subtree — the dep and its transitive required children — is skipped
-      // (not pinned, not on disk). Recursing first (the required-dep fast path)
-      // would orphan those required grandchildren on a failed optional fetch,
-      // diverging from real npm. Required deps keep the deferred/concurrent
-      // fetch; only the boundary trades concurrency for correctness here.
-      if (isOptionalBoundary) {
-        // Awaits here (and pins on success) instead of deferring to `fetchTasks`,
-        // so acquisition and archive parsing both belong to the boundary.
-        try {
-          const result = await p;
-          if (!pinned.has(installPath)) {
-            const preparedKey = `${key}\0${installPath}`;
-            const pkg =
-              preparedOptionalPackages.get(preparedKey) ??
-              (await pinToPackage(pin, result, installPath));
-            pinned.set(installPath, pkg);
-          }
-        } catch (err) {
-          throwIfAborted(fetchCtx.signal);
-          // Roll back the synchronous claims THIS visit made before re-throwing
-          // to the parent's optional catch (#24 dedup-gate bug): `scheduled` was
-          // added pre-fetch, so without this a later REQUIRED visit of the SAME
-          // name (via another parent) would hit `scheduled.has` → early-return →
-          // silently drop a required dep while reporting success. npm aborts.
-          scheduled.delete(installPath);
-          if (claimedFlat) flatByName.delete(pin.name);
-          throw err;
+    // Only an optional boundary is fetched BEFORE its children are visited: its failure skips the
+    // whole subtree (warned by the parent), so no required grandchild is left orphaned.
+    if (isOptionalBoundary) {
+      // Awaits here (and pins on success) instead of deferring to `fetchTasks`,
+      // so acquisition and archive parsing both belong to the boundary.
+      try {
+        const result = await p;
+        if (!pinned.has(installPath)) {
+          const preparedKey = `${key}\0${installPath}`;
+          const pkg =
+            preparedOptionalPackages.get(preparedKey) ??
+            (await pinToPackage(pin, result, installPath));
+          pinned.set(installPath, pkg);
         }
-      } else {
-        fetchTasks.push({ promise: p, pin, installPath, optional });
+      } catch (err) {
+        throwIfAborted(fetchCtx.signal);
+        // Roll back the claims THIS visit made (#24): a later REQUIRED visit of the same name
+        // must not find it `scheduled`, or a required dep is dropped while the install succeeds.
+        scheduled.delete(installPath);
+        if (claimedFlat) flatByName.delete(pin.name);
+        throw err;
       }
+    } else {
+      fetchTasks.push({ promise: p, pin, installPath, optional });
+    }
 
-      // Deps come from the pin, not tarball bytes. Required children of an
-      // optional boundary INHERIT `optional`: failed grandchild warns-and-skips,
-      // survivors pin (salvage, not npm's rollback; pinned — Q-2026-06-07-324).
-      const childContext: ResolveContext = {
-        parentName: pin.name,
-        parentInstallPath: installPath,
-        parentLockfilePath:
-          pin.origin === 'lockfile' ? (pin.installPath ?? installPath) : installPath,
-        parentOrigin: pin.origin,
-        lockfilePathTranslations:
-          pin.origin === 'lockfile' &&
-          pin.installPath !== undefined &&
-          pin.installPath !== installPath
-            ? [
-                ...ctx.lockfilePathTranslations,
-                { recordedPrefix: pin.installPath, actualPrefix: installPath },
-              ]
-            : ctx.lockfilePathTranslations,
-      };
-      const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
-      prefetchDependencyEntries(requiredDependencies, childContext);
-      for (const [depName, depRange] of requiredDependencies) {
-        await visit(depName, depRange, childContext, optional);
+    await visitChildren(pin, childContext, optional);
+  }
+
+  async function visitChildren(
+    pin: ResolvedPin,
+    childContext: ResolveContext,
+    optional: OptionalEdge | null,
+  ): Promise<void> {
+    // Deps come from the pin, not tarball bytes. Required children of an
+    // optional boundary INHERIT `optional`: failed grandchild warns-and-skips,
+    // survivors pin (salvage, not npm's rollback; pinned — Q-2026-06-07-324).
+    const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
+    prefetchDependencyEntries(requiredDependencies, childContext);
+    for (const [depName, depRange] of requiredDependencies) {
+      await visit(depName, depRange, childContext, optional);
+    }
+    // npm contract: a missing optional dep is non-fatal (typically
+    // platform-specific native helpers like fsevents). A resolve-time failure
+    // is caught here; a fetch-time failure is attributed at the await site via
+    // the `optional` descriptor propagated into the subtree.
+    const optionalDependencies = traversedDependencyEntries(pin, pin.optionalDependencies);
+    prefetchDependencyEntries(optionalDependencies, childContext);
+    for (const [depName, depRange] of optionalDependencies) {
+      const desc = { depName, depRange, parentName: pin.name };
+      try {
+        await visit(depName, depRange, childContext, desc);
+      } catch (err) {
+        throwIfAborted(fetchCtx.signal);
+        warnOptional(desc, err);
       }
-      // npm contract: a missing optional dep is non-fatal (typically
-      // platform-specific native helpers like fsevents). A resolve-time failure
-      // is caught here; a fetch-time failure is attributed at the await site via
-      // the `optional` descriptor propagated into the subtree.
-      const optionalDependencies = traversedDependencyEntries(pin, pin.optionalDependencies);
-      prefetchDependencyEntries(optionalDependencies, childContext);
-      for (const [depName, depRange] of optionalDependencies) {
-        const desc = { depName, depRange, parentName: pin.name };
-        try {
-          await visit(depName, depRange, childContext, desc);
-        } catch (err) {
-          throwIfAborted(fetchCtx.signal);
-          warnOptional(desc, err);
-        }
+    }
+    if (pin.origin === 'lockfile' && source.lockedVersion) {
+      for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
+        const version = source.lockedVersion(peerName, childContext);
+        if (version === undefined) continue;
+        // npm settled this peer when it wrote the lock: out of range there, it takes what is there.
+        const range = matchesRange(version, peerRange) ? peerRange : null;
+        await visit(peerName, range, childContext, optional);
       }
-      if (pin.origin === 'lockfile' && source.lockedVersion) {
-        for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-          const version = source.lockedVersion(peerName, childContext);
-          if (version === undefined) continue;
-          // npm settled this peer when it wrote the lock: out of range there, it takes what is there.
-          const range = matchesRange(version, peerRange) ? peerRange : null;
-          await visit(peerName, range, childContext, optional);
-        }
-      }
-      // ADR-0399: the injected policy edge can acquire a missing companion;
-      // its retained parent and ordinary children keep their real source origin.
-      const companions = companionRequestsFor(pin.name, pin.version);
-      const companionContext = { ...childContext, companionTriggerVersion: pin.version };
-      prefetchPackuments(companions, companionContext);
-      for (const [depName, depRange] of Object.entries(companions)) {
-        await visit(depName, depRange, companionContext, optional, false);
-      }
-    })();
+    }
+    // ADR-0399: the injected policy edge can acquire a missing companion;
+    // its retained parent and ordinary children keep their real source origin.
+    const companions = companionRequestsFor(pin.name, pin.version);
+    const companionContext = { ...childContext, companionTriggerVersion: pin.version };
+    prefetchPackuments(companions, companionContext);
+    for (const [depName, depRange] of Object.entries(companions)) {
+      await visit(depName, depRange, companionContext, optional, false);
+    }
   }
 
   let traversalFailure: { readonly error: unknown } | undefined;
@@ -575,7 +585,7 @@ export async function walkAndPin(
       readonly name: string;
       readonly range: string;
       readonly pin: ResolvedPin;
-      readonly optional: { depName: string; depRange: string; parentName: string } | null;
+      readonly optional: OptionalEdge | null;
     }
     const requiredRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelDependencies)) {
