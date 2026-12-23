@@ -1,47 +1,55 @@
-import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs';
 import { resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 /**
- * Unit tests for `@riftydev/shell` — tokenizer, builtins, dispatch.
- *
- * The shell is intentionally bash-flavoured but not bash. It supports just
- * enough to drive `npm install`, `npm run dev`, and basic file ops in the
- * playground terminal (M10).
+ * Unit tests for `@riftydev/shell` — words, builtins, dispatch.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { Shell, type Token, coreCommandNames, tokenize } from '../src/index.ts';
+import { Shell, coreCommandNames } from '../src/index.ts';
 
 afterEach(() => {
   resetSyncMirror();
 });
 
-/**
- * Project a `Token[]` to its word/op string sequence — the exact value contract
- * the pre-ADR-0091 `string[]` assertions encoded. The new quote-provenance bit
- * is covered separately in `tokenize-provenance.test.ts`; here we preserve the
- * original assertions verbatim (mechanical adaptation to the new return type,
- * NOT a weakening — CLAUDE.md).
- */
-const vals = (tokens: Token[]): string[] => tokens.map((t) => ('op' in t ? t.op : t.value));
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = (): void => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
-describe('tokenize', () => {
-  it('splits a simple command on whitespace', () => {
-    expect(vals(tokenize('ls -la /tmp'))).toEqual(['ls', '-la', '/tmp']);
+/** The words a command receives, as bash 5 hands them to a program's argv. */
+async function argv(line: string, env: Record<string, string> = {}): Promise<string[]> {
+  const sh = new Shell({ env });
+  let seen: string[] = [];
+  sh.registerCommand('args', async (args) => {
+    seen = [...args];
+    return 0;
+  });
+  await sh.run(line);
+  return seen;
+}
+
+describe('Shell — words', () => {
+  it('splits on unquoted whitespace and keeps quoted segments whole', async () => {
+    expect(await argv('args -la   /tmp')).toEqual(['-la', '/tmp']);
+    expect(await argv(`args "hello world" 'a b' a"b"c a'b'c`)).toEqual([
+      'hello world',
+      'a b',
+      'abc',
+      'abc',
+    ]);
   });
 
-  it('preserves quoted segments', () => {
-    expect(vals(tokenize('echo "hello world" yes'))).toEqual(['echo', 'hello world', 'yes']);
-    expect(vals(tokenize("echo 'a b' c"))).toEqual(['echo', 'a b', 'c']);
+  it('runs nothing for an empty line', async () => {
+    for (const line of ['', '   ']) {
+      expect(await new Shell().run(line)).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    }
   });
 
-  it('returns an empty array for an empty line', () => {
-    expect(vals(tokenize(''))).toEqual([]);
-    expect(vals(tokenize('   '))).toEqual([]);
-  });
-
-  it('does not split arg=value', () => {
-    expect(vals(tokenize('FOO=bar baz'))).toEqual(['FOO=bar', 'baz']);
+  it('keeps an assignment before a command out of its arguments', async () => {
+    expect(await argv('FOO=bar args baz')).toEqual(['baz']);
   });
 });
 
@@ -105,10 +113,9 @@ describe('Shell — builtins', () => {
     expect(r.stderr).toMatch(/foobarbaz/);
   });
 
-  // Node 24.16.0 (dash): `exec('exit 3')` → 3, `exec('test 1 = 1 && echo y')` → `y`. rifty has
-  // neither builtin: a named refusal before anything runs, never 127 (`[ … ] && a || b`
-  // would branch on a miss and run `b`).
-  it('a POSIX builtin the shell lacks refuses the whole line before anything runs', async () => {
+  // `exit` in the terminal and the builtins below are gaps: a named refusal before anything runs,
+  // never 127 (`[ … ] && a || b` would branch on a miss and run `b`).
+  it('a builtin the shell lacks refuses the whole line before anything runs', async () => {
     const sh = new Shell();
     for (const [line, name] of [
       ['exit 3', 'exit'],
@@ -117,24 +124,18 @@ describe('Shell — builtins', () => {
       ['echo x > out.txt && . ./env.sh', '.'],
       ['A="1 2" test x = x && echo yes || echo no', 'test'],
       ['"exit" 4', 'exit'],
+      ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
       await expect(sh.run(line)).rejects.toMatchObject({
         feature: 'shell.builtin',
         message: expect.stringContaining(`\`${name}\``),
       });
     }
-    // Node 24.16.0 (dash): `exec('echo "[$?]" "[$1]" "[$@]"')` → `[0] [] []`; never the literal.
-    for (const line of [
-      'echo "[$?]"',
-      'echo $1',
-      'node -e x $#',
-      'echo "$@|"',
-      'echo $$',
-      'echo ${?}',
-      'echo "${10}"',
-    ]) {
-      await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
-    }
+    // Reached by an expansion: no `||` branch takes the refusal for the command's answer.
+    await expect(sh.run('C=test; $C 1 = 1 || echo wrong')).rejects.toMatchObject({
+      feature: 'shell.builtin',
+    });
+    await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.
     expect((await sh.run('echo exit test')).stdout).toBe('exit test\n');
@@ -240,121 +241,44 @@ describe('Shell — custom command registration', () => {
   });
 });
 
-describe('tokenize — single vs double quotes', () => {
-  it('single quotes are literal — $VAR is NOT expanded inside', () => {
-    expect(vals(tokenize("echo '$HOME'", { HOME: '/root' }))).toEqual(['echo', '$HOME']);
+describe('Shell — single vs double quotes', () => {
+  it('single quotes are literal', async () => {
+    expect(await argv("args '$HOME' '$(date)' '`pwd`'", { HOME: '/root' })).toEqual([
+      '$HOME',
+      '$(date)',
+      '`pwd`',
+    ]);
+    // A backslash stays too: only a closing `'` ends the run.
+    expect(await argv(String.raw`args 'a\nb'`)).toEqual([String.raw`a\nb`]);
   });
 
-  it("single quotes don't honour backslash escapes", () => {
-    // POSIX: inside `'…'` even \\ stays literal. The only character that
-    // terminates the run is a closing `'`.
-    expect(vals(tokenize(String.raw`echo 'a\nb'`))).toEqual(['echo', String.raw`a\nb`]);
+  it('double quotes expand variables into one word', async () => {
+    expect(await argv('args "$HOME" "${USER}"', { HOME: '/root', USER: 'alice' })).toEqual([
+      '/root',
+      'alice',
+    ]);
+    expect(await argv('args "$X end"', { X: 'a b c' })).toEqual(['a b c end']);
+    expect(await argv('args "[$NOPE]"')).toEqual(['[]']);
   });
 
-  it('double quotes expand $VAR', () => {
-    expect(vals(tokenize('echo "$HOME"', { HOME: '/root' }))).toEqual(['echo', '/root']);
+  it('double quotes honour only their own backslash escapes', async () => {
+    expect(
+      await argv(String.raw`args "a\$b" "a\\b" "a\"b" "\$(date)" "\n"`, { b: 'IGNORED' }),
+    ).toEqual(['a$b', String.raw`a\b`, 'a"b', '$(date)', String.raw`\n`]);
   });
 
-  it('double quotes expand ${VAR}', () => {
-    expect(vals(tokenize('echo "${USER}"', { USER: 'alice' }))).toEqual(['echo', 'alice']);
+  it('an unquoted variable splits into words; an empty one is no word', async () => {
+    expect(await argv('args $X end', { X: ' a  b ' })).toEqual(['a', 'b', 'end']);
+    expect(await argv('args $NOPE end')).toEqual(['end']);
   });
 
-  it('double quotes preserve whitespace as one token even after expansion', () => {
-    expect(vals(tokenize('echo "$X end"', { X: 'a b c' }))).toEqual(['echo', 'a b c end']);
-  });
-
-  it('double quotes honour limited backslash escapes', () => {
-    expect(vals(tokenize('echo "a\\$b"', { b: 'IGNORED' }))).toEqual(['echo', 'a$b']);
-    expect(vals(tokenize('echo "a\\\\b"'))).toEqual(['echo', 'a\\b']);
-    expect(vals(tokenize('echo "a\\"b"'))).toEqual(['echo', 'a"b']);
-  });
-
-  it('unknown variables expand to empty string', () => {
-    expect(vals(tokenize('echo "[$NOPE]"'))).toEqual(['echo', '[]']);
-    expect(vals(tokenize('echo $NOPE end'))).toEqual(['echo', '', 'end']);
-  });
-
-  it('unquoted $VAR expands but stays one token (no IFS splitting)', () => {
-    expect(vals(tokenize('echo $X', { X: 'a b' }))).toEqual(['echo', 'a b']);
-  });
-
-  it('adjacent quoted/unquoted segments concatenate into one token', () => {
-    expect(vals(tokenize('echo a"b"c'))).toEqual(['echo', 'abc']);
-    expect(vals(tokenize("echo a'b'c"))).toEqual(['echo', 'abc']);
-  });
-
-  it('${VAR:-default} and similar forms throw — unsupported, not silent', () => {
-    expect(() => tokenize('echo ${X:-y}', { X: '' })).toThrow(/unsupported variable expansion/);
-  });
-});
-
-describe('Shell — command substitution / backticks are loud (not silent literal)', () => {
-  it('unquoted $(...) throws (was a silent literal pass-through, a Fidelity bug)', () => {
-    expect(() => tokenize('echo $(date)')).toThrow(/command substitution/i);
-  });
-
-  it('double-quoted "$(...)" throws — bash substitutes inside double quotes', () => {
-    expect(() => tokenize('echo "$(date)"')).toThrow(/command substitution/i);
-  });
-
-  it('unquoted backticks throw', () => {
-    expect(() => tokenize('echo `pwd`')).toThrow(/command substitution/i);
-  });
-
-  it('double-quoted backticks throw', () => {
-    expect(() => tokenize('echo "`pwd`"')).toThrow(/command substitution/i);
-  });
-
-  it('arithmetic $((...)) is also loud (caught by the same $( guard)', () => {
-    expect(() => tokenize('echo $((1+1))')).toThrow(/command substitution/i);
-  });
-
-  it('the throw is a NotImplementedError carrying the feature name', () => {
-    expect(() => tokenize('echo $(date)')).toThrow(NotImplementedError);
-    expect(() => tokenize('echo $(date)')).toThrow(
-      expect.objectContaining({ feature: 'shell.command-substitution' }),
-    );
-  });
-
-  it('single-quoted $(...) stays LITERAL — no throw (bash suppresses in single quotes)', () => {
-    expect(vals(tokenize("echo '$(date)'"))).toEqual(['echo', '$(date)']);
-  });
-
-  it('single-quoted backticks stay literal', () => {
-    expect(vals(tokenize("echo '`pwd`'"))).toEqual(['echo', '`pwd`']);
-  });
-
-  it('an escaped \\$( in double quotes is literal (no substitution attempted)', () => {
-    expect(vals(tokenize('echo "\\$(date)"'))).toEqual(['echo', '$(date)']);
-  });
-});
-
-describe('Shell — input redirect', () => {
-  // Foreground `cmd < file` is covered in input-redirect.test.ts.
-  it('input redirect in a BACKGROUND job (`cmd < file &`) stays loud (out of scope)', async () => {
-    const sh = new Shell();
-    await expect(sh.run('cat < /etc/hostname &')).rejects.toMatchObject({
-      feature: 'shell.input-redirect',
-    });
-  });
-});
-
-describe('Shell — pipes', () => {
-  it('tokenises | as its own token (not glued to an argument)', () => {
-    // Without dedicated tokenisation `cat a | grep b` would silently become
-    // ['cat', 'a', '|', 'grep', 'b'] only by accident if whitespace is right;
-    // glued forms like `a|b` would otherwise be one token.
-    expect(vals(tokenize('cat a | grep b'))).toEqual(['cat', 'a', '|', 'grep', 'b']);
-    expect(vals(tokenize('cat a|grep b'))).toEqual(['cat', 'a', '|', 'grep', 'b']);
-  });
-
-  // Foreground pipe execution + the filters' stdin draining are covered in pipes.test.ts.
-
-  it('a piped BACKGROUND job (`a | b &`) stays loud (out of scope)', async () => {
-    const sh = new Shell();
-    await expect(sh.run('echo a | echo b &')).rejects.toMatchObject({
-      feature: 'shell.pipe',
-    });
+  it('refuses a parameter operator and arithmetic before anything runs', async () => {
+    for (const [line, feature] of [
+      ['args ${X:-y}', 'shell.parameter-expansion'],
+      ['args $((1+1))', 'shell.arithmetic'],
+    ] as const) {
+      await expect(argv(line)).rejects.toMatchObject({ feature });
+    }
   });
 });
 
@@ -420,24 +344,40 @@ describe('Shell — background jobs', () => {
     finish();
   });
 
-  it('honors && short-circuit before a trailing background segment', async () => {
+  it('backgrounds the whole and-or list, not only its last command', async () => {
     const sh = new Shell();
     let started = false;
     sh.registerCommand('slow', async () => {
       started = true;
       return 0;
     });
+    const chunks: string[] = [];
+    const ended = deferred();
 
-    const run = await sh.run('false && slow &');
+    const run = await sh.run('false && slow &', {
+      onChunk: (chunk) => {
+        chunks.push(chunk);
+        if (chunk.includes('Exit')) ended.resolve();
+      },
+    });
+    await ended.promise;
 
-    expect(run.exitCode).toBe(1);
+    expect(run.exitCode).toBe(0);
     expect(started).toBe(false);
-    expect((await sh.run('jobs')).stdout).toBe('');
+    expect(chunks.join('')).toBe('[1] Running false && slow\n[1] Exit 1 false && slow\n');
   });
 
-  it('rejects background commands that still need pipe support', async () => {
+  it('backgrounds a pipeline with its redirects', async () => {
     const sh = new Shell();
-    await expect(sh.run('cat a | grep b &')).rejects.toMatchObject({ feature: 'shell.pipe' });
+    const ended = deferred();
+    await sh.run('echo b > in; echo a >> in');
+    await sh.run('cat < in | cat - in > out &', {
+      onChunk: (chunk) => {
+        if (chunk.includes('Done')) ended.resolve();
+      },
+    });
+    await ended.promise;
+    expect((await sh.run('cat out')).stdout).toBe('b\na\nb\na\n');
   });
 
   it('dispose aborts running background jobs', async () => {

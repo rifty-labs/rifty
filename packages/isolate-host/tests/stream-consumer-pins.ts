@@ -134,13 +134,9 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-class-chain': {
       outcome: {
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n",
       },
       rows: {
-        'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hash: construct': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
@@ -148,7 +144,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
       },
     },
     'g-net-server': {
@@ -592,15 +587,11 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n',
+          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
-        'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hash: construct': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'http.IncomingMessage: construct':
@@ -611,7 +602,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'net.Socket: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
       },
     },
     'g-web-streams': {
@@ -950,16 +940,12 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
       },
       rows: {
-        'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hash: construct': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
@@ -967,7 +953,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
         'stderr: order':
           'follows the owned row keys of this program (rows added, missing or moved)',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
@@ -1167,7 +1152,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hash: construct => ok instanceof stream.Transform:true\ncrypto.Hmac: chain => prototype instanceof stream.Transform:true Stream:true\ncrypto.Hmac: construct => ok instanceof stream.Transform:true\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => args=2 undefined undefined digest=ba7816bf8f01cfea\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1180,10 +1165,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         failure: null,
       },
       rows: {
-        'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hash: construct': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: chain': 'runtime-js/crypto-hash-not-transform',
-        'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
@@ -1191,7 +1172,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
         'stderr: order':
           'follows the owned row keys of this program (rows added, missing or moved)',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':

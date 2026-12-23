@@ -613,7 +613,7 @@ describe('repo manifest', () => {
     const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', manifest, {
       'dist/x.js': [
         'packages/runtime-js/src/builtins/url-legacy/generated/legacy.js',
-        'packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js',
+        'packages/runtime-js/src/zlib-engine/generated/zlib.wasm',
       ],
     });
     expect(violations).toEqual([]);

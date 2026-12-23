@@ -19,6 +19,9 @@ function asset(): NodeCrypto {
   for (const [mine, theirs] of [
     [Cipheriv, real.Cipheriv],
     [Decipheriv, real.Decipheriv],
+    [DiffieHellman, real.DiffieHellman],
+    [DiffieHellmanGroup, real.DiffieHellmanGroup],
+    [ECDH, real.ECDH],
     [Sign, real.Sign],
     [Verify, real.Verify],
   ] as unknown as [Class, Class][]) {
@@ -38,7 +41,15 @@ function asset(): NodeCrypto {
 
 /** A call (`Sign.call(this)` of an ES5 subclass too), or `new` (a subclass's too), of Node's class. */
 function classCall(
-  name: 'Cipheriv' | 'Decipheriv' | 'KeyObject' | 'Sign' | 'Verify',
+  name:
+    | 'Cipheriv'
+    | 'Decipheriv'
+    | 'DiffieHellman'
+    | 'DiffieHellmanGroup'
+    | 'ECDH'
+    | 'KeyObject'
+    | 'Sign'
+    | 'Verify',
   self: unknown,
   args: unknown[],
   target: unknown,
@@ -77,6 +88,26 @@ export function Decipheriv(
 ): object {
   return classCall('Decipheriv', this, [cipher, key, iv, options], new.target);
 }
+export function DiffieHellman(
+  this: unknown,
+  sizeOrKey: unknown,
+  keyEncoding: unknown,
+  generator: unknown,
+  genEncoding: unknown,
+): object {
+  const args = [sizeOrKey, keyEncoding, generator, genEncoding];
+  return classCall('DiffieHellman', this, args, new.target);
+}
+export function DiffieHellmanGroup(this: unknown, name: unknown): object {
+  return classCall('DiffieHellmanGroup', this, [name], new.target);
+}
+export function ECDH(this: unknown, curve: unknown): object {
+  return classCall('ECDH', this, [curve], new.target);
+}
+ECDH.convertKey = function convertKey(...args: unknown[]): unknown {
+  return (asset().ECDH as unknown as { convertKey: Callable }).convertKey(...args);
+};
+Object.defineProperty(ECDH.convertKey, 'length', { value: 5, configurable: true });
 
 /** Calls the asset's `name`, loading it first. */
 export const call = (name: keyof NodeCrypto, args: unknown[]): unknown =>
