@@ -27,6 +27,10 @@ timeout path). rifty has the error's shape (`child_process-child.ts` `Unknown si
 `docs/public/compat/process.md` rows `execFile()` buffered adapter and `spawn` `timeout` / `signal`
 / `killSignal`. Code marker: `killSignal` in `child_process-output.ts`.
 
+Dedup (2026-12-23): `killSignal`, `ERR_UNKNOWN_SIGNAL`, `Unknown signal`, `signal name` across
+`docs/backlog` (items, goal maps), `docs/process/traps.md`, `docs/adr/README.md` §Declined concepts:
+no item on validating it (two name `ERR_UNKNOWN_SIGNAL` as an error class only).
+
 Probes, from the repo root (`probe.mjs` for Node; `probe.ts`, the same with the two imports below,
 for rifty; each prints one line per row above, `throws <name> <code> <message>` / `promise` /
 `value object`):
@@ -47,5 +51,6 @@ console.log(said(() => cp.execFile('true', [], opts, () => {})));
 console.log(said(() => cp.exec('true', opts, () => {})));
 console.log(said(() => promisify(cp.execFile)('true', [], opts)));
 console.log(said(() => cp.spawn('true', [], { ...opts, timeout: 1000 })));
-console.log(said(() => cp.spawn('true', [], opts)));
+// Returned at once in rifty; its later `error` (no executor in the probe: ENOENT) is not the reading.
+console.log(said(() => cp.spawn('true', [], opts).on('error', () => {})));
 ```
