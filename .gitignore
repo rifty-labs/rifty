@@ -39,3 +39,4 @@ docs/superpowers/
 
 # Local Netlify folder
 .netlify
+/profile/
