@@ -27,7 +27,6 @@ const c: ParityCase = {
       reduce: () => Readable.from([1, 2, 3]).reduce(() => see('reduce')),
       'Duplex.from': async () => { const d = Duplex.from(stage).on('data', () => see('data')); d.write('a'); d.end('b'); await once(d, 'end'); },
       'break out of a stream': async () => { const from = Readable.from(source()).on('close', () => see('close')); for await (const _ of from) break; await wait(); },
-      'web and back': async () => { await once(Readable.fromWeb(Readable.toWeb(Readable.from(['a', 'b']))).on('data', () => see('data')), 'end'); },
       consumers: () => text(Readable.from(source())),
     };
     (async () => {

@@ -4,7 +4,6 @@
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
 import { primordials } from '@riftydev/io';
-import { natives } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
@@ -183,7 +182,7 @@ export function installToStringMask(target: WebAssemblyHoldTarget): void {
   wrapMethod(prototype, 'toString', (original, self, args) => {
     const text = reflectApply(
       original,
-      (isObject(self) && (originals.get(self) ?? natives.get(self))) || self,
+      (isObject(self) && originals.get(self)) || self,
       args,
     );
     return withoutInsertions(text as string);

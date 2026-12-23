@@ -237,9 +237,6 @@ const cell = asyncContext;
 
 const isPromise = (value: unknown): value is object => hasInstance(NativePromise, value);
 
-/** The engine's functions replaced here, for `Function.prototype.toString`. */
-export const natives = new primordials.SafeWeakMap<object, object>();
-
 export function inFrame(value: unknown): unknown {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
   let then: unknown;
@@ -341,8 +338,7 @@ function carriedThen(then: Callback): Callback {
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
-  const define = (target: object, name: string, value: object): void => {
-    natives.set(value, (target as Record<string, object>)[name] as object);
+  const define = (target: object, name: string, value: unknown): void => {
     defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.
@@ -426,7 +422,7 @@ export function activateAsyncContext(): void {
             starting = outer;
           }
         },
-      }[name] as Callback,
+      }[name],
     );
   };
   carry('next');

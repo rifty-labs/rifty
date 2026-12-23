@@ -3,7 +3,7 @@
  * (`makeCallback`, `validateFunction(cb, 'cb')`) and delivers the outcome from the
  * request's completion (`fs-io-turn.ts`).
  */
-import { bindFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame } from '@riftydev/io/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -20,7 +20,8 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
 /** `cb(null, value)` (`cb(null)` when `voided`) or `cb(error)` once `run` settles. */
 export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false): void {
   const owner = sameRealmCallbacks();
-  const fn = bindFrame(cb as unknown as Delivered);
+  const given = cb as unknown as Delivered;
+  const fn = asyncContext.active ? bindFrame(given) : given;
   const callback = owner ? (...args: unknown[]) => owner.invoke(() => fn(...args)) : fn;
   run.then(
     (value) => (voided ? runNodeCallback(callback, null) : runNodeCallback(callback, null, value)),
