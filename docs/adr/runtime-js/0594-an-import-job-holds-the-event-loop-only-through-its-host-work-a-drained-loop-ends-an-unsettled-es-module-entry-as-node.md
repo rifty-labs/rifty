@@ -63,6 +63,7 @@ to completion: exit 0 with effects Node never produces.
    | COI Workbench (kernel Worker) | yes | the Worker is terminated with the process |
    | no-COI child (`no-coi-child-worker`) | yes | its own Worker, terminated with it |
    | parity runner | yes | one realm per run |
+   | no-COI resident bin (`startBin`, 2026-12-23) | yes | no program follows it: a failed start closes the Worker (ADR-0377) |
    | no-COI toolchain realm (project command, `runBin`) | no — `main`'s hold (§7) | shared realm outlives its runs |
    | any host, program that started a child process, a `Worker` or a `MessageChannel` | no — `main`'s hold | rifty cannot count Node's port listener ref (ADR-0447 gap) |
 

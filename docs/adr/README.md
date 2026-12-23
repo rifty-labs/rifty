@@ -139,6 +139,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
+| 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
 
 ### runtime-wasi
 

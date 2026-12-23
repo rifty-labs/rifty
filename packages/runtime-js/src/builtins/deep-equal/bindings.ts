@@ -9,7 +9,8 @@
  * - `buffer`: rifty's `Buffer` (a member of Node's well-known constructors).
  * - `process`: the set's own: `versions.openssl` set, so Node's `isKeyObject`/`isCryptoKey` ask
  *   the `internal/crypto/keys` binding (rifty has WebCrypto keys, not OpenSSL).
- * - `internal/crypto/keys`: no rifty value is a `KeyObject` (rifty has no class); `isCryptoKey` is
+ * - `internal/crypto/keys`: `isKeyObject` is Node's, once `node-crypto.wasm` has loaded; before, no
+ *   `KeyObject` exists. `isCryptoKey` is
  *   the host `CryptoKey`'s `type` getter (an internal-slot check). Two distinct `CryptoKey`s: a
  *   host key's material is not readable synchronously → `internal/crypto/util` throws
  *   `NotImplementedError('util.isDeepStrictEqual.CryptoKey')` (compat ❌).
@@ -18,6 +19,7 @@
  */
 import { NotImplementedError, primordials } from '@riftydev/io';
 import { withCode } from '../../internal/primordial-error.ts';
+import { isKeyObject } from '../../node-crypto/loaded.ts';
 import bufferModule from '../buffer.ts';
 import { types } from '../util-types.ts';
 import createNodeComparisons from './generated/node-comparisons.js';
@@ -156,7 +158,7 @@ const INTERNAL_BINDINGS: Readonly<Record<string, unknown>> = {
 const BINDINGS: Readonly<Record<string, () => unknown>> = {
   __proto__: null,
   buffer: () => ({ Buffer: bufferModule.Buffer }),
-  'internal/crypto/keys': () => ({ isKeyObject: () => false, isCryptoKey }),
+  'internal/crypto/keys': () => ({ isKeyObject, isCryptoKey }),
   'internal/crypto/util': () => {
     throw new NotImplementedError('util.isDeepStrictEqual.CryptoKey');
   },
