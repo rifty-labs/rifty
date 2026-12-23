@@ -101,8 +101,8 @@
     "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
   },
   "wasm": {
-    "bytes": 1754980,
-    "sha256": "6b38ce1c61abf22bbe5b9059ab437a32de79ff5ebc5ed1c97bfe879e4d3dc6f2"
+    "bytes": 1794980,
+    "sha256": "3fe7e44ba05f499a22167e646071994b0c507d64ba674cb4ae17af5423a5292d"
   },
   "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
   "lib": {

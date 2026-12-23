@@ -41,7 +41,7 @@ start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
 sibling, and every worker its unhashed `node-crypto.wasm` sibling, read by a
-program's first `node:crypto` key or signature (0.7 MB gzipped; a call without it
+program's first `node:crypto` key, signature, cipher or password hash (0.7 MB gzipped; a call without it
 fails naming its URL). Copy one complete package build and do not serve these
 unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
@@ -72,7 +72,8 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
 (ADR-0352). `node-crypto.wasm` needs a step only where your bundler does not emit
-`new URL('./file', import.meta.url)` as an asset (Vite and webpack do): serve
+`new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the dev servers of
+Vite 5 and 7 do not for a pre-bundled worker): serve
 `@riftydev/runtime-js/node-crypto.wasm` beside the emitted worker files, or set
 `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in the worker to its URL (ADR-0630). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,

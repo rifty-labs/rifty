@@ -44,6 +44,14 @@ const c: ParityCase = {
       console.log(name, 'equals', back.equals(key), pub.equals(createPublicKey(pem)), key.equals(pub));
       attempt(name + ' from jwk', () => createPrivateKey({ key: key.export({ format: 'jwk' }), format: 'jwk' }).equals(key));
     }
+    const { types } = require('node:util');
+    for (const name of ['isKeyObject', 'isCryptoKey']) {
+      const { value, ...rest } = Object.getOwnPropertyDescriptor(types, name);
+      console.log(name, value.length, JSON.stringify(rest), types[name] === require('node:util/types')[name]);
+    }
+    for (const value of [createPrivateKey(fs.readFileSync('ec_p256_private.pem')), createSecretKey(Buffer.from('a')), {}, null, Object.create(KeyObject.prototype)])
+      console.log(types.isKeyObject(value), types.isCryptoKey(value));
+    crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']).then((key) => console.log('CryptoKey', types.isKeyObject(key), types.isCryptoKey(key)));
     const locked = fs.readFileSync('rsa_private_encrypted.pem');
     attempt('encrypted, no passphrase', () => createPrivateKey(locked).type);
     attempt('encrypted, wrong', () => createPrivateKey({ key: locked, passphrase: 'no' }).type);

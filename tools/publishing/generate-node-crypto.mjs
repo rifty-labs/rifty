@@ -2,7 +2,7 @@
 // `node-crypto/generated/node-crypto.wasm`. Its code: deps/openssl, deps/ncrypto and src/crypto/*.cc,
 // unedited, over `node-crypto/node-host.{h,cc}` in place of V8, by the pinned wasi-sdk. Its
 // `rifty:lib` section: lib/internal/crypto/{keys,sig,util,hashnames}.js and what they read (the
-// ADR-0580 conveyor) with runtime-js `node-crypto/{asset,host}.ts`, minified by the pinned esbuild.
+// ADR-0580 conveyor) with runtime-js `node-crypto/{asset,host}.ts`, by the pinned esbuild, names kept.
 //   --write    the committed code with a new `rifty:lib` section (no toolchain)
 //   --check    the same bytes, and nothing drifted (no toolchain)
 //   --build    fetch the pinned sources and toolchain, compile, then --write
@@ -143,7 +143,9 @@ async function bundleLib() {
     format: 'iife',
     globalName: 'asset',
     target: 'es2022',
-    minify: true,
+    // Not identifiers: V8's own messages name them (`property 'key' of 'key'`).
+    minifyWhitespace: true,
+    minifySyntax: true,
     keepNames: true,
     legalComments: 'none',
     // Node's frames read `node:internal/…`; one source here.

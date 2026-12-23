@@ -18,6 +18,7 @@ interface Exports {
 /** node.h `enum encoding`, in order. */
 const ENCODINGS = ['ascii', 'utf8', 'base64', 'utf16le', 'latin1', 'hex', 'buffer', 'base64url'];
 const BUFFER = 6;
+const NOTHING = new Uint8Array(0);
 const PERSISTENT = 0x80000000;
 const WASI_EBADF = 8;
 
@@ -32,7 +33,7 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
   let thrown: { readonly error: unknown } | undefined;
   /** A trap or a failed CHECK: Node's process would be gone, so no later call reaches the module. */
   let dead: { readonly error: unknown } | undefined;
-  let decoded: Uint8Array = new Uint8Array(0);
+  let decoded: Uint8Array = NOTHING;
   /** `this` of the innermost bound function: what a job scheduled by it keeps alive. */
   let self: unknown;
   /** That function: an error's stack starts at its caller, as one Node's C++ makes. */
@@ -67,10 +68,13 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     const start = pointer >>> 0;
     return Buffer.from(memory().slice(start, memory().indexOf(0, start))).toString('latin1');
   };
-  const viewed = (value: unknown): Uint8Array =>
-    ArrayBuffer.isView(value)
+  /** A transferred buffer has no bytes, as in Node; a view over it cannot be made. */
+  const viewed = (value: unknown): Uint8Array => {
+    if ((value as ArrayBuffer).byteLength === 0) return NOTHING;
+    return ArrayBuffer.isView(value)
       ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
       : new Uint8Array(value as ArrayBuffer);
+  };
   /** JS called from the module: a throw waits for the outermost bound function to return. */
   const guarded = (run: () => unknown): number => {
     try {
@@ -171,11 +175,14 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     },
     decode(handle: number, encoding: number): number {
       const value = at(handle);
-      decoded = typeof value === 'string' ? Buffer.from(value, ENCODINGS[encoding]) : viewed(value);
+      // StringBytes::Write: `buffer` is utf8.
+      const from = encoding === BUFFER ? 'utf8' : ENCODINGS[encoding];
+      decoded = typeof value === 'string' ? Buffer.from(value, from) : viewed(value);
       return decoded.length;
     },
     take(pointer: number): void {
       memory().set(decoded, pointer >>> 0);
+      decoded = NOTHING;
     },
     byte_length: (handle: number) => viewed(at(handle)).length,
     read_bytes(handle: number, pointer: number): void {
