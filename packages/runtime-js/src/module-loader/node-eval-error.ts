@@ -28,6 +28,17 @@ export function parsesAsJavaScriptScript(source: string): boolean {
   }
 }
 
+/** Node's `containsModuleSyntax`: no script, but an ES module (`import`, `export`, top-level `await`). */
+export function needsNodeEsmContext(source: string): boolean {
+  if (parsesAsJavaScriptScript(source)) return false;
+  try {
+    acornParse(source, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Undefined keeps valid JavaScript on its original synchronous path. */
 export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
   if (parsesAsJavaScriptScript(source)) return undefined;

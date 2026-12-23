@@ -26,8 +26,10 @@ import { forgetUncountedSources } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import {
   type ModuleLoader,
+  type NodeEvalScriptRunner,
   createModuleLoader,
   createNodeEvalScriptRunner,
+  needsNodeEsmContext,
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
@@ -37,6 +39,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
@@ -233,7 +236,20 @@ export interface RunNodeEvalEntryOptions {
   readonly twinSubstitution?: TwinSubstitution;
 }
 
-export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
+/** A worker thread's `new Worker(source, { eval: true })` program. */
+export interface RunNodeWorkerEvalEntryOptions {
+  readonly kind: 'worker-eval';
+  readonly vfs: FsSync;
+  readonly cwd: string;
+  readonly source: string;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitution;
+}
+
+export type RunNodeEntryOptions =
+  | RunNodeProgramEntryOptions
+  | RunNodeEvalEntryOptions
+  | RunNodeWorkerEvalEntryOptions;
 
 function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | null {
   const candidates = [ns.__promise];
@@ -326,10 +342,24 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+  const loaderOptions = {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-  });
+  };
+  const evalRunner =
+    opts.kind === 'worker-eval'
+      ? createNodeEvalScriptRunner({
+          ...loaderOptions,
+          vfs: opts.vfs,
+          name: WORKER_EVAL,
+          explicitCommonJs: false,
+          compiler: await prepareNodeEvalCompiler(opts.source),
+        })
+      : undefined;
+  const loader =
+    opts.kind === 'worker-eval'
+      ? (evalRunner as NodeEvalScriptRunner).loader
+      : (opts.createLoader ?? createModuleLoader)(opts.vfs, loaderOptions);
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {
@@ -339,6 +369,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
     for (const preload of nodeStartupOptions().preloads) {
       requirePreload(loader, preload, opts.cwd);
+    }
+    if (opts.kind === 'worker-eval') {
+      if (needsNodeEsmContext(opts.source)) throw evalModuleGap();
+      (evalRunner as NodeEvalScriptRunner).run(opts.source);
+      return;
     }
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
       const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));

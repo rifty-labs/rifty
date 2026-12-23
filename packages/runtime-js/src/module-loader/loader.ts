@@ -40,6 +40,7 @@ import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import {
   type NodeEvalCompiler,
+  needsNodeEsmContext,
   parsesAsJavaScriptScript,
   prepareNodeEvalCompiler,
   projectNodeEvalError,
@@ -118,13 +119,14 @@ const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 const stringEndsWithPrimordial = String.prototype.endsWith;
 
-export { prepareNodeEvalCompiler, projectNodeEvalError };
+export { needsNodeEsmContext, prepareNodeEvalCompiler, projectNodeEvalError };
 
 function stringEndsWith(value: string, suffix: string): boolean {
   return reflectApplyPrimordial(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
 export interface NodeEvalScriptRunner {
+  readonly loader: ModuleLoader;
   readonly registry: ModuleRegistry;
   run(source: string): unknown;
 }
@@ -132,6 +134,7 @@ export interface NodeEvalScriptRunner {
 interface ModuleLoaderCore {
   readonly loader: ModuleLoader;
   runNodeEvalScript(
+    name: string,
     source: string,
     explicitCommonJs: boolean,
     compiler?: NodeEvalCompiler,
@@ -154,12 +157,16 @@ function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<st
   return builtin;
 }
 
-function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire): void {
+function installNodeEvalCjsBindings(
+  name: string,
+  moduleObject: CjsModule,
+  require: CjsRequire,
+): void {
   const values = {
     require,
     module: moduleObject,
     exports: moduleObject.exports,
-    __filename: '[eval]',
+    __filename: name,
     __dirname: '.',
   } satisfies Record<(typeof NODE_EVAL_CJS_BINDINGS)[number], unknown>;
   for (const key of NODE_EVAL_CJS_BINDINGS) {
@@ -579,7 +586,7 @@ function createModuleLoaderCore(
 
   return {
     loader,
-    runNodeEvalScript(source, explicitCommonJs, compiler) {
+    runNodeEvalScript(name, source, explicitCommonJs, compiler) {
       if (
         !explicitCommonJs &&
         compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
@@ -587,13 +594,13 @@ function createModuleLoaderCore(
         // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
         throw new NotImplementedError('runtime-js.node-eval-typescript-context');
       }
-      const filename = joinPath(cwd, '[eval]');
-      const record = createModuleRecord('[eval]', 'cjs');
+      const filename = joinPath(cwd, name);
+      const record = createModuleRecord(name, 'cjs');
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
-      installNodeEvalCjsBindings(moduleObject, require);
+      installNodeEvalCjsBindings(name, moduleObject, require);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${source}\n//# sourceURL=[eval]`,
+        `${source}\n//# sourceURL=${name}`,
       ]);
     },
   };
@@ -617,6 +624,8 @@ export function createNodeEvalScriptRunner(opts: {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
+  /** Node's name of the source; `[eval]` for `-e`. */
+  readonly name?: string;
   readonly compiler?: NodeEvalCompiler;
   readonly twinSubstitution?: TwinSubstitution;
 }): NodeEvalScriptRunner {
@@ -625,7 +634,9 @@ export function createNodeEvalScriptRunner(opts: {
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
   });
   return {
+    loader: core.loader,
     registry: core.loader.registry,
-    run: (source) => core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler),
+    run: (source) =>
+      core.runNodeEvalScript(opts.name ?? '[eval]', source, opts.explicitCommonJs, opts.compiler),
   };
 }

@@ -37,6 +37,7 @@ import {
 } from '../internal/worker-reference.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { WORKER_EVAL, evalModuleGap } from './node-entry-eval-name.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import {
   readActiveNodeProcessBootstrap,
@@ -74,6 +75,7 @@ type WorkerScript = string | URL;
 
 type WorkerEntry =
   | { readonly kind: 'path'; readonly path: string }
+  | { readonly kind: 'eval'; readonly source: string }
   | { readonly kind: 'data-url'; readonly href: string };
 
 interface WorkerMessageEvent {
@@ -179,24 +181,26 @@ export class Worker extends EventEmitter {
       );
       return;
     }
-    const script = this.entry.path;
+    const script = this.entry.kind === 'eval' ? WORKER_EVAL : this.entry.path;
+    const source = this.entry.kind === 'eval' ? this.entry.source : undefined;
     // ADR-0011 phase 2: a real Worker realm via kernel.spawnWorker, when capability + wiring permit.
     if (this.kernelThread !== null) {
-      this.startViaKernel(this.kernelThread, script);
+      this.startViaKernel(this.kernelThread, script, source);
       return;
     }
     // ADR-0011 fallback: in-realm polyfill violates worker_threads' separate-
     // event-loop promise, so warn loudly (once per import) but don't throw —
     // conformance + integration paths still rely on same-realm propagation.
     warnSameRealmFallbackOnce();
-    this.startSameRealm(script);
+    this.startSameRealm(script, source);
   }
 
-  private startViaKernel(thread: KernelThread, script: string): void {
+  private startViaKernel(thread: KernelThread, script: string, source?: string): void {
     try {
       thread.start(
         {
           script,
+          source,
           threadId: this.threadId,
           env: this.env,
           execArgv: this.launch.execArgv,
@@ -218,13 +222,13 @@ export class Worker extends EventEmitter {
     }
   }
 
-  private startSameRealm(script: string): void {
-    void this.startSameRealmAsync(script);
+  private startSameRealm(script: string, source?: string): void {
+    void this.startSameRealmAsync(script, source);
   }
 
-  private async startSameRealmAsync(script: string): Promise<void> {
+  private async startSameRealmAsync(script: string, evalSource?: string): Promise<void> {
     try {
-      const source = bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
+      const source = evalSource ?? bytesToString(syncMirror().readFileBytesSync(script), 'utf8');
       const parentPort = createWorkerPort((msg) => {
         assertCloneable(msg);
         this.emitWorkerMessage(msg);
@@ -242,6 +246,7 @@ export class Worker extends EventEmitter {
 
       const previousGlobalOnMessage = readGlobalOnMessage();
       if (shouldLoadWithModuleLoader(script, source)) {
+        if (evalSource !== undefined) throw evalModuleGap();
         const create = sameRealmLoader;
         if (create === undefined) {
           throw new NotImplementedError(
@@ -479,11 +484,7 @@ function parseWorkerEntry(
       error.code = 'ERR_INVALID_ARG_VALUE';
       throw error;
     }
-    // TODO(backlog: runtime-js/worker-eval-data-url-entry)
-    throw new NotImplementedError(
-      'worker_threads.Worker.eval',
-      'eval Worker entries are not implemented',
-    );
+    return { kind: 'eval', source: script };
   }
   if (typeof script === 'string') {
     if (!isAbsolute(script) && !/^\.\.?[\\/]/u.test(script)) throwWorkerPathError(script);

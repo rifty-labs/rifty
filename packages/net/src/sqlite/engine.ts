@@ -19,7 +19,8 @@
  * ADR-0615 pairs the existing sql.js glue with our VFS-capable binary.
  */
 import initSqlJs from 'sql.js';
-import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
+import { CustomFunctions } from './custom-functions.ts';
 import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
 export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
@@ -43,6 +44,13 @@ export function openSqliteDatabase(path: string, timeout: number, readOnly: bool
   const db = openFile(path, readOnly);
   if (timeout > 0) db.run(`PRAGMA busy_timeout = ${timeout}`);
   return db;
+}
+
+/** The JavaScript functions of `database`; they read the engine's memory, which only the sync bring-up hands over. */
+export function customFunctions(database: Database): CustomFunctions {
+  const memory = wasm && Object.values(wasm).find((item) => item instanceof WebAssembly.Memory);
+  if (!memory) throw Error('SQLite functions require the synchronous engine');
+  return new CustomFunctions(getSqliteEngine(), memory, database);
 }
 
 /**

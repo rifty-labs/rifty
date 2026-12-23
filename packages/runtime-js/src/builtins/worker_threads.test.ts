@@ -980,14 +980,29 @@ function decodeOutput(chunk: unknown): string {
 }
 
 describe('worker_threads Node parity (threadId / online / terminate)', () => {
-  it('keeps unsupported eval and data-URL success paths loud', async () => {
-    expect(() => new Worker('parentPort.postMessage("ok")', { eval: true })).toThrow(
+  it('runs an eval source, ES module syntax staying a named gap', async () => {
+    const ran = new Worker('parentPort.postMessage([1, workerData])', {
+      eval: true,
+      workerData: 'data',
+    });
+    const message = onceEvent<unknown>(ran, 'message');
+    const ranExit = onceEvent<number>(ran, 'exit');
+    expect(await message).toEqual([1, 'data']);
+    expect(await ranExit).toBe(0);
+
+    const esm = new Worker("import 'node:fs';", { eval: true });
+    const error = onceEvent<NotImplementedError>(esm, 'error');
+    const exit = onceEvent<number>(esm, 'exit');
+    expect(await error).toEqual(
       expect.objectContaining({
         name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.eval',
+        feature: 'worker_threads.Worker.eval.module',
       }),
     );
+    expect(await exit).toBe(1);
+  });
 
+  it('keeps the data-URL success path loud', async () => {
     const worker = new Worker(new URL('data:text/javascript,0'));
     const error = onceEvent<NotImplementedError>(worker, 'error');
     const exit = onceEvent<number>(worker, 'exit');
@@ -1000,7 +1015,7 @@ describe('worker_threads Node parity (threadId / online / terminate)', () => {
     expect(await exit).toBe(1);
   });
 
-  it('keeps the eval filename error ahead of the unsupported eval gap', () => {
+  it('refuses an eval entry that is not a string', () => {
     expect(() => new Worker(new URL('file:///w-eval.js'), { eval: true })).toThrow(
       expect.objectContaining({ code: 'ERR_INVALID_ARG_VALUE' }),
     );

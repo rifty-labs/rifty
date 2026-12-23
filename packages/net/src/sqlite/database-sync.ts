@@ -10,15 +10,16 @@
  * Otherwise the constructor's `getSqliteEngine()` throws "engine not
  * initialized" (no silent stub).
  *
- * Scope: constructor, `open`, `exec`, `close`, `prepare`. Other `DatabaseSync`
- * members (`location`, `function`, `aggregate`, `createSession`,
+ * Scope: constructor, `open`, `exec`, `close`, `prepare`, `function`, `aggregate`
+ * (`custom-functions.ts`). Other `DatabaseSync` members (`location`, `createSession`,
  * `applyChangeset`, `enableLoadExtension`, `loadExtension`) are not yet backed —
  * when added they throw a directed `NotImplementedError` with a
  * `docs/backlog/net/sqlite-unwired-members.md` entry, never a faked value (ADR-0065 D4).
  */
 import { bytesToString } from '@riftydev/io';
 import type { Database } from 'sql.js';
-import { openSqliteDatabase } from './engine.ts';
+import type { CustomFunctions } from './custom-functions.ts';
+import { customFunctions, openSqliteDatabase } from './engine.ts';
 import { StatementSync } from './statement-sync.ts';
 
 /**
@@ -66,6 +67,7 @@ export class DatabaseSync {
 
   /** Live sql.js database, or `undefined` when not open (closed / `open:false`). */
   #db: Database | undefined;
+  #functions: CustomFunctions | undefined;
 
   /**
    * @param filename - Guest database path or `:memory:`.
@@ -145,6 +147,20 @@ export class DatabaseSync {
     if (this.#db === undefined) throw notOpenError();
     this.#db.close();
     this.#db = undefined;
+    this.#functions = undefined;
+  }
+
+  /** `(name[, options], function)`: Node tells the two forms apart by the argument count. */
+  function(...args: unknown[]): void {
+    if (this.#db === undefined) throw notOpenError();
+    this.#functions ??= customFunctions(this.#db);
+    this.#functions.define(args);
+  }
+
+  aggregate(name: string, options: Readonly<Record<string, unknown>>): void {
+    if (this.#db === undefined) throw notOpenError();
+    this.#functions ??= customFunctions(this.#db);
+    this.#functions.aggregate(name, options);
   }
 
   /**

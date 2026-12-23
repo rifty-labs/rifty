@@ -682,16 +682,19 @@ async function installHttpMode(): Promise<() => void> {
  * effecting forward import of `@riftydev/net/sqlite/register-builtins` plugs the
  * sql.js-backed `DatabaseSync` factory into the shared `@riftydev/io` builtin
  * registry so `require('node:sqlite')` resolves on the rifty side. It THEN
- * awaits `initSqliteEngine()` — the synchronous `DatabaseSync` constructor the
- * case `code` calls needs the WASM engine already brought up (the one async
- * step the otherwise-synchronous surface depends on, ADR-0065 D1). There is no
+ * brings the engine up from its bytes with `initSqliteEngineSync()`, as the
+ * Workbench does. There is no
  * teardown: the registry factory is process-wide and idempotent, and the engine
  * bring-up is memoised, so leaving both in place is correct across cases.
  */
 async function installSqliteMode(): Promise<void> {
   await import('@riftydev/net/sqlite/register-builtins');
-  const { initSqliteEngine } = await import('@riftydev/net/sqlite/engine');
-  await initSqliteEngine();
+  const { initSqliteEngineSync } = await import('@riftydev/net/sqlite/engine');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  initSqliteEngineSync(
+    readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm')),
+  );
 }
 
 /**
