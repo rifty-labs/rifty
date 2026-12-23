@@ -198,7 +198,16 @@ case aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in ************b) echo x;; *) echo no;; esac
 x=abcabcabd; echo ${x#*b*c} ${x##*b*c} ${x%b*c*} ${x%%b*c*} ${x#*b*c*d}. ${x##*} ${x%c*b?}
 x=-9223372036854775808; echo $((x)); x=9223372036854775808; [ -n "$x" ] && echo $((x - x + 1)); echo b
 x=1 y=$(env | grep ^x=) true; x=2 env | grep ^x=; unset z; z=$((1+1)) w=$(env | grep ^z=); echo "[$w]"
+read x <<E⏎${u:=a}⏎E⏎echo "[$x][$u] $?"; nosuch 2>/dev/null <<E⏎a⏎E⏎echo $?
+echo "${x:-~:}"; set -- a b; IFS=:; echo ${#1}; IFS=; set -- '' ''; echo "${*:-n}"
 # bash
+cat <<E⏎${u:=a}$((i += 1))⏎E⏎echo "[$u][$i]"; ls > ${l:=o}; echo "[$l]"; echo a > ${m:=o}; echo "[$m]"
+cat <<E⏎${u:?no}⏎E⏎echo "b $?"; cat < ${u:?no}; echo "c $?"; (cat < ${u:?no}); echo "d $?"
+<<E⏎${u:=a}⏎E⏎echo "[$u]"; < ${u:?no}; echo "b $?"; > ${u:=o}; echo "[$u]"
+true | cat ${u:?no}; echo $?; set -u; cat <<< $nope; echo "b $?"
+echo a <<< ${u:?no}; echo b
+for w in ${x:-~:a} ${x:-~/b:~} "${x:-~:}" ${x:=~:~/b}; do echo "[$w]"; done
+set --; set -u; echo ${@/"$p"} ${@#$p} ${*^^$p}; echo b
 x=ßé; echo ${x^^} ${x^}
 ((1+1)); echo $?; ((0)); echo $?; ((i=5)); echo $i
 for ((i=0;i<3;i++)); do echo $i; done; echo end $i

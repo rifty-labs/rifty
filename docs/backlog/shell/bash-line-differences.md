@@ -43,8 +43,13 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-bang-compound-redirect`.
 - **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
   runs the next.
-- **An assignment in a program's redirect** (`cat <<< $((i += 1))`) stays, and an error there
-  (`cat < ${f:?no}; echo b`) ends the line; bash has both in the child.
+- **`$*` in a here-document** keeps the blanks of a parameter (`a  b`); bash makes them one.
+- **Under an `IFS` of other characters** bash 5.3 joins and splits by its own internals: `$@` and `$*`
+  in an operand (`${x+$@}`), operands in a here-document, `u=${@#p}`; rifty splits them as any value.
+- **`"$u$@"`** with `u` empty and no parameters is an empty field; bash: none. `"$@${*%p}"` is one field
+  with `$*` joined; bash splits it as `$@`.
+- **`sh -c`: an empty quoted part beside split text** (`"$@"$x""`): dash may give one empty field more
+  or less.
 - **`${x:1?2:0}`**: the first `:` ends the offset, an error; bash counts `?`. `${x:(1?2:0)}` works.
 - **`for ((…)) { …; }`**, braces for `do … done`: a syntax error.
 - **`x=0; x=1 y=$((x += 1)) cmd`** leaves `x=0`; bash does for a program, for its own command `2`.

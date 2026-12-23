@@ -8,6 +8,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
+import { isShellBuiltin } from './command-names.ts';
 import { strerror } from './commands/_shared.ts';
 import { Expansion, type Reading } from './expansion.ts';
 import {
@@ -29,7 +30,10 @@ import type { ProcessExit, ShellCommandResult } from './types.ts';
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** A redirect failed, its diagnostic written: the command does not start. */
-class RedirectFailed {}
+class RedirectFailed {
+  /** `status`: a word of it failed, not the opening. */
+  constructor(readonly status?: number) {}
+}
 
 export function exactExit(result: ShellCommandResult): ProcessExit {
   const code = shellCommandExitCode(result); // refuses a malformed result
@@ -169,7 +173,8 @@ export class Runner {
       if (input) own.set(0, input);
       if (next) own.set(1, next.output);
       exit = await this.subshell((s) => {
-        if (this.bash && stage.kind !== 'simple') s.loops = 0;
+        if (stage.kind === 'simple') s.inner = state.inner;
+        else if (this.bash) s.loops = 0;
         return this.command(stage, s, own, false);
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
@@ -456,15 +461,23 @@ export class Runner {
         ? loneOutput(command.redirects, name, args, state.nounset)
         : undefined;
     const whole = input && (await this.whole(input, state, callOn, at));
+    // bash reads their words in the program's own process: what one assigns or fails at stays there.
+    // A lone `< file` has a process too.
+    const forks =
+      name === undefined
+        ? command.redirects.some(({ op }) => op.startsWith('<'))
+        : !isShellBuiltin(name, true);
+    const forked = this.bash && forks ? state.clone() : undefined;
+    if (forked && name !== undefined) forked.inner = state.inner;
     let redirected: Fds;
     try {
       redirected = command.redirects.length
-        ? await this.redirect(command.redirects, state, fds, at, whole)
+        ? await this.redirect(command.redirects, state, fds, at, whole, forked)
         : fds;
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
       if (special && !this.bash) throw new Exit(2);
-      state.status = this.bash ? 1 : 2;
+      state.status = error.status ?? (this.bash ? 1 : 2);
       return;
     }
     if (name === undefined) {
@@ -516,10 +529,11 @@ export class Runner {
     fds: Fds,
     at = redirects[0]!.target.at,
     whole?: Uint8Array,
+    forked?: State,
   ): Promise<Fds> {
     const own = new Map(fds);
     try {
-      await this.apply(redirects, own, state, fds, at, whole);
+      await this.apply(redirects, own, state, fds, at, whole, forked);
       this.host.redirected?.(redirects, own);
       return own;
     } catch (error) {
@@ -536,6 +550,7 @@ export class Runner {
     fds: Fds,
     at: number,
     whole?: Uint8Array,
+    forked?: State,
   ): Promise<void> {
     const fail = (message: string): never => {
       this.report(own, at, message);
@@ -557,12 +572,18 @@ export class Runner {
       }
     };
     for (const { op, fd, target } of redirects) {
+      // An error in dash's here-document is a failed redirect.
+      const goesOn = forked !== undefined || (op === '<<' && !this.bash);
+      const read = (reading: Promise<string>): Promise<string> =>
+        reading.catch((error: unknown) => {
+          throw goesOn && error instanceof Exit ? new RedirectFailed(error.code) : error;
+        });
       if (op === '<<' || op === '<<<') {
-        const text = await this.expansion.text(target, { state, fds, at });
+        const text = await read(this.expansion.text(target, { state: forked ?? state, fds, at }));
         own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
         continue;
       }
-      const word = await this.target(target, { state, fds, at }, fail);
+      const word = await read(this.target(target, { state: forked ?? state, fds, at }, fail));
       this.host.checkRedirect?.(op, fd, word);
       if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
       else if (word === '-') own.delete(fd);

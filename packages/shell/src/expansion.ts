@@ -153,8 +153,10 @@ export class Expansion {
     const { state } = from;
     const list = name === '@' || name === '*' ? state.params : undefined;
     const value = list ? undefined : this.value(name, state);
+    const joint = (ifs: boolean): string =>
+      ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     if (op?.kind === 'default') {
-      const text = list ? list.join(' ') : value;
+      const text = list ? list.join(joint(name === '*')) : value;
       // dash: `$@` is set without parameters too.
       const set = list ? !this.bash || list.length > 0 : value !== undefined;
       const has = set && !(op.empty && text === '');
@@ -171,7 +173,7 @@ export class Expansion {
     if (!list && value === undefined && state.nounset) this.unset(name, from);
     if (op?.kind === 'length') {
       if (list && this.bash) return [{ quoted, text: String(list.length) }];
-      const text = list ? list.join(' ') : (value ?? '');
+      const text = list ? list.join(joint(true)) : (value ?? '');
       // dash counts bytes.
       const length = this.bash ? [...text].length : new TextEncoder().encode(text).length;
       return [{ quoted, text: String(length) }];
@@ -183,6 +185,7 @@ export class Expansion {
       const cut = yield* this.slice(all, op, list !== undefined, from);
       return [list ? { quoted, list: cut, star: name === '*' } : { quoted, text: cut.join('') }];
     }
+    if (op && list?.length === 0) return [{ quoted, list, star: name === '*' }];
     const edit = op ? yield* this.edit(op, from) : (text: string) => text;
     if (list) return [{ quoted, list: op ? list.map(edit) : list, star: name === '*' }];
     return [{ quoted, text: edit(value ?? '') }];
@@ -197,7 +200,10 @@ export class Expansion {
     return pieces.flatMap((piece): Piece[] => {
       if (!('text' in piece) || piece.quoted || !piece.written) return [piece];
       const { text, written } = piece;
-      const tilde = home !== undefined && written.first && /^~(?:\/|$)/u.test(text);
+      const tilde =
+        home !== undefined &&
+        written.first &&
+        (this.bash ? /^~(?:[/:]|$)/u : /^~(?:\/|$)/u).test(text);
       if (!tilde || (text === '~' && !written.last)) return [{ quoted: false, text }];
       return [
         { quoted: true, text: home },

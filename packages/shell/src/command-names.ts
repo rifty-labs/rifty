@@ -76,6 +76,9 @@ const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** Runs in the real shell's own process: any other name is a program. */
+export const isShellBuiltin = (name: string, bash: boolean): boolean =>
+  DASH_SH_BUILTINS.has(name) || (bash && (name === 'help' || MISSING_BASH_BUILTIN_NAMES.has(name)));
 export const isMissingBuiltin = (name: string, bash: boolean): boolean =>
   MISSING_BUILTIN_NAMES.has(name) || (bash && MISSING_BASH_BUILTIN_NAMES.has(name));
 
