@@ -42,8 +42,8 @@ try {
   expectedPhysicalWorkers: 9,
   code: `
 const { spawn } = require('node:child_process');
-const run = (how, file) => new Promise((resolve) => {
-  spawn(process.execPath, ['runner.cjs', how, file, 'arg'], { stdio: 'inherit' }).on('close', resolve);
+const run = (how, file, stderr = 'inherit') => new Promise((resolve) => {
+  spawn(process.execPath, ['runner.cjs', how, file, 'arg'], { stdio: ['inherit', 'inherit', stderr] }).on('close', resolve);
 });
 (async () => {
   for (const [how, file] of [
@@ -54,9 +54,12 @@ const run = (how, file) => new Promise((resolve) => {
     ['runMain', 'app/throws.cjs'],
     ['runMain', 'app/missing.cjs'],
     ['load', 'app/throws.cjs'],
+  ]) console.log(await run(how, file));
+  // Uncaught: the stack on stderr is the runtime's own, a terminal shows it among the output.
+  for (const [how, file] of [
     ['runMain', 'app/throws.mjs'],
     ['load', 'app/late.js'],
-  ]) console.log(await run(how, file));
+  ]) console.log(await run(how, file, 'ignore'));
 })();
 `,
 } satisfies ParityCase;
