@@ -1,0 +1,1 @@
+- Tests: `crypto-subtle.test.ts` 3-slow-PBKDF2 neighbour row ends its slow runs by abort once the neighbour settled, not by a 700 ms deadline that could end them before they started (hang under load, #1032); asserts all 3 still in flight when the neighbour's digest settles.

@@ -1577,25 +1577,38 @@ describe('Trust model and fault tests (ADR-0625)', () => {
            await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(16), iterations: 40_000_000, hash: 'SHA-512' }, pw, 256);
          })();
        \`;
-       const slows = [0, 1, 2].map(() => settle(runCode(slowCode, { timeoutMs: 700 })));
-       await until(() => (frames().filter((f) => f.startsWith('output:')).length >= 3 ? true : undefined));
+       // Slow runs end on an event (abort once the neighbour settled), never on a deadline that
+       // runs from the call, worker start included: under load it ended them before 'GO' (#1032).
+       const sbs = [];
+       for (let i = 0; i < 3; i++) { const sb = await createSandbox(); await sb.writeFile('slow.cjs', slowCode); sbs.push(sb); }
+       const ac = new AbortController();
+       let settled = 0;
+       const slows = sbs.map((sb) => settle(sb.exec('slow.cjs', { signal: ac.signal })).finally(() => settled++));
+       await until(() => (settled > 0 || frames().filter((f) => f.startsWith('output:')).length >= 3 ? true : undefined));
        const neighP = settle(runCode(\`
          crypto.subtle.digest('SHA-256', new Uint8Array([1])).then((b) => console.log(Buffer.from(b).toString('hex').slice(0, 16)));
        \`, { timeoutMs: 5000 }));
        const pids = children();
        const neighRes = await neighP;
+       const inFlight = 3 - settled;
+       ac.abort();
        const slowRes = await Promise.all(slows);
-       out({ sharedWorkers: pids.length, neighRes, slowTerms: slowRes.map((r) => r.termination) });`,
+       for (const sb of sbs) await sb.destroy();
+       out({ sharedWorkers: pids.length, neighRes, inFlight, slowRes });`,
       { timeoutMs: 60_000 },
     );
     const out = value as {
       sharedWorkers: number;
       neighRes: { stdout: string; stderr: string; exitCode: number };
-      slowTerms: (string | undefined)[];
+      inFlight: number;
+      slowRes: unknown[];
     };
+    // The neighbour's digest settled while all 3 PBKDF2s held their libuv threads.
+    expect(out.inFlight, JSON.stringify(out)).toBe(3);
     expect(out.sharedWorkers).toBe(1);
     expect(out.neighRes).toEqual({ stdout: '4bf5122f344554c5\n', stderr: '', exitCode: 0 });
-    expect(out.slowTerms).toEqual(['timeout', 'timeout', 'timeout']);
+    const aborted = { rejected: 'The operation was aborted', code: 'ABORT_ERR' };
+    expect(out.slowRes).toEqual([aborted, aborted, aborted]);
   }, 60_000);
 
   it('live key handle cap (4096) refuses cleanly with atomic pair rollback and no host crash', async () => {
