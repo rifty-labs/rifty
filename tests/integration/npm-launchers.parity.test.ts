@@ -30,6 +30,7 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = 
   single: { '1.0.0': ['single', 'second'], '2.0.0': ['single'] },
   plain: { '1.0.0': [] },
   'dir-bin': { '1.0.0': [] },
+  'archive-bin': { '1.0.0': [] },
   broken: { '1.0.0': ['broken'] },
   gone: { '1.0.0': [], '1.1.0': [] },
   tagged: { '1.0.0': [], '1.1.0': [], '1.2.0': [], '2.0.0': [] },
@@ -38,6 +39,8 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = 
 const NO_TARGET = 'broken';
 /** It names its commands by directory, which npm reads when publishing and not when installing. */
 const DIR_BIN = 'dir-bin';
+/** Its tarball names a command, its registry entry does not. */
+const ARCHIVE_BIN = 'archive-bin';
 const LATEST: Readonly<Record<string, string>> = {
   tagged: '1.1.0',
   // Not among the published ones.
@@ -67,8 +70,10 @@ beforeAll(async () => {
       const manifest =
         name === DIR_BIN ? { name, version, directories: { bin: 'bin' } } : { name, version, bin };
       const bytes = await makeTarball({
-        'package/package.json': JSON.stringify(manifest),
-        ...(name === DIR_BIN ? { 'package/bin/tool': '' } : {}),
+        'package/package.json': JSON.stringify(
+          name === ARCHIVE_BIN ? { name, version, bin: { tool: 'bin/tool' } } : manifest,
+        ),
+        ...(name === DIR_BIN || name === ARCHIVE_BIN ? { 'package/bin/tool': '' } : {}),
         ...Object.fromEntries(
           commands
             .filter(() => name !== NO_TARGET)
@@ -188,6 +193,7 @@ async function rifty(vfs: Vfs = new MemoryVfs(), signal?: AbortSignal): Promise<
   };
 }
 
+const unlisted = { [DIR_BIN]: '1.0.0', [ARCHIVE_BIN]: '1.0.0' };
 const jest = (version: string) => ({ jest: version });
 const cli = (version: string) => ({ 'jest-cli': version });
 const both = { ...jest('1.0.0'), ...cli('1.0.0') };
@@ -254,13 +260,8 @@ const HISTORIES: readonly { readonly name: string; readonly steps: readonly Step
     ],
   },
   {
-    name: 'a package with `directories.bin` and no `bin`',
-    steps: [
-      [{ [DIR_BIN]: '1.0.0' }, {}],
-      [{ [DIR_BIN]: '1.0.0' }, {}],
-      { rm: 'node_modules' },
-      [{ [DIR_BIN]: '1.0.0' }, {}],
-    ],
+    name: 'commands only the tarball names, by `bin` or `directories.bin`',
+    steps: [[unlisted, {}], [unlisted, {}], { rm: 'node_modules' }, [unlisted, {}]],
   },
   {
     name: 'one claimant replaced by the other',
