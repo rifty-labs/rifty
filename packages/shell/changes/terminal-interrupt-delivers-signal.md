@@ -1,2 +1,3 @@
 - `RunOptions.foreground` / `CommandContext.foreground` (`ForegroundSignals`): a command that runs a program joins it to get the terminal's signals; background jobs have none (ADR-0642).
 - `TerminalLineDiscipline`: the hook `signal('SIGINT' | 'SIGQUIT')` replaces `interrupt()`; `^\` is SIGQUIT, no longer refused.
+- A `sh -c` line ends by the terminal's key as its own process would: the rest of it does not run. `runForegroundSh` does it for a host's own `sh`.

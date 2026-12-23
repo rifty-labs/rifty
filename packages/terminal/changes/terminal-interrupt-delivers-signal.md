@@ -1,1 +1,1 @@
-- Ctrl+\ while a run that does not read the terminal is busy echoes `^\` and calls `onSignal('SIGQUIT')`.
+- Ctrl+\ calls `onSignal('SIGQUIT')` unless a typed line's run reads the terminal; a busy run's is echoed as `^\`.

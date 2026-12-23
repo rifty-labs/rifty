@@ -1377,10 +1377,12 @@ describe('RiftyTerminal — Ctrl+C', () => {
     await enterPromise;
   });
 
-  it('Ctrl+\\ is SIGQUIT for a busy run and nothing at the prompt', async () => {
+  it('Ctrl+\\ is SIGQUIT for a busy run, and unechoed for a run the host started itself', async () => {
     const { term, rec } = createTerminal();
+    const writes = tapWrites(term);
     await term.handleInput('\x1c');
-    expect(rec.signals).toEqual([]);
+    expect(rec.signals.splice(0)).toEqual(['SIGQUIT']);
+    expect(writes).toEqual([]);
     let finish = (_code: number): void => {};
     const running = term.executeLine(
       'serve',

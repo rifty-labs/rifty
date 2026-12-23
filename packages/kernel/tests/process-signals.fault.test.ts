@@ -288,14 +288,58 @@ describe('ProcessManager.signal', () => {
     expect([npm.signalCode, manager.signal(sh, null)]).toEqual([null, 'ok']);
 
     await call('process.settle', { pid: server, code: 0, signal: null });
+    // The last that caught it is gone: the dead above it leave the table together.
     await vi.waitFor(() =>
       expect(controls).toEqual([
         ...told,
-        { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh, cascade: false },
+        { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh, cascade: true },
       ]),
     );
     await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('a parent dead of the signal stops its program, and waits for no child started since', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    let finish!: () => void;
+    let stopped = false;
+    const sh = manager.spawn('sh', async (io) => {
+      await new Promise((resolve) => io.signal.addEventListener('abort', resolve));
+      stopped = true;
+      io.complete(0);
+    });
+    const server = manager.spawn(
+      'node',
+      (io) => {
+        io.onSignal((signal) => got.push(signal) > 0);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      sh.pid,
+    );
+    await Promise.resolve();
+    expect(sh.signalTree('SIGINT')).toBe(true);
+    await vi.waitFor(() => expect(stopped).toBe(true));
+    // Its program is over; the child still handles the signal.
+    expect([sh.exitCode, sh.signalCode, server.exitCode, server.signalCode]).toEqual(
+      Array(4).fill(null),
+    );
+    const late = manager.spawn('late', untilKilled, sh.pid);
+    finish();
+    await vi.waitFor(() => expect(sh.signalCode).toBe('SIGINT'));
+    expect([server.exitCode, late.signalCode]).toEqual([0, 'SIGINT']);
+  });
+
+  it("this realm's own process, told it is dead, is dead for whoever asks", () => {
+    const manager = new ProcessManager();
+    const seen: string[] = [];
+    manager.signals.atGuestDeath(() => seen.push('told'));
+    manager.signals.atGuestDeath(() => seen.push('gone'))();
+    expect(manager.signals.guestDead).toBe(false);
+    manager.kill(999_999, 'SIGINT', true);
+    expect([manager.signals.guestDead, seen]).toEqual([true, ['told']]);
   });
 
   it('a parent in a nested realm learns it is dying before its child ends of the same signal', async () => {

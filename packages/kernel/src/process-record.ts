@@ -53,9 +53,9 @@ export interface ProcessRecord {
   caughtSignals?: number;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
-  /** It ends of this signal as soon as the descendants that caught it are gone. */
+  /** It died of this signal; it stays in the table until the descendants that caught it are gone. */
   dyingOf?: SignalName;
-  /** Tells `dyingOf` to its own realm and to the realm that hosts it. */
+  /** Stops its program: here, or in the realm that runs it and the realms between. */
   announceDying?(signal: SignalName): void;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;

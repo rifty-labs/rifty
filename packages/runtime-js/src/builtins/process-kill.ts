@@ -8,8 +8,9 @@ import {
   signalName,
   signalNames,
 } from '@riftydev/io';
-import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
+import { type IpcFrame, type SignalOutcome, globalProcessManager } from '@riftydev/kernel';
 import { isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import { ref as keepaliveRef } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { inspect } from '../repl/inspect.ts';
 import { setTimeout } from './timers.ts';
@@ -127,6 +128,8 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
+    // Its loop holds nothing any more, and the realm must outlive it: the kernel ends the realm.
+    globalProcessManager.signals.atGuestDeath(keepaliveRef);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),

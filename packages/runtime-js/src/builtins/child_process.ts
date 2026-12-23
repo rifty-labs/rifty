@@ -115,6 +115,8 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
+  // Code of a dead process that a host promise still resumed: it starts nothing.
+  if (globalProcessManager.signals.guestDead) return new ChildProcess();
   // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||

@@ -143,6 +143,21 @@ test.describe('generic dev-server lifecycle — non-vite fork', () => {
  * that never comes — the switch used to spin forever on it.
  */
 test.describe('generic dev-server lifecycle — dual-server preset switch', () => {
+  test('Ctrl-\\ ends the server the playground started itself (ADR-0642)', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+    test.setTimeout(150_000);
+    await bootProjectFiles(page);
+    await expectViteDevServerReady(page, 5174, 90_000);
+    await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
+    await page.keyboard.press('Control+Backslash');
+    await expect(page.locator('.rf-livepill')).not.toHaveAttribute('data-state', 'running', {
+      timeout: 30_000,
+    });
+  });
+
   test('switching presets with a second live node server completes (no global-stop spin)', async ({
     page,
     browserName,

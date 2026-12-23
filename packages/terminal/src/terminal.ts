@@ -336,8 +336,8 @@ export interface RiftyTerminalOptions {
   /** Called once per Enter with the buffered line (no trailing CR/LF). */
   onInput: TerminalInputHandler;
   /**
-   * Called on Ctrl+C, and on Ctrl+\\ while a run is busy: the host delivers the signal to the
-   * programs in the foreground. The terminal has echoed `^C` or `^\\` before the call, as a TTY.
+   * Called on Ctrl+C and Ctrl+\\: the host delivers the signal to the programs in the foreground,
+   * those of a run it started itself too. The terminal has echoed `^C`, or a busy run's `^\\`.
    */
   onSignal?(signal: 'SIGINT' | 'SIGQUIT'): void;
   /**
@@ -950,16 +950,16 @@ export class RiftyTerminal {
     const event = classifyKey(data);
 
     // At the prompt, or while a run that does not read this terminal is busy, Ctrl+C is the
-    // terminal's SIGINT and Ctrl+\ its SIGQUIT (nothing at a prompt). A typed line's run reads
+    // terminal's SIGINT and Ctrl+\ its SIGQUIT (unechoed at a prompt). A typed line's run reads
     // the terminal: there both are keys for the host's line discipline, ADR-0619.
     if (!(this.busy && this.busyReadsTerminal && this.opts.onRawInput)) {
       if (event.kind === 'ctrl-c') {
         this.handleCtrlC();
         return;
       }
-      if (event.kind === 'quit' && this.busy) {
-        this.term.write('^\\\r\n');
-        this.atLineStart = true;
+      if (event.kind === 'quit') {
+        if (this.busy) this.term.write('^\\\r\n');
+        if (this.busy) this.atLineStart = true;
         this.opts.onSignal?.('SIGQUIT');
         return;
       }

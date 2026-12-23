@@ -18,6 +18,7 @@ import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
 import { exitStatus } from './exit-status.ts';
 import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
+import { runForegroundSh } from './foreground-sh.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Call, Exit, Runner, type RunnerHost, State } from './runner.ts';
@@ -486,21 +487,22 @@ export class Shell {
     const shell = this.fork(ctx.cwd, { ...ctx.env }, ctx.argv0 ?? 'sh');
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
-      const result = await shell.run(line, {
-        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
-        signal: ctx.signal,
-        isTTY: ctx.isTTY,
-        stderrIsTTY: ctx.stderrIsTTY,
-        cols: ctx.cols,
-        rows: ctx.rows,
-        stdin: ctx.stdin,
-        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
-        terminal: ctx.terminal,
-        foreground: ctx.foreground,
-        hostRun: ctx.hostRun,
-        awaitAbortSettlement: true,
+      return await runForegroundSh(ctx, async (scope) => {
+        const result = await shell.run(line, {
+          onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+          ...scope,
+          isTTY: ctx.isTTY,
+          stderrIsTTY: ctx.stderrIsTTY,
+          cols: ctx.cols,
+          rows: ctx.rows,
+          stdin: ctx.stdin,
+          ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
+          terminal: ctx.terminal,
+          hostRun: ctx.hostRun,
+          awaitAbortSettlement: true,
+        });
+        return result.exit;
       });
-      return result.exit;
     } finally {
       await shell.dispose();
     }

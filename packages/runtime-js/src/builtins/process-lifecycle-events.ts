@@ -4,6 +4,7 @@
  * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { globalProcessManager } from '@riftydev/kernel';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -127,7 +128,7 @@ export class NodeProcessExit {
   }
 
   get exiting(): boolean {
-    return this.#exiting;
+    return this.#exiting || globalProcessManager.signals.guestDead;
   }
 
   #setExiting(exiting: boolean): void {

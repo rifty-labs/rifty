@@ -238,6 +238,91 @@ test('every level of a tree of programs gets the key and sees its child end as N
   }
 });
 
+/** A `sh` is dash: it has no listener and dies of the key, whatever its program makes of it. */
+test('a program that died of the key starts nothing more: not the rest of its line, not a child', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-dead');
+  const programs = new URL('./fixtures/terminal-signals/', import.meta.url);
+  const caught = ['L1 RD', 'L1 exit 0', 'L1 got SIGINT'];
+  const ended = { code: 0, signal: null };
+  const rows: readonly (readonly [
+    line: string,
+    key: string,
+    node: string[],
+    exit: { readonly code: number | null; readonly signal: string | null },
+  ])[] = [
+    ['npm run -s and', CTRL_C, caught, INTERRUPTED],
+    ['npm run -s semi', CTRL_C, caught, INTERRUPTED],
+    ['npm run -s or', CTRL_C, ['L1 RD'], INTERRUPTED],
+    ['npm run -s semi0', CTRL_C, ['L1 RD'], INTERRUPTED],
+    ['npm run -s nest', CTRL_C, caught, INTERRUPTED],
+    ['npm run -s one && npm run -s and', CTRL_C, caught, INTERRUPTED],
+    ["sh -c 'node levels.cjs direct n && echo NEXT'", CTRL_C, caught, INTERRUPTED],
+    ["sh -c 'node levels.cjs direct - || echo NEXT'", CTRL_C, ['L1 RD'], INTERRUPTED],
+    ["sh -c 'node levels.cjs direct n' && echo OUT", CTRL_C, caught, INTERRUPTED],
+    [
+      `sh -c 'sh -c "node levels.cjs direct n; echo IN"; echo MID'; echo OUT`,
+      CTRL_C,
+      caught,
+      INTERRUPTED,
+    ],
+    // bash also prints `Quit (core dumped) sh …`.
+    [
+      "sh -c 'node levels.cjs direct -; echo NEXT'; echo st=$?",
+      CTRL_BACKSLASH,
+      ['L1 RD', 'st=131'],
+      ended,
+    ],
+    // No program of its own: the terminal's shell goes on after a clean exit.
+    ['(node levels.cjs direct n; echo NEXT)', CTRL_C, [...caught, 'NEXT'], ended],
+    ['node steps.cjs', CTRL_C, [...caught, 'step one'], INTERRUPTED],
+    [
+      'node supervisor.cjs',
+      CTRL_C,
+      ['> worker RD', 'worker RD', 'worker stops', 'worker stopped'],
+      INTERRUPTED,
+    ],
+  ];
+  try {
+    for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs'])
+      await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
+    await writeOwnerFile(
+      page,
+      '/scratch/package.json',
+      JSON.stringify({
+        name: 'm',
+        scripts: {
+          one: 'node levels.cjs direct n',
+          and: 'node levels.cjs direct n && echo NEXT',
+          semi: 'node levels.cjs direct n; echo NEXT',
+          or: 'node levels.cjs direct - || echo NEXT',
+          semi0: 'node levels.cjs direct -; echo NEXT',
+          nest: "sh -c 'node levels.cjs direct n && echo IN' && echo OUT",
+        },
+      }),
+    );
+    for (const [line, key, node, exit] of rows) {
+      const run = await execLineKeys(
+        page,
+        line,
+        line === 'node supervisor.cjs'
+          ? [
+              { after: ' RD', key: '' },
+              { after: ' RD', key },
+            ]
+          : [{ after: ' RD', key }],
+      );
+      const caret = key === CTRL_C ? '^C' : '^\\';
+      expect.soft(lines(run.out), line).toEqual([...node, caret].sort());
+      expect.soft(run.exit, line).toEqual(exit);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('a program without a listener dies, one with a listener gets every Ctrl-C, Ctrl-\\ ends a stuck one', async ({
   page,
 }) => {

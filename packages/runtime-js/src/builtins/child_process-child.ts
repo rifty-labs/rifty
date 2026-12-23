@@ -30,7 +30,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { isNodeProcessExiting, readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 
@@ -187,6 +187,7 @@ export class ChildProcess extends EventEmitter {
     for (const pipe of pipes) {
       pipe.once('close', settle);
     }
+    if (!receiver) this.#hushAtDeath(handle, streams);
     const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
       // A same-realm fork already queued exit behind its spawn tick. A refused
@@ -215,8 +216,6 @@ export class ChildProcess extends EventEmitter {
       } else inline(run);
     };
     handle.on('exit', (code, signal) => {
-      // This process is dead to Node by now: its guest sees no end of a child it waited for.
-      if (globalProcessManager.ending) return;
       // A throwing disconnect listener must not interrupt exit and pipe cleanup.
       if (receiver && ipc !== null) terminal(() => this.finishIpc());
       // A signal can end it inside the sender's own call, whose code goes on first.
@@ -242,7 +241,6 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     handle.on('close', (code, signal) => {
-      if (globalProcessManager.ending) return;
       this.#releaseKeepalive();
       terminal(() => close(code, signal));
     });
@@ -279,6 +277,22 @@ export class ChildProcess extends EventEmitter {
     }
   }
 
+  /** A parent dead of a signal reads no pipe. Its own child only: a sh's is the sh's to show. */
+  #hushAtDeath(
+    handle: ProcessHandle,
+    { stdout, stderr, expose }: { stdout: Readable; stderr: Readable; expose: readonly boolean[] },
+  ): void {
+    const pipes = [stdout, stderr].filter((_, index) => expose[index + 1]);
+    if (pipes.length === 0 || handle.ppid !== (this.ownerProcess as { pid?: unknown }).pid) return;
+    const cancel = globalProcessManager.signals.atGuestDeath(() => {
+      for (const pipe of pipes) {
+        retireEventEmitterListeners(pipe);
+        pipe.on('data', () => {});
+      }
+    });
+    handle.on('close', cancel);
+  }
+
   #announceSpawn(): void {
     if (this.#spawned) return;
     this.#spawned = true;
@@ -302,7 +316,8 @@ export class ChildProcess extends EventEmitter {
       super.emit(event, ...args);
       return true;
     }
-    if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
+    if (isNodeProcessExiting(this.ownerProcess) || readNodeProcessTerminal(this.ownerProcess))
+      return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();

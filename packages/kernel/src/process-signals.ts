@@ -42,11 +42,44 @@ export interface SignalTable {
 /** What a signal does to the processes of one table. */
 export class SignalDelivery {
   readonly #table: SignalTable;
-  /** They die of the signal once the descendants that caught it are gone. */
-  readonly #waiting = new Map<ProcessRecord, SignalName>();
+  /** They end of the signal once the descendants that caught it are gone. */
+  readonly #waiting = new Map<
+    ProcessRecord,
+    { readonly signal: SignalName; readonly caught: readonly ProcessRecord[] }
+  >();
+  /**
+   * The program of this realm's own process is dead to Node, though its realm still hosts its
+   * descendants. Whatever runs or starts work for that program asks here.
+   */
+  guestDead = false;
+  readonly #atGuestDeath = new Set<() => void>();
 
   constructor(table: SignalTable) {
     this.#table = table;
+  }
+
+  guestDied(): void {
+    this.guestDead = true;
+    for (const run of [...this.#atGuestDeath]) run();
+    this.#atGuestDeath.clear();
+  }
+
+  /** Returns its cancel. */
+  atGuestDeath(run: () => void): () => void {
+    this.#atGuestDeath.add(run);
+    return () => {
+      this.#atGuestDeath.delete(run);
+    };
+  }
+
+  /** `pid`, which this realm runs, died of a signal its descendants still handle. */
+  isDying(pid: number): boolean {
+    return [...this.#table.processes()].some((of) => of.pid === pid && of.dyingOf !== undefined);
+  }
+
+  /** Dead of a signal with descendants that live on: its program's end is not its record's. */
+  isWaiting(record: ProcessRecord): boolean {
+    return record.dyingOf !== undefined && this.#descendants(record).length > 1;
   }
 
   /** The guest's listener runs, or the default action does: ignore, or end. */
@@ -62,7 +95,7 @@ export class SignalDelivery {
     return true;
   }
 
-  /** It ends of `signal`, not yet: its realm and its host's learn it, its descendants go on. */
+  /** It died of `signal`: its program stops where it runs, its record goes on for its descendants. */
   dying(record: ProcessRecord, signal: SignalName): void {
     record.dyingOf = signal;
     record.announceDying?.(signal);
@@ -87,8 +120,8 @@ export class SignalDelivery {
         const below = this.#descendants(record).slice(0, -1);
         // Also when it ends at once: it must not outlive a child by a moment and answer its end.
         if (below.length > 0) this.dying(record, signal);
-        if (signal !== 'SIGQUIT' && below.some((child) => caught.has(child)))
-          this.#waiting.set(record, signal);
+        const waitsFor = signal === 'SIGQUIT' ? [] : below.filter((child) => caught.has(child));
+        if (waitsFor.length > 0) this.#waiting.set(record, { signal, caught: waitsFor });
         else this.#table.end(record, signal);
       }
     }
@@ -103,8 +136,8 @@ export class SignalDelivery {
     if (this.#waiting.size === 0) return;
     // After the exit's own listeners.
     deferTask(() => {
-      for (const [parent, signal] of [...this.#waiting]) {
-        if (this.#descendants(parent).length > 1) continue;
+      for (const [parent, { signal, caught }] of [...this.#waiting]) {
+        if (caught.some((child) => this.#table.isLive(child))) continue;
         this.#waiting.delete(parent);
         this.#table.end(parent, signal);
       }

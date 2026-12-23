@@ -41,9 +41,13 @@ Rejected:
 
 ## Consequences
 
-- A process with no listener whose descendant caught the signal ends after that descendant. In Node it
-  dies at once and leaves an orphan; here an orphan would lose its host. Meanwhile it is dead to its
-  guest: the same signal passed on by a parent does nothing, and it sees no `'exit'` of its children.
+- A process with no listener whose descendant caught the signal is dead at once, as in Node, but stays
+  in the table until that descendant ends: an orphan would lose its host. Dead is one state, in the
+  kernel (`SignalDelivery.guestDead`, `dyingOf`), read by all that runs or starts work for the
+  program: timers, ticks of the loop, children's events, IPC and pipes, `spawn`, its threads. A `sh`
+  drops the rest of its line. Children started in the meantime are not waited for.
+- A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
+  listener): 130 or 131, the rest of its line dropped, also when its program exits 0.
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.

@@ -1,3 +1,4 @@
+import { globalProcessManager } from '@riftydev/kernel';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { type ChildProcess, releaseOwnerLoop } from './child_process-child.ts';
 import type {
@@ -43,7 +44,8 @@ export function spawnUnder(
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {
-      child.kill('SIGTERM');
+      // The program died of a signal: its child has it too, and may still handle it.
+      if (!globalProcessManager.signals.isDying(ppid)) child.kill('SIGTERM');
     };
     stdio.signal?.addEventListener('abort', kill, { once: true });
     if (stdio.signal?.aborted === true) kill();
