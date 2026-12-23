@@ -35,6 +35,9 @@ with a request every 400 ms. That is inside or after an open.
   or is `redundant`. `activated` ends the wait too, for a page another
   registration controls; alone it would cost 1 s, Chromium reports it that long
   after the claim.
+- `update()` once per page and registration: later opens only wait for a
+  replacement already under way. Chromium looks for a deploy when a page loads,
+  so none of its own starts under a later open (another tab's: below).
 - No controller = first install: nothing to replace, no wait.
 - `update()` rejects (offline, script gone): the open goes on.
 - 5 s for the whole wait, then the open goes on as before this ADR, the hazard
@@ -47,18 +50,20 @@ with a request every 400 ms. That is inside or after an open.
 
 ## Consequences
 
-- One extra request for the service worker script per open on a controlled page:
+- One extra request for the service worker script per load of a controlled page:
   4–20 ms on a quiet page on localhost, a round trip on a real host. The first
   open after a deploy also waits for the new version to install and claim:
-  0.04–0.25 s on a quiet page, about 1 s while the page still loads through the
-  earlier one.
+  0.04–0.25 s on a quiet page, about 1 s while the page sends 4
+  requests every 20 ms through the earlier one (0.05 s with 4 every 100 ms).
 - The bound is met in ordinary life, not only behind another tab. Measured at a
   load average of 100–170: an open stream through the earlier service worker, 2 of
   2; 4 page requests every 100 ms, 3 of 94; every 20 ms for the first 0.4 s, 3 of
   21, and there the replacement had not come 4 s later either.
-- A server that never answers the check: this open goes on after 5 s, the next
-  `register()` of the page waits for that answer. Chromium's own check after load
-  does the same without this ADR (measured: blocked for over 8 s).
+- A server that takes the check and never answers: this open goes on after 5 s,
+  the page's next `register()` waits for the answer. Without this ADR that happens
+  when the server is silent for Chromium's own check after load (measured: blocked
+  for over 8 s); now also when it falls silent between that and the page's first
+  open. Asked at every open it would hit any later one too: rejected.
 - Not covered: a deploy taken over by another tab while this one starts Workers,
   a replacement held longer than 5 s (above), and the no-COI SDK, which starts its
   Worker beside `registerServiceWorker`:

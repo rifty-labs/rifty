@@ -34,6 +34,9 @@ export interface ServiceWorkerControlProofOptions {
 
 const REPLACEMENT_TIMEOUT_MS = 5_000;
 
+/** Asked once per page: a silent server's unanswered check blocks the page's next `register()`. */
+const checkedRegistrations = new WeakSet<object>();
+
 export interface ReplaceableServiceWorker extends ServiceWorkerControlWorker, EventTarget {
   readonly state: string;
 }
@@ -55,6 +58,8 @@ export async function awaitServiceWorkerReplacement(
   },
   timers: ServiceWorkerControlTimers,
 ): Promise<void> {
+  const isChecked = checkedRegistrations.has(registration);
+  checkedRegistrations.add(registration);
   if (container.controller === null) return;
   let timerId: number | undefined;
   const ended = new AbortController();
@@ -64,7 +69,7 @@ export async function awaitServiceWorkerReplacement(
     timerId = timers.setTimeout(resolve, REPLACEMENT_TIMEOUT_MS);
   });
   const replaced = async (): Promise<void> => {
-    await registration.update().catch(() => {});
+    if (!isChecked) await registration.update().catch(() => {});
     // `active` while it activates: it claims the page then.
     const next = registration.installing ?? registration.waiting ?? registration.active;
     if (next === null) return;

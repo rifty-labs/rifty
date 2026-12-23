@@ -311,6 +311,7 @@ describe('replacement before the first Worker', () => {
     };
     let settled = false;
     const start = async (): Promise<void> => {
+      settled = false;
       void awaitServiceWorkerReplacement(container, registration, timers).then(() => {
         settled = true;
       });
@@ -362,6 +363,30 @@ describe('replacement before the first Worker', () => {
     expect(p.settled()).toBe(true);
     expect(p.registration.update).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a page a service worker controls', true, 1],
+    ['a page whose first open installed it', false, 0],
+  ])(
+    '[fault: unbounded-read] %s: later opens ask the server no more',
+    async (_name, controlled, asked) => {
+      const p = page({ controlled });
+      await p.start();
+      p.container.controller = new Worker();
+      await p.start();
+      expect(p.settled()).toBe(true);
+      expect(p.registration.update).toHaveBeenCalledTimes(asked);
+
+      // A replacement already under way is waited for all the same.
+      const next = new Replacement();
+      p.registration.installing = next;
+      await p.start();
+      expect(p.settled()).toBe(false);
+      next.become('activated');
+      await tick();
+      expect(p.settled()).toBe(true);
+    },
+  );
 
   it('no deploy, the usual open: the active service worker controls the page, goes on at once', async () => {
     const p = page();
