@@ -10,7 +10,7 @@ const onRoot = async (file: string) => {
   return { [file]: text.replace(PRIMITIVES, "from '@riftydev/io';") };
 };
 
-it('the no-COI worker graph: no stream stack at start, io in one file per stage', async () => {
+it('Workbench worker graphs: no stream stack at no-COI start, io in one file per stage', async () => {
   expect(await noCoiIoRootImporters()).toEqual({ startGraph: [], splitsIo: [] });
 }, 60_000);
 

@@ -1,9 +1,10 @@
 /**
- * io's root in the Workbench's no-COI worker graph, built from sources in memory (ADR-0620):
- * - Node's stream stack (io's `streams/host.ts`) is not in the owner's start graph, the static
- *   closure of `NO_COI_START_ENTRIES`;
- * - an entry or `import()` target whose static closure takes no stream value from io imports none
- *   of it from the root: a bundler would split io there, one more file per stage.
+ * io's root in the Workbench's worker graphs, built from sources in memory (ADR-0620):
+ * - Node's stream stack (io's `streams/host.ts`) is not in the no-COI owner's start graph, the
+ *   static closure of `NO_COI_START_ENTRIES`;
+ * - in the no-COI and the COI graph, an entry or `import()` target whose static closure takes no
+ *   stream value from io imports none of it from the root: a bundler would split io there, one more
+ *   file per stage.
  * Either way the fix is `@riftydev/io/internal/primitives`. Browser lanes prove the start set on the
  * served graph (set spec, packed proof); this reds in the static stage, before them.
  */
@@ -14,14 +15,13 @@ import { build } from 'esbuild';
 import {
   NO_COI_START_ENTRIES,
   NO_COI_WORKER_ENTRIES,
+  WORKBENCH_WORKER_ENTRIES,
   buildWorkbenchWorkerGraph,
 } from '../publishing/build-workbench-assets.mjs';
 
 const ROOT = 'packages/io/src/index.ts';
 const PRIMITIVES = 'packages/io/src/primitives.ts';
 const STREAMS = 'packages/io/src/streams/host.ts';
-// TODO(backlog: distribution/coi-realms-io-one-file-at-rebake): its bytes are install-artifact identity.
-const GENERATED = 'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js';
 const SPECIFIER = /\b(import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]@riftydev\/io['"]/gu;
 
 /** The root's exports less primitives': its stream stack. */
@@ -58,30 +58,17 @@ export async function noCoiIoRootImporters({ sources = {} } = {}) {
       });
     },
   };
-  const [streams, { metafile }] = await Promise.all([
-    streamNames(),
+  const graph = (entries) =>
     buildWorkbenchWorkerGraph({
       outdir: resolve('packages/workbench/dist/assets'),
-      entries: NO_COI_WORKER_ENTRIES,
+      entries,
       plugins: [override],
-    }).then(({ workerResult }) => workerResult),
+    }).then(({ workerResult }) => workerResult.metafile);
+  const [streams, noCoi, coi] = await Promise.all([
+    streamNames(),
+    graph(NO_COI_WORKER_ENTRIES),
+    graph(WORKBENCH_WORKER_ENTRIES),
   ]);
-  const { inputs, outputs } = metafile;
-  const statics = (file) =>
-    inputs[file].imports.filter((edge) => edge.kind === 'import-statement' && !edge.external);
-  const closure = (entries) => {
-    const reached = new Set();
-    const pending = [...entries];
-    while (pending.length > 0) {
-      const file = pending.pop();
-      if (reached.has(file) || !inputs[file]) continue;
-      reached.add(file);
-      for (const edge of statics(file)) pending.push(edge.path);
-    }
-    return reached;
-  };
-  const importersOf = (files, target) =>
-    [...files].filter((file) => statics(file).some((edge) => edge.path === target));
   // A namespace or `export *` takes every name, streams included.
   const takesStreams = (file) =>
     [...(sources[file] ?? readFileSync(file, 'utf8')).matchAll(SPECIFIER)].some(
@@ -94,7 +81,26 @@ export async function noCoiIoRootImporters({ sources = {} } = {}) {
             .map((item) => item.trim())
             .some((item) => !item.startsWith('type ') && streams.has(item.split(/\s+as\s+/u)[0]))),
     );
+  const walk = ({ inputs }) => {
+    const statics = (file) =>
+      inputs[file].imports.filter((edge) => edge.kind === 'import-statement' && !edge.external);
+    const closure = (entries) => {
+      const reached = new Set();
+      const pending = [...entries];
+      while (pending.length > 0) {
+        const file = pending.pop();
+        if (reached.has(file) || !inputs[file]) continue;
+        reached.add(file);
+        for (const edge of statics(file)) pending.push(edge.path);
+      }
+      return reached;
+    };
+    const importersOf = (files, target) =>
+      [...files].filter((file) => statics(file).some((edge) => edge.path === target));
+    return { closure, importersOf };
+  };
 
+  const { closure, importersOf } = walk(noCoi);
   const start = closure(
     NO_COI_START_ENTRIES.map((name) => `packages/workbench/src/workers/${name}.ts`),
   );
@@ -104,11 +110,15 @@ export async function noCoiIoRootImporters({ sources = {} } = {}) {
     : (viaRoot.length > 0 ? viaRoot : importersOf(start, STREAMS)).sort();
 
   const splitsIo = new Set();
-  for (const entry of new Set(Object.values(outputs).flatMap((o) => o.entryPoint ?? []))) {
-    const importers = importersOf(closure([entry]), ROOT);
-    if (!importers.some(takesStreams)) for (const file of importers) splitsIo.add(file);
+  for (const metafile of [noCoi, coi]) {
+    const { closure, importersOf } = walk(metafile);
+    for (const entry of new Set(
+      Object.values(metafile.outputs).flatMap((o) => o.entryPoint ?? []),
+    )) {
+      const importers = importersOf(closure([entry]), ROOT);
+      if (!importers.some(takesStreams)) for (const file of importers) splitsIo.add(file);
+    }
   }
-  splitsIo.delete(GENERATED);
   return { startGraph, splitsIo: [...splitsIo].sort() };
 }
 
@@ -124,5 +134,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       `These files import the root \`@riftydev/io\` where nothing beside them takes a stream value from it, so bundlers split io into one more file per stage (ADR-0620); import \`@riftydev/io/internal/primitives\` instead:\n${list(splitsIo)}`,
     );
   if (startGraph.length + splitsIo.length > 0) process.exit(1);
-  console.log('no-COI worker graph: no stream stack at start, io in one file per stage');
+  console.log('Workbench worker graphs: no stream stack at no-COI start, io in one file per stage');
 }
