@@ -866,7 +866,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
   );
 
   // A loaded runner answers `fs.open` late, past any fixed tail (#977). Here one pool thread serves
-  // each file request only after a job of about 100 ms.
+  // each file request only after a job of about 200 ms.
   it.each(['fs.WriteStream', 'fs.ReadStream'])(
     "%s: Node's cells hold when libuv's pool is busy",
     { timeout: 120_000 },
@@ -876,7 +876,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
         const { pbkdf2, pbkdf2Sync } = require('node:crypto');
         const start = performance.now();
         pbkdf2Sync('a', 'b', 20_000, 32, 'sha512');
-        const rounds = Math.ceil((20_000 * 100) / (performance.now() - start));
+        const rounds = Math.ceil((20_000 * 200) / (performance.now() - start));
         (function hold() { pbkdf2('a', 'b', rounds, 32, 'sha512', hold); })();
       `;
       const out = await runInNode(
