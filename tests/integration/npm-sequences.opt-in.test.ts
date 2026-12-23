@@ -334,9 +334,9 @@ function unlike(npm: Result, mine: Result): string {
 
 const tasksOf = (sequence: Sequence): Task[] => [
   { engine: 'npm', sequence, start: 'no lock' },
-  // Over its own lock the base only goes on: that is `no lock`.
-  ...STARTS.slice(0, 2).map((start) => ({ engine: 'base' as const, sequence, start })),
-  ...STARTS.map((start) => ({ engine: 'here' as const, sequence, start })),
+  ...(['base', 'here'] as const).flatMap((engine) =>
+    STARTS.map((start) => ({ engine, sequence, start })),
+  ),
 ];
 
 async function report(): Promise<string[]> {
@@ -349,11 +349,7 @@ async function report(): Promise<string[]> {
   for (const sequence of SEQUENCES) {
     const npm = await resultOf({ engine: 'npm', sequence, start: 'no lock' });
     for (const start of STARTS) {
-      const base = await resultOf({
-        engine: 'base',
-        sequence,
-        start: start === "main's lock" ? 'no lock' : start,
-      });
+      const base = await resultOf({ engine: 'base', sequence, start });
       const here = await resultOf({ engine: 'here', sequence, start });
       const name = `${sequence.name} (${start})`;
       count += 1;
