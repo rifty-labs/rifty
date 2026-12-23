@@ -936,14 +936,8 @@ describe('createSandbox', () => {
     expect(registerSw).not.toHaveBeenCalled();
   });
 
-  // ADR-0629: the guest CPU cap, refused before any effect, never clamped.
-  it('hands maxCpus to the generic runtime and omits it by default', async () => {
-    const spawn = vi.fn(() => fakeRuntime());
-    await createSandbox({ workerUrl: 'w', maxCpus: 8 }, deps({ spawn }));
-    await createSandbox({ workerUrl: 'w', maxCpus: undefined }, deps({ spawn }));
-    expect(spawn.mock.calls).toEqual([[{ workerUrl: 'w', maxCpus: 8 }], [{ workerUrl: 'w' }]]);
-  });
-
+  // ADR-0629: the guest CPU cap, refused before any effect, never clamped. That it reaches the
+  // real runtime: no-COI `guest-cpu-count.spec.ts` (generic SDK rows).
   it.each([0, -1, 1.5, Number.NaN, '4', null])(
     'refuses maxCpus %j before registering',
     async (maxCpus) => {
