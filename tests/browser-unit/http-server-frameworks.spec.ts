@@ -1,6 +1,6 @@
 /**
  * Programs whose frameworks need Node's server object (options, timeouts, `'request'` listeners,
- * `req.connection`, `https.Server`), installed and run in the Workbench terminal. `EXPECTED` is
+ * `req.connection`, `https.Server`) and its response (`_implicitHeader`, their own fields), installed and run in the Workbench terminal. `EXPECTED` is
  * the output of Node 24.16.0 on the same files and lock.
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -16,6 +16,16 @@ const EXPECTED = {
     '404 {"message":"Route GET:/none not found","error":"Not Found","statusCode":404}',
     'closed true',
   ],
+  'middleware.mjs': [
+    'this true',
+    'GET /visits 201',
+    '/visits 201 gzip 1',
+    'GET /visits 201',
+    '/visits 201 gzip 2',
+    'GET /stream 200',
+    '/stream 200 undefined ab',
+    '/ 200 undefined <!doctype html><body><p>page</p></body>',
+  ],
   'nest.mjs': [
     'ExpressAdapter 200 [{"name":"Tom"}] 404 {"message":"no cat","error":"Not Found","statusCode":404}',
     'FastifyAdapter 200 [{"name":"Tom"}] 404 {"message":"no cat","error":"Not Found","statusCode":404}',
@@ -26,7 +36,9 @@ const EXPECTED = {
 
 const programs = new URL('./fixtures/http-servers/', import.meta.url);
 
-test('Fastify, NestJS, socket.io and an unref()ed server run as in Node', async ({ page }) => {
+test('Fastify, NestJS, socket.io, response middleware and an unref()ed server run as in Node', async ({
+  page,
+}) => {
   test.setTimeout(180_000);
   const files = Object.fromEntries(
     readdirSync(programs).map((name) => [

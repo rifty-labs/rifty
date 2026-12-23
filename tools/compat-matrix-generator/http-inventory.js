@@ -139,7 +139,7 @@ export const httpMatrix = {
     [
       'Response header introspection',
       '✅',
-      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); post-send `ERR_HTTP_HEADERS_SENT` (parity-pinned)',
+      '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`); `_header` is the head as the bridge sends it (no `Date`, `Connection`)',
     ],
     ['`http.METHODS`', '✅', 'Static verb list beside `STATUS_CODES` for per-verb routers'],
     [

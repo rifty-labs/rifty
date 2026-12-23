@@ -25,7 +25,7 @@ import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../w
 import type { WsMessage } from '../ws/in-process.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { IncomingMessage, receive } from './request.ts';
-import { ServerResponse, bindRequest, connectionReset } from './response.ts';
+import { ServerResponse, connectionReset } from './response.ts';
 import { ServerSocket, refuseForeignSocket } from './server-socket.ts';
 import {
   type WebSocketBridgeFrame,
@@ -150,7 +150,7 @@ function checkConnections(this: HttpServer): void {
   clearInterval(this[kChecker]);
   const checker = setInterval(() => {
     if (this.requestTimeout === 0) return;
-    for (const socket of this[kConnections]) socket.expire(this.requestTimeout);
+    for (const socket of this[kConnections]) ServerSocket.expire(socket, this.requestTimeout);
   }, this.connectionsCheckingInterval);
   checker.unref?.();
   this[kChecker] = checker;
@@ -238,25 +238,25 @@ function defineHttpServer(): HttpServerConstructor {
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
     socket.server = this;
-    socket.on('timeout', socket.onIdle);
+    socket.on('timeout', () => ServerSocket.onIdle(socket));
     if (this.timeout) socket.setTimeout(this.timeout);
     this.emit('connection', socket);
     if (socket.destroyed) throw connectionReset();
     const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
     const req = new IncomingMessage(socket);
-    req[receive](request);
+    req[receive](request, () => ServerSocket.activity(socket));
     const res = new ServerResponse(req, {
       highWaterMark: this.highWaterMark,
       rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
     });
-    res[bindRequest](request, req, socket, uniqueHeaders);
+    ServerResponse.tie(res, request, req, socket, uniqueHeaders);
     try {
       this.emit('request', req, res);
     } catch (err) {
-      socket.release();
+      ServerSocket.release(socket);
       throw err;
     }
-    return res.toResponse();
+    return ServerResponse.toResponse(res);
   };
 
   return Server as unknown as HttpServerConstructor;

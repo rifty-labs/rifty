@@ -48,36 +48,41 @@ type FragmentedMessage = {
   size: number;
 };
 
+/** What both sides share. A program puts its own fields on the socket: the rest is `#private`. */
+interface Bridge {
+  readonly cid: string;
+  readonly send: (frame: WebSocketBridgeFrame) => void;
+  readonly maxPayload: number;
+  closeSent: boolean;
+  fragments: FragmentedMessage | null;
+}
+
 abstract class UpgradeSocket extends Duplex {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
-  protected readonly cid: string;
-  protected readonly maxPayload: number;
-  protected readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
-  protected closeFrameSent = false;
-  private closeFrameReceived = false;
-  protected fragmentedMessage: FragmentedMessage | null = null;
-  private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly _bridge: Bridge;
+  #closeFrameReceived = false;
+  #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(
-    opts: WebSocketClientSocketOptions,
-    private readonly side: 'client' | 'server',
-  ) {
+  readonly #side: 'client' | 'server';
+
+  constructor(opts: WebSocketClientSocketOptions, side: 'client' | 'server') {
     const options = { allowHalfOpen: side === 'server', emitClose: false };
     super(options);
     // Prime the readable side. A flowing ws receiver needs synchronous push.
     this.read(0);
-    this.cid = opts.cid;
-    this.maxPayload = normaliseMaxPayload(opts.maxPayload);
-    this.sendBridgeFrame = opts.sendBridgeFrame;
+    this.#side = side;
+    const { cid, sendBridgeFrame: send } = opts;
+    const maxPayload = normaliseMaxPayload(opts.maxPayload);
+    this._bridge = { cid, send, maxPayload, closeSent: false, fragments: null };
   }
 
   setTimeout(timeout: number, cb?: () => void): this {
     if (cb) this.once('timeout', cb);
-    if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    this.timeoutTimer = timeout > 0 ? setTimeout(() => this.emit('timeout'), timeout) : null;
+    if (this.#timeoutTimer) clearTimeout(this.#timeoutTimer);
+    this.#timeoutTimer = timeout > 0 ? setTimeout(() => this.emit('timeout'), timeout) : null;
     return this;
   }
 
@@ -104,56 +109,61 @@ abstract class UpgradeSocket extends Duplex {
       cb();
       handleCompletion(() => {
         if (this.destroyed || this._readableState.ended) return;
-        if (this.closeFrameReceived) peerEOF(this);
-        else if (this.side === 'server') this.destroy();
+        if (this.#closeFrameReceived) peerEOF(this);
+        else if (this.#side === 'server') this.destroy();
       });
     });
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
-    if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
+    if (this.#timeoutTimer) clearTimeout(this.#timeoutTimer);
     // A ws client can time out after sending Close to a silent server.
     const waiting =
-      this.side === 'client' && !this.closeFrameReceived && !this._readableState.ended;
-    if (!this.closeFrameSent || (waiting && !err))
-      this.postClose(1006, err?.message ?? 'socket destroyed');
-    this.fragmentedMessage = null;
+      this.#side === 'client' && !this.#closeFrameReceived && !this._readableState.ended;
+    if (!this._bridge.closeSent || (waiting && !err))
+      this.#postClose(1006, err?.message ?? 'socket destroyed');
+    this._bridge.fragments = null;
     cb(err);
     responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
-    if (this.destroyed || this.closeFrameReceived || this._readableState.ended) return;
-    if (opcode === 0x8) this.closeFrameReceived = true;
-    const encode = this.side === 'server' ? encodeClientFrame : encodeServerFrame;
+    if (this.destroyed || this.#closeFrameReceived || this._readableState.ended) return;
+    if (opcode === 0x8) this.#closeFrameReceived = true;
+    const encode = this.#side === 'server' ? encodeClientFrame : encodeServerFrame;
     this.push(encode(opcode ?? (typeof data === 'string' ? 0x1 : 0x2), normalisePayload(data)));
   }
 
   _receiveBridgeClose(code = 1000, reason = ''): void {
     if (this.destroyed || this._readableState.ended) return;
     if (code === 1006) {
-      this.closeFrameSent = true;
+      this._bridge.closeSent = true;
       peerEOF(this);
-    } else if (!this.closeFrameReceived) {
+    } else if (!this.#closeFrameReceived) {
       this._receiveBridgeMessage(closeFrameBody(code, reason), 0x8);
       if (this.writableFinished) peerEOF(this);
-      else if (this.closeFrameSent) this.finishClose();
+      else if (this._bridge.closeSent) this.#finishClose();
     }
   }
 
-  protected sendBridgeClose(code: number, reason: string): void {
-    if (this.closeFrameSent) return;
-    this.closeFrameSent = true;
-    this.postClose(code, reason);
-    if (this.closeFrameReceived) this.finishClose();
+  protected _sendBridgeClose(code: number, reason: string): void {
+    if (this._bridge.closeSent) return;
+    this._bridge.closeSent = true;
+    this.#postClose(code, reason);
+    if (this.#closeFrameReceived) this.#finishClose();
   }
 
-  private postClose(code: number, reason: string): void {
-    this.sendBridgeFrame({ type: 'close', cid: this.cid, code, reason, from: this.side });
+  protected _fail(reason: string, code = 1002): void {
+    this._sendBridgeClose(code, reason);
+    this.destroy(new Error(reason));
+  }
+
+  #postClose(code: number, reason: string): void {
+    this._bridge.send({ type: 'close', cid: this._bridge.cid, code, reason, from: this.#side });
   }
 
   // A peer Close is data. Allow its receiver to reply, even asynchronously.
-  private finishClose(): void {
+  #finishClose(): void {
     deferTask(() => {
       if (this.writable) this.end();
     });
@@ -170,46 +180,46 @@ abstract class UpgradeSocket extends Duplex {
 
 export class WebSocketUpgradeSocket extends UpgradeSocket {
   readonly encrypted: boolean;
-  private readonly protocols: readonly string[];
-  private handshakeBuffer = Buffer.alloc(0);
-  private serverFrameBuffer = Buffer.alloc(0);
-  private handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
-  private selectedProtocol = '';
+  readonly #protocols: readonly string[];
+  #handshakeBuffer = Buffer.alloc(0);
+  #serverFrameBuffer = Buffer.alloc(0);
+  #handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
+  #selectedProtocol = '';
 
   constructor(opts: WebSocketUpgradeSocketOptions) {
     super(opts, 'server');
-    this.protocols = opts.protocols;
+    this.#protocols = opts.protocols;
     this.encrypted = opts.encrypted ?? false;
   }
 
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
-    if (this.handshakeState === 'pending') this.consumeHandshakeBytes(bytes);
-    else if (this.handshakeState === 'accepted') this.consumeServerFrameBytes(bytes);
+    if (this.#handshakeState === 'pending') this.#consumeHandshakeBytes(bytes);
+    else if (this.#handshakeState === 'accepted') this.#consumeServerFrameBytes(bytes);
     cb();
   }
 
   override _destroy(err: Error | null, cb: (err: Error | null) => void): void {
-    if (this.handshakeState !== 'accepted') this.closeFrameSent = true;
+    if (this.#handshakeState !== 'accepted') this._bridge.closeSent = true;
     super._destroy(err, cb);
   }
 
   _acceptKey(): string | null {
-    return this._requestKey ? acceptKey(this._requestKey) : null;
+    return this.#requestKey ? acceptKey(this.#requestKey) : null;
   }
 
-  private _requestKey = '';
+  #requestKey = '';
 
   _setRequestKey(key: string): void {
-    this._requestKey = key;
+    this.#requestKey = key;
   }
 
-  private consumeHandshakeBytes(bytes: Buffer): void {
-    this.handshakeBuffer = unpooledConcat([this.handshakeBuffer, bytes]);
-    const sep = indexOfHeaderEnd(this.handshakeBuffer);
+  #consumeHandshakeBytes(bytes: Buffer): void {
+    this.#handshakeBuffer = unpooledConcat([this.#handshakeBuffer, bytes]);
+    const sep = indexOfHeaderEnd(this.#handshakeBuffer);
     if (sep === -1) return;
-    const head = unpooledCopy(this.handshakeBuffer.subarray(0, sep + 4)).toString('latin1');
-    const tail = unpooledCopy(this.handshakeBuffer.subarray(sep + 4));
-    this.handshakeBuffer = Buffer.alloc(0);
+    const head = unpooledCopy(this.#handshakeBuffer.subarray(0, sep + 4)).toString('latin1');
+    const tail = unpooledCopy(this.#handshakeBuffer.subarray(sep + 4));
+    this.#handshakeBuffer = Buffer.alloc(0);
     const response = parseHttpResponseHead(head);
     const expectedAccept = this._acceptKey();
     if (
@@ -219,141 +229,134 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       !connectionHasUpgrade(response.headers.connection) ||
       (expectedAccept !== null && response.headers['sec-websocket-accept'] !== expectedAccept)
     ) {
-      this.failHandshake('invalid websocket upgrade response');
+      this.#failHandshake('invalid websocket upgrade response');
       return;
     }
     const protocol = response.headers['sec-websocket-protocol'] ?? '';
-    if (protocol !== '' && !this.protocols.includes(protocol)) {
-      this.failHandshake('server selected an unknown websocket protocol');
+    if (protocol !== '' && !this.#protocols.includes(protocol)) {
+      this.#failHandshake('server selected an unknown websocket protocol');
       return;
     }
-    this.selectedProtocol = protocol;
-    this.handshakeState = 'accepted';
-    this.sendBridgeFrame({ type: 'open-ack', cid: this.cid, protocol: this.selectedProtocol });
-    if (tail.byteLength > 0) this.consumeServerFrameBytes(tail);
+    this.#selectedProtocol = protocol;
+    this.#handshakeState = 'accepted';
+    this._bridge.send({
+      type: 'open-ack',
+      cid: this._bridge.cid,
+      protocol: this.#selectedProtocol,
+    });
+    if (tail.byteLength > 0) this.#consumeServerFrameBytes(tail);
   }
 
-  private failHandshake(reason: string): void {
-    this.handshakeState = 'failed';
-    this.sendBridgeClose(1006, reason);
-    this.destroy(new Error(reason));
+  #failHandshake(reason: string): void {
+    this.#handshakeState = 'failed';
+    this._fail(reason, 1006);
   }
 
-  private consumeServerFrameBytes(bytes: Buffer): void {
-    this.serverFrameBuffer = unpooledConcat([this.serverFrameBuffer, bytes]);
+  #consumeServerFrameBytes(bytes: Buffer): void {
+    this.#serverFrameBuffer = unpooledConcat([this.#serverFrameBuffer, bytes]);
     for (;;) {
-      const parsed = parseFrame(this.serverFrameBuffer, {
+      const parsed = parseFrame(this.#serverFrameBuffer, {
         mask: 'forbidden',
-        maxPayload: this.maxPayload,
+        maxPayload: this._bridge.maxPayload,
       });
       if (parsed.kind === 'need-more') return;
       if (parsed.kind === 'protocol-error') {
-        this.sendBridgeClose(parsed.code ?? 1002, parsed.reason);
-        this.destroy(new Error(parsed.reason));
+        this._fail(parsed.reason, parsed.code ?? 1002);
         return;
       }
-      this.serverFrameBuffer = unpooledCopy(this.serverFrameBuffer.subarray(parsed.byteLength));
-      this.handleServerFrame(parsed.fin, parsed.opcode, parsed.payload);
+      this.#serverFrameBuffer = unpooledCopy(this.#serverFrameBuffer.subarray(parsed.byteLength));
+      this.#handleServerFrame(parsed.fin, parsed.opcode, parsed.payload);
     }
   }
 
-  private handleServerFrame(fin: boolean, opcode: number, payload: Buffer): void {
+  #handleServerFrame(fin: boolean, opcode: number, payload: Buffer): void {
     if (opcode === 0x0) {
-      this.handleServerContinuation(fin, payload);
+      this.#handleServerContinuation(fin, payload);
       return;
     }
     if (opcode === 0x1) {
-      this.handleServerDataFrame(fin, 0x1, payload);
+      this.#handleServerDataFrame(fin, 0x1, payload);
       return;
     }
     if (opcode === 0x2) {
-      this.handleServerDataFrame(fin, 0x2, payload);
+      this.#handleServerDataFrame(fin, 0x2, payload);
       return;
     }
     if (opcode === 0x8) {
       const close = parseClosePayload(payload);
       if (close.kind === 'protocol-error') {
-        this.closeWithProtocolError(close.reason, close.code);
+        this._fail(close.reason, close.code);
         return;
       }
       const { code, reason } = close;
-      this.sendBridgeClose(code, reason);
+      this._sendBridgeClose(code, reason);
       // Synthetic peer reply for a server-initiated Close (net/ws-bridge-close).
       this._receiveBridgeClose(code, reason);
       return;
     }
     if (opcode === 0x9 || opcode === 0xa) {
       // Relay once. The real ws peer answers ping itself.
-      this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: payload, opcode });
+      this._bridge.send({ type: 'msg', cid: this._bridge.cid, data: payload, opcode });
       return;
     }
-    this.sendBridgeClose(1002, `unsupported websocket opcode ${opcode}`);
+    this._sendBridgeClose(1002, `unsupported websocket opcode ${opcode}`);
     this.destroy();
   }
 
-  private handleServerDataFrame(fin: boolean, opcode: 0x1 | 0x2, payload: Buffer): void {
-    if (this.fragmentedMessage !== null) {
-      this.closeWithProtocolError('new websocket data frame before fragmented message completed');
+  #handleServerDataFrame(fin: boolean, opcode: 0x1 | 0x2, payload: Buffer): void {
+    if (this._bridge.fragments !== null) {
+      this._fail('new websocket data frame before fragmented message completed');
       return;
     }
-    if (payload.byteLength > this.maxPayload) {
-      this.closeWithMessageTooBig();
+    if (payload.byteLength > this._bridge.maxPayload) {
+      this._fail(MESSAGE_TOO_BIG_REASON, 1009);
       return;
     }
     if (!fin) {
-      this.fragmentedMessage = { opcode, chunks: [payload], size: payload.byteLength };
+      this._bridge.fragments = { opcode, chunks: [payload], size: payload.byteLength };
       return;
     }
-    this.sendServerMessage(opcode, payload);
+    this.#sendServerMessage(opcode, payload);
   }
 
-  private handleServerContinuation(fin: boolean, payload: Buffer): void {
-    if (this.fragmentedMessage === null) {
-      this.closeWithProtocolError('unexpected websocket continuation frame');
+  #handleServerContinuation(fin: boolean, payload: Buffer): void {
+    if (this._bridge.fragments === null) {
+      this._fail('unexpected websocket continuation frame');
       return;
     }
-    const nextSize = this.fragmentedMessage.size + payload.byteLength;
-    if (nextSize > this.maxPayload) {
-      this.fragmentedMessage = null;
-      this.closeWithMessageTooBig();
+    const nextSize = this._bridge.fragments.size + payload.byteLength;
+    if (nextSize > this._bridge.maxPayload) {
+      this._bridge.fragments = null;
+      this._fail(MESSAGE_TOO_BIG_REASON, 1009);
       return;
     }
-    this.fragmentedMessage.chunks.push(payload);
-    this.fragmentedMessage.size = nextSize;
+    this._bridge.fragments.chunks.push(payload);
+    this._bridge.fragments.size = nextSize;
     if (!fin) return;
-    const message = this.fragmentedMessage;
-    this.fragmentedMessage = null;
-    this.sendServerMessage(message.opcode, unpooledConcat(message.chunks));
+    const message = this._bridge.fragments;
+    this._bridge.fragments = null;
+    this.#sendServerMessage(message.opcode, unpooledConcat(message.chunks));
   }
 
-  private sendServerMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
+  #sendServerMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
     if (opcode === 0x1) {
       let text: string;
       try {
         text = decodeFatalUtf8(payload);
       } catch {
-        this.closeWithProtocolError('invalid utf-8 websocket text frame', 1007);
+        this._fail('invalid utf-8 websocket text frame', 1007);
         return;
       }
-      this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: text });
+      this._bridge.send({ type: 'msg', cid: this._bridge.cid, data: text });
       return;
     }
-    this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: payload });
-  }
-
-  private closeWithProtocolError(reason: string, code = 1002): void {
-    this.sendBridgeClose(code, reason);
-    this.destroy(new Error(reason));
-  }
-
-  private closeWithMessageTooBig(): void {
-    this.closeWithProtocolError(MESSAGE_TOO_BIG_REASON, 1009);
+    this._bridge.send({ type: 'msg', cid: this._bridge.cid, data: payload });
   }
 }
 
 export class WebSocketClientSocket extends UpgradeSocket {
   readonly encrypted = false;
-  private clientFrameBuffer = Buffer.alloc(0);
+  #clientFrameBuffer = Buffer.alloc(0);
 
   constructor(opts: WebSocketClientSocketOptions) {
     super(opts, 'client');
@@ -361,118 +364,109 @@ export class WebSocketClientSocket extends UpgradeSocket {
   }
 
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
-    this.consumeClientFrameBytes(bytes);
+    this.#consumeClientFrameBytes(bytes);
     cb();
   }
 
-  private consumeClientFrameBytes(bytes: Buffer): void {
-    this.clientFrameBuffer = unpooledConcat([this.clientFrameBuffer, bytes]);
+  #consumeClientFrameBytes(bytes: Buffer): void {
+    this.#clientFrameBuffer = unpooledConcat([this.#clientFrameBuffer, bytes]);
     for (;;) {
-      const parsed = parseFrame(this.clientFrameBuffer, {
+      const parsed = parseFrame(this.#clientFrameBuffer, {
         mask: 'required',
-        maxPayload: this.maxPayload,
+        maxPayload: this._bridge.maxPayload,
       });
       if (parsed.kind === 'need-more') return;
       if (parsed.kind === 'protocol-error') {
-        this.sendBridgeClose(parsed.code ?? 1002, parsed.reason);
-        this.destroy(new Error(parsed.reason));
+        this._fail(parsed.reason, parsed.code ?? 1002);
         return;
       }
-      this.clientFrameBuffer = unpooledCopy(this.clientFrameBuffer.subarray(parsed.byteLength));
-      this.handleClientFrame(parsed.fin, parsed.opcode, parsed.payload);
+      this.#clientFrameBuffer = unpooledCopy(this.#clientFrameBuffer.subarray(parsed.byteLength));
+      this.#handleClientFrame(parsed.fin, parsed.opcode, parsed.payload);
     }
   }
 
-  private handleClientFrame(fin: boolean, opcode: number, payload: Buffer): void {
+  #handleClientFrame(fin: boolean, opcode: number, payload: Buffer): void {
     if (opcode === 0x0) {
-      this.handleClientContinuation(fin, payload);
+      this.#handleClientContinuation(fin, payload);
       return;
     }
     if (opcode === 0x1) {
-      this.handleClientDataFrame(fin, 0x1, payload);
+      this.#handleClientDataFrame(fin, 0x1, payload);
       return;
     }
     if (opcode === 0x2) {
-      this.handleClientDataFrame(fin, 0x2, payload);
+      this.#handleClientDataFrame(fin, 0x2, payload);
       return;
     }
     if (opcode === 0x8) {
       const close = parseClosePayload(payload);
       if (close.kind === 'protocol-error') {
-        this.sendBridgeClose(close.code, close.reason);
-        this.destroy(new Error(close.reason));
+        this._fail(close.reason, close.code);
         return;
       }
-      this.sendBridgeClose(close.code, close.reason);
+      this._sendBridgeClose(close.code, close.reason);
       return;
     }
     if (opcode === 0x9 || opcode === 0xa) {
-      this.sendBridgeFrame({
+      this._bridge.send({
         type: 'msg',
-        cid: this.cid,
+        cid: this._bridge.cid,
         data: payload,
         opcode,
       });
       return;
     }
-    this.sendBridgeClose(1002, `unsupported websocket opcode ${opcode}`);
-    this.destroy(new Error(`unsupported websocket opcode ${opcode}`));
+    this._fail(`unsupported websocket opcode ${opcode}`, 1002);
   }
 
-  private handleClientDataFrame(fin: boolean, opcode: 0x1 | 0x2, payload: Buffer): void {
-    if (this.fragmentedMessage !== null) {
+  #handleClientDataFrame(fin: boolean, opcode: 0x1 | 0x2, payload: Buffer): void {
+    if (this._bridge.fragments !== null) {
       this.destroy(new Error('new websocket data frame before fragmented message completed'));
       return;
     }
-    if (payload.byteLength > this.maxPayload) {
-      this.closeClientWithProtocolError(MESSAGE_TOO_BIG_REASON, 1009);
+    if (payload.byteLength > this._bridge.maxPayload) {
+      this._fail(MESSAGE_TOO_BIG_REASON, 1009);
       return;
     }
     if (!fin) {
-      this.fragmentedMessage = { opcode, chunks: [payload], size: payload.byteLength };
+      this._bridge.fragments = { opcode, chunks: [payload], size: payload.byteLength };
       return;
     }
-    this.sendClientMessage(opcode, payload);
+    this.#sendClientMessage(opcode, payload);
   }
 
-  private handleClientContinuation(fin: boolean, payload: Buffer): void {
-    if (this.fragmentedMessage === null) {
+  #handleClientContinuation(fin: boolean, payload: Buffer): void {
+    if (this._bridge.fragments === null) {
       this.destroy(new Error('unexpected websocket continuation frame'));
       return;
     }
-    const nextSize = this.fragmentedMessage.size + payload.byteLength;
-    if (nextSize > this.maxPayload) {
-      this.fragmentedMessage = null;
-      this.closeClientWithProtocolError(MESSAGE_TOO_BIG_REASON, 1009);
+    const nextSize = this._bridge.fragments.size + payload.byteLength;
+    if (nextSize > this._bridge.maxPayload) {
+      this._bridge.fragments = null;
+      this._fail(MESSAGE_TOO_BIG_REASON, 1009);
       return;
     }
-    this.fragmentedMessage.chunks.push(payload);
-    this.fragmentedMessage.size = nextSize;
+    this._bridge.fragments.chunks.push(payload);
+    this._bridge.fragments.size = nextSize;
     if (!fin) return;
-    const message = this.fragmentedMessage;
-    this.fragmentedMessage = null;
-    this.sendClientMessage(message.opcode, unpooledConcat(message.chunks));
+    const message = this._bridge.fragments;
+    this._bridge.fragments = null;
+    this.#sendClientMessage(message.opcode, unpooledConcat(message.chunks));
   }
 
-  private sendClientMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
+  #sendClientMessage(opcode: 0x1 | 0x2, payload: Buffer): void {
     if (opcode === 0x1) {
       let text: string;
       try {
         text = decodeFatalUtf8(payload);
       } catch {
-        this.sendBridgeClose(1007, 'invalid utf-8 websocket text frame');
-        this.destroy(new Error('invalid utf-8 websocket text frame'));
+        this._fail('invalid utf-8 websocket text frame', 1007);
         return;
       }
-      this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: text });
+      this._bridge.send({ type: 'msg', cid: this._bridge.cid, data: text });
       return;
     }
-    this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: payload });
-  }
-
-  private closeClientWithProtocolError(reason: string, code: number): void {
-    this.sendBridgeClose(code, reason);
-    this.destroy(new Error(reason));
+    this._bridge.send({ type: 'msg', cid: this._bridge.cid, data: payload });
   }
 }
 

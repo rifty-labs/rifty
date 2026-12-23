@@ -40,7 +40,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Header reassignment / status codes | ✅ | Pinned by parity cases |
 | Request headers / `rawHeaders` | ⚠️ | Shape-compatible request headers, but `rawHeaders` is derived from Fetch-normalized headers; raw casing/order/duplicates are not claimed |
 | `req.socket` / `req.connection` / `res.socket` | ⚠️ | One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw `write`/`end` throw |
-| Response header introspection | ✅ | `getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); post-send `ERR_HTTP_HEADERS_SENT` (parity-pinned) |
+| Response header introspection | ✅ | `getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); `ERR_HTTP_HEADERS_SENT` once `writeHead` ran. `write`, `end` and `flushHeaders` go through `_implicitHeader` and a wrapped `writeHead` (parity `http/server-guest-fields`); `_header` is the head as the bridge sends it (no `Date`, `Connection`) |
 | `http.METHODS` | ✅ | Static verb list beside `STATUS_CODES` for per-verb routers |
 | `http.maxHeaderSize` | ⚠️ | Exposes the 16384 default but ADVISORY ONLY — header framing is the SW/fetch bridge’s, never enforced from this value |
 | `writeContinue` / `writeEarlyHints` / `addTrailers` | ❌ | Interim 100/103 + trailers are unmodelable over the single-status fetch/SW Response bridge — throw `NotImplementedError` (never fake-ack) |

@@ -22,7 +22,7 @@ describe('ServerResponse — response body pressure', () => {
     expect(res.write('🌊', 'utf8', () => events.push('second'))).toBe(false);
     expect(res.write('more', () => events.push('third'))).toBe(false);
     expect(res.writableNeedDrain).toBe(true);
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual([]);
     expect((await reader.read()).value?.length).toBe(first.length);
@@ -41,7 +41,7 @@ describe('ServerResponse — response body pressure', () => {
   it('counts a large first write even with a read already waiting', async () => {
     const res = new ServerResponse();
     res.flushHeaders();
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     const pending = reader.read();
     expect(res.write(Buffer.alloc(65536))).toBe(false);
     const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
@@ -59,7 +59,7 @@ describe('ServerResponse — response body pressure', () => {
     res.end('ff', 'hex', () => events.push('end'));
     expect(res.writableEnded).toBe(true);
     expect(res.writableNeedDrain).toBe(false);
-    const bytes = new Uint8Array(await (await res.toResponse()).arrayBuffer());
+    const bytes = new Uint8Array(await (await ServerResponse.toResponse(res)).arrayBuffer());
     expect(bytes.length).toBe(65537);
     expect(bytes.at(-1)).toBe(255);
     await closed;
@@ -75,7 +75,7 @@ describe('ServerResponse — response body pressure', () => {
     expect(
       res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code)),
     ).toBe(false);
-    await (await res.toResponse()).body!.cancel();
+    await (await ServerResponse.toResponse(res)).body!.cancel();
     await closed;
     res.destroy();
     expect(res.writableFinished).toBe(false);
@@ -90,7 +90,7 @@ describe('ServerResponse — response body pressure', () => {
     const boom = new Error('boom');
     const errors: unknown[] = [];
     res.write(Buffer.alloc(65536), (e) => errors.push(e));
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     res.destroy(boom);
     await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
     expect(errors).toEqual([boom]);
@@ -104,7 +104,7 @@ describe('ServerResponse — response body pressure', () => {
     res.end((e) => events.push((e as NodeJS.ErrnoException)?.code));
     expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED']);
     res.destroy();
-    expect(await (await res.toResponse()).text()).toBe('ok');
+    expect(await (await ServerResponse.toResponse(res)).text()).toBe('ok');
     expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED', 'end']);
   });
 
@@ -125,7 +125,7 @@ describe('ServerResponse — response body pressure', () => {
     const events: unknown[] = [];
     res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code));
     res.destroy();
-    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ServerResponse.toResponse(res)).rejects.toMatchObject({ code: 'ECONNRESET' });
     expect(events).toEqual(['ERR_STREAM_DESTROYED']);
   });
 
@@ -139,13 +139,13 @@ describe('ServerResponse — response body pressure', () => {
     });
     const result = pipeline(src, res);
     await expect(result).rejects.toBe(boom);
-    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ServerResponse.toResponse(res)).rejects.toMatchObject({ code: 'ECONNRESET' });
   });
 
   it('cancels even when destroy races the first fulfilled body read', async () => {
     const res = new ServerResponse();
     res.write(Buffer.alloc(65536));
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     msg.destroy();
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -158,7 +158,7 @@ describe('ServerResponse — response body pressure', () => {
     const res = new ServerResponse();
     const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
     res.write(Buffer.alloc(65536));
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     await drained;
     expect(res.write(Buffer.alloc(65536))).toBe(false);
@@ -175,7 +175,7 @@ describe('ServerResponse — response body pressure', () => {
     const large = Buffer.alloc(65536);
     const next = new Promise<void>((resolve) => res.once('drain', () => resolve()));
     res.write(large);
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     await next;
     expect(msg.readableLength).toBe(large.length);
@@ -198,7 +198,7 @@ describe('ServerResponse — response body pressure', () => {
     res.on('drain', () => events.push('drain'));
     expect(res.write(Buffer.alloc(65536), () => events.push('write'))).toBe(true);
     res.end();
-    expect((await res.toResponse()).body).toBeNull();
+    expect((await ServerResponse.toResponse(res)).body).toBeNull();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual(['write']);
   });
@@ -234,7 +234,7 @@ describe('ServerResponse — response body pressure', () => {
     });
     res.end();
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     expect(await response.text()).toBe('only');
     await closed;
 
@@ -327,7 +327,7 @@ describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
 
     Readable.fromWeb(web).pipe(res);
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     expect(await response.text()).toBe('web-stream');
   });
 });

@@ -20,7 +20,6 @@ import {
   deferTask,
   deferTick,
   getDefaultHighWaterMark,
-  loadBuiltin,
   primordials,
   unpooledConcat,
   unpooledCopy,
@@ -28,7 +27,7 @@ import {
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
-import { invalidArgType, nodeError, received } from './http/client-headers.ts';
+import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
 import {
   DirectSocket,
   handleCompletion,
@@ -63,7 +62,6 @@ export class HttpFramedSocket extends Duplex {
   localAddress = '127.0.0.1';
   remotePort = 0;
   localPort = 0;
-  private chunks: Uint8Array[] = [];
 
   constructor(writable = true, from: { allowHalfOpen?: boolean; highWaterMark?: number } = {}) {
     const { allowHalfOpen = false, highWaterMark } = from;
@@ -73,11 +71,6 @@ export class HttpFramedSocket extends Duplex {
   }
 
   override _read(): void {}
-
-  override push(chunk: Uint8Array | null): boolean {
-    if (chunk && !this.destroyed) this.chunks.push(chunk);
-    return super.push(chunk);
-  }
 
   override _write(chunk: Uint8Array, _encoding: string, cb: (err?: Error) => void): void {
     // The collector keeps bytes after the caller can reuse its buffer.
@@ -105,10 +98,6 @@ export class HttpFramedSocket extends Duplex {
       'net.Socket.connect',
       'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
     );
-  }
-
-  collected(): Uint8Array {
-    return unpooledConcat(this.chunks);
   }
 }
 
@@ -212,13 +201,10 @@ function listenOptions(args: readonly unknown[]): ListenOptions {
 }
 
 function listenArgumentError(options: ListenOptions): Error {
-  const inspect = loadBuiltin('util')?.inspect as ((value: unknown) => string) | undefined;
   const known = 'port' in options || 'path' in options;
-  return nodeError(
-    new TypeError(
-      `The argument 'options' ${known ? 'is invalid' : 'must have the property "port" or "path"'}. Received ${inspect?.(options) ?? String(options)}`,
-    ),
-    'ERR_INVALID_ARG_VALUE',
+  return invalidArgValue(
+    `argument 'options' ${known ? 'is invalid' : 'must have the property "port" or "path"'}`,
+    options,
   );
 }
 

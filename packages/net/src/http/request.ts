@@ -17,7 +17,6 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
-import type { ServerSocket } from './server-socket.ts';
 
 /**
  * Install `headers` as a lazy, WRITABLE data property (#9, gate G2).
@@ -142,8 +141,8 @@ interface BodyHooks {
   readonly complete: () => void;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
   readonly request?: Request | undefined;
-  /** Each chunk the transport delivered (the client's idle-timeout activity). */
-  readonly chunk?: () => void;
+  /** Each chunk the transport delivered (idle-timeout activity). */
+  readonly chunk?: (() => void) | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -273,7 +272,7 @@ export const receive = Symbol('receive');
 
 export class IncomingMessage extends Readable {
   declare [abortResponse]?: (err: Error | null) => void;
-  declare [receive]: (request: Request | IncomingMessageInit) => void;
+  declare [receive]: (request: Request | IncomingMessageInit, chunk?: () => void) => void;
 
   // Node's empty message, until a request is received.
   method: string = null as never;
@@ -340,7 +339,7 @@ export class IncomingMessage extends Readable {
     return this;
   }
 
-  #receive(request: Request | IncomingMessageInit): void {
+  #receive(request: Request | IncomingMessageInit, chunk?: () => void): void {
     const u = new URL(request.url, 'http://localhost/');
     this.method = request.method;
     this.url = u.pathname + u.search;
@@ -364,7 +363,7 @@ export class IncomingMessage extends Readable {
       complete: () => {
         this.complete = true;
       },
-      chunk: () => (this.socket as Partial<ServerSocket> | null)?.activity?.(),
+      chunk,
       // The client's connection is gone (`_http_server.js` `abortIncoming`): the
       // error is Node's `'aborted'` and reaches only a listener.
       failure: responseAbortedError,

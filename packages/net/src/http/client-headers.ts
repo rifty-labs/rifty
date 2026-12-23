@@ -4,6 +4,7 @@
  * codes/messages. Values keep their original type (numbers, arrays); the wire
  * form is derived once, when the headers are sent.
  */
+import { loadBuiltin } from '@riftydev/io';
 
 export type OutgoingHeaderValue = string | number | readonly (string | number)[];
 
@@ -41,6 +42,15 @@ export function invalidArgType(name: string, expected: string, value: unknown): 
       `The "${name}" ${name.includes('.') ? 'property' : 'argument'} must be ${expected}. ${received(value)}`,
     ),
     'ERR_INVALID_ARG_TYPE',
+  );
+}
+
+/** `ERR_INVALID_ARG_VALUE`: `The <what>. Received <inspected value>`. */
+export function invalidArgValue(what: string, value: unknown): TypeError {
+  const inspect = loadBuiltin('util')?.inspect as ((value: unknown) => string) | undefined;
+  return nodeError(
+    new TypeError(`The ${what}. Received ${inspect?.(value) ?? String(value)}`),
+    'ERR_INVALID_ARG_VALUE',
   );
 }
 

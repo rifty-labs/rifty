@@ -27,7 +27,8 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
   /** Set by the server right after, as in Node. */
   server!: EventEmitter;
   _httpMessage: ServerResponse | null = null;
-  timeout = 0;
+  /** Unset until `setTimeout`, as in Node. */
+  declare timeout?: number;
   readonly #openedAt = performance.now();
   readonly #closed: (socket: ServerSocket) => void;
   #exchange: ServerExchange | undefined;
@@ -40,17 +41,18 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
     this.#closed = closed;
   }
 
-  carry(exchange: ServerExchange): void {
-    this.#exchange = exchange;
+  // What the server and the response do with a connection is not on the object the program gets.
+  static carry(socket: ServerSocket, exchange: ServerExchange): void {
+    socket.#exchange = exchange;
   }
 
   /** The response is closed. An upload still arriving keeps the connection, as Node's keep-alive. */
-  release(): void {
-    const req = this.#exchange?.req;
-    this.#exchange = undefined;
-    this._httpMessage = null;
-    if (req && !req.complete && !req.destroyed) req.once('close', () => this.destroy());
-    else this.destroy();
+  static release(socket: ServerSocket): void {
+    const req = socket.#exchange?.req;
+    socket.#exchange = undefined;
+    socket._httpMessage = null;
+    if (req && !req.complete && !req.destroyed) req.once('close', () => socket.destroy());
+    else socket.destroy();
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
@@ -76,44 +78,44 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
-    this.activity();
+    ServerSocket.activity(this);
     return this;
   }
 
   /** Body bytes moved in either direction: the idle timer starts over. */
-  activity(): void {
-    clearTimeout(this.#timer);
-    if (this.timeout === 0 || this.destroyed) return;
-    this.#timer = setTimeout(() => this.emit('timeout'), this.timeout);
-    this.#timer.unref?.();
+  static activity(socket: ServerSocket): void {
+    clearTimeout(socket.#timer);
+    if (!socket.timeout || socket.destroyed) return;
+    socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
+    socket.#timer.unref?.();
   }
 
   /** `_http_server.js` `socketOnTimeout`: destroyed unless someone listens. */
-  onIdle(): void {
-    const req = this.#exchange?.req;
+  static onIdle(socket: ServerSocket): void {
+    const req = socket.#exchange?.req;
     const heard = [
-      req && !req.complete && req.emit('timeout', this),
-      this._httpMessage?.emit('timeout', this),
-      this.server.emit('timeout', this),
+      req && !req.complete && req.emit('timeout', socket),
+      socket._httpMessage?.emit('timeout', socket),
+      socket.server.emit('timeout', socket),
     ];
-    if (!heard.includes(true)) this.destroy();
+    if (!heard.includes(true)) socket.destroy();
   }
 
   /** `requestTimeout` (`checkConnections` → `socketOnError`): the request has not arrived in full. */
-  expire(requestTimeout: number): void {
-    const req = this.#exchange?.req;
-    if (!req || req.complete || performance.now() - this.#openedAt < requestTimeout) return;
+  static expire(socket: ServerSocket, requestTimeout: number): void {
+    const req = socket.#exchange?.req;
+    if (!req || req.complete || performance.now() - socket.#openedAt < requestTimeout) return;
     const err = nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT');
-    if (this.listenerCount('error') === 0) this.on('error', () => {});
-    if (this.server.emit('clientError', err, this)) return;
-    this.#exchange?.answer(
+    if (socket.listenerCount('error') === 0) socket.on('error', () => {});
+    if (socket.server.emit('clientError', err, socket)) return;
+    socket.#exchange?.answer(
       new Response(null, {
         status: 408,
         statusText: 'Request Timeout',
         headers: { connection: 'close' },
       }),
     );
-    this.destroy(err);
+    socket.destroy(err);
   }
 
   // The registry has no TCP connection for these to act on, nor one that holds the loop.
