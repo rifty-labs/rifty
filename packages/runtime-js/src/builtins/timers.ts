@@ -1,6 +1,7 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
 import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
+import { AbortError } from '../internal/abort-error.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -518,17 +519,12 @@ interface TimerPromiseOptions {
   readonly ref?: boolean;
 }
 
-/** Node rejects an aborted timer with the signal's `reason`, else an AbortError. */
-function abortError(signal: AbortSignal): unknown {
-  const reason = (signal as { reason?: unknown }).reason;
-  if (reason !== undefined) return reason;
-  const err = new Error('The operation was aborted');
-  err.name = 'AbortError';
-  return err;
+function abortError(signal: AbortSignal): AbortError {
+  return new AbortError(undefined, { cause: signal.reason });
 }
 
 function setTimeoutPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): Promise<T> {
@@ -579,7 +575,7 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
 }
 
 async function* setIntervalPromise<T = void>(
-  delay = 1,
+  delay?: number,
   value?: T,
   options: TimerPromiseOptions = {},
 ): AsyncGenerator<T> {
@@ -606,6 +602,10 @@ export const timersPromises = {
     },
   },
 };
+
+for (const member of ['setTimeout', 'setImmediate', 'setInterval'] as const) {
+  Object.defineProperty(timersPromises[member], 'name', { value: member });
+}
 
 const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 /** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */

@@ -7,13 +7,20 @@
 
 import { Buffer, NotImplementedError, unpooledCopy } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { bytesToBase64 } from '../ipc/fs-rpc-protocol.ts';
+import { refuseArgv0 } from './child_process-exec-file-args.ts';
+import { childCwd, validateChildAccount, validateChildLine } from './child_process-options.ts';
+import { syncStartFailure } from './child_process-spawn-sync.ts';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
 
 export interface ExecSyncOptions {
-  readonly cwd?: string;
+  readonly cwd?: string | URL | Uint8Array | null;
   readonly env?: Record<string, string | undefined>;
+  readonly uid?: number | null;
+  readonly gid?: number | null;
+  readonly argv0?: string | null;
   readonly encoding?: string;
   readonly maxBuffer?: number;
   readonly input?: string | ArrayBufferView | null;
@@ -22,14 +29,14 @@ export interface ExecSyncOptions {
 
 /** Resolve Node's omitted cwd/env defaults without sharing mutable parent state. */
 export function resolveExecSyncOptions(
-  opts: ExecSyncOptions | undefined,
+  opts: Omit<ExecSyncOptions, 'cwd'> & { readonly cwd?: string },
   parentEnv: Readonly<Record<string, string | undefined>>,
   parentCwd: string,
-): ExecSyncOptions {
+): Omit<ExecSyncOptions, 'cwd'> & { readonly cwd: string } {
   return {
-    ...(opts ?? {}),
-    cwd: opts?.cwd ?? parentCwd,
-    env: snapshotProcessEnv(opts?.env ?? parentEnv),
+    ...opts,
+    cwd: buildChildExecutionPlan(parentCwd, opts.cwd).cwd,
+    env: snapshotProcessEnv(opts.env ?? parentEnv),
   };
 }
 
@@ -81,10 +88,16 @@ export function execSync(
 ): Uint8Array;
 export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string;
 export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string {
+  validateChildLine(cmd);
+  const given = { ...opts, cwd: childCwd(opts?.cwd, true) };
+  validateChildAccount(given);
+  refuseArgv0(given, 'execSync');
   const api = readKernelSyncApi();
   if (api !== null && isSabIpcSupported() && getKernelWorkerUrl() !== null) {
     const parent = requireNodeProcessContext('execSync');
-    const options = resolveExecSyncOptions(opts, parent.env, parent.cwd);
+    const options = resolveExecSyncOptions(given, parent.env, parent.cwd);
+    const failure = syncStartFailure('/bin/sh', ['-c', cmd], options.cwd, given);
+    if (failure !== null) throw Object.assign(failure.error, failure);
     const stdout = api.call('execSync', {
       cmd,
       opts: { cwd: options.cwd, env: options.env, ...stdinOptions(options) },

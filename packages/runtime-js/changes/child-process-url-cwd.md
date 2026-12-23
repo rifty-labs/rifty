@@ -1,0 +1,3 @@
+- `exec`, `execFile`, `spawn`, `fork` and their sync forms take a `file:` URL as `cwd` (`new URL('.', import.meta.url)`), as Node; `fork` also takes its module as a URL and its options without an args array. A relative `cwd` of `execSync` is read from the caller's directory.
+- `exec` and `execSync` check their command, and every form its `cwd`, `uid`, `gid` and `argv0`, with Node's errors: another account is `EPERM`, one's own runs. `exec` and `execSync` refuse a valid `argv0` by name; both dropped it silently.
+- An aborted `timers/promises` call rejects with Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason), not the reason; its functions carry Node's names.

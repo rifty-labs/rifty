@@ -14,7 +14,8 @@ import {
   cwdStartFailure,
   lookupChildCommand,
 } from './child_process-commands.ts';
-import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import { type ChildIdentityOptions, accountStartFailure } from './child_process-options.ts';
+import { type Normalized, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import {
   activeChildProcessContext,
   activeGuestCwd,
@@ -24,7 +25,7 @@ import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts'
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 interface SpawnSyncOptions {
-  readonly cwd?: string;
+  readonly cwd?: string | URL | Uint8Array;
   readonly env?: Record<string, string>;
   readonly shell?: boolean | string;
   readonly stdio?: unknown;
@@ -32,9 +33,9 @@ interface SpawnSyncOptions {
   readonly timeout?: number;
   readonly killSignal?: unknown;
   readonly detached?: boolean;
-  readonly argv0?: string;
-  readonly uid?: number;
-  readonly gid?: number;
+  readonly argv0?: string | null;
+  readonly uid?: number | null;
+  readonly gid?: number | null;
   readonly maxBuffer?: number;
 }
 
@@ -51,7 +52,7 @@ interface StartFailure {
 function startFailure(
   file: string,
   args: string[],
-  code: 'ENOENT' | 'ENOTDIR' | 'EACCES',
+  code: Parameters<typeof commandStartError>[3],
 ): StartFailure {
   // Node's key order: `{ error, status, signal, output, pid, stdout, stderr }`.
   return {
@@ -101,14 +102,23 @@ function inheritedResult(raw: unknown): InheritedResult {
   return { status, signal, output: [null, null, null], pid, stdout: null, stderr: null };
 }
 
-function resolveCommand(file: string, args: string[], opts: SpawnSyncOptions) {
+/** A `cwd` the command cannot enter (`''` too: the async forms alone read it as none), or another account. */
+export function syncStartFailure(
+  file: string,
+  args: string[],
+  cwd: string,
+  opts: ChildIdentityOptions & { readonly cwd?: string },
+): StartFailure | null {
+  const entered = opts.cwd === undefined ? null : opts.cwd === '' ? 'ENOENT' : cwdStartFailure(cwd);
+  const code = entered ?? accountStartFailure(opts);
+  return code === null ? null : startFailure(file, args, code);
+}
+
+function resolveCommand(file: string, args: string[], opts: Normalized<SpawnSyncOptions>) {
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
-  // A `cwd` it cannot enter: Node's ENOENT / ENOTDIR result for the command.
-  if (opts.cwd !== undefined) {
-    const failure = cwdStartFailure(cwd);
-    if (failure !== null) return startFailure(file, args, failure);
-  }
+  const refused = syncStartFailure(file, args, cwd, opts);
+  if (refused !== null) return refused;
   const env = snapshotChildEnvironment(opts.env, parent.env);
   let argv: readonly string[] | undefined;
   if (file === NODE_PROCESS_IDENTITY.execPath) return { cwd, env, argv: args };
@@ -119,7 +129,7 @@ function resolveCommand(file: string, args: string[], opts: SpawnSyncOptions) {
   return { cwd, env, argv };
 }
 
-function supportsInheritance(opts: SpawnSyncOptions): boolean {
+function supportsInheritance(opts: Normalized<SpawnSyncOptions>): boolean {
   const { stdio, timeout, maxBuffer, killSignal } = opts;
   return (
     inheritsAll(stdio) &&
@@ -127,9 +137,7 @@ function supportsInheritance(opts: SpawnSyncOptions): boolean {
     (timeout === undefined || timeout === 0) &&
     (killSignal === undefined || killSignal === 'SIGTERM' || killSignal === 15) &&
     !opts.detached &&
-    opts.argv0 === undefined &&
-    opts.uid === undefined &&
-    opts.gid === undefined &&
+    opts.argv0 == null &&
     (maxBuffer === undefined || (typeof maxBuffer === 'number' && maxBuffer >= 0))
   );
 }
@@ -139,8 +147,13 @@ export function spawnSync(
   argsOrOptions?: unknown,
   options?: unknown,
 ): SpawnSyncResult {
-  const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
-  const command = resolveCommand(call.file, call.args, call.options);
+  const call = normalizeSpawnCall(
+    file,
+    argsOrOptions,
+    options as SpawnSyncOptions | undefined,
+    true,
+  );
+  const command = resolveCommand(call.file, call.args.map(String), call.options);
   if ('error' in command) return command;
   const { cwd, env, argv } = command;
   if (argv && supportsInheritance(call.options)) {
@@ -174,8 +187,13 @@ export function spawnSync(
 }
 
 export function execFileSync(file: string, argsOrOptions?: unknown, options?: unknown): never {
-  const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
-  const result = resolveCommand(call.file, call.args, call.options);
+  const call = normalizeSpawnCall(
+    file,
+    argsOrOptions,
+    options as SpawnSyncOptions | undefined,
+    true,
+  );
+  const result = resolveCommand(call.file, call.args.map(String), call.options);
   // Node: the start error carries the whole result (`checkExecSyncError`).
   if ('error' in result) throw Object.assign(result.error, result);
   throw new NotImplementedError('child_process.execFileSync', 'use async execFile');

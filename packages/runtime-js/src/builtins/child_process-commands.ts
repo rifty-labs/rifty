@@ -110,7 +110,7 @@ export function childCommandExecutor(): ChildCommandExecutor | null {
   return (globalThis as { [EXECUTOR]?: ChildCommandExecutor | null })[EXECUTOR] ?? null;
 }
 
-const ERRNO = { ENOENT: -2, ENOTDIR: -20, EACCES: -13 } as const;
+const ERRNO = { EPERM: -1, ENOENT: -2, EACCES: -13, ENOTDIR: -20, EINVAL: -22 } as const;
 
 /**
  * Whether a child can start in `cwd` (libuv's `chdir`): `null` when it can, `'ENOENT'`

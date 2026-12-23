@@ -1,6 +1,7 @@
 import { KERNEL_SYNC_CALL_KEY, publishKernelSyncApi, setKernelWorkerUrl } from '@riftydev/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execSync } from './child_process-sync.ts';
+import { mkdirSync } from './fs.ts';
 import { NodeProcess, setProcessCwd } from './process.ts';
 
 type Coi = { crossOriginIsolated?: boolean };
@@ -42,6 +43,8 @@ describe('execSync calling-process options', () => {
     const parent = new NodeProcess();
     parent.env.PARENT_ONLY = 'parent';
     setProcessCwd('/parent');
+    // Node starts nothing in an absent directory (parity `child_process/exec-sync-cwd-url`).
+    mkdirSync('/explicit', { recursive: true });
 
     withProcessGlobal(parent, () => {
       execSync('node child.js', {

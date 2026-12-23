@@ -1,0 +1,1 @@
+- An aborted `timers/promises` call rejects with Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason), not the reason itself.

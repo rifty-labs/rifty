@@ -1,0 +1,51 @@
+import type { ParityCase } from '../../src/types.ts';
+
+/**
+ * What Node refuses before a start: a `command`/`file` that is not a usable string, `argv0`, `uid`
+ * and `gid` of a wrong type; an account other than the caller's own is EPERM (a user's process
+ * cannot change it), a negative one EINVAL. Own `uid`/`gid` start the child.
+ */
+export default {
+  setup: { files: { 'project/ok.js': "console.log('ran');\n", 'project/dir/.keep': '' } },
+  cwd: '/project',
+  code: `
+const cp = require('node:child_process');
+const pick = (e) => [e.name, e.code, e.errno, e.syscall, e.path, e.message].join(' ; ');
+const attempt = (call) => new Promise((resolve) => {
+  let child;
+  try {
+    child = call();
+  } catch (e) {
+    resolve('throw ' + pick(e));
+    return;
+  }
+  child.on('error', (e) => resolve('error ' + pick(e)));
+  child.on('close', (code) => resolve('close ' + code));
+});
+const uid = process.getuid();
+const gid = process.getgid();
+(async () => {
+  for (const command of [5, undefined, null, {}, '', 'ab\\0'])
+    for (const route of ['exec', 'execFile', 'spawn', 'spawnSync', 'execFileSync'])
+      console.log(route, command, await attempt(() => cp[route](command)));
+  console.log('arg nul', await attempt(() => cp.spawn('node', ['a', 'b\\0'])));
+  for (const [name, options] of Object.entries({
+    'uid own': { uid, gid }, 'uid other': { uid: uid + 1 }, 'uid negative': { uid: -1 },
+    'uid type': { uid: 'abc' }, 'uid fraction': { uid: 1.5 }, 'uid range': { uid: 2 ** 32 },
+    'uid null': { uid: null, gid: null, argv0: null },
+    'gid other': { gid: gid + 1 }, 'gid type': { gid: '1' }, 'argv0 type': { argv0: 5 },
+    'uid and cwd': { uid: uid + 1, cwd: 'absent' },
+  })) {
+    console.log('spawn', name, await attempt(() => cp.spawn('node', ['ok.js'], options)));
+    console.log('execFile', name, await attempt(() => cp.execFile('node', ['ok.js'], options)));
+    console.log('exec', name, await attempt(() => cp.exec('node ok.js', options)));
+    if (name === 'uid own' || name === 'uid null') continue;
+    console.log('spawnSync', name, await attempt(() => {
+      throw cp.spawnSync('definitely-missing-cmd', options).error;
+    }));
+  }
+})();
+`,
+  kind: 'child-worker',
+  expectedPhysicalWorkers: 6,
+} satisfies ParityCase;
