@@ -5,7 +5,7 @@ title: Node's stream core attaches its abort listeners to a host EventTarget, wh
 created: 2026-11-25
 why: a guest abort listener that stops propagation hides the abort from pipeline/finished/addAbortSignal (m9), and reduce's listeners are not weak on a host EventTarget (10000 reduce on one signal keep +15 MiB after GC in Chromium); the derived-signal fix reorders listeners against Node (m10) and has no path below Chromium 116
 epic: node-streams-as-in-node
-sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/README.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/results/table.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m9-abort-stop-propagation.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m10-abort-order-leak.txt]
+sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/README.md, docs/backlog/epics/node-streams-as-in-node/reference/abort-listeners/results/table.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m9-abort-stop-propagation.txt, docs/backlog/epics/node-streams-as-in-node/reference/results/abort-variants/m10-abort-order-leak.txt, tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts]
 ---
 
 ## Context
@@ -641,6 +641,22 @@ Still pinned after Cs: `m9` `promises.pipeline` / `finished` and `m10` whole (`s
 specs, owner 8c-b), `events-add-abort-listener-throw` (`node-file-parity`). Moved to Node with Cs:
 `events-add-abort-listener-stop-propagation`, `events-once-signal-stop-propagation`,
 `util-aborted-stop-propagation`, `m9` `addAbortSignal` and `readable.map({signal})`.
+
+## `getMaxListeners` on host targets (2026-12-23, cut E1)
+
+Remainder 1's `getMaxListeners` row, measured (Node 24.16.0). Node: 0 for an `AbortSignal`
+(`new AbortController().signal`, `AbortSignal.abort()`, `AbortSignal.timeout()`; stays 0 after
+`defaultMaxListeners` changes); for an `EventTarget`, `defaultMaxListeners` read at construction.
+rifty throws `ERR_INVALID_ARG_TYPE` for both: in-process (declared row
+`tools/node-parity-runner/cases/events/get-max-listeners-event-targets.case.ts`), on Workbench/SDK
+for an `EventTarget` (row `test-events-getmaxlisteners.js` in
+`packages/isolate-host/tests/node-events-suite.ts`; it stops there) and for a signal by the same
+code (`packages/io/src/events/generated/node-events.js` `getMaxListeners`: a host target has
+neither `getMaxListeners` nor the symbol); the isolate has Node's own `EventTarget`. In-process,
+after `setMaxListeners(n, t)` both give `n`; rifty writes its events realm's
+`kMaxEventTargetListeners` pair on the object beside Node's own, and no `MaxListenersExceededWarning`
+follows (Node warns). undici's `getMaxListeners(new AbortController().signal) > 0` probe takes the
+same branch on both (false: rifty's throw is caught).
 
 ## Not verified
 

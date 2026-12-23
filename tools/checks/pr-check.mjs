@@ -327,6 +327,7 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary', // ADR-0308
+    'check:no-coi-start-streams', // ADR-0620: sources only, in memory
     // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
     'check:third-party-manifest',
     'refs:check',
@@ -395,6 +396,7 @@ export const PROCESS_BLIND = new Set([
   'check:file-size',
   'check:install-stamp-writers',
   'check:runtime-adapter-boundary',
+  'check:no-coi-start-streams',
   'build:libs',
   'build:playground',
   'check:es-floor',

@@ -9,15 +9,18 @@ import {
 import { installChildCommandExecutor } from '../../../packages/runtime-js/src/builtins/child_process-commands.ts';
 import {
   exec,
+  execFile,
   execSync,
   fork,
   spawn,
 } from '../../../packages/runtime-js/src/builtins/child_process.ts';
 import { resetSyncMirror } from '../../../packages/runtime-js/src/builtins/fs-sync-mirror.ts';
 import { writeFileSync } from '../../../packages/runtime-js/src/builtins/fs.ts';
+import { promisify } from '../../../packages/runtime-js/src/builtins/util.ts';
 import { installRuntimeJsExecSyncHandler } from '../../../packages/runtime-js/src/ipc/handlers.ts';
 import { makeInProcessNodeEntryRunner } from '../../../packages/runtime-js/src/ipc/in-process-node-entry-runner.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
+import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -84,6 +87,37 @@ describe('child_process.exec', () => {
         }
       });
     });
+  });
+});
+
+describe('util.promisify of exec / execFile without the shell (goal I5)', () => {
+  beforeAll(() => installChildCommandExecutor(createExecChildCommands()));
+  afterAll(() => installChildCommandExecutor(null));
+
+  it("gives Node's promise, rejected naming the shell, never a throw at the call", async () => {
+    const uses = {
+      exec: () => promisify(exec as never)('echo hi', { cwd: '/' }),
+      execFile: () => promisify(execFile as never)('sh', ['-c', 'echo hi'], { cwd: '/' }),
+    };
+    for (const [name, use] of Object.entries(uses)) {
+      let made: unknown;
+      expect(() => {
+        made = use();
+      }, name).not.toThrow();
+      await expect(made, name).rejects.toThrow(
+        "Not implemented: sh (the shell is not in this sandbox: add the 'shell' capability",
+      );
+    }
+  });
+
+  it("execFile's: its `child`, which Node always sets, throws the refusal on read", async () => {
+    const made = promisify(execFile as never)('sh', ['-c', 'echo hi'], {
+      cwd: '/',
+    }) as Promise<unknown> & { child?: unknown };
+    made.catch(() => {});
+    expect(() => made.child).toThrow(
+      "Not implemented: sh (the shell is not in this sandbox: add the 'shell' capability",
+    );
   });
 });
 

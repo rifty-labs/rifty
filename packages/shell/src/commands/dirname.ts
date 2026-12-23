@@ -7,7 +7,7 @@
  * slashes, drop the last component, strip trailing slashes again.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { ShellCommand } from '../types.ts';
 
 const USAGE = 'usage: dirname NAME...\n';
