@@ -4,12 +4,8 @@
  * `setKernelWorkerUrl` (`kernel-worker.ts`) and not with `ProcessManager`.
  */
 
-import {
-  type Readable,
-  type SignalName,
-  type Writable,
-  retireEventEmitterListeners,
-} from '@riftydev/io';
+import type { Readable, SignalName, Writable } from '@riftydev/io';
+import { retireEventEmitterListeners } from '@riftydev/io';
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
