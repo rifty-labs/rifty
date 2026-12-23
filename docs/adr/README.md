@@ -138,6 +138,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | A guest realm has rifty's own Function |
+| 0636 | AsyncLocalStorage keeps its store across await by a source rewrite |
 
 ### runtime-wasi
 

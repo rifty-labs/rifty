@@ -16,8 +16,10 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { claimPort, releasePort } from '../cross-realm/port-claim.ts';
 import {
+  type PortHandler,
   addrInUseError,
   allocateEphemeralPort,
   isPortBound,
@@ -118,9 +120,10 @@ export class HttpServer extends EventEmitter {
       return this;
     }
     // `listen(0)` allocates a virtual ephemeral registry port exposed by `address()`.
+    // Requests run in the async context `listen()` was called in, as Node's connection handles.
     const register = (port: number): void => {
       this.boundAddress = createVirtualAddressInfo(port);
-      const handler = (request: Request) => {
+      const handler = bindFrame(((request: Request) => {
         if (isWebSocketUpgradeRequest(request)) {
           return new Response('WebSocket upgrade requires the rifty WebSocket bridge transport', {
             status: 400,
@@ -139,7 +142,7 @@ export class HttpServer extends EventEmitter {
           throw err;
         }
         return res.toResponse();
-      };
+      }) as never) as PortHandler;
       registerPort(port, handler, portRegistrationOwner(this));
       this.listenForWebSocketUpgrades(port);
     };

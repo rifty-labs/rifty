@@ -1,3 +1,4 @@
+import sharedSources from '../../../tools/node-parity-runner/cases/async_hooks/shared-sources.case.ts';
 import finishedWebStream from '../../../tools/node-parity-runner/cases/stream/finished-web-stream.ts';
 import utilAborted from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDate from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
@@ -96,6 +97,8 @@ export const CORPUS: readonly Row[] = [
     label: 'interleaved-streams',
     code: "console.log('out1'); console.error('err1'); console.log('out2')",
   },
+  // ADR-0636: 24 concurrent requests, each keeps its own store.
+  { label: 'async-local-storage-shared-sources', code: sharedSources.code },
   { label: 'exit-code', code: "process.exitCode = 3; console.log('set')" },
   { label: 'exit-explicit', code: "console.log('a'); process.exit(7); console.log('b')" },
   {

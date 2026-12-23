@@ -393,7 +393,6 @@ the class came back four rounds running, so no more point captures there):
 
 | program | Node | rifty | main |
 |---|---|---|---|
-| `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
 | the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
 | a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
 | the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |

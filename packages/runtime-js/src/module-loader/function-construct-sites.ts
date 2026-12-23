@@ -1,6 +1,7 @@
 import { primordials } from '@riftydev/io';
-import type { Edit } from './cjs-source-rewrite.ts';
+import { evalWrap } from './async-context-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument, staticString } from './direct-eval-import.ts';
+import type { EsmEdit, EsmReplacement } from './esm-edits.ts';
 
 /**
  * The rewrites that give a module's runtime-built code its `import()` base (ADR-0171, ADR-0630):
@@ -197,12 +198,14 @@ export interface RoutingHelpers {
   readonly functionConstructor?: string;
   /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
   readonly dynamicImport?: string;
+  /** The source, to rewrite what its `eval` calls compile (`evalWrap`). */
+  readonly evalIn?: string;
   readonly sloppy: boolean;
 }
 
-export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): Edit[] {
-  const { functionConstructor, dynamicImport, sloppy } = helpers;
-  let edits: Edit[] = [];
+export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): EsmEdit[] {
+  const { functionConstructor, dynamicImport, evalIn, sloppy } = helpers;
+  let edits: EsmEdit[] = [];
   let evalMayDeclareFunction = false;
   walk(program, 0, false);
   if (evalMayDeclareFunction) dropRenamesFrom(0);
@@ -284,6 +287,7 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
           );
           if (edit !== null) ArrayPrototypePush(edits, edit);
         }
+        wrapEvalText(node, bound);
         if (sloppy && mayDeclareFunction(node)) evalMayDeclareFunction = true;
         routeSite(node, bound, inWith);
         break;
@@ -304,12 +308,24 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
 
   /** `Function` in the function just walked may be a `var` its direct `eval` declares. */
   function dropRenamesFrom(first: number): void {
-    const kept: Edit[] = [];
+    const kept: EsmEdit[] = [];
     for (let i = 0; i < edits.length; i++) {
-      const edit = edits[i] as Edit;
+      const edit = edits[i] as EsmReplacement;
       if (i < first || edit.text !== functionConstructor) ArrayPrototypePush(kept, edit);
     }
     edits = kept;
+  }
+
+  /** `eval(text)` and `(0, eval)(text)`: the text's own async code is rewritten when it runs. */
+  function wrapEvalText(node: SiteNode, bound: number): void {
+    if (evalIn === undefined || (bound & EVAL) !== 0) return;
+    let callee = node.callee as SiteNode;
+    if (callee.type === 'SequenceExpression')
+      callee = (callee.expressions as SiteNode[]).at(-1) as SiteNode;
+    if (callee.type !== 'Identifier' || callee.name !== 'eval') return;
+    const argument = (node.arguments as SiteNode[])[0];
+    if (argument && argument.type !== 'SpreadElement')
+      ArrayPrototypePush(edits, evalWrap(argument, evalIn));
   }
 
   function routeSite(node: SiteNode, bound: number, inWith: boolean): void {

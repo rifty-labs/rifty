@@ -4,7 +4,7 @@
  * into them on the dev path. Every access throws so we notice if one does.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { AsyncResource } from '@riftydev/io/internal';
+import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
 
@@ -42,55 +42,9 @@ export const async_hooks = {
     return 0;
   },
   AsyncResource,
-  /**
-   * Continuation-local storage with **synchronous-scope fidelity**. `run` /
-   * `getStore` / `enterWith` / `exit` / `disable` match Node's
-   * `AsyncLocalStorage` throughout synchronous execution and the synchronous
-   * prefix of an async function (up to its first `await`) — which is what
-   * opencode's `LocalContext.{provide,use}` (`util/local-context.ts`) relies on.
-   *
-   * The store is NOT propagated across async scheduling boundaries: after an
-   * `await`/timer/microtask resumes, `getStore()` reflects whatever is on the
-   * stack, not the store captured at suspension. Faithful cross-`await`
-   * propagation needs native async-context tracking (`async_hooks` enter/exit
-   * hooks, or the TC39 `AsyncContext` proposal), which the browser/WASI realm
-   * does not expose. Documented partial fidelity, not a fake stub: synchronous
-   * use is byte-for-byte Node-correct.
-   */
-  AsyncLocalStorage: class AsyncLocalStorage<T> {
-    #store: T | undefined = undefined;
-
-    getStore(): T | undefined {
-      return this.#store;
-    }
-
-    run<R>(store: T, callback: (...args: unknown[]) => R, ...args: unknown[]): R {
-      const previous = this.#store;
-      this.#store = store;
-      try {
-        return callback(...args);
-      } finally {
-        this.#store = previous;
-      }
-    }
-
-    exit<R>(callback: (...args: unknown[]) => R, ...args: unknown[]): R {
-      const previous = this.#store;
-      this.#store = undefined;
-      try {
-        return callback(...args);
-      } finally {
-        this.#store = previous;
-      }
-    }
-
-    enterWith(store: T): void {
-      this.#store = store;
-    }
-
-    disable(): void {
-      this.#store = undefined;
-    }
+  /** A getter, as Node's: a program that reads it is the one that pays for context tracking. */
+  get AsyncLocalStorage() {
+    return asyncLocalStorage();
   },
 };
 export const inspector = loudProxy('inspector');

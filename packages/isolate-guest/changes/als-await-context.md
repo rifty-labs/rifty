@@ -1,0 +1,1 @@
+- `AsyncLocalStorage` keeps its store across `await`, promises, timers and I/O callbacks as in Node.

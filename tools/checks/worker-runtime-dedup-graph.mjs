@@ -51,7 +51,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     id: 'io/node-events',
     source: 'packages/io/src/events/generated/node-events.js',
     kind: 'class+singleton',
-    why: 'EventEmitter class identity, defaultMaxListeners, kShapeMode, NodeError classes',
+    why: 'EventEmitter, AsyncResource and AsyncLocalStorage class identity, defaultMaxListeners, kShapeMode, NodeError classes',
     markers: ['Possible EventEmitter memory leak detected'],
   },
   {
@@ -154,13 +154,6 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     why: 'Timeout/Immediate classes, handlesById/immediates/ioCompletions maps',
     markers: ['_onImmediate', 'unenroll'],
     presenceOnly: true,
-  },
-  {
-    id: 'runtime-js/async_hooks',
-    source: 'packages/runtime-js/src/builtins/misc-stubs.ts',
-    kind: 'class',
-    why: 'AsyncLocalStorage class identity',
-    markers: [],
   },
   {
     id: 'runtime-js/quickjs-loader',

@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { setColumnShifts } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -12,6 +13,7 @@ import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-proce
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { rewriteScript } from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
@@ -186,7 +188,7 @@ function installNodeEvalCjsBindings(
   }
 }
 
-const functionToken = /\bFunction\b/;
+const routingToken = /\b(?:Function|eval)\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -349,8 +351,12 @@ function createModuleLoaderCore(
     let functionHelper = '';
     const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
       functionHelper = helperNames.sameLength('Function'.length);
-      if (!functionToken.test(source)) return [];
-      return collectRoutingEdits(program, { functionConstructor: functionHelper, sloppy: false });
+      if (!routingToken.test(source)) return [];
+      return collectRoutingEdits(program, {
+        functionConstructor: functionHelper,
+        evalIn: source,
+        sloppy: false,
+      });
     });
     const prepared: PreparedEsmTransform = { transformed, functionHelper };
     esmAstCache.set(id, { source, prepared });
@@ -608,18 +614,19 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
-      if (imports && compiler === undefined) {
-        text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
-        if (text !== source)
-          objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
-            value: createDynamicImport(filename, deps),
-            configurable: true,
-          });
-      }
+      const rewritten =
+        imports && compiler === undefined
+          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
+          : rewriteScript(source);
+      if (rewritten.source.includes(NODE_EVAL_IMPORT))
+        objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
+          value: createDynamicImport(filename, deps),
+          configurable: true,
+        });
+      setColumnShifts(name, rewritten.shifts);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${rewritten.source}\n//# sourceURL=${name}`,
       ]);
     },
     importNodeEvalModule(source) {

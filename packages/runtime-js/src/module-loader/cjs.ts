@@ -1,13 +1,19 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
+import {
+  asyncToken,
+  collectAsyncContextWraps,
+  parseNotingAsync,
+  rewriteScript,
+} from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
-import { applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
+import { cjsHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
+import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
 import { guestFunction } from './realm-function.ts';
@@ -136,18 +142,25 @@ export function rewriteCjsSource(
   id: string,
   dynamicImport: string,
   functionConstructor?: string,
-): string {
-  if (!routingToken.test(source)) return source;
+): { source: string; shifts: readonly number[] } {
+  const unchanged = { source, shifts: [] };
+  const suspends = asyncToken.test(source);
+  if (!routingToken.test(source)) {
+    if (!suspends) return unchanged;
+    // A script's syntax error is V8's to report.
+    if (functionConstructor === undefined) return rewriteScript(source);
+  }
   let program: Program;
+  let suspending: readonly object[];
   try {
-    program = acornParse(source, {
+    ({ program, suspending } = parseNotingAsync(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
       allowAwaitOutsideFunction: functionConstructor !== undefined,
       allowReturnOutsideFunction: true,
       allowHashBang: true,
       locations: false,
-    }) as Program;
+    }));
   } catch (err) {
     const msg = (err as Error).message ?? String(err);
     throw new ModuleLoadError(
@@ -157,8 +170,16 @@ export function rewriteCjsSource(
       id,
     );
   }
-  const edits = collectRoutingEdits(program, { dynamicImport, functionConstructor, sloppy: true });
-  return edits.length === 0 ? source : applyEdits(source, edits);
+  const edits = collectRoutingEdits(program, {
+    dynamicImport,
+    functionConstructor,
+    evalIn: source,
+    sloppy: true,
+  });
+  const wraps = suspends ? collectAsyncContextWraps(suspending, source).wraps : [];
+  if (edits.length === 0 && wraps.length === 0) return unchanged;
+  const { body, columnShifts } = applyEdits(source, [wraps, edits]);
+  return { source: body, shifts: columnShifts };
 }
 
 /** `import()` of the CommonJS code in `filename`. */
@@ -193,7 +214,7 @@ export function compileCjsSource(
   ) => void;
 
   const helpers = cjsHelperNames(sourceText);
-  const source = rewriteCjsSource(sourceText, filename, ...helpers);
+  const { source, shifts } = rewriteCjsSource(sourceText, filename, ...helpers);
   let fn: CjsFactory;
   try {
     fn = compileCjsFactory(
@@ -201,6 +222,7 @@ export function compileCjsSource(
       source,
       filename,
       deps.childGlobal,
+      shifts,
     )(
       dynamicImport,
       routeConstructor(HostFunction, 'function', dynamicImport, filename, guestFunction),

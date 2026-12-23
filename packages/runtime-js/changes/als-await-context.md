@@ -1,0 +1,2 @@
+- `AsyncLocalStorage` keeps its store across `await`, promises, timers, `nextTick`, events, files, streams, HTTP servers and requests as in Node: Inquirer prompts, OpenTelemetry traces and request-scoped loggers work. What is left out: compat `modules.md` `AsyncLocalStorage`.
+- Stack frames on a line the module loader rewrote (`await`, `import()`, `new Function`) report the source's column.

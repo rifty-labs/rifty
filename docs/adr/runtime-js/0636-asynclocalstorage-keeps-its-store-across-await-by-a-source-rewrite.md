@@ -1,0 +1,84 @@
+# ADR 0636: AsyncLocalStorage keeps its store across await by a source rewrite
+
+Status: Accepted
+Date: 2026-12-23
+
+> TL;DR: The module loader saves and restores one realm-wide context frame around every suspension of guest code; `AsyncLocalStorage` and `AsyncResource` are Node's own source over that frame.
+
+## Context
+
+Node 24 keeps the store in V8's continuation-preserved embedder data: V8 captures it with each
+promise reaction and each suspended function. Chromium exposes neither that nor `AsyncContext`
+(148, also with `--js-async-context`). rifty's hand-written class kept the store for synchronous code
+only: after the first real suspension a program read `undefined` or another request's store, with no
+error. Inquirer did not run at all; OpenTelemetry, request-scoped loggers and framework servers gave
+wrong answers.
+
+A patched `Promise.prototype.then` cannot fix it: `await` of a native promise calls no JavaScript.
+
+## Decision
+
+1. **The frame.** `@riftydev/io` `util/async-context.ts` holds the realm's one cell; `cell.c` is the
+   current frame (`null`: none).
+2. **The rewrite.** The loader wraps each `await`, `for await`, `await using`, async generator
+   `yield`, async `return` and the `catch`/`finally` after a suspension (forms:
+   `module-loader/async-context-rewrite.ts`). Insertions only: no line moves, no promise job is added.
+   It runs for every module, whether or not anything uses `node:async_hooks`: a module loaded before
+   the first `AsyncLocalStorage` must keep its caller's store too.
+   Between jobs the cell is empty: a function that has resumed runs in a job of its own and clears
+   the frame at its next suspension, on return and on throw; `run`/`enterWith` in a run nothing
+   carries end with that run. So code rifty does not carry reads `undefined`, never the store of the
+   request before it (parity `async_hooks/isolation`).
+3. **Text compiled at run time** is rewritten when it runs: `Function` constructors, `eval(…)` and
+   `(0, eval)(…)` written in a module, `node -e`, `node:vm` in this context. That text has no loader
+   scope, so the cell is one hidden global, `ª` (longer when the source holds that letter), there
+   before any program runs: no-COI replaces a Worker whose program leaves a slot that cannot go.
+4. **Everything else that schedules** (timers, immediates, `nextTick`, I/O completions, `deferral.ts`)
+   keeps the frame of the call that scheduled it; an HTTP client request keeps its creator's, and one
+   queued by an agent gets its socket there (Node's `QueuedRequest`).
+5. **Paid for by its users.** `Promise.prototype.then`, `Promise.resolve`, `queueMicrotask` and the
+   async generator methods are wrapped at the first read of `async_hooks.AsyncLocalStorage`, a getter
+   as in Node.
+6. **Node's own classes.** `AsyncLocalStorage`, `AsyncContextFrame` and `AsyncResource` are Node's
+   text in the generated `node:events` set (ADR-0580), over an `async_context_frame` binding that
+   reads and writes the cell.
+7. **What a program sees stays the source's.** `Function.prototype.toString` strips the insertions.
+   They are `new …(X).ª` and getters, not calls and assignments: V8 names an anonymous function after
+   the text around it, and those would take the name away or join it. V8's message for an awaited
+   value (`(await x)()`) then reads `(intermediate value).ª`; the stack hook puts the message back
+   before anything formats the error.
+   `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
+   with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
+   ends the moved columns of ADR-0594's site marker.
+
+## Alternatives
+
+- Rewrite only after `node:async_hooks` loads: modules loaded earlier lose the store in silence, and
+  a server's framework loads before its tracer as often as after.
+- Hook promises without a rewrite through a `constructor` getter that `await` reads: it misses
+  `await 5` and changes the order of promise jobs.
+- Restore in a second reaction on the awaited promise: no insertion after the `await`, but V8 follows
+  only a promise with one reaction, so the `at async` frames go.
+- Compile async functions to generators: moves lines, changes `toString`, stacks and job order.
+- Wait for native `AsyncContext`: no date, and a silent wrong answer until then.
+
+## Consequences
+
+- (+) Inquirer, OpenTelemetry and a request store in Express run as in Node (COI and no-COI).
+- (+) 600 seeded random programs read the store Node reads at every step (parity
+  `async_hooks/random-programs`).
+- (-) Every program pays for the rewrite, with or without `node:async_hooks` (loaded machine,
+  alternating runs): 12–16 ns on a call and `await` of 55 ns; loading a package again in a warm
+  process, CPU: typescript 920 → 934 ms, undici 86 → 91, fastify 29 → 36, express and Inquirer no
+  difference. Express under 200 concurrent requests +0.4 % ± 1, a Vite build in Chromium
+  +1.4 % ± 1.7 of CPU: neither differs from none. Generic client bundle +7.5 KB gzip.
+- (-) `Object.getOwnPropertyNames(globalThis)` shows `ª`.
+- (-) `Error.prepareStackTrace` is ADR-0450's accessor in every program with an `await`: a hook reads
+  back as a wrapper. V8's `CallSite.prototype` is frozen, so columns cannot be corrected without one.
+- (-) `error.message` read before `error.stack` still holds the `ª` of an awaited value's message.
+- (-) A promise callback registered before the first read of `AsyncLocalStorage` keeps no frame.
+- (-) The remainder is silent, not loud: rifty cannot tell a lost frame from an empty one. Compat
+  `modules.md` `AsyncLocalStorage` lists it; `backlog/runtime-js/async-local-storage-await-context`
+  owns it.
+- Guard: parity `async_hooks/*`, `http/async-local-storage`; unit `async-context-rewrite.test.ts`;
+  Chromium `e2e/async-local-storage`, `no-coi/no-coi-async-local-storage`.
