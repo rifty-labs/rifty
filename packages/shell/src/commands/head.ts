@@ -1,174 +1,92 @@
 /**
- * `head` builtin — print the leading part of each FILE.
- *
- * GNU-faithful surface: `-n N` (first N lines) / `-n -N` (all but last N),
- * `-c N` / `-c -N` (bytes, not characters), `-q`/`-v` header control. Multiple
- * files get `==> name <==` banners (suppressed by `-q`, forced by `-v`). Exit 0
- * on success, 1 if any file could not be read. `-z` is not implemented.
+ * `head` — print the first part of each FILE, as GNU coreutils 9.7: `-n [-]N` / `-c [-]N`
+ * (lines / bytes; `-N`: all but the last N), `-q`, `-v`, long names, and the old count form
+ * `-NUM[bkm][clqv]` as the first word. `-z`, `--help`, `--version` are refused by name.
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, dec, readAllStdin, readPath, strerror } from './_shared.ts';
+import { lineStarts, parseCount, printParts } from './_file-parts.ts';
+import { type OptionTable, getopt, tryHelp } from './_getopt.ts';
 
-const NL = 0x0a; // '\n'
+const OPTIONS: OptionTable = {
+  short: 'c:n:qvz0123456789',
+  long: {
+    bytes: 'c:',
+    lines: 'n:',
+    quiet: 'q',
+    silent: 'q',
+    verbose: 'v',
+    'zero-terminated': 'z',
+    help: '--help',
+    version: '--version',
+  },
+};
 
 interface Opts {
-  /** Byte-count mode when set; otherwise line mode. */
-  bytes: boolean;
-  /** Count magnitude; negative when the user passed a leading '-'. */
+  unit: 'lines' | 'bytes';
   count: number;
-  /** force | suppress | default header policy. */
-  headers: 'force' | 'suppress' | 'auto';
+  /** All but the last `count`. */
+  allBut: boolean;
+  headers: boolean | undefined;
+  files: string[];
 }
 
-/** Parse a count operand (leading '-' = "all but last"); null on a non-integer. */
-function parseCount(s: string): number | null {
-  const n = Number(s);
-  return s.trim() !== '' && Number.isInteger(n) ? n : null;
-}
-
-/** First `n` lines (n≥0): slice through the nth newline, keeping any partial final line. */
-function firstLines(buf: Uint8Array, n: number): Uint8Array {
-  if (n <= 0) return buf.subarray(0, 0);
-  let seen = 0;
-  for (let i = 0; i < buf.length; i++) {
-    if (buf[i] === NL && ++seen === n) return buf.subarray(0, i + 1);
+/** GNU's old form: a digit string, then letters. It is read in the first place only. */
+function readOldForm(word: string, opts: Opts): string | null {
+  const [, digits = '', letters = ''] = /^-(\d+)(.*)$/s.exec(word)!;
+  let multiplier = '';
+  for (const letter of letters) {
+    if (letter === 'q') opts.headers = false;
+    else if (letter === 'v') opts.headers = true;
+    else if (letter === 'l') opts.unit = 'lines';
+    else if (letter === 'z') throw new NotImplementedError('shell.head.-z', 'NUL line delimiter');
+    else if ('cbkm'.includes(letter)) {
+      opts.unit = 'bytes';
+      multiplier = letter === 'c' ? '' : letter;
+    } else return `head: invalid trailing option -- ${letter}\n${tryHelp('head')}`;
   }
-  return buf; // fewer than n lines present
+  opts.count = parseCount(digits + multiplier)!;
+  return null;
 }
 
-/** All but the last `n` lines (n≥0): drop the trailing n line-terminators' content. */
-function dropLastLines(buf: Uint8Array, n: number): Uint8Array {
-  if (n <= 0) return buf;
-  // Count total lines: each '\n' ends a line; a trailing partial line counts too.
-  const total = countLines(buf);
-  const keep = total - n;
-  if (keep <= 0) return buf.subarray(0, 0);
-  return firstLines(buf, keep);
-}
-
-function countLines(buf: Uint8Array): number {
-  let lines = 0;
-  for (let i = 0; i < buf.length; i++) {
-    if (buf[i] === NL) lines++;
+function parse(args: readonly string[]): Opts | string {
+  const opts: Opts = { unit: 'lines', count: 10, allBut: false, headers: undefined, files: [] };
+  const old = /^-\d/.test(args[0] ?? '');
+  const error = old ? readOldForm(args[0]!, opts) : null;
+  if (error !== null) return error;
+  for (const option of getopt('head', old ? args.slice(1) : args, OPTIONS, opts.files)) {
+    if (option.error !== undefined) return option.error;
+    const { name, value } = option;
+    if (name === 'q' || name === 'v') opts.headers = name === 'v';
+    else if (name === 'n' || name === 'c') {
+      opts.unit = name === 'n' ? 'lines' : 'bytes';
+      opts.allBut = value.startsWith('-');
+      const digits = opts.allBut ? value.slice(1) : value;
+      const count = parseCount(digits);
+      if (count === null) return `head: invalid number of ${opts.unit}: '${digits}'`;
+      opts.count = count;
+    } else if (/\d/.test(name)) {
+      return `head: invalid trailing option -- ${name}\n${tryHelp('head')}`;
+    } else {
+      throw new NotImplementedError(`shell.head.${name === 'z' ? '-z' : name}`);
+    }
   }
-  // A final byte not terminated by '\n' is one extra (partial) line.
-  if (buf.length > 0 && buf[buf.length - 1] !== NL) lines++;
-  return lines;
-}
-
-/** Apply the selected slice (line or byte mode) to `buf`. */
-function slice(buf: Uint8Array, o: Opts): Uint8Array {
-  if (o.bytes) {
-    if (o.count >= 0) return buf.subarray(0, o.count);
-    const end = Math.max(0, buf.length + o.count);
-    return buf.subarray(0, end);
-  }
-  return o.count >= 0 ? firstLines(buf, o.count) : dropLastLines(buf, -o.count);
+  return opts;
 }
 
 export const head: ShellCommand = async (args, ctx) => {
-  const opts: Opts = { bytes: false, count: 10, headers: 'auto' };
-  const files: string[] = [];
-  let optsDone = false;
-
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === undefined) continue; // unreachable under the loop bound; satisfies noUncheckedIndexedAccess
-    if (optsDone || a === '-' || !a.startsWith('-')) {
-      files.push(a);
-      continue;
-    }
-    if (a === '--') {
-      optsDone = true;
-      continue;
-    }
-    // Long forms we recognise enough to route to the right error.
-    if (a === '-z' || a === '--zero-terminated') {
-      throw new NotImplementedError('shell.head.-z', 'NUL line delimiter not supported');
-    }
-    if (a === '-q' || a === '--quiet' || a === '--silent') {
-      opts.headers = 'suppress';
-      continue;
-    }
-    if (a === '-v' || a === '--verbose') {
-      opts.headers = 'force';
-      continue;
-    }
-    if (a === '-n' || a === '-c') {
-      const val = args[++i];
-      if (val === undefined) {
-        ctx.stderr.write(`head: option requires an argument -- '${a.slice(1)}'\n`);
-        return 1;
-      }
-      const n = parseCount(val);
-      if (n === null) {
-        ctx.stderr.write(`head: invalid number of ${a === '-c' ? 'bytes' : 'lines'}: '${val}'\n`);
-        return 1;
-      }
-      opts.bytes = a === '-c';
-      opts.count = n;
-      continue;
-    }
-    // Attached form: -nN / -cN (e.g. -n3, -c-5).
-    if (a.startsWith('-n') || a.startsWith('-c')) {
-      const bytes = a.startsWith('-c');
-      const raw = a.slice(2);
-      const n = parseCount(raw);
-      if (n === null) {
-        ctx.stderr.write(`head: invalid number of ${bytes ? 'bytes' : 'lines'}: '${raw}'\n`);
-        return 1;
-      }
-      opts.bytes = bytes;
-      opts.count = n;
-      continue;
-    }
-    ctx.stderr.write(`head: invalid option -- '${a.slice(1)}'\n`);
+  const opts = parse(args);
+  if (typeof opts === 'string') {
+    ctx.stderr.write(`${opts}\n`);
     return 1;
   }
-
-  // No FILE → read stdin if connected; a `-` operand also reads stdin (GNU).
-  // Neither a FILE nor a connected stdin → usage error (unchanged).
-  const sources = files.length > 0 ? files : ctx.stdin ? ['-'] : [];
-  if (sources.length === 0) {
-    ctx.stderr.write('head: reading from standard input is not implemented; use a file\n');
-    return 1;
-  }
-
-  const fs = commandFileSystem(ctx);
-  const showHeaders = opts.headers === 'force' || (opts.headers === 'auto' && sources.length > 1);
-  let status = 0;
-  let printed = 0; // files actually emitted, for blank-line separators
-  let stdinBytes: Uint8Array | null = null; // drained once, shared by every `-`
-
-  for (const file of sources) {
-    let buf: Uint8Array;
-    if (file === '-') {
-      if (stdinBytes === null) stdinBytes = await readAllStdin(ctx);
-      buf = stdinBytes;
-    } else {
-      try {
-        buf = fs.readFileBytesSync(readPath(ctx.cwd, file));
-      } catch (e) {
-        if (!(e instanceof VfsError)) throw e;
-        const msg =
-          e.code === 'EISDIR'
-            ? `head: error reading '${file}': Is a directory\n`
-            : `head: cannot open '${file}' for reading: ${strerror(e)}\n`;
-        ctx.stderr.write(msg);
-        status = 1;
-        continue;
-      }
-    }
-    if (showHeaders) {
-      if (printed > 0) ctx.stdout.write('\n');
-      ctx.stdout.write(`==> ${file === '-' ? 'standard input' : file} <==\n`);
-    }
-    ctx.stdout.write(dec.decode(slice(buf, opts)));
-    printed++;
-  }
-
-  return status;
+  const { unit, count, allBut } = opts;
+  const part = (data: Uint8Array): Uint8Array => {
+    const starts = unit === 'lines' ? lineStarts(data) : null;
+    const total = starts?.length ?? data.length;
+    const end = allBut ? Math.max(0, total - count) : count;
+    return data.subarray(0, starts ? starts[end] : end);
+  };
+  return printParts('head', opts.files, opts.headers, part, ctx);
 };
