@@ -120,8 +120,9 @@ function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): voi
   try {
     packageLockValue(authority, root);
   } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
     throw Object.assign(
-      new Error('package-lock.json is not valid JSON and was left as it is', { cause }),
+      new Error(`package-lock.json cannot be used and was left as it is: ${reason}`, { cause }),
       { code: 'EBROKENLOCK' },
     );
   }
@@ -381,9 +382,16 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
         const { root } = request.project;
         const config = configs.get(configKey(root, request.project.slug));
+        const lockPath = `${root}/package-lock.json`;
+        let emptiedLock: Uint8Array | null = null;
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async () => void staleTrees.add(root),
+          // Nothing to install needs no lock, whatever wrote it; a refused install puts it back.
+          prepareEmptyInstall: async () => {
+            staleTrees.add(root);
+            emptiedLock = optionalFile(options.fsSync, lockPath);
+            options.fsSync.rmSync(lockPath, { force: true });
+          },
           beforeLink: () => {
             if (staleTrees.delete(root))
               options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
@@ -524,6 +532,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             shadowPlan: shadowSubstitutionPlanForInstallResult(installed.result),
           };
         } catch (error) {
+          if (emptiedLock !== null) options.fsSync.writeFileSync(lockPath, emptiedLock);
           if (consumesFirstMaterialization) {
             firstMaterializationPhases.set(firstMaterializationKey, 'deferred');
           }

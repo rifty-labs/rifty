@@ -72,7 +72,7 @@ import {
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims } from './shadow-shims.ts';
+import { applyInternalsShims, assertShimCompanions } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -502,6 +502,8 @@ export async function install(
       existingShadowPlan!,
     );
   }
+  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
+  assertShimCompanions(shimTargets);
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
   try {
@@ -517,13 +519,7 @@ export async function install(
     await linkInstallPackageBins(opts.vfs, opts.cwd, binClaims, checkpoint);
     // ADR-0188: install-time internals shims into the actual installed dirs —
     // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(
-      opts.vfs,
-      opts.cwd,
-      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
-      substitutions.line,
-      checkpoint,
-    );
+    await applyInternalsShims(opts.vfs, opts.cwd, shimTargets, substitutions.line, checkpoint);
   } catch (error) {
     throwIfAborted(opts.signal);
     throw error;

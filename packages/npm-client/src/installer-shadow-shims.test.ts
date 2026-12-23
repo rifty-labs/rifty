@@ -671,6 +671,29 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(http.requests.some(({ url }) => url.endsWith('/wasm-node-4.63.1.tgz'))).toBe(true);
   });
 
+  it('an optional package whose companion cannot be downloaded fails before beforeLink', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"optionalDependencies":{"rollup":"4.63.1"}}');
+    const http = await registryFixture();
+    const beforeLink = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = async (url: string, init?: RequestInit) =>
+      url.includes('wasm-node') ? new Response('down', { status: 503 }) : http.fetch(url, init);
+
+    await expect(
+      install({
+        vfs,
+        cwd: '/proj',
+        beforeLink,
+        registry: new RegistryClient({ baseUrl: registryUrl, fetch, maxRetries: 0 }),
+      }),
+    ).rejects.toThrow(/companion @rollup\/wasm-node@4\.63\.1/);
+
+    expect(beforeLink).not.toHaveBeenCalled();
+    expect(await vfs.exists('/proj/node_modules')).toBe(false);
+  });
+
   it('applyInternalsShims refuses a companion at a drifted version', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules/rollup/dist', { recursive: true });

@@ -27,6 +27,8 @@ companion's saved projects.
 - An old `node_modules` is replaced at the installer's `beforeLink`: everything resolved, fetched
   and checked, only writes left. An install that fails before that, at open or in the terminal,
   leaves the old tree. Before, both removed it first.
+- A manifest without packages needs no lock: the install empties the tree and replaces the lock,
+  whatever catalog wrote it. If the installer refuses the manifest, both stay.
 - An open does not guess about files npm would read as absent: a `package-lock.json` that is not
   JSON, or a missing `package.json`, is a restore failure. `npm install` typed by the user keeps
   npm's reading (ADR-0023).

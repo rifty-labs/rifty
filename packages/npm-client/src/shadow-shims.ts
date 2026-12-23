@@ -69,6 +69,24 @@ function aliasInstallPath(installPath: string, name: string, into: string): stri
 
 const enc = new TextEncoder();
 
+/** Companion lockstep. Needs only the pinned set, so an install checks it before its first write. */
+export function assertShimCompanions(packages: readonly ShimTargetPackage[]): void {
+  const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
+  for (const pkg of packages) {
+    for (const companion of internalsShims[pkg.name]?.companions ?? []) {
+      // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
+      // drift, and an optional companion can fail to download. Loud: "authoritative or error".
+      if (installed.has(`${companion}@${pkg.version}`)) continue;
+      throw Object.assign(
+        new Error(
+          `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
+        ),
+        { code: 'EBROKENLOCK', packageName: companion, reason: 'companion-drift' as const },
+      );
+    }
+  }
+}
+
 /**
  * Post-link pass: write every registered shim into its pinned copy's install
  * dir (alias shims into the sibling dir named `into`), verify companion
@@ -82,31 +100,12 @@ export async function applyInternalsShims(
   report: (line: string) => void,
   checkpoint: () => void = () => {},
 ): Promise<void> {
-  const installedVersions = new Map<string, Set<string>>();
-  for (const pkg of packages) {
-    const versions = installedVersions.get(pkg.name) ?? new Set<string>();
-    versions.add(pkg.version);
-    installedVersions.set(pkg.name, versions);
-  }
-
+  assertShimCompanions(packages);
   for (const pkg of packages) {
     checkpoint();
     const shim = internalsShims[pkg.name];
     if (!shim) continue;
     assertShimSupported(pkg.name, pkg.version);
-    for (const companion of shim.companions ?? []) {
-      // Fresh installs pin this by construction (the walk injects it); only a
-      // replayed lockfile can drift. Loud, per "authoritative or error".
-      if (!installedVersions.get(companion)?.has(pkg.version)) {
-        throw Object.assign(
-          new Error(
-            `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
-          ),
-          { code: 'EBROKENLOCK', packageName: companion, reason: 'companion-drift' as const },
-        );
-      }
-    }
-
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
     const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {

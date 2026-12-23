@@ -120,7 +120,7 @@ const FAILURES: readonly {
   {
     name: 'a lock that is not JSON',
     damage: ({ write }) => write('/package-lock.json', '<<<<<<< HEAD\n'),
-    says: /^package-lock\.json is not valid JSON and was left as it is\..*versions may change\)\.$/,
+    says: /^package-lock\.json cannot be used and was left as it is: .*not valid JSON.*versions may change\)\.$/,
     fix: () => {},
   },
   {
@@ -134,18 +134,6 @@ const FAILURES: readonly {
     fix: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
   },
   {
-    name: 'a stale lock beside a manifest that names no packages',
-    damage: ({ write }) => {
-      write('/package.json', '{"private":true}\n');
-      write('/package-lock.json', savedBy('7.3.6'));
-    },
-    says: /no longer replays/,
-    fix: ({ authority, write }) => {
-      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
-      write('/package.json', KLEUR);
-    },
-  },
-  {
     name: 'a manifest without packages that the installer refuses',
     damage: ({ write }) =>
       write('/package.json', '{"private":true,"overrides":{"kleur":{"ms":"2.0.0"}}}\n'),
@@ -155,7 +143,7 @@ const FAILURES: readonly {
   {
     name: 'a lock of an unsupported version',
     damage: ({ write }) => write('/package-lock.json', '{"lockfileVersion":1}\n'),
-    says: /npm-client\.lockfile\.v1\. In the terminal: npm install, once that is fixed\.$/,
+    says: /npm-client\.lockfile\.v1\. .*If package-lock\.json is at fault: rm -f package-lock\.json && npm install \(/,
     fix: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
   },
   {
@@ -164,7 +152,7 @@ const FAILURES: readonly {
       write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
       faults.offline = true;
     },
-    says: /^Failed to fetch packument ms: 503\. In the terminal: npm install, once that is fixed\.$/,
+    says: /^Failed to fetch packument ms: 503\. In the terminal: npm install, once that is fixed\./,
     fix: ({ faults }) => {
       faults.offline = false;
     },
@@ -230,6 +218,24 @@ describe('a saved project whose packages cannot be restored', () => {
       expect(project.claimsInstall()).toBe(true);
       expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
       expect(packageRestoreFailure(await project.open())).toBeUndefined();
+    },
+  );
+
+  it.each(['open', 'terminal'])(
+    'every dependency removed, %s: an empty tree and lock, though the old lock has another catalog',
+    async (surface) => {
+      const project = await savedProject();
+      project.write('/package-lock.json', savedBy('7.3.6'));
+      project.write('/package.json', '{"private":true}\n');
+
+      if (surface === 'open')
+        expect(await project.open()).toMatchObject({ outcome: 'installed', packages: [] });
+      else expect((await project.shell.run('npm install')).exitCode).toBe(0);
+      await project.state.quiesce();
+
+      expect(project.tree()['/node_modules/kleur/package.json']).toBeUndefined();
+      expect(Object.keys(JSON.parse(project.tree()['/package-lock.json']!).packages)).toEqual(['']);
+      expect(project.claimsInstall()).toBe(true);
     },
   );
 
@@ -306,5 +312,10 @@ describe('a saved project whose packages cannot be restored', () => {
     );
     expect(project.tree()).toEqual(before);
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
+
+    project.write('/node_modules/kleur/stale.js', 'of the old tree\n');
+    project.faults.flush = undefined;
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    expect(project.tree()['/node_modules/kleur/stale.js']).toBeUndefined();
   });
 });
