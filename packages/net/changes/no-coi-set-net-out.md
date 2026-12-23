@@ -1,1 +1,0 @@
-- `channelNameFor` now lives in `@riftydev/io`; `@riftydev/net` re-exports it unchanged.
