@@ -13,14 +13,12 @@ const TWIN = '/twins/ts';
 
 function setup(version: string, name = 'typescript') {
   const fs = new MemoryFsSync();
-  for (const [dir, pkg] of [
-    [DIR, { name, version }],
-    [TWIN, { name: '@typescript/typescript-wasip1-wasm', version }],
-  ] as const) {
-    fs.mkdirSync(`${dir}/dist`, { recursive: true });
-    fs.writeFileSync(`${dir}/package.json`, JSON.stringify(pkg));
-    fs.writeFileSync(`${dir}/dist/index.js`, 'x');
-  }
+  const manifest = (name: string) => JSON.stringify({ name, version });
+  fs.loadFixture({
+    [`${DIR}/package.json`]: manifest(name),
+    [`${TWIN}/package.json`]: manifest('@typescript/typescript-wasip1-wasm'),
+    [`${TWIN}/dist/index.js`]: 'x',
+  });
   const hook = createTwinSubstitutionHook(fs, {
     ...browserTwinHooks,
     catalogue: TWIN_CATALOGUE,
@@ -61,16 +59,15 @@ describe('typescript twin', () => {
   it('without COI only a program that is tsc prepares it, from npm’s `.bin` link or rifty’s file', async () => {
     const { fs } = setup('7.1.2');
     const bin = '/app/node_modules/.bin';
-    fs.mkdirSync(`${DIR}/bin`);
-    fs.writeFileSync(`${DIR}/bin/tsc`, 'x');
-    fs.mkdirSync(bin);
-    fs.writeFileSync(`${bin}/tsc`, "#!/usr/bin/env node\nimport('../typescript/bin/tsc');\n");
+    fs.loadFixture({
+      [`${DIR}/bin/tsc`]: 'x',
+      [`${bin}/tsc`]: "#!/usr/bin/env node\nimport('../typescript/bin/tsc');\n",
+      '/app/node_modules/.package-lock.json': JSON.stringify({
+        packages: { 'node_modules/typescript': { version: '7.1.2' } },
+      }),
+      '/app/main.js': 'x',
+    });
     fs.symlinkSync('../typescript/bin/tsc', `${bin}/linked`);
-    fs.writeFileSync(
-      '/app/node_modules/.package-lock.json',
-      JSON.stringify({ packages: { 'node_modules/typescript': { version: '7.1.2' } } }),
-    );
-    fs.writeFileSync('/app/main.js', 'x');
     const prepare = createTwinPreparation(
       fs,
       fs,

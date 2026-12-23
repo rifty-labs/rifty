@@ -123,7 +123,8 @@ test('original npm: project references build, rebuild and fail as with native ts
   // npx's spinner frames, as real npm's around the program on a terminal.
   const npx = async (line: string) => {
     const { exit, out } = await execLine(page, `npx ${line}`);
-    return { exit, out: out.replace(/[\u2800-\u28ff]\x1b\[1G\x1b\[0K/g, '') };
+    const frames = [...'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'].map((frame) => `${frame}\x1b[1G\x1b[0K`);
+    return { exit, out: frames.reduce((text, frame) => text.replaceAll(frame, ''), out) };
   };
   try {
     const install = await execLine(page, 'npm install --no-audit --no-fund');

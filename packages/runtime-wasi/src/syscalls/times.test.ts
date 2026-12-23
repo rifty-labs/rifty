@@ -14,7 +14,7 @@ describe('*_filestat_set_times refuses', () => {
   const fs = new MemoryFsSync();
   beforeEach(() => {
     setSyncMirror(fs);
-    fs.writeFileSync('/f', 'x');
+    fs.writeFileSync('/f', new Uint8Array(1));
     fs.utimes('/f', 1, 2);
   });
   afterEach(() => resetSyncMirror());
