@@ -53,11 +53,11 @@ export function installRealmFunction(): void {
   }
 }
 
-/** The guest's own `globalThis.Function`, when it assigned one. */
-export function guestFunction(): FunctionConstructor | undefined {
+/** The global `Function` a guest's in-place call runs: the engine's, or what the guest assigned. */
+export function guestFunction(): FunctionConstructor {
   // As the engine for a free name whose global was deleted.
   if (!('Function' in globalThis)) throw new ReferenceError('Function is not defined');
   const { Function: current } = globalThis;
   const installed = realmFunctionRecord()?.shared ?? HostFunction;
-  return current === installed ? undefined : current;
+  return current === installed ? HostFunction : current;
 }

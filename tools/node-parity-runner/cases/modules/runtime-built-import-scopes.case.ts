@@ -15,6 +15,11 @@ const FORMS: Readonly<Record<string, string>> = {
   'body: derived constructor beside import': `new Function('s', 'const F = (() => {}).constructor; return import(s).then((m) => ({ default: m.default + F("return 1")() }))')('./x.mjs')`,
   'body: a parameter named eval': `new Function('eval', 'return eval("import(1)")')((text) => ({ default: text }))`,
   'body: import in a comment': `new Function('// import()\\nreturn { default: "comment" }')()`,
+  'body: eval of import after an escape': String.raw`new Function('return eval("\\nimport(\'./x.mjs\')")')()`,
+  'module: Function in a default beside a body Function': `((p = new Function("return import('./x.mjs')")()) => { const Function = null; return p; })()`,
+  'module: Function in a switch head beside a case Function': `(() => { let v; switch (v = new Function("return import('./x.mjs')")()) { case 1: let Function = 0; } return v; })()`,
+  'module: strict eval of unread text beside Function': `(function (text) { 'use strict'; eval(text); return new Function("return import('./x.mjs')")(); })('1')`,
+  'module: class method with eval of unread text beside Function': `new (class { load(text) { eval(text); return new Function("return import('./x.mjs')")(); } })().load('1')`,
   'module: eval text naming Function': `eval("Function; import('./x.mjs')")`,
   'module: eval text with nested eval': `eval("eval('1'); import('./x.mjs')")`,
   'module: shadowed Function': `((Function) => Function('import(1)'))((text) => ({ default: text }))`,
@@ -22,10 +27,14 @@ const FORMS: Readonly<Record<string, string>> = {
   'module: hoisted Function': `(() => { try { return new Function('import(1)'); } catch (e) { return { default: e.name }; } var Function; })()`,
 };
 const CJS_ONLY: Readonly<Record<string, string>> = {
+  'module: eval in a default beside a body eval': `((p = eval("import('./x.mjs')")) => { const eval = null; return p; })()`,
   'module: with binding Function': `(() => { with ({ Function: (text) => ({ default: text }) }) return Function('import(1)'); })()`,
   'module: eval of with around import': `eval("with ({}) { import('./x.mjs') }")`,
   'module: with beside Function': `(() => { with ({}) { var made = new Function('return 1')(); } return { default: made }; })()`,
 };
+
+// Files of their own: `import` stands in the source only right after an escape's letter.
+const ESCAPED = String.raw`(() => eval("\nimport('./x.mjs')"))`;
 
 const TEXT = `"(s) => import(s)"`;
 const EVALS: readonly string[] = [
@@ -61,12 +70,16 @@ const c: ParityCase = {
   setup: {
     files: {
       'x.mjs': "export default 'x';\n",
+      'escaped.cjs': `module.exports = ${ESCAPED};\n`,
+      'escaped.mjs': `export default ${ESCAPED};\n`,
       'forms.cjs': `module.exports = {\n${table({ ...FORMS, ...LOADS, ...CJS_ONLY })}\n};\n`,
       'forms.mjs': `export default {\n${table({ ...FORMS, ...LOADS })}\n};\n`,
     },
   },
   code: `
     (async () => {
+      console.log((await require('./escaped.cjs')()).default);
+      console.log((await (await import('./escaped.mjs')).default()).default);
       const esm = (await import('./forms.mjs')).default;
       for (const [kind, forms] of [['cjs', require('./forms.cjs')], ['esm', esm]])
         for (const [name, run] of Object.entries(forms)) {

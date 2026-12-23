@@ -192,6 +192,10 @@ function bodyBits(list: readonly SiteNode[], sloppy: boolean): number {
   return bits;
 }
 
+function isStrict(list: readonly SiteNode[]): boolean {
+  return list.some((statement) => statement.directive === 'use strict');
+}
+
 export interface RoutingHelpers {
   /** Renames routed `Function` sites to this (same length: later columns stay). */
   readonly functionConstructor?: string;
@@ -201,7 +205,8 @@ export interface RoutingHelpers {
 }
 
 export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): Edit[] {
-  const { functionConstructor, dynamicImport, sloppy } = helpers;
+  const { functionConstructor, dynamicImport } = helpers;
+  let { sloppy } = helpers;
   let edits: Edit[] = [];
   let evalMayDeclareFunction = false;
   walk(program, 0, false);
@@ -221,6 +226,9 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
     let innerWith = inWith;
     switch (node.type) {
       case 'Program':
+        if (isStrict(node.body as SiteNode[])) sloppy = false;
+        inner |= bodyBits(node.body as SiteNode[], sloppy);
+        break;
       case 'StaticBlock':
         inner |= bodyBits(node.body as SiteNode[], sloppy);
         break;
@@ -231,21 +239,30 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
       case 'FunctionExpression':
       case 'ArrowFunctionExpression': {
         const outerEval = evalMayDeclareFunction;
+        const outerSloppy = sloppy;
         evalMayDeclareFunction = false;
         const first = edits.length;
         inner |= idBit(node.id);
         for (const param of node.params as SiteNode[]) inner |= patternBits(param);
         const body = node.body as SiteNode;
-        if (body.type === 'BlockStatement') inner |= bodyBits(body.body as SiteNode[], sloppy);
-        walkOwn(node, inner, inWith);
+        const list = body.type === 'BlockStatement' ? (body.body as SiteNode[]) : [];
+        if (isStrict(list)) sloppy = false;
+        // A default does not see what the body declares.
+        walk(node.params, inner, inWith);
+        walk(body, inner | bodyBits(list, sloppy), inWith);
+        sloppy = outerSloppy;
         if (evalMayDeclareFunction) dropRenamesFrom(first);
         evalMayDeclareFunction = outerEval;
         return;
       }
       case 'ClassDeclaration':
-      case 'ClassExpression':
-        inner |= idBit(node.id);
-        break;
+      case 'ClassExpression': {
+        const outerSloppy = sloppy;
+        sloppy = false;
+        walkOwn(node, inner | idBit(node.id), inWith);
+        sloppy = outerSloppy;
+        return;
+      }
       case 'CatchClause':
         inner |= patternBits(node.param as SiteNode | null);
         break;
@@ -257,8 +274,10 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
         inner |= lexicalBits([node.left as SiteNode]);
         break;
       case 'SwitchStatement':
+        walk(node.discriminant, bound, inWith);
         for (const c of node.cases as SiteNode[]) inner |= lexicalBits(c.consequent as SiteNode[]);
-        break;
+        walk(node.cases, inner, inWith);
+        return;
       case 'WithStatement':
         // The object may hold a `Function`: only running the code tells.
         innerWith = true;

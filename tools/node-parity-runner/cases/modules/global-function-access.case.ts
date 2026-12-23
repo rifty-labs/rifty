@@ -103,6 +103,7 @@ const WRITES: readonly string[] = [
   'globalThis.__defineGetter__("Function", () => X)',
   'globalThis.__defineGetter__(k, () => X)',
   'globalThis.__defineSetter__(k, X)',
+  'globalThis.Function = undefined; return (() => { try { return Function("return 1")(); } catch (e) { return e.name; } })()',
   'delete globalThis.Function',
   'delete globalThis?.Function',
   'delete globalThis[k]',

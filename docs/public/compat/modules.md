@@ -106,7 +106,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   puppeteer-core, elysia/typebox, @sentry/node, happy-dom). A realm that runs guests has one
   `Function`, also as every function's `.constructor`; identity, `instanceof`, subclassing,
   `new.target`, `toString`, descriptors and a guest's own assignment to `globalThis.Function` are
-  Node's (parity `modules/global-function-access`: 117 forms in CommonJS, 110 of them in an ES module).
+  Node's (parity `modules/global-function-access`: 118 forms in CommonJS, 111 of them in an ES module).
   `import()` in source built by a `Function` at exactly these shapes in a module — the rows of
   parity `modules/function-import-base-across-modules` (e.g. `new Function(…)`,
   `Reflect.apply(Function, …)`) — resolves from that module, as in Node.
@@ -118,7 +118,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   `NotImplementedError('module-loader.function-constructor-passed')` where Node resolves it from the
   calling module (`docs/backlog/runtime-js/function-constructor-passed-import-base.md`). The isolate
   host ends the run at it instead (isolate-host.md).
-  The same holds for `new Function(…)` written inside `with`, or in a sloppy function whose direct
+  The same holds for `new Function(…)` written in `node -e` text, inside `with`, or in a sloppy function whose direct
   `eval` may declare a `Function`.
 - A direct `eval` of literal text resolves its `import()` from the module.
   ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
@@ -174,6 +174,8 @@ offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
+❌ QuickJS: a context object that refers to itself (`w.window = w`, happy-dom's `new Window()`) throws
+`RangeError: Maximum call stack size exceeded` (`backlog/runtime-js/vm-context-self-reference-overflows`).
 
 QuickJS contexts share both disposal symbols with the outer runtime, including
 registry keys on Chromium 108 and unique preloads. Passed plain objects carry own

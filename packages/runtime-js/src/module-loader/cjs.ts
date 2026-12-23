@@ -127,7 +127,8 @@ function snippetForSource(source: string, stack: string): string {
   return `\nNear line ${srcLine}:\n${numbered}`;
 }
 
-const routingToken = /\b(?:Function|import)\b/;
+// No boundary before `import`: in `eval("\nimport(…)")` the escape's letter precedes it.
+const routingToken = /\bFunction\b|import\b/;
 
 function rewriteCjsSource(
   source: string,

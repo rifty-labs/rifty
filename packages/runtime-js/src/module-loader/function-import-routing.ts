@@ -9,7 +9,8 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;
 
-const importToken = /\bimport\b/;
+// As the loader's: a nested `eval` text may hold it right after an escape's letter.
+const importToken = /import\b/;
 // biome-ignore lint/security/noGlobalEval: a constructed function's scope is the global one.
 const indirectEval = eval;
 const { apply, construct } = Reflect;
@@ -20,25 +21,25 @@ export type FunctionKind = 'function' | 'async function' | 'function*' | 'async 
 
 /**
  * `target` (a realm's `Function`, `AsyncFunction`, …) whose compiled `import()` goes to
- * `dynamicImport`; any other source is the engine's own. `replacedBy`: the guest's own
- * `globalThis.Function`, when it assigned one — a call written `Function(…)` is that one's.
+ * `dynamicImport`; any other source is the engine's own. `current`: what the
+ * global `Function` is at the call, `target` unless the guest replaced it.
  */
 export function routeConstructor<F extends FunctionConstructor>(
   target: F,
   kind: FunctionKind,
   dynamicImport: DynamicImport,
   baseId: string,
-  replacedBy: () => FunctionConstructor | undefined = () => undefined,
+  current: () => FunctionConstructor = () => target,
 ): F {
   const routed: F = runtimeProxy(target, {
     apply(_target, self, args) {
-      const own = replacedBy();
-      if (own !== undefined) return apply(own, self, args);
+      const own = current();
+      if (own !== target) return apply(own, self, args);
       return compile(args, (sources) => apply(target, self, sources));
     },
     construct(_target, args, newTarget) {
-      const own = replacedBy();
-      if (own !== undefined) return construct(own, args, newTarget === routed ? own : newTarget);
+      const own = current();
+      if (own !== target) return construct(own, args, newTarget === routed ? own : newTarget);
       return compile(args, (sources) => construct(target, sources, newTarget)) as object;
     },
   });
