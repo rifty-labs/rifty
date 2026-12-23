@@ -46,6 +46,7 @@ show('two names, then an argument', () => { const w = { k: 1 }; w.window = w; w.
 show('disposer, slot replaced', () => { const w = {}; w.o = { w, [Symbol.dispose]() { this.n = this.w; } }; ctx(w); run(w, 'o.w = 42; o[Symbol.dispose]()'); return w.o.n; });
 show('array with keys', () => { class L extends Array { *keys() { yield 'a'; } } const l = new L(); l.push({ id: 5 }); const rows = Object.assign([{ id: 1 }, { id: 2 }], { keys: ['id'] }); const w = windowed({ rows, l }); return [run(w, 'rows.map((r) => r.id).join() + l[0].id'), l.length]; });
 show('failed copy, then a delete', () => { const t = { x: 42, l: [1, 2], get bad() { throw new Error('read'); } }; const w = windowed({ t }); try { run(w, '1'); } catch {} delete t.x; delete t.bad; return [run(w, '"x" in t'), 'x' in t]; });
+show('failed copy, then a shorter array', () => { const rows = [{ id: 1 }, { get id() { throw new Error('read'); } }]; const w = windowed({ rows }); try { run(w, '1'); } catch {} rows.pop(); return [run(w, 'rows.map((r) => r.id).join() + ":" + rows.length'), rows.length]; });
 show('script', () => { const w = windowed(); return [new vm.Script('window.s = 1; s').runInContext(w), w.s]; });
 `,
 } satisfies ParityCase;

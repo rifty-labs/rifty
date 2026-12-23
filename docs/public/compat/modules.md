@@ -196,10 +196,9 @@ happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
 - ❌ An object handed to a context function as an argument, or returned to the context by a host function,
   is a copy there, the context object included. What the function writes to it does not reach the host unless
   a global also leads to that object: `(function (window) { window.x = 1 })` called with the context object,
-  or a module wrapper that sets `module.exports`, as jest calls it. A copy of the context object kept in a
+  or a module wrapper that sets `module.exports`. jest 29 calls every module that way, so a module it loads
+  exports nothing, in any test environment. A copy of the context object kept in a
   global puts its old values back over the context's writes once (`backlog/runtime-js/vm-context-live-boundary`).
-- A copy that a getter's error ended is taken up again by the next run: an array the host shortened in between
-  keeps its old length there.
 - While the context object is copied in, a getter that calls into the context sees the object being copied
   with the keys before that getter only. An object under two keys is written back once.
 - ❌ Only own enumerable string keys cross. A context object's inherited, non-enumerable or

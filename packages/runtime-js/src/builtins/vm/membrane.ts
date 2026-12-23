@@ -489,8 +489,10 @@ export class Membrane {
     this.#refreshDisposers(entry, value);
     if (cached && !cached.partial) return seed.dup();
     entry.partial = false;
-    // A key the host deleted since the copy that failed must not come back.
-    if (cached) for (const key of this.#ownEnumerableKeys(seed)) this.#reflectDelete(seed, key);
+    // What the host deleted since the copy that failed must not come back.
+    if (cached && isArray) this.#reflectSet(seed, 'length', 0);
+    else if (cached)
+      for (const key of this.#ownEnumerableKeys(seed)) this.#reflectDelete(seed, key);
     if (!cached) {
       // Known before its properties are: one of them may lead back here.
       this.#hostOrigins.set(this.#idOf(seed), value);
