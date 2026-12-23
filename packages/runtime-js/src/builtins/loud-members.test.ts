@@ -73,6 +73,14 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => rss(), 'process.memoryUsage.rss');
   });
 
+  it('process.cpuUsage and v8.getHeapSpaceStatistics throw by name', () => {
+    expectNamedThrow(member(loadBuiltin('node:process'), 'cpuUsage'), 'process.cpuUsage');
+    expectNamedThrow(
+      member(loadBuiltin('node:v8'), 'getHeapSpaceStatistics'),
+      'v8.getHeapSpaceStatistics',
+    );
+  });
+
   it('a kernel-seeded NodeProcess carries the same loud member', () => {
     const memoryUsage = member(new NodeProcess(), 'memoryUsage');
     expectNamedThrow(() => memoryUsage(), 'process.memoryUsage');

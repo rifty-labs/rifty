@@ -16,6 +16,7 @@ import { withCode } from '../internal/primordial-error.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
+import { parseArgs } from './perf/parse-args.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
 // Binds `tty-colors.ts`'s `process` before `styleText` reads it.
@@ -442,7 +443,7 @@ export function inherits(ctor: unknown, superCtor: unknown): void {
 // Full predicate set lives in its own module (also registered as the standalone
 // `node:util/types` builtin). Re-exported here as `util.types`, matching Node.
 export { types } from './util-types.ts';
-export { aborted };
+export { aborted, parseArgs };
 
 // Not named like the classes: a bundle symbol `TextDecoder` makes esbuild rename the isolate guest's
 // own class (`Class constructor TextDecoder2 …`, ADR-0577).
@@ -457,6 +458,7 @@ const util = {
   formatWithOptions,
   styleText,
   stripVTControlCharacters,
+  parseArgs,
   parseEnv,
   isDeepStrictEqual,
   debuglog,

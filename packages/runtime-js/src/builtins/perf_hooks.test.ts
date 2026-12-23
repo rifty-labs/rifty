@@ -52,7 +52,7 @@ it('guest changes to event globals cannot break the next timeline', () => {
   const target = globalThis.EventTarget;
   try {
     Reflect.deleteProperty(globalThis, 'EventTarget');
-    const next = createPerfHooks(setImmediate, process);
+    const next = createPerfHooks(setImmediate, setInterval, process);
     expect(next.globals.performance).toBeInstanceOf(target);
   } finally {
     globalThis.EventTarget = target;
@@ -66,7 +66,7 @@ it.each(['get', 'set', 'value', 'writable', 'configurable', 'enumerable'])(
     const before = Object.getOwnPropertyDescriptor(Object.prototype, key);
     try {
       Object.defineProperty(Object.prototype, key, { value: 1, configurable: true });
-      const { globals } = createPerfHooks(setImmediate, process);
+      const { globals } = createPerfHooks(setImmediate, setInterval, process);
       publishPerformance(target, globals);
       target.performance.markResourceTiming({}, 'test', 'fetch', globalThis, '');
     } finally {

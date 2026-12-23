@@ -531,7 +531,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
-    const perf = createPerfHooks(localSetImmediate, childProcess);
+    const perf = createPerfHooks(localSetImmediate, localSetInterval, childProcess);
     // Without the zlib group: the registry's (its absence, ADR-0621), as the loader gives it.
     const zlibGroup = groupHooks.zlib;
     let zlib: Record<string, unknown> | undefined;
