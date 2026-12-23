@@ -59,9 +59,12 @@ const THREAD_CHILD = `const { Worker, isMainThread, parentPort } = require('node
 const { spawn } = require('node:child_process');
 if (isMainThread) {
   const thread = new Worker(__filename);
-  thread.on('message', async ({ pid, port }) => {
-    if (port) console.log('served', await (await fetch('http://127.0.0.1:' + port)).text());
-    process.kill(pid, 'SIGTERM');
+  thread.on('message', ({ pid, port }) => {
+    const stop = () => process.kill(pid, 'SIGTERM');
+    if (!port) return stop();
+    require('node:http').get({ host: '127.0.0.1', port }, (res) => {
+      res.setEncoding('utf8').on('data', (body) => console.log('served', body)).on('end', stop);
+    });
   });
   thread.on('exit', (code) => console.log('thread exit', code));
 } else {
