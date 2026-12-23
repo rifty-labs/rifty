@@ -129,7 +129,7 @@ export interface ResolveContext {
   readonly parentLockfilePath: string;
   readonly parentOrigin: 'root' | 'lockfile' | 'metadata';
   /** Only a request issued by the registry's same-version companion declaration. */
-  readonly companionTriggerVersion?: string;
+  readonly companionTrigger?: { readonly name: string; readonly version: string };
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
   /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
   readonly versionAtRoot?: (name: string) => string | undefined;
@@ -192,10 +192,9 @@ export function lockfileReuseDecision(
     runtimeTier,
   );
   const companion =
-    ctx.companionTriggerVersion !== undefined &&
-    ctx.parentName !== undefined &&
-    companionRequestsFor(ctx.parentName, ctx.companionTriggerVersion)[name] === range;
-  if (ctx.companionTriggerVersion !== undefined && !companion) {
+    ctx.companionTrigger !== undefined &&
+    companionRequestsFor(ctx.companionTrigger.name, ctx.companionTrigger.version)[name] === range;
+  if (ctx.companionTrigger !== undefined && !companion) {
     throw new TypeError('Companion request does not match its registry-owned declaration');
   }
   const policyFrontier = override !== null || recipe !== null || companion;
@@ -571,8 +570,9 @@ export async function walkAndPin(
     }
     // ADR-0399: the injected policy edge can acquire a missing companion;
     // its retained parent and ordinary children keep their real source origin.
-    const companions = companionRequestsFor(pin.name, pin.version);
-    const companionContext = { ...childContext, companionTriggerVersion: pin.version };
+    const companionTrigger = { name: pin.registryName ?? pin.name, version: pin.version };
+    const companions = companionRequestsFor(companionTrigger.name, companionTrigger.version);
+    const companionContext = { ...childContext, companionTrigger };
     prefetchPackuments(companions, companionContext);
     for (const [depName, depRange] of Object.entries(companions)) {
       await visit(depName, depRange, companionContext, optional, false);

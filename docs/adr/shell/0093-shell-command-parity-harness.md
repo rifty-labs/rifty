@@ -58,3 +58,4 @@ Also ratified:
 ## Decisions
 
 - 2026-11-17 — shell grammar (newline lists, continuation, comments, heredoc/compound gaps) uses the frozen tier against GNU bash 3.2.57: `packages/shell/fixtures/bash/command-lists-bash-3.2.57.json`, captured by the adjacent script, which refuses any other bash version.
+- 2026-12-23 — the shell-language fixture is GNU bash 5.3 (`command-lines-bash-5.json`): what Linux developers and agents type against; `program-*` rows ran real Node 24.16.0 and npm 11.21.3. Where a live bash 5 is present the unit test also checks status and stdout still hold.
