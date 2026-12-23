@@ -76,9 +76,10 @@ Sass facade would leave every other Node consumer with the same runtime gap.
     computes zlib with that very source (ADR-0573). `v8` stays `13.6.0`: that Node's V8 line without
     its build (`13.6.233.17-node.49`), because the engine is the host's, not that build. core-js picks
     polyfills by it (13.6 → "136"); Chromium 148 is newer, so it understates, never promises
-    a missing feature there. The other 26 keys stay absent (`uv`, `openssl`, `modules`, `napi`,
-    `undici` …): rifty carries none of those libraries, and `modules`/`napi` would advertise native
-    addons it cannot load.
+    a missing feature there. The other 26 keys stay absent: `modules`/`napi` would advertise
+    native addons rifty cannot load, and it does not run `uv`, `undici` and the like. `openssl` 3.5.6
+    is here since ADR-0630, but not in the isolate guest, and this constant answers for every host:
+    its key is `runtime-js/process-versions-dependency-keys`.
   - `platform`, `arch`, `argv0` unchanged (ADR-0026, ADR-0601). A claimed version moves this constant
     too (`toolchain-build/claimed-node-version-move`). A member Node 24.16.0 has and rifty lacks
     stays a loud throw; the version makes no promise about it.

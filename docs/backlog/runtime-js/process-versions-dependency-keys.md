@@ -34,7 +34,9 @@ The script needs both.
 
 ## Question
 
-Which keys to answer, and with what: rifty has no OpenSSL, so `openssl: '3.5.6'` is
-a claim about a library that is not there (ADR-0345 correction 2026-12-23 gives such
-libraries no key), while an absent key is a TypeError in code that never uses OpenSSL.
-Parity-first either way.
+Which keys to answer, and with what. `openssl: '3.5.6'` is true where `node-crypto.wasm` loads
+(browser hosts, the Node-hosted runtime: that is Node 24.16.0's own OpenSSL, ADR-0630) and false in
+the isolate guest, while one constant answers for every host (ADR-0345 correction 2026-12-23): a key
+per host, or after the isolate guest has node-crypto. A program that reads the key also expects TLS,
+which rifty has not. The other libraries: rifty does not run them, so a key claims what is not there,
+and its absence is a TypeError in code that never uses them. Parity-first either way.
