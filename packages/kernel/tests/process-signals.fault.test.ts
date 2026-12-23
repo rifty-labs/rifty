@@ -74,7 +74,37 @@ function spawnWorker(manager: ProcessManager) {
   const controls: unknown[] = [];
   port.onmessage = (event) => controls.push(event.data);
   port.start();
-  return { worker, handle, port, controls };
+  /** The mask, then a message: the port keeps their order. */
+  const publish = async (mask: number): Promise<void> => {
+    const seen = new Promise((resolve) => handle.once('message', resolve));
+    port.postMessage({ kind: 'control:caught-signals', mask });
+    port.postMessage({ kind: 'ipc:message', payload: 'published' });
+    await seen;
+  };
+  return { worker, handle, port, controls, publish };
+}
+
+/** npm in a Worker; `sh` and the server it runs are processes of npm's realm. */
+async function npmTree() {
+  const manager = new ProcessManager();
+  installProcessFederation(manager);
+  const { worker, handle: npm, controls, publish } = spawnWorker(manager);
+  const spec = worker.init?.spec;
+  if (spec === undefined) throw new Error('worker got no spec');
+  const caller = SabRing.attach(spec.syncRing, spec.payloadCapacity);
+  const call = async (method: string, payload: unknown) => {
+    caller.writeRequest(encodeRequest({ method, payload }));
+    return decodeReply(await caller.waitReplyAsync(5_000));
+  };
+  const start = async (command: string, ppid: number): Promise<number> => {
+    const reply = await call('process.reserve', { command, ppid, cwd: '/' });
+    const pid = Number(reply.value);
+    expect(await call('process.commit', { pid })).toMatchObject({ ok: true });
+    return pid;
+  };
+  const sh = await start('sh', npm.pid);
+  const server = await start('node', sh);
+  return { manager, npm, controls, publish, call, sh, server };
 }
 
 describe('ProcessManager.signal', () => {
@@ -215,14 +245,7 @@ describe('ProcessManager.signal', () => {
 
   it('hands a Worker only the signals it says it catches', async () => {
     const manager = new ProcessManager();
-    const { worker, handle, port, controls } = spawnWorker(manager);
-    /** The mask, then a message: the port keeps their order. */
-    const publish = async (mask: number): Promise<void> => {
-      const seen = new Promise((resolve) => handle.once('message', resolve));
-      port.postMessage({ kind: 'control:caught-signals', mask });
-      port.postMessage({ kind: 'ipc:message', payload: 'published' });
-      await seen;
-    };
+    const { worker, handle, controls, publish } = spawnWorker(manager);
     await publish(signalBit('SIGINT'));
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');
     await vi.waitFor(() =>
@@ -238,24 +261,7 @@ describe('ProcessManager.signal', () => {
   });
 
   it('the terminal signal in a nested realm: asks its ledger, tells who is dying first', async () => {
-    const manager = new ProcessManager();
-    installProcessFederation(manager);
-    const { worker, handle: npm, controls } = spawnWorker(manager);
-    const spec = worker.init?.spec;
-    if (spec === undefined) throw new Error('worker got no spec');
-    const caller = SabRing.attach(spec.syncRing, spec.payloadCapacity);
-    const call = async (method: string, payload: unknown) => {
-      caller.writeRequest(encodeRequest({ method, payload }));
-      return decodeReply(await caller.waitReplyAsync(5_000));
-    };
-    const start = async (command: string, ppid: number): Promise<number> => {
-      const reply = await call('process.reserve', { command, ppid, cwd: '/' });
-      const pid = Number(reply.value);
-      expect(await call('process.commit', { pid })).toMatchObject({ ok: true });
-      return pid;
-    };
-    const sh = await start('sh', npm.pid);
-    const server = await start('node', sh);
+    const { manager, npm, controls, call, sh, server } = await npmTree();
     const mask = signalBit('SIGINT');
     expect(await call('process.caught-signals', { pid: server, mask: -1 })).toMatchObject({
       ok: false,
@@ -290,6 +296,24 @@ describe('ProcessManager.signal', () => {
     );
     await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('a parent in a nested realm learns it is dying before its child ends of the same signal', async () => {
+    const { npm, controls, publish, call, sh, server } = await npmTree();
+    await publish(signalBit('SIGTERM'));
+    await call('process.caught-signals', { pid: sh, mask: 0 });
+    await call('process.caught-signals', { pid: server, mask: 0 });
+
+    expect(npm.signalTree('SIGTERM')).toBe(true);
+    // Else sh answers its child's end, 143, where Node says SIGTERM.
+    await vi.waitFor(() =>
+      expect(controls[0]).toEqual({
+        kind: 'control:signal',
+        signal: 'SIGTERM',
+        pid: sh,
+        dying: true,
+      }),
+    );
   });
 
   it('a realm told that a process it hosts is dying tells the process, and signals it no more', async () => {

@@ -33,6 +33,11 @@ async function boot(page: Page, workspaceId: string): Promise<void> {
     registryOrigin: new URL(registryUpstream({})).origin,
     npmImageUrl: '/assets/npm.bin',
   });
+  await writeOwnerFile(
+    page,
+    '/scratch/.npmrc',
+    'update-notifier=false\naudit=false\nprogress=false\n',
+  );
 }
 
 /** A colour, and a frame of npm's spinner with its own erasure. */
