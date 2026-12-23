@@ -34,7 +34,9 @@ same realm never warns where Node warns in each process.
 `process` descriptors, its prototype and `process.chdir`'s prototype. Fresh
 stdout/stderr and project-command stdin. In a retained Worker `runBin`
 keeps the host input stream across calls. Even after the slot is restored,
-ending or destroying that stream persists. Other nested objects can carry
+ending or destroying that stream persists. An `fs.read(0)` a bin left waiting at `process.exit()`
+stays too: in a later `startBin` it takes the next input and its callback runs as that bin's
+(PR #1019 review, 2026-12-23: status 9 and output of the first bin; Node 2). Other nested objects can carry
 state too. A loss here or a changed
 or added non-configurable own global (string or symbol) replaces the Worker
 after a successful flush. A failed flush or a `runBin` throw before flush

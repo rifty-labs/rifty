@@ -1,0 +1,7 @@
+{
+  "name": "jsonwebtoken-tree",
+  "private": true,
+  "dependencies": {
+    "jsonwebtoken": "9.0.3"
+  }
+}
