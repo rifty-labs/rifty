@@ -135,7 +135,6 @@ function incomingPackages(
       if (nested !== '') bundled.add(path);
     }
   }
-  for (const { relativePath } of installing) bundled.delete(relativePath);
   return { incoming, bundled };
 }
 
