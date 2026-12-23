@@ -47,7 +47,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Push from a shallow clone | ❌ | Surfaced loud (isomorphic-git `GitPushError`), no silent retry |
 | rebase / am / submodules / worktrees / sparse + partial clone | ❌ | Out of the current browser/VFS-backed subset — throw `NotImplementedError`; `am` needs a real mailbox engine, never a fake patch applier |
 | gc / repack / prune / reflog / bisect / blame | ❌ | Out of the v1 subset |
-| Two writers at once (`.git/index.lock`, `.git/config.lock`) | ⚠️ | As git: the second is refused, status 128 (`config` 255) and git's message; a lock left by a killed process stays until its file is removed. Refs are not locked. Browser spec `child-process-commands`, `git-lock.fault.test.ts` |
+| Two writers at once | ⚠️ | The second waits for the first, then runs; after 5 s it is refused, status 128. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. `fetch` and `push` do not wait. A killed verb writes nothing more. Browser spec `child-process-commands`, `git-lock.fault.test.ts` |
 | Hooks (`.git/hooks`, `core.hooksPath`, husky) | ❌ | Never run. A commit made or a push sent names on stderr each executable hook git would have run for it: `warning: git hooks do not run in rifty: skipped pre-commit (.git/hooks)`. With husky 9 that is every hook, its `.husky/_` holds them all. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)). |
 
 ## Test Sources

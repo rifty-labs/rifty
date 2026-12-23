@@ -5,7 +5,9 @@
 
 ### Changed
 
-- Two git processes that write one repository's index or config at once: the second is refused, as git does (`.git/index.lock`, `.git/config.lock`).
+- Of two git processes that write one repository at once the second waits for the first, up to 5 s, then is refused with status 128. Before, one could lose the other's change. git refuses the second at once.
+- A killed git command (`kill()`, `timeout`, Ctrl-C) writes nothing more. Before, it finished its work.
+- After `cd` through a link, git works on the repository that holds the link's target, as git does.
 
 ### Fixed
 

@@ -31,6 +31,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs/internal';
+import { physicalCwd } from '../program-dirs.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
   EmptyPathspecError,
@@ -49,9 +50,10 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
-import { withRepoLock } from './_git-lock.ts';
+import { ifRepoFree, withRepoLock } from './_git-lock.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
+import { tagMayWrite } from './_git-tag.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
 import { commandFileSystem, present } from './_shared.ts';
@@ -2586,35 +2588,6 @@ type PreparedGitInvocation =
   | { readonly kind: 'restore'; readonly plan: PreparedRestorePlan }
   | { readonly kind: 'restore-error'; readonly error: unknown };
 
-function tagMayWrite(args: string[]): boolean {
-  let annotated = false;
-  let deleteMode = false;
-  let message: string | undefined;
-  const positionals: string[] = [];
-  for (let i = 1; i < args.length; i++) {
-    const token = args[i] as string;
-    if (token === '-a' || token === '--annotate' || token === '-f' || token === '--force') {
-      if (token === '-a' || token === '--annotate') annotated = true;
-    } else if (token === '-d' || token === '--delete') {
-      deleteMode = true;
-    } else if (token === '-m' || token === '--message') {
-      const next = args[++i];
-      if (next === undefined) return false;
-      annotated = true;
-      message = next;
-    } else if (token.startsWith('-m')) {
-      annotated = true;
-      message = token.slice(2);
-    } else if (token.startsWith('-')) {
-      return false;
-    } else {
-      positionals.push(token);
-    }
-  }
-  if (deleteMode) return positionals.length > 0;
-  return positionals.length > 0 && positionals.length <= 2 && (!annotated || message !== undefined);
-}
-
 function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   const sub = args[0];
   if (sub === undefined || !REPO_VERBS.has(sub)) return null;
@@ -2703,14 +2676,6 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   return ['switch', 'merge', 'cherry-pick', 'revert', 'apply', 'pull'].includes(sub)
     ? { kind: 'worktree' }
     : null;
-}
-
-/** The file a verb rewrites whole, which git locks for it; objects and refs are written one by one. */
-function lockedFile(args: string[]): 'index' | 'config' | null {
-  const sub = args[0]!;
-  if (describeRepoMutation(args) === null) return null;
-  if (sub === 'config' || sub === 'remote') return 'config';
-  return ['fetch', 'push', 'tag', 'apply'].includes(sub) ? null : 'index';
 }
 
 async function gitMutationPlan(
@@ -3025,38 +2990,71 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
   );
 }
 
-export const git: ShellCommand = async (args, ctx) => {
+/** A verb that writes, but for the network's, which may last: they add objects and refs only. */
+const writesAlone = (args: string[]): boolean =>
+  args[0] !== 'fetch' && args[0] !== 'push' && describeRepoMutation(args) !== null;
+
+export const git: ShellCommand = async (args, outer) => {
+  // getcwd's: after `cd link` the repository is the one that holds the link's target.
+  const ctx = { ...outer, cwd: physicalCwd(commandFileSystem(outer), outer.cwd) };
   const vfs = commandVfs(ctx);
   if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
-  const run = async (ctx: CommandContext, prepared?: PreparedGitInvocation): Promise<number> => {
-    const file = lockedFile(args);
-    const root = file && (await findRepoRoot(vfs, ctx.cwd));
-    const verb = () => runGit(args, ctx, prepared);
-    return file && root ? withRepoLock(file, args[0]!, root, ctx, verb) : verb();
-  };
-  if (!ctx.mutationGuard) return run(ctx);
-  const plan = await gitMutationPlan(args, ctx, vfs);
-  if (plan === null) return runGit(args, ctx);
-  if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
-  return await guardVfsMutations(ctx.mutationGuard, plan.intents, async (preflight) => {
-    const revalidated = await gitMutationPlan(args, ctx, vfs);
-    if (revalidated === null || !sameGitMutationPlan(plan, revalidated)) {
-      const actualRepoRoot = revalidated?.expectedRepoRoot ?? null;
-      const rootDetail =
-        actualRepoRoot !== plan.expectedRepoRoot
-          ? `; repository root changed (expected ${plan.expectedRepoRoot ?? '<none>'}, found ${actualRepoRoot ?? '<none>'})`
-          : '';
-      ctx.stderr.write(
-        `fatal: mutation plan changed while waiting for mutation guard${rootDetail}\n`,
-      );
-      return 128;
-    }
-    if (!preflight) return run(ctx, revalidated.prepared);
-    const assertPortablePaths: PortablePathAssertion = async (paths) => {
-      await ctx.assertPortablePaths?.(paths);
-      ctx.signal?.throwIfAborted();
-      await preflight(paths);
-    };
-    return run({ ...ctx, assertPortablePaths }, revalidated.prepared);
-  });
+  try {
+    if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
+    const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
+    const verb = () => runGit(args, ctx);
+    return await (root === null ? verb() : withRepoLock(root, ctx, verb));
+  } catch (error) {
+    if (ctx.signal?.aborted) return 130;
+    throw error;
+  }
 };
+
+async function guardedGit(
+  args: string[],
+  ctx: CommandContext,
+  vfs: NonNullable<ReturnType<typeof commandVfs>>,
+  guard: NonNullable<CommandContext['mutationGuard']>,
+): Promise<number> {
+  for (;;) {
+    const plan = await gitMutationPlan(args, ctx, vfs);
+    if (plan === null) return runGit(args, ctx);
+    if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
+    const root = writesAlone(args) ? plan.expectedRepoRoot : null;
+    const status = await guardVfsMutations(guard, plan.intents, (preflight) => {
+      const verb = () => plannedGit(args, ctx, vfs, plan, preflight);
+      return root === null ? verb() : ifRepoFree(root, verb);
+    });
+    if (status !== null || root === null) return status ?? 0;
+    const refused = await withRepoLock(root, ctx, async () => 0);
+    if (refused !== 0) return refused;
+  }
+}
+
+async function plannedGit(
+  args: string[],
+  ctx: CommandContext,
+  vfs: NonNullable<ReturnType<typeof commandVfs>>,
+  plan: GitMutationPlan,
+  preflight: PortablePathAssertion | undefined,
+): Promise<number> {
+  const revalidated = await gitMutationPlan(args, ctx, vfs);
+  if (revalidated === null || !sameGitMutationPlan(plan, revalidated)) {
+    const actualRepoRoot = revalidated?.expectedRepoRoot ?? null;
+    const rootDetail =
+      actualRepoRoot !== plan.expectedRepoRoot
+        ? `; repository root changed (expected ${plan.expectedRepoRoot ?? '<none>'}, found ${actualRepoRoot ?? '<none>'})`
+        : '';
+    ctx.stderr.write(
+      `fatal: mutation plan changed while waiting for mutation guard${rootDetail}\n`,
+    );
+    return 128;
+  }
+  if (!preflight) return runGit(args, ctx, revalidated.prepared);
+  const assertPortablePaths: PortablePathAssertion = async (paths) => {
+    await ctx.assertPortablePaths?.(paths);
+    ctx.signal?.throwIfAborted();
+    await preflight(paths);
+  };
+  return runGit(args, { ...ctx, assertPortablePaths }, revalidated.prepared);
+}

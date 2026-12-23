@@ -1,3 +1,4 @@
+import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
@@ -10,67 +11,104 @@ const ENV = {
 };
 const enc = new TextEncoder();
 
-/** Two processes: a Shell each over one namespace, as two children of a program. */
+/** Several processes: a Shell each over one namespace, as the children of a program. */
 async function repo() {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/repo', { recursive: true });
   for (const name of ['a', 'b', 'c']) fs.writeFileSync(`/repo/${name}`, enc.encode(name));
-  const git = async (line: string) => {
+  const git = async (line: string, signal?: AbortSignal) => {
     const { exitCode, stdout, stderr } = await new Shell({
       cwd: '/repo',
       env: ENV,
       fileSystem: fs,
-    }).run(`git ${line}`);
+    }).run(`git ${line}`, { awaitAbortSettlement: true, ...(signal && { signal }) });
     return { exitCode, stdout, stderr };
   };
   await git('init');
   return { fs, git };
 }
-
-// Texts and statuses: git 2.53.0.
-const INDEX = /^fatal: Unable to create '\/repo\/\.git\/index\.lock': File exists\.\n/;
-const CONFIG = 'error: could not lock config file .git/config: File exists\n';
+const done = { exitCode: 0, stdout: '', stderr: '' };
 
 describe('git writers of one repository [fault: concurrent-same-key]', () => {
-  it('no write is lost behind status 0: each took effect or was refused', async () => {
+  it('started at once, each takes effect', async () => {
     const { git } = await repo();
-    const added = await Promise.all(['a', 'b', 'c'].map((name) => git(`add ${name}`)));
-    const staged = (await git('diff --cached --name-only')).stdout;
-    const ok = ['a', 'b', 'c'].filter((_, i) => added[i]!.exitCode === 0);
-    expect(ok.length).toBeGreaterThan(0);
-    expect(staged).toBe(ok.map((name) => `${name}\n`).join(''));
-    for (const { exitCode, stderr } of added)
-      if (exitCode !== 0) expect([exitCode, stderr]).toEqual([128, expect.stringMatching(INDEX)]);
-
-    const set = await Promise.all(['x', 'y', 'z'].map((key) => git(`config t.${key} 1`)));
-    for (const [i, key] of ['x', 'y', 'z'].entries()) {
-      const { exitCode, stderr } = set[i]!;
-      expect((await git(`config t.${key}`)).stdout, key).toBe(exitCode === 0 ? '1\n' : '');
-      if (exitCode !== 0) expect([exitCode, stderr]).toEqual([255, CONFIG]);
-    }
+    expect(await Promise.all(['a', 'b', 'c'].map((name) => git(`add ${name}`)))).toEqual([
+      done,
+      done,
+      done,
+    ]);
+    expect((await git('diff --cached --name-only')).stdout).toBe('a\nb\nc\n');
+    await Promise.all(['x', 'y', 'z'].map((key) => git(`config t.${key} 1`)));
+    for (const key of ['x', 'y', 'z']) expect((await git(`config t.${key}`)).stdout).toBe('1\n');
   });
 
-  it('a lock left behind refuses writers, not readers, until its file is removed', async () => {
+  it('stash, which writes its identity to the config for a while, loses no concurrent config', async () => {
     const { fs, git } = await repo();
-    fs.writeFileSync('/repo/.git/index.lock', enc.encode(''));
-    fs.writeFileSync('/repo/.git/config.lock', enc.encode(''));
-    expect(await git('add a')).toMatchObject({
-      exitCode: 128,
-      stderr: expect.stringMatching(INDEX),
-    });
-    expect(await git('config t.x 1')).toMatchObject({ exitCode: 255, stderr: CONFIG });
-    expect(await git('remote add o https://example.invalid/r')).toMatchObject({
-      exitCode: 128,
-      stderr: CONFIG,
-    });
-    expect((await git('status --porcelain')).exitCode).toBe(0);
-    fs.rmSync('/repo/.git/index.lock', {});
-    fs.rmSync('/repo/.git/config.lock', {});
-    expect((await git('add a')).exitCode).toBe(0);
-    expect((await git('config t.x 1')).exitCode).toBe(0);
-    // Its own lock goes with it, a refused verb's too.
-    expect((await git('commit --frob -m x')).exitCode).toBe(128);
-    expect((await git('rm no-such-file')).exitCode).not.toBe(0);
-    expect(fs.readdirSync('/repo/.git').filter(({ name }) => name.endsWith('.lock'))).toEqual([]);
+    await git('add a');
+    await git('commit -m one');
+    fs.writeFileSync('/repo/a', enc.encode('changed'));
+    const stash = git('stash create');
+    const keys = [...'abcdefghijklmnopqrst'];
+    for (const key of keys) expect(await git(`config t.${key} 1`)).toEqual(done);
+    expect((await stash).stdout).toMatch(/^[0-9a-f]{40}\n$/);
+    for (const key of keys) expect((await git(`config t.${key}`)).stdout, key).toBe('1\n');
   });
+
+  it('a killed verb writes nothing more, and the next one runs', async () => {
+    const { fs, git } = await repo();
+    await git('add a');
+    for (let i = 0; i < 60; i++) fs.writeFileSync(`/repo/n${i}`, enc.encode(`${i}`));
+    const objects = () => fs.readdirSync('/repo/.git/objects').length;
+    for (const line of ['commit -m late', 'add .']) {
+      const kill = new AbortController();
+      const before = objects();
+      const killed = git(line, kill.signal);
+      while (objects() === before) await new Promise((resolve) => setImmediate(resolve));
+      kill.abort();
+      expect((await killed).exitCode, line).toBe(130);
+      expect((await git('log --format=%s')).stdout, line).toBe('');
+      expect((await git('diff --cached --name-only')).stdout.split('\n').length).toBeLessThan(60);
+    }
+    expect(await git('add .')).toEqual(done);
+  });
+
+  it('a terminal verb leaves the owner queue to the child that writes, and runs after it', async () => {
+    const { fs, git } = await repo();
+    let last: Promise<unknown> = Promise.resolve();
+    let entries = 0;
+    const queue: VfsMutationGuard = (_intents, apply) => {
+      entries++;
+      const turn = last.then(() => apply());
+      last = turn.catch(() => {});
+      return turn;
+    };
+    const terminal = new Shell({ cwd: '/repo', env: ENV, fileSystem: fs, mutationGuard: queue });
+    let added: ReturnType<Shell['run']> | undefined;
+    // The child holds the repository; its next write goes through the owner's queue.
+    await navigator.locks.request('rifty:git:/repo', async () => {
+      added = terminal.run('git add a');
+      while (entries === 0) await new Promise((resolve) => setImmediate(resolve));
+      await queue([], async () => fs.writeFileSync('/repo/.git/written', enc.encode('1')));
+    });
+    expect(await added).toMatchObject(done);
+    expect((await git('diff --cached --name-only')).stdout).toBe('a\n');
+  });
+
+  it(
+    'a writer that does not end is reported, not waited for without end',
+    { timeout: 20_000 },
+    async () => {
+      const { git } = await repo();
+      await navigator.locks.request('rifty:git:/repo', async () => {
+        expect((await git('status --porcelain')).exitCode).toBe(0);
+        expect(await git('add a')).toEqual({
+          exitCode: 128,
+          stdout: '',
+          stderr:
+            "fatal: another git process has been writing '/repo/.git' for 5 s; try again when it ends\n",
+        });
+      });
+      expect(await git('add a')).toEqual(done);
+    },
+  );
 });

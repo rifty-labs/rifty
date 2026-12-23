@@ -87,7 +87,7 @@ const git = require('simple-git')();
   }
 });
 
-// git refuses the loser of a race for `.git/index.lock`; no `add` that answered 0 may be missing.
+// Real git serializes or refuses them (`.git/index.lock`); an `add` that answered 0 is never missing.
 test('two processes that stage files in one repository lose none [fault: concurrent-same-key]', async ({
   page,
 }) => {
@@ -102,18 +102,22 @@ test('two processes that stage files in one repository lose none [fault: concurr
     'add.cjs': `
 const { execFile } = require('node:child_process');
 const [, , name] = process.argv;
-const added = [];
-let refused = 0;
 const next = (i) => {
-  if (i === 12) return console.log(JSON.stringify({ added, refused }));
-  execFile('git', ['add', name + i], (error, stdout, stderr) => {
-    if (!error) added.push(name + i);
-    else if (error.code === 128 && stderr.includes("index.lock': File exists.")) refused++;
-    else throw error;
+  if (i === 12) return;
+  execFile('git', ['add', name + i], (error) => {
+    if (error) throw error;
     next(i + 1);
   });
 };
 next(0);
+`,
+    'dies.cjs': `
+const fs = require('node:fs');
+for (let i = 0; i < 300; i++) fs.writeFileSync('many' + i, String(i));
+require('node:child_process').spawn('git', ['add', '.']);
+const objects = () => fs.readdirSync('.git/objects').length;
+const before = objects();
+setInterval(() => { if (objects() > before) process.exit(7); }, 1);
 `,
     'race.cjs': `
 const { execFile } = require('node:child_process');
@@ -122,14 +126,9 @@ const fs = require('node:fs');
 const run = promisify(execFile);
 (async () => {
   for (const name of ['p', 'q']) for (let i = 0; i < 12; i++) fs.writeFileSync(name + i, name + i);
-  const ran = await Promise.all(['p', 'q'].map((name) => run('node', ['add.cjs', name])));
-  const results = ran.map(({ stdout }) => JSON.parse(stdout));
+  await Promise.all(['p', 'q'].map((name) => run('node', ['add.cjs', name])));
   const { stdout } = await run('git', ['diff', '--cached', '--name-only']);
-  const staged = new Set(stdout.split('\\n'));
-  const added = results.flatMap((result) => result.added);
-  const answered = added.length + results[0].refused + results[1].refused;
-  const locks = fs.readdirSync('.git').filter((name) => name.endsWith('.lock'));
-  console.log(JSON.stringify({ answered, some: added.length > 0, lost: added.filter((name) => !staged.has(name)), locks }));
+  console.log(String(stdout.split('\\n').filter((name) => /^[pq]/.test(name)).length));
 })();
 `,
   };
@@ -139,7 +138,11 @@ const run = promisify(execFile);
     expect((await execLine(page, 'cd race && git init')).exit).toBe(0);
     const { exit, out } = await execLine(page, 'node race.cjs');
     expect(exit, out).toBe(0);
-    expect(JSON.parse(out)).toEqual({ answered: 24, some: true, lost: [], locks: [] });
+    expect(out.trim()).toBe('24');
+    // A program that ends (Ctrl-C, exit) takes its git with it: the repository stays usable.
+    expect((await execLine(page, 'node dies.cjs')).exit).toBe(7);
+    const next = await execLine(page, 'git add p0 && git commit -m after');
+    expect(next.exit, next.out).toBe(0);
   } finally {
     await closeOwner(page);
   }
