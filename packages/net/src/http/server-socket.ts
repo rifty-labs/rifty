@@ -175,7 +175,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
         this.#reply.settle(canceled());
         closed();
       });
-    else deferTick(closed);
+    // A handle closes after the ticks under way: a message destroyed with it takes two.
+    else responseTick(() => deferTick(() => deferTick(closed)));
   }
 
   /** `net.Socket.destroySoon` */
