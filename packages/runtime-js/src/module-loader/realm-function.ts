@@ -6,11 +6,7 @@ import {
   type RealmFunctionRecord,
   realmFunctionRecord,
 } from '../internal/host-function.ts';
-import {
-  type DynamicImport,
-  type FunctionKind,
-  routeConstructor,
-} from './function-import-routing.ts';
+import { type FunctionKind, routeConstructor } from './function-import-routing.ts';
 
 const { defineProperty, getPrototypeOf, setPrototypeOf } = Object;
 
@@ -26,14 +22,14 @@ async function refuseImport(): Promise<never> {
  * guest reaches one value however it spells it, and `import()` in source built through it rejects
  * by name when it runs, never reaching the engine's own `import()`. Everything else is the
  * engine's: reads, calls, and a guest's assignment to `globalThis.Function`.
- * Called by the owner of a realm that runs guest programs, before the first; never by the loader,
- * which an embedder may use in a page of its own. `unroutedImport`: a host whose engine reports
- * that `import()` itself passes the engine's.
+ * Called by the owner of a Worker that runs guest programs, before the first; never by the loader
+ * or `runNodeEntry`, which an embedder may use in a page of its own. The isolate guest never calls
+ * it: its host ends the run by name at the engine's `import()` itself.
  */
-export function installRealmFunction(unroutedImport: DynamicImport = refuseImport): void {
+export function installRealmFunction(): void {
   if (realmFunctionRecord() !== undefined) return;
   const route = (target: FunctionConstructor, kind: FunctionKind): FunctionConstructor => {
-    const routed = routeConstructor(target, kind, unroutedImport, 'a passed Function');
+    const routed = routeConstructor(target, kind, refuseImport, 'a passed Function');
     maskSource(routed, target);
     return routed;
   };

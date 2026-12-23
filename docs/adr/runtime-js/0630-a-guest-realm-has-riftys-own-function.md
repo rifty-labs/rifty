@@ -26,16 +26,19 @@ an `import()` that way.
    `toString`, descriptors: Node's.
 2. The proxy looks at the source it is given. Without `import()` the engine compiles it. With one,
    the call builds the function and that `import()` rejects with
-   `module-loader.function-constructor-passed`: the calling module, Node's base, is unknown. On the
-   isolate host it is the engine's `import()`, whose gap the host reports and ends the run at.
+   `module-loader.function-constructor-passed`: the calling module, Node's base, is unknown.
 3. `Function` called in place (`ROUTED_FORMS`) keeps its module's base: ADR-0171 §Corrections
    2026-12-07 stands. Not renamed: a site inside `with`, or in a sloppy function whose direct `eval`
    may declare a `Function`.
 4. A guest may assign or delete `globalThis.Function`; in-place calls then run the guest's. rifty
    compiles module and vm code with the engine's own (`internal/host-function.ts`).
-5. The realm's owner installs it: `runNodeEntry`, `createRuntimeProgram`, the dev-server boot — the
-   Workers rifty starts and the isolate guest. `createModuleLoader` never does: an embedder may call
-   it in its page.
+5. The owner of a Worker rifty starts installs it: `createRuntimeProgram` (REPL, no-COI owner),
+   `node-entry-main` (COI programs and worker threads), the no-COI child, the dev-server boot.
+   `createModuleLoader` and `runNodeEntry` never do: an embedder may call them in its page, and there
+   that `import()` is the engine's.
+6. The isolate guest does not: its engine has no loader of its own, the host reports any `import()`
+   that reaches it as `isolate-host.dynamic-import` and ends the run. `Function` there is the
+   engine's object.
 
 No static refusal is left. `import()` in text an indirect or a composed `eval` compiles cannot be
 checked at run time (a replaced `eval` makes every direct `eval` indirect); no program is known to

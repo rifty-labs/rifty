@@ -46,6 +46,7 @@ import {
   exitNodeProcessNaturally,
   installChildCommandExecutor,
   installConsole,
+  installRealmFunction,
   runNodeEntry,
   startTtyMode,
 } from '@riftydev/runtime-js/internal';
@@ -184,6 +185,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       fs: syncMirror(),
     });
   }
+
+  installRealmFunction();
 
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an

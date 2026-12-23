@@ -32,6 +32,12 @@ function publicCreateSandboxTypeCarrier(options: CreateSandboxOptions): void {
     requireCrossOriginIsolation: true,
     toolchain: { workerUrl: '/toolchain-worker.js' },
   };
+  const toolchainCpus: ToolchainCreateSandboxOptions = {
+    requireCrossOriginIsolation: false,
+    toolchain: { workerUrl: '/toolchain-worker.js' },
+    // @ts-expect-error the toolchain's realms report 1 CPU (ADR-0629).
+    maxCpus: 2,
+  };
   const legacyTopLevelWorker: ToolchainCreateSandboxOptions = {
     requireCrossOriginIsolation: false,
     toolchain: { workerUrl: '/toolchain-worker.js' },
@@ -48,6 +54,7 @@ function publicCreateSandboxTypeCarrier(options: CreateSandboxOptions): void {
     omittedFalse,
     trueFlag,
     legacyTopLevelWorker,
+    toolchainCpus,
     spawnToolchainIsNotPublic,
   ];
 }
@@ -926,6 +933,39 @@ describe('createSandbox', () => {
         deps({ registerSw }),
       ),
     ).rejects.toThrow('sandbox serviceWorkerScope requires toolchain mode');
+    expect(registerSw).not.toHaveBeenCalled();
+  });
+
+  // ADR-0629: the guest CPU cap, refused before any effect, never clamped. That it reaches the
+  // real runtime: no-COI `guest-cpu-count.spec.ts` (generic SDK rows).
+  it.each([0, -1, 1.5, Number.NaN, '4', null])(
+    'refuses maxCpus %j before registering',
+    async (maxCpus) => {
+      const registerSw = vi.fn(() => Promise.resolve());
+      const spawn = vi.fn(() => fakeRuntime());
+      await expect(
+        createSandbox(
+          { workerUrl: 'w', maxCpus } as unknown as CreateSandboxOptions,
+          deps({ registerSw, spawn }),
+        ),
+      ).rejects.toThrow(new TypeError('maxCpus must be a positive integer'));
+      expect(registerSw).not.toHaveBeenCalled();
+      expect(spawn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses maxCpus in toolchain mode: its realms report 1 CPU', async () => {
+    const registerSw = vi.fn(() => Promise.resolve());
+    await expect(
+      createSandbox(
+        {
+          requireCrossOriginIsolation: false,
+          toolchain: { workerUrl: '/toolchain-worker.js' },
+          maxCpus: 2,
+        } as unknown as CreateSandboxOptions,
+        deps({ registerSw }),
+      ),
+    ).rejects.toThrow('sandbox maxCpus does not apply to toolchain mode');
     expect(registerSw).not.toHaveBeenCalled();
   });
 

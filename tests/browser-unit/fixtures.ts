@@ -24,6 +24,8 @@ export interface BootOwnerOptions {
   readonly plan?: Readonly<Record<string, unknown>>;
   /** ADR-0531 Workbench option; unset = the shipped default. */
   readonly publicProjectRoot?: string;
+  /** ADR-0629 Workbench option; unset = the shipped default (4). */
+  readonly maxCpus?: number;
 }
 
 export interface BootAttempt {

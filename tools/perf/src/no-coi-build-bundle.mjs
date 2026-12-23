@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
@@ -78,6 +79,9 @@ export function attributeBytes(text, map, groupOf = sourceGroup) {
   return groups;
 }
 
+/** This checkout's embedder: the same page on both sides of a pair. */
+const CONSUMER = fileURLToPath(new URL('../no-coi-build/consumer', import.meta.url));
+
 const BUNDLES = [
   { entry: 'page.ts', outdir: 'page', format: 'esm' },
   { entry: 'worker.ts', outdir: 'worker', format: 'esm' },
@@ -116,13 +120,13 @@ export function runnerOutputs({ outputs }) {
   return new Set([...closure(entries(RUNNER))].filter((path) => !start.has(path)));
 }
 
-/** URL path → `{ body, gzip, etag, runner, groups() }` for every emitted file. */
+/** URL path → `{ body, gzip, etag, runner, groups() }` for every emitted file; `root`: whose packages. */
 export async function bundleSandbox(root) {
   const files = new Map();
   for (const { entry, outdir, format } of BUNDLES) {
     const result = await build({
       absWorkingDir: root,
-      entryPoints: [resolve(root, 'tools/perf/no-coi-build/consumer', entry)],
+      entryPoints: [resolve(CONSUMER, entry)],
       outdir: resolve('/', outdir),
       bundle: true,
       splitting: format === 'esm',

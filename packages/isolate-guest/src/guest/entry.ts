@@ -44,7 +44,6 @@ import {
   handleRealmUnhandledRejection,
   inspect,
   installNodeFatalReport,
-  installRealmFunction,
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
@@ -533,8 +532,6 @@ function setUp(): void {
       return hostGap[name];
     });
   installCeilingGlobals();
-  // The host ends a run at the engine's `import()` (compat isolate-host.md): a built one too.
-  installRealmFunction(new Function('specifier', 'return import(specifier)') as never);
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
   if (typeof WebAssembly !== 'undefined')
     installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));

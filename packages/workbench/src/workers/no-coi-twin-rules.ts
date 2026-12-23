@@ -1,5 +1,5 @@
 // Load at Node launch only. Boot, eval and filesystem operations must not fetch shadow-registry.
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { TwinSubstitution, TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
 import {
   browserTwinHooks,

@@ -34,6 +34,7 @@ import {
   workerOutputAttestation,
 } from '../../../packages/kernel/src/worker-stdio-drain.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
+import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import {
   handleRealmUncaughtError,
@@ -318,6 +319,7 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     stdout: (chunk) => proc.stdout.write(chunk),
     stderr: (chunk) => proc.stderr.write(chunk),
   });
+  installRealmFunction();
   const runEntry = () =>
     runNodeEntry({
       vfs,

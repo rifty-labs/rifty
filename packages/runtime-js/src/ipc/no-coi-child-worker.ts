@@ -26,6 +26,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
+import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { installConsole } from '../repl/console.ts';
 import {
@@ -152,6 +153,7 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
+      installRealmFunction();
       if (init.eval !== undefined) {
         await runNodeEntry({
           kind: 'eval',
