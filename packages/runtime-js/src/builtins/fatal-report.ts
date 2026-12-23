@@ -14,9 +14,9 @@
  */
 import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
-import { cjsLineOnePrefix, moduleFileOf } from '../internal/error-stack-hook.ts';
+import { cjsLineOnePrefix, isHookFormatted, moduleFileOf } from '../internal/error-stack-hook.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
-import { inspect } from '../repl/inspect.ts';
+import { inspect, inspectForReport } from '../repl/inspect.ts';
 import { enclosing, offsetOf, parseProgram } from './fatal-source.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
@@ -149,13 +149,17 @@ function withFileName(line: string): string {
   return url === undefined || file === undefined ? line : line.replace(url, () => file);
 }
 
-function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
+/** `asWritten`: one error's text from a guest's hook, at the source's places already. */
+function guestStack(
+  stack: string,
+  asWritten = false,
+): { readonly text: string; readonly frames: string[] } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
   // A nested error's last frame may end in a comma before the next property
   // or ` {` before the error's own properties. Keep that suffix even if the frame goes.
-  const lines = stack.split('\n').map(withFileName);
-  const suffixes = lines.map((line) => (FRAME.test(line) ? frameTail(line) : ''));
+  const lines = asWritten ? stack.split('\n') : stack.split('\n').map(withFileName);
+  const suffixes = lines.map((line) => (!asWritten && FRAME.test(line) ? frameTail(line) : ''));
   for (let i = 0; i < lines.length; i += 1) {
     const suffix = suffixes[i] as string;
     if (suffix !== '') lines[i] = (lines[i] as string).slice(0, -suffix.length);
@@ -186,7 +190,7 @@ function guestStack(stack: string): { readonly text: string; readonly frames: st
       if (suffix !== '' && out.length > 0) out.push(`${out.pop() as string}${suffix}`);
       continue;
     }
-    const frame = kind === 'user' ? asNodeFrame(line) : line;
+    const frame = kind === 'user' && !asWritten ? asNodeFrame(line) : line;
     out.push(`${frame}${suffix}`);
     frames.push(frame);
   }
@@ -216,7 +220,7 @@ function asNodeFrame(frame: string): string {
       ? undefined
       : location.file === '[eval]'
         ? 0
-        : cjsLineOnePrefix(location.file, location.line === 1 ? location.column : undefined);
+        : cjsLineOnePrefix(location.file);
   if (location === null || prefix === undefined) return frame;
   let text = frame;
   if (prefix > 0 && location.line === 1 && location.column > prefix) {
@@ -326,7 +330,7 @@ function propValue(value: unknown, indent: number, state: InspectState, depth: n
     const pad = ' '.repeat(indent);
     return `[\n${pad}  ${items.join(`,\n${pad}  `)}\n${pad}]`;
   }
-  return inspect(value, { depth: REPORT_DEPTH - depth, customInspect: false });
+  return inspectForReport(value, REPORT_DEPTH - depth, hookedStack);
 }
 
 /** A dense array's elements when each is an own data primitive, else null. */
@@ -415,6 +419,15 @@ function protectMessage(stack: string, error: object): string {
   return `${stack.slice(0, at)}${message.replace(/\n(?=\s+at )/gu, `\n${messageLine}`)}${stack.slice(end)}`;
 }
 
+/** Frame lines of `text` marked too: `guestStack` leaves them as they are. */
+const protectFrames = (text: string) => text.replace(/\n(?=\s+at )/gu, `\n${messageLine}`);
+
+/** The stack of an error inside an inspected value; one a guest's hook wrote is kept as written. */
+function hookedStack(error: object, stack: string): string {
+  if (!isHookFormatted(error)) return stack;
+  return protectFrames(guestStack(protectMessage(stack, error), true).text);
+}
+
 const unmark = (text: string) => text.replaceAll(messageLine, '');
 
 /** Node `improveStack`: `NotFound [Error]: …` when the class name hides the error's name. */
@@ -439,16 +452,19 @@ function improveStack(stack: string, error: object): string {
 
 /** Node `formatError` + `reduceToSingleString`; accessors read as `[Getter]`, never run. */
 function inspectError(error: object, indent: number, state: InspectState, depth: number): string {
-  const raw = protectMessage(
+  const text = protectMessage(
     stackOf(error) ?? (reflectApply(errorToString, error, []) as string),
     error,
   );
+  const hooked = isHookFormatted(error);
+  const raw = hooked ? guestStack(text, true).text : text;
   const shaped = nodeShapedLoaderError(error);
   state.ancestors.push(error);
-  // Frames are projected once, over the whole report (`guestStack`).
+  // Other frames are projected once, over the whole report (`guestStack`).
   let base = improveStack(nodeInternalHead(raw, error), error);
   // Node brackets a stackless error; a runtime-decorated stack is not one.
   if (!/\n\s+at /u.test(raw) && !decorated.has(error)) base = `[${base}]`;
+  if (hooked) base = protectFrames(base);
   if (indent > 0) base = base.replaceAll('\n', `\n${' '.repeat(indent)}`);
   const entries: string[] = [];
   // Own enumerable keys, then enumerable symbols (Node prints `Symbol(x): v`).
@@ -515,7 +531,7 @@ export function formatFatalReport(error: unknown): string {
   if (!isErrorLike(error)) {
     const body =
       (typeof error === 'object' && error !== null) || typeof error === 'function'
-        ? guestStack(inspect(error, { depth: REPORT_DEPTH, customInspect: false })).text
+        ? unmark(guestStack(inspectForReport(error, REPORT_DEPTH, hookedStack)).text)
         : `${primitiveText(error)}\n${HINT}`;
     return `${body}\n${FATAL_TRAILER}`;
   }
@@ -540,5 +556,5 @@ export function formatFatalStack(error: unknown): string | null {
   const stack = stackOf(error);
   return stack === null
     ? null
-    : `${unmark(guestStack(protectMessage(stack, error)).text)}\n${FATAL_TRAILER}`;
+    : `${unmark(guestStack(protectMessage(stack, error), isHookFormatted(error)).text)}\n${FATAL_TRAILER}`;
 }

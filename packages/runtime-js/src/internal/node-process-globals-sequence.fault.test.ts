@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { Script, createContext, runInContext } from 'node:vm';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 
 /**
  * One no-COI shell line, `node a && node b && node c`, in one realm: whatever `a` and `b` left of
- * `Error` (each hook × each lock), `c` starts with Node's default stack text, or is refused by name.
+ * `Error` (each hook × each lock), `c` starts with Node's default stack text, or is refused by name:
+ * only where one of them locked `Error`.
  */
 const HOOKS = {
   none: '',
@@ -17,6 +19,8 @@ const HOOKS = {
   'by a computed name': "Error['prepareStack' + 'Trace'] = () => mark;",
   'own accessor':
     "Object.defineProperty(Error, 'prepareStackTrace', { configurable: true, get: () => () => mark, set() {} });",
+  'a setter over the accessor':
+    "load(); Object.defineProperty(Error, 'prepareStackTrace', { set() { throw new Error(mark); } });",
   deleted: 'delete Error.prepareStackTrace;',
 };
 const LOCKS = {
@@ -28,14 +32,17 @@ const LOCKS = {
 
 const guests = Object.entries(HOOKS).flatMap(([hook, set]) =>
   Object.entries(LOCKS).flatMap(([lock, close]) => [
-    [`${hook}, ${lock}`, set + close] as const,
-    ...(set !== '' && close !== '' ? [[`${lock}, then ${hook}`, close + set] as const] : []),
+    [`${hook}, ${lock}`, set + close, close === ''] as const,
+    ...(set !== '' && close !== '' ? [[`${lock}, then ${hook}`, close + set, false] as const] : []),
   ]),
 );
 
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
-it('the third node of a line sees a clean Error or a named refusal, whatever the first two left', async () => {
+const run = promisify(execFile);
+
+/** The realm's owner and the no-COI capture, as one script's text. */
+async function realmScript(): Promise<string> {
   const bundle = await build({
     stdin: {
       contents: `export { captureNodeProcessGlobals } from ${JSON.stringify(path('./node-process-globals.ts'))};
@@ -49,8 +56,15 @@ export { installRealmStackHook, nameModuleFrames } from ${JSON.stringify(path('.
     globalName: 'realm',
     logLevel: 'silent',
   });
-  const program = (first: string, second: string) => `${bundle.outputFiles[0]?.text}
-const { captureNodeProcessGlobals, installRealmStackHook, nameModuleFrames } = realm;
+  return bundle.outputFiles[0]?.text ?? '';
+}
+
+it('the third node of a line sees a clean Error or a named refusal, whatever the first two left', async () => {
+  const owner = new Script(await realmScript());
+  const program = (
+    first: string,
+    second: string,
+  ) => `const { captureNodeProcessGlobals, installRealmStackHook, nameModuleFrames } = realm;
 const load = () => nameModuleFrames('/m.js', { file: '/m.js' }, 'Error.prepareStackTrace = f');
 const text = () => { const { stack } = new Error('x'); return typeof stack === 'string' ? stack.split('\\n')[0] : typeof stack; };
 let refused = null;
@@ -66,18 +80,36 @@ delete Error.prepareStackTrace; // a rifty realm: the default is the owner's
 installRealmStackHook();
 node(() => { const mark = 'first'; ${first} });
 node(() => { const mark = 'second'; ${second} });
-process.stdout.write(node(() => {}));`;
-  const run = promisify(execFile);
+node(() => {});`;
+  // Each pair in a realm of its own (a `vm` context), all in one process.
   const bad: string[] = [];
-  const left = guests.flatMap((a) => guests.map((b) => [a, b] as const));
-  const worker = async () => {
-    for (let next = left.pop(); next !== undefined; next = left.pop()) {
-      const [a, b] = next;
-      const { stdout } = await run(process.execPath, ['-e', program(a[1], b[1])]);
-      if (stdout !== 'Error: x' && !/^refused: Error\.\S+ \S/.test(stdout))
-        bad.push(`${a[0]} && ${b[0]}: ${stdout}`);
+  for (const a of guests) {
+    for (const b of guests) {
+      const realm = createContext({ structuredClone, queueMicrotask, setTimeout, clearTimeout });
+      owner.runInContext(realm);
+      const start: string = runInContext(program(a[1], b[1]), realm);
+      const mayRefuse = !(a[2] && b[2]);
+      if (start !== 'Error: x' && !(mayRefuse && /^refused: Error\.\S+ \S/.test(start)))
+        bad.push(`${a[0]} && ${b[0]}: ${start}`);
     }
-  };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  }
   expect(bad).toEqual([]);
 }, 120_000);
+
+it('a finished node leaves its hook, and what it holds, to the collector', async () => {
+  const program = `${await realmScript()}
+const restore = realm.captureNodeProcessGlobals(false);
+const ref = (() => {
+  const cache = new Uint8Array(1 << 20);
+  realm.nameModuleFrames('/m.js', { file: '/m.js' }, 'Error.prepareStackTrace = f');
+  Error.prepareStackTrace = () => String(cache.length);
+  return new WeakRef(cache);
+})();
+restore();
+(async () => {
+  for (let i = 0; i < 5; i++) { await new Promise((done) => setTimeout(done, 5)); gc(); }
+  process.stdout.write(ref.deref() === undefined ? 'collected' : 'held');
+})();`;
+  const { stdout } = await run(process.execPath, ['--expose-gc', '-e', program]);
+  expect(stdout).toBe('collected');
+});

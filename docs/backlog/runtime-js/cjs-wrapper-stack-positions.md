@@ -86,7 +86,7 @@ ADR-0571 (ADR-0450 2026-11-22): every CJS source shares
 line 1 with the wrapper prefix — native line numbers, top-level frame
 `Object.<anonymous>`; the fatal report projects line-1 columns and V8's
 `eval` name. Remaining here (compat modules.md "CJS stack positions"): in
-`err.stack` and CallSites line-1 columns sit right by the prefix and
-anonymous functions read `eval`. Next: only an owned stack hook (rejected
+`err.stack` line-1 columns sit right by the prefix and anonymous functions
+read `eval` (a guest hook's CallSites are Node's since ADR-0638). Next: only an owned stack hook (rejected
 2026-10-20) moves those; trigger: a guest-visible consumer (source maps of a
 one-line bundle) needing them.

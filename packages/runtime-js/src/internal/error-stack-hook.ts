@@ -13,7 +13,8 @@
  *
  * A module whose source assigns `prepareStackTrace` installs the same accessor, so a
  * guest hook gets the frames of loader-compiled modules as Node's: a file name, no
- * `eval` ({@link nameModuleFrames}). The default text is not touched.
+ * `eval` ({@link nameModuleFrames}). The default text is not touched, so the fatal report must
+ * know whose text it reads: {@link isHookFormatted}.
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
@@ -39,6 +40,7 @@ interface StackHookOwner {
   readonly putBack: (value: unknown) => boolean;
   readonly nameModule: (url: string, frames: ModuleFrames, source: string) => void;
   readonly modules: (url: string) => ModuleFrames | undefined;
+  readonly hookFormatted: (error: object) => boolean;
 }
 
 const owner: StackHookOwner =
@@ -105,11 +107,15 @@ export function moduleFileOf(url: string): string | undefined {
 
 /**
  * How far line 1 columns of `filename`'s CJS factory frames sit right of the source (the fatal
- * report projects them back); undefined when not compiled, 0 for a `column` a guest hook read.
+ * report projects them back); undefined when not compiled.
  */
-export function cjsLineOnePrefix(filename: string, column?: number): number | undefined {
-  const frames = owner.modules(sourceURLOf(filename));
-  return column !== undefined && frames?.columnsRead?.[column] ? 0 : frames?.lineOnePrefix;
+export function cjsLineOnePrefix(filename: string): number | undefined {
+  return owner.modules(sourceURLOf(filename))?.lineOnePrefix;
+}
+
+/** Whether a hook got `error`'s projected CallSites: its text holds the source's places already. */
+export function isHookFormatted(error: object): boolean {
+  return owner.hookFormatted(error);
 }
 
 function createOwner(): StackHookOwner {
@@ -173,6 +179,7 @@ function createOwner(): StackHookOwner {
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
   let assigned: unknown;
   const wrapperOf = new WeakMap<object, StackHook>();
+  const formatted = new WeakMap<object, true>();
   const hookOf = new WeakMap<object, unknown>();
 
   const getPrepareStackTrace = (): unknown =>
@@ -188,8 +195,11 @@ function createOwner(): StackHookOwner {
       });
     else if (!isFrozen(ErrorCtor)) assigned = unwrap(value);
   }
-  const isAccessorInstalled = (): boolean =>
-    getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get === getPrepareStackTrace;
+  // Both halves: a guest may put its own setter over the getter.
+  const isAccessorInstalled = (): boolean => {
+    const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+    return slot?.get === getPrepareStackTrace && slot.set === setPrepareStackTrace;
+  };
 
   function unwrap(value: unknown): unknown {
     if (value === ErrorPrepareStackTrace) return undefined;
@@ -202,6 +212,8 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
+        if (typeof error === 'object' && error !== null)
+          apply(WeakMapPrototypeSet, formatted, [error, true]);
         return apply(hook, this, [error, projecting ? projectTrace(trace, modules) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
@@ -248,11 +260,16 @@ function createOwner(): StackHookOwner {
     },
     installProjection,
     putBack(value) {
-      if (!isAccessorInstalled()) return false;
+      if (!isAccessorInstalled()) {
+        // Gone with its program: nothing reads that program's hook any more.
+        assigned = undefined;
+        return false;
+      }
       ErrorCtor.prepareStackTrace = value;
       return assigned === unwrap(value);
     },
     modules,
+    hookFormatted: (error) => apply(WeakMapPrototypeHas, formatted, [error]) as boolean,
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);
       if (!apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) return;

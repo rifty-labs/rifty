@@ -29,16 +29,22 @@ cannot tell V8's read from a guest's.
    property. A guest's own accessor in the slot stays: it must see the assignment.
 3. A guest hook then gets a projection of each frame of a recorded module: `getFileName()`,
    `getScriptNameOrSourceURL()`, `isEval()`, `getEvalOrigin()`, `getFunctionName()` (null for the
-   wrapper and for a nameless function), and CommonJS columns. The rest is V8's CallSite.
-4. `toString()` and the default stack text stay V8's: the fatal report corrects that text itself and
-   would correct it twice. A line-1 column a hook read is the source's, so the report leaves it
-   (`columnsRead`): source-map-support writes its own text.
+   wrapper and for a nameless function), CommonJS columns, and `toString()` made of them. The rest is
+   V8's CallSite.
+4. The default stack text stays V8's, and the isolate's fatal report corrects it. The report cannot
+   tell from a finished text who wrote it, so the hook's owner remembers each error a guest's hook
+   formatted (`isHookFormatted`) and the report leaves that text's places alone.
 
 ## Alternatives
 
 - The accessor in every realm from the start: every program would read back a wrapper of its hook.
 - Rewrite `Error.prepareStackTrace = …` in guest source: a static rule for a run-time fact; an
   alias or `Object.defineProperty` escapes it.
+- Isolate: compile a module with `isolateHandle.compileScript({ columnOffset: -<header> })`, so V8
+  itself knows the place. Measured on isolated-vm 7.0.2: positions right, Express +5 ms of 150. But
+  a compile from the host thread runs the guest's microtasks inside `require` (and reports a
+  rejection handled later); from inside the guest it hands guest code the `isolated-vm` handle,
+  whose constructor makes isolates past the memory limit.
 - Compile from blob or Service Worker URLs: the name is a URL, and `require` has no synchronous
   form of it on every host.
 
@@ -53,7 +59,10 @@ cannot tell V8's read from a guest's.
 - (-) A hook assigned by a computed name (`Error['prepare' + x]`) in a program with no other assignment
   gets V8's CallSites. So does one put there with `Object.defineProperty`, and every hook set after
   it while the slot is a guest's accessor (`error-callsites`).
+- (-) After `delete Error.prepareStackTrace` a hook gets V8's CallSites until the next such module.
+- (-) A hook's text copied to another error reads as V8's to the fatal report.
 - (-) The default text of a frame in a path with whitespace reads `my%20app` (before: no path at all).
 - Guard: parity `modules/callsite-file-names`, `modules/callsite-spaced-path-and-slot`,
   `modules/ts-stack-remap-spaced-path`; node-file rows `stack-callsite-shape`, `stack-guest-hooks`,
-  `throw-spaced-path`, `throw-line-one-hook-text` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.
+  `stack-callsite-text`, `throw-spaced-path`, `throw-line-one-hook-text`, `throw-line-one-callsites`,
+  `throw-source-map-support` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.

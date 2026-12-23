@@ -118,8 +118,12 @@ interface InspectContext {
   readonly customDepth: number;
   /** Node's `ctx.colors` as given (truthy = colour); gates the stack-frame marks. */
   readonly colors: unknown;
+  readonly stackText?: StackText;
   stylize: Stylize;
 }
+
+/** An error's `stack` as read, to the text printed for it. */
+type StackText = (error: Error, stack: string) => string;
 
 export interface InspectOptions {
   /** Nesting levels to render before collapsing to `[Object]`/`[Array]`. `null` = unlimited. */
@@ -178,6 +182,21 @@ export function inspect(
   };
   if (context.colors) context.stylize = stylizeWithColor;
   return inspectValue(value, 0, context, maxDepth);
+}
+
+/** `inspect` of the fatal report (`depth`, no custom inspect), each error's stack through `stackText`. */
+export function inspectForReport(value: unknown, depth: number, stackText: StackText): string {
+  const context: InspectContext = {
+    ancestors: new WeakSet(),
+    referenceIds: new WeakMap(),
+    nextReferenceId: 1,
+    customInspect: false,
+    customDepth: depth,
+    colors: false,
+    stackText,
+    stylize: stylizeNoColor,
+  };
+  return inspectValue(value, 0, context, depth);
 }
 
 /** The `colors` option, else Node's legacy 4th argument (read by index). */
@@ -327,6 +346,7 @@ function formatFunction(fn: (...args: unknown[]) => unknown): string {
 
 function formatError(err: Error, context: InspectContext): string {
   const stack = err.stack ?? `${err.name}: ${err.message}`;
+  if (typeof stack === 'string' && context.stackText) return context.stackText(err, stack);
   if (!context.colors || typeof stack !== 'string') return stack;
   let message: unknown;
   try {

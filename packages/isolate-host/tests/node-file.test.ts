@@ -10,6 +10,7 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   entryPrograms,
@@ -50,7 +51,13 @@ const programs = [
 ];
 
 function codeFor(files: Readonly<Record<string, string>>, main: string): string {
-  return `const fs = require('fs'); for (const [p, c] of Object.entries(${JSON.stringify(files)})) { fs.mkdirSync(require('path').dirname(p), { recursive: true }); fs.writeFileSync(p, c); } require('./${main}');`;
+  const json = JSON.stringify(files);
+  // Linux takes 128 KiB in one argument.
+  const source =
+    json.length < 100_000
+      ? json
+      : `JSON.parse(require('zlib').inflateRawSync(Buffer.from('${deflateRawSync(json).toString('base64')}', 'base64')))`;
+  return `const fs = require('fs'); for (const [p, c] of Object.entries(${source})) { fs.mkdirSync(require('path').dirname(p), { recursive: true }); fs.writeFileSync(p, c); } require('./${main}');`;
 }
 
 async function oracle(code: string): Promise<{

@@ -37,8 +37,6 @@ export interface ModuleFrames {
   readonly file: string;
   /** Line-1 columns the CommonJS wrapper adds; undefined for an ES module (positions: compat). */
   readonly lineOnePrefix?: number;
-  /** Line-1 columns a hook read: in its text they are the source's already (the fatal report). */
-  columnsRead?: Record<number, true>;
 }
 
 type ModulesByUrl = (url: string) => ModuleFrames | undefined;
@@ -69,6 +67,8 @@ const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 const WHITESPACE = /\s/;
+/** `async `, `new `, the type and the method around V8's `eval` for a nameless function. */
+const EVAL_HEAD = /^(async )?(new )?(?:(.+)\.)?eval(?: \[as (.+)\])? \($/;
 const encodeURIComponentPrimordial = encodeURIComponent;
 
 /** A trace with every offset-identity CallSite, and every one of `modules`, handed out as its projection. */
@@ -158,7 +158,6 @@ function ownMember(target: CallSiteLike, key: PropertyKey): unknown {
     : value;
 }
 
-/** `toString()` stays V8's, as the default stack text (compat "CJS stack positions"). */
 function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
   const { file, lineOnePrefix = 0 } = frames;
   return {
@@ -178,15 +177,8 @@ function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
             return name === 'Object.<anonymous>' || name === 'eval' ? null : name;
           };
         case 'getColumnNumber':
-          return () => {
-            const line = target.getLineNumber();
-            const column = shiftColumn(-lineOnePrefix, line, target.getColumnNumber());
-            if (line === 1 && column !== null) {
-              frames.columnsRead ??= { __proto__: null } as unknown as Record<number, true>;
-              frames.columnsRead[column] = true;
-            }
-            return column;
-          };
+          return () =>
+            shiftColumn(-lineOnePrefix, target.getLineNumber(), target.getColumnNumber());
         case 'getEnclosingColumnNumber':
           return () =>
             shiftColumn(
@@ -194,10 +186,34 @@ function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
               target.getEnclosingLineNumber(),
               target.getEnclosingColumnNumber(),
             );
+        case 'toString':
+          return () => moduleToString(file, lineOnePrefix, target);
       }
       return ownMember(target, key);
     },
   };
+}
+
+/** Native serialization at the source's place, without V8's `eval` for a nameless function. */
+function moduleToString(file: string, lineOnePrefix: number, target: CallSiteLike): string {
+  const text = StringCtor(target.toString());
+  const line = target.getLineNumber();
+  const column = target.getColumnNumber();
+  const raw = `${target.getScriptNameOrSourceURL()}:${line}:${column}`;
+  const at = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
+  if (at < 0) return text;
+  const place = `${file}:${line}:${shiftColumn(-lineOnePrefix, line, column)}`;
+  const head = apply(StringPrototypeSlice, text, [0, at]) as string;
+  const named =
+    target.getFunctionName() === 'eval'
+      ? (apply(RegExpPrototypeExec, EVAL_HEAD, [head]) as RegExpExecArray | null)
+      : null;
+  if (!named) return `${head}${place}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
+  const type = named[3];
+  const nameless = `${named[2] ?? ''}${type === undefined ? '' : `${type}.`}${named[4] ?? '<anonymous>'}`;
+  return named[2] === undefined && type === undefined
+    ? `${named[1] ?? ''}${place}`
+    : `${named[1] ?? ''}${nameless} (${place})`;
 }
 
 // Node: line + lineOffset; column + columnOffset on physical line 1 only;

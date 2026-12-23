@@ -2,6 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** CallSites handed to a guest's `Error.prepareStackTrace` name the module file: callsites, depd, pino, import-fresh. */
 export default {
+  patchesSharedRealm: true,
   // A folder of its own: at the root every absolute path of the host would be the program's.
   code: "require('./project/main.js');",
   setup: {

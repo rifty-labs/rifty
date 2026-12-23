@@ -54,14 +54,31 @@ const program = (
   argv: ['main.js'],
 });
 
-const stackbackDir = dirname(createRequire(import.meta.url).resolve('stackback/package.json'));
+/** `files` of an installed package, by their place in a program. */
+function packageFiles(name: string, files: readonly string[], from = import.meta.url) {
+  const root = dirname(createRequire(from).resolve(`${name}/package.json`));
+  return Object.fromEntries(
+    files.map((file) => [`node_modules/${name}/${file}`, readFileSync(join(root, file), 'utf8')]),
+  );
+}
 /** stackback@0.0.2 (vitest → why-is-node-running): chains `Error.prepareStackTrace || its own`. */
-const stackback = Object.fromEntries(
-  ['package.json', 'index.js', 'formatstack.js'].map((file) => [
-    `node_modules/stackback/${file}`,
-    readFileSync(join(stackbackDir, file), 'utf8'),
-  ]),
-);
+const stackback = packageFiles('stackback', ['package.json', 'index.js', 'formatstack.js']);
+const callsites = packageFiles('callsites', ['package.json', 'index.js']);
+const besideSourceMapSupport = createRequire(import.meta.url).resolve('source-map-support');
+const sourceMapSupport = {
+  ...packageFiles('source-map-support', ['package.json', 'source-map-support.js']),
+  ...packageFiles('buffer-from', ['package.json', 'index.js'], besideSourceMapSupport),
+  ...packageFiles(
+    'source-map',
+    [
+      'package.json',
+      'source-map.js',
+      ...['array-set', 'base64', 'base64-vlq', 'binary-search', 'mapping-list', 'quick-sort'],
+      ...['source-map-consumer', 'source-map-generator', 'source-node', 'util'],
+    ].map((file) => (file.includes('.') ? file : `lib/${file}.js`)),
+    besideSourceMapSupport,
+  ),
+};
 
 export const stackHookPrograms: readonly NodeFileProgram[] = [
   {
@@ -392,6 +409,47 @@ fail();
     files: {
       'main.js': `Error.prepareStackTrace = (error, sites) => error + sites.filter((s) => String(s.getFileName()).endsWith('main.js')).map((s) => '\\n    at ' + (s.getFunctionName() || 'top') + ' (' + s.getFileName() + ':' + s.getLineNumber() + ':' + s.getColumnNumber() + ')').join(''); function fail() { throw new Error('minified'); } fail();
 `,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // One line, no hook at the throw: `callsites` read a column there before (V8's of the throw).
+    name: 'throw-line-one-callsites',
+    files: {
+      ...callsites,
+      'main.js': `function fail(){throw new Error('Invalid user configuration')} const sites=require('callsites'); console.log('calling column', sites()[0].getColumnNumber()); fail()
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // The library writes the text, a nameless function's frame in a folder with parentheses too.
+    name: 'throw-source-map-support',
+    files: {
+      ...sourceMapSupport,
+      'main.js':
+        "require('source-map-support').install({ handleUncaughtExceptions: false });\nrequire('./my app (1)/run.js');\n",
+      'my app (1)/run.js': "[1].map(() => { throw new Error('fail'); });\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // Two texts in one report: a hook's (`cause`, and inside a plain object) and V8's (the rest).
+    name: 'throw-line-one-hook-nested',
+    files: {
+      'main.js': `const mk = (m) => new Error(m); const inner = mk('inner'); const boxed = mk('boxed'); const plain = mk('plain'); plain.stack; Error.prepareStackTrace = (e, s) => e + s.slice(0, 2).map((c) => '\\n    at ' + c).join(''); inner.stack; boxed.stack; Error.prepareStackTrace = undefined; const outer = new Error('outer', { cause: inner }); outer.plain = plain; outer.box = { boxed }; throw outer;
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // `toString()` as Node writes it: the place in the source, a nameless function without a name.
+    name: 'stack-callsite-text',
+    files: {
+      'main.js': `const { sep } = require('path'); const text = () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (_, s) => s; const [, site] = new Error().stack; Error.prepareStackTrace = prev; return String(site).replace(__dirname + sep, ''); }; class Box { constructor() { this.t = text(); } get() { return text(); } } const o = { run: () => text(), go() { return text(); }, 'a.b'() { return text(); } }; console.log([text(), (() => text())(), [0].map(function () { return text(); })[0], new (class { constructor() { this.t = text(); } })().t, new Box().t, new Box().get(), o.run(), o.go(), o['a.b'](), (function eval_() { return text(); })()].join('\\n')); (async () => { await 0; return text(); })().then(console.log);
+require('./my app (1)/lib.js')(text);
+`,
+      'my app (1)/lib.js': 'module.exports = (text) => { console.log(text()); };\n',
     },
     argv: ['main.js'],
   },

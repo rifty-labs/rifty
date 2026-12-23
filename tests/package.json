@@ -18,8 +18,10 @@
     "@riftydev/workbench": "workspace:*"
   },
   "devDependencies": {
+    "callsites": "3.1.0",
     "msgpackr": "1.11.8",
     "pnpm": "11.5.2",
+    "source-map-support": "0.5.21",
     "stackback": "0.0.2",
     "tar": "7.5.22",
     "undici-pnpm": "npm:undici@7.26.0"

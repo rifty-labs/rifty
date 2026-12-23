@@ -236,7 +236,8 @@ function decodeVlqSegment(segment: string): number[] {
 }
 
 function remapStack(stack: string, id: string, entry: SourceMapEntry, lineOffset: number): string {
-  const escapedId = escapeRegExp(sourceURLOf(id));
+  // V8's text names the `sourceURL`, a projected CallSite's the file.
+  const escapedId = `(?:${escapeRegExp(sourceURLOf(id))}|${escapeRegExp(id)})`;
   const framePattern = new RegExp(`${escapedId}:(\\d+):(\\d+)`, 'g');
   return stack.replace(framePattern, (frame, lineText: string, columnText: string) => {
     const bodyLine = Number(lineText) - lineOffset;

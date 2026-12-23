@@ -645,12 +645,28 @@
       "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n",
       "exitCode": 1
     },
+    "throw-line-one-callsites": {
+      "stdout": "calling column 128\n",
+      "stderr": "Error: Invalid user configuration\n    at fail (<root>/main.js:1:128)\n    at Object.<anonymous> (<root>/main.js:1:264)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "throw-source-map-support": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:23\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:401)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "stack-esm-source-map-window": "node",
+    "stack-callsite-text": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
       "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
@@ -1458,12 +1474,28 @@
       "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n",
       "exitCode": 1
     },
+    "throw-line-one-callsites": {
+      "stdout": "calling column 128\n",
+      "stderr": "Error: Invalid user configuration\n    at fail (<root>/main.js:1:128)\n    at Object.<anonymous> (<root>/main.js:1:264)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "throw-source-map-support": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:23\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.loadSync (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at req (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at Object.<anonymous> (<root>/main.js:2:1)\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:401)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
       "exitCode": 1
     },
     "stack-esm-source-map-window": "node",
+    "stack-callsite-text": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
       "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
@@ -2172,7 +2204,23 @@
       "stderr": "Error: minified\n    at fail (<root>/main.js:1:294)\n    at top (<root>/main.js:1:319)\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
+    "throw-line-one-callsites": {
+      "stdout": "calling column 128\n",
+      "stderr": "Error: Invalid user configuration\n    at fail (<root>/main.js:1:23)\n    at Object.<anonymous> (<root>/main.js:1:159)\n    at [eval]:1:1602\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-source-map-support": {
+      "stdout": "",
+      "stderr": "Error: fail\n    at <root>/my app (1)/run.js:1:23\n    at Array.map (<anonymous>)\n    at Object.<anonymous> (<root>/my app (1)/run.js:1:5)\n    at Object.<anonymous> (<root>/main.js:2:1)\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-line-one-hook-nested": {
+      "stdout": "",
+      "stderr": "Error: outer\n    at Object.<anonymous> (<root>/main.js:1:296)\n    at [eval]:1:563 {\n  plain: Error: plain\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:101)\n      at [eval]:1:563,\n  box: {\n  boxed: Error: boxed\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:74)\n},\n  [cause]: Error: inner\n      at mk (<root>/main.js:1:19)\n      at Object.<anonymous> (<root>/main.js:1:47)\n}\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
     "throw-node-error": "node",
+    "stack-callsite-text": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {
       "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
