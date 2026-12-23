@@ -42,6 +42,7 @@ import {
   shadowMaterializationInstallPath,
 } from './internal/shadow/substitution.ts';
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
+import { assertOptionalOsAdmitted } from './native-gate.ts';
 import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
@@ -65,6 +66,7 @@ export type PinnedPackage = NormalizedResolvedPackage & {
   integrity?: string;
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  hasInstallScript?: true;
   cpu?: string[];
   os?: string[];
   installPath: string;
@@ -98,6 +100,7 @@ export interface ResolvedPin {
    * origin: a recorded optional subtree must stay reachable through its
    * parent's edges or the replay coverage gate refuses the written lock. */
   readonly optionalDependencies: Record<string, string>;
+  readonly hasInstallScript?: true;
   readonly cpu?: string[];
   readonly os?: string[];
   /** Preferred recorded install path (lockfile-source only). The mixed walk
@@ -412,6 +415,9 @@ export async function walkAndPin(
       // ADR-0188: a shimmed package outside its shim's proven range must fail
       // loudly BEFORE anything installs — never a stale shim silently applied.
       assertShimSupported(pin.name, pin.version);
+      const isOptionalBoundary =
+        optional !== null && optional.depName === name && optional.parentName === ctx.parentName;
+      if (isOptionalBoundary) assertOptionalOsAdmitted(pin);
 
       // Did THIS visit newly claim the flat slot? An optional-boundary failure
       // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
@@ -468,8 +474,6 @@ export async function walkAndPin(
       // would orphan those required grandchildren on a failed optional fetch,
       // diverging from real npm. Required deps keep the deferred/concurrent
       // fetch; only the boundary trades concurrency for correctness here.
-      const isOptionalBoundary =
-        optional !== null && optional.depName === name && optional.parentName === ctx.parentName;
       if (isOptionalBoundary) {
         // Awaits here (and pins on success) instead of deferring to `fetchTasks`,
         // so acquisition and archive parsing both belong to the boundary.
@@ -591,6 +595,7 @@ export async function walkAndPin(
         });
         selected = pin;
         assertShimSupported(pin.name, pin.version);
+        assertOptionalOsAdmitted(pin);
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
@@ -737,6 +742,7 @@ async function pinToPackage(
     ...(Object.keys(pin.optionalDependencies).length > 0
       ? { optionalDependencies: pin.optionalDependencies }
       : {}),
+    ...(pin.hasInstallScript ? { hasInstallScript: true as const } : {}),
     ...(pin.cpu !== undefined ? { cpu: pin.cpu } : {}),
     ...(pin.os !== undefined ? { os: pin.os } : {}),
   };

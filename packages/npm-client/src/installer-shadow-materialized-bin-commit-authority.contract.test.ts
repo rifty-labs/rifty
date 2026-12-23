@@ -608,6 +608,8 @@ describe('shadow materialized-bin commit authority', () => {
       2,
     );
     await vfs.writeFile(lockPath, priorLock);
+    // A prior owner is one an earlier install left on disk.
+    await vfs.mkdir('/project/node_modules/@grpc/proto-loader', { recursive: true });
     const writes: string[] = [];
     const writeFile = vfs.writeFile.bind(vfs);
     vi.spyOn(vfs, 'writeFile').mockImplementation(async (path, data) => {

@@ -8,8 +8,10 @@ import { NotImplementedError } from '@riftydev/io';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
 import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
 import {
-  REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
-  assertNoLifecycleScripts,
+  assertNoPackageInstallScripts,
+  hasInstallScript,
+  installScriptRefusal,
+  requiredDependencyEdges,
 } from './installer-request.ts';
 import {
   type ResolutionSource,
@@ -36,7 +38,7 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { resolveEffectivePackageRequest } from './overrides.ts';
+import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { matchesRange, pickBestVersion } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -101,7 +103,11 @@ function createIncrementalSource(
       opts.overrides,
       opts.runtimeTier,
     );
-    return decision.kind === 'miss' && registryOwnsIncrementalMiss(decision, ctx);
+    if (decision.kind !== 'miss') return false;
+    // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
+    if (opts.frozenLockfile === true && !decision.policyFrontier)
+      throw lockfileOutOfSync(lockfile, name, range, ctx, decision.reason);
+    return registryOwnsIncrementalMiss(decision, ctx);
   };
 
   return {
@@ -132,6 +138,38 @@ function createIncrementalSource(
     },
     resolution: () => (metadataUsed ? 'metadata' : 'lockfile'),
   };
+}
+
+/** npm ci's refusal. An optional edge the lock itself records but could not install is a skip. */
+function lockfileOutOfSync(
+  lockfile: Lockfile,
+  name: string,
+  range: string | null,
+  ctx: ResolveContext,
+  reason: 'missing-entry' | 'range-drift',
+): Error {
+  const root = lockfile.packages[''];
+  const recorded =
+    ctx.parentOrigin !== 'root' ||
+    [root?.dependencies, root?.devDependencies, root?.optionalDependencies].some(
+      (edges) => edges?.[name] === range,
+    );
+  const locked = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry.version;
+  const spec = `${name}@${range ?? '*'}`;
+  return Object.assign(
+    new Error(
+      `\`npm ci\` can only install packages when your package.json and package-lock.json are in sync. Please update your lock file with \`npm install\` before continuing. ${
+        reason === 'range-drift'
+          ? `Invalid: lock file's ${name}@${locked} does not satisfy ${spec}`
+          : `Missing: ${spec} from lock file`
+      }`,
+    ),
+    {
+      code: 'EUSAGE' as const,
+      packageName: name,
+      reason: reason === 'missing-entry' && !recorded ? ('root-drift' as const) : reason,
+    },
+  );
 }
 
 /**
@@ -207,7 +245,7 @@ function createLockfileSource(
           },
         );
       }
-      const dependencies = lockfileStringMap(
+      const declaredDependencies = lockfileStringMap(
         entry.dependencies,
         'dependencies',
         effectiveName,
@@ -225,9 +263,15 @@ function createLockfileSource(
         effectiveName,
         installPath,
       );
+      const dependencies = requiredDependencyEdges(declaredDependencies, optionalDependencies);
       const cpu = lockfileStringArray(entry.cpu, 'cpu', effectiveName, installPath);
       const os = lockfileStringArray(entry.os, 'os', effectiveName, installPath);
       if (!override) assertNativeSupported(registryName, entry.version, { cpu, os }, installPath);
+      // TODO(backlog: npm-client/lockfile-replay-skips-lifecycle-gate) — `npm install` replay too.
+      if (opts.frozenLockfile && !opts.ignoreScripts && entry.hasInstallScript && !recipe)
+        throw Object.assign(installScriptRefusal(`${registryName}@${entry.version}`), {
+          installPath,
+        });
       // Override redirected to a target NAME the lockfile pins, but a moved
       // override RANGE (e.g. the baked table bumps, or a user edits `overrides`)
       // can leave the locked version stale. The live-resolve source would pick a
@@ -299,6 +343,7 @@ function createLockfileSource(
         bin: entry.bin,
         peerDependencies,
         optionalDependencies,
+        ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),
         installPath,
@@ -552,7 +597,8 @@ function createRegistrySource(
       if (!override) assertNativeSupported(effectiveName, pick, manifest);
       // npm does not run dependency `prepare` for registry tarball installs;
       // it is a prepack/git/local-root lifecycle, not a registry install hook.
-      assertNoLifecycleScripts(manifest.scripts, REGISTRY_TARBALL_LIFECYCLE_SCRIPTS);
+      if (opts.ignoreScripts !== true)
+        assertNoPackageInstallScripts(manifest.scripts, `${effectiveName}@${pick}`);
 
       // Prefer the manifest's integrity; fall back to the lockfile entry's so a
       // partial re-resolve still serves unchanged transitive deps from cache.
@@ -580,7 +626,7 @@ function createRegistrySource(
         integrity: expectedIntegrity,
         dependencies:
           shadowProjection === undefined
-            ? (manifest.dependencies ?? {})
+            ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
         bin: manifest.bin,
         peerDependencies:
@@ -591,6 +637,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})
             : { ...shadowProjection.optionalDependencies },
+        ...(hasInstallScript(manifest.scripts) ? { hasInstallScript: true as const } : {}),
         ...(manifest.cpu === undefined ? {} : { cpu: manifest.cpu }),
         ...(manifest.os === undefined ? {} : { os: manifest.os }),
         ...(shadowRecipe
@@ -616,6 +663,27 @@ function createRegistrySource(
       };
     },
   };
+}
+
+/** The version npm would have saved for each named request that a plain baked redirect replaced. */
+export async function resolveSubstitutedVersions(
+  requests: Record<string, string>,
+  rootName: string,
+  opts: InstallOptions,
+): Promise<Record<string, string>> {
+  const versions: Record<string, string> = {};
+  for (const name of opts.updateNames ?? []) {
+    const range = requests[name];
+    if (range === undefined || !isPlainBakedRedirect(name, rootName, opts)) continue;
+    const signal = opts.signal === undefined ? {} : { signal: opts.signal };
+    const packument =
+      opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));
+    const latest = rangeIsUnconstrained(range) ? packument?.['dist-tags']?.latest : undefined;
+    const version = latest ?? pickBestVersion(Object.keys(packument?.versions ?? {}), range);
+    if (!version) throw new Error(`No matching version for ${name}@${range}`);
+    versions[name] = version;
+  }
+  return versions;
 }
 
 /**

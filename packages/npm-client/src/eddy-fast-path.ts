@@ -33,6 +33,7 @@ import {
   pinnedEntryForParent,
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
+import { requiredDependencyEdges } from './installer-request.ts';
 import { lockedTriggerPin } from './installer-sources.ts';
 import {
   type ResolveContext,
@@ -602,7 +603,9 @@ function analyzeLockfileRequest(
       parentOrigin: 'lockfile',
       lockfilePathTranslations: [],
     };
-    for (const [childName, childRange] of Object.entries(hit.entry.dependencies ?? {})) {
+    for (const [childName, childRange] of Object.entries(
+      requiredDependencyEdges(hit.entry.dependencies, hit.entry.optionalDependencies),
+    )) {
       if (embeddedPaths.has(`${hit.installPath}/node_modules/${childName}`)) continue;
       visit(childName, childRange, childContext);
     }

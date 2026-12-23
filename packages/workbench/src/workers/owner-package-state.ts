@@ -350,6 +350,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (originalNpm) throw new Error('npm-client install is disabled with original npm');
         const parsed = parseNpmInstallRequest(
           request.type === 'terminal-install' ? request.argv : [],
+          request.type === 'terminal-install' ? request.command : undefined,
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
         const config = configs.get(configKey(request.project.root, request.project.slug));
@@ -411,7 +412,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           hasFirstMaterialization(config)
         ) {
           const packageSpecs = request.argv.length === 0 ? '' : ` ${request.argv.join(' ')}`;
-          context.stdout.write(`$ npm install${packageSpecs}\n`);
+          context.stdout.write(`$ npm ${request.command ?? 'install'}${packageSpecs}\n`);
         }
         const firstMaterializationKey =
           config !== undefined && hasFirstMaterialization(config)

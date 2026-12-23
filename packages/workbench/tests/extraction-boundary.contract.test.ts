@@ -403,7 +403,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // pty-client.ts), workbench/project-terminal-deferred.ts (out of project-terminal.ts, ≤ 800).
     // 203 → 204: workers/no-coi-net.ts, net as a value the no-COI program module lists.
     // 204 → 205 (ADR-0624): glue/npm-script-env.ts, the env the built-in npm gives a script.
-    expect(packageProductionFiles).toHaveLength(205);
+    // 205 → 206: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
+    expect(packageProductionFiles).toHaveLength(206);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

@@ -90,6 +90,8 @@ export interface TerminalInstallCommand {
    * before the actual-project claim or installer mutation. */
   readonly guardProjects?: () => readonly PackageAcquisitionProject[];
   readonly argv: readonly string[];
+  /** The npm command `argv` belongs to; omitted = `install`. */
+  readonly command?: 'install' | 'ci';
   /** Present for the real npm shell adapter; authority tests may omit it. */
   readonly context?: CommandContext;
   /** Invocation-local reflection of the generated Starter Git baseline outcome. */

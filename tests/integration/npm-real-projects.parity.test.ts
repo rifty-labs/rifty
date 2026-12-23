@@ -1,0 +1,502 @@
+/**
+ * What an ordinary project asks of `npm install`, run by the host's npm and by rifty's npm over one
+ * local registry: names in both dependency maps, packages for another OS, `--ignore-scripts` from
+ * each source, `npm ci`, and the range `npm install bcrypt` saves.
+ */
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { type Server, createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { RegistryClient, type VersionManifest, computeIntegrity } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
+import { MemoryVfs } from '@riftydev/vfs';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
+import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
+import { runNestedShellCommand } from '../../packages/workbench/src/glue/run-nested-shell-command.ts';
+
+type Published = Omit<Partial<VersionManifest>, 'dist'> & { name: string; version: string };
+const PUBLISHED: readonly Published[] = [
+  { name: 'plain', version: '1.0.0' },
+  { name: 'plain', version: '1.1.0' },
+  // typescript 7's shape: every platform package is in both maps. ppc64 matches no host here.
+  {
+    name: 'both-maps',
+    version: '1.0.0',
+    dependencies: { native: '1.0.0', plain: '^1.0.0' },
+    optionalDependencies: { native: '1.0.0' },
+  },
+  { name: 'native', version: '1.0.0', os: ['aix'], cpu: ['ppc64'] },
+  // fsevents' shape: `os` alone, and an install script.
+  { name: 'watcher', version: '1.0.0', optionalDependencies: { 'aix-only': '1.0.0' } },
+  { name: 'aix-only', version: '1.0.0', os: ['aix'], scripts: { install: 'exit 1' } },
+  { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
+  { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
+  {
+    name: 'bcrypt',
+    version: '6.0.0',
+    scripts: { install: 'exit 1' },
+    dependencies: { 'gyp-build': '1.0.0' },
+  },
+  { name: 'gyp-build', version: '1.0.0', bin: { 'gyp-build': 'index.js' } },
+  { name: 'bcryptjs', version: '3.0.3' },
+];
+
+let server: Server;
+let origin = '';
+let scratch = '';
+
+beforeAll(async () => {
+  const tarballs = new Map<string, Uint8Array>();
+  for (const { name, version } of PUBLISHED)
+    tarballs.set(`/${name}/-/${name}-${version}.tgz`, await makePackageTarball(name, version));
+  const manifests = await Promise.all(
+    PUBLISHED.map(async (manifest) => {
+      const path = `/${manifest.name}/-/${manifest.name}-${manifest.version}.tgz`;
+      const integrity = await computeIntegrity(tarballs.get(path) as Uint8Array);
+      return { ...manifest, dist: { path, integrity } };
+    }),
+  );
+  server = createServer((request, response) => {
+    const path = request.url ?? '/';
+    const tarball = tarballs.get(path);
+    if (tarball) return response.end(tarball);
+    const versions = manifests.filter(({ name }) => `/${name}` === path);
+    if (versions.length === 0) return response.writeHead(404).end('{}');
+    response.setHeader('content-type', 'application/json');
+    return response.end(
+      JSON.stringify({
+        name: path.slice(1),
+        'dist-tags': { latest: versions.at(-1)?.version },
+        versions: Object.fromEntries(
+          versions.map(({ dist, ...manifest }) => [
+            manifest.version,
+            { ...manifest, dist: { integrity: dist.integrity, tarball: `${origin}${dist.path}` } },
+          ]),
+        ),
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('no registry address');
+  origin = `http://127.0.0.1:${address.port}`;
+  scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-real-projects-'));
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  await rm(scratch, { recursive: true, force: true });
+});
+
+type Files = Readonly<Record<string, string>>;
+interface Outcome {
+  readonly ok: boolean;
+  readonly output: string;
+  readonly manifest: unknown;
+  readonly lock: string | null;
+  readonly entries: Readonly<Record<string, unknown>>;
+  /** Every path under node_modules with a file the case may assert on. */
+  readonly installed: readonly string[];
+}
+
+/** The lock facts of installed packages: rifty records no skipped optional and fewer npm fields. */
+function lockEntries(lock: string | null, installed: readonly string[]) {
+  const packages = lock === null ? {} : JSON.parse(lock).packages;
+  return Object.fromEntries(
+    installed
+      .filter((path) => path in packages)
+      .map((path) => {
+        const { version, hasInstallScript, dependencies, optionalDependencies } = packages[path];
+        return [
+          path,
+          {
+            version,
+            hasInstallScript: hasInstallScript ?? false,
+            dependencies: dependencies ?? {},
+            optionalDependencies: optionalDependencies ?? {},
+          },
+        ];
+      }),
+  );
+}
+
+let run = 0;
+async function npm(files: Files, line: string, env: Files = {}): Promise<Outcome> {
+  const cwd = join(scratch, String(run++));
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(cwd, path)), { recursive: true });
+    await writeFile(join(cwd, path), text);
+  }
+  const [result, output] = await new Promise<[boolean, string]>((resolve) => {
+    execFile(
+      '/bin/sh',
+      ['-c', line],
+      {
+        cwd,
+        timeout: 30_000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: scratch,
+          npm_config_registry: origin,
+          npm_config_cache: join(scratch, 'cache'),
+          npm_config_update_notifier: 'false',
+          npm_config_fetch_retries: '0',
+          ...env,
+        },
+      },
+      (error, stdout, stderr) => resolve([error === null, `${stdout}${stderr}`]),
+    );
+  });
+  const read = (path: string) => readFile(join(cwd, path), 'utf8').catch(() => null);
+  const names = await readdir(join(cwd, 'node_modules')).catch(() => [] as string[]);
+  const installed = names
+    .filter((name) => !name.startsWith('.'))
+    .map((name) => `node_modules/${name}`)
+    .sort();
+  const lock = await read('package-lock.json');
+  return {
+    ok: result,
+    output,
+    manifest: JSON.parse((await read('package.json')) ?? 'null'),
+    lock,
+    entries: lockEntries(lock, installed),
+    installed,
+  };
+}
+
+async function rifty(files: Files, line: string, env: Files = {}): Promise<Outcome> {
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/project', { recursive: true });
+  for (const [path, text] of Object.entries(files)) {
+    await vfs.mkdir(dirname(`/project/${path}`), { recursive: true });
+    await vfs.writeFile(`/project/${path}`, text);
+  }
+  const deps = {
+    vfs,
+    registry: new RegistryClient({ baseUrl: origin, maxRetries: 0 }),
+    runScript: (_name: string, command: string, ctx: Parameters<typeof runNestedShellCommand>[2]) =>
+      runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env }), command, ctx),
+  };
+  const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
+  const shell = new Shell({ cwd: '/project', env });
+  shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
+  const result = await shell.run(line);
+  await packageAcquisitionAuthority.quiesce();
+  const read = async (path: string) =>
+    (await vfs.exists(`/project/${path}`)) ? await vfs.readFileText(`/project/${path}`) : null;
+  const names = (await vfs.exists('/project/node_modules'))
+    ? await vfs.readdir('/project/node_modules')
+    : [];
+  const installed = names
+    .map((entry) => (typeof entry === 'string' ? entry : entry.name))
+    .filter((name) => !name.startsWith('.'))
+    .map((name) => `node_modules/${name}`)
+    .sort();
+  const lock = await read('package-lock.json');
+  return {
+    ok: result.exitCode === 0,
+    output: `${result.stdout}${result.stderr}`,
+    manifest: JSON.parse((await read('package.json')) ?? 'null'),
+    lock,
+    entries: lockEntries(lock, installed),
+    installed,
+  };
+}
+
+const manifest = (fields: object) =>
+  `${JSON.stringify({ name: 'app', version: '1.0.0', ...fields }, null, 2)}\n`;
+const failing = { preinstall: 'exit 1', postinstall: 'exit 1', prepare: 'exit 1' };
+
+/** `ok` and `installed` are npm's own; the row states them so a broken oracle cannot pass. */
+const INSTALLS: readonly {
+  readonly name: string;
+  readonly files: Files;
+  readonly line: string;
+  readonly env?: Files;
+  readonly installed: readonly string[];
+}[] = [
+  {
+    name: 'a registry manifest naming a platform package in both maps',
+    files: { 'package.json': manifest({ devDependencies: { 'both-maps': '1.0.0' } }) },
+    line: 'npm install',
+    installed: ['both-maps', 'plain'],
+  },
+  {
+    name: 'a package.json naming a platform package in both maps',
+    files: {
+      'package.json': manifest({
+        dependencies: { native: '1.0.0', plain: '1.0.0' },
+        optionalDependencies: { native: '1.0.0' },
+      }),
+    },
+    line: 'npm install --no-audit --no-fund',
+    installed: ['plain'],
+  },
+  {
+    name: 'an optional package for another OS, by `os` alone',
+    files: { 'package.json': manifest({ dependencies: { watcher: '1.0.0' } }) },
+    line: 'npm install --ignore-scripts',
+    installed: ['watcher'],
+  },
+  {
+    name: '--ignore-scripts over package and project scripts',
+    files: { 'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }) },
+    line: 'npm install --ignore-scripts',
+    installed: ['scripted'],
+  },
+  {
+    name: '--ignore-scripts before a named package',
+    files: { 'package.json': manifest({ scripts: failing }) },
+    line: 'npm install --ignore-scripts true scripted',
+    installed: ['scripted'],
+  },
+  {
+    name: '--ignore-scripts with nothing to install',
+    files: { 'package.json': manifest({ scripts: failing }) },
+    line: 'npm install --ignore-scripts',
+    installed: [],
+  },
+  {
+    name: "ignore-scripts in the project's .npmrc",
+    files: {
+      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
+      '.npmrc': '; team settings\nignore-scripts = "true" ; no scripts\n',
+    },
+    line: 'npm install',
+    installed: ['scripted'],
+  },
+  {
+    name: 'npm_config_ignore_scripts over .npmrc',
+    files: {
+      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
+      '.npmrc': 'ignore-scripts=false\n',
+    },
+    line: 'npm install',
+    env: { npm_config_ignore_scripts: 'true' },
+    installed: ['scripted'],
+  },
+];
+
+it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
+  const node = await npm(files, line, env);
+  expect(node.ok, node.output).toBe(true);
+  expect(node.installed).toEqual(installed.map((name) => `node_modules/${name}`));
+  const ours = await rifty(files, line, env);
+  expect(ours.ok, ours.output).toBe(true);
+  expect(ours.installed).toEqual(node.installed);
+  expect(ours.entries).toEqual(node.entries);
+  expect(ours.manifest).toEqual(node.manifest);
+});
+
+it('without --ignore-scripts a package script is a named refusal that says how to go on', async () => {
+  const files = { 'package.json': manifest({ dependencies: { scripted: '1.0.0' } }) };
+  for (const line of ['npm install', 'npm install --ignore-scripts=false']) {
+    const ours = await rifty({ ...files, '.npmrc': 'ignore-scripts=false\n' }, line);
+    expect(ours.ok).toBe(false);
+    expect(ours.output).toContain('npm-client.lifecycle.postinstall');
+    expect(ours.output).toContain('scripted@1.0.0 has an install script ("postinstall")');
+    expect(ours.output).toContain('--ignore-scripts');
+    expect(ours.installed).toEqual([]);
+  }
+});
+
+it('a lock entry naming a platform package in both maps replays as npm replays it', async () => {
+  const packageJson = manifest({ dependencies: { 'both-maps': '1.0.0' } });
+  const written = await npm({ 'package.json': packageJson }, 'npm install');
+  const lock = JSON.parse(written.lock as string);
+  lock.packages['node_modules/both-maps'].dependencies.native = '1.0.0';
+  const files = { 'package.json': packageJson, 'package-lock.json': JSON.stringify(lock) };
+  for (const line of ['npm install', 'npm ci']) {
+    const node = await npm(files, line);
+    expect(node.ok, node.output).toBe(true);
+    const ours = await rifty(files, line);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(node.installed);
+    if (line === 'npm ci') expect(ours.lock).toBe(files['package-lock.json']);
+  }
+});
+
+const locked = async (fields: object, ...flags: string[]) => {
+  const files = { 'package.json': manifest(fields) };
+  const { lock, output } = await npm(files, ['npm install', ...flags].join(' '));
+  if (lock === null) throw new Error(output);
+  return { ...files, 'package-lock.json': lock, 'node_modules/stale/index.js': 'stale' };
+};
+
+it('npm ci: replaces node_modules, keeps the lock bytes, takes a moved range the lock satisfies', async () => {
+  const files = {
+    ...(await locked({ dependencies: { watcher: '1.0.0', plain: '^1.0.0' } }, '--ignore-scripts')),
+    'package.json': manifest({ dependencies: { watcher: '1.0.0', plain: '^1.1.0' } }),
+  };
+  const node = await npm(files, 'npm ci');
+  const ours = await rifty(files, 'npm ci');
+  expect(node.ok, node.output).toBe(true);
+  expect(ours.ok, ours.output).toBe(true);
+  expect(node.installed).toEqual(['node_modules/plain', 'node_modules/watcher']);
+  expect(ours.installed).toEqual(node.installed);
+  expect(node.lock).toBe(files['package-lock.json']);
+  expect(ours.lock).toBe(files['package-lock.json']);
+});
+
+it('npm ci: clears a project whose last dependency went', async () => {
+  const files = {
+    ...(await locked({ dependencies: { plain: '1.0.0' } })),
+    'package.json': manifest({}),
+  };
+  const node = await npm(files, 'npm ci');
+  const ours = await rifty(files, 'npm ci');
+  expect([node.ok, node.installed]).toEqual([true, []]);
+  expect([ours.ok, ours.installed], ours.output).toEqual([true, []]);
+  expect(ours.lock).toBe(node.lock);
+});
+
+it('npm ci: refuses a missing lock and a lock out of sync, before it touches node_modules', async () => {
+  const base = await locked({ dependencies: { plain: '1.0.0' } });
+  const { 'package-lock.json': _lock, ...withoutLock } = base;
+  const rows: [Files, string][] = [
+    [withoutLock, 'can only install with an existing package-lock.json'],
+    [
+      { ...base, 'package.json': manifest({ dependencies: { plain: '1.1.0' } }) },
+      "Invalid: lock file's plain@1.0.0 does not satisfy plain@1.1.0",
+    ],
+    [
+      {
+        ...base,
+        'package.json': manifest({ dependencies: { plain: '1.0.0', scripted: '1.0.0' } }),
+      },
+      'Missing: scripted@1.0.0 from lock file',
+    ],
+    [
+      {
+        ...base,
+        'package.json': manifest({
+          dependencies: { plain: '1.0.0' },
+          optionalDependencies: { watcher: '1.0.0' },
+        }),
+      },
+      'Missing: watcher@1.0.0 from lock file',
+    ],
+  ];
+  for (const [files, message] of rows) {
+    const node = await npm(files, 'npm ci');
+    const ours = await rifty(files, 'npm ci');
+    expect(node.ok).toBe(false);
+    // npm wraps the text at 80 columns with an `npm error` prefix on each line.
+    expect(node.output.replace(/\nnpm error ?/g, ' ')).toContain(message);
+    expect(ours.ok).toBe(false);
+    expect(ours.output).toContain(message);
+    expect(node.installed).toEqual(['node_modules/stale']);
+    expect(ours.installed).toEqual(node.installed);
+    expect(ours.lock).toBe(node.lock);
+  }
+});
+
+it('[fault: corrupt-input] npm ci: a tarball unlike the lock fails with node_modules and lock as they were', async () => {
+  const base = await locked({ dependencies: { plain: '1.0.0' } });
+  const lock = JSON.parse(base['package-lock.json']);
+  lock.packages['node_modules/plain'].integrity = await computeIntegrity(new Uint8Array([1]));
+  const files = { ...base, 'package-lock.json': JSON.stringify(lock) };
+  const node = await npm(files, 'npm ci');
+  const ours = await rifty(files, 'npm ci');
+  expect([node.ok, ours.ok]).toEqual([false, false]);
+  expect(node.output).toContain('EINTEGRITY');
+  expect(ours.output).toContain('integrity mismatch for plain');
+  expect(ours.installed).toEqual(['node_modules/stale']);
+  expect(ours.lock).toBe(files['package-lock.json']);
+});
+
+it('npm ci: an install script the lock records needs --ignore-scripts, from any source', async () => {
+  const files = await locked({ dependencies: { scripted: '1.0.0' } }, '--ignore-scripts');
+  const refused = await rifty(files, 'npm ci');
+  expect(refused.ok).toBe(false);
+  expect(refused.output).toContain('npm-client.lifecycle.install');
+  expect(refused.output).toContain('scripted@1.0.0');
+  expect(refused.installed).toEqual(['node_modules/stale']);
+  const rows: [Files, string][] = [
+    [files, 'npm ci --ignore-scripts'],
+    [{ ...files, '.npmrc': 'ignore-scripts\n' }, 'npm ci'],
+  ];
+  for (const [project, line] of rows) {
+    const node = await npm(project, line);
+    const ours = await rifty(project, line);
+    expect(node.ok, node.output).toBe(true);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(node.installed);
+    expect(ours.lock).toBe(files['package-lock.json']);
+  }
+});
+
+it('npm run under ignore-scripts keeps the script and drops its pre and post', async () => {
+  const files = {
+    'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A', posta: 'echo POST' } }),
+    '.npmrc': 'ignore-scripts=true\n',
+  };
+  const said = (outcome: Outcome) =>
+    outcome.output.split('\n').filter((line) => /^(PRE|A|POST)$/.test(line));
+  expect(said(await npm(files, 'npm run a'))).toEqual(['A']);
+  expect(said(await rifty(files, 'npm run a'))).toEqual(['A']);
+  const all = { 'package.json': files['package.json'] };
+  expect(said(await npm(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
+  expect(said(await rifty(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
+});
+
+it.each(['bcrypt', 'bcrypt@5.1.1', 'bcrypt@^5.0.0', '-E bcrypt', '-D bcrypt'])(
+  'npm install %s saves the range npm saves and installs bcryptjs at node_modules/bcrypt',
+  async (args) => {
+    const files = { 'package.json': manifest({}) };
+    const node = await npm(files, `npm install --ignore-scripts ${args}`);
+    const ours = await rifty(files, `npm install ${args}`);
+    expect(node.ok, node.output).toBe(true);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.manifest).toEqual(node.manifest);
+    expect(ours.installed).toEqual(['node_modules/bcrypt']);
+    expect(ours.output).toMatch(/npm: bcrypt@\S+ → bcryptjs@3\.0\.3 \(substituted/);
+    // The project npm would read back: both forms of a second install replay the substitute.
+    const project = {
+      'package.json': JSON.stringify(ours.manifest),
+      'package-lock.json': ours.lock as string,
+    };
+    for (const line of ['npm install', 'npm ci']) {
+      const again = await rifty(project, line);
+      expect(again.ok, again.output).toBe(true);
+      expect(again.installed).toEqual(['node_modules/bcrypt']);
+      expect(again.lock).toBe(ours.lock);
+    }
+  },
+);
+
+it("a project checked out with npm's own lock installs bcryptjs for its bcrypt, then npm ci runs from the lock rifty left", async () => {
+  const packageJson = manifest({ dependencies: { bcrypt: '^6.0.0', plain: '1.0.0' } });
+  const { lock } = await npm({ 'package.json': packageJson }, 'npm install --ignore-scripts');
+  const files = { 'package.json': packageJson, 'package-lock.json': lock as string };
+  expect(files['package-lock.json']).toContain('node_modules/gyp-build');
+  for (const line of ['npm install', 'npm ci']) {
+    const ours = await rifty(files, line);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed).toEqual(['node_modules/bcrypt', 'node_modules/plain']);
+    // The one time npm ci writes the lock: npm's names no substitute.
+    expect(JSON.parse(ours.lock as string).packages['node_modules/bcrypt']).toMatchObject({
+      name: 'bcryptjs',
+      version: '3.0.3',
+    });
+    const again = await rifty({ ...files, 'package-lock.json': ours.lock as string }, 'npm ci');
+    expect(again.ok, again.output).toBe(true);
+    expect(again.lock).toBe(ours.lock);
+  }
+});
+
+it('npm install bcrypt@<no such version> names the version, as npm does', async () => {
+  const files = { 'package.json': manifest({}) };
+  const node = await npm(files, 'npm install bcrypt@99.0.0');
+  const ours = await rifty(files, 'npm install bcrypt@99.0.0');
+  expect(node.ok).toBe(false);
+  expect(node.output).toContain('bcrypt@99.0.0');
+  expect(ours.ok).toBe(false);
+  expect(ours.output).toContain('No matching version for bcrypt@99.0.0');
+  expect(ours.manifest).toEqual(node.manifest);
+  expect(ours.installed).toEqual([]);
+});

@@ -228,9 +228,9 @@ export function lockfileStringArray(
 /** Optional-dependency warn messages, verbatim across sources. A platform-native
  * optional sibling is EXPECTED to skip (ADR-0051) and is phrased as such so a
  * pack of bindings does not read as a wall of install errors. `EBROKENLOCK
- * missing-entry` on an optional edge = npm dropped a failed optional at write
- * time → warn-and-skip (npm parity); other EBROKENLOCK reasons, path conflicts,
- * and tar corruption stay loud. */
+ * missing-entry` (`npm ci`: `EUSAGE`) on an optional edge = npm dropped a failed
+ * optional at write time → warn-and-skip (npm parity); other reasons, path
+ * conflicts, and tar corruption stay loud. */
 export function warnOptional(
   desc: { depName: string; depRange: string; parentName: string },
   err: unknown,
@@ -238,7 +238,7 @@ export function warnOptional(
   const code = (err as { code?: unknown })?.code;
   const reason = (err as { reason?: unknown })?.reason;
   if (
-    (code === 'EBROKENLOCK' && reason !== 'missing-entry') ||
+    ((code === 'EBROKENLOCK' || code === 'EUSAGE') && reason !== 'missing-entry') ||
     code === 'EINSTALLPATHCONFLICT' ||
     code === 'EINVALIDPACKAGETAR'
   ) {
@@ -247,6 +247,13 @@ export function warnOptional(
   if (code === 'ENATIVEUNSUPPORTED') {
     console.warn(
       `npm: skipped optional native dependency ${desc.depName}@${desc.depRange} (expected — rifty runs JS+WASI only, ADR-0051)`,
+    );
+    return;
+  }
+  if (code === 'EBADPLATFORM') {
+    const os = (err as { os?: unknown }).os;
+    console.warn(
+      `npm: skipped optional dependency ${desc.depName}@${desc.depRange} (os: ${JSON.stringify(os)})`,
     );
     return;
   }

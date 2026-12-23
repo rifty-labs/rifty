@@ -1,3 +1,4 @@
+import { npmBoolean, npmIgnoreScripts } from './npm-config.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -267,17 +268,31 @@ async function npmPrefixMarker(
  * it with a plain `Shell` instance.
  */
 export function createNpmShellCommand(deps: NpmShellCommandDeps): ShellCommand {
-  return npmCommand(deps, (args, ctx) =>
-    runInstall(args, ctx, deps, deps.packageAcquisitionAuthority, deps.observeInitialInstall),
+  return npmCommand(deps, (args, ctx, command) =>
+    runInstall(
+      command,
+      args,
+      ctx,
+      deps,
+      deps.packageAcquisitionAuthority,
+      deps.observeInitialInstall,
+    ),
   );
 }
+
+export type NpmInstallCommand = 'install' | 'ci';
+export type NpmInstallHandler = (
+  args: string[],
+  ctx: CommandContext,
+  command: NpmInstallCommand,
+) => ShellCommandResult | Promise<ShellCommandResult>;
 
 type NpmScriptCommandDeps = Pick<NpmShellCommandDeps, 'vfs' | 'runScript' | 'mapInvocationContext'>;
 
 /** Existing npm parsing/lifecycles for hosts whose installation has a separate owner. */
 export function createNpmScriptShellCommand(
   deps: NpmScriptCommandDeps,
-  install?: ShellCommand,
+  install?: NpmInstallHandler,
 ): ShellCommand {
   return npmCommand(
     deps,
@@ -288,7 +303,7 @@ export function createNpmScriptShellCommand(
   );
 }
 
-function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCommand {
+function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
   return async (rawArgs, rawContext) => {
     const invocation = npmPrefixInvocation(rawArgs, rawContext);
     if (invocation === null) return 1;
@@ -316,8 +331,9 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
       );
     }
     if (sub === 'install' || sub === 'i' || sub === 'add') {
-      return install(args.slice(1), ctx);
+      return install(args.slice(1), ctx, 'install');
     }
+    if (sub === 'ci' || sub === 'clean-install') return install(args.slice(1), ctx, 'ci');
     if (sub === 'run' || sub === 'run-script') {
       return runPackageScript(args.slice(1), ctx, deps);
     }
@@ -337,6 +353,7 @@ function npmCommand(deps: NpmScriptCommandDeps, install: ShellCommand): ShellCom
  *  (no fake separate `i`/`add` commands) so the list stays honest. */
 const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
+  { usage: 'npm ci', summary: 'install exactly what package-lock.json records' },
   { usage: 'npm run <script>', summary: 'run a package.json script' },
   { usage: 'npm test', summary: 'run the "test" script' },
   { usage: 'npm start', summary: 'run the "start" script' },
@@ -404,10 +421,12 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
+  // npm: `ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = (await npmIgnoreScripts(deps.vfs, ctx)) ? {} : packageScripts;
   const scriptSteps = [
-    [`pre${scriptName}`, packageScripts[`pre${scriptName}`]],
+    [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
-    [`post${scriptName}`, packageScripts[`post${scriptName}`]],
+    [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
@@ -437,7 +456,7 @@ function quoteShellWord(value: string): string {
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -445,10 +464,15 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
+  // They turn off reports this npm never prints.
+  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
   return 'unknown';
 }
 
 export interface ParsedNpmInstallRequest {
+  /** `npm ci`: replay the lock, never resolve or save; npm ignores its positional arguments. */
+  readonly ci?: true;
+  readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -459,12 +483,24 @@ export type ParsedNpmInstallResult =
   | { readonly status: 'ready'; readonly request: ParsedNpmInstallRequest }
   | { readonly status: 'rejected'; readonly message: string };
 
-export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInstallResult {
+export function parseNpmInstallRequest(
+  specs: readonly string[],
+  command: NpmInstallCommand = 'install',
+): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
   let saveExact = false;
+  let ignoreScripts: boolean | undefined;
   const pkgSpecs: string[] = [];
-  for (const spec of specs) {
+  for (const [index, spec] of specs.entries()) {
+    const ignore = /^--(no-)?ignore-scripts(?:=(.*))?$/.exec(spec);
+    if (ignore) {
+      const value = ignore[2] ?? (isBooleanWord(specs[index + 1]) ? specs[index + 1] : undefined);
+      ignoreScripts = (value === undefined || npmBoolean(value)) !== (ignore[1] !== undefined);
+      continue;
+    }
+    // nopt: `--ignore-scripts false` is the flag's value, not a package.
+    if (isBooleanWord(spec) && /^--(?:no-)?ignore-scripts$/.test(specs[index - 1] ?? '')) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -495,19 +531,26 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      packageSpecs: pkgSpecs,
+      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(command === 'ci' ? { ci: true as const } : {}),
+      packageSpecs: command === 'ci' ? [] : pkgSpecs,
     },
   };
 }
 
+function isBooleanWord(value: string | undefined): boolean {
+  return value === 'true' || value === 'false';
+}
+
 async function runInstall(
+  command: NpmInstallCommand,
   specs: string[],
   ctx: CommandContext,
   deps: NpmShellCommandDeps,
   packages: PackageAcquisitionAuthority,
   onInitialInstall?: (clean: boolean) => void,
 ): Promise<number> {
-  const parsed = parseNpmInstallRequest(specs);
+  const parsed = parseNpmInstallRequest(specs, command);
   if (parsed.status === 'rejected') {
     ctx.stderr.write(parsed.message);
     return 1;
@@ -527,6 +570,7 @@ async function runInstall(
         };
       },
       argv: specs,
+      command,
       context: ctx,
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => reportInstallStampPromotion(ctx, result),
@@ -579,7 +623,8 @@ export async function executeNpmInstallOperation(
     if (execution === undefined)
       throw new Error('Install preparation requires its acquisition context');
     await deps.prepareInstall(ctx, {
-      fullInstall: pkgSpecs.length === 0,
+      // A preparation may drop the lock `npm ci` installs from; `npm ci` clears the tree itself.
+      fullInstall: pkgSpecs.length === 0 && !request.ci,
       sessionInstallActivity: execution.sessionInstallActivity,
       ...(execution.priorSessionSlug !== undefined
         ? { priorSessionSlug: execution.priorSessionSlug }
@@ -629,12 +674,14 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
+  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
     Object.keys(pkg.optionalDependencies).length === 0 &&
-    !hasRootLifecycleScript(pkg.scripts);
+    request.ci !== true &&
+    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
@@ -659,7 +706,10 @@ export async function executeNpmInstallOperation(
     : null;
 
   let intendedSave: string | undefined;
-  const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : 'all from package.json';
+  const requested =
+    pkgSpecs.length > 0
+      ? pkgSpecs.join(' ')
+      : `all from ${request.ci ? 'package-lock.json' : 'package.json'}`;
   ctx.stdout.write(`npm: installing ${requested}…\n`);
   const start = performance.now();
 
@@ -702,6 +752,8 @@ export async function executeNpmInstallOperation(
       cwd: ctx.cwd,
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(request.ci ? { frozenLockfile: true } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
@@ -730,7 +782,9 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
+          result.substitutedVersions?.[name] ??
+          result.lockfile.packages[`node_modules/${name}`]?.version ??
+          skipped?.version;
         if (!version && skipped !== null)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = installedSaveRange(range, version, request.saveExact);

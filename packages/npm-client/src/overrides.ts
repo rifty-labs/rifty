@@ -109,6 +109,31 @@ export function hasNpmAliasOverride(
   );
 }
 
+/** A recipe materializes the requested name itself; a plain baked redirect (bcrypt → bcryptjs)
+ * installs at it, as npm's alias form does. */
+function isPlainRedirect(
+  name: string,
+  override: ResolvedOverrideTarget | null,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): boolean {
+  return override?.source === 'baked' && builtinRecipeForTier(name, runtimeTier) === undefined;
+}
+
+export function isPlainBakedRedirect(
+  name: string,
+  parent: string | undefined,
+  opts: { readonly overrides?: OverrideMap; readonly runtimeTier?: ShadowRuntimeTier },
+): boolean {
+  const { override } = resolveEffectivePackageRequest(
+    name,
+    null,
+    parent,
+    opts.overrides,
+    opts.runtimeTier,
+  );
+  return isPlainRedirect(name, override, opts.runtimeTier);
+}
+
 export interface EffectivePackageRequest {
   readonly override: ResolvedOverrideTarget | null;
   readonly effectiveName: string;
@@ -142,7 +167,11 @@ export function resolveEffectivePackageRequest(
   const effectiveName = override?.name ?? alias?.name ?? name;
   const effectiveRange = override?.range ?? (spec === null ? alias?.range : spec) ?? range;
   const installName =
-    hasNpmAliasOverride(name, parent, userOverrides) || (!override && alias) ? name : effectiveName;
+    hasNpmAliasOverride(name, parent, userOverrides) ||
+    (!override && alias) ||
+    isPlainRedirect(name, override, runtimeTier)
+      ? name
+      : effectiveName;
   return {
     override,
     effectiveName,

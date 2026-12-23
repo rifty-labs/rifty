@@ -30,6 +30,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -47,7 +48,7 @@ import {
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import { chooseSource } from './installer-sources.ts';
+import { chooseSource, resolveSubstitutedVersions } from './installer-sources.ts';
 import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
 import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -101,6 +102,14 @@ export interface InstallOptions {
   signal?: AbortSignal;
   /** Named root requests to refresh; omitted keeps ordinary lockfile replay. */
   updateNames?: readonly string[];
+  /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
+  ignoreScripts?: boolean;
+  /**
+   * `npm ci`: the lock must exist and cover package.json (`EUSAGE`), `node_modules` is replaced
+   * whole, and the lock is not rewritten — except to record a substitution it does not carry,
+   * which a reopened project reads from the lock.
+   */
+  frozenLockfile?: boolean;
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -223,6 +232,9 @@ export interface InstallResult {
   skippedOptionalDependencies?: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
+  /** Named requests a baked substitute stands in for: the requested package's own version, which
+   * npm saves. */
+  substitutedVersions?: Readonly<Record<string, string>>;
   /** Retained for shape compat; always empty since M11 nests conflicts (ADR-0042). */
   conflicts: { name: string; firstVersion: string; secondVersion: string }[];
   /** Exact acquisition facts; ADR-0258. Never infer these from `source`. */
@@ -333,6 +345,13 @@ export async function install(
   );
 
   const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  if (opts.frozenLockfile === true && priorLockfile === null)
+    throw Object.assign(
+      new Error(
+        'The `npm ci` command can only install with an existing package-lock.json with lockfileVersion 3. Run `npm install` to generate a package-lock.json file, then try again.',
+      ),
+      { code: 'EUSAGE' as const, reason: 'missing-lock' as const },
+    );
   // Decode once at lockfile ingress; frozen owner-internal consumers receive
   // this plan rather than reparsing the same clone at every dependency edge.
   const priorShadowPlan = priorLockfile ? planShadowSubstitutionsFromLockfile(priorLockfile) : null;
@@ -355,6 +374,7 @@ export async function install(
   let eddyFallbackCause: Error | undefined;
   if (
     opts.resolverUrl &&
+    opts.frozenLockfile !== true &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -424,6 +444,11 @@ export async function install(
     }
     throw error;
   }
+  const substitutedVersions = await resolveSubstitutedVersions(
+    { ...dependencies, ...optionalDependencies },
+    rootName,
+    opts,
+  );
   throwIfAborted(opts.signal);
   const fullLockfileReplay =
     existingLockfile !== null &&
@@ -475,10 +500,13 @@ export async function install(
     shadowPlan,
     resolved.companionOnlyBinInstallPaths,
   );
+  // A fresh checkout's lock names launchers no install here has written: npm reifies an empty tree.
+  const hasInstalledTree =
+    opts.frozenLockfile !== true && (await opts.vfs.exists(joinPath(opts.cwd, 'node_modules')));
   const binClaims = preflightPackageBins(
     currentBinSources,
     lockfilePackageBinSources(
-      priorLockfile,
+      hasInstalledTree ? priorLockfile : null,
       priorShadowPlan,
       resolved.companionOnlyBinInstallPaths,
       currentBinSources,
@@ -499,6 +527,8 @@ export async function install(
   throwIfAborted(opts.signal);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
+    if (opts.frozenLockfile === true)
+      await opts.vfs.rm(joinPath(opts.cwd, 'node_modules'), { recursive: true, force: true });
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
     await materializeRegistryShadowSubstitutions(
       opts.vfs,
@@ -538,7 +568,8 @@ export async function install(
     );
   }
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
-  await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
+  if (opts.frozenLockfile !== true || plan.resolution() === 'metadata')
+    await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {
@@ -548,6 +579,7 @@ export async function install(
     ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
       ? {}
       : { skippedOptionalDependencies: resolved.skippedOptionalDependencies }),
+    ...(Object.keys(substitutedVersions).length === 0 ? {} : { substitutedVersions }),
     provenance: {
       resolution: plan.resolution(),
       packages: provenancePackages,
