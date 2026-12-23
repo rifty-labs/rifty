@@ -7,6 +7,7 @@ const cfg = 'export const flag: boolean = true;\n';
 
 /** The files a user runs with `node`, an `import` and a `require` of `.ts`, by package type. */
 export const typeScriptFiles: Readonly<Record<string, string>> = {
+  'package.json': '{}\n',
   'cfg.ts': cfg,
   'plain.ts': "const n: number = 1; console.log('plain', n);\n",
   'entry.ts':
