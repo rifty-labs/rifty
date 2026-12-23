@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/sr
 
 Measured 2026-12-07 on the isolate guest (`sandbox.exec(entry)`) vs `node <entry>` v24.16.0 over the
 same files; each is a pinned row of `packages/isolate-host/tests/esm-files-rows.ts` (owner this item)
-or of `require-esm.test.ts` (hook rows). The loader is shared (`packages/runtime-js/src/module-loader`),
+or of `require-esm.test.ts`. The loader is shared (`packages/runtime-js/src/module-loader`),
 so the browser hosts carry the same code path — by source, not measured there. Compat: modules.md
 "ES module resolution and shapes Node differs on".
 
@@ -32,11 +32,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
   `import.meta.resolve` (round 2): reverted.
   Per-URL identity: `runtime-js/esm-per-url-module-identity`.
-- a trailing slash: `import('./m.mjs/')` loads `m.mjs` (Node `ERR_UNSUPPORTED_DIR_IMPORT`),
-  `require('./c.js/')` loads `c.js` (Node `MODULE_NOT_FOUND`).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
-- `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
-  module._compile is not a function` (`require-esm.test.ts` hook rows).
 - `export default class{}` / anonymous function: `.name` of the class is `__default`; Node
   `default` (PR #1044 review, 2026-12-23, class measured).
 
@@ -55,6 +51,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
+- `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of

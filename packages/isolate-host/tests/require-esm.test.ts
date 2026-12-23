@@ -157,20 +157,6 @@ function pinRow(row: Row): Row {
       ),
     ];
   }
-  // The default `.js` hook given a plain object for an ES module file: Node calls its
-  // `_compile` (TypeError), rifty loads the file (`backlog/runtime-js/esm-loader-node-divergences`).
-  if (row[0] === 'hook') {
-    expect(row[2]).toEqual([
-      'TypeError',
-      'TypeError',
-      null,
-      'module._compile is not a function',
-      'TypeError: module._compile is not a function',
-      ['stack', 'message'],
-      'TypeError: module._compile is not a function',
-    ]);
-    return [row[0], row[1], 'loaded'];
-  }
   return row;
 }
 
