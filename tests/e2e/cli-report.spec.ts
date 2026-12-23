@@ -556,6 +556,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
     expect(terminalLineCompleted(once, once, line)).toBe(false);
     expect(terminalLineCompleted(once, `${once}${line}\r\n`, line)).toBe(false);
     expect(terminalLineCompleted(once, `${once}${line}\r\n1\r\n> `, line)).toBe(true);
+    expect(terminalLineCompleted(idle, `> echo 'ab' > f\r\n> `, "echo 'a\nb' > f")).toBe(true);
   });
 
   test('native oracle waits for inherited stdio pipes to close after direct-child exit', async ({

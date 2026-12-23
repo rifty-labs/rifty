@@ -280,17 +280,22 @@ export async function runTerminalLine(
 
 const PROMPT_AT_END = /(?:^|\n)>\s*$/u;
 
+/** `line` as the terminal shows it: `insertText` drops line breaks. */
+function echoOf(line: string): string {
+  return `> ${line.replaceAll('\n', '')}`;
+}
+
 /** Text after the last echo of `line`; null when the buffer holds none. */
 export function commandOutputAfterEcho(buffer: string, line: string): string | null {
   const normalized = buffer.replaceAll('\r\n', '\n');
-  const marker = `> ${line}`;
-  const start = normalized.lastIndexOf(marker);
+  const echo = echoOf(line);
+  const start = normalized.lastIndexOf(echo);
   if (start < 0) return null;
-  return normalized.slice(start + marker.length).replace(/^\n/u, '');
+  return normalized.slice(start + echo.length).replace(/^\n/u, '');
 }
 
 function echoCount(buffer: string, line: string): number {
-  return buffer.replaceAll('\r\n', '\n').split(`> ${line}\n`).length - 1;
+  return buffer.replaceAll('\r\n', '\n').split(`${echoOf(line)}\n`).length - 1;
 }
 
 /**
