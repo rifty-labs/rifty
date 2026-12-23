@@ -1,0 +1,224 @@
+/**
+ * A command's descriptors: what pipes, redirects and heredocs connect. One `Fd` object is one
+ * open file description — `2>&1` shares it, so the bytes keep the order they were written in.
+ */
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { VfsError, guardVfsMutations } from '@riftydev/vfs/internal';
+import { enc, readPath, resolve } from './commands/_shared.ts';
+import type { StdinReader, Writer } from './types.ts';
+
+export interface Fd {
+  readonly reader?: StdinReader;
+  readonly writer?: Writer;
+  /** The run's own terminal. */
+  readonly tty?: boolean;
+  /** A file open for writing: what was written must land before the next command starts. */
+  readonly sink?: FileSink;
+  /** A pipe's writing side: the background jobs that hold it. */
+  readonly held?: Promise<void>[];
+}
+export type Fds = ReadonlyMap<number, Fd>;
+
+export const toBytes = (chunk: string | Uint8Array): Uint8Array =>
+  // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
+  typeof chunk === 'string' ? enc.encode(chunk) : new Uint8Array(chunk);
+
+function concat(chunks: readonly Uint8Array[]): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!;
+  const out = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.byteLength, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/** Bytes read from `load` at the first read, then in the reader's lengths. */
+function lazyReader(load: () => Uint8Array): StdinReader {
+  let rest: Uint8Array | undefined;
+  return {
+    async read(_signal, length) {
+      rest ??= load();
+      if (rest.byteLength === 0) return null;
+      const chunk = length === undefined ? rest : rest.subarray(0, length);
+      rest = rest.subarray(chunk.byteLength);
+      return chunk;
+    },
+  };
+}
+
+export const textFd = (text: string): Fd => ({ reader: lazyReader(() => enc.encode(text)) });
+/** `/dev/null`; also a descriptor nothing is connected to, which Node opens there at its start. */
+export const NULL_FD: Fd = { reader: lazyReader(() => new Uint8Array(0)), writer: { write() {} } };
+export const writerOf = (fds: Fds, fd: number): Writer => fds.get(fd)?.writer ?? NULL_FD.writer!;
+
+/** A pipe: its bytes are read once the writing side ended. */
+export function pipe(): { readonly input: Fd; readonly output: Fd; bytes(): Uint8Array } {
+  const chunks: Uint8Array[] = [];
+  const bytes = (): Uint8Array => concat(chunks);
+  return {
+    input: { reader: lazyReader(bytes) },
+    output: { writer: { write: (chunk) => void chunks.push(toBytes(chunk)) }, held: [] },
+    bytes,
+  };
+}
+
+/** Where a redirect's file is opened. */
+export interface FileAccess {
+  readonly fs: FsSync;
+  readonly guard?: VfsMutationGuard;
+  readonly cwd: string;
+}
+
+/**
+ * A file open for writing. Writes go to the store as they come; behind a host guard those that
+ * arrive while it holds one go together. A failure surfaces at `settle`, once.
+ */
+class FileSink implements Writer {
+  private queue: Uint8Array[] = [];
+  private draining: Promise<void> | undefined;
+  private failure: { readonly error: unknown } | undefined;
+  private failed = false;
+  constructor(
+    private readonly at: FileAccess,
+    private readonly path: string,
+    readonly target: string,
+    /** The next write's offset; `null` appends (`O_APPEND`). */
+    private position: number | null,
+  ) {}
+
+  write(chunk: string | Uint8Array): void {
+    if (this.failed) return;
+    this.queue.push(toBytes(chunk));
+    if (this.draining === undefined) this.drain();
+  }
+
+  private drain(): void {
+    try {
+      while (this.queue.length > 0) {
+        const { guard } = this.at;
+        const done = guardVfsMutations(guard, [{ kind: 'write', path: this.path }], () =>
+          this.put(concat(this.queue.splice(0))),
+        );
+        if (!(done instanceof Promise)) continue;
+        this.draining = done.then(
+          () => {
+            this.draining = undefined;
+            this.drain();
+          },
+          (error: unknown) => this.fail(error),
+        );
+        return;
+      }
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  private put(bytes: Uint8Array): void {
+    try {
+      this.at.fs.writeFileRangeSync(this.path, bytes, this.position);
+    } catch (error) {
+      // Unlinked while open: the bytes go to a file no name reaches.
+      if (!(error instanceof VfsError) || error.code !== 'ENOENT') throw error;
+    }
+    if (this.position !== null) this.position += bytes.byteLength;
+  }
+
+  private fail(error: unknown): void {
+    this.draining = undefined;
+    this.queue = [];
+    this.failed = true;
+    this.failure = { error };
+  }
+
+  /** Every byte written so far is in the store; rejects with the write that failed. */
+  async settle(): Promise<void> {
+    while (this.draining !== undefined) await this.draining;
+    const { failure } = this;
+    this.failure = undefined;
+    if (failure !== undefined) throw failure.error;
+  }
+}
+export type { FileSink };
+
+/** `> target` / `>> target`: the file exists, truncated or not, before the command starts. */
+export async function openOutput(at: FileAccess, target: string, append: boolean): Promise<Fd> {
+  const path = resolve(at.cwd, target);
+  const existing = (): boolean => {
+    const stat = append ? at.fs.statSyncOrNull(path) : null;
+    if (stat?.isDirectory) throw new VfsError('EISDIR', path);
+    return stat !== null;
+  };
+  // Opening a file to append changes nothing.
+  if (!existing())
+    await guardVfsMutations(at.guard, [{ kind: 'write', path }], () => {
+      if (!existing()) at.fs.writeFileSync(path, new Uint8Array(0));
+    });
+  const sink = new FileSink(at, path, target, append ? null : 0);
+  return { writer: sink, sink };
+}
+
+/** `< target`: read at the command's first read, so `cat < f > f` reads what `>` left. */
+export function openInput(at: FileAccess, target: string): Fd {
+  const path = readPath(at.cwd, target);
+  // Loud here where bash fails the first read: the same words and status.
+  if (at.fs.statSync(path).isDirectory) throw new VfsError('EISDIR', path);
+  return { reader: lazyReader(() => at.fs.readFileBytesSync(path)) };
+}
+
+/** The descriptor `/dev/null`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` or `/dev/fd/N` names. */
+export function deviceFd(path: string, fds: Fds): Fd | undefined {
+  if (path === '/dev/null') return NULL_FD;
+  const fd = /^\/dev\/(?:(stdin|stdout|stderr)|fd\/(\d+))$/u.exec(path);
+  if (fd === null) return undefined;
+  const number = fd[1] ? ['stdin', 'stdout', 'stderr'].indexOf(fd[1]) : Number(fd[2]);
+  const found = fds.get(number);
+  if (found === undefined) throw new VfsError('ENOENT', path);
+  return found;
+}
+
+export type OutputStream = 'stdout' | 'stderr';
+
+/** The run's own fd 1 and 2: bytes out as written, text for the host's display and the result. */
+export class Display {
+  stdout = '';
+  stderr = '';
+  private readonly taps = {
+    stdout: new TextDecoder('utf-8', { ignoreBOM: true }),
+    stderr: new TextDecoder('utf-8', { ignoreBOM: true }),
+  };
+  private lastStart: OutputStream = 'stderr';
+  constructor(
+    private readonly hooks: {
+      readonly onChunk?: (chunk: string, stream: OutputStream) => void;
+      readonly onOutput?: (bytes: Uint8Array, stream: OutputStream) => void;
+    },
+  ) {}
+
+  writer(stream: OutputStream): Writer {
+    return { write: (chunk) => this.write(chunk, stream) };
+  }
+
+  write(chunk: string | Uint8Array, stream: OutputStream): void {
+    const bytes = toBytes(chunk);
+    // If both decoders hold a partial character, flush the earlier lead byte first.
+    // A continuation-only write can't change which character started last.
+    if (bytes.some((byte) => (byte & 0xc0) !== 0x80)) this.lastStart = stream;
+    this.show(this.taps[stream].decode(bytes, { stream: true }), stream);
+    this.hooks.onOutput?.(bytes, stream);
+  }
+
+  /** The run ended: a partial character is what it is. */
+  flush(): void {
+    const first = this.lastStart === 'stdout' ? 'stderr' : 'stdout';
+    this.show(this.taps[first].decode(), first);
+    this.show(this.taps[this.lastStart].decode(), this.lastStart);
+  }
+
+  private show(text: string, stream: OutputStream): void {
+    if (text) this.hooks.onChunk?.(text, stream);
+    this[stream] += text;
+  }
+}

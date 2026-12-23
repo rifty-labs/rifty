@@ -45,31 +45,33 @@ async function waitForListeningPort(port: number, timeoutMs: number): Promise<vo
   }
 }
 
+export type DevServerLog = (chunk: string, stream: 'stdout' | 'stderr') => void;
+
 async function bootNodeServer(
   cfg: NodeServerPackageConfig,
   loader: Loader,
-  log: (chunk: string) => void,
+  log: DevServerLog,
 ): Promise<void> {
-  const termWriter = {
+  const writer = (stream: 'stdout' | 'stderr') => ({
     write(chunk: string): boolean {
-      log(chunk);
+      log(chunk, stream);
       return true;
     },
-  };
-  (globalThis as { console: unknown }).console = new Console(termWriter, termWriter);
+  });
+  (globalThis as { console: unknown }).console = new Console(writer('stdout'), writer('stderr'));
 
   // `cfg` carries guest paths (ADR-0531): the entry as `pwd`/diagnostics name it.
-  log(`[workbench/worker] starting server ${cfg.entryPath} on port ${cfg.port}…\n`);
+  log(`[workbench/worker] starting server ${cfg.entryPath} on port ${cfg.port}…\n`, 'stdout');
   await loader.import(cfg.entryPath, `${cfg.root}/__entry__.mjs`);
   await waitForListeningPort(cfg.port, 10_000);
-  log(`[workbench/worker] server is listening on internal port ${cfg.port}\n`);
+  log(`[workbench/worker] server is listening on internal port ${cfg.port}\n`, 'stdout');
 }
 
 export async function bootDevServer(opts: {
   readonly cfg: NodeServerPackageConfig;
   readonly previewScope?: string;
   readonly publishSnapshot: () => void;
-  readonly log: (chunk: string) => void;
+  readonly log: DevServerLog;
 }): Promise<DevServerHandle> {
   const { cfg, publishSnapshot, log } = opts;
   const { root, port } = cfg;
@@ -115,7 +117,7 @@ export async function bootDevServer(opts: {
     async (request) => dispatchToPort(port, request),
     opts.previewScope === undefined ? {} : { scope: opts.previewScope },
   );
-  log('[workbench/worker] preview bridge ready\n');
+  log('[workbench/worker] preview bridge ready\n', 'stdout');
 
   return {
     port,

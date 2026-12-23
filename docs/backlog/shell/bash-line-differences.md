@@ -1,0 +1,48 @@
+---
+area: shell
+status: draft
+title: "Typed lines: known differences from bash"
+created: 2026-12-23
+why: "a typed line runs as bash's (ADR-0618 tree); these readings inside what it accepts still differ, declared rather than silent"
+sources: [packages/shell/fixtures/bash/command-lines-bash-5.json, packages/shell/tests/_bash-fixture.ts, docs/public/compat/shell.md]
+code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/src/script-syntax.ts]
+---
+
+## Differences (probe = fixture row, rifty's reading in `DIFFERS`)
+
+- **A write to a closed fd** (`echo ok >&-`): bash's `write error`, 1; rifty drops it, 0. `differs-write-to-closed`.
+- **An open redirect follows its path, not the file**: `{ echo a; mv out old; echo b; } > out` puts
+  `b` into a new `out`. `differs-moved-while-open`.
+- **Words of a redirect expand on the command's own fds**, not on the redirects before them
+  (`2>err <<< "$(echo warn >&2)"`). `differs-redirect-word-stderr`.
+- **A redirect alone**: the status of a substitution in its word is dropped (`> $(…; false)` → 0).
+  `differs-redirect-word-status`.
+- **A quoted here-document delimiter holding `$`** (`<<"$E"`) never closes the body; the warning
+  names it. `differs-delimiter-dollar`.
+- **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
+  `differs-spaced-subscript`.
+- **`cd -`**: a directory named `-`. `differs-cd-dash`. `cd ""` stays put, 0, as bash 5.2; 5.3: `null directory`.
+- **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
+- **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
+  `differs-dev-stdout-reopens`.
+- **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
+  `differs-glob-after-substitution`.
+- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
+  empty; `~+` and `~user` stay text. `differs-shell-variables`.
+- **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
+  `differs-job-stdin`.
+- **`$(…)` drops NUL bytes** without bash's warning.
+- **`cmd >> f 2>> f`** (two opens of one file) where the host guards writes asynchronously: each
+  stream keeps its order, the two may interleave otherwise. `2>&1` keeps one order.
+- **`X=$(false) < f`** keeps status 1 (bash 0).
+- **A line refused at its first Enter** takes no here-document body: the lines after are commands, as
+  after bash's own syntax error.
+- **`$[1+2]`**, bash's old arithmetic, stays text. `differs-legacy-arithmetic`.
+- **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
+- **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
+  `differs-bang-compound-redirect`.
+- **`((a); b)` and `$((a) | b)`** are read as arithmetic and refused (`shell.arithmetic`).
+- **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
+  program does not get it either. `sh-line-exit.test.ts` «declared differences».
+- **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`
+  seeks back). Kill: commands read incrementally (`shell/buffered-stdin-ignores-read-length`).
