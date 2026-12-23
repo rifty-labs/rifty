@@ -39,3 +39,8 @@ Node v24.16.0): `require.cache[__dirname + '/x.mjs'] = { exports: 'synthetic' };
 — Node `synthetic`; rifty (base `7e50610dc` and HEAD) the ES module namespace. Same for `x.js` under
 `"type": "module"` and an extensionless ESM file; a `require.resolve` first masks it (the canonical
 path then takes the cache check in `makeRequire`).
+
+A module that deletes itself from `require.cache` while loading and then `import()`s its own file
+(Node v24.16.0): `delete require.cache[__filename]; exports.p = import('./self.cjs')` — Node runs the
+file again and gives the second run's exports; rifty the first run's. `require` in the same place runs
+it again.
