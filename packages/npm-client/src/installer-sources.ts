@@ -43,8 +43,9 @@ import {
   resolveEffectivePackageRequest,
   userOverrideSpec,
 } from './overrides.ts';
-import type { Packument, VersionManifest } from './registry.ts';
+import type { Packument } from './registry.ts';
 import { matchesRange, pickBestVersion } from './semver.ts';
+import { manifestIntegrity } from './tarball-integrity.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -781,20 +782,4 @@ export async function loadSubstitutedPackuments(
       throw new Error(`Invalid package manifest ${trigger.name}@${version}: no dist.tarball field`);
     opts.packumentCache.set(trigger.name, packument);
   }
-}
-
-/**
- * npm metadata's SHA-1 shasum is an acquisition proof when SRI is absent. pacote
- * (`registry.js`) selects `dist.integrity ? … : dist.shasum ? … : null` by truthiness:
- * an empty/null SRI never disarms a declared shasum, an empty shasum declares nothing.
- */
-function manifestIntegrity(manifest: VersionManifest, name: string): string | undefined {
-  if (manifest.dist.integrity) return manifest.dist.integrity;
-  const shasum = manifest.dist.shasum;
-  if (!shasum) return undefined;
-  if (typeof shasum !== 'string' || !/^[a-f\d]{40}$/i.test(shasum)) {
-    throw new TypeError(`Invalid SHA-1 shasum for ${name}@${manifest.version}`);
-  }
-  const bytes = Uint8Array.from(shasum.match(/../g)!, (pair) => Number.parseInt(pair, 16));
-  return `sha1-${btoa(String.fromCharCode(...bytes))}`;
 }
