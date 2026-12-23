@@ -23,6 +23,7 @@ import {
   createNodeInternals,
   hostSideInspect,
 } from '../../io/src/internals/bindings.ts';
+import { proxyIdentity } from '../../io/src/util/proxy-identity.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
 import {
   readActiveNodeProcessBootstrap,
@@ -48,10 +49,10 @@ interface Events {
 }
 
 ensureRuntimeJsBuiltinsRegistered();
+// As a guest realm has it: inspect reads a Proxy's target, no trap.
+proxyIdentity();
 const ReflectApply = Reflect.apply;
-const { getOwnPropertyDescriptor: Gopd, getPrototypeOf: Gpo } = Object;
 const Str = String;
-const HasInstance = Function.prototype[Symbol.hasInstance];
 const events = (set: Set) => set.load('events') as Events;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const message = (f: () => unknown): string => {
@@ -505,14 +506,14 @@ const EXPECTED: Readonly<Record<string, string>> = {
   "registry: a system error's path is a realm Buffer, its code the realm util's":
     'p Buffer true; guest -2',
   'internal/util/inspect: a message by rifty’s format and inspect captured at bind':
-    'The { a: 1 } method is not implemented; throws The "listener" argument must be of type function. Received type symbol (Symbol(s)); throws The "listener" argument must be of type function. Received [Object: null prototype]; true',
+    'The { a: 1 } method is not implemented; throws The "listener" argument must be of type function. Received type symbol (Symbol(s)); throws The "listener" argument must be of type function. Received [Object: null prototype] {}; true',
   'internal/util/types: the validators’ brands': 'no throw; no throw; throws T; throws T',
   "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":
     'realm kIsNodeError true',
   'util: inspect captured at bind, not the public slot':
     'throws Unhandled error. ({ a: 1 }); throws Unhandled error. ({ a: 1 })',
   'util: inspect(emitter, { depth: -1 }) by Node’s constructor-name rule':
-    '[Named] named [EventEmitter] anonymous [Named] own constructor [Named] own accessor [EventEmitter] hasInstance false [Object: null prototype] null prototype [Object <Complex prototype>] complex prototype [Object] throwing trap [Named] no keys read 0 [EventEmitter] getPrototypeOf [Named] getOwnPropertyDescriptor [Named] String [Named] Reflect.get',
+    '[Named] named [EventEmitter] anonymous [Named] own constructor [Named] own accessor [EventEmitter] hasInstance false [Object: null prototype] null prototype [Object <Complex prototype>] complex prototype [Named] throwing trap [Named] no keys read 0 [EventEmitter] getPrototypeOf [Named] getOwnPropertyDescriptor [Named] String [Named] Reflect.get',
 };
 
 /** The process forwards' mutants: each changes one thing the real forward does per call. */
