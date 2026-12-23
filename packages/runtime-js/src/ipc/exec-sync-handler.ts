@@ -12,6 +12,7 @@ import {
   type SyncRpcDispatcher,
   type SyncRpcHandler,
   type WorkerProcessHandle,
+  globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
 import { borrowWorkerInput } from '@riftydev/kernel/internal';
@@ -26,7 +27,7 @@ import {
   startHostProcess,
 } from '../builtins/child_process-commands.ts';
 import { machineProgram, nodeAnswer } from '../builtins/child_process-machine.ts';
-import type { ChildTerminal } from '../builtins/child_process-terminal.ts';
+import { type ChildTerminal, bindChildTerminal } from '../builtins/child_process-terminal.ts';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
@@ -117,6 +118,7 @@ async function start(
       { read: async (signal, length) => (await stdio.stdin?.read(signal, length)) ?? null },
       () => {},
     );
+    if (terminal) bindChildTerminal(handle, terminal);
     handle.stdout().on('data', (chunk) => stdio.stdout.write(chunk as Uint8Array));
     handle.stderr().on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     return { handle, ended: ended(handle) };
@@ -290,7 +292,10 @@ class SyncChild {
           stdout: { write: (chunk) => this.#output(1, chunk) },
           stderr: { write: (chunk) => this.#output(2, chunk) },
         },
-        terminal && { bootstrap: terminal },
+        terminal && {
+          bootstrap: terminal,
+          onResize: (listener) => globalProcessManager.watchCallerSize(caller, listener),
+        },
       );
       this.#handle = child.handle;
       // Too much output already, before the start came back.

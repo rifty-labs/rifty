@@ -3,26 +3,13 @@
 import type { SignalName } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
-import type {
-  ProcessHandle,
-  ProcessListeningControl,
-  WorkerProcessHandle,
-} from './process-handle.ts';
+import type { ProcessHandle, ProcessListeningControl } from './process-handle.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
-import type { WorkerStdioOutputReceiver } from './worker-stdio-drain.ts';
-
-export interface PhysicalStdio {
-  readonly context: SyncRpcCallerContext;
-  readonly entry: SpawnWorkerSpec['entry'];
-  readonly receiver: WorkerStdioOutputReceiver;
-  readonly revokeInheritedInput?: () => void;
-  project(stream: 'stdout' | 'stderr', bytes: Uint8Array): void;
-  child?: WorkerProcessHandle;
-  size?: readonly [number, number];
-}
 
 export interface ProcessRecord {
-  stdio?: PhysicalStdio;
+  /** A Worker's terminal size since its start, and the child it waits for, blocked on its ring. */
+  terminalSize?: readonly [cols: number, rows: number];
+  onResize?(cols: number, rows: number): void;
   readonly pid: number;
   readonly ppid: number;
   readonly treeParentPid: number;
@@ -54,12 +41,6 @@ export interface ProcessRecord {
   peerFail(error: Error): boolean;
 }
 
-/** A borrowed read must stop taking bytes as soon as its caller can no longer resume. */
-export function fenceWorker(record: ProcessRecord): void {
-  record.terminationRequested = true;
-  record.stdio?.revokeInheritedInput?.();
-}
-
 export interface ProcessFederationLease {
   readonly pid: number;
   commit(): void;
@@ -79,7 +60,6 @@ export function throwCollectedErrors(label: string, errors: readonly unknown[]):
 export interface WorkerProcessTable {
   admit(record: ProcessRecord): void;
   isLive(record: ProcessRecord): boolean;
-  callerRecord(caller: SyncRpcCallerContext): ProcessRecord | undefined;
   realmEnding(): boolean;
   killRecordTree(record: ProcessRecord, signal: string): boolean;
   signalRecord(record: ProcessRecord, signal: SignalName): boolean;
@@ -89,13 +69,6 @@ export interface WorkerProcessTable {
   retire(record: ProcessRecord, emitters: EventEmitter[]): boolean;
   finalize(record: ProcessRecord, handle: ProcessHandle, emitters: EventEmitter[]): void;
   finishSettlement(record: ProcessRecord, errors: unknown[], publish: () => void): void;
-  startWorker(
-    command: string,
-    spec: SpawnWorkerSpec,
-    ppid: number,
-    options: { readonly federated: boolean },
-    inherited: PhysicalStdio,
-  ): WorkerProcessHandle;
 }
 
 /** A child the table admitted: its identity is settled, its realm not started. */
@@ -109,5 +82,4 @@ export interface WorkerProcessLaunch {
   readonly published: boolean;
   readonly hostOwned: boolean;
   readonly federation: ProcessFederationLease | null;
-  readonly inherited?: PhysicalStdio;
 }

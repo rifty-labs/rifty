@@ -15,7 +15,6 @@ export function registerWorkerInput(
   dispatcher: SyncRpcDispatcher,
   context: SyncRpcCallerContext,
   notify: () => void,
-  from?: SyncRpcCallerContext,
 ): InputBinding {
   if (!installed.has(dispatcher)) {
     dispatcher.register(METHOD, (payload, caller) => {
@@ -44,13 +43,11 @@ export function registerWorkerInput(
     });
     installed.add(dispatcher);
   }
-  const input = from ? inputs.get(from)?.input : new WorkerInput(notify);
-  if (!input) throw Object.assign(new Error('worker stdin: closed lender'), { code: 'EBADF' });
-  const close = from ? input.lend(notify) : () => input.close();
+  const input = new WorkerInput(notify);
   const binding = {
     input,
     dispose() {
-      if (inputs.delete(context)) close();
+      if (inputs.delete(context)) input.close();
     },
   };
   inputs.set(context, binding);
@@ -61,15 +58,13 @@ export function registerWorkerInput(
  * fd 0 of a caller blocked on its ring, for the child it waits for: read on the child's demand, the
  * rest stays. `null`: the caller closed it.
  */
-export function borrowWorkerInput(
-  caller: SyncRpcCallerContext,
-): {
+export function borrowWorkerInput(caller: SyncRpcCallerContext): {
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
   release(): void;
 } | null {
   const input = inputs.get(caller)?.input;
   if (input === undefined) return null;
-  const release = input.lend(() => {});
+  const release = input.lend();
   return {
     release,
     async read(signal, length) {

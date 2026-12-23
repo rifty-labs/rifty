@@ -16,7 +16,6 @@ const LOAD_TIME_CONSTANTS = 100;
 
 /** Sources only a realm with SharedArrayBuffer runs. */
 const SAB_ONLY = [
-  'kernel/src/inherited-worker.ts',
   'kernel/src/ipc/sab-ring.ts',
   'kernel/src/ipc/sync-client.ts',
   'kernel/src/ipc/sync-dispatch.ts',

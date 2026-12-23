@@ -57,11 +57,10 @@ async function stamps(): Promise<Record<string, boolean>> {
     threadIdentity: { pid: program.pid, ppid: 1 },
   });
   const threadInit = inits.at(-1)?.spec as WorkerSpawnSpec;
-  // `spawnSync`: the program's own sync request asks this realm for an inherited child.
+  // `spawnSync`: the program's own sync request has this realm start the child.
   getKernelDispatcher().register('test.spawnSync', async (_payload, caller) => {
     if (!caller) throw new Error('no caller');
-    const child = await manager.spawnInheritedWorker(caller, 'node', async () => spec('sync'));
-    return child.pid;
+    return manager.spawnWorker('node', spec('sync'), caller.callerPid).pid;
   });
   const ring = SabRing.attach(programInit.syncRing, programInit.payloadCapacity);
   ring.writeRequest(encodeRequest({ method: 'test.spawnSync', payload: null }));

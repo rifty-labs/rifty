@@ -24,10 +24,7 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import {
-  installInheritedNodeSpawn,
-  installOwnerSyncRuntimeHandlers,
-} from '../glue/owner-sync-runtime-handlers.ts';
+import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -478,7 +475,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     'twin.catalogue',
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
-  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
     activeProject: () =>
       activeProjectRoot === null || activeProjectVfs === null

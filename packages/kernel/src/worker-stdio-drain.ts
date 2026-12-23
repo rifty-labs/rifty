@@ -31,7 +31,6 @@ export interface WorkerStdioOutputReceiverEvents {
 }
 
 export interface WorkerStdioOutputReceiver {
-  committedPrefix(): Promise<void>;
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
   cut(targets: unknown): void;
@@ -478,16 +477,12 @@ export function bindWorkerStdioOutputReceiver(
   let lastWitness: WorkerStdioOutputName | null = null;
   let witnessTotal = 0;
   let nextOrder = 0;
-  // One outstanding request on this Worker's ring. A blocked writer has no active admission.
-  let prefix: { end: number; resolve(): void; reject(error: Error): void } | undefined;
   let projecting = false;
   let controlSealSeen = false;
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
   const clearBuffered = (): void => {
-    prefix?.reject(new Error('Worker output closed before inherited spawn'));
-    prefix = undefined;
     raw.stdout.length = 0;
     raw.stderr.length = 0;
     witnesses.length = 0;
@@ -536,10 +531,6 @@ export function bindWorkerStdioOutputReceiver(
         paired[stream] = streamOrder + 1;
         nextOrder++;
         events.onChunk(stream, bytes);
-        if (prefix && nextOrder >= prefix.end) {
-          prefix.resolve();
-          prefix = undefined;
-        }
       }
     } finally {
       projecting = false;
@@ -593,16 +584,6 @@ export function bindWorkerStdioOutputReceiver(
   }
 
   return {
-    async committedPrefix() {
-      if (phase !== 'open' || prefix)
-        throw new Error('Worker output unavailable for inherited spawn');
-      const { stdout, stderr } = snapshotTargets(stateAccess(state));
-      const end = stdout + stderr;
-      if (nextOrder >= end) return;
-      return new Promise<void>((resolve, reject) => {
-        prefix = { end, resolve, reject };
-      });
-    },
     acceptOrderFrame(frame) {
       if (phase === 'failed' || phase === 'abandoned') return;
       let witness: WorkerStdioOrderFrame;
