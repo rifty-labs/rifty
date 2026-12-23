@@ -239,6 +239,11 @@ export const httpMatrix = {
       '⚠️',
       'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
     ],
+    [
+      '`net.get`/`setDefaultAutoSelectFamily`, `…AttemptTimeout`',
+      '⚠️',
+      "Node's defaults, checks and read-back (playwright sets the timeout at load). They steer nothing: the browser picks the address family. Parity `net/auto-select-family-default`",
+    ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
   ],
