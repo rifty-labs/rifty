@@ -21,6 +21,7 @@ import {
   deferTick,
   getDefaultHighWaterMark,
   loadBuiltin,
+  primordials,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
@@ -425,17 +426,14 @@ function defineServer(): ServerConstructor {
     return this;
   };
 
-  const asyncDispose = (Symbol as { asyncDispose?: symbol }).asyncDispose;
-  if (asyncDispose) {
-    Object.assign(proto, {
-      async [asyncDispose](this: Server): Promise<void> {
-        if (!this._handle) return;
-        await new Promise<void>((resolve, reject) => {
-          this.close((err) => (err ? reject(err) : resolve()));
-        });
-      },
-    });
-  }
+  Object.assign(proto, {
+    async [primordials.SymbolAsyncDispose](this: Server): Promise<void> {
+      if (!this._handle) return;
+      await new Promise<void>((resolve, reject) => {
+        this.close((err) => (err ? reject(err) : resolve()));
+      });
+    },
+  });
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
     const socket = new HttpFramedSocket(true, this);
