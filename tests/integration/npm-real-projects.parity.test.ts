@@ -172,6 +172,8 @@ const PUBLISHED: readonly Published[] = [
     dependencies: { 'napi-wasm': '^1.0.1' },
     bundleDependencies: ['napi-wasm'],
   } as Published,
+  { name: 'uses-css', version: '1.0.0', dependencies: { lightningcss: '1.33.0' } },
+  { name: 'uses-css-wasm', version: '1.0.0', dependencies: { 'lightningcss-wasm': '1.32.0' } },
   { name: 'tries-css', version: '1.0.0', optionalDependencies: { lightningcss: '1.33.1' } },
   { name: '@rollup/wasm-node', version: '4.71.1', bin: { rollup: 'dist/bin/rollup' } },
 ];
@@ -1666,3 +1668,37 @@ it.each([
     }
   },
 );
+
+it.each(['', ' -D'])(
+  'lightningcss added after its substitute keeps the lock usable:%s',
+  async (flag) => {
+    const files = { 'package.json': manifest({}) };
+    const adds = ['lightningcss-wasm@1.32.0', 'lightningcss@1.32.0', 'plain@1.0.0'];
+    const line = [
+      ...adds.map((name) => `npm install${flag} ${name}`),
+      'npm install',
+      'npm ci',
+    ].join(' && ');
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect(real.ok, real.output).toBe(true);
+    expect(ours.ok, ours.output).toBe(true);
+    const twin = Object.entries(JSON.parse(real.lock as string).packages).filter(([path]) =>
+      path.startsWith('node_modules/lightningcss-wasm'),
+    );
+    expect(twin).toHaveLength(2);
+    expect(JSON.parse(ours.lock as string).packages).toMatchObject(Object.fromEntries(twin));
+  },
+);
+
+it('two versions of a substitute, one asked for by name, replay from the lock rifty wrote', async () => {
+  const dependencies = { 'uses-css': '1.0.0', 'uses-css-wasm': '1.0.0' };
+  const packageJson = manifest({ dependencies });
+  const theirs = await npm({ 'package.json': packageJson }, 'npm install --package-lock-only');
+  const files = { 'package.json': packageJson, 'package-lock.json': theirs.lock as string };
+  const line = 'npm install && npm install && npm ci';
+  const ours = await rifty(files, line, {}, undefined, 'coi');
+  expect(ours.ok, ours.output).toBe(true);
+  // TODO(backlog: npm-client/lock-differs-from-npm-after-a-change) — the version by name is nested.
+  const real = await npm({ ...files, 'package-lock.json': ours.lock as string }, 'npm ci');
+  expect(real.ok, real.output).toBe(true);
+});

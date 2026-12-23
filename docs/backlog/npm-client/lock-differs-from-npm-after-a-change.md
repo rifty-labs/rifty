@@ -26,6 +26,7 @@ and changes package.json. A lock that matches package.json stays as npm wrote it
 | `@tailwindcss/postcss` 4.3.3 → 4.3.5 | no new `oxide-*`; bundled `@emnapi/*` keep the old versions | `Missing: @tailwindcss/oxide-android-arm64@4.3.5` |
 | `jsonwebtoken@9.0.2`, `semver` 6.3.1 → latest | the nested `semver@7.8.6` stays, npm drops it | passes |
 | `tsconfck@3.1.6`, `typescript` 5.9.3 → 6.0.3 | 5.9.3 goes under `tsconfck`, npm keeps none | passes |
+| npm's lock, no change: `a` needs `lightningcss@1.33.0`, `b` needs `lightningcss-wasm@1.32.0` | 1.33.0 of the substitute takes the root, `b`'s 1.32.0 is recorded under `b` | passes |
 | no lock, `lightningcss@1.32.0` | no `lightningcss-*` | passes; `require('lightningcss')` throws `MODULE_NOT_FOUND` |
 
 The same cause without a lock: `x` needs `y@^1.0.0`, the project pins `y@1.0.0`, and `y@1.1.0`
@@ -34,6 +35,11 @@ resolves the newest one and the install fails, naming `y@1.1.0`. Loud, nothing i
 
 A package that bundles others (`@tailwindcss/oxide-wasm32-wasi`) also gets them installed from the
 registry: extra copies, in `rifty.packages`.
+
+Beside a substituted package its substitute asked for by name installs as the substitute does: `sass`
+with `sass-embedded` has no `@parcel/watcher` (optional; its native parts do not run here). Where the
+substitute is required and the recipe refuses it for a package only an optional dependency needs, one
+order of package.json fails with the recipe's name and the other installs with a warning.
 
 Direction, decided 2026-12-23: npm's Arborist calculates the tree before any download, with the lock
 as input; that replaces the walk's placement, so no row is patched there. See

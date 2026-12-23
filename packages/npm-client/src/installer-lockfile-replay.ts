@@ -148,8 +148,16 @@ export function updateSourceLockfile(
         !sameStringRecord(before.optionalDependencies, entry.optionalDependencies)
       )
         own[path] = entry;
-      // rifty's entry of a twin has no `bin`; asked for by its own name it is npm's package.
-      else if (!covered && !before.bin && entry.bin) packages[path] = { ...before, bin: entry.bin };
+      // What rifty's own entry of a twin lacks once it is npm's package.
+      else if (
+        !covered &&
+        ((entry.bin && !before.bin) || (entry.bundleDependencies && !before.bundleDependencies))
+      )
+        packages[path] = {
+          bin: entry.bin,
+          bundleDependencies: entry.bundleDependencies,
+          ...before,
+        };
       continue;
     }
     if (manifest && entry.riftyShadowRecipe) {
@@ -157,19 +165,16 @@ export function updateSourceLockfile(
       packages[path] = withNpmFacts(npmEntry(packageName, manifest), manifest);
       continue;
     }
-    packages[path] = withNpmFacts(
-      entry,
-      manifest ??
-        // A package that only moved keeps what was recorded of it.
-        (Object.values(recorded).find(({ resolved }) => resolved && resolved === entry.resolved) as
-          | Partial<VersionManifest>
-          | undefined),
+    // A package that only moved, or was a substitute, keeps what was recorded of it.
+    const from = Object.keys(recorded).find(
+      (at) => recorded[at]!.resolved && recorded[at]!.resolved === entry.resolved,
     );
-    // A substitute the project now asks for itself brings the bundled packages rifty recorded.
-    if (before || !recorded[path] || !samePackage(recorded[path], entry)) continue;
-    for (const name of packages[path].bundleDependencies ?? []) {
-      const nested = `${path}/node_modules/${name}`;
-      if (recorded[nested]?.inBundle) packages[nested] = recorded[nested];
+    const facts =
+      manifest ?? (from === undefined ? undefined : (recorded[from] as Partial<VersionManifest>));
+    packages[path] = withNpmFacts(entry, facts);
+    for (const name of facts?.bundleDependencies ?? []) {
+      const bundled = recorded[`${from}/node_modules/${name}`];
+      if (bundled?.inBundle) packages[`${path}/node_modules/${name}`] = bundled;
     }
   }
   const lockfile = { ...source, packages };
