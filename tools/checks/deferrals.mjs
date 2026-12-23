@@ -46,7 +46,7 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/util/async-context.ts',
-    4,
+    5,
     'The guest’s own `queueMicrotask`, wrapped to keep its frame; no call of rifty’s',
   ],
   [

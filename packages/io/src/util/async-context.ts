@@ -189,7 +189,7 @@ function invalid(text: string): TypeError {
   return error;
 }
 
-const holder = globalThis as { ª?: AsyncContextCell; queueMicrotask: (fn: unknown) => void };
+const holder = globalThis as { ª?: AsyncContextCell } & Record<string, unknown>;
 if (holder.ª === undefined) {
   const value: AsyncContextCell = {
     c: null,
@@ -322,13 +322,13 @@ export function activateAsyncContext(): void {
       },
     }.resolve,
   );
-  const { queueMicrotask } = holder;
+  const enqueueOwn = holder.queueMicrotask as (fn: unknown) => void;
   define(
     holder,
     'queueMicrotask',
     {
       queueMicrotask(callback: unknown) {
-        queueMicrotask(typeof callback === 'function' ? bindFrame(callback as Callback) : callback);
+        enqueueOwn(typeof callback === 'function' ? bindFrame(callback as Callback) : callback);
       },
     }.queueMicrotask,
   );
