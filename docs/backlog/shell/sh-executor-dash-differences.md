@@ -24,8 +24,8 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **dash's `PATH` when the environment has none**: dash sets
   `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. rifty leaves `PATH` empty and
   searches `/bin:/usr/bin` (`command -v sed`: `/bin/sed`, dash `/usr/bin/sed`).
-- **Environment names**: dash drops a name that is no variable name (`a-b`) and keeps
-  `__proto__`. rifty passes `a-b` on at `exec` and loses `__proto__`.
+- **Environment names**: dash drops a name that is no variable name (`a-b`). rifty passes it
+  on at `exec`.
 - **A file without the execute bit**: it starts, and `PATH` finds it. dash gives 126
   `Permission denied` or skips it. `[ -x ]` reads the bit.
 - **An empty substitution**: `false; x=$(); echo $?` prints 0 in dash, 1 in rifty (the
