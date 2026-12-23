@@ -457,10 +457,10 @@ function createModuleLoaderCore(
       }
       let resolved = found;
       if (found.kind === 'typescript') {
-        const { kind } = hasGuestHook(found.id, deps)
-          ? { kind: 'cjs' as const }
-          : typeScript.read(found, 'require');
-        resolved = { ...found, kind };
+        // Its text may be an ES module to `import`, which strips it itself.
+        resolved = hasGuestHook(found.id, deps)
+          ? { ...found, kind: 'cjs', besideImport: true }
+          : { ...found, kind: typeScript.read(found, 'require').kind };
       }
       // Node's `require.extensions` owns dispatch before package-type or syntax
       // detection. Only the loader's default `.js` hook enters ESM; a caller's

@@ -259,7 +259,7 @@ describe('node:module', () => {
       '/app/main.js': `
         const M = require('node:module');
         // Each parent in its own directory: Node answers a repeat of one directory's request from a cache.
-        const make = (dir, paths) => { const m = new M(dir, null); m.filename = '/app/' + dir + '/input.js'; m.paths = paths; return m; };
+        const make = (dir, paths) => { const m = new M('/app/' + dir + '/input.js', null); m.filename = m.id; m.paths = paths; return m; };
         // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
         const fake = make('lib', M._nodeModulePaths('/app/lib/input.js'));
         // A relative entry is taken from the cwd.

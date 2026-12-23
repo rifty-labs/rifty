@@ -1,5 +1,6 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
+import { requireCycleError } from './esm-job-state.ts';
 import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
@@ -162,10 +163,15 @@ export function createCjsInteropAuthority(options: {
   }
 
   function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
+    const earlier = cjsRecord(resolved.id);
     execute();
     const record = cjsRecord(resolved.id);
-    // Its hook compiled ES module text: that module is what `import` gets.
-    if (record?.kind === 'esm' && record.state === 'loaded') return record.exports;
+    // Its hook compiled ES module text.
+    if (record?.kind === 'esm' && record.state === 'loaded') {
+      // Node: `import` is loading this very ES module.
+      if (record !== earlier) throw requireCycleError(resolved.id);
+      return record.exports;
+    }
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }

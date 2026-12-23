@@ -503,6 +503,22 @@ console.log(a, box.n)
     files: { 'main.mjs': `console.log('never'); import './nope.mjs';` },
     entry: 'main.mjs',
     compare: 'fatal',
+    // The loader's own frames are dropped, so the props block opens on the message line.
+    pin: {
+      owner: 'compat process.md "Fatal error stderr bytes"',
+      node: {
+        stdout: '',
+        exitCode: 1,
+        errorLine:
+          "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs",
+      },
+      guest: {
+        stdout: '',
+        exitCode: 1,
+        errorLine:
+          "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/workspace/nope.mjs' imported from /workspace/main.mjs {",
+      },
+    },
   },
   {
     name: 'missing module and package by import(), caught',

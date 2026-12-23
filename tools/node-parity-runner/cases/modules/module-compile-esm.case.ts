@@ -30,6 +30,26 @@ const c: ParityCase = {
       'plain/dynamic.ts': 'export const q: number = 4; export default 5;',
       'plain/static.ts': 'export const q: number = 4; export default 5;',
       'plain/typed.mjs': "import * as ns from './static.ts'; export { ns };",
+      'plain/emitted.ts': 'export const q: number = 4; export default 5;',
+      'plain/emitted-static.ts': 'export const q: number = 4; export default 5;',
+      'plain/emitted.mjs':
+        "import d, * as ns from './emitted-static.ts'; export { d, ns }; export { default as again } from './emitted-static.ts';",
+      'plain/emitted-required.ts': 'export const q: number = 4; export default 5;',
+      'plain/emitted-required.mjs':
+        "import d, * as ns from './emitted-required.ts'; export { d, ns };",
+      'plain/unmarked.ts': 'export const q: number = 4;',
+      'plain/no-default.ts': 'export const q: number = 4;',
+      'plain/no-default-cjs.ts': 'export const q: number = 4;',
+      'plain/no-default.mjs': "import d from './no-default.ts'; console.log('ran', d);",
+      'plain/no-default-cjs.mjs':
+        "export { default } from './no-default-cjs.ts'; console.log('ran');",
+      'plain/required.ts': 'export const q: number = 4;',
+      'plain/import-first.js': 'exports.q = 4;',
+      'plain/renamed.ts': '1;',
+      'plain/renamed.cjs':
+        "try { require('./renamed.ts'); exports.code = 'none'; } catch (e) { exports.code = e.code; }",
+      'plain/again.js': 'exports.a = 1;',
+      'plain/again-back.cjs': "exports.seen = require('./again.js').a;",
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -128,6 +148,16 @@ const c: ParityCase = {
     Module._extensions['.cjs'] = js;
     row('cycle', require('./plain/cycle.js'));
 
+    // Its hook names the text otherwise: still a cycle.
+    Module._extensions['.ts'] = (m, filename) => m._compile("import back from './renamed.cjs'; export const code = back.code;", filename + '.js');
+    row('cycle under another name', require('./plain/renamed.ts'));
+
+    // By hand over a module that has loaded: no cycle, its exports are there.
+    require('./plain/again.js');
+    const again = require.cache[at('plain/again.js')];
+    again._compile("import back from './again-back.cjs'; export const seen = back.seen;", again.filename);
+    row('compiled again', again.exports.seen);
+
     // Hooks as pirates installs them: the text they compile is ES module text.
     const hook = (m, filename) => m._compile("export const from = '" + path.basename(filename) + "'; export default typeof module;", filename);
     Module._extensions['.js'] = Module._extensions['.data'] = hook;
@@ -151,6 +181,25 @@ const c: ParityCase = {
       Module._extensions['.ts'] = (m, filename) => m._compile('export const q = 4; export default 5;', filename);
       const { ns } = await import('./plain/typed.mjs');
       row('import of what a hook compiled', [(await import('./plain/dynamic.ts')).q, { ...ns }]);
+
+      const outcome = (request) => import(request).then((loaded) => ({ ...loaded }), (e) => [e.name, e.code]);
+      Module._extensions['.ts'] = (m, filename) => m._compile('export const q = 4;', filename);
+      row('no default', await outcome('./plain/no-default.mjs'));
+      // ts-node's default output.
+      Module._extensions['.ts'] = (m, filename) => m._compile("Object.defineProperty(exports, '__esModule', { value: true }); exports.q = 4; exports.default = 5;", filename);
+      row('import of CommonJS output', [await outcome('./plain/emitted.ts'), await outcome('./plain/emitted.mjs')]);
+      require('./plain/emitted-required.ts');
+      row('import of required CommonJS output', [await outcome('./plain/emitted-required.mjs'), await outcome('./plain/emitted-required.ts')]);
+      Module._extensions['.ts'] = (m, filename) => m._compile('exports.q = 4;', filename);
+      row('unmarked CommonJS output', (await outcome('./plain/unmarked.ts')).q);
+      Module._extensions['.ts'] = (m, filename) => m._compile("Object.defineProperty(exports, '__esModule', { value: true }); exports.q = 4;", filename);
+      row('CommonJS output, no default', await outcome('./plain/no-default-cjs.mjs'));
+      // The hook's module once \`require\` has loaded it.
+      Module._extensions['.ts'] = (m, filename) => m._compile("export const q = 'hook';", filename);
+      row('import after require', [require('./plain/required.ts').q, await outcome('./plain/required.ts')]);
+      Module._extensions['.js'] = (m, filename) => m._compile('export const q = 4;', filename);
+      row('import before require', await outcome('./plain/import-first.js'));
+      Module._extensions['.js'] = js;
 
       await import('./plain/imported.js');
       const over = (name) => {

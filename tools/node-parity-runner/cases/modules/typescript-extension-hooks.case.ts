@@ -14,6 +14,10 @@ const c: ParityCase = {
       'b.ts': 'module.exports = 2 as number;\n',
       'c.cts': 'module.exports = 3 as number;\n',
       'es.ts': 'export const es: number = 4;\n',
+      'mixed.ts': 'export type T = number;\nexports.n = 4 as T;\n',
+      'mixed.mjs': "import d, { n } from './mixed.ts'; export { d, n };\n",
+      'no-default.ts': "export const q: number = 4;\nthrow new Error('body');\n",
+      'no-default.mjs': "import d from './no-default.ts'; console.log('ran', d);\n",
       'm/package.json': '{ "type": "module" }',
       'm/a.ts': 'enum Color { Red = 7 }\nmodule.exports = Color.Red as number;\n',
       'm/b.ts': 'export const b: number = 2;\n',
@@ -64,6 +68,9 @@ for (const [text, format] of [
 ]) show('_compile ' + format, () => { const m = new M(__dirname + '/x.ts', null); m._compile(text, __dirname + '/x.ts', format); return m.exports.a; });
 (async () => {
   for (const id of ['./b.ts', './m/b.ts', './c.cts']) console.log('import', id, Object.keys(await import(id)).join());
+  // An \`export type\` is a type: the rest is CommonJS. A missing name is known before any body runs.
+  console.log('mixed', JSON.stringify({ ...(await import('./mixed.mjs')) }));
+  await import('./no-default.mjs').catch((e) => console.log('no default', e.name));
   delete require.extensions['.ts'];
   delete require.cache[require.resolve('./b.ts')];
   show('hook gone', () => require('./b.ts'));
