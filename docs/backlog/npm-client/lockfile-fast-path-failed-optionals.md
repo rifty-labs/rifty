@@ -29,10 +29,7 @@ User-visible since `--ignore-scripts` (2026-12-23, review of PR #1016): `npm ins
 dependency's optional package that has an install script and names the flag; `npm install
 --ignore-scripts` over that lock still does not add it, because the lock does not record it.
 
-rifty's own fresh lock has no platform packages either: real `npm ci` accepts the lock of
-`lightningcss@1.32.0` and `require('lightningcss')` then throws `MODULE_NOT_FOUND` on Node 24.16.0.
-An upgrade drops the old ones from npm's lock and records no new ones: `rollup` 4.30.0 → 4.40.0,
-`@biomejs/biome` 2.0.0 → 2.1.0, then real `npm ci`: `EUSAGE Missing: @rollup/rollup-…` (PR #1016, round 3).
+The entries rifty does not write for skipped platform packages: `lock-omits-skipped-platform-packages.md`.
 
 ## Options or Next
 

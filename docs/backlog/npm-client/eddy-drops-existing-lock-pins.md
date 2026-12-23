@@ -26,6 +26,10 @@ refuses the lock when a new package has an optional peer (`Missing: zod`); witho
 Option (a) reds at least two rows of `installer-lockfile.test.ts` ("re-resolves only a transitive range-drifted
 lock entry", "does not call an override-drifted lock zero-network").
 
+Direction under prototype (2026-12-23): the tree is calculated before any download, versions come only
+from that calculation with the lock as input, and Eddy stays a source of bytes. Same work:
+`lock-omits-skipped-platform-packages.md`.
+
 ## Question
 
 Which behaviour for a lock that Eddy cannot fully replay?
