@@ -46,3 +46,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`
   seeks back). Kill: commands read incrementally (`shell/buffered-stdin-ignores-read-length`).
+- **`echo -e 'a\cb'`** prints `a\cb`; bash stops at `\c`: `a`, no newline.
+- **`printf '\xff'`** writes the character's UTF-8 (`c3 bf`), not the byte; **`printf -v X new`**
+  prints `-v` and sets nothing.
+- **`> f/`** where `f` is a file writes it, 0 (bash `Is a directory`, 1); a file's mode (`0444`)
+  refuses no write.
