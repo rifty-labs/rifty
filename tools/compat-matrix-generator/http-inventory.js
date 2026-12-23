@@ -92,9 +92,9 @@ export const httpMatrix = {
       "A request to the outside goes through the host `fetch` (`http` and `https` alike; ADR-0181): on unmapped requests the host decides which headers pass. Chromium drops the Fetch forbidden request headers without an error (`accept-charset`, `accept-encoding`, `access-control-request-headers`/`-method`, `connection`, `content-length`, `cookie`, `cookie2`, `date`, `dnt`, `expect`, `host`, `keep-alive`, `origin`, `referer`, `set-cookie`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `via`, `proxy-*`, `sec-*`) and `user-agent` (Chromium 148 `Request`), and sends its own. The Node host (undici, Node 24.16.0) sends its own `host`, `content-length` and `connection` (`close` passes) and fails the request (`'error'`, `fetch failed`) on `keep-alive`, `transfer-encoding`, `upgrade`, `expect`; the rest pass. Not refused: npm clients (axios, got, node-fetch, minipass-fetch) set `user-agent`/`accept-encoding`/`connection` on every request",
     ],
     [
-      'Cross-realm `http.request` loopback',
+      '`http.request` to a server in another process of the project',
       '✅',
-      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180)',
+      'COI and no-COI. Both bodies stream with backpressure, every header arrives; a killed server process is `ECONNRESET`; no server on the port → `ECONNREFUSED` after a 500 ms probe (Node: at once). Guest `fetch` takes the same route ([process.md](process.md)). ADR-0180, ADR-0631',
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',
@@ -269,7 +269,7 @@ export const httpMatrix = {
     '`packages/net/src/server-address.test.ts`',
     '`packages/service-worker/src/body-transport.test.ts`',
     '`packages/net/src/cross-realm/preview-port.test.ts`',
-    '`packages/net/src/cross-realm/cross-realm-loopback.test.ts`',
+    '`packages/net/src/cross-realm/loopback.test.ts`',
     '`packages/net/src/cross-realm/port-claim.test.ts`',
     '`packages/net/src/cross-realm/listen-eaddrinuse.test.ts`',
   ],
