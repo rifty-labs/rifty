@@ -13,6 +13,7 @@ import {
   NotImplementedError,
   deferTick,
   openHostBroadcastChannel,
+  rootStreamTick,
   unpooledFromString,
 } from '@riftydev/io';
 import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
@@ -30,9 +31,17 @@ import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../w
 import type { WsMessage } from '../ws/in-process.ts';
 import { connResetException } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { IncomingMessage, receive } from './request.ts';
-import { ServerResponse, connectionReset } from './response.ts';
-import { ServerSocket, refuseForeignSocket } from './server-socket.ts';
+import {
+  IncomingMessage,
+  type OutgoingMessage,
+  ServerResponse,
+  kNeedDrain,
+  kUniqueHeaders,
+  parseUniqueHeadersOption,
+} from './node-messages.ts';
+import { connectionReset } from './reply.ts';
+import { receive, responseAbortedError } from './request.ts';
+import { ServerSocket, refuseForeignSocket, socketOnError } from './server-socket.ts';
 import {
   HANDSHAKE_REFUSALS,
   type WebSocketBridgeFrame,
@@ -99,7 +108,7 @@ export interface HttpServer extends NetServer {
   [kMessages]: {
     readonly IncomingMessage: typeof IncomingMessage;
     readonly ServerResponse: typeof ServerResponse;
-    readonly uniqueHeaders: ReadonlySet<string> | undefined;
+    readonly uniqueHeaders: object | null;
   };
   [kConnections]: Set<ServerSocket>;
   [kChecker]?: ReturnType<typeof setInterval> | undefined;
@@ -146,9 +155,7 @@ function storeHttpOptions(server: HttpServer, options: ServerOptions): void {
   server[kMessages] = {
     IncomingMessage: (options.IncomingMessage as typeof IncomingMessage) || IncomingMessage,
     ServerResponse: (options.ServerResponse as typeof ServerResponse) || ServerResponse,
-    uniqueHeaders: Array.isArray(uniqueHeaders)
-      ? new Set(uniqueHeaders.map((name: string) => name.toLowerCase()))
-      : undefined,
+    uniqueHeaders: parseUniqueHeadersOption(uniqueHeaders),
   };
 }
 
@@ -233,41 +240,64 @@ function defineHttpServer(): HttpServerConstructor {
     }
     const port = this._handle?.port ?? 0;
     const connection = openConnection(this, port);
-    let closed = (): void => {};
+    let ended = (): void => {};
     connectionClosed.set(
       request,
       new Promise((resolve) => {
-        closed = resolve;
+        ended = resolve;
       }),
     );
-    const socket = new ServerSocket(port, this.highWaterMark, {
-      answered: connection.answered,
-      closed: () => {
-        this[kConnections].delete(socket);
-        connection.close();
-        closed();
-      },
-    });
+    const socket = new ServerSocket(port, request, connection.answered, this.highWaterMark);
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
-    ServerSocket.serve(socket, this);
+    // `_http_server.js` `connectionListenerInternal`: these hear the socket before the program.
+    let incoming: IncomingMessage | undefined;
+    socket.server = this;
     if (this.timeout) socket.setTimeout(this.timeout);
-    const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
+    socket.on('timeout', () => ServerSocket.onIdle(socket));
+    socket.on('error', socketOnError);
+    socket.on('close', () => {
+      this[kConnections].delete(socket);
+      connection.close();
+      ended();
+      incoming?.destroy(responseAbortedError());
+    });
+    socket.on('drain', () => drained(socket._httpMessage));
     const exchange = async (): Promise<Response> => {
-      let res: InstanceType<typeof ServerResponse> | undefined;
+      let reply: Promise<Response> | undefined;
       try {
         if (!socket.destroyed) {
+          const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
           const req = new IncomingMessage(socket);
-          req[receive](request, {
+          incoming = req;
+          req.joinDuplicateHeaders = this.joinDuplicateHeaders ?? false;
+          receive(req, request, {
             arrived: () => ServerSocket.activity(socket),
             complete: () => ServerSocket.arrived(socket),
-            broke: () => socket.destroy(),
           });
-          res = new ServerResponse(req, {
-            highWaterMark: this.highWaterMark,
+          const res = new ServerResponse(req, {
+            highWaterMark: socket.writableHighWaterMark,
             rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
           });
-          ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+          res._keepAliveTimeout = this.keepAliveTimeout;
+          res._maxRequestsPerSocket = this.maxRequestsPerSocket;
+          res.shouldKeepAlive = !connectionHasToken(request.headers.get('connection'), 'close');
+          (res as unknown as Record<symbol, unknown>)[kUniqueHeaders] = uniqueHeaders;
+          res.assignSocket(socket);
+          // `end()`: Node's kernel takes what the client has not read yet.
+          res.on('prefinish', connection.answered);
+          // `resOnFinish`: an unread upload is dumped, the socket is the connection's again.
+          res.on('finish', () => {
+            incoming = undefined;
+            if (!req._consuming && !req._readableState.resumeScheduled) req._dump();
+            res.detachSocket(socket);
+            rootStreamTick(() => {
+              if (res._last) socket.destroySoon();
+              else ServerSocket.release(socket);
+              closed(res);
+            });
+          });
+          reply = ServerSocket.carry(socket, req);
           this.emit('request', req, res);
         }
       } catch (err) {
@@ -276,7 +306,7 @@ function defineHttpServer(): HttpServerConstructor {
           throw err;
         });
       }
-      if (res) return ServerResponse.toResponse(res);
+      if (reply) return reply;
       socket.destroy();
       throw connectionReset();
     };
@@ -284,6 +314,21 @@ function defineHttpServer(): HttpServerConstructor {
   };
 
   return Server as unknown as HttpServerConstructor;
+}
+
+/** `socketOnDrain` */
+function drained(msg: OutgoingMessage | null): void {
+  const flags = msg as unknown as Record<symbol, boolean> | null;
+  if (!msg || !flags || msg.finished || !flags[kNeedDrain] || msg.writableLength !== 0) return;
+  flags[kNeedDrain] = false;
+  msg.emit('drain');
+}
+
+/** `emitCloseNT` */
+function closed(res: OutgoingMessage): void {
+  if (res._closed) return;
+  res.destroyed = res._closed = true;
+  res.emit('close');
 }
 
 export const HttpServer: HttpServerConstructor = /* @__PURE__ */ defineHttpServer();
@@ -386,7 +431,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     emitConnection(server, socket, () => {
       if (socket.destroyed) return;
       const req = new server[kMessages].IncomingMessage(socket);
-      req[receive]({
+      receive(req, {
         method: 'GET',
         url: `http://${url.host}${url.pathname}${url.search}`,
         headers: createWebSocketUpgradeHeaders({

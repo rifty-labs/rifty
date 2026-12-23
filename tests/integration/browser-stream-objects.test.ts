@@ -136,6 +136,7 @@ function gitHeadSha(): string {
  * table key and owning PR / backlog item.
  */
 const PROMOTED = new Set([
+  'http.ServerResponse',
   ...socketObjects.filter((name) => name !== 'http.ClientRequest'),
   'process.stdin',
   'process.stdout',

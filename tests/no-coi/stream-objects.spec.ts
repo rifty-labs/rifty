@@ -98,8 +98,6 @@ const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
   "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
-  'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
-  'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
   'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
 };

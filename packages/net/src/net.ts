@@ -566,7 +566,7 @@ function defineServer(): ServerConstructor {
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
-export function framedReply(chunks: Uint8Array[]): Response {
+function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
   // One character per byte: the body stays bytes.

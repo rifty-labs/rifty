@@ -64,6 +64,8 @@
       "tools/publishing/node-events/vendor/**",
       "tools/publishing/node-readline/vendor/**",
       "packages/runtime-js/src/builtins/readline/generated/**",
+      "tools/publishing/node-http/vendor/**",
+      "packages/net/src/http/generated/**",
       "packages/io/src/events/generated/**",
       "tools/publishing/node-primordials/vendor/**",
       "packages/io/src/primordials/generated/**",

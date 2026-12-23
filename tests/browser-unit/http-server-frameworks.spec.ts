@@ -1,7 +1,8 @@
 /**
  * Programs whose frameworks need Node's server object (options, timeouts, `'request'` listeners,
- * `req.connection`, `https.Server`) and its response (`_implicitHeader`, their own fields), installed and run in the Workbench terminal. `EXPECTED` is
- * the output of Node 24.16.0 on the same files and lock.
+ * `req.connection`, `https.Server`) and its response (`_implicitHeader`, their own fields, a class
+ * of their own on it), installed and run in the Workbench terminal. `EXPECTED` is the output of
+ * Node 24.16.0 on the same files and lock.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -15,6 +16,12 @@ const EXPECTED = {
     `400 {"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must have required property 'name'"}`,
     '404 {"message":"Route GET:/none not found","error":"Not Found","statusCode":404}',
     'closed true',
+  ],
+  'inject.mjs': [
+    'fastify 201 ann {"made":"ann","host":"localhost:80"}',
+    'fastify 200 chunked keep-alive one two',
+    'fastify 404',
+    'supertest 202 {"got":{"n":1}}',
   ],
   'middleware.mjs': [
     'this true',
@@ -44,7 +51,7 @@ const EXPECTED = {
 
 const programs = new URL('./fixtures/http-servers/', import.meta.url);
 
-test('Fastify, NestJS, socket.io, response middleware and an unref()ed server run as in Node', async ({
+test('Fastify, NestJS, socket.io, inject(), supertest, response middleware and an unref()ed server run as in Node', async ({
   page,
 }) => {
   test.setTimeout(180_000);
