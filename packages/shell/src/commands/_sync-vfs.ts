@@ -99,27 +99,7 @@ export function syncVfs(namespace: FsSync): Vfs {
   return vfs;
 }
 
-/**
- * `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it.
- * A killed git writes nothing more: its verb goes on in the caller's realm until it next writes.
- */
+/** `git`'s fs: the command's sync namespace, so links (120000) and the x bit (100755) reach it. */
 export function gitFs(ctx: CommandContext): ReturnType<typeof vfsToGitFs> {
-  const { promises } = vfsToGitFs(linkView(ctx.fileSystem ?? syncMirror()));
-  const alive =
-    <A extends unknown[], R>(write: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => {
-      ctx.signal?.throwIfAborted();
-      return write(...args);
-    };
-  return {
-    promises: {
-      ...promises,
-      writeFile: alive(promises.writeFile),
-      unlink: alive(promises.unlink),
-      mkdir: alive(promises.mkdir),
-      rmdir: alive(promises.rmdir),
-      ...(promises.symlink && { symlink: alive(promises.symlink) }),
-      ...(promises.chmod && { chmod: alive(promises.chmod) }),
-    },
-  };
+  return vfsToGitFs(linkView(ctx.fileSystem ?? syncMirror()));
 }

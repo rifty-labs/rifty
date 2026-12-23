@@ -9,8 +9,9 @@ import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
-import { syncMirror } from '@riftydev/vfs/internal';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import {
   LinkResolvingFsSync,
   mirrorBuffer,
@@ -370,7 +371,16 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }),
     ...(config.playgroundUrlContext === undefined
       ? {}
-      : { finalizeFirstInstall: playgroundInitialInstallFinalizer(amendGeneratedBaseline) }),
+      : {
+          // Another git writes: the baseline is no longer the untouched one this amends.
+          finalizeFirstInstall: playgroundInitialInstallFinalizer((root, lockfile) =>
+            freeRepositoryTurn(
+              normalizePath(`${publicRoot}/.git`),
+              () => amendGeneratedBaseline(root, lockfile),
+              false,
+            ),
+          ),
+        }),
     nodeWorkerRuntimeEnv,
     log: (line) => globalThis.process.stdout.write(line),
     ...(acquisition.mode === 'snapshot-only'

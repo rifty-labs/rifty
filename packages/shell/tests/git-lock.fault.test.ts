@@ -42,7 +42,7 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     for (const key of ['x', 'y', 'z']) expect((await git(`config t.${key}`)).stdout).toBe('1\n');
   });
 
-  it('stash, which writes its identity to the config for a while, loses no concurrent config', async () => {
+  it('stash loses no concurrent config', async () => {
     const { fs, git } = await repo();
     await git('add a');
     await git('commit -m one');
@@ -54,22 +54,53 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     for (const key of keys) expect((await git(`config t.${key}`)).stdout, key).toBe('1\n');
   });
 
-  it('a killed verb writes nothing more, and the next one runs', async () => {
+  it('stash writes nothing to the config, also not for a while', async () => {
     const { fs, git } = await repo();
+    const config = () => new TextDecoder().decode(fs.readFileBytesSync('/repo/.git/config'));
     await git('add a');
+    await git('commit -m one');
+    fs.writeFileSync('/repo/a', enc.encode('changed'));
+    const before = config();
+    const write = fs.writeFileSync.bind(fs);
+    const written: string[] = [];
+    fs.writeFileSync = (path, ...rest) => {
+      written.push(path);
+      write(path, ...rest);
+    };
+    expect((await git('stash')).exitCode).toBe(0);
+    expect(written).not.toContain('/repo/.git/config');
+    expect(config()).toBe(before);
+    expect(fs.readFileBytesSync('/repo/a')).toEqual(enc.encode('a'));
+  });
+
+  it('a killed verb keeps the repository until it has stopped writing', async () => {
+    const { fs, git } = await repo();
     for (let i = 0; i < 60; i++) fs.writeFileSync(`/repo/n${i}`, enc.encode(`${i}`));
-    const objects = () => fs.readdirSync('/repo/.git/objects').length;
-    for (const line of ['commit -m late', 'add .']) {
-      const kill = new AbortController();
-      const before = objects();
-      const killed = git(line, kill.signal);
-      while (objects() === before) await new Promise((resolve) => setImmediate(resolve));
-      kill.abort();
-      expect((await killed).exitCode, line).toBe(130);
-      expect((await git('log --format=%s')).stdout, line).toBe('');
-      expect((await git('diff --cached --name-only')).stdout.split('\n').length).toBeLessThan(60);
+    const kill = new AbortController();
+    const killed = git('add .', kill.signal);
+    while (fs.readdirSync('/repo/.git/objects').length < 6) {
+      await new Promise((resolve) => setImmediate(resolve));
     }
-    expect(await git('add .')).toEqual(done);
+    kill.abort();
+    expect(await git('config t.key 1')).toEqual(done);
+    const index = fs.readFileBytesSync('/repo/.git/index');
+    await killed; // its verb too: awaitAbortSettlement
+    expect(fs.readFileBytesSync('/repo/.git/index')).toEqual(index);
+  });
+
+  it('two names of one `.git` are one repository', async () => {
+    const { fs, git } = await repo();
+    fs.mkdirSync('/repo/alias', { recursive: true });
+    fs.symlinkSync('../.git', '/repo/alias/.git');
+    const keys = [...'abcdef'];
+    await Promise.all(
+      keys.map((key, i) =>
+        new Shell({ cwd: i % 2 ? '/repo/alias' : '/repo', env: ENV, fileSystem: fs }).run(
+          `git config t.${key} 1`,
+        ),
+      ),
+    );
+    for (const key of keys) expect((await git(`config t.${key}`)).stdout, key).toBe('1\n');
   });
 
   it('a terminal verb leaves the owner queue to the child that writes, and runs after it', async () => {
@@ -85,7 +116,7 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     const terminal = new Shell({ cwd: '/repo', env: ENV, fileSystem: fs, mutationGuard: queue });
     let added: ReturnType<Shell['run']> | undefined;
     // The child holds the repository; its next write goes through the owner's queue.
-    await navigator.locks.request('rifty:git:/repo', async () => {
+    await navigator.locks.request('rifty:git::/repo/.git', async () => {
       added = terminal.run('git add a');
       while (entries === 0) await new Promise((resolve) => setImmediate(resolve));
       await queue([], async () => fs.writeFileSync('/repo/.git/written', enc.encode('1')));
@@ -99,7 +130,7 @@ describe('git writers of one repository [fault: concurrent-same-key]', () => {
     { timeout: 20_000 },
     async () => {
       const { git } = await repo();
-      await navigator.locks.request('rifty:git:/repo', async () => {
+      await navigator.locks.request('rifty:git::/repo/.git', async () => {
         expect((await git('status --porcelain')).exitCode).toBe(0);
         expect(await git('add a')).toEqual({
           exitCode: 128,

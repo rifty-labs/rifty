@@ -1,6 +1,8 @@
 import type { GitIdentity, makeGit } from '@riftydev/git';
 import type { SpawnWorkerSpec } from '@riftydev/kernel';
+import { queuedRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { Vfs, VfsMutationIntent } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import {
@@ -344,16 +346,27 @@ export async function createOwnerPlaygroundSessionTools(
   ): Promise<T> => {
     let priorTreeRevision = options.owner.authority.treeRevision;
     let finalTreeRevision = priorTreeRevision;
-    const result = await options.packages.mutations.guardedMutation(intents, async () => {
-      priorTreeRevision = options.owner.authority.treeRevision;
-      const value = await operation();
-      finalTreeRevision = options.owner.authority.treeRevision;
+    // The path the terminal's git and a program's name the repository by.
+    const gitDir = normalizePath(`${options.publicRoot}/.git`);
+    let recorded: Promise<void> | undefined;
+    const result = await queuedRepositoryTurn<T>(gitDir, async (admit) => {
+      const value = await options.packages.mutations.guardedMutation(intents, () =>
+        admit(async () => {
+          priorTreeRevision = options.owner.authority.treeRevision;
+          const value = await operation();
+          finalTreeRevision = options.owner.authority.treeRevision;
+          return value;
+        }),
+      );
+      // Before the queue's next entry; a failure is this operation's, below.
+      if (finalTreeRevision > priorTreeRevision) {
+        recorded = options.recordMutation?.('scm', finalTreeRevision);
+        recorded?.catch(() => {});
+      }
       return value;
     });
     try {
-      if (finalTreeRevision > priorTreeRevision) {
-        await options.recordMutation?.('scm', finalTreeRevision);
-      }
+      await recorded;
       await settleScmMutation();
     } finally {
       if (scmRefreshFailure !== null) {
