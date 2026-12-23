@@ -7,6 +7,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inherits } from 'node:util';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Load from '../../src/node-crypto/loaded';
 
@@ -37,6 +40,15 @@ const { privateKey: PEM, publicKey: PUBLIC_PEM } = native.generateKeyPairSync('e
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
+
+const caught = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    return error as NodeJS.ErrnoException;
+  }
+  throw new Error('did not throw');
+};
 
 describe('node-crypto.wasm', () => {
   it('is not loaded by reads, hashes, random bytes or a string-keyed HMAC', () => {
@@ -113,17 +125,85 @@ describe('node-crypto.wasm', () => {
   });
 
   it('an OpenSSL error is Node’s, its stack without wasm frames', () => {
-    const caught = (run: () => unknown) => {
-      try {
-        run();
-      } catch (error) {
-        return error as NodeJS.ErrnoException;
-      }
-      throw new Error('did not throw');
-    };
     const mine = caught(() => crypto.createPrivateKey('not a key'));
     const theirs = caught(() => native.createPrivateKey('not a key'));
     expect({ ...mine, message: mine.message }).toEqual({ ...theirs, message: theirs.message });
     expect(mine.stack).not.toContain('wasm');
+  });
+
+  // What a program gives a call must not end the module for the calls after it.
+  it("a transferred buffer and the 'buffer' encoding are Node's, and so is the next call", () => {
+    const run = (c: Crypto) => {
+      const gone = new Uint8Array(8);
+      structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const verify = (update: (verifier: native.Verify) => void, signed: string) => {
+        const verifier = c.createVerify('sha256');
+        update(verifier);
+        return verifier.verify(PUBLIC_PEM, native.sign('sha256', Buffer.from(signed), PEM));
+      };
+      return [
+        c.createSecretKey(gone).symmetricKeySize,
+        c.createSecretKey(gone.buffer).symmetricKeySize,
+        c.verify('sha256', gone, PUBLIC_PEM, native.sign('sha256', Buffer.alloc(0), PEM)),
+        c.timingSafeEqual(gone, new Uint8Array(0)),
+        verify((verifier) => verifier.update('aé', 'buffer' as never), 'aé'),
+        c.createPrivateKey(PEM).type,
+      ];
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
+
+  it('argument errors name what Node’s source names', () => {
+    for (const name of ['createPrivateKey', 'createPublicKey'] as const)
+      expect(caught(() => crypto[name](null as never)).message).toBe(
+        caught(() => native[name](null as never)).message,
+      );
+  });
+
+  it('Sign.call(this) and Verify.call(this) fill the object they are given', () => {
+    for (const Class of [crypto.Sign, crypto.Verify] as unknown as (typeof native.Sign)[]) {
+      function Legacy(this: object) {
+        (Class as unknown as (algorithm: string) => void).call(this, 'sha256');
+      }
+      inherits(Legacy, Class);
+      const made = new (Legacy as unknown as new () => native.Sign)();
+      expect(made.update('a')).toBe(made);
+    }
+  });
+
+  it('two realms sign with their own random numbers', async () => {
+    const options = { key: PEM, dsaEncoding: 'ieee-p1363' } as const;
+    // `r`, the first half, depends on the random number alone.
+    const r = () => crypto.sign('sha256', Buffer.from('a'), options).toString('hex', 0, 32);
+    const first = r();
+    vi.resetModules();
+    crypto = (await import('../../src/builtins/crypto')).default as unknown as Crypto;
+    expect(r()).not.toBe(first);
+  });
+
+  it('a job and a collected key give their memory back', async () => {
+    const instances: WebAssembly.Instance[] = [];
+    const { Instance } = WebAssembly;
+    vi.spyOn(WebAssembly, 'Instance').mockImplementation(function (module, imports) {
+      const instance = new Instance(module, imports);
+      instances.push(instance);
+      return instance;
+    });
+    const mebibyte = new Uint8Array(2 ** 20);
+    crypto.createSecretKey(mebibyte);
+    vi.restoreAllMocks();
+    const { memory } = instances.at(-1)?.exports as { memory: WebAssembly.Memory };
+    for (let i = 0; i < 100; i++) crypto.verify('sha256', mebibyte, PUBLIC_PEM, Buffer.alloc(8));
+    expect(memory.buffer.byteLength).toBeLessThan(30 * 2 ** 20);
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    for (let i = 0; i < 100; i++) {
+      crypto.createSecretKey(mebibyte);
+      if (i % 10 === 9) {
+        gc();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+    expect(memory.buffer.byteLength).toBeLessThan(50 * 2 ** 20);
   });
 });

@@ -5,7 +5,7 @@ Date: 2026-12-23
 
 > TL;DR: Node v24.16.0's `src/crypto/*.cc`, `deps/ncrypto`, `deps/openssl` and `lib/internal/crypto`
 > run unedited in the guest: the C++ as wasm over a small stand-in for V8's API, the JS beside it in
-> the same file. `node-crypto.wasm` (1.74 MB, 0.7 MB gzipped) is read synchronously by the first call
+> the same file. `node-crypto.wasm` (1.77 MB, 0.7 MB gzipped) is read synchronously by the first call
 > that needs it; a program that only hashes reads nothing. Browser hosts and the Node-hosted
 > runtime; the isolate guest stays without (its own PR).
 
@@ -44,7 +44,7 @@ thousands of lines to re-derive), and Web Crypto for the callback forms (other e
    argon2, KEM, Web Crypto's AES/ChaCha jobs.
 2. **JS.** `lib/internal/crypto/{hashnames,keys,sig,util}.js` through ADR-0580's conveyor, over
    rifty's `Buffer`, `Writable`, `inspect` and primordials: one identity with the program's.
-3. **One file.** That JS and the host layer are a custom section (`rifty:lib`, 58 KB) of the wasm,
+3. **One file.** That JS and the host layer are a custom section (`rifty:lib`, 88 KB) of the wasm,
    evaluated with `Function`, as the guest's own modules are. The base bundle carries the loader and
    the wrappers only: its gzip ceiling had 0.4 KB left, and every host start would pay for the rest.
 4. **Read on the first call**, by a synchronous request (a browser worker allows one with an
@@ -53,8 +53,8 @@ thousands of lines to re-derive), and Web Crypto for the callback forms (other e
    HMAC, random bytes and `timingSafeEqual` stay in the base. A failure throws
    `rifty: node:crypto could not load <url>: <reason>` from that call and is not kept.
 5. **Where from.** `./node-crypto.wasm` beside the module that reads it: in `src`, in runtime-js's
-   `dist`, in Workbench's `dist/assets`; Vite and webpack know `new URL(…, import.meta.url)` and emit
-   it. `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` names another place. CSP: `connect-src` for that URL,
+   `dist`, in Workbench's `dist/assets`; Vite's and webpack's builds know `new URL(…, import.meta.url)` and emit
+   it; Vite 5's and 7's dev pre-bundling does not (README names the two lines). `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` names another place. CSP: `connect-src` for that URL,
    beside the `unsafe-eval` the runtime needs already.
 6. **Not shared between workers.** Compiling is 0.5–1.4 ms and the bytes come from the HTTP cache: a
    channel to pass a `Module` would cost more than it saves.
@@ -79,6 +79,7 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
 - Node's own `test/parallel/test-crypto-*.js` for keys and signatures (12 files) pass over it; parity
   `cases/crypto/{key-objects,sign-verify,jsonwebtoken}`; Workbench terminal: `jwt-login.spec.ts`.
 - A trap or a failed `CHECK` ends Node's process; here it ends the module: every later call throws it.
+  So does a stack overflow inside a call, which Node survives (compat ⚠️).
 - A `KeyObject` through `structuredClone`/`postMessage` arrives as `{}` (Node: a `KeyObject`).
 - Host files of `node-crypto.wasm` are the embedder's to serve, as `quickjs.wasm` is (README).
 - Order of the rest: password hashing, HKDF and ciphers; then key generation, DH/ECDH, `publicEncrypt`,

@@ -170,9 +170,18 @@ upgrade keeps the old file. Vite hashes every name, the entry's too. A host that
 the hashed files as well makes each child process wait for one more round trip.
 
 A program's first `node:crypto` key or signature reads `node-crypto.wasm` (0.7 MB gzipped) from
-beside the Worker's files: Vite and webpack emit it there. Another bundler: serve
+beside the Worker's files: Vite's and webpack's builds emit it there. Another bundler: serve
 `@riftydev/runtime-js/node-crypto.wasm` there, or set `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in
-the Worker to its URL. Under a CSP, `connect-src` must allow that URL. A file that is not there
+the Worker to its URL. The dev servers of Vite 5 and 7 (8 does) do not serve it beside a pre-bundled Worker;
+name it in the Worker's file (right in the build too):
+
+```js
+import '@riftydev/workbench/no-coi-toolchain-worker';
+import nodeCrypto from '@riftydev/runtime-js/node-crypto.wasm?url';
+globalThis.__RIFTY_NODE_CRYPTO_WASM_URL = new URL(nodeCrypto, location.href).href;
+```
+
+Under a CSP, `connect-src` must allow that URL. A file that is not there
 fails the call by name and URL; hashing needs none of it.
 
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one

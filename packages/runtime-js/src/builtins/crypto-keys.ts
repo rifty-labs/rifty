@@ -33,27 +33,28 @@ function asset(): NodeCrypto {
   return real;
 }
 
-/** A call, or `new` (a subclass's too), of Node's class. */
+/** A call (`Sign.call(this)` of an ES5 subclass too), or `new` (a subclass's too), of Node's class. */
 function classCall(
   name: 'KeyObject' | 'Sign' | 'Verify',
+  self: unknown,
   args: unknown[],
   target: unknown,
 ): object {
   const real = asset()[name] as unknown as Callable;
-  if (target === undefined) return real(...args) as object;
+  if (target === undefined) return Reflect.apply(real, self, args) as object;
   return Reflect.construct(real, args, target as Callable);
 }
 export function KeyObject(this: unknown, type: unknown, handle: unknown): object {
-  return classCall('KeyObject', [type, handle], new.target);
+  return classCall('KeyObject', this, [type, handle], new.target);
 }
 KeyObject.from = function from(key: unknown): unknown {
   return (asset().KeyObject as unknown as { from: Callable }).from(key);
 };
 export function Sign(this: unknown, algorithm: unknown, options: unknown): object {
-  return classCall('Sign', [algorithm, options], new.target);
+  return classCall('Sign', this, [algorithm, options], new.target);
 }
 export function Verify(this: unknown, algorithm: unknown, options: unknown): object {
-  return classCall('Verify', [algorithm, options], new.target);
+  return classCall('Verify', this, [algorithm, options], new.target);
 }
 
 /** Calls the asset's `name`, loading it first. */
@@ -110,7 +111,9 @@ export const secretKeyBytes = (key: unknown): Uint8Array | undefined =>
 
 const bytesOf = (value: unknown, name: string): Uint8Array => {
   if (ArrayBuffer.isView(value))
-    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return value.byteLength === 0 // a transferred buffer too
+      ? new Uint8Array(0)
+      : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   if (value instanceof ArrayBuffer || isShared(value)) return new Uint8Array(value as ArrayBuffer);
   throw Object.assign(
     new TypeError(

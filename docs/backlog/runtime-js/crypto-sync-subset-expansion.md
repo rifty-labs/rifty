@@ -43,7 +43,8 @@ What remains:
 
 ## Options or Next
 
-Item 1 of the list, then 2. A program that only hashes must not read the asset.
+Item 1 of the list, then 2: jose 4 and 5 (jwks-rsa 3, openid-client 5 over them) load only with both,
+`pbkdf2` and `generateKeyPair` being promisified at import. A program that only hashes must not read the asset.
 
 ## Reversibility
 

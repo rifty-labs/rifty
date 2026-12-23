@@ -1,7 +1,7 @@
 // The host Node's src/crypto/*.cc compile against here instead of V8, libuv and node::Environment
 // (ADR-0630). Every header those files include by quotes and that deps/ncrypto or
 // src/crypto does not provide resolves to this one (generate-node-crypto.mjs writes the forwards).
-// A `v8::Local` is an index into the JS side's handle table (node-crypto-host.ts); a call from JS
+// A `v8::Local` is an index into the JS side's handle table (node-crypto/host.ts); a call from JS
 // owns the handles and byte copies made during it. Declares only what those files name: an
 // unlisted V8 member is a compile error, not a silent stand-in.
 #ifndef RIFTY_NODE_HOST_H_
@@ -69,7 +69,7 @@ HOST(void, deprecate, const char* message, const char* code);
 extern "C" __attribute__((noreturn, import_module("node"), import_name("fail"))) void host_fail(
     const char* what, const char* file, int line);
 
-// The handles every table starts with (node-crypto-host.ts keeps the same order).
+// The handles every table starts with (node-crypto/host.ts keeps the same order).
 enum : Handle { kEmpty, kUndefined, kNull, kTrue, kFalse, kDefaultProto };
 enum Kind : uint32_t {
   kIsString = 1, kIsNumber = 2, kIsInt32 = 4, kIsUint32 = 8, kIsObject = 16, kIsFunction = 32,
