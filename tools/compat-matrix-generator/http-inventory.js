@@ -107,7 +107,7 @@ export const httpMatrix = {
     [
       'Cross-realm `http.request` loopback',
       '⚠️',
-      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
+      'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — a Web Lock per port tells who holds it, so a server whose thread is busy is waited for as in Node, one that gives the port up or dies before it accepts resets the connection (`read ECONNRESET`), and where nobody holds it the client gets `ECONNREFUSED`, after 500 ms (Node: at once) (parity `http/server-busy`); streamed replies (SSE/NDJSON) stay live chunk-by-chunk; the same-realm registry is consulted first (ADR-0180). The server gets the request when its body is whole, so an early reply waits for the upload; a connection dropped without an answer is a 502, Node: `ECONNRESET` (`net/cross-realm-early-reply-and-reset`)',
     ],
     [
       'Cross-realm `EADDRINUSE` at `listen()`',

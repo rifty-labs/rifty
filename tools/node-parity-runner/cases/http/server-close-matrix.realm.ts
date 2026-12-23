@@ -39,15 +39,10 @@ export type Message =
 
 /** Cells between their first byte and their `close()` at a time. */
 const ACTIVE = 96;
-/** Of 1 MiB each. More keep a process busy for longer than a client looks for its server (500 ms). */
+/** Of 1 MiB each: more keep a process busy past {@link STAGE_MS}. */
 const ACTIVE_BIG = 12;
 /** A stage that does not come (a refusal, a lost answer) ends its wait. */
 const STAGE_MS = 1_500;
-/**
- * A client looks for a server of another process for 500 ms (`CROSS_REALM_PROBE_MS`): on a busy
- * machine a process with a hundred cells is late, and the cell never began.
- */
-const REFUSALS = 2;
 /** Between two chunks of a slow reader. */
 const SLOW_MS = 15;
 const PART = new Uint8Array(65_536);
@@ -86,7 +81,7 @@ interface Client {
   readonly drop: () => void;
 }
 
-function startClient({ http }: Lib, cell: Cell, port: number, again?: () => void): Client {
+function startClient({ http }: Lib, cell: Cell, port: number): Client {
   const log: string[] = [];
   let left = false;
   const note = (event: string): void => {
@@ -121,7 +116,6 @@ function startClient({ http }: Lib, cell: Cell, port: number, again?: () => void
     });
   });
   req.on('error', (err) => {
-    if (again && !left && (err as { code?: string }).code === 'ECONNREFUSED') return again();
     note((err as { code?: string }).code ?? err.message);
     got.open();
     done.open();
@@ -171,7 +165,6 @@ const RAW_HEAD = 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\
 
 function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error) => void): Served {
   const acted = gate();
-  // More than one when a client that gave up looking for a busy server asked again.
   const sockets: (Raw | null)[] = [];
   let failed = false;
   const hear = (emitter: NodeJS.EventEmitter): void => {
@@ -403,16 +396,12 @@ function runClients(lib: Lib, cells: ReadonlyMap<string, Cell>): void {
   parentPort?.on('message', (message: Message) => {
     if (message.type === 'open') {
       const { id, port } = message;
-      const start = (retries: number): void => {
-        const again = retries ? (): void => start(retries - 1) : undefined;
-        const client = startClient(lib, cells.get(id) as Cell, port, again);
-        clients.set(id, client);
-        void client.got.then(() => {
-          post({ type: 'client', id, log: client.log() });
-          post({ type: 'got', id });
-        });
-      };
-      start(REFUSALS);
+      const client = startClient(lib, cells.get(id) as Cell, port);
+      clients.set(id, client);
+      void client.got.then(() => {
+        post({ type: 'client', id, log: client.log() });
+        post({ type: 'got', id });
+      });
     }
     if (message.type === 'leave') {
       clients.get(message.id)?.leave();

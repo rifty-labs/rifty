@@ -8,8 +8,9 @@
  */
 import { writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { REPO } from './realm-build.ts';
 import { DECLARED, clientText } from './server-close-matrix.declared.ts';
-import { REPO, runMatrix } from './server-close-matrix.run.ts';
+import { runMatrix } from './server-close-matrix.run.ts';
 import { type Cell, type Outcome, matrixCells } from './server-close-matrix.ts';
 
 /** Over both Node runs, whose ends are at 0 and 6 s. */
@@ -20,7 +21,7 @@ const UNREAD_MS = 2_000;
 it('server.close() finishes wherever Node 24 finishes it', async () => {
   const cells = matrixCells();
   const [first, second] = await Promise.all([runMatrix(cells), runMatrix(cells)]);
-  // Not beside them: on a busy machine a client of another process gives its server up after 500 ms.
+  // Not beside them: its ends are compared with theirs.
   const rifty = await runMatrix(cells, REPO);
   if (process.env.RIFTY_MATRIX_REPORT)
     writeFileSync(

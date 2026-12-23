@@ -4,6 +4,7 @@
  * A client that leaves while its realm lives says so in a frame.
  */
 export const REALM_LOCK_PREFIX = 'rifty:realm:';
+const PORT_LOCK_PREFIX = 'rifty:port:';
 
 /** Frames a realm posted right before it died may still be on their way: another pipe than locks. */
 export const LAST_FRAMES_MS = 100;
@@ -38,4 +39,23 @@ export function onRealmDeath(realm: string, over: AbortSignal, died: () => void)
       }, LAST_FRAMES_MS);
     })
     .catch(() => {}); // Over first: the wait is aborted.
+}
+
+/**
+ * This realm answers for `port` until the returned call. Its thread may be busy for any time: the
+ * lock answers for it, as the kernel does for a listening socket.
+ */
+export function holdPort(port: number): () => void {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  void navigator.locks.request(PORT_LOCK_PREFIX + port, () => released);
+  return release;
+}
+
+/** Whether a realm answers for `port`. No `query()`: Node 24.16's tells of its own thread alone. */
+export function portHeld(port: number): Promise<boolean> {
+  const options = { mode: 'shared', ifAvailable: true } as const;
+  return navigator.locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
 }

@@ -11,6 +11,7 @@
  * playground uses page↔worker), exactly like preview-port.test.ts.
  */
 
+import { once } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
@@ -18,6 +19,7 @@ import {
   previewPortChannelUrl,
   serveCrossRealmPreview,
 } from './preview-port.ts';
+import { holdPort } from './realm-life.ts';
 
 interface Cleanup {
   add(teardown: () => void): void;
@@ -80,6 +82,28 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
     expect(res).toBeNull();
     expect(elapsed).toBeGreaterThanOrEqual(70);
     expect(elapsed).toBeLessThan(2000);
+  });
+
+  it('is reset when another realm took the port over: its server never saw the request', async () => {
+    const release = holdPort(6012); // Of a realm whose thread is busy: it answers nothing.
+    const channel = new BroadcastChannel(channelNameFor(previewPortChannelUrl(6012)));
+    cleanup.add(() => channel.close());
+    const posted = once(channel, 'message');
+    const answer = dispatchCrossRealmLoopback(
+      6012,
+      { url: 'http://localhost:6012/', method: 'GET', headers: {}, body: null },
+      { probeTimeoutMs: 80 },
+    );
+    await posted;
+    release();
+    cleanup.add(serveCrossRealmPreview(6012, async () => new Response('next')));
+
+    await expect(answer).rejects.toMatchObject({
+      message: 'read ECONNRESET',
+      code: 'ECONNRESET',
+      errno: -104,
+      syscall: 'read',
+    });
   });
 
   it('emits an accept frame IMMEDIATELY on a request, before the (slow) reply', async () => {

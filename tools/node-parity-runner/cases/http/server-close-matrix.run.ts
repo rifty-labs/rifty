@@ -8,48 +8,9 @@ import { fork } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { buildRealm } from './realm-build.ts';
 import type { Part, PartRun } from './server-close-matrix.part.ts';
 import { type Cell, type Outcome, isBig } from './server-close-matrix.ts';
-
-const here = fileURLToPath(new URL('.', import.meta.url));
-
-/** The repository's own sources. */
-export const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
-
-const NODE_LIB = `
-  import http from 'node:http';
-  import net from 'node:net';
-  import stream from 'node:stream';
-  export const lib = { http, net, stream, port: () => 0, afterDeath: async () => {}, held: () => false };
-`;
-
-/** A process serves its ports to the others as `dev-server-child-bootstrap.ts` does. */
-const riftyLib = (repo: string): string => `
-  import http from '${repo}/packages/net/src/http/index.ts';
-  import { createServer } from '${repo}/packages/net/src/net.ts';
-  import * as registry from '${repo}/packages/net/src/registry.ts';
-  import { serveCrossRealmPreview } from '${repo}/packages/net/src/cross-realm/preview-port.ts';
-  import { Writable, pipeline } from '${repo}/packages/io/src/index.ts';
-  const serving = new Map();
-  registry.onRegistryChange((port, action) => {
-    serving.get(port)?.();
-    serving.delete(port);
-    if (action === 'register')
-      serving.set(port, serveCrossRealmPreview(port, (r) => registry.dispatchToPort(port, r)));
-  });
-  export const lib = {
-    http,
-    net: { createServer },
-    stream: { Writable, pipeline },
-    // Two processes that listen on 0 may draw one port: rifty's are the realm's.
-    port: (place) => 20_000 + place,
-    // Node 24.16 grants a dead thread's lock only at the next lock request, of any name.
-    afterDeath: () => navigator.locks.request('next', () => {}),
-    held: () => registry.portsHoldLoop?.() ?? false,
-  };
-`;
 
 export interface MatrixRun extends Omit<PartRun, 'outcomes'> {
   readonly outcomes: ReadonlyMap<string, Outcome>;
@@ -72,36 +33,11 @@ export async function runMatrix(cells: readonly Cell[], repo?: string): Promise<
   const dir = mkdtempSync(join(tmpdir(), 'server-close-matrix-'));
   const entry = join(dir, 'realm.mjs');
   try {
-    await build({
-      stdin: {
-        contents: `import { lib } from 'lib'; import { isMainThread } from 'node:worker_threads'; import { servePart } from './server-close-matrix.part.ts'; import { runRealm } from './server-close-matrix.realm.ts'; isMainThread ? servePart() : runRealm(lib);`,
-        resolveDir: here,
-        loader: 'ts',
-      },
-      plugins: [
-        {
-          name: 'lib',
-          setup(b) {
-            b.onResolve({ filter: /^lib$/ }, () => ({ path: 'lib', namespace: 'lib' }));
-            b.onLoad({ filter: /.*/, namespace: 'lib' }, () => ({
-              contents: repo ? riftyLib(repo) : NODE_LIB,
-              resolveDir: here,
-              loader: 'ts',
-            }));
-          },
-        },
-      ],
-      outfile: entry,
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      target: 'node24',
-      keepNames: true,
-      logLevel: 'error',
-      banner: {
-        js: "import { createRequire as r } from 'node:module'; const require = r(import.meta.url);",
-      },
-    });
+    await buildRealm(
+      `import { lib } from 'lib'; import { isMainThread } from 'node:worker_threads'; import { servePart } from './server-close-matrix.part.ts'; import { runRealm } from './server-close-matrix.realm.ts'; isMainThread ? servePart() : runRealm(lib);`,
+      entry,
+      repo,
+    );
     const places = Object.fromEntries(cells.map((cell, place) => [cell.id, place]));
     const kind = (cell: Cell): keyof typeof PARTS =>
       cell.throws
