@@ -58,7 +58,9 @@ const isRefused = (value: object): boolean =>
 /** The realm's own words for a value V8 refuses, without Blink's prefix; `undefined` = it clones. */
 function refusal(value: unknown): string | undefined {
   try {
-    structuredClone(value); // read here: the isolate host installs it after this module loads
+    // Read here: the isolate host installs it after this module loads. By `globalThis`: a free name
+    // makes the bundler rename the guest's own `structuredClone`, and its `name` with it.
+    globalThis.structuredClone(value);
     return undefined;
   } catch (error) {
     return (error as Error).message.replace(/^Failed to execute '[^']*' on '[^']*': /u, '');
