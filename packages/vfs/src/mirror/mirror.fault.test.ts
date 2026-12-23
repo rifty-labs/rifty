@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { VfsError } from '../errors.ts';
 import { MemoryFsSync } from '../sync-mirror.ts';
 import { ShmMirrorClient } from './client.ts';
-import { CAP, ROOT_PATH, ROOT_PATH_LEN, STATE, VER } from './layout.ts';
+import { CAP, ROOT_PATH, ROOT_PATH_LEN, STATE, VER, mirrorBuffer } from './layout.ts';
 import { ShmMirrorPublisher } from './publisher.ts';
 
 interface ReaderReport {
@@ -50,7 +50,7 @@ describe('mirror readers in Worker threads', () => {
         initialBytes,
         schedule: eager ? (task) => task() : () => {},
       });
-      publisher.cover('/r', publisher);
+      publisher.cover('/r');
       const header = () => new Int32Array(publisher.buffer, 0, 8);
       const startCap = header()[CAP] as number;
       const flags = new SharedArrayBuffer(8);
@@ -98,6 +98,55 @@ describe('mirror readers in Worker threads', () => {
     },
     120_000,
   );
+});
+
+describe('a reader while the owner rebinds the buffer to another store', () => {
+  it('sees one store whole, or asks the owner; never a mix of the two', async () => {
+    const names = 200;
+    const stores = ['a', 'b'].map((prefix) => {
+      const store = new MemoryFsSync();
+      store.mkdirSync('/r/d', { recursive: true });
+      for (let i = 0; i < names; i++) store.writeFileSync(`/r/d/${prefix}${i}`, new Uint8Array(1));
+      return store;
+    });
+    // The buffer before either store, as at owner start; Workers get it before any bind.
+    const buffer = mirrorBuffer();
+    const publishers = stores.map((store) => new ShmMirrorPublisher(store, { buffer }));
+    const flags = new SharedArrayBuffer(4);
+    const url = new URL('./fixtures/rebind-reader.ts', import.meta.url);
+    const workers = [0, 1, 2].map(() => new Worker(url, { workerData: { buffer, flags, names } }));
+    try {
+      await Promise.all(workers.map(started));
+      const reports = workers.map(report) as unknown as Promise<{
+        a: number;
+        b: number;
+        declined: number;
+        errors: string[];
+      }>[];
+      const vers: number[] = [];
+      for (let i = 0; i < 400; i++) {
+        const publisher = publishers[i % 2] as ShmMirrorPublisher;
+        publisher.cover('/r');
+        // Sections of its own on top of the bind.
+        publisher.writeFileSync(`/r/d/${i % 2 ? 'b' : 'a'}0`, new Uint8Array(2));
+        vers.push(Atomics.load(new Int32Array(buffer, 0, 8), VER));
+        // Each store stays bound for a while now and then, readers on it.
+        if (i % 20 < 2) await new Promise((resolve) => setTimeout(resolve, 1));
+        publisher.uncover();
+      }
+      Atomics.store(new Int32Array(flags), 0, 1);
+      for (const result of await Promise.all(reports)) {
+        expect(result.errors).toEqual([]);
+        expect(result.a).toBeGreaterThan(0);
+        expect(result.b).toBeGreaterThan(0);
+      }
+      // One count across every writer the buffer had.
+      expect(vers.every((ver, i) => i === 0 || ver > (vers[i - 1] as number))).toBe(true);
+    } finally {
+      Atomics.store(new Int32Array(flags), 0, 1);
+      await Promise.all(workers.map((worker) => worker.terminate()));
+    }
+  }, 120_000);
 });
 
 describe('a reader over bytes no writer produced', () => {

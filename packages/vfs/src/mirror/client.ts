@@ -151,8 +151,7 @@ export class ShmMirrorClient {
 
   /**
    * The store's walk to `path`: the entry there, a miss (named by the nearest entry above), or
-   * `ASK` — outside the root, not normalized, or a miss right under the root (a view may show
-   * there what the root's listing omits: an overlay's virtual parent).
+   * `ASK` — outside the root, or not normalized.
    */
   #walk(view: Int32Array, path: string): Found | Miss | typeof ASK {
     const rootAt = Atomics.load(view, ROOT_PATH);
@@ -166,13 +165,13 @@ export class ShmMirrorClient {
     let start = rootLength === 1 ? 1 : rootLength + 1;
     if (rootLength > 1 && path.charCodeAt(rootLength) !== 47) return ASK;
     if (!normalizedFrom(path, start)) return ASK;
-    for (let first = true; ; first = false) {
+    for (;;) {
       if (kind === KIND_LINK) return { link: path.slice(0, start - 1) };
       if (kind !== KIND_DIR) return { miss: 'ENOTDIR' };
       let end = path.indexOf('/', start);
       if (end < 0) end = path.length;
       const child = this.#child(view, entry, path, start, end);
-      if (child === 0) return first ? ASK : { miss: 'ENOENT' };
+      if (child === 0) return { miss: 'ENOENT' };
       entry = child;
       kind = Atomics.load(view, entry + E_KIND);
       if (end === path.length) return { kind, entry };
@@ -309,8 +308,6 @@ export class ShmMirrorClient {
 
   readdirSync(path: string): VfsDirent[] | undefined {
     const result = this.#lookup(path, (view, found) => {
-      // The root's own listing is the owner's (see #walk).
-      if (found.entry === Atomics.load(view, ROOT)) return ASK;
       if (found.kind !== KIND_DIR) return { kind: found.kind, children: [] };
       const children: Array<[string, number]> = [];
       const limit = view.length / ENTRY_WORDS;

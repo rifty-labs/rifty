@@ -81,6 +81,18 @@ export function growableBuffer(bytes: number, max: number): GrowableSharedArrayB
 }
 
 /**
+ * A mirror's buffer, made before any store exists (owner start): all zero, it reads as off, so
+ * every reader call asks the owner until a publisher covers a root in it.
+ */
+export function mirrorBuffer(
+  initialBytes = INITIAL_BYTES,
+  maxBytes = MAX_BYTES,
+): GrowableSharedArrayBuffer {
+  // The header at least: a section writes it before anything grows the buffer.
+  return growableBuffer(Math.max(initialBytes, HEADER_WORDS * 4), maxBytes);
+}
+
+/**
  * The host has growable shared memory (feature detection, no throw): no `SharedArrayBuffer`, or a
  * fixed-length one (a constructor that ignores `maxByteLength`) → false, no mirror.
  */

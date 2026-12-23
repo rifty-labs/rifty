@@ -24,9 +24,7 @@ import {
   GEN,
   type GrowableSharedArrayBuffer,
   HEADER_WORDS,
-  INITIAL_BYTES,
   KIND_DIR,
-  MAX_BYTES,
   MAX_NUMS,
   ROOT,
   ROOT_PATH,
@@ -35,7 +33,6 @@ import {
   TABLE,
   TOMB,
   VER,
-  growableBuffer,
   hashName,
   sameText,
   storeNumber,
@@ -72,9 +69,9 @@ export class MirrorWriter {
   #pending: number[] = [];
   #reclaimQueued = false;
 
-  constructor(bytes = INITIAL_BYTES, max = MAX_BYTES) {
-    // The header at least: a section writes it before anything grows the buffer.
-    this.buffer = growableBuffer(Math.max(bytes, HEADER_WORDS * 4), max);
+  /** Writes `buffer` from its next section on (one writer at a time: the last one uncovered). */
+  constructor(buffer: GrowableSharedArrayBuffer) {
+    this.buffer = buffer;
     this.#view = new Int32Array(this.buffer, 0, this.buffer.byteLength >> 2);
   }
 
@@ -90,7 +87,10 @@ export class MirrorWriter {
   /** Open a section: readers that overlap it retry or ask the owner. Never nested (`VER` would read even). */
   begin(): void {
     if (this.#inSection) throw new Error('mirror section opened inside a section');
-    Atomics.store(this.#view, VER, ++this.#ver);
+    // From the buffer's own count: a writer on a used buffer continues it, odd as long as it is open.
+    const ver = Atomics.load(this.#view, VER);
+    this.#ver = ver + (ver & 1 ? 2 : 1);
+    Atomics.store(this.#view, VER, this.#ver);
     this.#inSection = true;
   }
 

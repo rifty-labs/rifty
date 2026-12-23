@@ -1,8 +1,8 @@
 /**
  * Owner side of the VFS mirror (ADR-0628): wraps the raw store, so every mutation of it passes
- * here; after each one (thrown or not) it reads what the call touched back through `view` — the
- * very FsSync the owner's `fs.*` RPC handlers answer from — and publishes it in one section before
- * returning. Reads pass through. Only `root`'s subtree is mirrored; nothing until {@link cover}.
+ * here; after each one (thrown or not) it reads what the call touched back from that store and
+ * publishes it in one section before returning. Reads pass through. Only `root`'s subtree is
+ * mirrored; nothing until {@link cover}. The mirror answers as the store, never as a view above it.
  */
 import { VfsError } from '../errors.ts';
 import type { FsSync } from '../fs-sync.ts';
@@ -10,7 +10,14 @@ import type { FlushOptions, PersistFailureReport } from '../opfs-sync-types.ts';
 import { dirnameNormalized, normalizeAbsolute } from '../path.ts';
 import type { FsStat } from '../stat-metadata.ts';
 import type { VfsDirent } from '../types.ts';
-import { KIND_DIR, KIND_FILE, KIND_LINK, within } from './layout.ts';
+import {
+  type GrowableSharedArrayBuffer,
+  KIND_DIR,
+  KIND_FILE,
+  KIND_LINK,
+  mirrorBuffer,
+  within,
+} from './layout.ts';
 import { MirrorWriter } from './writer.ts';
 
 interface StoreExtras {
@@ -21,6 +28,11 @@ interface StoreExtras {
 export interface MirrorLimits {
   readonly initialBytes?: number;
   readonly maxBytes?: number;
+  /**
+   * A buffer from {@link mirrorBuffer}, made before this store (the list Workers inherit is fixed
+   * at owner start), possibly written by a publisher that has uncovered since; sizes then ignored.
+   */
+  readonly buffer?: SharedArrayBuffer;
   /** Runs retirement of removed subtrees off the call path (default: a macrotask). */
   readonly schedule?: (task: () => void) => void;
 }
@@ -52,8 +64,11 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const kindOf = (stat: FsStat) =>
   stat.isDirectory ? KIND_DIR : stat.isSymbolicLink ? KIND_LINK : KIND_FILE;
 
-/** The view lists a name its `lstat` misses: not a tree the index can hold. */
+/** The store lists a name its `lstat` misses (an OPFS orphan): not a tree the index can hold. */
 class Unfollowable extends Error {}
+
+/** The publisher whose root is in each buffer: one writer per buffer. */
+const covering = new WeakMap<SharedArrayBuffer, ShmMirrorPublisher>();
 
 export class ShmMirrorPublisher implements FsSync {
   /** Handed to Workers only through the kernel's inheritance, never a guest-reachable value. */
@@ -64,17 +79,16 @@ export class ShmMirrorPublisher implements FsSync {
   readonly #writer: MirrorWriter;
   readonly #schedule: (task: () => void) => void;
   #root: string | null = null;
-  #view: FsSync | null = null;
   #on = false;
-  /** A read-back through the view is running; a call through here meanwhile goes unpublished. */
-  #busy = false;
-  #stale = false;
   /** The directory the last walk ended in (calls run in one directory at a time). */
   #last: { dir: string; entry: number; epoch: number } | null = null;
 
   constructor(inner: FsSync & StoreExtras, limits: MirrorLimits = {}) {
     this.#inner = inner;
-    this.#writer = new MirrorWriter(limits.initialBytes, limits.maxBytes);
+    this.#writer = new MirrorWriter(
+      (limits.buffer as GrowableSharedArrayBuffer | undefined) ??
+        mirrorBuffer(limits.initialBytes, limits.maxBytes),
+    );
     this.buffer = this.#writer.buffer;
     this.#schedule = limits.schedule ?? ((task) => void setTimeout(task, 0));
     const { flush, fence } = inner;
@@ -82,21 +96,32 @@ export class ShmMirrorPublisher implements FsSync {
     if (typeof fence === 'function') this.fence = () => fence.call(inner);
   }
 
-  /** Mirror `root`'s subtree as `view` answers it; `view` reads this store. */
-  cover(root: string, view: FsSync): void {
+  /**
+   * Mirror the store's subtree at `root`. Where the owner answers through a view that differs from
+   * the store (an overlay), cover only a root under which it answers as this store: readers ask
+   * the owner outside the root.
+   */
+  cover(root: string): void {
+    const holder = covering.get(this.buffer);
+    if (holder !== undefined && holder !== this)
+      throw new Error('mirror buffer covered by another publisher: uncover that one first');
+    covering.set(this.buffer, this);
     this.#root = normalizeAbsolute(root);
-    this.#view = view;
     this.#reset();
   }
 
-  /** Readers ask the owner again from the next call on (project close, owner shutdown). */
+  /**
+   * Readers ask the owner again from the next call on (project close, owner shutdown); the buffer
+   * is free for another publisher (the next project's store).
+   */
   uncover(): void {
     this.#root = null;
-    this.#view = null;
+    if (covering.get(this.buffer) !== this) return;
     this.#reset();
+    covering.delete(this.buffer);
   }
 
-  /** `view` changed without a store mutation (an overlay mounted): publish it afresh. */
+  /** Publish the subtree afresh: back on after the mirror turned off (a tree that did not fit). */
   resync(): void {
     if (this.#root !== null) this.#reset();
   }
@@ -108,7 +133,7 @@ export class ShmMirrorPublisher implements FsSync {
 
   /**
    * Off, then (with a root) the whole subtree published while readers ask the owner, then on.
-   * Stays off when the buffer cannot hold it or the view cannot be followed.
+   * Stays off when the buffer cannot hold it or the store cannot be followed.
    */
   #reset(): void {
     const writer = this.#writer;
@@ -117,61 +142,42 @@ export class ShmMirrorPublisher implements FsSync {
     writer.commit();
     this.#on = false;
     const root = this.#root;
-    const view = this.#view;
-    if (root === null || view === null) return;
-    this.#busy = true;
-    this.#stale = false;
+    if (root === null) return;
+    const store = this.#inner;
     try {
       for (let path = root; ; path = dirnameNormalized(path)) {
-        if (lstatOrNull(view, path)?.isDirectory !== true) return;
+        if (lstatOrNull(store, path)?.isDirectory !== true) return;
         if (path === '/') break;
       }
-      writer.restart(root, view.lstatSync(root));
-      for (const entry of view.readdirSync(root)) {
+      writer.restart(root, store.lstatSync(root));
+      for (const entry of store.readdirSync(root)) {
         this.#insertTree(writer.root, join(root, entry.name));
       }
-      // The view wrote through here while read back: what it wrote may sit in a walked directory.
-      if (this.#stale) return;
       writer.begin();
       writer.setState(true);
       writer.commit();
       this.#on = true;
     } catch {
-      // Off until the next cover or resync: the buffer is full, or the view cannot be followed.
-    } finally {
-      this.#busy = false;
+      // Off until the next cover or resync: the buffer is full, or the store cannot be followed.
     }
   }
 
   #insertTree(parent: number, path: string, known?: FsStat): void {
-    const view = this.#view as FsSync;
-    const stat = known ?? lstatOrNull(view, path);
+    const store = this.#inner;
+    const stat = known ?? lstatOrNull(store, path);
     if (stat === null) throw new Unfollowable(path);
     const kind = kindOf(stat);
-    const target = kind === KIND_LINK ? view.readlinkSync(path) : '';
+    const target = kind === KIND_LINK ? store.readlinkSync(path) : '';
     const entry = this.#writer.insert(parent, nameOf(path), kind, stat, target);
     if (kind !== KIND_DIR) return;
-    for (const child of view.readdirSync(path)) this.#insertTree(entry, join(path, child.name));
+    for (const child of store.readdirSync(path)) this.#insertTree(entry, join(path, child.name));
   }
 
   #refresh(entry: number, path: string, known?: FsStat): void {
-    const view = this.#view as FsSync;
-    const stat = known ?? lstatOrNull(view, path);
+    const store = this.#inner;
+    const stat = known ?? lstatOrNull(store, path);
     if (stat === null || kindOf(stat) !== this.#writer.kind(entry)) throw new Unfollowable(path);
-    this.#writer.update(entry, stat, kindOf(stat) === KIND_LINK ? view.readlinkSync(path) : '');
-  }
-
-  /**
-   * Directory `entry` (at `dir`: a parent the store restamps on any write to a child) as the view
-   * now answers it; with `up` every published directory above it too, up to the root (a call that
-   * creates each missing ancestor: an entry the index held as a view's may now be the store's).
-   */
-  #refreshDirs(entry: number, dir: string, up: boolean): void {
-    const writer = this.#writer;
-    for (let at = entry, path = dir; ; at = writer.parent(at), path = dirnameNormalized(path)) {
-      this.#refresh(at, path);
-      if (!up || at === writer.root) return;
-    }
+    this.#writer.update(entry, stat, kindOf(stat) === KIND_LINK ? store.readlinkSync(path) : '');
   }
 
   /** Names of `path` below the root (`path` inside it). */
@@ -212,57 +218,43 @@ export class ShmMirrorPublisher implements FsSync {
   }
 
   /**
-   * Publish what the view now shows at `path` (`fresh`: its subtree too; `up`: the call may have
-   * created any ancestor, so every published one is read again).
+   * Publish what the store now holds at `path` and its parent (the store restamps it on a write
+   * to a child); `fresh`: its subtree read again too (a call that can change it: cp, rename onto).
+   * A held entry keeps its children: no other call changes them, nor its kind (else: off).
    */
-  #sync(path: string, fresh = false, up = false): void {
+  #sync(path: string, fresh = false): void {
     const root = this.#root as string;
     if (!within(root, path)) return;
     const writer = this.#writer;
-    const view = this.#view as FsSync;
-    const stat = lstatOrNull(view, path);
+    const stat = lstatOrNull(this.#inner, path);
     const names = this.#names(path);
     const { entry, depth, prefix } = this.#walk(names, path);
     if (depth === names.length) {
-      if (stat !== null && !fresh && kindOf(stat) === writer.kind(entry)) {
+      if (stat !== null && !fresh) {
         this.#refresh(entry, path, stat);
-        if (entry !== writer.root)
-          this.#refreshDirs(writer.parent(entry), dirnameNormalized(path), up);
+        if (entry !== writer.root) this.#refresh(writer.parent(entry), dirnameNormalized(path));
         return;
       }
       const parent = writer.parent(entry);
       writer.remove(entry);
       if (stat !== null) this.#insertTree(parent, path, stat);
-      this.#refreshDirs(parent, dirnameNormalized(path), up);
+      this.#refresh(parent, dirnameNormalized(path));
       return;
     }
+    if (stat === null) return;
     if (writer.kind(entry) !== KIND_DIR) {
       // Published as a file or link on the way: what changed is that entry.
-      if (stat !== null) this.#sync(prefix, true, up);
+      this.#sync(prefix, true);
       return;
     }
+    // The missing names from `top` down were created by this call (`mkdir -p`, cp): one subtree.
     const top = join(prefix, names[depth] as string);
-    // A name the view does not show stays unpublished, and so does one the root's listing omits
-    // while its lstat shows it (an overlay's virtual parent: readers ask the owner below it). The
-    // store may still have restamped the directory above it.
-    if (
-      stat === null ||
-      (entry === writer.root && !view.readdirSync(root).some((e) => e.name === nameOf(top)))
-    ) {
-      this.#refreshDirs(entry, prefix, up);
-      return;
-    }
     this.#insertTree(entry, top, top === path ? stat : undefined);
-    this.#refreshDirs(entry, prefix, up);
+    this.#refresh(entry, prefix);
   }
 
   /** One store call, then `publish` in one section; a call on the root or above starts over. */
   #after<T>(apply: () => T, touched: readonly string[], publish: () => void): T {
-    if (this.#busy) {
-      // The view writes while read back: the read-back under way cannot publish it.
-      this.#stale = true;
-      return apply();
-    }
     if (!this.#on) return apply();
     try {
       return apply();
@@ -276,17 +268,13 @@ export class ShmMirrorPublisher implements FsSync {
   #publish(publish: () => void): void {
     const writer = this.#writer;
     writer.begin();
-    this.#busy = true;
-    this.#stale = false;
     try {
       publish();
-      if (this.#stale) throw new Unfollowable('written while read back');
     } catch {
-      // A view this index cannot follow, or a full buffer: off until the next cover or resync.
+      // A store this index cannot follow, or a full buffer: off until the next cover or resync.
       writer.setState(false);
       this.#on = false;
     } finally {
-      this.#busy = false;
       writer.commit();
     }
     if (this.#on) writer.settle(this.#schedule);
@@ -299,10 +287,10 @@ export class ShmMirrorPublisher implements FsSync {
     }
   }
 
-  #touch<T>(apply: () => T, raw: string, fresh = false, up = false): T {
+  #touch<T>(apply: () => T, raw: string, fresh = false): T {
     const path = normalized(raw);
     if (path === null) return this.#after(apply, [], () => {});
-    return this.#after(apply, [path], () => this.#sync(path, fresh, up));
+    return this.#after(apply, [path], () => this.#sync(path, fresh));
   }
 
   existsSync(path: string): boolean {
@@ -343,17 +331,10 @@ export class ShmMirrorPublisher implements FsSync {
     return this.#touch(() => this.#inner.writeFileRangeSync(path, data, position), path);
   }
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
-    // Recursive: creates each missing ancestor.
-    this.#touch(
-      () => this.#inner.mkdirSync(path, options),
-      path,
-      false,
-      options.recursive === true,
-    );
+    this.#touch(() => this.#inner.mkdirSync(path, options), path);
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
-    // What the view still shows there (an image's directory) is read back whole.
-    this.#touch(() => this.#inner.rmSync(path, options), path, true);
+    this.#touch(() => this.#inner.rmSync(path, options), path);
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
     this.#touch(() => this.#inner.utimes(path, atimeMs, mtimeMs), path);
@@ -368,62 +349,43 @@ export class ShmMirrorPublisher implements FsSync {
     this.#touch(() => this.#inner.copyFileSync(src, dst), dst);
   }
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    // A directory copy creates `dst` as `mkdir -p` does (every store), each missing ancestor too.
-    this.#touch(
-      () => this.#inner.cpSync(src, dst, options),
-      dst,
-      true,
-      options?.recursive === true,
-    );
+    this.#touch(() => this.#inner.cpSync(src, dst, options), dst, true);
   }
   symlinkSync(target: string, path: string): void {
     this.#touch(() => this.#inner.symlinkSync(target, path), path);
   }
 
   /**
-   * The entry moves in O(1), subtree and all, when the view showed nothing at `dst` before the call
-   * and shows the same node (`metadata.ino`) there after it, nothing at `src`. Anything else
-   * republishes both names whole.
+   * A directory keeps its subtree when the store holds the node `src` held (`metadata.ino`) at
+   * `dst`: the entry moves in O(1). Anything else republishes both names.
    */
   renameSync(src: string, dst: string): void {
     const from = normalized(src);
     const to = normalized(dst);
-    // Only for the O(1) move: a view that refuses a path must not stop the rename itself.
-    let before: FsStat | null = null;
-    const root = this.#root as string;
-    if (this.#on && from !== null && to !== null && within(root, from) && within(root, to)) {
-      try {
-        const view = this.#view as FsSync;
-        if (lstatOrNull(view, to) === null) before = lstatOrNull(view, from);
-      } catch {
-        before = null;
-      }
-    }
+    const before =
+      this.#on && from !== null && within(this.#root as string, from)
+        ? lstatOrNull(this.#inner, from)
+        : null;
     this.#after(
       () => this.#inner.renameSync(src, dst),
       [from, to].filter((path): path is string => path !== null),
       () => {
         if (from === null || to === null) return this.#paths([src, dst], true);
         if (!this.#move(from, to, before)) {
-          this.#sync(from, true);
+          this.#sync(from);
           this.#sync(to, true);
         }
       },
     );
   }
 
-  /** `before`: the view's node at `from` when it showed nothing at `to`, else null. */
   #move(from: string, to: string, before: FsStat | null): boolean {
-    if (before === null || from === to) return false;
-    const view = this.#view as FsSync;
-    const after = lstatOrNull(view, to);
+    const root = this.#root as string;
+    if (before === null || from === to || !within(root, to)) return false;
+    const store = this.#inner;
+    const after = lstatOrNull(store, to);
     const ino = before.metadata?.ino;
-    if (
-      ino === undefined ||
-      after?.metadata?.ino !== ino ||
-      kindOf(after) !== kindOf(before) ||
-      lstatOrNull(view, from) !== null
-    )
+    if (ino === undefined || after?.metadata?.ino !== ino || kindOf(after) !== kindOf(before))
       return false;
     const writer = this.#writer;
     const source = this.#walk(this.#names(from));
@@ -436,11 +398,14 @@ export class ShmMirrorPublisher implements FsSync {
       writer.kind(source.entry) !== kindOf(after)
     )
       return false;
+    // What it replaced (a file, an empty directory) leaves with the call.
+    const replaced = writer.child(target.entry, nameOf(to));
+    if (replaced !== 0) writer.remove(replaced);
     const oldParent = writer.parent(source.entry);
     writer.move(source.entry, target.entry, nameOf(to));
     this.#refresh(source.entry, to);
-    this.#refreshDirs(oldParent, dirnameNormalized(from), false);
-    this.#refreshDirs(target.entry, dirnameNormalized(to), false);
+    this.#refresh(oldParent, dirnameNormalized(from));
+    this.#refresh(target.entry, dirnameNormalized(to));
     return true;
   }
 }
