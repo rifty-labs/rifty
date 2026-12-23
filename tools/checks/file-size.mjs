@@ -69,7 +69,6 @@ export const BASELINE = [
   { file: 'packages/workbench/src/workbench/workbench-browser-owner.ts', max: 1190 },
   { file: 'packages/vfs/src/opfs-sync.ts', max: 1190 },
   { file: 'packages/runtime-js/src/builtins/fs.ts', max: 1158 },
-  { file: 'packages/shell/src/shell.ts', max: 1144 },
   { file: 'packages/npm-client/src/internal/shadow/planner.ts', max: 1123 },
   { file: 'packages/git/src/git.ts', max: 1118 },
   { file: 'packages/workbench/src/workbench/internal/typescript-relay-client.ts', max: 1083 },

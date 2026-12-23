@@ -1,24 +1,21 @@
 /**
- * Single-segment pathname (glob) expansion (ADR-0091 part 2).
+ * Pathname expansion (ADR-0091): a field's segments left to right, `**` as `*` (globstar is off).
  *
- * Splits one word token (with per-character quoting provenance) into:
- * - optional trailing `/` run (directory-only filter, following symlinks, emitting one `/`),
- * - `dirPrefix` (empty for cwd, else through the last `/` of the stem — preserving `'/'` for
- *   root-anchored globs like `/*`, `'//'` for `//*`, `'d/'` for `d/*`),
- * - final pattern `seg`.
- *
- * Multi-segment globs (unquoted metacharacters in `dirPrefix`) pass through literally without
- * half-expanding; quoted metacharacters in `dirPrefix` (e.g. `'[a]'/*`) are literal directory
- * names. Dotfiles match only when `seg` starts with `.` (or unquoted `\.`). Zero matches or a
- * walk error returns `[word]` verbatim (bash nullglob-off). Matches are sorted by UTF-8 bytes
- * (equivalent to Unicode code-point order under `C.UTF-8`).
+ * Quoted metacharacters are literal. Slashes before the first pattern stay as written, later runs are one. A name starting with `.` matches
+ * only a segment that does. A trailing `/` keeps directories, links to them included. No match, or
+ * a directory that cannot be read, leaves the word (nullglob is off). Sorted by UTF-8 bytes
+ * (`C.UTF-8`).
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
-import { enc, isWalkErrno, resolve } from './commands/_shared.ts';
-import type { ShellWordToken } from './tokenize.ts';
+import { enc, isWalkErrno, present, readPath, resolve } from './commands/_shared.ts';
+
+/** An expanded word: `pattern` is `value` with every quoted character but `/` backslash-escaped. */
+export interface Field {
+  readonly value: string;
+  readonly pattern: string;
+}
 
 function compareUtf8Bytes(a: string, b: string): number {
   const ba = enc.encode(a);
@@ -40,66 +37,44 @@ function isDirectoryTarget(fs: FsSync, path: string): boolean {
   }
 }
 
-// Bash quotes each protected character in the pattern before matching. A backslash
-// from an unquoted variable can itself escape that quote. Slashes always separate names.
-function globPattern({ value, quotedChars }: ShellWordToken): string {
-  let pattern = '';
-  let i = 0;
-  for (const ch of value) {
-    if (quotedChars[i] && ch !== '/') pattern += '\\';
-    pattern += ch;
-    i += ch.length;
-  }
-  return pattern;
-}
-
-// Only unquoted expansions can introduce field separators inside a word.
-export function assertUnsplitGlob(token: ShellWordToken): void {
-  if (
-    token.quotedChars.some((quoted, i) => !quoted && /[ \t\n]/.test(token.value[i]!)) &&
-    globPattern(token).split('/').some(hasGlobMeta)
-  ) {
-    throw new NotImplementedError(
-      'shell.word-splitting',
-      `${JSON.stringify(token.value)}: quote the variable`,
-    );
-  }
-}
-
-export function expandGlob(token: ShellWordToken, cwd: string, fs: FsSync): string[] {
-  const word = token.value;
+// Bash quotes each protected character in the pattern before matching. A backslash from an
+// unquoted variable can itself escape that quote. Slashes always separate names.
+export function expandGlob({ value: word, pattern }: Field, cwd: string, fs: FsSync): string[] {
   if (!/[*?[]/.test(word)) return [word];
-  const pattern = globPattern(token);
-  const stem = pattern.replace(/\/+$/, '');
-  const trailingSlash = stem.length < pattern.length;
-  const split = stem.lastIndexOf('/') + 1;
-  const prefix = stem.slice(0, split);
-  const seg = stem.slice(split);
-  if (!hasGlobMeta(seg) || prefix.split('/').some(hasGlobMeta)) return [word];
+  // Each name with the slashes before it; a trailing run on its own.
+  const segments = pattern.match(/\/*[^/]+|\/+$/gu) ?? [];
+  let found: string[] = [''];
+  let globbed = false;
+  for (const [index, segment] of segments.entries()) {
+    const seg = segment.replace(/^\/+/u, '');
+    const slashes = globbed ? '/' : segment.slice(0, segment.length - seg.length);
+    if (!seg) {
+      // A trailing slash keeps directories, links to them included.
+      if (globbed) found = found.filter((path) => isDirectoryTarget(fs, resolve(cwd, path)));
+      found = found.map((path) => `${path}/`);
+    } else if (!hasGlobMeta(seg)) {
+      const name = slashes + seg.replace(/\\(.)/gsu, '$1');
+      found = found.map((path) => path + name);
+      const last = index === segments.length - 1;
+      if (globbed && last) found = found.filter((path) => present(fs, readPath(cwd, path)));
+    } else {
+      globbed = true;
+      found = found.flatMap((path) => matches(fs, cwd, path + slashes, seg));
+    }
+  }
+  return globbed && found.length ? found.sort(compareUtf8Bytes) : [word];
+}
 
-  const dirPrefix = prefix.replace(/\\(.)/gsu, '$1');
-  const dir = resolve(cwd, dirPrefix || '.');
-  const includeDot = seg.startsWith('.') || seg.startsWith('\\.');
-
+function matches(fs: FsSync, cwd: string, prefix: string, seg: string): string[] {
   let entries: readonly { name: string }[];
   try {
-    entries = fs.readdirSync(dir);
+    entries = fs.readdirSync(resolve(cwd, prefix || '.'));
   } catch (err) {
-    if (isWalkErrno(err)) return [word];
+    if (isWalkErrno(err)) return [];
     throw err;
   }
-
-  const matches: string[] = [];
-  for (const entry of entries) {
-    if (!includeDot && entry.name.startsWith('.')) continue;
-    if (!matchSegment(seg, entry.name)) continue;
-    if (trailingSlash) {
-      const entryPath = dir === '/' ? `/${entry.name}` : `${dir}/${entry.name}`;
-      if (!isDirectoryTarget(fs, entryPath)) continue;
-    }
-    matches.push(`${dirPrefix}${entry.name}${trailingSlash ? '/' : ''}`);
-  }
-  if (matches.length === 0) return [word];
-  matches.sort(compareUtf8Bytes);
-  return matches;
+  const includeDot = seg.startsWith('.') || seg.startsWith('\\.');
+  return entries
+    .filter(({ name }) => (includeDot || !name.startsWith('.')) && matchSegment(seg, name))
+    .map(({ name }) => prefix + name);
 }
