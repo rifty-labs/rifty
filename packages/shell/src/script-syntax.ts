@@ -107,6 +107,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   arithmetic: ['arithmetic', 'arithmetic is not supported yet — compute it with node -p'],
+  disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
   parameter: ['parameter-expansion', 'only $NAME and ${NAME} are supported'],
   special: ['special-parameter', '$$, $! and $- have no value here'],
   array: ['array', 'arrays are not supported yet'],
@@ -718,7 +719,7 @@ class Parser {
         const name = texts[index];
         const at = words[index]?.at ?? 0;
         if (name === undefined) return;
-        if (isMissingBuiltin(name, bash)) this.gap('builtin', name, at);
+        if (isMissingBuiltin(name, bash)) this.gap(name === 'disown' ? name : 'builtin', name, at);
         const missing = missingOption(name, texts.slice(index + 1), bash);
         if (missing) this.gap('option', missing, at);
         if (name !== 'command' || texts[index + 1]?.startsWith('-v')) return;

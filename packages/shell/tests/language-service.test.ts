@@ -179,6 +179,11 @@ describe('shellLineHighlightSpans', () => {
     ]);
   });
 
+  it("a here-document's body is no command", () => {
+    const spans = shellLineHighlightSpans('cat <<EOF\nhello world\nEOF');
+    expect(spans.filter((s) => s.foreground === '#7fb2ff')).toHaveLength(1);
+  });
+
   it('keeps escaped quotes inside a double-quoted string span', () => {
     expect(shellLineHighlightSpans('echo "a \\" b"')).toEqual([
       { start: 0, end: 4, foreground: '#7fb2ff' },
