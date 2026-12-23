@@ -705,7 +705,8 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
   // `import()` ends a run from inside the isolate (ADR-0557 gap): before, a sandbox run ended so
   // was read as a protocol violation and took its worker's neighbours with it.
   // rifty's loader serves `import()` written in a file (corpus rows); source compiled by
-  // `vm` reaches the isolate's native hook, the declared gap that ends the run.
+  // `vm` or through a passed `Function` reaches the isolate's native hook, the declared gap that
+  // ends the run.
   const FORMS: Record<string, Record<string, string>> = {
     'vm.runInThisContext': {
       'i.js':
@@ -715,6 +716,11 @@ describe('every early end of a sandbox run carries its state fate (audit, manage
     'vm in a timer': {
       'i.js':
         "require('fs').writeFileSync('w', '1'); setTimeout(() => require('vm').runInThisContext(\"import('./x.js')\"), 5)",
+      'x.js': 'module.exports = 7',
+    },
+    'a passed Function (ADR-0641)': {
+      'i.js':
+        "require('fs').writeFileSync('w', '1'); const F = Function; new F(\"return import('./x.js')\")()",
       'x.js': 'module.exports = 7',
     },
   };

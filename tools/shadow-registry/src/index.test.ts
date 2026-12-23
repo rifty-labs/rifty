@@ -41,7 +41,7 @@ describe('shadow-registry', () => {
     expect(bakedOverrides).toEqual({ bcrypt: 'bcryptjs@3.0.3', ...registryRedirects });
   });
 
-  it('internalsShims are keyed by installed trigger with package-relative file paths', () => {
+  it('internalsShims are keyed by registry name with package-relative file paths', () => {
     expect(Object.keys(internalsShims).sort()).toEqual(['lightningcss-wasm', 'rollup']);
     for (const shim of Object.values(internalsShims)) {
       expect(shim.range.length).toBeGreaterThan(0);
@@ -61,10 +61,11 @@ describe('shadow-registry', () => {
   });
 
   // @rollup/wasm-node 4.0.0-4.1.1 has no hash, and rollup's ESM entry imports it by name.
-  it('rollup shim links the ESM entry of a rollup whose wasm build has no xxhashBase64Url', async () => {
+  it('rollup shim links the ESM entry of a rollup whose wasm build has no xxhashBase64Url', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rollup-shim-'));
     const wasm = join(dir, 'node_modules/@rollup/wasm-node/dist');
     mkdirSync(wasm, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{}');
     writeFileSync(join(wasm, 'native.js'), 'exports.parse = () => 1;');
     writeFileSync(join(dir, 'native.js'), internalsShims.rollup!.files['dist/native.js']!);
     writeFileSync(

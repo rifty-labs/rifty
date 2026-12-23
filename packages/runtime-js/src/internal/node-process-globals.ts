@@ -28,6 +28,8 @@ export const NODE_EVAL_CJS_BINDINGS = [
   '__filename',
   '__dirname',
 ] as const;
+/** What `import()` in eval source is rewritten to: as long as `import`, so columns stay Node's. */
+export const NODE_EVAL_IMPORT = '$rimp0';
 const ErrorPrimordial = Error;
 
 /**
@@ -66,7 +68,9 @@ export function captureNodeProcessGlobals(
     mirror?.value === consoleRequire &&
     reflectDeletePropertyPrimordial(realm, 'require');
   const prior = evaluates
-    ? NODE_EVAL_CJS_BINDINGS.map((key) => [key, descriptorOf(realm, key)] as const)
+    ? [...NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT].map(
+        (key) => [key, descriptorOf(realm, key)] as const,
+      )
     : [];
   const restoreErrors = captureSlots(ErrorPrimordial, 'Error', [
     'prepareStackTrace',

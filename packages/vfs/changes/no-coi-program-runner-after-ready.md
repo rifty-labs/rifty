@@ -1,1 +1,0 @@
-- The OPFS drain watchdog is cleared by the `clearTimeout` current when it was armed: a runtime that installs Node's timers in between no longer leaves a spurious persistence timeout 30 s on.

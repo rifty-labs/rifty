@@ -238,24 +238,21 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
   // `"r": "npm:rollup@5"`, and what an override to `npm:rollup@…` resolves to. Without the shim
   // the alias's own native.js runs, and a browser has no binding for it.
   it('patches a rollup installed under an npm: alias, each version with its own companion', async () => {
-    const entries = db([
-      'uses-rollup-4',
-      await makeEntry('uses-rollup-4', '1.0.0', { r: 'npm:rollup@^4' }),
-    ]);
+    const entries = db();
     for (const name of ['rollup', '@rollup/wasm-node']) {
       const published = await Promise.all(
         ['4.62.2', '5.2.1'].map((version) => cliEntry(name, version)),
       );
       entries.set(name, new Map(published.map((entry) => [entry.manifest.version, entry])));
     }
-    const dependencies = { r: 'npm:rollup@^5', 'uses-rollup-4': '1.0.0' };
+    const dependencies = { r: 'npm:rollup@^5', rollup: '^4' };
     const { vfs, result: fresh } = await installFixture(entries, dependencies);
     const { result: replayed } = await installFixture(entries, dependencies, vfs);
     expect(replayed.lockfile).toEqual(fresh.lockfile);
     const versionOf = (path: string) => fresh.lockfile.packages[path]?.version;
     for (const [path, version] of [
       ['node_modules/r', '5.2.1'],
-      ['node_modules/uses-rollup-4/node_modules/r', '4.62.2'],
+      ['node_modules/rollup', '4.62.2'],
     ] as const) {
       expect(versionOf(path)).toBe(version);
       const native = await readText(vfs, `/proj/${path}/dist/native.js`);
@@ -266,10 +263,8 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
           versionOf('node_modules/@rollup/wasm-node'),
       ).toBe(version);
     }
-    // Both in the root's own scope claim one command (compat `package-tooling.md`).
-    await expect(installFixture(entries, { r: 'npm:rollup@^5', rollup: '^4' })).rejects.toThrow(
-      'npm-client.bin-collision-reify',
-    );
+    // One command, two claimants: npm 11 gives it to the first path (ADR-0633).
+    expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('r'));
   });
 
   it('refuses an aliased rollup outside the proven range', async () => {

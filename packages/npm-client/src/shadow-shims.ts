@@ -2,7 +2,7 @@
  * Install-time application of shadow-registry internals shims (ADR-0188).
  *
  * Data lives in `@riftydev/shadow-registry` (`internalsShims`, keyed by the
- * INSTALLED trigger package); this adapter owns the companion lockstep
+ * trigger package's registry name); this adapter owns the companion lockstep
  * contract and the file writes into each pinned copy's actual
  * install path (nested/hoisted-aware) — replacing the playground's boot-time
  * `/workspace`-rooted overlay. Runs on live resolve, lockfile replay, and the

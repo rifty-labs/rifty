@@ -45,7 +45,7 @@ const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
  */
 const triggersOf = (lock: Lockfile) =>
   Object.entries(lock.packages).filter(([key, { name = lockfilePathBareName(key), version }]) => {
-    if (!TRIGGERS.has(name)) return false;
+    if (key === '' || !TRIGGERS.has(name)) return false;
     return (
       internalsShims[name]?.companions === undefined ||
       Object.entries(companionRequestsFor(name, version)).some(

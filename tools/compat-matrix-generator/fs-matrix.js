@@ -103,7 +103,7 @@ export const fsMatrix = {
     [
       'fd table',
       '✅',
-      "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
+      "`open`/`close`/`read`/`write`/`readv`/`writev`/`fstat`/`ftruncate`/`fsync`/`fdatasync`, callback and sync; `read`/`readSync` fill any view (`fs/read-into-any-view`); sequential and positional IO; `read`/`readSync` move only their range, `write`/`writeSync`/`writev` only their bytes on every host but OPFS persistence (row «fd write cost per host»), `bigint` positions (ADR-0576, `fs/read-positional`); `util.promisify` of `read`/`write`/`readv`/`writev` resolves Node's named objects (`fs/promisify-fd-shapes`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
       'fd and `WriteStream` reads and writes after `unlink` / rename',
@@ -145,7 +145,7 @@ export const fsMatrix = {
     [
       '`fs.watch`',
       '⚠️',
-      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
+      'Conformance covered as cooperative VFS watch subset, not OS-native watcher semantics; polled every 250 ms by default (a watched file also halfway), one write reported in one turn to all watchers of a process with one interval; on a host without `scheduler.postTask` (isolate host, older Chromium) a zero-delay timer set by one listener can run before the next watcher hears the write; `null` options accepted, invalid encoding value rejected before target existence (Node order)',
     ],
     [
       '`fs.watchFile` / `fs.unwatchFile`',

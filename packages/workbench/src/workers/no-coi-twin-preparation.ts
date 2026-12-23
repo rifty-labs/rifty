@@ -178,7 +178,8 @@ export function createTwinPreparation(
       if (!rule) throw Error('unknown twin trigger');
       const request = { name: rule.twin.packageName, version: trigger.version };
       try {
-        if (!deliver) throw Error('no connected HTTP registry; run npm install');
+        if (!deliver)
+          throw Error("no connected HTTP registry: set registryOrigin, or run rifty's npm install");
         return { ...request, root: await deliver.ensure(request) };
       } catch (error) {
         // A missing twin only fails a program that actually loads this version.

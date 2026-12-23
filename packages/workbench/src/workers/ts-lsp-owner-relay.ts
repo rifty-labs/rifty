@@ -89,7 +89,7 @@ export function createTsLspOwnerRelay(options: TsLspOwnerRelayOptions): TsLspOwn
   const spawn =
     options.spawnWorker ??
     ((spec: SpawnWorkerSpec): TsLspChildHandle => {
-      const handle = globalProcessManager.spawnWorker('ts-lsp', spec, 1);
+      const handle = globalProcessManager.spawnWorker('ts-lsp', spec, 1, { hostOwned: true });
       if (handle.kind !== 'worker') {
         throw new Error(`ts-lsp child: expected worker handle, got ${handle.kind}`);
       }

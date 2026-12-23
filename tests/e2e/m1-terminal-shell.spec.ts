@@ -130,6 +130,25 @@ test.describe('M1 - terminal shell', () => {
     await expectTerminalContains(page, /\n6\s+7\s+---\s+40\s+>/u);
   });
 
+  test('the lines agents type to search run: grep as GNU', async ({ page }) => {
+    await bootProjectFiles(page);
+    await expectDefaultViteReady(page);
+    await openShellTerminal(page);
+
+    await runTerminalLine(page, 'mkdir -p g/node_modules');
+    await runTerminalLine(page, 'echo "const a = foo(1);" > g/a.ts');
+    await runTerminalLine(page, 'cp g/a.ts g/node_modules/b.ts');
+    await runTerminalLine(
+      page,
+      'grep -rnE "foo\\(|bar" g --include="*.ts" --exclude-dir=node_modules; seq 1 12 | grep -B1 "^5\\|2$"',
+    );
+
+    await expectTerminalContains(
+      page,
+      /\ng\/a\.ts:1:const a = foo\(1\);\s+1\s+2\s+--\s+4\s+5\s+--\s+11\s+12\s+>/u,
+    );
+  });
+
   test('new terminal receives keyboard focus immediately', async ({ page }) => {
     await bootProjectFiles(page);
     await expectDefaultViteReady(page);

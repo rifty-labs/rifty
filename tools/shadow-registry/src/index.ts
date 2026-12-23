@@ -92,8 +92,7 @@ export interface InternalsShim {
 export const internalsShims: Record<string, InternalsShim> = {
   // Rollup ships platform-native bindings rifty can never run; the shim
   // delegates to @rollup/wasm-node, companion-pinned to rollup's own version
-  // (the serialized AST buffer layout is version-coupled). ^5: each of 5.0.0-5.2.1
-  // builds the same bytes with its wasm-node as with its native binding (Node 24.16.0).
+  // (the serialized AST buffer layout is version-coupled).
   rollup: {
     range: '^4.0.0 || ^5.0.0',
     companions: ['@rollup/wasm-node'],

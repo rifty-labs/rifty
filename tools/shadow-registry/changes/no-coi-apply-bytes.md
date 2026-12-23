@@ -1,1 +1,0 @@
-- `planToolchainInstallFiles` takes any reader with `existsSync` and `readFileBytesSync` (`InstalledFilesReader`); it never wrote.

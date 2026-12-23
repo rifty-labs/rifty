@@ -1,0 +1,1 @@
+- The status of a command ended by a signal reads its number from the shared `SIGNALS` table of `@riftydev/io`.

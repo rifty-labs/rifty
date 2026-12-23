@@ -172,6 +172,28 @@ describe(
       expect(out.stderr).not.toContain('read only');
     });
 
+    it('a signal queued before exit() runs no listener, there or in the next node', async () => {
+      const out = await run(
+        {
+          '/project/a.cjs': `process.on('SIGTERM', () => console.log('late'));
+          process.kill(process.pid); console.log('a'); process.exit(3);`,
+          '/project/b.cjs': "require('timers').setTimeout(() => console.log('b'), 50);\n",
+        },
+        'node a.cjs ; node b.cjs',
+      );
+      expect(out).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'a\nb\n' });
+    });
+
+    it('a fatal signal to itself ends the program there, with status 128+n', async () => {
+      const out = await run(
+        {
+          '/project/a.cjs': "console.log('a'); process.kill(process.pid); console.log('late');\n",
+        },
+        'node a.cjs',
+      );
+      expect(out).toMatchObject({ status: 'exited', exitCode: 143, stdout: 'a\n' });
+    });
+
     // Review round 4, N1: the value goes back alone when only the attributes cannot.
     const READ =
       "console.log('b', Object.isFrozen(Error), Error.stackTraceLimit, typeof Error.prepareStackTrace, new Error('ok').stack.split('\\n')[0]);\n";

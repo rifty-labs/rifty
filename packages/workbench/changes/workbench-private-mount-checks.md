@@ -1,1 +1,0 @@
-- Workbench checks the private `/tmp` and `/home/rifty` directories once per terminal filesystem view. Later project path collisions still raise `EEXIST`.

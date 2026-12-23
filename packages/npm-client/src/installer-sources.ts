@@ -17,7 +17,6 @@ import {
   type ResolveContext,
   type ResolvedPin,
   lockfileReuseDecision,
-  rangeIsUnconstrained,
   registryOwnsIncrementalMiss,
 } from './installer-walk.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
@@ -508,9 +507,14 @@ function createRegistrySource(
 
       const packument = await loadPackument(effectiveName);
       const versions = Object.keys(packument.versions);
-      const latestTag = rangeIsUnconstrained(effectiveRange)
-        ? packument['dist-tags']?.latest
-        : undefined;
+      // npm-pick-manifest: `latest` wins over a higher version when the range admits it.
+      const latest = packument['dist-tags']?.latest;
+      const latestTag =
+        latest !== undefined &&
+        packument.versions[latest] !== undefined &&
+        matchesRange(latest, effectiveRange)
+          ? latest
+          : undefined;
       if (pin !== undefined && !packument.versions[pin])
         throw new NotImplementedError(
           recipe?.admission.unsupportedFeature ?? `${name}.version`,

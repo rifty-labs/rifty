@@ -87,6 +87,7 @@ import {
   type ReadPosition,
   checkReadArguments,
   checkedSliceBounds,
+  validatedReadBuffer,
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { readdirRecursive } from './fs-readdir.ts';
@@ -106,7 +107,7 @@ type Options = Record<string, unknown>;
 type ReadCallback = (
   err: NodeJS.ErrnoException | null,
   bytesRead?: number,
-  buffer?: Uint8Array,
+  buffer?: ArrayBufferView,
 ) => void;
 type WriteCallback = (
   err: NodeJS.ErrnoException | null,
@@ -648,7 +649,7 @@ export function close(fd: number, cb?: unknown): void {
 /** Node's `fs.read` argument forms; the position and lengths are fixed at the call. */
 export function read(
   fd: number,
-  buffer: Uint8Array,
+  buffer: ArrayBufferView,
   offset: number | FdReadOptions | ReadCallback,
   length?: number | ReadCallback,
   position?: ReadPosition | ReadCallback,
@@ -659,24 +660,24 @@ export function read(fd: number, ...args: unknown[]): void {
   validatedFd(fd);
   let [buffer, offset, length, position, callback] = args;
   if (args.length <= 3) {
-    let params = null as (FdReadOptions & { buffer?: Uint8Array }) | null;
+    let params = null as (FdReadOptions & { buffer?: ArrayBufferView }) | null;
     if (args.length === 3) {
       callback = length;
       params = offset as FdReadOptions;
     } else if (args.length === 2) {
-      if (!(buffer instanceof Uint8Array)) {
+      if (!isView(buffer)) {
         params = buffer as typeof params;
-        buffer = params?.buffer ?? Buffer.alloc(16384);
+        ({ buffer = Buffer.alloc(16384) } = (params ?? {}) as { buffer?: unknown });
       }
       callback = offset;
     } else {
       callback = buffer;
       buffer = Buffer.alloc(16384);
     }
-    const view = buffer as Uint8Array;
-    ({ offset = 0, length = view.byteLength - (offset as number), position = null } = params ?? {});
+    const size = (buffer as ArrayBufferView | null | undefined)?.byteLength as number;
+    ({ offset = 0, length = size - (offset as number), position = null } = params ?? {});
   }
-  const view = buffer as Uint8Array;
+  const view = validatedReadBuffer(buffer);
   const done = cbOf(callback) as ReadCallback;
   const options = {
     offset: typeof offset === 'number' ? offset : 0,
