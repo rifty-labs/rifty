@@ -13,12 +13,13 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 // The usual pino program: it logs and ends, nobody calls `transport.end()`. The transport's thread
 // writes to fd 1 while the main thread blocks in pino's `'exit'` listener.
+// `require.resolve`: pino finds a bare `pino-pretty` through `CallSite#getFileName()` (#1078).
 const LOG = `const pino = require('pino');
 const [target, end, tag] = process.argv.slice(2);
 const transport = pino.transport(
   target === 'file'
     ? { target: 'pino/file' }
-    : { target: 'pino-pretty', options: { colorize: false, ignore: 'pid,hostname,time' } },
+    : { target: require.resolve('pino-pretty'), options: { colorize: false, ignore: 'pid,hostname,time' } },
 );
 const log = pino({ base: null, timestamp: false }, transport);
 console.log(tag, 'start');
