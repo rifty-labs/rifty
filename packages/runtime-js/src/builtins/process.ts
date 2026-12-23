@@ -37,7 +37,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
-import { memoryUsage } from './loud-members.ts';
+import { cpuUsage, memoryUsage } from './loud-members.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,
@@ -367,8 +367,8 @@ export class NodeProcess extends EventEmitter {
   hrtime = hrtime;
   uptime = uptime;
   umask = wrappedUmask;
-  // Named-loud (ADR-0443): vitest pool workers bind it at load; every call throws.
-  memoryUsage = memoryUsage;
+  memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
+  cpuUsage = cpuUsage;
   // The account os.userInfo() reports (account.ts).
   getuid = getuid;
   geteuid = geteuid;

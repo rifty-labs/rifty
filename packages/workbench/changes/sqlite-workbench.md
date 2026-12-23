@@ -1,1 +1,0 @@
-- Prepare owner-side SQLite file handles and rollback locking across nested Workers.

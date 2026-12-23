@@ -1,1 +1,0 @@
-- Tests only: corpus row `interval-never-early` counts its average from before the interval, not from a clock read inside the first callback. Under load a late read made it red for a right timer, once on Node v24.16.0 itself.
