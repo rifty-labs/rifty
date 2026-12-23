@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/built
 
 ## Context
 
-`crypto.ts` implements a documented sync subset — pure-JS sha1/sha256/md5/sha384/sha512 + HMAC +
+`crypto.ts` implements a documented sync subset — sha1/sha256/md5/sha384/sha512 (pure JS; sha512/sha384 a wasm block function since PR #1005) + HMAC +
 `getRandomValues`-backed random — because SubtleCrypto is async-only and Vite (the primary consumer)
 needs synchronous hashing. Expanding is NOT a thin SubtleCrypto mapping — the SYNC primitives real
 code calls can't be backed by async SubtleCrypto on the calling worker, so it realistically needs
@@ -35,7 +35,7 @@ What remains:
   `createHmac` over a `CryptoKey`; `crypto.hash`'s third argument other than a Buffer encoding or
   `'buffer'` (an options object, `''`, `'Buffer'`, unknown, non-string).
 - Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
-  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
+  ignores `options.encoding` (utf8); `Hash#update`/`Hmac#update` of a view ≥ 2^31 B hashes it, Node throws `ERR_OUT_OF_RANGE` `data is too long` (`crypto.hash` takes it; `node -e` v24.16.0, `new Uint8Array(2 ** 31)`, PR #1005 review 2026-12-22); `getHashes()` lists the five only; a `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
   `NotImplementedError`, not Node's `Digest method not supported`.
 
 ## Options or Next
