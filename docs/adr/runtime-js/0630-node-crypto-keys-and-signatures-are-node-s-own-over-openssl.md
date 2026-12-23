@@ -5,8 +5,8 @@ Date: 2026-12-23
 
 > TL;DR: Node v24.16.0's `src/crypto/*.cc`, `deps/ncrypto`, `deps/openssl` and `lib/internal/crypto`
 > run unedited in the guest: the C++ as wasm over a small stand-in for V8's API, the JS beside it in
-> the same file. `node-crypto.wasm` (1.79 MB, 0.7 MB gzipped) is read synchronously by the first call
-> that needs it; a program that only hashes reads nothing. Browser hosts and the Node-hosted
+> the same file. `node-crypto.wasm` (1.81 MB, 0.7 MB gzipped) is read synchronously by the first call
+> that needs it; a program that only hashes by the five plain names reads nothing. Browser hosts and the Node-hosted
 > runtime; the isolate guest stays without (its own PR).
 
 ## Context
