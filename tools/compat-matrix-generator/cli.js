@@ -165,7 +165,7 @@ const viteCommandMatrix = {
     [
       'Vite 8.4.1 build and preview',
       '⚠️',
-      "Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.4.1 (the product default) through the Vite helper and as an ordinary npm project. The playground's Vite 8 starter disables HMR in its visible config. 8.0.16 was proven the same way until 2026-12-09.",
+      'Chromium runs the installed CLI, executes a real hashed Rolldown bundle, and renders it through the routed production preview iframe: 8.4.1 (the product default) through the Vite helper and as an ordinary npm project. 8.0.16 was proven the same way until 2026-12-09.',
     ],
     [
       'Vite 8 build on rolldown WASI binding ≤ 1.3.3: a thread panics when it must park',
@@ -178,7 +178,7 @@ const viteCommandMatrix = {
       "A Vite 8 playground project saved before 2026-12-09 still opens, edits kept, on its saved tree: Vite 8.0.16 with its runtime override and binding 1.0.3, so the park panic above; nothing tells the user that the starter moved (a saved snapshot project is matched by kind/id/template/port only, ADR-0394). A Vite 8 scratch from before 2026-12-09 (edited or not) stays on 8.0.16 and cannot be saved: Save compares it with the new starter's baseline and fails with `ProjectDefinitionMismatchError` (its message says the starter changed, the scratch and its edits stay and keep working, and Reset discards them); the edits stay in the scratch. Reset to starter… moves either to 8.4.1 and discards its edits; a copy can be kept first with the stopped project's Export (status bar) or Download workspace archive. A durable Workbench `projects.vite` project naming no Vite version, defined before 2026-12-09, does not open: `ProjectDefinitionMismatchError` says its definition changed and that resetting or deleting it discards its saved files; to keep it and 8.0.16, pass `viteVersion: '8.0.16'` plus the `/vite.config.js` earlier releases generated (only if the project brought no Vite config of its own: it was generated for no other): together they restore its earlier definition byte for byte, runtime override included. A project saved by 0.12.0 also needs its `package-lock.json` deleted while still on 0.12.0 (packages then resolve again, so versions may change): this release refuses that lock, whatever its Vite version (`lightningcss.md`, older catalog; the host sees only `PackageAcquisitionError: package install failed for <id>`), and once it has opened the storage 0.12.0 no longer can (`opfs.replica.mode`). A project naming no Vite that brings a lock pinning 8.0.16 installs 8.4.1 and rewrites the lock, as npm 11.17.0 does with the declared manifest.",
     ],
     [
-      'Project without a Vite config (`projects.vite()`, default Vite 8.4.1)',
+      "Project without a Vite config (`projects.vite()`, default Vite 8.4.1; the playground's Vite 7, Vite 8 and TypeScript starters)",
       '⚠️',
       'rifty adds none: a React 19 project (CommonJS `react`/`react-dom`, no plugin) is pre-bundled and renders in Chromium, and an edit arrives over HMR without a reload. Two edits leave the open page stale until it is reloaded by hand, where on Node it reloads itself: `.env` (backlog `net/preview-ws-bridge-termination`) and an HTML page other than `/index.html` (`net/preview-nested-html-edit-no-reload`). Vite 8.4.1 does not start a second time in one project (exit 1, `Found another Vite`), with or without a config: its lock outlives the stopped server and a page reload. Deleting `node_modules/.vite/lock` lets it start; Vite 7.3.6 has no such lock.',
     ],
@@ -206,6 +206,7 @@ const viteCommandMatrix = {
   tests: [
     '`tests/browser-unit/vite6-upstream-cli.spec.ts`',
     '`tests/browser-unit/vite-without-config.spec.ts`',
+    '`tests/e2e/vite-starter-stock.spec.ts`',
     '`tests/integration/vite-cli-prep.test.ts`',
     '`apps/playground/src/glue/vite-config-seed.test.ts`',
     '`apps/playground/src/glue/vite-config-seed.fault.test.ts`',
