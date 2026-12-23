@@ -307,7 +307,8 @@ async function buildSet(
   expect(result.build, result.stderr).toMatchObject({ exitCode: set.node.exitCode });
   if (set.node.stderr) expect(stderrHead(result.stderr)).toEqual(set.node.stderr);
   expect(result.dist).toEqual(set.node.dist);
-  expect(result.install).toEqual({ name: 'NotImplementedError', message: NO_INSTALL });
+  // Soft: with the installer composed, the request rows below still report what it fetched.
+  expect.soft(result.install).toEqual({ name: 'NotImplementedError', message: NO_INSTALL });
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
 
   expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
@@ -526,17 +527,18 @@ test('the frontend-build set without twin preparation: a native package that nee
   test.setTimeout(120_000);
   const result = await needsTwin(page, `${WORKER}?command`);
   expect(result.coi).toBe(false);
-  expect(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
-  expect(result.spawned).toEqual({ exitCode: 0 });
-  expect(result.child.code).toBe(1);
-  expect(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
+  // Soft: each way in reports on its own.
+  expect.soft(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
+  expect.soft(result.spawned).toEqual({ exitCode: 0 });
+  expect.soft(result.child.code).toBe(1);
+  expect.soft(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
   // As every declared gap a program throws in a command (ADR-0622 §4): the named error, its stack on stderr.
-  expect(result.command).toMatchObject({
+  expect.soft(result.command).toMatchObject({
     status: 'failed',
     exitCode: null,
     error: { name: 'NotImplementedError', message: NO_TWINS },
   });
-  expect(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
+  expect.soft(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
 test("an owner without twin preparation refuses a stock child's twin.prepare naming the capability", async ({
@@ -546,8 +548,8 @@ test("an owner without twin preparation refuses a stock child's twin.prepare nam
   test.skip(browserName !== 'chromium', 'chromium lane: as the set rows');
   test.setTimeout(120_000);
   const result = await needsTwin(page, 'tests/no-coi/fixtures/no-coi-base-composition-worker.ts');
-  expect(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
-  expect(result.spawned).toEqual({ exitCode: 0 });
-  expect(result.child.code).toBe(1);
-  expect(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
+  expect.soft(result.owner).toEqual({ name: 'NotImplementedError', message: NO_TWINS });
+  expect.soft(result.spawned).toEqual({ exitCode: 0 });
+  expect.soft(result.child.code).toBe(1);
+  expect.soft(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
 });
