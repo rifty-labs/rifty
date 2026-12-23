@@ -28,7 +28,7 @@ import { browserRegistryPackages } from './browser-registry-fixture.mjs';
 import {
   provePackedBuiltinLists,
   provePackedKernelProcessOutOfStartSet,
-  provePackedStreamsOutOfStartSet,
+  provePackedProgramIoOutOfStartSet,
   provePackedZlibOutOfStartSet,
 } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
@@ -1181,7 +1181,7 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   await provePackedBuiltinLists(consumerRoot);
   await provePackedZlibOutOfStartSet(consumerRoot, await report());
   await provePackedKernelProcessOutOfStartSet(consumerRoot, await report());
-  await provePackedStreamsOutOfStartSet(consumerRoot, await report());
+  await provePackedProgramIoOutOfStartSet(consumerRoot, await report());
   await provePackedSabKernel(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
