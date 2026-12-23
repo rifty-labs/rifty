@@ -1,10 +1,18 @@
 /**
- * `node:crypto`'s password hashing, HKDF, ciphers and key generation: Node's own, in the on-demand
+ * `node:crypto`'s password hashing, HKDF, ciphers, RSA encryption, key generation and agreement: Node's own, in the on-demand
  * asset, as the keys of `crypto-keys.ts` are. Absent where the asset cannot be read (ADR-0623).
  */
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { nodeCryptoAvailable } from '../node-crypto/load.ts';
-import { Cipheriv, Decipheriv, call } from './crypto-keys.ts';
+import {
+  Cipheriv,
+  Decipheriv,
+  DiffieHellman,
+  DiffieHellmanGroup,
+  ECDH,
+  call,
+} from './crypto-keys.ts';
+import { lister } from './crypto-provider.ts';
 
 /**
  * The asset's `getCiphers()`, answered without it: openpgp (in pnpm) asks at load. Node's list on x64
@@ -32,14 +40,12 @@ const CIPHERS = `
   id-aes256-wrap-pad id-smime-alg-CMS3DESwrap sm4 sm4-cbc sm4-cfb sm4-ctr sm4-ecb sm4-ofb
 `;
 
-function getCiphers(): string[] {
-  return nodeCryptoAvailable ? CIPHERS.trim().split(/\s+/) : [];
-}
+const getCiphers = lister(CIPHERS, []);
 
 /** Node's function `name`, taking `length` declared arguments. */
-const forward = (name: Parameters<typeof call>[0], length: number) =>
+const forward = (name: Parameters<typeof call>[0], length: number, shown: string = name) =>
   Object.defineProperties((...args: unknown[]) => call(name, args), {
-    name: { value: name, configurable: true },
+    name: { value: shown, configurable: true },
     length: { value: length, configurable: true },
   });
 
@@ -48,12 +54,26 @@ Object.defineProperty(generateKeyPair, kCustomPromisifyArgs, {
   value: ['publicKey', 'privateKey'],
 });
 
+const createDiffieHellmanGroup = forward('createDiffieHellmanGroup', 1);
+
 export const cryptoCiphers = nodeCryptoAvailable
   ? {
       Cipheriv,
       Decipheriv,
       createCipheriv: forward('createCipheriv', 4),
       createDecipheriv: forward('createDecipheriv', 4),
+      DiffieHellman,
+      DiffieHellmanGroup,
+      ECDH,
+      createDiffieHellman: forward('createDiffieHellman', 4),
+      createDiffieHellmanGroup,
+      createECDH: forward('createECDH', 1),
+      diffieHellman: forward('diffieHellman', 2),
+      getDiffieHellman: createDiffieHellmanGroup,
+      privateDecrypt: forward('privateDecrypt', 2, ''),
+      privateEncrypt: forward('privateEncrypt', 2, ''),
+      publicDecrypt: forward('publicDecrypt', 2, ''),
+      publicEncrypt: forward('publicEncrypt', 2, ''),
       generateKey: forward('generateKey', 3),
       generateKeyPair,
       generateKeyPairSync: forward('generateKeyPairSync', 2),
