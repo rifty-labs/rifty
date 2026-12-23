@@ -1,8 +1,8 @@
 /**
- * Loading while `module.registerHooks()` hooks are registered: Node v24.16.0's `Module._load`,
+ * Loading once `module.registerHooks()` has registered a hook: Node v24.16.0's `Module._load`,
  * `loadSource` (`cjs/loader.js`), `defaultResolve`, `defaultLoadSync` (`esm/resolve.js`,
  * `esm/load.js`) and the CommonJS translator (`esm/translators.js`), as steps over rifty's resolver
- * and records. Without hooks the loader asks `ModuleHookChains.active` and never comes here.
+ * and records (ADR-0652). Before, the loader asks `ModuleHookChains.active` and never comes here.
  */
 import { Buffer } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
