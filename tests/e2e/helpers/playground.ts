@@ -278,8 +278,30 @@ export async function runTerminalLine(
   await page.keyboard.press('Enter');
 }
 
-function terminalPromptCount(text: string): number {
-  return text.match(/(?:^|\n)> /gu)?.length ?? 0;
+const PROMPT_AT_END = /(?:^|\n)>\s*$/u;
+
+/** Text after the last echo of `line`; null when the buffer holds none. */
+export function commandOutputAfterEcho(buffer: string, line: string): string | null {
+  const normalized = buffer.replaceAll('\r\n', '\n');
+  const marker = `> ${line}`;
+  const start = normalized.lastIndexOf(marker);
+  if (start < 0) return null;
+  return normalized.slice(start + marker.length).replace(/^\n/u, '');
+}
+
+function echoCount(buffer: string, line: string): number {
+  return buffer.replaceAll('\r\n', '\n').split(`> ${line}\n`).length - 1;
+}
+
+/**
+ * `line` echoed since `before`, then a new prompt. Only what the command printed counts:
+ * the buffer mirror lags the terminal, so an idle prompt may still be the one typed at.
+ */
+export function terminalLineCompleted(before: string, buffer: string, line: string): boolean {
+  return (
+    echoCount(buffer, line) > echoCount(before, line) &&
+    PROMPT_AT_END.test(commandOutputAfterEcho(buffer, line) ?? '')
+  );
 }
 
 async function activeTerminalRunning(page: Page): Promise<boolean> {
@@ -289,33 +311,28 @@ async function activeTerminalRunning(page: Page): Promise<boolean> {
   );
 }
 
-async function waitForActiveTerminalIdle(page: Page, timeout = 30_000): Promise<void> {
-  await expect.poll(() => activeTerminalRunning(page), { timeout }).toBe(false);
-}
-
 export async function runTerminalLineSettled(
   page: Page,
   line: string,
   timeout = 30_000,
 ): Promise<void> {
-  await expect
-    .poll(async () => terminalPromptCount(await terminalBuffer(page)), { timeout: 30_000 })
-    .toBeGreaterThan(0);
-  await waitForActiveTerminalIdle(page);
-  const before = await terminalBuffer(page);
-  await runTerminalLine(page, line);
-  const submittedAt = Date.now();
-  let observedActivity = false;
+  let before = '';
   await expect
     .poll(
       async () => {
-        const buffer = await terminalBuffer(page);
-        const running = await activeTerminalRunning(page);
-        observedActivity =
-          observedActivity || running || buffer !== before || Date.now() - submittedAt > 250;
-        return observedActivity && !running && />\s*$/u.test(buffer);
+        before = await terminalBuffer(page);
+        return !(await activeTerminalRunning(page)) && PROMPT_AT_END.test(before);
       },
-      { timeout },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  await runTerminalLine(page, line);
+  await expect
+    .poll(
+      async () =>
+        terminalLineCompleted(before, await terminalBuffer(page), line) &&
+        !(await activeTerminalRunning(page)),
+      { timeout, message: `echo of the line and a new prompt after it: ${line}` },
     )
     .toBe(true);
 }
@@ -404,6 +421,10 @@ export async function readActiveProjectText(
     throw new Error(`Project read failed for ${path}: ${diagnostic || 'unknown cat error'}`);
   }
   return Object.freeze({ exists: false, text: '' });
+}
+
+function terminalPromptCount(text: string): number {
+  return text.match(/(?:^|\n)> /gu)?.length ?? 0;
 }
 
 export async function insertTerminalLineSettled(

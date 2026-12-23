@@ -24,6 +24,7 @@ import type { NodeCliEvalInvocation } from '../../tools/node-parity-runner/src/t
 import {
   type TerminalSessionTarget,
   capturePageProblems,
+  commandOutputAfterEcho,
   expectTerminalContains,
   openPresetForLane,
   openShellTerminal,
@@ -31,6 +32,7 @@ import {
   runTerminalLineSettled,
   terminalBuffer,
   terminalHistoryExitCode,
+  terminalLineCompleted,
 } from './helpers/playground.ts';
 
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'gu');
@@ -178,14 +180,6 @@ function hostNodeOracleEnv(): NodeJS.ProcessEnv {
 
 function workbenchLine(invocation: PhysicalNodeInvocation): string {
   return `cd ${shellWord(guestPath(invocation.cwd))} && node ${invocation.nodeArgv.map(shellWord).join(' ')}`;
-}
-
-function commandOutputAfterEcho(buffer: string, line: string): string | null {
-  const normalized = buffer.replaceAll('\r\n', '\n');
-  const marker = `> ${line}`;
-  const start = normalized.lastIndexOf(marker);
-  if (start < 0) return null;
-  return normalized.slice(start + marker.length).replace(/^\n/u, '');
 }
 
 function settledCommandOutput(buffer: string, line: string): string {
@@ -550,6 +544,18 @@ test.describe('CLI report template through the worker lifecycle', () => {
     expect(commandOutputAfterEcho(`${echo}EVAL_ORDER:stdout-head|`, line)).toBe(
       'EVAL_ORDER:stdout-head|',
     );
+  });
+
+  test('a settled line shows its own echo and a new prompt after it', () => {
+    const line = 'node -p 1';
+    const idle = '> ';
+    const once = `> ${line}\r\n1\r\n> `;
+    expect(terminalLineCompleted(idle, idle, line)).toBe(false);
+    expect(terminalLineCompleted(idle, `> ${line}\r\n1\r\n`, line)).toBe(false);
+    expect(terminalLineCompleted(idle, once, line)).toBe(true);
+    expect(terminalLineCompleted(once, once, line)).toBe(false);
+    expect(terminalLineCompleted(once, `${once}${line}\r\n`, line)).toBe(false);
+    expect(terminalLineCompleted(once, `${once}${line}\r\n1\r\n> `, line)).toBe(true);
   });
 
   test('native oracle waits for inherited stdio pipes to close after direct-child exit', async ({
