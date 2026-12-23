@@ -20,6 +20,10 @@ its `listen` callback, the second then listens on that port, 2026-12-23:
 | Node 24.16.0 | `listen EADDRINUSE: address already in use` |
 | rifty (main and PR #1027) | `'listening'` |
 
+The same 100 ms refuse a client of another process: a server that calls `listen(port)` and at once tells
+the port to another process, whose `http.get` then gets `ECONNREFUSED`; Node answers `ok`. Told from the
+`listen` callback, the request is answered. Two Workers, 2026-12-24, main and PR #1027.
+
 ## Next
 
 RED first: a row beside parity `http/server-busy`. Since PR #1027 a realm that serves a port holds the

@@ -9,8 +9,9 @@ const PORT_LOCK_PREFIX = 'rifty:port:';
 /** Frames a realm posted right before it died may still be on their way: another pipe than locks. */
 export const LAST_FRAMES_MS = 100;
 
-// Read now: a guest may replace `navigator`.
-const { navigator } = globalThis;
+// Read now: a guest may replace `navigator`. A page that is not a secure context has no locks, and no
+// other realm that serves a port.
+const locks: LockManager | undefined = globalThis.navigator?.locks;
 
 /** This realm's name in its first frames to another. */
 export const REALM: string = Math.random().toString(36).slice(2);
@@ -20,7 +21,8 @@ let held: Promise<void> | undefined;
 /** Settles once this realm's lock is held: before a frame that names it. */
 export function holdRealm(): Promise<void> {
   held ??= new Promise((resolve, reject) => {
-    navigator.locks
+    if (locks === undefined) return resolve();
+    locks
       .request(REALM_LOCK_PREFIX + REALM, () => {
         resolve();
         return new Promise(() => {});
@@ -32,8 +34,8 @@ export function holdRealm(): Promise<void> {
 
 /** Calls `died` after `realm` is gone and its last frames are in, unless `over` aborts first. */
 export function onRealmDeath(realm: string, over: AbortSignal, died: () => void): void {
-  navigator.locks
-    .request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
+  locks
+    ?.request(REALM_LOCK_PREFIX + realm, { signal: over }, () => {
       setTimeout(() => {
         if (!over.aborted) died();
       }, LAST_FRAMES_MS);
@@ -50,12 +52,13 @@ export function holdPort(port: number): () => void {
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void navigator.locks.request(PORT_LOCK_PREFIX + port, () => released);
+  void locks?.request(PORT_LOCK_PREFIX + port, () => released);
   return release;
 }
 
 /** Whether a realm answers for `port`. No `query()`: Node 24.16's tells of its own thread alone. */
 export async function portHeld(port: number): Promise<boolean> {
   const options = { mode: 'shared', ifAvailable: true } as const;
-  return navigator.locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
+  if (locks === undefined) return false;
+  return locks.request(PORT_LOCK_PREFIX + port, options, (lock) => lock === null);
 }

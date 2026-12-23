@@ -123,6 +123,24 @@ describe('cross-realm loopback client — ownership accept + refuse (ADR-0180)',
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([0, 20])('locks that refuse %i ms after the client left throw nowhere', async (ms) => {
+    const refusal = async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      throw new TypeError('no locks here');
+    };
+    const request = vi.spyOn(navigator.locks, 'request').mockImplementation(refusal);
+    cleanup.add(() => request.mockRestore());
+    const gone = new AbortController();
+    const answer = dispatchCrossRealmLoopback(
+      6014,
+      { url: 'http://localhost:6014/', method: 'GET', headers: {}, body: null },
+      { probeTimeoutMs: 5, signal: gone.signal },
+    );
+    setTimeout(() => gone.abort(new Error('left')), ms / 2);
+    await expect(answer).rejects.toThrow(ms === 0 ? /no locks here|left/ : 'left');
+    await new Promise((resolve) => setTimeout(resolve, 40)); // What fails after it is unhandled.
+  });
+
   it('emits an accept frame IMMEDIATELY on a request, before the (slow) reply', async () => {
     // A realm whose handler is slow must still be recognised as the owner at
     // once — the accept frame is what separates "no listener" from "slow app".

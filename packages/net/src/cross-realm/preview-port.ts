@@ -904,14 +904,19 @@ export function dispatchCrossRealmLoopback(
       }, idleTimeoutMs);
     };
 
-    const reset = (): void => {
-      reject(connectionReset());
+    const fail = (error: unknown): void => {
+      if (taken) return;
+      reject(error);
       leave();
+    };
+    const reset = (): void => fail(connectionReset());
+    const ask = (): void => {
+      timer = setTimeout(() => void probe().catch(fail), probeTimeoutMs);
     };
     // The port's lock tells who is there, not the clock: that one only asks. Its timer holds the
     // process until the owner accepts.
     const probe = async (): Promise<void> => {
-      timer = setTimeout(probe, probeTimeoutMs);
+      ask();
       const held = await asked;
       const still = held && (await portHeld(port));
       if (taken) return;
@@ -939,7 +944,7 @@ export function dispatchCrossRealmLoopback(
           armIdle();
           return;
         case 'unseen':
-          if (!taken) reset();
+          reset();
           return;
         case 'reply':
           settleWith(bufferedResponse(frame));
@@ -1017,15 +1022,12 @@ export function dispatchCrossRealmLoopback(
       live: true,
       realm: REALM,
     };
-    timer = setTimeout(probe, probeTimeoutMs);
+    ask();
     const asked = Promise.all([portHeld(port), holdRealm()]).then(([held]) => {
       if (!left) channel.postMessage(frame);
       return held;
     });
-    asked.catch((err) => {
-      reject(err);
-      leave();
-    });
+    asked.catch(fail);
     if (opts.signal?.aborted) giveUp();
     else opts.signal?.addEventListener('abort', giveUp, { once: true });
   });
