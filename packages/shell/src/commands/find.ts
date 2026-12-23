@@ -10,6 +10,7 @@ import { DEFAULT_PATH } from '../executable-file.ts';
 import { programDirName, reach, spellings } from '../program-dirs.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
+  CHANGE_BY_HAND,
   type ExecAction,
   type Expression,
   type FileKind,
@@ -60,7 +61,7 @@ function reader(programs: FindPrograms, name: string, ctx: CommandContext): Shel
   }
   throw new NotImplementedError(
     'shell.find.-exec',
-    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')}); to change files, print the paths with -print and give them to the program`,
+    `find -exec ${name}: find runs only its own programs that read (${READS.join(', ')}); ${CHANGE_BY_HAND}`,
   );
 }
 

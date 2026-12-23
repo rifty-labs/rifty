@@ -56,14 +56,16 @@ export class FindUsageError extends Error {}
 const fail = (message: string): never => {
   throw new FindUsageError(message);
 };
-const refuse = (word: string): never => {
-  throw new NotImplementedError(`shell.find.${word}`, `find ${word} is not implemented`);
+const refuse = (word: string, more = ''): never => {
+  throw new NotImplementedError(`shell.find.${word}`, `find ${word} is not implemented${more}`);
 };
+export const CHANGE_BY_HAND =
+  'to change files, print the paths with -print and give them to the program';
 
 /** GNU's own words that rifty's find lacks. */
 const LEFT_OUT = new Set(
   (
-    '-amin -anewer -atime -cmin -cnewer -context -ctime -d -daystart -delete -execdir -files0-from -fls -follow ' +
+    '-amin -anewer -atime -cmin -cnewer -context -ctime -d -daystart -execdir -files0-from -fls -follow ' +
     '-fprint -fprint0 -fprintf -fstype -gid -group -help --help -ignore_readdir_race -ilname -inum ' +
     '-iregex -links -lname -ls -mount -nogroup -noignore_readdir_race -noleaf -nouser -nowarn -ok -okdir ' +
     '-perm -printf -readable -regex -regextype -samefile -show-control-chars -uid -used -user ' +
@@ -235,6 +237,9 @@ export function parseFind(
         i = end;
         break;
       }
+      case '-delete':
+        refuse(word, `; ${CHANGE_BY_HAND}`);
+        break;
       default:
         if (LEFT_OUT.has(word) || /^-newer[aBcmt]{2}$/u.test(word)) refuse(word);
         fail(`unknown predicate \`${word}'`);

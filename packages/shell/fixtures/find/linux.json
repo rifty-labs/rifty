@@ -923,6 +923,20 @@
     [["d", "-name", "[[.ab.]]*"], 0, "", ""],
     [["d", "-name", "[[=a=]]*"], 0, "d/a.ts\n", ""],
     [["d", "-name", "[[=]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-name", "[[.a.]-]*"], 0, "", ""],
+    [["d", "-iname", "[[.a.]-]*"], 0, "", ""],
+    [
+      ["d", "-name", "[![.a.]-]*"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[![.a.]-]*"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
     [
       ["d", "-name", "[[.b.]-[.s.]]*"],
       0,

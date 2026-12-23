@@ -197,9 +197,9 @@ describe('what find leaves out is refused by name before any effect', () => {
   });
 
   it('says what runs and how to go on', async () => {
-    const { stderr } = await shell().sh.run("find d -exec rm {} ';'");
-    expect(stderr).toContain('grep, head, ls');
-    expect(stderr).toContain('-print');
+    const { sh } = shell();
+    expect((await sh.run("find d -exec rm {} ';'")).stderr).toMatch(/grep, head, ls.*-print/u);
+    expect((await sh.run('find d -delete')).stderr).toContain('-print');
   });
 
   for (const [words, feature] of REFUSED) {

@@ -124,8 +124,12 @@ function readSet(
     if (low === null || low === 'nothing') return low;
     const ranges = chars[i] === '-' && chars[i + 1] !== undefined && chars[i + 1] !== ']';
     if (low === 'unknown') tests.push(null);
-    else if (!ranges)
-      tests.push((c) => (low.raw === undefined ? cased(c) === low.c : c === low.raw));
+    else if (!ranges) {
+      const { c, raw } = low;
+      if (raw === undefined) tests.push((x) => cased(x) === c);
+      // glibc loses the `x` of `[[.x.]-]`.
+      else if (chars[i] !== '-') tests.push((x) => x === raw);
+    }
     if (!ranges) continue;
     i++;
     const high = end();

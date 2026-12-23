@@ -65,7 +65,7 @@ export class OpfsFsSync implements FsSync {
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
-  /** The time of a path whose own is not known: never "old" (`find -mtime +7 -delete`). */
+  /** The time of a path whose own is not known: never "old" (`find -mtime +7`). */
   private readonly opened = Date.now();
 
   private readonly root: FileSystemDirectoryHandle;
