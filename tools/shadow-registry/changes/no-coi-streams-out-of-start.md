@@ -1,0 +1,1 @@
+- Imports io's `internal/primitives` where it takes no stream value, so the no-COI owner's start set does not carry Node's stream stack (ADR-0620). Unchanged behavior.

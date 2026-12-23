@@ -105,6 +105,16 @@ Hazards found on the way:
   a large guest CommonJS top-level frame re-parses that guest function once (base made its reason
   before guest code). Rows `rpc-handlers-rest.test.ts`,
   `tests/process-ended-reason.test.ts`. Boot head/base, 10 quiet pairs: OPFS 0.992, memory 0.997.
+- 2026-12-23 (cut S1, PR #1034): of io the start graph imports `@riftydev/io/internal/primitives`:
+  the root's exports less Node's stream stack (`streams/host.ts` and the generated stream core);
+  the root re-exports it, same values. The stream stack is fetched with what runs a program, beside
+  opening; nothing before a program reads a Node stream. Stock start set −230.3 KB min / −68.0
+  gzip, same files per stage; until built −1.6 KB min / +0.9 gzip. Held in the static stage
+  (`check:no-coi-start-streams`) and on the served graph (set spec, packed proof). The generated
+  esbuild runtime keeps the root import: moving it changes install-artifact identity (a ~49.7 MB
+  re-bake), so the workbench assets' COI realms load io as two files, one more per entry; COI
+  owner start not slower. Moves at the next identity regeneration
+  (`distribution/coi-realms-io-one-file-at-rebake`).
 
 ## Corrections
 

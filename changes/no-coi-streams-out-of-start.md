@@ -1,0 +1,1 @@
+- `pnpm check:no-coi-start-streams` (static stage): Node's stream stack is not in the no-COI owner's start graph, built from sources in memory; red names the files importing io's root there (ADR-0620).
