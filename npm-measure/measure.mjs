@@ -107,7 +107,6 @@ async function guest(side, name) {
     );
     await page.getByRole('button', { name: 'New terminal' }).click();
     const slot = page.locator('.rf-terminal-slot[data-active="true"]');
-    const _buf = slot.locator('[data-testid="terminal-buffer"]');
     await page.waitForTimeout(4000);
     let n = 0;
     const run = async (line, timeout = 600_000) => {
@@ -152,7 +151,7 @@ async function guest(side, name) {
       if (stop) writeFileSync(`${PROF}/${side}-${name}-${step}.json`, JSON.stringify(await stop()));
       if (PROF && side === 'original') {
         const t = await run(TIMERS, 60_000);
-        note({ side, name, step, timers: /TIMERS (.*?) SNER/s.exec(t.text)?.[1] ?? t.text });
+        note({ side, name, step, timers: t.text.slice(t.text.lastIndexOf('TIMERS ')) });
       }
       note({
         side,
