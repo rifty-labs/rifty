@@ -195,8 +195,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   without it. Cost against removing both parts outright (snapshot · memory): +4.05 KB min until
   built (esbuild fingerprints 3.1, trigger table 0.6, absence 0.4, detection 0.3). The npm installer
   leaves the set too (`toolchain.install` refuses naming 'npm-install', §4's table). Set, base
-  d791c5715: before ready −2.60 KB min / −1.20 gzip, until built −28.7 / −12.6 (35 → 27 files),
-  child −21.8 / −8.8 (15 → 11); `?zlib=none` alike; `dist` equal to Node's. Stock: same files per
+  02946fa3d: before ready −2.60 KB min / −1.20 gzip, until built −28.6 / −12.8 (35 → 27 files),
+  child −21.7 / −9.0 (15 → 11); `?zlib=none` alike; `dist` equal to Node's. Stock: same files per
   stage, start set +20 B min (the loader), until built +54, child +34; `dist` 0; no refusal text.
   Ruled out: absence in the core or REFUSALS (stock start bytes / one more set start file);
   detection inside `no-coi-twin-rules.ts` (the set emits unfetched substitution and semver chunks);
