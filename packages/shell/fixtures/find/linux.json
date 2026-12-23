@@ -1573,6 +1573,46 @@
     [["", "-name", "x"], 1, "", "find: '': No such file or directory\n"],
     [["d", "-size", ""], 1, "", "find: invalid null argument to -size\n"],
     [["d", "-type", ""], 1, "", "find: Arguments to -type should contain at least one letter\n"],
+    [
+      ["d", "-type", "f,f"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,d,f"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,fd"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,f,"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [["d", "-type", ","], 1, "", "find: Unknown argument to -type: ,\n"],
+    [["d", "-type", "f,,d"], 1, "", "find: Unknown argument to -type: ,\n"],
+    [["d", "-type", "f d"], 1, "", "find: Must separate multiple arguments to -type using: ','\n"],
+    [
+      ["d", "-type", "f,f", "-delete"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "d,f,l,p,s,b,c"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-type"], 1, "", "find: missing argument to `-type'\n"],
     [["d", "-mtime", ""], 1, "", "find: invalid argument `' to `-mtime'\n"],
     [
       ["d", "-maxdepth", ""],

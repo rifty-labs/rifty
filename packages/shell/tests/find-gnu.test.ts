@@ -75,6 +75,44 @@ describe('find against the recorded GNU rows', () => {
   }
 });
 
+type Kind = 'f' | 'd' | 'e' | 'l' | 'n';
+const { MAKE, replace } = (await import(
+  new URL('../fixtures/find/replaced.mjs', import.meta.url).href
+)) as {
+  readonly MAKE: Readonly<Record<Kind, (on: MemoryFsSync, path: string) => void>>;
+  readonly replace: (on: MemoryFsSync, root: string, visited: string, became: Kind) => string;
+};
+
+describe('an entry its own -exec replaced is taken for what GNU takes it (replaced.mjs)', () => {
+  const rows = JSON.parse(
+    readFileSync(new URL('../fixtures/find/replaced.json', import.meta.url), 'utf8'),
+  ) as ReadonlyArray<readonly [was: Kind, became: Kind, rest: string, printed: string[]]>;
+  for (const [was, became, rest, printed] of rows) {
+    it(`${was} → ${became}: ${rest}`, async () => {
+      const fs = new MemoryFsSync();
+      fs.mkdirSync('/t/d', { recursive: true });
+      fs.mkdirSync('/t/to', {});
+      for (const name of ['p', 'q']) MAKE[was](fs, `/t/d/${name}`);
+      fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+      fs.chmodSync('/t/tool', 0o755);
+      let other = '';
+      const execBin = async () => {
+        other ||= replace(fs, '/t', 'd/p', became);
+        return 0;
+      };
+      const { stdout, stderr } = await new Shell({ cwd: '/t', fileSystem: fs, execBin }).run(
+        `find d -mindepth 1 -exec ./tool {} \\; ${rest}`,
+      );
+      expect(
+        [...stdout.split('\n'), ...stderr.split('\n')]
+          .filter((line) => line.includes('d/q'))
+          .map((line) => line.replaceAll('d/q', 'OTHER')),
+      ).toEqual(printed);
+      expect(other).toBe('d/q');
+    });
+  }
+});
+
 describe('what find leaves out is refused by name before any effect', () => {
   const REFUSED: ReadonlyArray<readonly [string, string]> = [
     ['-L d', 'shell.find.-L'],

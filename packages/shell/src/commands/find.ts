@@ -103,16 +103,20 @@ class Search {
     if (!this.fs.lstatSync(file.at).isDirectory) throw new VfsError('ENOTDIR', file.at);
     // The start's own path: `d/sub/..` outlives `d/sub`. Below it names are appended to it.
     const dir = depth === 0 ? this.fs.realpathSync(file.at) : file.at;
-    const entries = [...this.fs.readdirSync(dir)].sort((a, b) => (a.name < b.name ? -1 : 1));
+    const { fs } = this;
+    const entries = [...fs.readdirSync(dir)].sort((a, b) => (a.name < b.name ? -1 : 1));
     return entries.map((entry) => {
       const at = childName(dir, entry.name);
       let known: FsStat | undefined;
-      const stat = (): FsStat => {
-        known ??= this.fs.lstatSync(at);
-        return known;
-      };
       const shown = childName(file.shown, entry.name);
-      return { shown, name: entry.name, at, kind: kindOf(entry), stat };
+      const found: Found = { shown, name: entry.name, at, kind: kindOf(entry), stat };
+      // As GNU: what it is by then, and by the directory's list until it is asked.
+      function stat(this: void): FsStat {
+        known ??= fs.lstatSync(at);
+        found.kind = kindOf(known);
+        return known;
+      }
+      return found;
     });
   }
 
@@ -124,10 +128,12 @@ class Search {
       if (this.ended) return;
     }
     this.pruned = false;
-    // A directory as it was before anything here changes what is in it: that moves its mtime.
+    // A directory is asked at its visit: an action may have put something else in its place, and
+    // what is done in it moves its mtime.
     if (file.kind === 'd' && !this.reporting(file.shown, file.stat)) return;
+    const enters = file.kind === 'd';
     if (!depthFirst && depth >= minDepth) await this.holds(expression, file);
-    if (file.kind === 'd' && depth < maxDepth && !this.pruned && !this.ended) {
+    if (enters && depth < maxDepth && !this.pruned && !this.ended) {
       for (const child of this.reporting(file.shown, () => this.entries(file, depth)) ?? []) {
         await this.visit(child, depth + 1);
         if (this.ended) return;
@@ -155,8 +161,8 @@ class Search {
         return true;
       case 'prune':
         // GNU stats a file here, not a directory: one that `-exec rm` took is reported.
-        if (this.plan.depthFirst || file.kind === 'd') this.pruned = true;
-        else return this.reporting(file.shown, file.stat) !== undefined;
+        if (file.kind !== 'd') return this.reporting(file.shown, file.stat) !== undefined;
+        this.pruned = true;
         return true;
       case 'quit':
         this.quit = true;

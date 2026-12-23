@@ -19,7 +19,8 @@ export interface Found {
   readonly name: string;
   /** Where the file system has it (a start path: as given, its last link followed if it asks). */
   readonly at: string;
-  readonly kind: FileKind;
+  /** By its directory's list, then by `stat`. */
+  kind: FileKind;
   /** Its own (a link's) stat, taken once; a vanished file throws. */
   readonly stat: () => FsStat;
 }
@@ -227,8 +228,9 @@ export function parseFind(
       }
       case '-empty':
         test((file) => {
+          const { size } = file.stat();
           if (file.kind === 'd') return fs.readdirSync(file.at).length === 0;
-          return file.stat().size === 0 && file.kind === 'f';
+          return size === 0 && file.kind === 'f';
         });
         break;
       case '-executable':
@@ -397,6 +399,8 @@ function fileKinds(value: string): string {
     // A door: Solaris only.
     if (kind === 'D') refuse('-type D');
     if (!'bcdpfls'.includes(kind)) fail(`Unknown argument to -type: ${kind}`);
+    if (value.slice(0, i).includes(kind))
+      fail(`Duplicate file type '${kind}' in the argument list to -type.`);
     if (i + 1 === value.length) break;
     if (value[i + 1] !== ',') fail("Must separate multiple arguments to -type using: ','");
     if (i + 2 === value.length)
