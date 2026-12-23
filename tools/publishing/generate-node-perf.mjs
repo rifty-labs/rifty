@@ -1,5 +1,6 @@
 // Node's per-process JS timeline. Native observer counters and bootstrap clocks
 // aren't available. The host EventTarget needs construction with its own brand.
+// `util.parseArgs`'s two files ride along for the common internals they share (`builtins/perf/parse-args.ts`).
 import { fileURLToPath } from 'node:url';
 import { PINS, PRELUDE, VENDOR } from './generate-node-events.mjs';
 import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
@@ -23,13 +24,21 @@ const perf = vendorReader(
       '51f709377b76dd94dc50ed3fee62037b5629ef3337155588b51860bdf83f04b3',
     'lib/internal/perf/observe.js':
       '4317a10d8d147dd1a2bf27a83bb84c80c36d131c91895fa314130f4808de283a',
+    'lib/internal/perf/event_loop_delay.js':
+      'e6b8f9a013f501332e17951abed6717f0c4b85fd3e3b3da02ad7a952cea3449e',
+    'lib/internal/histogram.js': 'f58d668e628819bbf078690ac3c14a4c7250c530df6c1b6a41d1df97b1d2ce8d',
+    'lib/internal/util/parse_args/parse_args.js':
+      '9effe6eb9db8d953a6b4433c334a169c07a21d2b3ae25ad97fcb1369db9a767c',
+    'lib/internal/util/parse_args/utils.js':
+      '98d6355bd61ad6bbf6087b9bb7a16fa4f5dc7fdd7f0280e82fd86a88dae99a2f',
   },
   'node-perf',
 );
 
+const isOwn = (id) => /^internal\/(?:perf\/|histogram$|util\/parse_args\/)/u.test(id);
 async function read(id) {
   const path = `lib/${id}.js`;
-  if (!id.startsWith('internal/perf/')) return common.vendored(path);
+  if (!isOwn(id)) return common.vendored(path);
   const source = await perf.vendored(path);
   if (id === 'internal/perf/observe')
     return (
@@ -80,14 +89,20 @@ async function read(id) {
 }
 const set = await buildModuleSet({
   label: 'node-perf',
-  roots: ['internal/perf/performance'],
+  roots: [
+    'internal/perf/performance',
+    'internal/perf/event_loop_delay',
+    'internal/util/parse_args/parse_args',
+  ],
   read,
   isWhole: (id) =>
     [
       'internal/assert',
+      'internal/histogram',
       'internal/perf/performance_entry',
       'internal/perf/resource_timing',
       'internal/perf/usertiming',
+      'internal/util/parse_args/utils',
     ].includes(id),
   prelude: {
     ...PRELUDE,
@@ -102,13 +117,19 @@ const set = await buildModuleSet({
     bindings: {
       buffer: ['Buffer'],
       'internal/event_target': ['Event', 'EventTarget', 'defineEventHandler', 'kTrustEvent'],
+      'internal/options': ['getOptionValue'],
       'internal/perf/event_loop_utilization': ['eventLoopUtilization'],
       'internal/perf/nodetiming': ['nodeTiming'],
       'internal/perf/timerify': [],
       'internal/perf/utils': ['getTimeOriginTimestamp', 'now'],
       'internal/v8/startup_snapshot': ['namespace'],
       'internal/webidl': ['convertToInt'],
-      'internal/worker/js_transferable': ['structuredClone'],
+      'internal/worker/js_transferable': [
+        'kClone',
+        'kDeserialize',
+        'markTransferMode',
+        'structuredClone',
+      ],
       'perf/util': [
         'customInspectSymbol',
         'kEmptyObject',
@@ -120,7 +141,7 @@ const set = await buildModuleSet({
       timers: ['setImmediate'],
       util: ['format', 'inspect'],
     },
-    internalBindings: [],
+    internalBindings: ['performance'],
     hostGlobals: ['Infinity', 'arguments', 'undefined'],
   },
 });

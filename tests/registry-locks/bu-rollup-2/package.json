@@ -1,0 +1,6 @@
+{
+  "dependencies": { "rollup": "2.80.0" },
+  "name": "rollup-2",
+  "private": true,
+  "version": "1.0.0"
+}
