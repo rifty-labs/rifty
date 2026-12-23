@@ -341,6 +341,16 @@ describe('manifest records work or are red (review 2)', () => {
     ]);
   });
 
+  it('OpenSSL’s licence stays in a bundle that also holds Node’s MIT files', () => {
+    const repo = join(import.meta.dirname, '../..');
+    const src = 'packages/runtime-js/src';
+    const { entries } = collect(repo, 'packages/workbench', undefined, {
+      'worker.js': [`${src}/builtins/path-node/generated/path.js`],
+      'node-crypto.wasm': [`${src}/node-crypto/generated/node-crypto.wasm`],
+    });
+    expect(render('@riftydev/workbench', entries)).toContain('OpenSSL, located at deps/openssl');
+  });
+
   it('the real manifest validates; a mutated Node version or emptied licenseFiles → red', () => {
     const real = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
     expect(validateManifest(process.cwd(), real, publishableDirs(process.cwd()))).toEqual([]);
