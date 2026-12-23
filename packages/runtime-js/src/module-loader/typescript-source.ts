@@ -37,6 +37,7 @@ export class TypeScriptSources {
     return {
       ...resolved,
       typescript: false,
+      written: resolved.source,
       source,
       kind: kind === 'typescript' ? detectJavaScriptKind(undefined, source, true) : kind,
     };

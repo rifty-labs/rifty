@@ -43,10 +43,20 @@ const c: ParityCase = {
         "#!/usr/bin/env node\nconst n: number = 3;\nexport {};\nconsole.log('cli', n);\n",
       'project/linked.cts': 'exports.n = 1 as number;\n',
       'project/leaf.js': 'exports.before = 1;\n',
-      'project/of-leaf.cjs': "module.exports = require('./leaf.js');\n",
-      // The names of a CommonJS file go with its `require.cache` entry.
-      'project/evict.cjs':
-        "import('./of-leaf.cjs').then(() => {\n  delete require.cache[require.resolve('./leaf.js')];\n  require('node:fs').writeFileSync(__dirname + '/leaf.js', 'exports.after = 2;');\n  return import('./leaf.js');\n}).then((m) => console.log('evicted', m.after, m.default.after));\n",
+      'project/leaf.cts': 'exports.before = 1 as number;\n',
+      'project/of-leaf-js.cjs': "module.exports = require('./leaf.js');\n",
+      'project/of-leaf-cts.cjs': "module.exports = require('./leaf.cts');\n",
+      // The names of a CommonJS file go with its `require.cache` entry and its text.
+      'project/evict.cjs': `(async () => {
+  for (const [leaf, of] of [['./leaf.js', './of-leaf-js.cjs'], ['./leaf.cts', './of-leaf-cts.cjs']]) {
+    await import(of);
+    delete require.cache[require.resolve(leaf)];
+    require('node:fs').writeFileSync(require.resolve(leaf), 'exports.after = 2;');
+    const m = await import(leaf);
+    console.log('evicted', leaf, m.after, m.default.after);
+  }
+})();
+`,
       'project/rewrite.cjs':
         "require('node:fs').writeFileSync(__dirname + '/linked.cts', 'exports.n = 2 as number;');\n",
       'project/linked.mjs':
