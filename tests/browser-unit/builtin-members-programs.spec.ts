@@ -1,0 +1,100 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import { expect, test } from '@playwright/test';
+import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import type * as SealedFixture from './fixtures/sealed-playground-workbench.ts';
+
+const PROGRAMS = {
+  // A cache file written by one process and read by the next.
+  'cache.cjs': `const fs = require('node:fs'), v8 = require('node:v8');
+if (!fs.existsSync('cache.bin')) {
+  const files = new Map([['a.js', { mtime: new Date(5), deps: new Set(['b', 'ж']), hash: Buffer.from('hash') }]]);
+  const cache = { files, size: 10n ** 20n, floats: new Float64Array([0.5, -0]), error: new RangeError('old'), hole: [1, , 3] };
+  cache.self = cache;
+  fs.writeFileSync('cache.bin', v8.serialize(cache));
+  console.log('written');
+} else {
+  const c = v8.deserialize(fs.readFileSync('cache.bin')), a = c.files.get('a.js');
+  console.log(c.self === c, a.mtime.getTime(), [...a.deps].join(), a.hash.toString(), c.size, c.floats.join(), c.error instanceof RangeError, 1 in c.hole);
+  try { v8.serialize({ run() {} }); } catch (e) { console.log(e.name, e.message); }
+}
+`,
+  'report.cjs': `const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync('shop.db');
+db.exec("CREATE TABLE IF NOT EXISTS sales (item TEXT, price REAL); DELETE FROM sales; INSERT INTO sales VALUES ('Tea', 2.5), ('tea', 1.5), ('Jam', 4)");
+db.function('slug', { deterministic: true }, (text) => text.toLowerCase());
+db.aggregate('median', { start: () => [], step: (list, x) => [...list, x], result: (list) => list.sort((a, b) => a - b)[list.length >> 1] });
+const rows = db.prepare('SELECT slug(item) AS item, median(price) AS mid FROM sales GROUP BY 1 ORDER BY 1');
+console.log(JSON.stringify(rows.all()), rows.columns().map((c) => c.name).join(), Object.getPrototypeOf(rows.get()), require('node:path').basename(db.location()));
+db.function('fail', () => { throw new TypeError('bad price'); });
+try { db.prepare('SELECT fail()').get(); } catch (e) { console.log(e.name, e.message); }
+`,
+  'worker.cjs': `const { Worker } = require('node:worker_threads');
+const source = \`const { parentPort, workerData } = require('worker_threads');
+const add = require('./add.cjs');
+console.log(__filename, process.argv.length);
+parentPort.on('message', (n) => { parentPort.postMessage(add(n, workerData)); });\`;
+const worker = new Worker(source, { eval: true, workerData: 40 });
+worker.on('message', (sum) => { console.log('sum', sum); worker.terminate(); });
+worker.on('exit', () => {
+  new Worker("process.stdout.write('x'); throw new RangeError('from the thread')", { eval: true })
+    .on('error', (e) => console.log(e.name, e.message)).on('exit', (code) => console.log('exit', code));
+});
+worker.postMessage(2);
+`,
+  'add.cjs': 'module.exports = (a, b) => a + b;\n',
+};
+const LINES = ['node cache.cjs', 'node cache.cjs', 'node report.cjs', 'node worker.cjs'];
+
+function inNode(): string[] {
+  const cwd = mkdtempSync(join(tmpdir(), 'builtin-members-'));
+  try {
+    for (const [name, text] of Object.entries(PROGRAMS)) writeFileSync(join(cwd, name), text);
+    return LINES.map((line) =>
+      execFileSync(process.execPath, line.split(' ').slice(1), { cwd, encoding: 'utf8' }),
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test('v8.serialize, sqlite functions and eval Workers run in the terminal as in Node', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const outs = await page.evaluate(
+    async ({ fixtureUrl, programs, lines }) => {
+      const fixture = (await import(/* @vite-ignore */ fixtureUrl)) as typeof SealedFixture;
+      await fixture.openSealedWorkbenchFixture({
+        workspaceId: 'builtin-members-programs',
+        persistence: 'ephemeral',
+        plan: {
+          kind: 'node-cli',
+          id: 'scratch',
+          starterId: 'builtin-members-programs',
+          templateId: 'builtin-members-programs-v1',
+          files: {
+            '/package.json': '{"name":"programs","private":true}\n',
+            ...Object.fromEntries(Object.entries(programs).map(([k, v]) => [`/${k}`, v])),
+          },
+          firstMaterialization: { kind: 'install' },
+          entryPath: '/cache.cjs',
+        },
+      });
+      try {
+        const outs: string[] = [];
+        for (const line of lines) outs.push((await fixture.executeProjectLine(line)).out);
+        return outs;
+      } finally {
+        await fixture.closeSealedWorkbenchFixture();
+      }
+    },
+    { fixtureUrl: sealedWorkbenchFixtureUrl, programs: PROGRAMS, lines: LINES },
+  );
+  // The terminal is a TTY, the oracle's pipe is not.
+  const plain = (out: string) => stripVTControlCharacters(out).replaceAll('\r', '').trim();
+  expect(outs.map(plain)).toEqual(inNode().map(plain));
+});
