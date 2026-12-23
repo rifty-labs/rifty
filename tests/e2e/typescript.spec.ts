@@ -12,6 +12,7 @@ import {
   typeScriptFailures,
   typeScriptFiles,
   typeScriptPrograms,
+  typeScriptThread,
 } from '../fixtures/typescript-programs.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import {
@@ -61,7 +62,7 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
   await seed(page, testInfo, { ...typeScriptFiles, ...typeScriptFailures });
   expect(requests).toEqual([]);
   const expected = nativeTypeScriptRuns();
-  for (const name of typeScriptPrograms) {
+  for (const name of [...typeScriptPrograms, typeScriptThread]) {
     const node = expected.get(name);
     expect(node, name).toMatchObject({ status: 0 });
     const before = requests.length;
@@ -69,7 +70,7 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
     expect(dense(text), name).toContain(dense(node?.stdout as string));
     expect(code, name).toBe(0);
     // A thread has a realm of its own.
-    expect(requests.length, name).toBe(before + (name === 'worker.ts' ? 2 : 1));
+    expect(requests.length, name).toBe(before + (name === typeScriptThread ? 2 : 1));
   }
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);

@@ -46,8 +46,9 @@ export const typeScriptPrograms = [
   'm/main.ts',
   'm/main.js',
   'next.cjs',
-  'worker.ts',
 ] as const;
+/** Its thread is TypeScript too. No-COI refuses every `Worker` (ADR-0470). */
+export const typeScriptThread = 'worker.ts';
 
 /** Two reports on stderr: a syntax Node refuses, and a throw whose place is the source's own. */
 export const typeScriptFailures: Readonly<Record<string, string>> = {
@@ -93,7 +94,11 @@ export function native(dir: string, [command, ...args]: readonly string[]): Nati
 export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
   const runs = new Map<string, NativeRun>();
   inNodeProject({ ...typeScriptFiles, ...typeScriptFailures }, (dir) => {
-    for (const name of [...typeScriptPrograms, ...Object.keys(typeScriptFailures)])
+    for (const name of [
+      ...typeScriptPrograms,
+      typeScriptThread,
+      ...Object.keys(typeScriptFailures),
+    ])
       runs.set(name, native(dir, [process.execPath, name]));
   });
   return runs;
