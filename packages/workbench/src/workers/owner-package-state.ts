@@ -114,16 +114,6 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
   }
 }
 
-/** A manifest that does not parse, or is gone, is the user's: an open never writes over it. */
-function isReadableJson(authority: OwnerVfsAuthority, path: string): boolean {
-  try {
-    JSON.parse(new TextDecoder().decode(authority.readFileBytesSync(path)));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
 function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
   if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
@@ -131,10 +121,7 @@ function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): voi
     packageLockValue(authority, root);
   } catch (cause) {
     throw Object.assign(
-      new Error(
-        'package-lock.json is not valid JSON and was left as it is. Repair it to keep its versions, or run npm install in the terminal: that re-resolves and replaces it, and installed versions may change.',
-        { cause },
-      ),
+      new Error('package-lock.json is not valid JSON and was left as it is', { cause }),
       { code: 'EBROKENLOCK' },
     );
   }
@@ -329,11 +316,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           return;
         }
         const keepTree = command.fallback === 'install';
+        const manifest = optionalFile(options.fsSync, `${command.project.root}/package.json`);
         prepareProjectInstallTree(options.fsSync, command.project.root, {
           keepTree,
-          ...(isReadableJson(options.fsSync, `${command.project.root}/package.json`)
-            ? { packageJsonText: command.packageJsonText }
-            : {}),
+          // Text, not bytes: a BOM or a stray byte is the user's. A deleted manifest stays deleted.
+          ...(manifest === null || decodeChunk(manifest) === command.packageJsonText
+            ? {}
+            : { packageJsonText: command.packageJsonText }),
           currentSlug: command.project.slug,
           ...(execution.claim.priorSlug ? { priorSlug: execution.claim.priorSlug } : {}),
           priorTrustedTree: false,
@@ -394,7 +383,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         const config = configs.get(configKey(root, request.project.slug));
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async (ctx) => clearProjectTree(options.fsSync, ctx.cwd),
+          prepareEmptyInstall: async () => void staleTrees.add(root),
           beforeLink: () => {
             if (staleTrees.delete(root))
               options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
@@ -522,7 +511,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
-          if (unrestored.delete(root)) options.onPackagesRestored?.();
+          // An open reports its own outcome; there is no session yet to tell.
+          if (
+            request.type === 'terminal-install' &&
+            installed.packageJsonText !== null &&
+            unrestored.delete(root)
+          )
+            options.onPackagesRestored?.();
           if ('status' in installed) return installed;
           return {
             ...installed,

@@ -471,7 +471,7 @@ if (issue) showNotice(issue.summary);
 Causes: a lock written by a rifty with another substitution catalog (usual after an
 upgrade), a broken lock or manifest, an unreachable registry, a range no version
 satisfies, storage that refuses the write. The summary names the way out, for a lock
-from another catalog `rm package-lock.json && npm install` in a project terminal;
+from another catalog `rm -f package-lock.json && npm install` in a project terminal;
 installed versions may change, so the Workbench never does it by itself. The issue
 clears when an `npm install` completes. Until the project is reopened, `project.run()`
 runs `npm install` before the dev server, in the run terminal (ADR-0635).

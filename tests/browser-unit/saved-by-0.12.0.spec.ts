@@ -129,7 +129,8 @@ async function visit(input: {
   readonly sdk: 'published' | 'this tree';
   readonly viteVersion: string;
   readonly edit?: string;
-  readonly recover?: string;
+  /** Type the command the health summary names. */
+  readonly recover?: true;
 }) {
   const published = (name: string) => `/published/${name}`;
   const load = async () => {
@@ -210,7 +211,9 @@ async function visit(input: {
       await run.close();
     }
   };
-  let recovery: { blocked: unknown; code: number | null; out: string; health: unknown } | undefined;
+  let recovery:
+    | { command: string; blocked: unknown; code: number | null; out: string; health: unknown }
+    | undefined;
   if (input.recover !== undefined) {
     const blocked = await serve();
     const terminal = project.terminals.open();
@@ -218,9 +221,10 @@ async function visit(input: {
     terminal.attach((chunk) => {
       out += chunk;
     });
-    const { code } = await terminal.run(input.recover).exited;
+    const command = /In the terminal: (.+?) \(/.exec(openedHealth.issues[0]!.summary)![1]!;
+    const { code } = await terminal.run(command).exited;
     await terminal.close();
-    recovery = { blocked, code, out, health: workbench.health.snapshot() };
+    recovery = { command, blocked, code, out, health: workbench.health.snapshot() };
   }
   const preview = await serve();
   const after = await read();
@@ -244,10 +248,7 @@ for (const viteVersion of VERSIONS) {
       expect(old.openedHealth.issues).toEqual([]);
       expect(old.preview.served).toContain('user edit');
 
-      const upgraded = await open({
-        sdk: 'this tree',
-        recover: 'rm package-lock.json && npm install',
-      });
+      const upgraded = await open({ sdk: 'this tree', recover: true });
       expect(upgraded.saved).toEqual(old.after);
       // The old tree is whole; only its claim to be a completed install is gone.
       expect(old.packages).toContain(INSTALL_STAMP);
@@ -259,12 +260,13 @@ for (const viteVersion of VERSIONS) {
             scope: 'packages',
             recovery: 'none',
             summary: expect.stringMatching(
-              /shadow substitution catalog .* no longer replays .*Delete package-lock\.json and run install again: .*versions may change/,
+              /shadow substitution catalog .* no longer replays .*In the terminal: rm -f package-lock\.json && npm install \(installed versions may change\)\.$/,
             ),
           },
         ],
       });
       expect(upgraded.recovery).toMatchObject({
+        command: 'rm -f package-lock.json && npm install',
         blocked: {
           failed: expect.stringContaining('code 1'),
           out: expect.stringContaining('no longer replays'),

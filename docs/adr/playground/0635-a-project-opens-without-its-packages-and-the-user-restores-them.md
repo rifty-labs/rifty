@@ -30,8 +30,9 @@ companion's saved projects.
 - An open does not guess about files npm would read as absent: a `package-lock.json` that is not
   JSON, or a missing `package.json`, is a restore failure. `npm install` typed by the user keeps
   npm's reading (ADR-0023).
-- An unreadable saved `package.json` no longer hides the project: the definition's own configures
-  the session, and the file is not written over.
+- A saved `package.json` the session config cannot use (not JSON, not UTF-8, `"x": ""`) no longer
+  hides the project: the definition's own configures the session. What is installed is the file on
+  disk, and an open never writes it.
 
 ## Alternatives
 
@@ -44,6 +45,9 @@ companion's saved projects.
 
 ## Consequences
 
+- Not covered: a registry that is alive but slow can outlast the owner's silence budget (ADR-0360,
+  `ownerOperationSilenceTimeoutMs`); that open still rejects
+  (`docs/backlog/playground/core-open-slow-registry-owner-deadline.md`).
 - A host that treated a rejected `openProject` as "packages failed" now reads `health`.
 - `mode: 'snapshot-only'` core opens follow the same rule: open, no request, a named cause.
 - The companion's opens are unchanged. A saved snapshot project opens on its files alone

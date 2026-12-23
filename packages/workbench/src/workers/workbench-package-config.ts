@@ -221,23 +221,26 @@ export function workbenchPackageConfig(
 }
 
 /**
- * The config of the project on disk. A saved `/package.json` the user left unreadable (or removed)
- * is not a reason to lose the project: the definition's own stands in, and installing from the one
- * on disk fails as npm does (ADR-0635).
+ * The config of the project on disk. A saved `/package.json` this session cannot read (or that is
+ * gone) is not a reason to lose the project: the definition's own configures the session, and the
+ * text on disk stays what is installed, so it is never written over (ADR-0635).
  */
 export function currentWorkbenchPackageConfig(
   definition: InspectedProjectDefinition,
   projectRoot: string,
   fs: Pick<FsSync, 'readFileBytesSync'>,
 ): OwnerPackageConfig {
+  let saved: Uint8Array | undefined;
   try {
-    return workbenchPackageConfig(definition, projectRoot, {
-      packageJsonBytes: fs.readFileBytesSync(`${projectRoot}/package.json`),
-    });
+    saved = fs.readFileBytesSync(`${projectRoot}/package.json`);
+    return workbenchPackageConfig(definition, projectRoot, { packageJsonBytes: saved });
   } catch (error) {
-    const packageJsonBytes = definition.files['/package.json'];
-    if (packageJsonBytes === undefined) throw error;
-    return workbenchPackageConfig(definition, projectRoot, { packageJsonBytes });
+    const own = definition.files['/package.json'];
+    if (own === undefined) throw error;
+    const config = workbenchPackageConfig(definition, projectRoot, { packageJsonBytes: own });
+    if (saved === undefined) return config;
+    const cfg = { ...config.cfg, packageJson: new TextDecoder().decode(saved) };
+    return Object.freeze({ ...config, cfg: Object.freeze(cfg) });
   }
 }
 
