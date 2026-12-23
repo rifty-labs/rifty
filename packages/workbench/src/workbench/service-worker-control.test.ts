@@ -1,9 +1,16 @@
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
+import {
+  SW_CLAIM,
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+} from '@riftydev/service-worker';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ServiceWorkerControlAbortedError,
   type ServiceWorkerControlContainer,
   type ServiceWorkerControlWorker,
+  claimUncontrolledPage,
   proveRiftyServiceWorkerControl,
 } from './service-worker-control.ts';
 
@@ -284,5 +291,16 @@ describe('rifty service-worker control proof', () => {
     expect(container.listenerCount('controllerchange')).toBe(0);
     expect(container.listenerCount('message')).toBe(0);
     expect(timers.pending).toBe(0);
+  });
+});
+
+describe('page without a controller', () => {
+  it('asks the active worker for a claim; a controlled page, or no active worker, does not', () => {
+    const active = { postMessage: vi.fn() };
+    claimUncontrolledPage({ controller: { postMessage() {} } }, active);
+    claimUncontrolledPage({ controller: null }, null);
+    expect(active.postMessage).not.toHaveBeenCalled();
+    claimUncontrolledPage({ controller: null }, active);
+    expect(active.postMessage.mock.calls).toEqual([[{ type: SW_CLAIM }]]);
   });
 });

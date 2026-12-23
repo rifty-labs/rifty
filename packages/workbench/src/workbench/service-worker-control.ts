@@ -1,5 +1,11 @@
 import { DEFAULT_PREVIEW_PREFIX } from '@riftydev/io';
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
+import {
+  SW_CLAIM,
+  SW_FRAME_VERSION,
+  SW_PING,
+  SW_PONG,
+  SW_ROUTING_VERSION,
+} from '@riftydev/service-worker';
 
 export interface ServiceWorkerControlWorker {
   postMessage(message: unknown, transfer: Transferable[]): void;
@@ -30,6 +36,17 @@ export interface ServiceWorkerControlProofOptions {
   readonly previewPrefix?: string;
   readonly signal?: AbortSignal;
   readonly timers: ServiceWorkerControlTimers;
+}
+
+/**
+ * A page without a controller beside an active worker never gets one by itself: that worker claimed
+ * its pages when it activated.
+ */
+export function claimUncontrolledPage(
+  container: Pick<ServiceWorkerControlContainer, 'controller'>,
+  active: Pick<ServiceWorker, 'postMessage'> | null,
+): void {
+  if (container.controller === null) active?.postMessage({ type: SW_CLAIM });
 }
 
 export function proveRiftyServiceWorkerControl(
