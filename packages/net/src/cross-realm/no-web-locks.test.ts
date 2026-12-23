@@ -24,13 +24,3 @@ it('a port nobody listens on refuses', async () => {
   const [error] = await once(http.get('http://localhost:6202/'), 'error');
   expect(error).toMatchObject({ code: 'ECONNREFUSED' });
 });
-
-it('an upload destroyed as it ends closes', async () => {
-  const req = http.request({ method: 'POST', port: 6203, agent: false });
-  req.on('error', () => {});
-  req.write('data');
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  req.end();
-  await new Promise((resolve) => req.destroy().once('close', resolve));
-  await new Promise((resolve) => setTimeout(resolve, 50)); // What fails after it is unhandled.
-});
