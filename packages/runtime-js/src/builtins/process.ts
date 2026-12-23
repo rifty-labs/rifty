@@ -27,6 +27,7 @@ import {
   ref as refEventLoop,
   unref as unrefEventLoop,
 } from '../internal/event-loop-keepalive.ts';
+import { allowedNodeEnvironmentFlags } from '../internal/node-environment-flags.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -134,9 +135,8 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
-  // inside nextTick) are processed — same as the old shift()-until-empty loop.
-  // Do NOT snapshot the array.
+  // `.length` is re-read each iteration, never a snapshot: items enqueued mid-drain (nextTick
+  // inside nextTick) are processed.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
@@ -374,8 +374,8 @@ export class NodeProcess extends EventEmitter {
   memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
   cpuUsage = cpuUsage;
   loadEnvFile = envFileLoader(this);
-  // The account os.userInfo() reports (account.ts).
-  getuid = getuid;
+  allowedNodeEnvironmentFlags = allowedNodeEnvironmentFlags;
+  getuid = getuid; // With the next four, the account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;

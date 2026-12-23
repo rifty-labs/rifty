@@ -46,6 +46,7 @@ export {
 } from './builtins/child_process-commands.ts';
 export {
   classifyNodeInvocation,
+  nodeInfoText,
   type NodeInvocation,
 } from './node-cli-invocation.ts';
 export { installRuntimeJsFsHandlers } from './ipc/fs-handlers.ts';

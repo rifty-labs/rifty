@@ -67,6 +67,8 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
 const LOCATION_INERT: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/internal/node-startup-options.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
+  'packages/runtime-js/src/node-cli-info/generated/option-info.js':
+    'import.meta.resolve: in the help text of an option',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':
     'import.meta.resolve: in a comment and a string',
   // ADR-0631: the transform code's identity in the store key, not a location; bundled it names the

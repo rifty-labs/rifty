@@ -18,6 +18,7 @@ import {
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
+  nodeInfoText,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -310,8 +311,8 @@ export async function runNoCoiProjectCommand(
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
-        case 'version':
-          ctx.stdout.write(`${riftyProcess.version}\n`);
+        case 'info':
+          ctx.stdout.write(await nodeInfoText(invocation, ctx.isTTY ? ctx.cols : undefined));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);

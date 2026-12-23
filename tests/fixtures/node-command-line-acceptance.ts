@@ -22,6 +22,14 @@ console.log(process.noDeprecation, process.listenerCount('warning'));
   'mapped.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
   .on('exit', (code) => console.log('fork', code));
 `,
+  // What `v8flags` (gulp, babel-node) reads.
+  'v8flags.js': `const node = Array.from(process.allowedNodeEnvironmentFlags);
+require('child_process').execFile(process.execPath, ['--v8-options'], (error, text) => {
+  const v8 = text.slice(text.indexOf('\\nOptions:')).match(/^ +--[\\w-]+/gm);
+  console.log(error, node.length, v8.length, v8[0], v8.at(-1));
+});
+`,
+  'help.sh': '#!/bin/sh\nexec node --no-warnings --help\n',
   tool: "#!/usr/bin/env -S node --no-warnings -r ./instrument.js\nrequire('./app.js');\n",
   'parent.js': `const { fork, spawn } = require('child_process');
 const env = { ...process.env, NODE_OPTIONS: '--no-deprecation -r ./instrument.js' };
@@ -82,6 +90,11 @@ export const COMMAND_LINES: readonly string[] = [
   'node --no-deprecation old.js',
   'node --disable-warning=DEP0999 warn.js',
   'node --bogus app.js',
+  'node --help',
+  'node -h | head -n 4',
+  './help.sh',
+  'node --v8-options | tail -n 3',
+  'node v8flags.js',
   './tool x',
   "node -p \"path.join(os.EOL.length + '', 'b')\"",
   "node -e \"fs.writeFileSync('out.txt', 'x'); console.log(fs.readdirSync('.').includes('out.txt'))\"",

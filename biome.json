@@ -38,6 +38,7 @@
       "packages/runtime-js/src/builtins/fetch/generated/classes.js",
       "packages/runtime-js/src/builtins/url-legacy/generated/**",
       "packages/runtime-js/src/builtins/path-node/generated/**",
+      "packages/runtime-js/src/node-cli-info/generated/**",
       "packages/isolate-guest/src/guest/node-encoding/generated/**",
       "packages/isolate-guest/src/guest/exodus-bytes/generated/**",
       "packages/runtime-js/src/zlib-engine/generated/**",
