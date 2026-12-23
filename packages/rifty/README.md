@@ -166,9 +166,11 @@ console.log(sandbox.capabilityReport);
 If the bin ends before it listens on `port`, `startBin` rejects at once with
 `SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
 printed, and the message ends with that stderr. A bin that lives on without the port rejects after
-10 s, with the same `stdout` and `stderr` and the ports it does listen on. Any failed start closes
-the Worker (files the bin wrote are kept as storage allows): fix the cause, then
-`sandbox.restart({ preview })` before the next call.
+10 s, with the same `stdout` and `stderr` and the ports it does listen on. A start that fails once
+the bin was launched closes the Worker (files the bin wrote are kept as storage allows): fix the
+files in `sandbox.restart({ preview, beforeStart: (fs) => fs.writeFile(…) })`, then call `startBin`
+again. A bin that never yields (`while (true) {}`) blocks the 10 s limit too: set your own timeout
+and `restart`.
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name

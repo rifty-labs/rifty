@@ -73,6 +73,9 @@ export interface SerializedRuntimeError {
   readonly feature?: string;
   /** The program's, when its end is the error (`SandboxResidentExitError`). */
   readonly exitCode?: number;
+  /** What a bin printed before its start failed. */
+  readonly stdout?: string;
+  readonly stderr?: string;
   readonly cause?: { readonly name: string; readonly message: string };
   readonly effects?: RuntimeEffects;
 }

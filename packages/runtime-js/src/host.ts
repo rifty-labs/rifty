@@ -8,7 +8,6 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from './host-project-inputs.ts';
-import { withPrintedOutput } from './host-resident-start.ts';
 import {
   exactInput,
   validateActivationState,
@@ -634,11 +633,8 @@ function createRuntimeController(
     async startBin(input) {
       const validated = validateStartBinRequest(input);
       await toolchainReady;
-      const result = await withPrintedOutput(controller.on, async () => {
-        const reply = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
-        if (!reply.ok) throw deserializeError(reply.error);
-        return reply;
-      });
+      const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
+      if (!result.ok) throw deserializeError(result.error);
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
       if (value.port !== validated.port) {
         throw new Error('Invalid toolchain start-bin response');

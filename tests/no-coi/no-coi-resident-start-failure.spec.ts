@@ -39,6 +39,10 @@ async function startBin(
     readonly args?: readonly string[];
     readonly install?: boolean;
     readonly evalBefore?: string;
+    /** Runs while the start is asked for, not awaited: its output is not the bin's. */
+    readonly evalBeside?: string;
+    /** Written to stdin once the bin prints `ready for input`. */
+    readonly stdin?: string;
     readonly readAfterRestart?: string;
   },
 ): Promise<StartOutcome> {
@@ -59,6 +63,12 @@ async function startBin(
         if (input.install)
           await sandbox.toolchain.install({ cwd: root, registryUrl: '/npm-registry' });
         if (input.evalBefore) await sandbox.runtime.eval(input.evalBefore);
+        if (input.stdin !== undefined)
+          sandbox.runtime.on((event) => {
+            if (event.type !== 'stdout' || !event.chunk.includes('ready for input')) return;
+            setTimeout(() => sandbox.runtime.writeStdin(input.stdin as string), 200);
+          });
+        if (input.evalBeside) void sandbox.runtime.eval(input.evalBeside);
         const outcome: StartOutcome = await sandbox.toolchain
           .startBin({
             cwd: root,
@@ -181,6 +191,48 @@ const rows: readonly Row[] = [
     file: 'cli.cjs',
     source: "process.on('exit', () => { console.log('bye'); process.exitCode = 6; });",
   },
+  {
+    name: "throw in an 'exit' listener, exitCode set",
+    file: 'cli.cjs',
+    source: "process.exitCode = 8; process.on('exit', () => { throw new Error('exit boom'); });",
+    stderr: 'Error: exit boom',
+  },
+  {
+    name: 'a throw while exit(3) unwinds',
+    file: 'cli.cjs',
+    source: "try { process.exit(3); } finally { throw new Error('too late'); }",
+  },
+  {
+    name: 'exit(2) in a promise whose catch prints and exits 1',
+    file: 'cli.cjs',
+    source:
+      "async function main() { await null; process.exit(2); }\nmain().catch((e) => { console.error('fatal', e.message); process.stdout.write('late'); process.exit(1); });",
+  },
+  {
+    name: "throw after the bin replaced 'process.stderr.write'",
+    file: 'cli.cjs',
+    source:
+      "process.stderr.write = () => true; setTimeout(() => { throw new Error('silent boom'); }, 5);",
+    stderr: 'Error: silent boom',
+  },
+  {
+    name: 'top-level await that never settles',
+    file: 'cli.mjs',
+    source: "console.log('waiting'); await new Promise(() => {});",
+    stderr: 'Warning: Detected unsettled top-level await at',
+  },
+  {
+    name: "top-level await on an unref'd timer",
+    file: 'cli.mjs',
+    source: "await new Promise((r) => setTimeout(r, 2000).unref()); console.log('after');",
+    stderr: 'Warning: Detected unsettled top-level await at',
+  },
+  {
+    name: 'output that is not whole UTF-8',
+    file: 'cli.cjs',
+    source:
+      'process.stdout.write(Buffer.from([239, 187, 191, 65, 0, 255, 226])); process.exitCode = 1;',
+  },
 ];
 
 for (const row of rows) {
@@ -238,9 +290,29 @@ test('startBin of real Vite rejects when its config does not load, with what Vit
   });
 });
 
-test('startBin names a rifty gap that ended the bin', async ({ page }) => {
-  const outcome = await startBin(page, asBin('cli.cjs', "require('node:cluster').fork();"));
-  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({ name: 'NotImplementedError' });
+for (const [feature, source] of [
+  ['cluster.fork', "require('node:cluster').fork();"],
+  ['process.kill', "process.kill(process.pid, 'SIGTERM');"],
+] as const) {
+  test(`startBin names a rifty gap that ended the bin: ${feature}`, async ({ page }) => {
+    const outcome = await startBin(page, asBin('cli.cjs', source));
+    expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+      name: 'NotImplementedError',
+      feature,
+    });
+  });
+}
+
+test('the error carries the output of the bin alone', async ({ page }) => {
+  const outcome = await startBin(page, {
+    ...asBin('cli.cjs', "console.log('first'); setTimeout(() => process.exit(6), 100);"),
+    evalBeside: "console.error('foreign'); console.log('unrelated');",
+  });
+  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+    message: `resident bin exited with code 6 before it listened on port ${PORT}`,
+    stdout: 'first\n',
+    stderr: '',
+  });
 });
 
 test('startBin of a bin that lives on without the port rejects at the limit, naming what it listens on', async ({
@@ -304,4 +376,17 @@ test("an earlier eval's failure does not end the bin", async ({ page }) => {
     evalBefore: "Promise.reject(new Error('earlier'));",
   });
   expect(outcome.started, JSON.stringify(outcome)).toBe('ready');
+});
+
+test('startBin still waits for a bin that asks on stdin before it listens', async ({ page }) => {
+  const outcome = await startBin(page, {
+    ...asBin(
+      'cli.cjs',
+      `const rl = require('node:readline').createInterface({ input: process.stdin });
+rl.once('line', (line) => { rl.close(); require('node:http').createServer((q, r) => r.end(line)).listen(${PORT}); });
+console.log('ready for input');`,
+    ),
+    stdin: 'yes\n',
+  });
+  expect(outcome.started, JSON.stringify(outcome)).toBe('yes');
 });

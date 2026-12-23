@@ -9,9 +9,12 @@ import {
   listPorts,
   serveCrossRealmPreview,
 } from '@riftydev/net';
+import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
   type ToolchainRequest,
+  installConsole,
+  readNodeProcessTerminal,
   setDefaultProcessOutputSink,
 } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -29,21 +32,48 @@ async function startBin(
     saveWrites(): Promise<void>;
   },
 ) {
+  // What the bin prints until it listens or fails; the error carries it.
+  let printed: { stdout: string; stderr: string } | null = { stdout: '', stderr: '' };
+  // `main().catch(print)` catches rifty's `exit()` signal: Node's process is gone, prints nothing.
+  const gone = () => printed !== null && readNodeProcessTerminal(riftyProcess) !== null;
+  const show = (chunk: string, stream: 'stdout' | 'stderr') => {
+    if (chunk === '') return;
+    if (printed !== null) printed[stream] += chunk;
+    owner.onOutput(chunk, stream);
+  };
   // The exact bytes, as a project command's: the console fallback ends each write with a line.
-  const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+  const decoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
+  const decoders = { stdout: decoder(), stderr: decoder() };
   setDefaultProcessOutputSink((fd, bytes) => {
+    if (gone()) return;
     const stream = fd === 1 ? 'stdout' : 'stderr';
-    owner.onOutput(decoders[stream].decode(bytes, { stream: true }), stream);
+    show(decoders[stream].decode(bytes, { stream: true }), stream);
   });
-  const started = await startResidentNodeEntry({
-    vfs: syncMirror(),
-    entryPath: input.binPath,
-    cwd: input.cwd,
-    args: input.args,
-    requestedPort: input.port,
-    twinSubstitution,
-    saveWrites: owner.saveWrites,
+  installConsole({
+    stdout: (chunk) => gone() || show(chunk, 'stdout'),
+    stderr: (chunk) => gone() || show(chunk, 'stderr'),
   });
+  let started: Awaited<ReturnType<typeof startResidentNodeEntry>>;
+  try {
+    started = await startResidentNodeEntry({
+      vfs: syncMirror(),
+      entryPath: input.binPath,
+      cwd: input.cwd,
+      args: input.args,
+      requestedPort: input.port,
+      twinSubstitution,
+      saveWrites: owner.saveWrites,
+    });
+  } catch (failure) {
+    show(decoders.stdout.decode(), 'stdout');
+    show(decoders.stderr.decode(), 'stderr');
+    const error = failure as Error;
+    // As `child_process.exec`'s: the message ends with the stderr.
+    if (error.name === 'SandboxResidentExitError' && printed.stderr !== '')
+      error.message += `\n${printed.stderr.trimEnd()}`;
+    throw Object.assign(error, printed);
+  }
+  printed = null;
   serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
   return started;
 }

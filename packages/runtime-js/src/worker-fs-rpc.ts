@@ -217,6 +217,8 @@ export function serializeRuntimeError(
     path?: unknown;
     feature?: unknown;
     exitCode?: unknown;
+    stdout?: unknown;
+    stderr?: unknown;
     effects?: RuntimeEffects;
   };
   const applied = effects ?? extra.effects;
@@ -229,6 +231,8 @@ export function serializeRuntimeError(
     ...(typeof extra.path === 'string' ? { path: extra.path } : {}),
     ...(typeof extra.feature === 'string' ? { feature: extra.feature } : {}),
     ...(typeof extra.exitCode === 'number' ? { exitCode: extra.exitCode } : {}),
+    ...(typeof extra.stdout === 'string' ? { stdout: extra.stdout } : {}),
+    ...(typeof extra.stderr === 'string' ? { stderr: extra.stderr } : {}),
     ...(cause === undefined ? {} : { cause }),
     ...(applied === undefined ? {} : { effects: applied }),
   };
