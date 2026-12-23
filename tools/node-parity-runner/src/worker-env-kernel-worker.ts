@@ -40,6 +40,7 @@ import {
   handleRealmUnhandledRejection,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { installRealmFunction } from '../../../packages/runtime-js/src/module-loader/realm-function.ts';
 import { createShellChildCommands } from '../../../packages/shell/src/child-commands.ts';
 import { runNodeProgramLifecycle } from '../../../packages/workbench/src/workers/node-program-lifecycle.ts';
 import {
@@ -318,6 +319,7 @@ async function runConfiguredNodeEntry(spec: WorkerSpawnSpec): Promise<void> {
     stdout: (chunk) => proc.stdout.write(chunk),
     stderr: (chunk) => proc.stderr.write(chunk),
   });
+  installRealmFunction();
   const runEntry = () =>
     runNodeEntry({
       vfs,

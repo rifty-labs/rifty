@@ -32,6 +32,8 @@ export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
+  /** The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`). */
+  readonly url?: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
   readonly packageRoot: string | null;
   /** Matched paths and their redirects must go through the hook on every require. */

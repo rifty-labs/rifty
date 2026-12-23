@@ -12,13 +12,15 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { Parser, parse } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
-import { collectEsmFunctionRoutingEdits } from './esm.ts';
-import { routeFunctionConstructSites } from './function-construct-sites.ts';
+import { collectRoutingEdits } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
 
-function guardEdits(source: string, id: string, key: string, fn: string) {
-  const program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
-  return collectEsmFunctionRoutingEdits(source, program, id, key, fn);
+function routingEdits(source: string, sloppy = false) {
+  const program = parse(source, {
+    ecmaVersion: 'latest',
+    sourceType: sloppy ? 'script' : 'module',
+  });
+  return collectRoutingEdits(program, { functionConstructor: '$r000000', sloppy });
 }
 
 describe('executeEsm TS-on-import strip step', () => {
@@ -40,23 +42,8 @@ describe('executeEsm TS-on-import strip step', () => {
   });
 });
 
-describe('ESM Function-routing guard walk counts and adversarial positions', () => {
-  it('gates routeFunctionConstructSites on Call/New/TaggedTemplate, lazily allocates Sets, and avoids Object.keys', () => {
-    // Non-call AST nodes must short-circuit before calling isShadowed.
-    let shadowedChecks = 0;
-    const dummyEdits: { start: number; end: number; text: string }[] = [];
-    routeFunctionConstructSites(
-      { type: 'Identifier', start: 0, end: 1, name: 'x' },
-      () => {
-        shadowedChecks += 1;
-        return false;
-      },
-      '$r000000',
-      dummyEdits,
-    );
-    expect(shadowedChecks).toBe(0);
-    expect(dummyEdits).toEqual([]);
-
+describe('Function-routing walk counts and adversarial positions', () => {
+  it('probes and allocates nothing per block or for a non-call node', () => {
     const measure = (blockCount: number) => {
       const blocks = Array.from({ length: blockCount }, (_, i) => `{ x = ${i} + 1; }`).join('\n');
       const source = [
@@ -86,9 +73,9 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
         return origHas.call(this, value);
       };
       globalThis.Set = CountingSet;
-      let edits: ReturnType<typeof guardEdits>;
+      let edits: ReturnType<typeof routingEdits>;
       try {
-        edits = guardEdits(source, '/work/guard-counts.mjs', '__riftyGlobalKey', '$r000000');
+        edits = routingEdits(source);
       } finally {
         globalThis.Set = OriginalSet;
         Set.prototype.has = origHas;
@@ -107,29 +94,15 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     expect(large.functionChecks).toBe(small.functionChecks);
     expect(large.setAllocations).toBe(small.setAllocations);
     expect(large.setAllocations).toBeLessThanOrEqual(4);
-    // Guard walk and var-hoist prepass make zero Object.keys calls (only acorn's parseTopLevel calls it once).
+    // The walk makes zero Object.keys calls (only acorn's parseTopLevel calls it once).
     expect(large.objectKeysCalls).toBe(small.objectKeysCalls);
     expect(large.objectKeysCalls).toBeLessThanOrEqual(1);
   });
 
-  it('preserves eval/Function ceilings and hoisted-var/export shadowing in every position', () => {
-    const check = (source: string) =>
-      guardEdits(source, '/work/adv.mjs', '__riftyGlobalKey', '$r000000');
-
-    // Direct eval with import() is allowed; Function text in direct/indirect/aliased/global eval throws.
-    expect(check('export const a = () => eval("import(\'./x.mjs\')");')).toEqual([]);
-    expect(() => check('export const a = () => eval("Function");')).toThrow(
-      /esm-dynamic-function-scope/,
-    );
-    expect(() => check('export const a = () => (0, eval)("Function");')).toThrow(
-      /esm-dynamic-function-scope/,
-    );
-    expect(() => check('export const a = () => globalThis.eval("Function");')).toThrow(
-      /esm-dynamic-function-scope/,
-    );
-    expect(() => check('const e = eval; export const a = () => e("Function");')).toThrow(
-      /esm-dynamic-function-scope/,
-    );
+  it('honours hoisted-var/export shadowing in every position and renames nothing in eval text', () => {
+    const check = (source: string) => routingEdits(source);
+    for (const call of ['eval', '(0, eval)', 'globalThis.eval'])
+      expect(check(`export const a = () => ${call}("Function('return 1')");`)).toEqual([]);
     // A second, unshadowed call proves the module was parsed and walked.
     for (const binding of [
       'if (c) { var Reflect; }',
@@ -145,7 +118,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
         },
       ]);
     }
-    // Exported Function declaration/var shadows global Function at module scope (no rewrite, no throw).
+    // Exported Function declaration/var shadows global Function at module scope (no rewrite).
     expect(check('export var Function = (s) => s; export const r = new Function("x");')).toEqual(
       [],
     );
@@ -185,6 +158,28 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     }
   });
 
+  it('leaves the names of a sloppy function whose eval may declare Function', () => {
+    const names = (source: string) => routingEdits(source, true).map((edit) => edit.start);
+    const outer = 'Function("1"); ';
+    const declares = 'eval("var Function")';
+    expect(
+      names(`${outer}function f() { Function("2"); () => Function("3"); ${declares}; }`),
+    ).toEqual([0]);
+    // Text the loader cannot read keeps the base: only a declaration in it would differ from Node.
+    for (const call of [
+      'eval("var other")',
+      'eval(text)',
+      'eval(...texts)',
+      'eval()',
+      'eval?.(text)',
+      '(0, eval)(text)',
+      'o.eval(text)',
+    ])
+      expect(names(`${outer}function f() { ${call}; Function("2"); }`)).toHaveLength(2);
+    expect(names(`${outer}${declares}; () => Function("2")`)).toEqual([]);
+    expect(routingEdits(`Function("1"); ${declares};`)).toHaveLength(1);
+  });
+
   it('keeps destructured aliases separate when a guest replaces Set.clear', () => {
     const source =
       'const [g] = [globalThis]; function f() { if (typeof g === "function") return g("Function"); }';
@@ -194,7 +189,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     const clear = Set.prototype.clear;
     try {
       Set.prototype.clear = () => {};
-      guardEdits(source, '/work/aliases.mjs', '__key', '$r000000');
+      routingEdits(source);
       loader.require('/work/aliases.cjs', '/work/entry.cjs');
     } finally {
       Set.prototype.clear = clear;
@@ -217,13 +212,10 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
         });
       },
     });
-    let edits: ReturnType<typeof guardEdits>;
+    let edits: ReturnType<typeof routingEdits>;
     try {
-      edits = guardEdits(
+      edits = routingEdits(
         'Function.bind(null).call(null, "return 1"); Function.bind(null).apply(null, []);',
-        '/work/bound.mjs',
-        '__key',
-        '$r000000',
       );
     } finally {
       Reflect.deleteProperty(proto, 'name');
@@ -231,7 +223,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     expect(edits).toHaveLength(2);
   });
 
-  it('keeps CJS Function-routing guard walk counts scale-invariant across empty blocks', () => {
+  it('keeps CJS Function-routing walk counts scale-invariant across empty blocks', () => {
     const measureCjs = (blockCount: number) => {
       const blocks = Array.from({ length: blockCount }, (_, i) => `{ x = ${i} + 1; }`).join('\n');
       const vfs = new MemoryFsSync();
@@ -281,7 +273,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     expect(large.setAllocations).toBe(small.setAllocations);
   });
 
-  it('ignores polluted Object.prototype properties during ESM and CJS guard walks', async () => {
+  it('ignores polluted Object.prototype properties during ESM and CJS routing walks', async () => {
     const proto = Object.prototype as Record<string, unknown>;
     const pollutedKeys = [
       '__riftyAstNode',
@@ -299,23 +291,12 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     proto.maybeEvalAliases = new Set(['x']);
 
     try {
-      // ESM guard must not recurse on inherited AST-shaped keys or read inherited scope fields.
-      const edits = guardEdits(
+      // The walk must not recurse on inherited AST-shaped keys or read inherited scope fields.
+      const edits = routingEdits(
         'export function run(x) { return [x + 1, new Function("return 42")()]; }',
-        '/work/polluted.mjs',
-        '__riftyGlobalKey',
-        '$r000000',
       );
       expect(edits).toHaveLength(1);
       expect(edits[0]).toMatchObject({ text: '$r000000' });
-      expect(() =>
-        guardEdits(
-          'export const f = () => eval("Function");',
-          '/work/polluted-eval.mjs',
-          '__riftyGlobalKey',
-          '$r000000',
-        ),
-      ).toThrow(/esm-dynamic-function-scope/);
 
       // Full ESM and CJS module loads with polluted Object.prototype must succeed cleanly.
       const vfs = new MemoryFsSync();
@@ -324,7 +305,6 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
           'export const run = (x) => [x + 1, new Function("return 42")()];\nexport const val = run(1);\n',
         '/work/mod.cjs':
           'function run(x) { return [x + 1, new Function("return 42")()]; }\nmodule.exports = run(1);\n',
-        '/work/eval-bad.cjs': 'module.exports = () => eval("Function");\n',
       });
       const loader = createModuleLoader(vfs, { cwd: '/work' });
       const esmNs = (await loader.import('/work/mod.mjs', '/work/__entry__.mjs')) as {
@@ -332,9 +312,6 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       };
       expect(esmNs.val).toEqual([2, 42]);
       expect(loader.require('/work/mod.cjs', '/work/__entry__.cjs')).toEqual([2, 42]);
-      expect(() => loader.require('/work/eval-bad.cjs', '/work/__entry__.cjs')).toThrow(
-        /cjs-dynamic-function-scope/,
-      );
     } finally {
       for (const key of pollutedKeys) {
         delete proto[key];
@@ -342,22 +319,20 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     }
   });
 
-  it('parses once across guard and transform on cold load, zero times on AST cache hit, and nests explicit EsmEdit wraps cleanly', async () => {
+  it('parses once across routing and transform on cold load, zero times on AST cache hit, and nests explicit EsmEdit wraps cleanly', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/package.json': JSON.stringify({ type: 'module' }),
       '/work/keys.mjs': [
         "export const safeKey = '__rifty4bTestKey';",
-        "export const badKey = 'Function';",
         "export const getSafeKey = async () => '__rifty4bAsyncKey';",
       ].join('\n'),
       '/work/entry.mjs': [
-        "import { safeKey, badKey, getSafeKey } from './keys.mjs';",
+        "import { safeKey, getSafeKey } from './keys.mjs';",
         'export const runFn = () => new Function("return import(\'./keys.mjs\')")();',
         'globalThis[safeKey] = 42;',
         'globalThis[await getSafeKey()] = 7;',
         'export const values = [globalThis[safeKey], globalThis.__rifty4bAsyncKey];',
-        'export const tryBad = () => { globalThis[badKey] = 1; };',
       ].join('\n'),
     });
 
@@ -369,13 +344,11 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       const first = (await loader.import('/work/entry.mjs', '/work/__entry__.mjs')) as {
         values: number[];
         runFn: () => Promise<{ safeKey: string }>;
-        tryBad: () => void;
       };
       expect(first.values).toEqual([42, 7]);
       // Exactly 1 acorn parse for entry.mjs + 1 for keys.mjs (was 2 for entry.mjs + 1 for keys.mjs = 3).
       expect(parseSpy).toHaveBeenCalledTimes(2);
       await expect(first.runFn()).resolves.toMatchObject({ safeKey: '__rifty4bTestKey' });
-      expect(() => first.tryBad()).toThrow(/esm-global-function-assignment/);
 
       // Registry-only invalidation re-executes entry.mjs via esmAstCache with 0 new parses.
       const beforeReload = parseSpy.mock.calls.length;
@@ -384,7 +357,6 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       expect(again.values).toEqual([42, 7]);
       expect(parseSpy).toHaveBeenCalledTimes(beforeReload);
       await expect(again.runFn()).resolves.toMatchObject({ safeKey: '__rifty4bTestKey' });
-      expect(() => again.tryBad()).toThrow(/esm-global-function-assignment/);
     } finally {
       Reflect.deleteProperty(proto, 'open');
       Reflect.deleteProperty(globalThis, '__rifty4bTestKey');
@@ -393,19 +365,19 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     }
   });
 
-  it('checks changed source at a cached id and never caches a routing failure', async () => {
+  it('routes changed source at a cached id and never caches a failure', async () => {
     const vfs = new MemoryFsSync();
     const id = '/work/entry.mjs';
     vfs.loadFixture({ [id]: 'export const value = 1;' });
     const loader = createModuleLoader(vfs, { cwd: '/work' });
     expect((await loader.loadById(id, true)).value).toBe(1);
 
-    vfs.loadFixture({ [id]: 'export const value = () => globalThis.Function;' });
+    vfs.loadFixture({ [id]: 'export const value = new Function(;' });
     const parseSpy = vi.spyOn(Parser.prototype, 'parse');
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         loader.registry.invalidate(id);
-        await expect(loader.loadById(id, true)).rejects.toThrow(/esm-global-function-assignment/);
+        await expect(loader.loadById(id, true)).rejects.toThrow(/Unexpected token/);
       }
       expect(parseSpy).toHaveBeenCalledTimes(2);
     } finally {

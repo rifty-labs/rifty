@@ -1,0 +1,222 @@
+{
+  "node": {
+    "version": "v24.16.0",
+    "url": "https://nodejs.org/dist/v24.16.0/node-v24.16.0.tar.xz",
+    "sha256": "2ff84a6de70b6165290111b0fc656ded1ad207a799816fe720cc7c31232df30f"
+  },
+  "toolchain": {
+    "release": "wasi-sdk-34",
+    "hosts": {
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-macos.tar.gz",
+        "sha256": "9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz",
+        "sha256": "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-linux.tar.gz",
+        "sha256": "f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971"
+      }
+    }
+  },
+  "binaryen": {
+    "release": "version_133",
+    "node": "v24.16.0",
+    "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-node.tar.gz",
+    "sha256": "3507aedecef25c46f2889530a7da304677e97122869274125f782b586cb508ab"
+  },
+  "build": {
+    "toolchain": "wasi-sdk 34.0 (llvm 23.1.0 895aa2c896ad, wasi-libc 2e6fb9d8ee0c) + wasm-opt version 133 (version_133)",
+    "sources": {
+      "openssl": 1004,
+      "crypto": [
+        "crypto_cipher.cc",
+        "crypto_dh.cc",
+        "crypto_dsa.cc",
+        "crypto_ec.cc",
+        "crypto_hash.cc",
+        "crypto_hkdf.cc",
+        "crypto_hmac.cc",
+        "crypto_keygen.cc",
+        "crypto_keys.cc",
+        "crypto_ml_dsa.cc",
+        "crypto_pbkdf2.cc",
+        "crypto_rsa.cc",
+        "crypto_scrypt.cc",
+        "crypto_sig.cc",
+        "crypto_timing.cc",
+        "crypto_util.cc"
+      ]
+    },
+    "flags": [
+      "--target=wasm32-wasip1",
+      "-Oz",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-w"
+    ],
+    "defines": [
+      "OPENSSL_API_COMPAT=0x10100001L",
+      "OPENSSL_BUILDING_OPENSSL",
+      "OPENSSL_NO_ASM",
+      "OPENSSL_NO_HW",
+      "OPENSSL_NO_SOCK",
+      "OPENSSL_NO_DGRAM",
+      "OPENSSL_NO_UI_CONSOLE",
+      "OPENSSL_NO_SECURE_MEMORY",
+      "OPENSSL_NO_THREAD_POOL",
+      "OPENSSL_NO_DEFAULT_THREAD_POOL",
+      "STATIC_LEGACY",
+      "NDEBUG",
+      "L_ENDIAN",
+      "OPENSSLDIR=\"/etc/ssl\"",
+      "ENGINESDIR=\"/dev/null\"",
+      "MODULESDIR=\"/dev/null\"",
+      "_WASI_EMULATED_SIGNAL",
+      "_WASI_EMULATED_MMAN",
+      "_WASI_EMULATED_GETPID",
+      "_WASI_EMULATED_PROCESS_CLOCKS"
+    ],
+    "link": [
+      "--target=wasm32-wasip1",
+      "-mexec-model=reactor",
+      "-Wl,--no-entry",
+      "-Wl,--strip-debug",
+      "-Wl,--gc-sections",
+      "-Wl,--stack-first",
+      "-Wl,-z,stack-size=1048576",
+      "-lwasi-emulated-signal",
+      "-lwasi-emulated-mman",
+      "-lwasi-emulated-getpid",
+      "-lwasi-emulated-process-clocks"
+    ],
+    "wasmOpt": [
+      "-Oz",
+      "--strip-debug",
+      "--strip-producers",
+      "--strip-target-features"
+    ],
+    "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
+  },
+  "wasm": {
+    "bytes": 1794901,
+    "sha256": "1b54c585c9d066b925bc4d66666877ba47785d7dc91750e89ee46765711c6a72"
+  },
+  "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
+  "lib": {
+    "esbuild": "0.28.0",
+    "sources": {
+      "lib/internal/crypto/cipher.js": "89fdcb80b7a19c0787e831b56cd591513e2362ac04bb12700a396e66cbc20a31",
+      "lib/internal/crypto/keys.js": "ce44b651659f0a32a75eb61255be74866aebd1f6c81a85e5c44dbc5ed3c58d70",
+      "lib/internal/crypto/util.js": "b7df8cea93cfdc3ab2e168163ce2f76b7807731a5c4a5aca0c2eef80754637ec",
+      "lib/internal/crypto/hashnames.js": "ed7278f15c582de1d17ea6e9d71fdeb2b4340dc2884a747452aa3d8af327a7b4",
+      "lib/internal/streams/lazy_transform.js": "a2b7749bc9c31e31677907a96235a9e0b37f43bc429753e448a02ca681935b68",
+      "lib/internal/crypto/sig.js": "27aaccaba5ebe9e5c8c5a234ca1559b099ef0d8fd12d166ce007cd9749515648",
+      "lib/crypto.js": "5398618275f5d575ffe26329a80aab5920f060c58856aaccb84b995a1748bcc8",
+      "lib/internal/crypto/hkdf.js": "910d3ea5c9ab87f23766e303f1770a8bb6e12ef9274fbf1e73bdaea994de225f",
+      "lib/internal/crypto/keygen.js": "32fd4ead3800169cad914daa15e997df72c5a1abadfeeb29ab55a59687ba32b8",
+      "lib/internal/crypto/pbkdf2.js": "0ef2656fd93f394277f9f3687615b44dd5517bdd621d9c85153adbd251b4c7d9",
+      "lib/internal/crypto/scrypt.js": "b96d20226a71aaf67379d6a070c78df6797ca801b536fdde5b4c141111cbb522",
+      "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
+      "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
+      "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
+      "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+      "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37"
+    },
+    "modules": {
+      "crypto": "selected",
+      "internal/assert": "whole",
+      "internal/crypto/cipher": "whole",
+      "internal/crypto/hashnames": "whole",
+      "internal/crypto/hkdf": "selected",
+      "internal/crypto/keygen": "selected",
+      "internal/crypto/keys": "whole",
+      "internal/crypto/pbkdf2": "selected",
+      "internal/crypto/scrypt": "selected",
+      "internal/crypto/sig": "whole",
+      "internal/crypto/util": "whole",
+      "internal/errors": "selected",
+      "internal/streams/lazy_transform": "whole",
+      "internal/util": "selected",
+      "internal/util/inspect": "selected",
+      "internal/validators": "selected"
+    },
+    "bindings": {
+      "buffer": [
+        "Buffer",
+        "kMaxLength"
+      ],
+      "internal/crypto/aes": [
+        "aesImportKey"
+      ],
+      "internal/crypto/cfrg": [
+        "cfrgImportKey"
+      ],
+      "internal/crypto/chacha20_poly1305": [
+        "c20pImportKey"
+      ],
+      "internal/crypto/ec": [
+        "ecImportKey"
+      ],
+      "internal/crypto/mac": [
+        "macImportKey"
+      ],
+      "internal/crypto/ml_dsa": [
+        "mlDsaImportKey"
+      ],
+      "internal/crypto/ml_kem": [
+        "mlKemImportKey"
+      ],
+      "internal/crypto/rsa": [
+        "rsaImportKey"
+      ],
+      "internal/crypto/webidl": [
+        "converters"
+      ],
+      "internal/options": [
+        "getOptionValue"
+      ],
+      "internal/util/types": [
+        "isAnyArrayBuffer",
+        "isArrayBufferView",
+        "isAsyncFunction",
+        "isDataView",
+        "isRegExp"
+      ],
+      "internal/v8/startup_snapshot": [
+        "namespace"
+      ],
+      "internal/worker/js_transferable": [
+        "kClone",
+        "kDeserialize",
+        "markTransferMode"
+      ],
+      "rifty/io-errors": [
+        "kIsNodeError"
+      ],
+      "stream": [
+        "Transform",
+        "Writable"
+      ],
+      "string_decoder": [
+        "StringDecoder"
+      ],
+      "util": [
+        "format",
+        "inspect"
+      ]
+    },
+    "internalBindings": [
+      "constants",
+      "crypto",
+      "messaging",
+      "uv"
+    ],
+    "hostGlobals": [
+      "Infinity",
+      "undefined"
+    ]
+  }
+}

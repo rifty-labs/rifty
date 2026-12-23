@@ -24,7 +24,11 @@ import {
 import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
-import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
+import {
+  NODE_REPL_GAP,
+  type NodeInvocation,
+  classifyNodeInvocation,
+} from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
@@ -153,16 +157,7 @@ function spawnProcess(
         ipc,
         invocation.execArgv ?? [],
       );
-    case 'missing':
-      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, []);
     case 'eval':
-      // Node 24: `-p` with no (or an empty) source reads the program from stdin.
-      if (invocation.fromStdin === true) {
-        throw new NotImplementedError(
-          'child_process.spawn.node-print-stdin',
-          `node ${args.join(' ')}: rifty's launcher does not read a --print program from stdin`,
-        );
-      }
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
@@ -294,7 +289,7 @@ function spawnHostProgram(
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
 const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 
-/** `node -e/-p <source>`: an eval launch on the routes that carry one. */
+/** `node -e/-p <source>`, or the program on stdin: an eval launch on the routes that carry one. */
 function spawnNodeEval(
   invocation: Extract<NodeInvocation, { readonly kind: 'eval' }>,
   opts: SpawnOptions,
@@ -304,8 +299,13 @@ function spawnNodeEval(
   if (ipc !== null) {
     throw new NotImplementedError('child_process.spawn.eval-ipc', 'an eval child has no IPC lane');
   }
+  const terminal = childTerminalOf(stdio);
+  if (invocation.fromStdin && terminal?.bootstrap.stdinIsTTY) {
+    throw new NotImplementedError('child_process.spawn.node-repl', NODE_REPL_GAP);
+  }
   const evaluation = {
     source: invocation.source,
+    ...(invocation.fromStdin === undefined ? {} : { fromStdin: invocation.fromStdin }),
     print: invocation.print,
     execArgv: invocation.execArgv,
   };
@@ -325,10 +325,9 @@ function spawnNodeEval(
   if (!nodeWorkerRouteAvailable()) {
     throw new NotImplementedError(
       'child_process.spawn.eval.same-realm',
-      'a same-realm child runs scripts from files only; node -e/-p needs a Worker route',
+      'a same-realm child runs scripts from files only; node -e/-p or a program on stdin needs a Worker route',
     );
   }
-  const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('node', [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,

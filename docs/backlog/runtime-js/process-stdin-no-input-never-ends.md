@@ -23,8 +23,7 @@ row «finished(process.stdin)»: `finished(process.stdin, cb); process.stdin.res
 
 Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK.
 
-Dedup: compat `isolate-host.md` identity row (⚠️, values only); `node-stdin-program` (`node -` reads
-the program from stdin); `fs-read-stdin-turn` — none covers a stdin with no input.
+Dedup: compat `isolate-host.md` identity row (⚠️, values only); `fs-read-stdin-turn` — none covers a stdin with no input.
 
 ## Next
 

@@ -214,13 +214,14 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
-  it('admits only exact copied QuickJS and SQLite binaries', () => {
+  it('admits only exact copied QuickJS, SQLite and node-crypto binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
       ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
+      ['node-crypto.wasm', '../../packages/runtime-js/src/node-crypto/generated/node-crypto.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);

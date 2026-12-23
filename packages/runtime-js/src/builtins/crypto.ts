@@ -1,7 +1,9 @@
 import { NotImplementedError, unpooledCopy, unpooledFromString } from '@riftydev/io';
 import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
+import { cryptoCiphers } from './crypto-ciphers.ts';
 import { constants } from './crypto-constants.ts';
+import { cryptoKeys, secretKeyBytes, timingSafeEqual } from './crypto-keys.ts';
 import { cryptoProvider } from './crypto-provider.ts';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
@@ -56,7 +58,7 @@ class Hmac {
   private finalized = false;
 
   constructor(algorithm: string, key: unknown) {
-    const name = algorithmName(algorithm);
+    const name = algorithmName(algorithm, 'hmac');
     const blockSize = blockSizeFor(name);
     let keyBytes = hmacKeyBytes(key);
     if (keyBytes.length > blockSize) {
@@ -390,17 +392,6 @@ export function getHashes(): string[] {
   return ['sha1', 'sha256', 'md5', 'sha384', 'sha512'];
 }
 
-export function getCiphers(): string[] {
-  return [];
-}
-
-export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) throw new RangeError('Input buffers must have the same byte length');
-  let acc = 0;
-  for (let i = 0; i < a.length; i++) acc |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  return acc === 0;
-}
-
 export { constants };
 
 const cryptoModule = {
@@ -415,11 +406,12 @@ const cryptoModule = {
   randomUUID,
   getRandomValues,
   getHashes,
-  getCiphers,
   ...cryptoProvider,
   webcrypto: platformCrypto,
   subtle: platformCrypto?.subtle,
   timingSafeEqual,
+  ...cryptoKeys,
+  ...cryptoCiphers,
   Hash,
   Hmac,
 };
@@ -441,7 +433,8 @@ export default cryptoModule;
 // Pure-JS hash cores for synchronous `.digest()`.
 
 /** Node (OpenSSL): case-insensitive, cut at NUL, trailing spaces ignored. OpenSSL aliases stay loud. */
-function algorithmName(algorithm: string): string {
+function algorithmName(algorithm: unknown, argument = 'algorithm'): string {
+  if (typeof algorithm !== 'string') throw invalidType(argument, ['string'], algorithm);
   return algorithm.split('\0', 1)[0]!.replace(/ +$/, '').toLowerCase();
 }
 
@@ -507,6 +500,8 @@ function dataBytes(data: unknown, encoding: unknown): Uint8Array {
 
 function hmacKeyBytes(key: unknown): Uint8Array {
   if (typeof key === 'string') return Buffer.from(key, 'utf8');
+  const secret = secretKeyBytes(key);
+  if (secret !== undefined) return secret;
   if (ArrayBuffer.isView(key)) return new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
   if (key instanceof ArrayBuffer) return new Uint8Array(key);
   if (typeof CryptoKey === 'function' && key instanceof CryptoKey) {

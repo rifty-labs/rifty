@@ -1,3 +1,4 @@
+import { HostFunction } from '../internal/host-function.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -50,7 +51,7 @@ export function finishPreparation(
 ): PreparedEsm {
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
-  const { transformed, globalKeyCheck, functionHelper } = prepareEsmTransform(source, resolved.id);
+  const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
   deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
@@ -80,13 +81,7 @@ export function finishPreparation(
       source,
       transformed,
       dependencies,
-      directFactory: compileDirectEsmFactory(
-        resolved,
-        transformed,
-        globalKeyCheck,
-        functionHelper,
-        globals,
-      ),
+      directFactory: compileDirectEsmFactory(resolved, transformed, functionHelper, globals),
     };
   }
   return {
@@ -98,7 +93,6 @@ export function finishPreparation(
       resolved,
       transformed,
       transformed.hasTopLevelAwait,
-      globalKeyCheck,
       functionHelper,
       globals,
     ),
@@ -124,13 +118,12 @@ function compileEsmFactory(
   resolved: ResolvedModule,
   transformed: PreparedEsm['transformed'],
   asyncBody: boolean,
-  globalKeyCheck: string,
   functionHelper: string,
   globals: string[],
 ): EsmFactory {
   const helper = transformed.helpers;
   try {
-    return new Function(
+    return new HostFunction(
       helper.dynamicImport,
       helper.importStatic,
       helper.slots,
@@ -143,8 +136,6 @@ function compileEsmFactory(
       helper.assetPath,
       helper.metaResolve,
       functionHelper,
-      'Function',
-      globalKeyCheck,
       helper.topLevelAwait,
       ...globals,
       `const ${helper.runtimeObject} = Object; return (${asyncBody ? 'async ' : ''}function* () {\nconst ${helper.importMeta} = { dirname: ${helper.metaDirname}, filename: ${helper.metaFilename}, main: ${helper.metaMain}, resolve: ${helper.metaResolve}, url: ${helper.importMetaUrl} }; ${transformed.instantiationBody} yield;\n${transformed.body}\n})();\n//# sourceURL=${resolved.id}`,
@@ -170,13 +161,12 @@ function compileEsmFactory(
 function compileDirectEsmFactory(
   resolved: ResolvedModule,
   transformed: PreparedEsm['transformed'],
-  globalKeyCheck: string,
   functionHelper: string,
   globals: string[],
 ): EsmDirectFactory {
   const helper = transformed.helpers;
   try {
-    return new Function(
+    return new HostFunction(
       helper.dynamicImport,
       helper.importStatic,
       helper.slots,
@@ -189,8 +179,6 @@ function compileDirectEsmFactory(
       helper.assetPath,
       helper.metaResolve,
       functionHelper,
-      'Function',
-      globalKeyCheck,
       helper.topLevelAwait,
       ...globals,
       `const ${helper.runtimeObject} = Object; return (async function () {
