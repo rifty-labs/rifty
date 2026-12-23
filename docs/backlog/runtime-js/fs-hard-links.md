@@ -24,6 +24,10 @@ Both stores have 526 content files. pnpm copies on link refusal. Contents and
 and zero in Workbench, with 189 matching symlink targets before and after
 persistent reopen. Owner VFS. Trigger met for store import.
 
+2026-12-23 — with no copy path (PR #1211 review; Node with `link` answering `EPERM` does the same):
+`fs-extra` 11 `ensureLink` fails with `EPERM`; `tar` 7 `x()` of an archive with a hard-link entry
+succeeds without that file, a `TAR_ENTRY_ERROR` warning its only sign (`strict`: rejects).
+
 ## Challenge
 
 challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)

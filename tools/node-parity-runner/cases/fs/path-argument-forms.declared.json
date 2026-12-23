@@ -1,5 +1,5 @@
 {
-  "about": "fs/path-argument-forms declared cells: rifty answers otherwise than Node. Key: member style form content options. sameAsMain: main (cb4ed944b) answered the same. changedByThisPr: the empty path with an option Node refuses first; main acted on the cwd, PR #757 answers the walk's ENOENT. Owner: backlog runtime-js/fs-argument-checks-before-path.",
+  "about": "fs/path-argument-forms declared cells: rifty answers otherwise than Node. Key: member style form content options. sameAsMain: main (cb4ed944b) answered the same (link: threw NotImplementedError, now EPERM). changedByThisPr: the empty path with an option Node refuses first; main acted on the cwd, PR #757 answers the walk's ENOENT. Owner: backlog runtime-js/fs-argument-checks-before-path.",
   "sameAsMain": {
     "readFile s string ordinary bad": {
       "node": "throws ERR_INVALID_ARG_VALUE||-path",

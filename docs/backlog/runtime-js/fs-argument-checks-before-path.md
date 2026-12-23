@@ -17,7 +17,7 @@ walk) and then check the rest, or never check it. Measured by the generated matr
 path form × content × options, against live Node 24.16.0): 314 of 1884 cells declared in
 `path-argument-forms.declared.json`, in two groups:
 
-- `sameAsMain` (281): the answer main gave too;
+- `sameAsMain` (281): the answer main gave too (`link`: main threw `NotImplementedError`, now `EPERM`);
 - `changedByThisPr` (33): the empty path with an option Node refuses first. Main acted on the
   cwd (`EISDIR`, `ENOTEMPTY`, ok); PR #757 refuses `''` in the reading (Linux's `ENOENT`).
 

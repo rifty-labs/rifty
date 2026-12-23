@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: WASI unlink on a trailing slash does not give Node's error
+title: WASI `path_*` calls drop a trailing slash and take an empty path or a NUL, where Node refuses
 created: 2026-11-30
 why: a WASI guest's `unlink('dl/')` removes the link where Node refuses; a program relying on that error is misled
 sources: [PR-494, PR-733]
@@ -19,7 +19,17 @@ WASI (PR #733 review round 2, live `node:wasi` 24.16.0, not re-measured since): 
 with `dl -> dir` is `ENOTDIR` (54) and keeps the link; rifty removes it (0). No row yet: the
 `path-uvwasi.test.ts` harness has no unlink op.
 
-Owner: runtime-wasi (`dl/`). Trigger: a program relying on this error. Compat: none yet.
+2026-12-23 (PR #1211 review, live `node:wasi` 24.16.0, `target.txt` a file): `resolveAt` drops the slash and
+reads `''` as the base directory, so every `path_*` call shares it. Node → rifty:
+
+| Call | `target.txt/` | `''` | `nx\0y` |
+|---|---|---|---|
+| `path_filestat_get`, `path_open` | 54 → 0 | 28 → 0 | 28 → 44 |
+| `path_rename` (old name) | 54 → 0 | 28 → 28 | 28 → 44 |
+| `path_create_directory` | 20 → 0 | 28 → 20 | 28 → 0 |
+| `path_link` (old name) | 54 → 63 | 28 → 63 | 28 → 63 (in the new name) |
+
+Owner: runtime-wasi (`resolveAt`). Trigger: a program relying on this error. Compat: none yet.
 
 Dedup (2026-11-30): «trailing slash», «empty path» in titles, `code:` and traps: no item.
 
