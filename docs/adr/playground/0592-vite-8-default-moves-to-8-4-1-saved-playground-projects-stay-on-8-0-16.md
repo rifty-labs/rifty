@@ -55,4 +55,13 @@ user; no notice or migration here.
   npm does with the declared manifest.
 - (=) 8.0.16 stays declared (compat `vite-command.md`); the gate builds it only in the two e2e rows above.
 - (=) Keeping a durable implicit-default project: `viteVersion: '8.0.16'` plus the generated
-  `/vite.config.js` (an explicit version generates none) give its earlier definition byte for byte.
+  `/vite.config.js` (see Corrections) give its earlier definition byte for byte.
+
+## Corrections (active)
+
+- 2026-12-23 — `projects.vite()` generates no `/vite.config.js` any more. The generated one
+  (`optimizeDeps.noDiscovery`, `hmr: false`) dates from 2026-06: Vite 8's discovery then held the
+  first request 30 s on the WASI binding, and its HMR socket was unproven. Both work on 8.4.1
+  (`tests/browser-unit/vite-without-config.spec.ts`), and it left any CommonJS dependency (React)
+  a blank page. Same unreleased step as the version move, so one identity change for embedders;
+  the recovery above is unchanged. Playground starters keep their own visible configs.

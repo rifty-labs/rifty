@@ -2,12 +2,7 @@ import { serializePackageJson } from '@riftydev/npm-client';
 import { preparePackageManifest } from '@riftydev/shadow-registry/runtime/common';
 import { nodeProjectRootShellCommand } from './internal/node-command.ts';
 import { defineOwnEnumerableProperty } from './internal/own-property.ts';
-import {
-  DEFAULT_VITE8_CONFIG_JS,
-  DEFAULT_VITE8_CONFIG_PATH,
-  DEFAULT_VITE8_VERSION,
-  VITE_CONFIG_FILENAMES,
-} from './internal/vite-project-policy.ts';
+import { DEFAULT_VITE8_VERSION } from './internal/vite-project-policy.ts';
 import type { PreviewHandle } from './preview-readiness.ts';
 
 declare const projectDefinitionReady: unique symbol;
@@ -291,7 +286,7 @@ function assertNpmDevServerManifest(
 function normalizeManifest(
   files: Record<string, Uint8Array>,
   options: ViteProjectDefinitionOptions,
-): boolean {
+): void {
   const manifest = parseManifest(files);
   const dependencies = mergeDependencies(
     dependencyMap(manifest.dependencies, 'package.json dependencies'),
@@ -327,9 +322,6 @@ function normalizeManifest(
   preparePackageManifest(manifest, finalViteVersion);
   // TODO(backlog: playground/workbench-implicit-vite-module-scope)
   files['/package.json'] = encoder.encode(serializePackageJson(manifest));
-  return (
-    viteVersion === undefined && dependencyVite === undefined && devDependencyVite === undefined
-  );
 }
 
 function normalizeNodeManifest(
@@ -409,17 +401,6 @@ function nodeCliArgs(value: unknown): readonly string[] {
   return Object.freeze(args);
 }
 
-function normalizeDefaultVite8Config(
-  files: Record<string, Uint8Array>,
-  usesBuiltInDefault: boolean,
-): void {
-  if (!usesBuiltInDefault) return;
-  const configOwned = VITE_CONFIG_FILENAMES.some((name) =>
-    Object.prototype.hasOwnProperty.call(files, `/${name}`),
-  );
-  if (!configOwned) files[DEFAULT_VITE8_CONFIG_PATH] = encoder.encode(DEFAULT_VITE8_CONFIG_JS);
-}
-
 function bytesHex(bytes: Uint8Array): string {
   let result = '';
   for (const byte of bytes) result += byte.toString(16).padStart(2, '0');
@@ -471,7 +452,7 @@ function createViteDefinition(
   if (!isRecord(options)) throw new TypeError('projects.vite options must be an object');
   const id = assertId(options.id);
   const files = cloneFiles(options.files);
-  normalizeDefaultVite8Config(files, normalizeManifest(files, options));
+  normalizeManifest(files, options);
   const stored: StoredProjectDefinition = Object.freeze({
     kind: 'vite',
     id,
