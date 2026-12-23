@@ -43,7 +43,11 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-bang-compound-redirect`.
 - **An expansion error ends the whole input** (`echo ${X:?no}⏎echo b`): bash ends that line of it and
   runs the next.
-- **An assignment in a program's redirect** (`cat <<< $((i += 1))`) stays; bash makes it in the child.
+- **An assignment in a program's redirect** (`cat <<< $((i += 1))`) stays, and an error there
+  (`cat < ${f:?no}; echo b`) ends the line; bash has both in the child.
+- **`${x:1?2:0}`**: the first `:` ends the offset, an error; bash counts `?`. `${x:(1?2:0)}` works.
+- **`for ((…)) { …; }`**, braces for `do … done`: a syntax error.
+- **`x=0; x=1 y=$((x += 1)) cmd`** leaves `x=0`; bash does for a program, for its own command `2`.
 - **`[[=a=]]`, `[[.a.]]`** in a pattern are plain members of the bracket.
 - **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a

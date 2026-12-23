@@ -272,7 +272,7 @@ export class Runner {
     } else if (command.kind === 'count') {
       const from = { state, fds: own, at: command.init.at };
       const value = async (expression: Word): Promise<bigint | undefined> =>
-        expression.parts.length === 0 ? 1n : this.arithmetic(expression, from);
+        expression.raw.trim() === '' ? 1n : this.arithmetic(expression, from);
       if ((await value(command.init)) === undefined) return;
       let started = false;
       let wrong = false;
@@ -321,17 +321,17 @@ export class Runner {
           return true;
       return false;
     };
-    let ran = false;
+    // Of the last body run; `$?` in a pattern or a body is the last command's.
+    let result: ProcessExit = { code: 0, signal: null };
     let falls = false;
     for (const { patterns, body, end } of command.arms) {
       if (!falls && !(await matched(patterns))) continue;
-      ran ||= body.length > 0;
-      if (body.length === 0) state.status = 0;
       await this.list(body, state, fds, main);
-      if (end === ';;') return;
+      result = body.length > 0 ? state.exit : { code: 0, signal: null };
+      if (end === ';;') break;
       falls = end === ';&';
     }
-    if (!ran) state.status = 0;
+    state.exit = result;
   }
 
   /** `turn` runs one body, or says the loop is over; `last`: how the body before it ended. */
@@ -412,28 +412,25 @@ export class Runner {
       // dash decides on the first field but `command`, however the words before it expanded.
       declaration = (this.bash ? fields[0] : fields.find((f) => f !== 'command')) === 'export';
     }
-    // Each assignment sees the ones before it.
-    const scope = state.clone();
-    scope.inner = state.inner;
-    // `Y=${X:=1} cmd`: `X` stays.
-    scope.outer = state;
-    const assignments: [string, string][] = [];
+    const [name, ...args] = fields;
+    // Each assignment sees the ones before it; a command's stay with it.
+    const names = new Set<string>();
+    const scope = name === undefined ? state : state.clone();
+    if (scope !== state) {
+      scope.inner = state.inner;
+      scope.outer = { state, own: names };
+    }
     for (const word of command.assignments) {
-      const [, name, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+      const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
       const read = this.expansion.read(word, { ...from, state: scope });
       const pieces = read instanceof Promise ? await read : read;
       const value = this.expansion.join(word, pieces, scope, true);
-      const pair: [string, string] = [
-        name!,
-        (append ? (scope.vars.get(name!) ?? '') : '') + value.slice(value.indexOf('=') + 1),
-      ];
-      scope.vars.set(...pair);
-      assignments.push(pair);
+      names.add(key!);
+      const before = append ? (scope.vars.get(key!) ?? '') : '';
+      scope.assign(key!, before + value.slice(value.indexOf('=') + 1));
     }
-    const keep = (): void => {
-      for (const [name, value] of assignments) state.assign(name, value);
-    };
-    const [name, ...args] = fields;
+    // A later one can have changed it: `x=1 y=$((x += 1))`.
+    const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
     const special = name !== undefined && this.host.special(name);
     if (name !== undefined) {
       const own = command.redirects.length > 0;
@@ -445,7 +442,7 @@ export class Runner {
       });
     }
     // In bash a special builtin's assignments are its own; in dash they stay.
-    if (name === undefined || (special && !this.bash)) keep();
+    if (special && !this.bash) for (const pair of assignments) state.assign(...pair);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
     const assigned = new Map(assignments);

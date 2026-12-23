@@ -195,8 +195,8 @@ class Evaluation {
     return this.primary(live);
   }
 
-  private step(name: string, op: string): bigint {
-    const value = wrap(this.value(name) + (op === '++' ? 1n : -1n));
+  private step(name: string, op: string, from = this.value(name)): bigint {
+    const value = wrap(from + (op === '++' ? 1n : -1n));
     this.variables.set(name, String(value));
     return value;
   }
@@ -211,7 +211,7 @@ class Evaluation {
       this.rest,
     )?.[0];
     if (number !== undefined) {
-      const value = this.bash ? this.number(number) : saturated(number);
+      const value = this.bash ? this.number(number) : clamped(number);
       this.advance(number.length);
       return value;
     }
@@ -230,7 +230,7 @@ class Evaluation {
     const op = this.bash && ['++', '--'].find((each) => this.rest.startsWith(each));
     if (op) {
       this.advance(2);
-      this.step(name, op);
+      this.step(name, op, value);
     }
     return value;
   }
@@ -244,8 +244,10 @@ class Evaluation {
       return evaluate(text, true, this.variables, this.depth + 1);
     }
     const [, sign, digits] = /^\s*([-+]?)(0[xX][\da-fA-F]+|0[0-7]*|[1-9]\d*)\s*$/u.exec(text) ?? [];
-    if (digits === undefined) throw new ArithmeticError(`Illegal number: ${text}`);
-    return sign === '-' ? -saturated(digits) : saturated(digits);
+    const value = digits && (sign === '-' ? -integer(digits) : integer(digits));
+    if (typeof value !== 'bigint' || wrap(value) !== value)
+      throw new ArithmeticError(`Illegal number: ${text}`);
+    return value;
   }
 
   /** bash: `0x1f`, `017`, `base#digits`. */
@@ -258,6 +260,7 @@ class Evaluation {
     const wrong = (why: string): never =>
       this.fail(why, word, this.text.slice(0, this.i + word.length));
     if (base < 2 || base > 64) wrong('invalid arithmetic base');
+    if (tail === '') wrong('invalid integer constant');
     let value = 0n;
     for (const char of digits) {
       const digit = DIGITS.indexOf(base <= 36 ? char.toLowerCase() : char);
@@ -272,8 +275,11 @@ class Evaluation {
 const NESTED = 200;
 const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@_';
 
-/** dash: decimal, `0x…` or octal; past 64 bits the largest. */
-function saturated(digits: string): bigint {
-  const value = BigInt(/^0[0-7]/u.test(digits) ? `0o${digits.slice(1)}` : digits);
+/** dash: decimal, `0x…` or octal. */
+const integer = (digits: string): bigint =>
+  BigInt(/^0[0-7]/u.test(digits) ? `0o${digits.slice(1)}` : digits);
+/** Written in the expression: past 64 bits the largest. */
+const clamped = (digits: string): bigint => {
+  const value = integer(digits);
   return value > MAX ? MAX : value;
-}
+};
