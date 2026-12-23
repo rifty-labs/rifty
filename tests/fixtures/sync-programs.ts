@@ -82,7 +82,7 @@ process.stdin.once('data', (line) => { console.log('hello ' + String(line).trim(
   'asking.cjs': `
 const { execSync } = require('node:child_process');
 try { execSync('echo ready && node ask.cjs', { stdio: 'inherit' }); }
-catch (e) { console.log('status', e.status, String(e.stdout)); }`,
+catch (e) { console.log('status ' + e.status + ' ' + e.stdout); }`,
   'hold.cjs': `console.log('holding'); setInterval(() => {}, 60_000);`,
   'holding.cjs': `
 try { require('node:child_process').execSync('node hold.cjs', { stdio: 'inherit' }); }

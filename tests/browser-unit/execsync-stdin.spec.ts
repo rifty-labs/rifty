@@ -87,12 +87,12 @@ for (const [command, size] of [['invalid', 3], ['node missing.cjs', 3], ['node m
     execSync(command, {input: Buffer.alloc(size, 97), stdio: 'pipe'});
   } catch (e) {
     // Node races a small write against sh's end: its EPIPE there is chance.
-    console.log(size > 3 ? e.code : '', e.status);
+    console.log((size > 3 ? e.code : '') + ' ' + e.status);
   }
 }
 console.log('launched ' + require('node:fs').existsSync('marker'));
 const input = Buffer.alloc(3 * 2**20, 97);
-console.log(execSync('node flow.cjs', {input, maxBuffer: Infinity}).equals(input));`,
+console.log('flow ' + execSync('node flow.cjs', {input, maxBuffer: Infinity}).equals(input));`,
   'hold.cjs': `const fs = require('node:fs');
 const b = Buffer.alloc(1);
 if (fs.readSync(0,b,0,1,null) !== 1 || b[0] !== 42) throw Error('missing input');

@@ -27,8 +27,7 @@ const SAB_ONLY = [
   'runtime-js/src/builtins/child_process-kernel.ts',
   'runtime-js/src/builtins/worker_threads-kernel.ts',
   'runtime-js/src/builtins/worker_threads-stdio.ts',
-  'runtime-js/src/ipc/handlers.ts',
-  'runtime-js/src/ipc/recursive-runner.ts',
+  'runtime-js/src/ipc/exec-sync-handler.ts',
 ];
 
 /** Packed worker entries; `sab`: it runs in kernel Workers or starts them. */

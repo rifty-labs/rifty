@@ -1,6 +1,7 @@
 ### Added
 
 - `spawnSync`, `execFileSync` and `execSync` run every program the asynchronous forms run (`git`, `sh -c` lines, `PATH` and `.bin` files, `node` with any flags) in the cross-origin isolated Workbench, with Node's result, error fields, `input`, `stdio`, `timeout`, `maxBuffer` and `killSignal`. Before, only `execSync('node file')` and `spawnSync(node, …, { stdio: 'inherit' })` worked.
+- esbuild's `buildSync`, `transformSync`, `formatMessagesSync` and `analyzeMetafileSync` work with `ESBUILD_WORKER_THREADS=0`.
 
 ### Changed
 
