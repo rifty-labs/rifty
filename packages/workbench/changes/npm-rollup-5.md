@@ -1,0 +1,2 @@
+- `dist/assets`: the generated esbuild runtime imports io's `internal/primitives` itself; the worker build no longer resolves its root io import there. Same binding, same files per stage.
+- A package whose WebAssembly build cannot be fetched without a connected registry (`twin-catalogue.<package>@<version>.delivery`) says what to do: run `npm install`.

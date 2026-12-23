@@ -96,7 +96,7 @@ const PUBLISHED_PACKAGE_ROOTS = Object.freeze([
   'tools/shadow-registry',
 ]);
 const EXPECTED_PACKAGE_FILES = Object.freeze(['dist', 'CHANGELOG.md']);
-const GENERATED_CLIENT_SHA256 = '861f57235acf3609ee15d0a8d7ac9529166d72ce866e8f15a6658722ec70573d';
+const GENERATED_CLIENT_SHA256 = '35ecb08837a5b084983a75ce3ad9125b0bff277f1b8c863e006e7c6f853f64af';
 const MAX_PUBLISHED_OUTPUT_BYTES = 2_000_000;
 // ADR-0391: exact existing compiler/runtime assets; never a directory-wide waiver.
 const WORKBENCH_ASSET_ROOT = 'packages/workbench/dist/assets/';
