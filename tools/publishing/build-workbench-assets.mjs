@@ -196,12 +196,21 @@ export async function buildWorkbenchWorkerGraph({
   return { workerResult, entryOutputs, wasmSources: WORKBENCH_WASM_SOURCES };
 }
 
+/**
+ * The published worker graphs (COI, no-COI), minified: hosts serve `dist/assets` as published,
+ * and every guest process starts from it.
+ */
+export function buildPublishedWorkerGraphs(outdir = resolve(workbench, 'dist/assets')) {
+  return Promise.all([
+    buildWorkbenchWorkerGraph({ outdir, minify: true }),
+    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES, minify: true }),
+  ]);
+}
+
 async function buildPublishedWorkbenchAssets() {
   const outdir = resolve(workbench, 'dist/assets');
-  const [{ workerResult }, { workerResult: noCoiResult }] = await Promise.all([
-    buildWorkbenchWorkerGraph({ outdir }),
-    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES }),
-  ]);
+  const [{ workerResult }, { workerResult: noCoiResult }] =
+    await buildPublishedWorkerGraphs(outdir);
   // Workbench's native registration uses a classic Service Worker.
   const swResult = await build({
     absWorkingDir: root,

@@ -667,8 +667,8 @@ export function evaluateRealmGraph(
 // empty map/metafile cannot vouch for any other executable code.
 const LINKER_HELPERS = new Set([
   '030aafe64354fc23d5c5b8e30393ff041a1c821ded7b5c0922f4be6af301bb44', // playground (minified)
-  '913456627f0eaa4a3375c383bcebec8c6d8a45473b99575df5cdbb6ed87a9505', // Workbench, COI workers
-  'ca3de87a765f078bb8bea0f74e5caa19449df1aa21afb7a11035ca2de3688956', // Workbench, no-COI worker
+  'c9861847844e5b29c938d5955518b4d16f2b29ea1676111f7f8c8d5c30ad16eb', // Workbench, COI workers (minified)
+  'eca14a2c09e174fb8d51befe46221d3f9953a7107968e325b48991c43dec51e3', // Workbench, no-COI worker (minified)
 ]);
 
 /** Build a file-info cache for a set of built files + optional `.bundle-inputs.json` map. */

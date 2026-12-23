@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build as esbuild } from 'esbuild';
 import { attributeBytes } from '../../tools/perf/src/no-coi-build-bundle.mjs';
+import { buildPublishedWorkerGraphs } from '../../tools/publishing/build-workbench-assets.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -108,21 +109,39 @@ const BUNDLERS = {
   },
 };
 
-/** The ready files of `dist/assets`, for hosts without a bundler: not minified, a comment names each source. */
-async function publishedSources(root, entry) {
-  const held = {};
+/**
+ * The ready files of `dist/assets`, for hosts without a bundler (minified, no source maps): a build
+ * of this tree emits each one byte for byte, and its metafile names the bytes of every source.
+ */
+async function publishedGraph(root) {
   const directory = resolve(root, 'node_modules/@riftydev/workbench/dist/assets');
-  const queue = [`${entry.split('/').at(-1)}.js`];
-  const files = new Set(await readdir(directory));
-  for (const name of queue) {
-    const code = await readFile(resolve(directory, name), 'utf8');
-    for (const [, next] of code.matchAll(/["']\.\/([\w.-]+\.js)["']/gu)) {
-      if (files.has(next) && !queue.includes(next)) queue.push(next);
+  const outputs = new Map();
+  for (const { workerResult } of await buildPublishedWorkerGraphs()) {
+    const built = new Map(workerResult.outputFiles.map((file) => [basename(file.path), file]));
+    for (const [path, output] of Object.entries(workerResult.metafile.outputs)) {
+      const name = basename(path);
+      const published = await readFile(resolve(directory, name));
+      assert(
+        published.equals(built.get(name).contents),
+        `published ${name} is not what a build of this tree emits`,
+      );
+      outputs.set(name, output);
     }
-    for (const section of code.split(/^\/\/ (?=\S+\.[cm]?[jt]s$)/mu).slice(1)) {
-      const [path, ...lines] = section.split('\n');
-      const source = /(?:^|\/)packages\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(path)?.[1];
-      if (source) held[source] = (held[source] ?? 0) + lines.join('\n').length;
+  }
+  return outputs;
+}
+
+function publishedSources(outputs, entry) {
+  const held = {};
+  const queue = [`${entry.split('/').at(-1)}.js`];
+  for (const name of queue) {
+    const { imports, inputs } = outputs.get(name);
+    for (const { path } of imports) {
+      if (!queue.includes(basename(path))) queue.push(basename(path));
+    }
+    for (const [input, { bytesInOutput }] of Object.entries(inputs)) {
+      const source = /(?:^|\/)packages\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(input)?.[1];
+      if (source) held[source] = (held[source] ?? 0) + bytesInOutput;
     }
   }
   return held;
@@ -147,6 +166,7 @@ async function bundledSources(root, entry, bundle, file) {
 export async function provePackedSabKernel(root) {
   const directory = resolve(root, 'sab-kernel');
   await mkdir(directory, { recursive: true });
+  const published = await publishedGraph(root);
   for (const bundler of [...Object.keys(BUNDLERS), 'published files']) {
     const held = {};
     const bundle = BUNDLERS[bundler];
@@ -160,7 +180,7 @@ export async function provePackedSabKernel(root) {
             bundle,
             resolve(directory, `${name.replaceAll(' ', '-')}.mjs`),
           )
-        : await publishedSources(root, entry);
+        : publishedSources(published, entry);
     }
     for (const [name, { sab }] of workers) {
       const own = Object.keys(held[name]).filter((source) => source.startsWith('kernel/'));

@@ -1,0 +1,1 @@
+- `pnpm check:esbuild-legacy-retirement` also reds a published Workbench worker asset that esbuild's minifier would shrink by more than 10% (and 1 KiB); the TypeScript worker header form and both compiler pins follow the minified build (ADR-0391). `check:worker-runtime-dedup` pins the minified linker-helper chunks.
