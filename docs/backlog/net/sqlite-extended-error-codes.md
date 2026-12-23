@@ -18,5 +18,5 @@ plain `Error` with no `code`, `errcode` or `errstr`, which is why no parity row 
 
 ## Next
 
-Is `sqlite3_extended_errcode` exported by the shipped WASM? Not probed. RED first: a UNIQUE conflict in a
-browser-unit sqlite spec.
+The vendored WASM exports `sqlite3_errcode`, not `sqlite3_extended_errcode`: export it in
+`tools/publishing/generate-sqlite-wasm.mjs`. RED first: a UNIQUE conflict in a browser-unit sqlite spec.
