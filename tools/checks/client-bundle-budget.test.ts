@@ -33,13 +33,11 @@ interface Snapshot {
 }
 
 describe('CI client bundle budgets against real packed reports', () => {
-  it('admits cleaned artifacts; the page and the service worker with at least 50% headroom', () => {
+  it('admits cleaned artifacts with at least 50% headroom', () => {
     expect(Object.keys(CLIENT_BUNDLE_BUDGETS)).toEqual(['main', 'sw', 'generic', 'toolchain']);
     const { report, boot } = evidence.cleaned;
     expect(() => assertClientBundleBudgets(report, boot)).not.toThrow();
-    // The Workers' bundles are held near their size instead (2026-12-23, `client-bundle-budget.mjs`).
-    for (const name of ['main', 'sw'] as const) {
-      const limits = CLIENT_BUNDLE_BUDGETS[name];
+    for (const [name, limits] of Object.entries(CLIENT_BUNDLE_BUDGETS)) {
       const row = report.rows.find((row) => row.name === name);
       expect(row).toBeDefined();
       expect(limits.min).toBeGreaterThanOrEqual((row?.min ?? Number.POSITIVE_INFINITY) * 1.5);

@@ -35,8 +35,7 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
    `reset` or `crc32` does (ADR-0573's lazy point, unchanged). One compiled module per realm.
 5. The isolate guest has no file to read and keeps the base64 module (`zlib-engine/index.ts`);
    `generate-zlib-wasm.mjs` writes both forms from one build, `--check` holds them equal.
-6. An inlined `zlib.wasm` in a Workbench asset fails `check:esbuild-legacy-retirement`; the client
-   bundle caps go down (`client-bundle-budget.mjs`).
+6. An inlined `zlib.wasm` in a Workbench asset fails `check:esbuild-legacy-retirement`.
 
 Rejected: a promise-based load before a program starts (its cost returns to every start); passing a
 compiled `Module` between workers (a channel for a sub-millisecond compile).
