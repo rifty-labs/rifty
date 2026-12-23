@@ -69,10 +69,62 @@ function argsAfterOptionalTerminator(args: readonly string[], start: number): re
   return args.slice(args[start] === '--' ? start + 1 : start);
 }
 
-/** The args after `--input-type=…` name no file (with one, Node refuses the option). */
-function readsStdin(args: readonly string[]): boolean {
-  const program = args[0] === '--' ? args[1] : args[0];
-  return program === undefined || program === '' || program === '-';
+const INPUT_TYPES: readonly string[] = [
+  'commonjs',
+  'module',
+  'commonjs-typescript',
+  'module-typescript',
+];
+const isPrintOption = (arg: string) =>
+  arg === '-p' || arg === '--print' || arg.startsWith('--print=');
+const takesOperand = (arg: string) =>
+  /^(?:-e|--eval|-pe|-r|--require|--import|-C|--conditions)$/u.test(arg);
+
+/**
+ * Node reads `--input-type` anywhere among its options, the last one wins. `rest`: the args
+ * without it. `options`: how many leading args are options and their operands.
+ */
+function splitInputType(args: readonly string[]): {
+  readonly inputType?: string;
+  readonly usage?: string;
+  readonly rest: readonly string[];
+  readonly options: number;
+} {
+  const rest: string[] = [];
+  let inputType: string | undefined;
+  let at = 0;
+  for (; at < args.length; at++) {
+    const arg = args[at] as string;
+    if (arg === '-' || arg === '--' || !arg.startsWith('-')) break;
+    const next = args[at + 1];
+    if (arg === '--input-type' || arg.startsWith('--input-type=')) {
+      inputType = arg === '--input-type' ? next : arg.slice('--input-type='.length);
+      if (arg === '--input-type') at++;
+      if (!inputType || inputType.startsWith('-'))
+        return { usage: `${arg} requires an argument`, rest, options: at };
+      if (!INPUT_TYPES.includes(inputType)) {
+        const usage =
+          '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"';
+        return { usage, rest, options: at };
+      }
+      continue;
+    }
+    rest.push(arg);
+    // `-e` takes an empty source; `-p` an optional, non-empty one.
+    if (
+      next !== undefined &&
+      !next.startsWith('-') &&
+      (takesOperand(arg) || (next !== '' && isPrintOption(arg)))
+    ) {
+      rest.push(next);
+      at++;
+    }
+  }
+  return {
+    ...(inputType === undefined ? {} : { inputType }),
+    rest: [...rest, ...args.slice(at)],
+    options: at,
+  };
 }
 
 /** Node keeps parsing options after the eval source until `--` or a non-option. */
@@ -123,6 +175,17 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
 }
 
 function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
+  const { inputType, usage, rest, options } = splitInputType(args);
+  if (usage !== undefined) return { kind: 'usageError', message: `node: ${usage}\n` };
+  if (inputType !== undefined) {
+    const nested = classifyAfterStartupOptions(rest);
+    // Node runs the file and ignores the option.
+    if (nested.kind === 'entry') return { kind: 'badOption', flag: `--input-type=${inputType}` };
+    if (nested.kind !== 'eval') return nested;
+    if (inputType.startsWith('module') && nested.print) return { kind: 'evalModulePrintError' };
+    if (inputType.endsWith('-typescript')) return { kind: 'evalTypeScript' };
+    return { ...nested, execArgv: args.slice(0, options) };
+  }
   const first = args[0];
   if (first === undefined || first === '' || first === '-') return stdinProgram(false, [], args);
   if (first === '--') {
@@ -132,31 +195,6 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
     return { kind: 'entry', arg: entry, scriptArgs: args.slice(2) };
   }
   if (first === '-v' || first === '--version') return { kind: 'version' };
-
-  if (
-    (first === '--input-type=commonjs' ||
-      first === '--input-type=module' ||
-      first === '--input-type=commonjs-typescript' ||
-      first === '--input-type=module-typescript') &&
-    (isEvalOption(args[1]) || readsStdin(args.slice(1)))
-  ) {
-    const nested = classifyAfterStartupOptions(args.slice(1));
-    if (
-      nested.kind === 'printProgram' ||
-      nested.kind === 'usageError' ||
-      nested.kind === 'badOption'
-    ) {
-      return nested;
-    }
-    if (nested.kind !== 'eval') {
-      throw new Error('node input-type eval classifier reached an impossible nested outcome');
-    }
-    if (first.startsWith('--input-type=module') && nested.print) {
-      return { kind: 'evalModulePrintError' };
-    }
-    if (first.endsWith('-typescript')) return { kind: 'evalTypeScript' };
-    return { ...nested, execArgv: [first, ...nested.execArgv] };
-  }
 
   if (first === '-e' || first === '--eval' || first === '-pe') {
     const source = args[1];
@@ -186,7 +224,7 @@ function classifyAfterStartupOptions(args: readonly string[]): NodeInvocation {
     };
   }
 
-  if (first === '-p' || first === '--print' || first.startsWith('--print=')) {
+  if (isPrintOption(first)) {
     // `--print` is a flag: the next token is its source unless it is an option.
     const source = args[1];
     const fromStdin = (scriptArgs: readonly string[]) => stdinProgram(true, [first], scriptArgs);
@@ -253,16 +291,13 @@ export function nodeEvalEntryOptions(launch: {
   readonly print: boolean;
   readonly execArgv: readonly string[];
 }): Omit<RunNodeEvalEntryOptions, 'vfs' | 'cwd' | 'twinSubstitution'> {
-  const inputType = launch.execArgv[0];
-  const explicitCommonJs = inputType === '--input-type=commonjs';
+  const { inputType } = splitInputType(launch.execArgv);
   return {
     kind: 'eval',
     source: launch.source,
     ...(launch.fromStdin === undefined ? {} : { fromStdin: launch.fromStdin }),
     print: launch.print,
-    explicitCommonJs,
-    ...(explicitCommonJs
-      ? {}
-      : { esModule: inputType === '--input-type=module' ? 'always' : 'detect' }),
+    explicitCommonJs: inputType === 'commonjs',
+    esModule: inputType === undefined ? 'detect' : inputType === 'module' ? 'always' : 'never',
   };
 }

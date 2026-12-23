@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyNodeInvocation } from './node-cli-invocation.ts';
+import { classifyNodeInvocation, nodeEvalEntryOptions } from './node-cli-invocation.ts';
 
 const TERMINATED_SEPARATED_EVAL_SPELLINGS = [
   {
@@ -722,6 +722,11 @@ describe('classifyNodeInvocation', () => {
     [['--', '-', 'a'], [], ['-', 'a']],
     [['--input-type=module'], ['--input-type=module'], []],
     [['--input-type=commonjs', '-', 'a'], ['--input-type=commonjs'], ['-', 'a']],
+    [
+      ['--input-type', 'module', '--', '-', 'a'],
+      ['--input-type', 'module'],
+      ['-', 'a'],
+    ],
   ])('no file: the program is on stdin: %j', (args, execArgv, scriptArgs) => {
     expect(classifyNodeInvocation(args)).toEqual({
       kind: 'eval',
@@ -733,7 +738,38 @@ describe('classifyNodeInvocation', () => {
     });
   });
 
-  it('--input-type takes no file (Node: exit 9)', () => {
+  // Node 24.16.0: the option is read anywhere before the script args, the last one wins.
+  it.each([
+    [['-e', '1', '--input-type=module', 'a'], 'always', ['a']],
+    [['--eval=1', '--input-type', 'module', '--', 'a'], 'always', ['a']],
+    [['--input-type=module', '-e', '1', '--input-type=commonjs'], 'never', []],
+    [['-e', '', '--input-type=module'], 'always', []],
+    [['-e', '1', '--', '--input-type=module'], 'detect', ['--input-type=module']],
+  ])('--input-type among the options: %j', (args, esModule, scriptArgs) => {
+    const invocation = classifyNodeInvocation(args);
+    if (invocation.kind !== 'eval') throw new Error(invocation.kind);
+    expect(invocation.scriptArgs).toEqual(scriptArgs);
+    expect(nodeEvalEntryOptions(invocation).esModule).toBe(esModule);
+  });
+
+  it.each([
+    [['--input-type'], '--input-type requires an argument'],
+    [['-e', '--input-type=module'], '-e requires an argument'],
+    [['--input-type='], '--input-type= requires an argument'],
+    [['--input-type', '-e', '1'], '--input-type requires an argument'],
+    [
+      ['--input-type=foo', '-'],
+      '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"',
+    ],
+  ])('--input-type usage: %j', (args, message) => {
+    expect(classifyNodeInvocation(args)).toEqual({
+      kind: 'usageError',
+      message: `node: ${message}\n`,
+    });
+  });
+
+  // A declared gap (compat process.md): Node runs the file and ignores the option.
+  it('--input-type with a file is refused', () => {
     expect(classifyNodeInvocation(['--input-type=module', 'main.js'])).toEqual({
       kind: 'badOption',
       flag: '--input-type=module',

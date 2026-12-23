@@ -24,6 +24,13 @@ console.log(__filename, process.argv.slice(1), pkg.version);
 import { wait } from './util.mjs';
 console.log(await wait(5), JSON.parse(await readFile('package.json', 'utf8')).version, typeof require);
 `,
+  'dynamic.txt': `const module = 'a script: no wrapper redeclares';
+import('./util.mjs').then(({ wait }) => wait(5)).then((ms) => console.log(module, ms));
+(async () => {
+  const { readFile } = await import('node:fs/promises');
+  console.log(process.argv[0] === process.execPath, (await readFile('lib.cjs', 'utf8')).length);
+})();
+`,
   'fail.txt': `console.log('before');
 setTimeout(() => console.log('never'), 5);
 throw new Error('stdin failure');
@@ -42,6 +49,7 @@ export const STDIN_PROGRAM_LINES: readonly string[] = [
   'echo "console.log(1)" | node',
   'node - a b < edit.txt',
   'cat esm.txt | node',
+  'node < dynamic.txt',
   'node --input-type=module - < esm.txt',
   "echo 'console.log(typeof module)' | node --input-type=module",
   "echo '6 * 7' | node -p",
@@ -51,6 +59,7 @@ export const STDIN_PROGRAM_LINES: readonly string[] = [
   "printf '' | node",
   'node parent.cjs',
   'node --input-type=module -e \'import fs from "node:fs"; console.log(typeof fs.statSync, await 1)\'',
+  'node -e \'const module = 1; import("node:path").then((m) => console.log(module, typeof m.join))\' a',
 ];
 
 export interface StdinProgramResult {

@@ -34,6 +34,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
 import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
@@ -235,8 +236,11 @@ export interface RunNodeEvalEntryOptions {
   readonly fromStdin?: true;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
-  /** ES module source runs as one: by syntax, or always (`--input-type=module`). Absent: never. */
-  readonly esModule?: 'detect' | 'always';
+  /**
+   * ES module source runs as one: by syntax, or by `--input-type`. Absent (the isolate host):
+   * the source has no ES modules, `import()` included.
+   */
+  readonly esModule?: 'detect' | 'always' | 'never';
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
 }
@@ -302,15 +306,25 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const terminalProcess = captureNodeEvalTerminalProcess();
     const source = opts.fromStdin ? await readStdinProgram() : opts.source;
     const name = opts.fromStdin ? '[stdin]' : '[eval]';
+    // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
+    // `module` or `require` stays one.
+    const detect = opts.esModule === 'detect' && !parsesAsJavaScriptScript(source);
     if (
       opts.esModule === 'always' ||
-      (opts.esModule === 'detect' && detectJavaScriptKind(undefined, source, true) === 'esm')
+      (detect && detectJavaScriptKind(undefined, source, true) === 'esm')
     ) {
       return runNodeEvalModule(opts, source);
     }
     setFatalEvalSource(source);
     const preparation = prepareNodeEvalCompiler(source);
     const compiler = preparation === undefined ? undefined : await preparation;
+    if (
+      detect &&
+      isBrokenEsModule(source) &&
+      !compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
+    ) {
+      return runNodeEvalModule(opts, source);
+    }
     setFatalEvalRejection((reason) =>
       projectNodeEvalError(reason, source, 'unhandled', compiler, name),
     );
@@ -323,6 +337,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
         name,
+        imports: opts.esModule !== undefined,
         ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
       }).run(source);
     } catch (error) {
@@ -424,10 +439,12 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
  */
 async function runNodeEvalModule(opts: RunNodeEvalEntryOptions, source: string): Promise<void> {
   if (opts.print) {
-    throw Object.assign(new Error('--print cannot be used with ESM input'), {
-      stack: 'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input',
-      code: 'ERR_EVAL_ESM_CANNOT_PRINT',
-    });
+    const stack = 'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input';
+    const error = new Error('--print cannot be used with ESM input');
+    return entryFailed(
+      Object.assign(error, { stack, code: 'ERR_EVAL_ESM_CANNOT_PRINT' }),
+      'uncaughtException',
+    );
   }
   const evaluation = createNodeEvalScriptRunner(opts)
     .importModule(source)

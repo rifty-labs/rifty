@@ -31,6 +31,23 @@ export function parsesAsJavaScriptScript(source: string): boolean {
   }
 }
 
+const compile = Function;
+
+/**
+ * Whether source that is no script is an ES module broken elsewhere: V8's complaint, which Node
+ * decides by (`containsModuleSyntax`), names the module syntax. The body never runs.
+ */
+export function isBrokenEsModule(source: string): boolean {
+  try {
+    compile(source);
+    return false;
+  } catch (error) {
+    return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(
+      (error as Error).message,
+    );
+  }
+}
+
 /** Undefined keeps valid JavaScript on its original synchronous path. */
 export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
   if (parsesAsJavaScriptScript(source)) return undefined;

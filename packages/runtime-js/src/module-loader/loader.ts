@@ -8,7 +8,7 @@ import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
+import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -18,9 +18,11 @@ import {
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsRequire,
+  createDynamicImport,
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
+  rewriteDynamicImports,
   usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
@@ -140,6 +142,7 @@ interface ModuleLoaderCore {
     explicitCommonJs: boolean,
     compiler?: NodeEvalCompiler,
     name?: NodeEvalName,
+    imports?: boolean,
   ): unknown;
   importNodeEvalModule(source: string): Promise<NamespaceBox>;
 }
@@ -554,19 +557,12 @@ function createModuleLoaderCore(
 
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
   // warnings and 13; the entry is a pending import until it settles, as before.
-  const trackEsmEntry = (resolved: ResolvedModule, loaded: Promise<NamespaceBox>): void => {
-    const settled = trackEntryEvaluation(() => {
+  const trackEsmEntry = (resolved: ResolvedModule) =>
+    trackEntryEvaluation(() => {
       const record = registry.get(resolved.id);
       const job = record === undefined ? undefined : currentJob(record, deps);
       return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
     });
-    // Node imports an ES module entry with `import()`: its namespace's `then` export runs
-    // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
-    void loaded.then((box) => {
-      settled();
-      return box.namespace;
-    }, settled);
-  };
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
     try {
@@ -579,7 +575,15 @@ function createModuleLoaderCore(
       }
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
-      if (resolved.kind === 'esm') trackEsmEntry(resolved, loaded);
+      if (resolved.kind === 'esm') {
+        const settled = trackEsmEntry(resolved);
+        // Node imports an ES module entry with `import()`: its namespace's `then` export runs
+        // once, a throw there is an unhandled rejection; nothing waits on it (`namespace-box.ts`).
+        void loaded.then((box) => {
+          settled();
+          return box.namespace;
+        }, settled);
+      }
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
@@ -590,7 +594,7 @@ function createModuleLoaderCore(
 
   return {
     loader,
-    runNodeEvalScript(source, explicitCommonJs, compiler, name = '[eval]') {
+    runNodeEvalScript(source, explicitCommonJs, compiler, name = '[eval]', imports = false) {
       if (
         !explicitCommonJs &&
         compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
@@ -603,8 +607,18 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
+      let text = source;
+      // Only a script has `import()` to run: the rest is V8's syntax error.
+      if (imports && compiler === undefined) {
+        text = rewriteDynamicImports(source, filename, NODE_EVAL_IMPORT);
+        if (text !== source)
+          objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
+            value: createDynamicImport(filename, deps),
+            configurable: true,
+          });
+      }
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${source}\n//# sourceURL=${name}`,
+        `${text}\n//# sourceURL=${name}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -619,7 +633,8 @@ function createModuleLoaderCore(
         packageRoot: null,
       };
       const loaded = deps.loadAsyncResolved(resolved);
-      trackEsmEntry(resolved, loaded);
+      const settled = trackEsmEntry(resolved);
+      void loaded.then(settled, settled);
       return loaded.finally(importSettled);
     },
   };
@@ -645,6 +660,8 @@ export function createNodeEvalScriptRunner(opts: {
   readonly explicitCommonJs: boolean;
   readonly compiler?: NodeEvalCompiler;
   readonly name?: NodeEvalName;
+  /** `import()` in the source loads through this loader; else it is the host's own. */
+  readonly imports?: boolean;
   readonly twinSubstitution?: TwinSubstitution;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
@@ -654,7 +671,7 @@ export function createNodeEvalScriptRunner(opts: {
   return {
     registry: core.loader.registry,
     run: (source) =>
-      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name),
+      core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),
     importModule: (source) => core.importNodeEvalModule(source),
   };
 }
