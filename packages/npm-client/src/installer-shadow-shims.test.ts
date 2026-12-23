@@ -698,6 +698,71 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(http.requests.some(({ url }) => url.endsWith('/wasm-node-4.63.1.tgz'))).toBe(true);
   });
 
+  it('an optional package whose companion cannot be downloaded fails before beforeLink', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"optionalDependencies":{"rollup":"4.63.1"}}');
+    const http = await registryFixture();
+    const beforeLink = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = async (url: string, init?: RequestInit) =>
+      url.includes('wasm-node') ? new Response('down', { status: 503 }) : http.fetch(url, init);
+
+    await expect(
+      install({
+        vfs,
+        cwd: '/proj',
+        beforeLink,
+        registry: new RegistryClient({ baseUrl: registryUrl, fetch, maxRetries: 0 }),
+      }),
+    ).rejects.toSatisfy(
+      // Not EBROKENLOCK: no lock is at fault, and that code tells the user to delete theirs.
+      (error: Error & { code?: string }) =>
+        /@rollup\/wasm-node@4\.63\.1.*could not be downloaded/.test(error.message) &&
+        error.code === undefined,
+    );
+
+    expect(beforeLink).not.toHaveBeenCalled();
+    expect(await vfs.exists('/proj/node_modules')).toBe(false);
+  });
+
+  it('a sound lock whose optional companion cannot be downloaded: says so, before bins and beforeLink', async () => {
+    const packageJson = '{"optionalDependencies":{"rollup":"4.63.1"}}';
+    const http = await registryFixture();
+    const first = new MemoryVfs();
+    await first.mkdir('/proj', { recursive: true });
+    await first.writeFile('/proj/package.json', packageJson);
+    const online = new RegistryClient({ baseUrl: registryUrl, fetch: http.fetch, maxRetries: 0 });
+    await install({ vfs: first, cwd: '/proj', registry: online });
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', packageJson);
+    const lock = await first.readFileText('/proj/package-lock.json');
+    await vfs.writeFile('/proj/package-lock.json', lock);
+    const beforeLink = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = async (url: string, init?: RequestInit) =>
+      url.includes('wasm-node') ? new Response('down', { status: 503 }) : http.fetch(url, init);
+
+    await expect(
+      install({
+        vfs,
+        cwd: '/proj',
+        beforeLink,
+        registry: new RegistryClient({ baseUrl: registryUrl, fetch, maxRetries: 0 }),
+      }),
+    ).rejects.toSatisfy(
+      (error: Error & { code?: string }) =>
+        /@rollup\/wasm-node@4\.63\.1.*could not be downloaded/.test(error.message) &&
+        error.code === undefined,
+    );
+
+    expect(beforeLink).not.toHaveBeenCalled();
+    expect(await vfs.readFileText('/proj/package-lock.json')).toBe(lock);
+    await install({ vfs, cwd: '/proj', registry: online });
+    expect(await vfs.exists('/proj/node_modules/@rollup/wasm-node')).toBe(true);
+  });
+
   it('applyInternalsShims refuses a companion at a drifted version', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules/rollup/dist', { recursive: true });

@@ -9,6 +9,7 @@ import {
 import { inspectWorkbenchOwnerToPageMessage } from '../workbench/owner-protocol.ts';
 import type { PlaygroundTrustedSnapshot } from '../workbench/playground.ts';
 import { defineNodeCliProject, inspectProjectDefinition } from '../workbench/project-definition.ts';
+import { packageRestoreFailure } from '../workbench/project-materialization.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
 import {
   installOnlyDefinition,
@@ -318,20 +319,15 @@ describe('I3 owner policy without a registry capability', () => {
     h.authority.writeFileSync(`${root}/user.txt`, encoder.encode('ordinary core project file'));
     await h.authority.flush();
     const before = h.fs.durableSnapshot();
-    let failure: unknown;
     try {
-      try {
-        await h.packages.activateAndEnsure(
-          workbenchPackageConfig(definition, root, {
-            packageJsonBytes: h.authority.readFileBytesSync(`${root}/package.json`),
-          }),
-        );
-      } catch (error) {
-        failure = error;
-      }
-      expect.soft(failure).toBeInstanceOf(Error);
+      const acquired = await h.packages.activateAndEnsure(
+        workbenchPackageConfig(definition, root, {
+          packageJsonBytes: h.authority.readFileBytesSync(`${root}/package.json`),
+        }),
+      );
+      // ADR-0635: the project still opens; the policy refusal is what it says.
       expect
-        .soft(publicFailure(failure).message)
+        .soft(packageRestoreFailure(acquired))
         .toMatch(/snapshot-only|registry.*unavailable|acquisition.*unavailable/i);
       expect
         .soft(h.fs.liveSnapshot(), 'refuse automatic install before claim demotion and preparation')
