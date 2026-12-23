@@ -393,7 +393,7 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
         { code: 0, signal: null },
       ],
     ] as const) {
-      // A second Ctrl-C would drop the line typed before it.
+      // A second Ctrl-C would drop the line typed before it. Its echo: the terminal is not raw.
       const again = over.length === 0 ? [{ after: 'child runs', key: CTRL_C }] : [];
       sockets.length = 0;
       const { out, exit } = await execLineKeys(page, run, [...steps, ...again]);
@@ -402,10 +402,10 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
       expect.soft(sockets[0]?.closed, run).toBeLessThan(Date.now() - 1_000);
       expect
         .soft(
-          lines(out.replace(/(\^C.*)\^C/s, '$1')).filter((line) => line !== 'typed'),
+          lines(out.replaceAll('^C', '^C\n')).filter((line) => line !== 'typed'),
           run,
         )
-        .toEqual([...children, ...over, 'parent RD', '^C'].sort());
+        .toEqual([...children, ...over, 'parent RD', '^C', ...again.map(() => '^C')].sort());
       expect.soft(exit, run).toEqual(status);
       expect.soft(await readOwnerFile(page, '/scratch/leak.txt'), run).toMatchObject({ ok: false });
       for (const [name, text] of [

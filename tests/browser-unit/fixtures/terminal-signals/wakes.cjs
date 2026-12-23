@@ -89,6 +89,7 @@ if (role === 'leaf') {
   // The test's own server, beyond this machine for a program in the browser.
   const outside = fs.readFileSync('outside.txt', 'utf8');
   new WebSocket(outside);
+  const channel = new BroadcastChannel('leak');
   // One for each bridge a program's code has to the world outside it.
   const ways = [
     // The filesystem.
@@ -122,6 +123,7 @@ if (role === 'leaf') {
     () => fetch('https://leak.test/'),
     () => new WebSocket(outside),
     () => new BroadcastChannel('leak').postMessage('leak'),
+    () => channel.postMessage('leak'),
     // Its own end.
     () => process.exit(7),
     () => process.reallyExit(7),

@@ -133,19 +133,19 @@ export function installBlobKeepalive(target: HostAsyncTarget): void {
 }
 
 /**
- * A program dead of a signal opens nothing to another realm, and what it had open closes, as its
- * sockets do in Node: its ports are free, its peers see it gone. Returns the cancel.
+ * What a program dead of a signal had open closes, as its sockets do in Node: its ports are free, its
+ * peers see it gone. Returns the cancel.
  */
 function closeAtDeath(connection: { close(): void }): () => void {
   return atGuestDeath(() => connection.close());
 }
 
-/** rifty's own channels (ports, loopback, preview): past the guest's wrapper, not past its death. */
+/** rifty's own channels (ports, loopback, preview): past the guest's wrapper, not past its death.
+ * One opened later takes a timer to be of use, and a dead program has none. */
 function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   return class BroadcastChannel extends Native {
     readonly #closed: () => void;
     constructor(name: string) {
-      assertGuestAlive();
       super(name);
       this.#closed = closeAtDeath(this);
     }
