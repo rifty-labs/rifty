@@ -35,6 +35,12 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    `Module.prototype._compile` with the text (rifty: only for a CommonJS file, or behind a hook
    that calls the default handler); a `new M(f)` without `paths` finds no bare package
    (`MODULE_NOT_FOUND`; rifty resolves from `f`).
+   ES module text compiled over a file an `import()` holds as CommonJS (PR #1059): Node's ES module
+   cache is apart from `Module._cache`, rifty keeps one record per file. An import that failed, or
+   is still running the hook that compiles the text: Node gives the import's error /
+   `ERR_REQUIRE_CYCLE_MODULE`, rifty runs the text; `require.cache[f].exports` replaced after the
+   import: Node the imported value, rifty the replaced one. A loaded CommonJS import answers as in
+   Node (parity `modules/module-compile-esm`). Fix: a load cache of its own for `import` jobs.
 5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: not called,
    row 1; on `t3/node-module-hooks`: `undefined`).
 6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
@@ -48,7 +54,9 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    `!this.loaded`); also `setSourceMapsSupport`, `_debug`, `_findPath`, `_pathCache`,
    `_readPackage`, `_stat`, `findPackageJSON`, `stripTypeScriptTypes`, `SourceMap`.
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
-   `_resolveFilename`; `-r` preloads and the main entry go through `Module._load`; with
+   `_resolveFilename`, and answers it with the first module even when another parent of the same
+   directory has other `paths` (`m.paths` = `app/node_modules`, then `other/node_modules`: `app`,
+   `app`; rifty `app`, `other`; PR #1059); `-r` preloads and the main entry go through `Module._load`; with
    `options.paths` Node tries the parent's self-reference first.
 9. Odd inputs to explicit calls, each a named gap in rifty: a parent `filename` that is a URL or
    number → `ERR_INVALID_ARG_TYPE` (a bare request with a URL `filename` aborts the process on a

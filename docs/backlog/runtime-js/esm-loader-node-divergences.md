@@ -32,6 +32,9 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
   `import.meta.resolve` (round 2): reverted.
   Per-URL identity: `runtime-js/esm-per-url-module-identity`.
+- `"imports": { "#js": "foo/j" }` of a package without `exports`: `require('#js')` probes suffixes and
+  loads `foo/j.js` (Node `MODULE_NOT_FOUND`: a mapped target is exact); a `#name` the map lacks is
+  `MODULE_NOT_FOUND`, Node `ERR_PACKAGE_IMPORT_NOT_DEFINED` (PR #1059 review r3, 2026-12-23).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).

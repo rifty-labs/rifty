@@ -260,22 +260,21 @@ describe('node:module', () => {
       '/other/node_modules/pkg/index.js': "module.exports = 'other';",
       '/app/main.js': `
         const M = require('node:module');
-        const file = '/app/lib/input.js';
-        const gap = (fn) => { try { return fn(); } catch (e) { return e.message.split(':').slice(0, 2).join(':'); } };
-        const make = (paths) => { const m = new M(file, null); m.filename = file; m.paths = paths; return m; };
+        // Each parent in its own directory: Node answers a repeat of one directory's request from a cache.
+        const make = (dir, paths) => { const m = new M(dir, null); m.filename = '/app/' + dir + '/input.js'; m.paths = paths; return m; };
         // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
-        const fake = make(M._nodeModulePaths(file));
+        const fake = make('lib', M._nodeModulePaths('/app/lib/input.js'));
         // A relative entry is taken from the cwd.
-        const other = make(['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
-        const relative = make(['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
-        const missing = make(['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const other = make('other', ['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const relative = make('relative', ['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const missing = make('missing', ['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
         module.exports = [
           fake.require('pkg'),
           M._resolveFilename('pkg', fake, false, { plugnplay: false }),
           missing.require('pkg'),
-          gap(() => other.require('pkg')),
-          gap(() => relative.require('pkg')),
-          gap(() => M._resolveFilename('pkg', fake, false, { paths: ['/other'] })),
+          other.require('pkg'),
+          relative.require('pkg'),
+          M._resolveFilename('pkg', fake, false, { paths: ['/other'] }),
         ];
       `,
     });

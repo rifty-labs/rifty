@@ -19,8 +19,8 @@ import {
   type CjsRequire,
   createRequireParent,
   executeCjs,
+  hasGuestHook,
   initialiseDetachedCjsRecord,
-  usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
@@ -240,13 +240,9 @@ function createModuleLoaderCore(
   });
   // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
   const viaJsHook = (id: string): boolean => stringEndsWith(id, '.js') || hasUnmappedExtension(id);
-  const jsHookReplaced = (id: string): boolean =>
-    stringEndsWith(id, '.js')
-      ? cjsExtensions['.js'] !== defaultJsExtension
-      : !usesLoaderDefaultJs(id, deps);
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
-    if (viaJsHook(resolved.id)) defaultRequiredEsm.add(resolved.id);
+    defaultRequiredEsm.add(resolved.id);
     return value;
   };
   let detected: ResolvedModule | undefined;
@@ -294,7 +290,7 @@ function createModuleLoaderCore(
       // Node imports the file anew: a CommonJS one is this record, already run.
       const { id } = compiled;
       const read = () => {
-        let main = resolver.resolve(id, { fromFile: id, esm: true, main: true });
+        let main = resolver.resolve(id, { fromFile: id, esm: true });
         // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
         if (main.kind === 'cjs' && stringEndsWith(id, '.ts')) main = compiled;
         else if (stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx'))
@@ -467,14 +463,13 @@ function createModuleLoaderCore(
       if (resolved.kind === 'builtin') {
         return loadBuiltinForLoader(resolved.id);
       }
-      // Node's replaceable `.js` extension owns dispatch before package-type or
-      // syntax detection. Only the loader's default `.js` hook enters ESM; a
-      // caller replacement receives even `type:module` / ESM-syntax `.js`.
+      // Node's `require.extensions` owns dispatch before package-type or syntax
+      // detection. Only the loader's default `.js` hook enters ESM; a caller's
+      // hook receives even `type:module` / ESM-syntax files of its suffix.
       if (
         resolved.kind === 'esm' &&
-        viaJsHook(resolved.id) &&
         (customJsRegistry.has(resolved.id) ||
-          (!defaultRequiredEsm.has(resolved.id) && jsHookReplaced(resolved.id)))
+          (!defaultRequiredEsm.has(resolved.id) && hasGuestHook(resolved.id, deps)))
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
