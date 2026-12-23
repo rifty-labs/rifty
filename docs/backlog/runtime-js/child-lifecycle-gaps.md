@@ -28,6 +28,13 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 | `spawn('no-such-command')` called from a `setImmediate` callback; `'end'`/`'close'` of each pipe logged | in-process | probe (2 of 2 runs per side, 2026-12-10, PR sh-shared-stdin-order) | `error ENOENT stdin:close stdout:end stderr:end stderr:close close:-2 stdout:close` (called from main script, a timer or a tick: `stdin:close` last) | `stdin:close` last whatever the caller's phase |
 | `spawn('kill', ['-USR2', String(process.pid)])` | SDK (Workbench: as Node since ADR-0634) | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal: the program is pid 1, which is the host's |
 
+In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child:
+
+- `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before.
+- `process.kill(child.pid)`, then `process.kill(child.pid, 0)` in the same turn: `ESRCH`. Node: `true` until `'exit'`.
+- A caught signal with only a `setImmediate` left can go unheard.
+- `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
+
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
 

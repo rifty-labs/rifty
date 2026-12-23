@@ -156,8 +156,7 @@ export class ProcessSignals {
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {
-      if (isSignalName(event) && !catches(process, event))
-        publish(caught & ~signalBit(event));
+      if (isSignalName(event) && !catches(process, event)) publish(caught & ~signalBit(event));
     });
   }
 

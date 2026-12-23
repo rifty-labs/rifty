@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 8,
+  expectedPhysicalWorkers: 9,
   cwd: '/project',
   drainCapMs: 15_000,
   setup: {
@@ -53,6 +53,14 @@ const c: ParityCase = {
         process.stdout.write('ready');
         setInterval(() => {}, 1000);
       `,
+      'project/parent.js': `
+        const { spawn } = require('node:child_process');
+        const child = spawn('node', ['live.js']);
+        const probe = () => { try { return process.kill(child.pid, 0); } catch (error) { return error.code; } };
+        child.stdout.once('data', () => child.kill());
+        for (const event of ['exit', 'close'])
+          child.on(event, (...how) => process.stdout.write([event, ...how, probe()].join() + ';'));
+      `,
       'project/natural.js': `
         process.stdout.write('ready');
       `,
@@ -95,6 +103,7 @@ const c: ParityCase = {
       }));
       await run('natural.js', 'x', (child) => watch(child, 'natural'));
       console.log(events.join());
+      console.log(await run('parent.js', 'x'));
     })();
   `,
 };

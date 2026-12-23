@@ -1,4 +1,5 @@
 /** kill(2) over the process table (ADR-0634): who a signal reaches and what ends. */
+import { execFileSync } from 'node:child_process';
 import type { SignalName } from '@riftydev/io';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
@@ -114,6 +115,46 @@ describe('ProcessManager.signal', () => {
     expect(got).toEqual(['SIGTERM']);
     expect(child.signalCode).toBe('SIGKILL');
   });
+
+  it(
+    "lets go of an ended program's listener while its parent keeps the handle",
+    {
+      timeout: 30_000,
+    },
+    () => {
+      const code = `
+      import { ProcessManager } from ${JSON.stringify(new URL('../src/process-manager.ts', import.meta.url).href)};
+      const manager = new ProcessManager();
+      const listen = (io, program) => {
+        io.onSignal(() => program.caught);
+        return new WeakRef(program);
+      };
+      const start = (how) => {
+        const started = {};
+        started.handle = manager.spawn('node', (io) => {
+          started.program = listen(io, { caught: false });
+          return how === 'exit' ? Promise.resolve() : new Promise(() => {});
+        });
+        return started;
+      };
+      const all = ['exit', 'SIGTERM', 'SIGKILL'].map(start);
+      const turn = () => new Promise((resolve) => setTimeout(resolve, 10));
+      await turn();
+      manager.signal(all[1].handle.pid, 'SIGTERM');
+      manager.signal(all[2].handle.pid, 'SIGKILL');
+      await turn();
+      global.gc();
+      await turn();
+      global.gc();
+      console.log(all.map(({ handle, program }) =>
+        [handle.exitCode ?? handle.signalCode, program.deref() === undefined].join()).join());
+    `;
+      const args = ['--expose-gc', '--import', 'tsx', '--input-type=module', '-e', code];
+      expect(execFileSync(process.execPath, args, { encoding: 'utf8' }).trim()).toBe(
+        '0,true,SIGTERM,true,SIGKILL,true',
+      );
+    },
+  );
 
   it('hands a Worker only the signals it says it catches', async () => {
     const manager = new ProcessManager();

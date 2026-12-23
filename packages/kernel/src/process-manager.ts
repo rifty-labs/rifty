@@ -543,9 +543,9 @@ export class ProcessManager {
    */
   signal(pid: number, signal: SignalName | null): SignalOutcome {
     const record = this.table.get(pid);
-    // Its `'exit'` event is running: Node has reaped it.
-    if (record?.handle && (record.handle.exitCode ?? record.handle.signalCode) !== null)
-      return 'ESRCH';
+    const { exitCode = null, signalCode = null } = record?.handle ?? {};
+    // Its `'exit'` event is running, the root may not know yet: Node has reaped it.
+    if ((exitCode ?? signalCode) !== null || this.settlingPids.has(pid)) return 'ESRCH';
     const upstream = readKernelSyncApi();
     if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
       return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;

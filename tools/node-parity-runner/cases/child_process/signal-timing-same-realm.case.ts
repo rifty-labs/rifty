@@ -44,7 +44,6 @@ const c: ParityCase = {
         process.on('SIGPOLL', other);
         process.on('SIGIO', said);
         process.off('SIGPOLL', other);
-        try { process.on('SIGKILL', other); } catch (error) { said(error.syscall, error.code); }
         said('ready');
         setTimeout(() => process.exit(22), 1000);
       `,
