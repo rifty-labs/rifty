@@ -8,8 +8,8 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
 import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
 import {
-  REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
-  assertNoLifecycleScripts,
+  assertNoPackageInstallScripts,
+  hasInstallScript,
   requiredDependencyEdges,
 } from './installer-request.ts';
 import {
@@ -36,7 +36,7 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { resolveEffectivePackageRequest } from './overrides.ts';
+import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
 import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -207,7 +207,7 @@ function createLockfileSource(
           },
         );
       }
-      const dependencies = lockfileStringMap(
+      const declaredDependencies = lockfileStringMap(
         entry.dependencies,
         'dependencies',
         effectiveName,
@@ -225,6 +225,7 @@ function createLockfileSource(
         effectiveName,
         installPath,
       );
+      const dependencies = requiredDependencyEdges(declaredDependencies, optionalDependencies);
       const cpu = lockfileStringArray(entry.cpu, 'cpu', effectiveName, installPath);
       const os = lockfileStringArray(entry.os, 'os', effectiveName, installPath);
       if (!override) assertNativeSupported(registryName, entry.version, { cpu, os }, installPath);
@@ -299,6 +300,7 @@ function createLockfileSource(
         bin: entry.bin,
         peerDependencies,
         optionalDependencies,
+        ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),
         installPath,
@@ -554,7 +556,8 @@ function createRegistrySource(
       if (!override) assertNativeSupported(effectiveName, pick, manifest);
       // npm does not run dependency `prepare` for registry tarball installs;
       // it is a prepack/git/local-root lifecycle, not a registry install hook.
-      assertNoLifecycleScripts(manifest.scripts, REGISTRY_TARBALL_LIFECYCLE_SCRIPTS);
+      if (opts.ignoreScripts !== true)
+        assertNoPackageInstallScripts(manifest.scripts, `${effectiveName}@${pick}`);
 
       // Prefer the manifest's integrity; fall back to the lockfile entry's so a
       // partial re-resolve still serves unchanged transitive deps from cache.
@@ -584,7 +587,9 @@ function createRegistrySource(
           shadowProjection === undefined
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
-        bin: manifest.bin,
+        // At another package's name a substitute brings no launchers: bcrypt has none, bcryptjs does.
+        bin:
+          override?.source === 'baked' && installName !== effectiveName ? undefined : manifest.bin,
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies
@@ -593,6 +598,7 @@ function createRegistrySource(
           shadowProjection === undefined
             ? (manifest.optionalDependencies ?? {})
             : { ...shadowProjection.optionalDependencies },
+        ...(hasInstallScript(manifest.scripts) ? { hasInstallScript: true as const } : {}),
         ...(manifest.cpu === undefined ? {} : { cpu: manifest.cpu }),
         ...(manifest.os === undefined ? {} : { os: manifest.os }),
         ...(shadowRecipe
@@ -618,6 +624,26 @@ function createRegistrySource(
       };
     },
   };
+}
+
+/** The version npm would have saved for each named request that a plain baked redirect replaced. */
+export async function resolveSubstitutedVersions(
+  requests: Record<string, string>,
+  rootName: string,
+  opts: InstallOptions,
+): Promise<Record<string, string>> {
+  const versions: Record<string, string> = {};
+  for (const name of opts.updateNames ?? []) {
+    const range = requests[name];
+    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
+    const signal = opts.signal === undefined ? {} : { signal: opts.signal };
+    const packument =
+      opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));
+    const version = packument && pickPackumentVersion(packument, range);
+    if (!version) throw new Error(`No matching version for ${name}@${range}`);
+    versions[name] = version;
+  }
+  return versions;
 }
 
 /**

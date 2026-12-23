@@ -11,7 +11,7 @@ code: [packages/npm-client/src/installer.ts, packages/npm-client/src/installer-c
 
 ## Context
 
-`installer.ts` `walkAndPin`: an optional boundary that fetches OK but whose REQUIRED grandchild fetch fails warns-and-skips only the failed grandchild (`Promise.allSettled`), keeping main + opt + survivors. npm treats an optional dep's subtree ATOMICALLY (whole subtree rolls back). Pinned by a CHARACTERIZATION test (`installer-concurrency.test.ts`) so the divergence can't flip silently. Residual: an optional-boundary REJECTION rolls back its `scheduled`/`flatByName` claims (npm parity) but not the shared `inFlight` promise.
+`installer.ts` `walkAndPin`: an optional boundary that fetches OK but whose REQUIRED grandchild fetch fails warns-and-skips only the failed grandchild (`Promise.allSettled`), keeping main + opt + survivors. npm treats an optional dep's subtree ATOMICALLY (whole subtree rolls back). Pinned by a CHARACTERIZATION test (`installer-concurrency.test.ts`) so the divergence can't flip silently. A later REQUIRED edge to such a package fails the install as npm does (`npm-real-projects.parity.test.ts`, "tried as optional and then required"). Residual: an optional-boundary REJECTION rolls back its `scheduled`/`flatByName` claims (npm parity) but not the shared `inFlight` promise.
 
 ## Options or Next
 

@@ -109,6 +109,32 @@ export function hasNpmAliasOverride(
   );
 }
 
+/** A recipe materializes the requested name itself; a plain baked redirect (bcrypt → bcryptjs)
+ * installs at it, as npm's alias form does. */
+function isPlainRedirect(
+  name: string,
+  override: ResolvedOverrideTarget | null,
+  runtimeTier: ShadowRuntimeTier | undefined,
+): boolean {
+  return override?.source === 'baked' && builtinRecipeForTier(name, runtimeTier) === undefined;
+}
+
+export function isPlainBakedRedirect(
+  name: string,
+  range: string,
+  parent: string | undefined,
+  opts: { readonly overrides?: OverrideMap; readonly runtimeTier?: ShadowRuntimeTier },
+): boolean {
+  const { override } = resolveEffectivePackageRequest(
+    name,
+    range,
+    parent,
+    opts.overrides,
+    opts.runtimeTier,
+  );
+  return isPlainRedirect(name, override, opts.runtimeTier);
+}
+
 export interface EffectivePackageRequest {
   readonly override: ResolvedOverrideTarget | null;
   readonly effectiveName: string;
@@ -132,17 +158,24 @@ export function resolveEffectivePackageRequest(
   runtimeTier?: ShadowRuntimeTier,
 ): EffectivePackageRequest {
   const spec = userOverrideSpec(name, parent, userOverrides);
-  const override = resolveOverride(
+  const target = resolveOverride(
     name,
     parent,
     spec === null ? userOverrides : undefined,
     runtimeTier,
   );
   const alias = parseNpmAlias(spec ?? range);
+  // A project's own `"bcrypt": "npm:bcryptjs@2.4.3"` already names its package.
+  const override =
+    alias && alias.name !== name && isPlainRedirect(name, target, runtimeTier) ? null : target;
   const effectiveName = override?.name ?? alias?.name ?? name;
   const effectiveRange = override?.range ?? (spec === null ? alias?.range : spec) ?? range;
   const installName =
-    hasNpmAliasOverride(name, parent, userOverrides) || (!override && alias) ? name : effectiveName;
+    hasNpmAliasOverride(name, parent, userOverrides) ||
+    (!override && alias) ||
+    isPlainRedirect(name, override, runtimeTier)
+      ? name
+      : effectiveName;
   return {
     override,
     effectiveName,

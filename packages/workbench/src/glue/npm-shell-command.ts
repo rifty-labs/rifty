@@ -1,3 +1,4 @@
+import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -386,10 +387,11 @@ async function readPackageScripts(vfs: Vfs, cwd: string): Promise<Record<string,
 }
 
 async function runPackageScript(
-  args: string[],
+  rawArgs: string[],
   ctx: CommandContext,
   deps: NpmScriptCommandDeps,
 ): Promise<ShellCommandResult> {
+  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const scriptName = args[0];
   if (!scriptName) {
     ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
@@ -410,10 +412,12 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
+  // npm: `ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
   const scriptSteps = [
-    [`pre${scriptName}`, packageScripts[`pre${scriptName}`]],
+    [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
-    [`post${scriptName}`, packageScripts[`post${scriptName}`]],
+    [`post${scriptName}`, hooks[`post${scriptName}`]],
   ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
@@ -443,7 +447,7 @@ function quoteShellWord(value: string): string {
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -451,10 +455,13 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
+  // They turn off reports this npm never prints.
+  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
   return 'unknown';
 }
 
 export interface ParsedNpmInstallRequest {
+  readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -470,7 +477,8 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
   let prefer: 'online' | undefined;
   let saveExact = false;
   const pkgSpecs: string[] = [];
-  for (const spec of specs) {
+  const { ignoreScripts, rest } = takeIgnoreScripts(specs);
+  for (const spec of rest) {
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
       if (kind === 'global') {
@@ -501,6 +509,7 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
+      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
       packageSpecs: pkgSpecs,
     },
   };
@@ -636,12 +645,13 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
+  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
     Object.keys(pkg.optionalDependencies).length === 0 &&
-    !hasRootLifecycleScript(pkg.scripts);
+    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
@@ -709,6 +719,7 @@ export async function executeNpmInstallOperation(
       cwd: ctx.cwd,
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
@@ -739,7 +750,9 @@ export async function executeNpmInstallOperation(
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
+          result.substitutedVersions?.[name] ??
+          result.lockfile.packages[`node_modules/${name}`]?.version ??
+          skipped?.version;
         if (!version && skipped !== null)
           throw new Error(`Installed package ${name} has no top-level lock version`);
         const savedRange = installedSaveRange(range, version, request.saveExact);

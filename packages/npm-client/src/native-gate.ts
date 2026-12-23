@@ -6,6 +6,9 @@
  * resolve (fail-before-fetch), the live tarball-manifest backstop, and the
  * lock-lane prefetch (`tools/registry`, ADR-0586). Type-only imports: Node
  * loads this file as source in the lane's Vite config.
+ *
+ * An OPTIONAL edge also skips by `os`, as npm does (fsevents): the host is npm
+ * on Linux, the reference platform of every npm oracle here.
  */
 import type { VersionManifest } from './registry.ts';
 
@@ -33,6 +36,32 @@ export function assertNativeSupported(
       reason: 'cpu-constraint',
       platform: { os: platform.os ?? null, cpu: platform.cpu },
       ...(installPath === undefined ? {} : { installPath }),
+    },
+  );
+}
+
+/** npm-install-checks `checkList` for Linux: every `!x` list admits, a positive one must name it. */
+function osAdmitted(os: readonly string[] | undefined): boolean {
+  if (os === undefined || os.length === 0 || (os.length === 1 && os[0] === 'any')) return true;
+  if (os.includes('!linux')) return false;
+  return os.includes('linux') || os.every((entry) => entry.startsWith('!'));
+}
+
+export function assertOptionalOsAdmitted(pin: {
+  readonly name: string;
+  readonly version: string;
+  readonly os?: string[];
+  readonly installPath?: string;
+}): void {
+  if (osAdmitted(pin.os)) return;
+  throw Object.assign(
+    new Error(
+      `EBADPLATFORM: '${pin.name}@${pin.version}' is for os ${JSON.stringify(pin.os)} only`,
+    ),
+    {
+      code: 'EBADPLATFORM' as const,
+      os: pin.os,
+      ...(pin.installPath === undefined ? {} : { installPath: pin.installPath }),
     },
   );
 }

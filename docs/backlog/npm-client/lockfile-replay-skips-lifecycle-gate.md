@@ -1,9 +1,9 @@
 ---
 area: npm-client
 status: draft
-title: Lockfile replay skips the lifecycle gate; neither path admits by `os` (fsevents)
+title: `npm install` over a lock skips the lifecycle gate
 created: 2026-11-29
-why: replay of a real npm 11 lock materializes darwin-only optional `fsevents@2.3.3` and its `install` script neither runs nor throws; lock-less resolve drops it only via the lifecycle throw on an optional edge; npm on linux omits it
+why: `npm install` replaying a lock installs a package whose install script neither runs nor throws; lock-less resolve refuses it by name
 sources: [tools/perf/child-fs/scenario-lock.json, tests/no-coi/fixtures/frontend-build-snapshot.ts]
 code: [packages/npm-client/src/installer-lockfile-replay.ts, packages/npm-client/src/installer-sources.ts, packages/npm-client/src/installer-walk.ts]
 ---
@@ -52,10 +52,12 @@ tarball hooks throw — this is the replay path not reaching that gate;
 `lockfile-fast-path-failed-optionals` = failed optionals, not this gate; no ADR
 §Declined row names either.
 
+## Settled 2026-12-23
+
+Optional packages are admitted by `os` as npm on Linux admits them, on both paths (ADR-0051
+correction), so `fsevents` is not installed from a lock either.
+
 ## Question
 
-Should replay apply the same lifecycle gate as live resolve (loud
-`NotImplementedError`, or skip-with-warning on an optional edge)? Separately:
-should either path admit optionals by `os` as npm does, and against which
-platform rifty reports? Owner: npm-client maintainer. Trigger: next
-lockfile-replay parity pickup.
+What is left: the script of a package a lock pins. A refusal there breaks projects that install today;
+running the script (`postinstall-scripts`) answers it. Owner: npm-client maintainer.

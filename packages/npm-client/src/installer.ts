@@ -48,7 +48,7 @@ import {
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import { chooseSource } from './installer-sources.ts';
+import { chooseSource, resolveSubstitutedVersions } from './installer-sources.ts';
 import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
 import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -101,6 +101,8 @@ export interface InstallOptions {
   signal?: AbortSignal;
   /** Named root requests to refresh; omitted keeps ordinary lockfile replay. */
   updateNames?: readonly string[];
+  /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
+  ignoreScripts?: boolean;
   overrides?: OverrideMap;
   /** Cache of already-loaded packuments (lets multiple installs share). */
   packumentCache?: PackumentCacheLike;
@@ -231,6 +233,9 @@ export interface InstallResult {
   skippedOptionalDependencies?: Readonly<
     Record<string, { readonly name: string; readonly version: string } | null>
   >;
+  /** Named requests a baked substitute stands in for: the requested package's own version, which
+   * npm saves. */
+  substitutedVersions?: Readonly<Record<string, string>>;
   /** Retained for shape compat; always empty since M11 nests conflicts (ADR-0042). */
   conflicts: { name: string; firstVersion: string; secondVersion: string }[];
   /** Exact acquisition facts; ADR-0258. Never infer these from `source`. */
@@ -363,6 +368,8 @@ export async function install(
   let eddyFallbackCause: Error | undefined;
   if (
     opts.resolverUrl &&
+    // Eddy resolves without this option: it leaves out optional packages with install scripts.
+    opts.ignoreScripts !== true &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(
@@ -432,6 +439,11 @@ export async function install(
     }
     throw error;
   }
+  const substitutedVersions = await resolveSubstitutedVersions(
+    { ...dependencies, ...optionalDependencies },
+    rootName,
+    opts,
+  );
   throwIfAborted(opts.signal);
   const fullLockfileReplay =
     existingLockfile !== null &&
@@ -493,8 +505,9 @@ export async function install(
     resolved.companionOnlyBinInstallPaths,
   );
   // Refuses BEFORE any mutation/linking/lock rewrite.
+  if (existingLockfile !== null)
+    expandReplaySkipClosure(existingLockfile, resolved.replayAccounting);
   if (fullLockfileReplay) {
-    expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
       existingLockfile!,
       resolved.replayAccounting.reachedLockfilePaths,
@@ -510,10 +523,10 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (fullLockfileReplay) {
+  if (existingLockfile !== null) {
     preserveSkippedLockfileEntries(
       lockfile,
-      existingLockfile!,
+      existingLockfile,
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }
@@ -561,6 +574,7 @@ export async function install(
     ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
       ? {}
       : { skippedOptionalDependencies: resolved.skippedOptionalDependencies }),
+    ...(Object.keys(substitutedVersions).length === 0 ? {} : { substitutedVersions }),
     provenance: {
       resolution: plan.resolution(),
       packages: provenancePackages,

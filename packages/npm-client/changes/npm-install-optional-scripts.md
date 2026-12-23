@@ -1,0 +1,5 @@
+- A lock entry naming a package in both `dependencies` and `optionalDependencies` has it as optional, as npm reads it.
+- A required package that an optional one left without a dependency fails the install, as npm's; it was reported as installed.
+- Optional packages for another `os` (`fsevents`) are skipped; `npm install <name>` keeps the lock entries of skipped platform packages.
+- `install({ ignoreScripts: true })` installs packages with install scripts without running them; the refusal without it names the package and `--ignore-scripts`. The lock records npm's `hasInstallScript`.
+- `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save.

@@ -163,13 +163,17 @@ function sameStringRecord(
   );
 }
 
+/** Real `npm ci` refuses a lock without them. An entry whose owner moved away stays behind: no edge
+ * would reach it. */
 export function preserveSkippedLockfileEntries(
   lockfile: Lockfile,
-  sourceLockfile: Lockfile | null,
+  sourceLockfile: Lockfile,
   skippedLockfilePaths: ReadonlySet<string>,
 ): void {
-  if (sourceLockfile === null) return;
-  for (const installPath of skippedLockfilePaths) {
+  // An owner sorts before what is nested in it.
+  for (const installPath of [...skippedLockfilePaths].sort()) {
+    const owner = installPath.slice(0, Math.max(0, installPath.lastIndexOf('/node_modules/')));
+    if (!Object.hasOwn(lockfile.packages, owner)) continue;
     const entry = sourceLockfile.packages[installPath];
     if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {
       lockfile.packages[installPath] = { ...entry };
@@ -225,16 +229,19 @@ export function lockfileStringArray(
   return [...value];
 }
 
+export interface OptionalEdge {
+  readonly depName: string;
+  readonly depRange: string;
+  readonly parentName: string;
+}
+
 /** Optional-dependency warn messages, verbatim across sources. A platform-native
  * optional sibling is EXPECTED to skip (ADR-0051) and is phrased as such so a
  * pack of bindings does not read as a wall of install errors. `EBROKENLOCK
  * missing-entry` on an optional edge = npm dropped a failed optional at write
  * time → warn-and-skip (npm parity); other EBROKENLOCK reasons, path conflicts,
  * and tar corruption stay loud. */
-export function warnOptional(
-  desc: { depName: string; depRange: string; parentName: string },
-  err: unknown,
-): void {
+export function warnOptional(desc: OptionalEdge, err: unknown): void {
   const code = (err as { code?: unknown })?.code;
   const reason = (err as { reason?: unknown })?.reason;
   if (
@@ -247,6 +254,13 @@ export function warnOptional(
   if (code === 'ENATIVEUNSUPPORTED') {
     console.warn(
       `npm: skipped optional native dependency ${desc.depName}@${desc.depRange} (expected — rifty runs JS+WASI only, ADR-0051)`,
+    );
+    return;
+  }
+  if (code === 'EBADPLATFORM') {
+    const os = (err as { os?: unknown }).os;
+    console.warn(
+      `npm: skipped optional dependency ${desc.depName}@${desc.depRange} (os: ${JSON.stringify(os)})`,
     );
     return;
   }
