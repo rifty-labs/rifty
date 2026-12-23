@@ -111,3 +111,17 @@ despite the first sibling parking in all 12 direct-child runs.
 2002–2006 ms. A reply closed in 2–4 ms but ran the continuation, `finally` and
 following guest code 5/5. A version mismatch closed in 2–3 ms but ran `catch`,
 `finally` and following code 5/5. A killed synchronous caller must not resume.
+
+2026-12-23 (#1230, review of #1054), no-COI, Chromium 148: a process that ends by itself right after its
+child. `no-coi-child-processes.spec.ts` `nested.cjs (preferred)`: 1 of 40 on main `806a0a49b`, 1 of 40 with
+#1054. The cleanup of `no-coi-child-process.ts` terminates the ended child; the parent's drain is over and its
+own parent terminates it. Same without rifty (`reference/nested-worker-notice-drop-repro/ends.mjs`, 40 each,
+the parent busy 5 ms after its report): what stays is the parent, 38; after `setTimeout(0)` 37; after a Web
+Lock the child held 20, so its release is no proof the notice was read; after 20 ms 0; child left to the
+parent's end 0.
+
+Tried and dropped: the parent's loop held 20 ms from the child's `terminate()`. 480 parents each, five at a
+time, alternating on main `806a0a49b`: 17 kept without, 6 with. Not worth a timer that proves nothing.
+
+Topology: one owner creates every Worker, none is nested. `t3/worker-threads-ring-owner` (#1240) does it
+for `worker_threads`; the same for child processes would end this leak too. To decide after that PR lands.
