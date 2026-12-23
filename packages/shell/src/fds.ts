@@ -267,12 +267,15 @@ export function loneOutput(
   name: string,
   args: readonly string[],
   nounset: boolean,
+  /** Read after the file is opened. */
+  late: readonly Word[] = [],
 ): readonly Redirect[] | undefined {
   const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
   const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
   if (output?.fd !== 1 || (output.op !== '>' && output.op !== '>|')) return undefined;
   if (others.length > 0 || input.length > 1) return undefined;
-  if (!redirects.every(({ target }) => repeatable(target, nounset))) return undefined;
+  const words = [...late, ...redirects.map(({ target }) => target)];
+  if (!words.every((word) => repeatable(word, nounset))) return undefined;
   const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
   return reads ? undefined : input;
 }

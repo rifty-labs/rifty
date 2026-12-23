@@ -83,7 +83,7 @@ export class Expansion {
     const fields = this.expand(word, pieces, state, true, assigns);
     // A sh file refuses a pattern where it could expand (script-commands.ts, `expand`).
     if (this.file || state.noglob) return fields.map((field) => field.value);
-    return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs));
+    return fields.flatMap((field) => expandGlob(field, state.cwd, this.host.fs, this.bash));
   }
 
   /** `subject` against a `case` pattern. */
@@ -161,10 +161,10 @@ export class Expansion {
       const set = list ? !this.bash || list.length > 0 : value !== undefined;
       const has = set && !(op.empty && text === '');
       if (has !== (op.test === '+')) {
+        // `"${@:+x}"`: no field without parameters, an empty one with an empty parameter.
+        const none = this.bash && list?.length === 0;
         if (op.test === '+')
-          return [
-            list && this.bash ? { quoted, list: [], star: name === '*' } : { quoted, text: '' },
-          ];
+          return [none ? { quoted, list: [], star: name === '*' } : { quoted, text: '' }];
         return [list ? { quoted, list, star: name === '*' } : { quoted, text: value! }];
       }
       if (op.test === '-' || op.test === '+') return yield* this.operand(op.word, quoted, from);

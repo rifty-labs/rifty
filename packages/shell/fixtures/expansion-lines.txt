@@ -200,6 +200,23 @@ x=-9223372036854775808; echo $((x)); x=9223372036854775808; [ -n "$x" ] && echo 
 x=1 y=$(env | grep ^x=) true; x=2 env | grep ^x=; unset z; z=$((1+1)) w=$(env | grep ^z=); echo "[$w]"
 read x <<E⏎${u:=a}⏎E⏎echo "[$x][$u] $?"; nosuch 2>/dev/null <<E⏎a⏎E⏎echo $?
 echo "${x:-~:}"; set -- a b; IFS=:; echo ${#1}; IFS=; set -- '' ''; echo "${*:-n}"
+set -- ''; for i in "${@:+x}" "${*:+x}" ${@:+x}; do echo "[$i]"; done
+echo F > f; x=$(cat) echo hi < f; x=$(cat) env < f > o; grep ^x= o; x=$(cat) < f; echo "[$x]"
+x=${y:=1} cat < nofile; echo "$? [$y]"; x=${z:=1} : < nofile; echo "$? [$z]"
+y=${x:=one} echo content > ${x:-two}; ls
+echo F > f; x=$(echo e >&2) cat f 2> err; cat err
+export x; env > ${x:=out}; grep ^x= out; echo "${x:-unset}"
+f=a; f=b echo hi > $f; ls; x=1 : > ${x:-two}; ls
+(echo "$out") > ${out:=file}; cat file; echo "[$out]"
+(cat) < ${F:?no}; echo on $?
+command cat < ${F:?no}; echo on $?
+command -- env > ${y:=out}; echo "[$y]"
+command echo hi > ${y:=out}; echo "[$y]"; command -v echo > ${z:=out}; echo "[$z]"
+x=0; x=1 y=$((x+=1)) env > o; grep '^[y]=' o; echo $x
+x=0; x=1 y=$((x+=1)) true; echo $x; y=$((x+=1)) true; echo $x
+B=1; echo "${B:-'{}'}" "${C:-'{}'}" "${B:+'a}'}"
+echo "${B:-\'}\'}" "${B:-"it's"}"
+cat <<E⏎${B:-'a}b'} k⏎E
 # bash
 cat <<E⏎${u:=a}$((i += 1))⏎E⏎echo "[$u][$i]"; ls > ${l:=o}; echo "[$l]"; echo a > ${m:=o}; echo "[$m]"
 cat <<E⏎${u:?no}⏎E⏎echo "b $?"; cat < ${u:?no}; echo "c $?"; (cat < ${u:?no}); echo "d $?"
@@ -252,3 +269,8 @@ x=abcabcabd; echo ${x/b*c/-} ${x//b*a/-} ${x/%b*c*/-} ${x/#*b*c/-}
 x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; case $x in *a*a*a*a*a*a*a*a*b) echo x;; *) echo no;; esac
 echo $((10#$n)); echo b
 case © in [[:punct:]]) echo p;; esac; case ١ in [[:alnum:]]) echo n;; esac; case   in [[:space:]]) echo s;; esac
+set -e; (cat) < ${F:?no} || echo caught; (exit 3) > o || echo $?
+echo "${B:-'a"}"b'}" "${B:-'$((1 + 1))}'}" "${B-'a b'  'c d'}"
+x=ab_9!; echo "${x//[[:word:]]/x}" ${x//[![:ascii:]]/x}; case é in [[:word:]]) echo w;; esac; touch _a; echo [[:word:]]*
+x=aXbaXbaa; echo "${x//a*b/-}" "${x//b*a/-}" "${x/a*b/-}" "${x//?*c/-}" "${x/#a*X/-}" "${x//*/-}"
+x=aab; echo "${x//a*c/-}" "${x/#b*c/-}" "${x//a*/-}" "${x//z*/-}"

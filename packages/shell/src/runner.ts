@@ -8,7 +8,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
-import { isShellBuiltin } from './command-names.ts';
+import { runsProgram } from './command-names.ts';
 import { strerror } from './commands/_shared.ts';
 import { Expansion, type Reading } from './expansion.ts';
 import {
@@ -209,17 +209,23 @@ export class Runner {
       state.status = 0;
       return;
     }
+    // bash reads a subshell's redirects in it, dash before it.
+    const forked = this.bash && command.kind === 'subshell' ? state.clone() : undefined;
+    if (forked) forked.inner = state.inner;
     // A compound's redirects apply to all of it, its words too.
-    let own: Fds;
+    const { redirects } = command;
+    let own = fds;
     try {
-      own = command.redirects.length ? await this.redirect(command.redirects, state, fds) : fds;
+      if (redirects.length > 0)
+        own = await this.redirect(redirects, state, fds, undefined, undefined, forked);
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
-      state.status = this.bash ? 1 : 2;
+      state.status = error.status ?? (this.bash ? 1 : 2);
       return this.failed(state);
     }
     try {
-      await this.compound(command, state, own, main);
+      await this.compound(command, forked ?? state, own, main);
+      if (forked) state.exit = forked.exit;
     } finally {
       await this.settle(own, state);
     }
@@ -415,28 +421,10 @@ export class Runner {
         for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
       else fields.push(this.expansion.join(word, pieces, state, true));
       // bash decides on the word as written, dash on the first field but `command`.
-      declaration = (this.bash ? words[0]!.raw : fields.find((f) => f !== 'command')) === 'export';
+      const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
+      declaration = leads === 'export';
     }
     const [name, ...args] = fields;
-    // Each assignment sees the ones before it, a program in it too; a command's stay with it.
-    const names = new Set<string>();
-    const scope = name === undefined ? state : state.clone();
-    if (scope !== state) {
-      scope.inner = state.inner;
-      scope.outer = { state, own: names };
-    }
-    for (const word of command.assignments) {
-      const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
-      const read = this.expansion.read(word, { ...from, state: scope });
-      const pieces = read instanceof Promise ? await read : read;
-      const value = this.expansion.join(word, pieces, scope, true);
-      names.add(key!);
-      if (scope !== state) scope.exported.add(key!);
-      const before = append ? (scope.vars.get(key!) ?? '') : '';
-      scope.assign(key!, before + value.slice(value.indexOf('=') + 1));
-    }
-    // A later one can have changed it: `x=1 y=$((x += 1))`.
-    const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
     const special = name !== undefined && this.host.special(name);
     if (name !== undefined) {
       const own = command.redirects.length > 0;
@@ -447,7 +435,60 @@ export class Runner {
         own,
       });
     }
-    // In bash a special builtin's assignments are its own; in dash they stay.
+    // bash reads their words in the program's own process: what one assigns or fails at stays there.
+    // A lone `< file` has a process too.
+    const forks =
+      name === undefined
+        ? command.redirects.some(({ op }) => op.startsWith('<'))
+        : runsProgram(fields);
+    const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
+      if (command.redirects.length === 0) return fds;
+      const forked = this.bash && forks ? state.clone() : undefined;
+      if (forked && name !== undefined) forked.inner = state.inner;
+      try {
+        return await this.redirect(command.redirects, state, fds, at, whole, forked);
+      } catch (error) {
+        if (!(error instanceof RedirectFailed)) throw error;
+        if (special && !this.bash) throw new Exit(2);
+        state.status = error.status ?? (this.bash ? 1 : 2);
+        return undefined;
+      }
+    };
+    // dash opens the files before it reads the assignments, bash after.
+    const dash = !this.bash && !this.file;
+    const input =
+      name !== undefined && this.host.guard
+        ? loneOutput(command.redirects, name, args, state.nounset, dash ? command.assignments : [])
+        : undefined;
+    let redirected = dash && !input ? await open() : undefined;
+    if (dash && !input && !redirected) return;
+
+    // Each assignment sees the ones before it, a program in it too; a command's stay with it.
+    const names = new Set<string>();
+    const scope = name === undefined ? state : state.clone();
+    if (scope !== state) {
+      scope.inner = state.inner;
+      // In dash the names assigned are the command's from then on.
+      scope.outer = { state, own: this.bash ? new Set() : names };
+    }
+    try {
+      for (const word of command.assignments) {
+        const [, key, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+        const read = this.expansion.read(word, { ...from, state: scope, fds: redirected ?? fds });
+        const pieces = read instanceof Promise ? await read : read;
+        const value = this.expansion.join(word, pieces, scope, true);
+        const before = append ? (scope.vars.get(key!) ?? '') : '';
+        names.add(key!);
+        // In bash a special builtin's assignments are its own; in dash they stay.
+        if (scope !== state && (this.bash || !special)) scope.exported.add(key!);
+        scope.set(key!, before + value.slice(value.indexOf('=') + 1));
+      }
+    } catch (error) {
+      if (redirected) await this.settle(redirected, state, name);
+      throw error;
+    }
+    // A later one can have changed it: `x=1 y=$((x += 1))`.
+    const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
     if (special && !this.bash) for (const pair of assignments) state.assign(...pair);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
@@ -456,30 +497,9 @@ export class Runner {
       const report = (message: string): void => this.report(on, at, message);
       return { name: name!, args, state, fds: on, assigned, env, search, report };
     };
-    const input =
-      name !== undefined && this.host.guard
-        ? loneOutput(command.redirects, name, args, state.nounset)
-        : undefined;
     const whole = input && (await this.whole(input, state, callOn, at));
-    // bash reads their words in the program's own process: what one assigns or fails at stays there.
-    // A lone `< file` has a process too.
-    const forks =
-      name === undefined
-        ? command.redirects.some(({ op }) => op.startsWith('<'))
-        : !isShellBuiltin(name, true);
-    const forked = this.bash && forks ? state.clone() : undefined;
-    if (forked && name !== undefined) forked.inner = state.inner;
-    let redirected: Fds;
-    try {
-      redirected = command.redirects.length
-        ? await this.redirect(command.redirects, state, fds, at, whole, forked)
-        : fds;
-    } catch (error) {
-      if (!(error instanceof RedirectFailed)) throw error;
-      if (special && !this.bash) throw new Exit(2);
-      state.status = error.status ?? (this.bash ? 1 : 2);
-      return;
-    }
+    redirected ??= await open(whole);
+    if (!redirected) return;
     if (name === undefined) {
       state.status = track.status;
       return;
@@ -571,7 +591,14 @@ export class Runner {
         return this.openFailed(own, op, target, error, fail);
       }
     };
-    for (const { op, fd, target } of redirects) {
+    // dash reads every name, then opens the first; a here-document it reads in its turn.
+    const names = new Map<Redirect, string>();
+    if (!this.bash)
+      for (const redirect of redirects)
+        if (redirect.op !== '<<')
+          names.set(redirect, await this.target(redirect.target, { state, fds, at }, fail));
+    for (const redirect of redirects) {
+      const { op, fd, target } = redirect;
       // An error in dash's here-document is a failed redirect.
       const goesOn = forked !== undefined || (op === '<<' && !this.bash);
       const read = (reading: Promise<string>): Promise<string> =>
@@ -583,7 +610,9 @@ export class Runner {
         own.set(fd, textFd(op === '<<' ? text : `${text}\n`));
         continue;
       }
-      const word = await read(this.target(target, { state: forked ?? state, fds, at }, fail));
+      const word =
+        names.get(redirect) ??
+        (await read(this.target(target, { state: forked ?? state, fds, at }, fail)));
       this.host.checkRedirect?.(op, fd, word);
       if (op !== '>&' && op !== '<&') own.set(fd, await open(op, word));
       else if (word === '-') own.delete(fd);

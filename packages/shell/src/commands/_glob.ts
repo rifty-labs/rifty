@@ -25,6 +25,13 @@ export interface PatternOptions {
   readonly lazy?: boolean;
   /** dash's: classes such as `[:alpha:]` hold ASCII only, `[^a]` negates nothing. */
   readonly dash?: boolean;
+  /** bash's own classes too: `[:word:]`, `[:ascii:]`. */
+  readonly bash?: boolean;
+  /**
+   * For a search from any start: where the text before the first `*` matches and the rest does not,
+   * the group `none` is set. No later start can match then.
+   */
+  readonly search?: boolean;
 }
 
 /**
@@ -46,7 +53,8 @@ export function patternSource(pattern: string, options: PatternOptions): string 
     const taken = middle
       .filter((text) => text !== '')
       .map((text, k) => `(?=(?<m${k}>${any}*?${text}))\\k<m${k}>`);
-    return `${first}${taken.join('')}${any}*${options.lazy ? '?' : ''}${last}`;
+    const rest = `${taken.join('')}${any}*${options.lazy ? '?' : ''}${last}`;
+    return options.search ? `${first}(?:${rest}|(?<none>))` : `${first}${rest}`;
   };
   let i = 0;
   const n = pattern.length;
@@ -94,7 +102,7 @@ const CLASS = /\[:([a-z]+):\]/uy;
 /** Not the no-break ones. */
 const SPACES = '\\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000';
 const CLASSES: Readonly<Record<string, readonly [ascii: string, unicode: string]>> = {
-  alpha: ['a-zA-Z', '\\p{L}'],
+  alpha: ['a-zA-Z', '\\p{L}\\p{Nl}'],
   digit: ['0-9', '0-9'],
   alnum: ['a-zA-Z0-9', '\\p{L}\\p{Nd}\\p{Nl}'],
   upper: ['A-Z', '\\p{Lu}'],
@@ -106,6 +114,10 @@ const CLASSES: Readonly<Record<string, readonly [ascii: string, unicode: string]
   graph: ['!-~', '!-~\\p{L}\\p{N}\\p{P}\\p{S}\\p{M}'],
   print: [' -~', ` -~\\p{L}\\p{N}\\p{P}\\p{S}\\p{M}${SPACES}`],
   xdigit: ['0-9a-fA-F', '0-9a-fA-F'],
+};
+const BASH_CLASSES: typeof CLASSES = {
+  word: ['', '\\w\\p{L}\\p{Nd}\\p{Nl}'],
+  ascii: ['', '\\0-\\x7f'],
 };
 function classAt(pattern: string, at: number): { name: string; length: number } | undefined {
   CLASS.lastIndex = at;
@@ -142,7 +154,7 @@ function classToRegExp(
   pattern: string,
   start: number,
   end: number,
-  { path, dash }: PatternOptions,
+  { path, dash, bash }: PatternOptions,
 ): string {
   let i = start;
   let negate = false;
@@ -163,7 +175,8 @@ function classToRegExp(
     const named = classAt(pattern, i);
     if (named) {
       // An unknown name holds nothing.
-      inner += CLASSES[named.name]?.[dash ? 0 : 1] ?? '';
+      inner +=
+        (CLASSES[named.name] ?? ((bash && BASH_CLASSES[named.name]) || []))[dash ? 0 : 1] ?? '';
       i += named.length;
       continue;
     }
@@ -192,6 +205,6 @@ function escapeClassChar(c: string): string {
  * Match ONE path segment `name` against a glob `pattern`. Anchored: the whole
  * name must match. `/` never matches `*`/`?`/`[…]` (single-segment scope).
  */
-export function matchSegment(pattern: string, name: string): boolean {
-  return new RegExp(`^${patternSource(pattern, { path: true })}$`, 'u').test(name);
+export function matchSegment(pattern: string, name: string, bash = false): boolean {
+  return new RegExp(`^${patternSource(pattern, { path: true, bash })}$`, 'u').test(name);
 }

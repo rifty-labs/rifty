@@ -92,6 +92,8 @@ const FIXED = [
   'command -v source || echo fallback; command -v let || echo fallback',
   'set -- a b; IFS=,; x=$*; echo "$x"; x="$@"; echo "$x"; IFS=; x=$*; echo "$x"; x=$@; echo "$x"',
   'e=export; x="a b"; $e y=$x; echo "$y"; \\export z=$x; echo "$z"; export v=$x; echo "$v"',
+  'A=one B=$(env | /usr/bin/grep ^A=) export B; echo "[$A][$B]"',
+  'x="a b"; command -- export V=$x; echo "$V"',
   'unset HOME; HOME=$PWD/d; cd; [ ../d -ef . ]; echo $?; unset HOME; cd 2>/dev/null; echo $?',
 ];
 

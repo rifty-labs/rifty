@@ -53,8 +53,12 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **`sh -c`: `${y-~${u:-1}b}c`** with `y` set: dash loses its place after `~$` and prints `b` for `c`.
 - **`${x:1?2:0}`**: the first `:` ends the offset, an error; bash counts `?`. `${x:(1?2:0)}` works.
 - **`for ((…)) { …; }`**, braces for `do … done`: a syntax error.
-- **`x=0; x=1 y=$((x += 1)) cmd`** leaves `x=0`; bash does for a program, for its own command `2`.
 - **`[[=a=]]`, `[[.a.]]`** in a pattern are plain members of the bracket.
+- **`[[:alpha:]]`** holds no digit outside ASCII (`١`); glibc's does. `[[:alnum:]]` holds them.
+- **An expansion left open in a here-document** (`${x:-don't}` in its body): a syntax error, nothing
+  runs; bash fails that command and runs the next.
+- **`sh -c`: part of a character**: dash's `?` is one byte, and rifty keeps values as characters, so
+  `x=é; echo "${x%?}"` prints `�`, not the byte `c3`.
 - **A name holding an expression** (`x=y y=x; echo $((x))`) may nest 200 deep; bash 1024.
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».

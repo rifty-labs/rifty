@@ -478,7 +478,7 @@ class Parser extends WordSyntax {
           `shell: syntax error: ${end === ';' ? 'arithmetic expression required' : "`;' unexpected"}`,
         );
       this.i++;
-      return read;
+      return this.noElement(read, read.at);
     };
     const [init, test, step] = [expression(';'), expression(';'), expression(')')];
     if (this.char !== ')') this.unexpected('', { at: this.i, raw: '((' });

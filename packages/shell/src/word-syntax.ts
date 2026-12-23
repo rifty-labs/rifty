@@ -14,7 +14,10 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
-  parameter: ['parameter-expansion', '${!NAME}, ${NAME@Q} and ${NAME~} are not supported yet'],
+  parameter: [
+    'parameter-expansion',
+    '${!NAME}, ${NAME@Q}, ${NAME~} and ${ command; } are not supported yet',
+  ],
   special: ['special-parameter', '$$, $! and $- have no value here'],
   array: ['array', 'arrays are not supported yet'],
   'ansi-c': ['ansi-c-quoting', "$'…' is not supported yet — use printf"],
@@ -112,6 +115,9 @@ export abstract class WordSyntax {
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
     const sums = inside?.kind === 'arithmetic';
     let inner = false;
+    /** bash: past a `'` of `"${x-'…'}"`, itself a character that hides `}` up to the next one. */
+    let hidden = -1;
+    const hides = inside?.kind === 'operand' && outer && this.dialect === 'bash';
     let level = 0;
     let opening = at;
     let quotedStart = 0;
@@ -126,6 +132,7 @@ export abstract class WordSyntax {
       if (!inside) return !inner && boundary.test(this.char);
       return (
         !inner &&
+        hidden < 0 &&
         level === 0 &&
         inside.stops.includes(this.char) &&
         !(inside.slash && this.char === '/' && this.i === at)
@@ -136,7 +143,12 @@ export abstract class WordSyntax {
       const start = this.i;
       const c = this.source[this.i++]!;
       if (c === '$') this.continuations();
-      if (c === '"' && !plain) {
+      if (hides && !inner && c === "'") {
+        hidden = hidden < 0 ? start : -1;
+        literal(c, true);
+      } else if (c === '"' && hidden >= 0) {
+        // Taken out, and opens nothing.
+      } else if (c === '"' && !plain) {
         inner = !inner;
         if (inner) {
           opening = start;
@@ -156,6 +168,8 @@ export abstract class WordSyntax {
         } else if (!next || (double && !escapes.includes(next))) {
           if (!next && inside?.kind !== 'body') this.unfinished = true;
           literal(c, double || !next);
+          // `\'` opens nothing.
+          if (hides && !inner && hidden < 0 && next === "'") literal(this.source[this.i++]!, true);
         } else {
           literal(next, true);
           this.i++;
@@ -183,6 +197,7 @@ export abstract class WordSyntax {
       }
     }
     if (inner) this.unterminated('unterminated double quote', '"', opening);
+    if (hidden >= 0) this.unterminated('unterminated single quote', "'", hidden);
     return { at, raw: raw + this.source.slice(from, this.i), parts };
   }
 
@@ -194,11 +209,7 @@ export abstract class WordSyntax {
     if (!this.char) this.unterminated('missing ))', ')', start);
     if (this.source[++this.i] === ')') {
       this.i++;
-      const element = (part: Part): boolean =>
-        part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
-      if (this.dialect === 'bash' && expression.parts.some(element))
-        this.gap('array', this.source.slice(start, this.i), start);
-      return expression;
+      return this.noElement(expression, start);
     }
     if (this.dialect !== 'bash')
       throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
@@ -207,6 +218,15 @@ export abstract class WordSyntax {
     if (!this.char) this.unterminated('missing ))', ')', start);
     this.i = from;
     return undefined;
+  }
+
+  /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
+  protected noElement(expression: Word, start: number): Word {
+    const element = (part: Part): boolean =>
+      part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
+    if (this.dialect === 'bash' && expression.parts.some(element))
+      this.gap('array', this.source.slice(start, this.i), start);
+    return expression;
   }
 
   private parameter(start: number, quoted: boolean): Part | undefined {
@@ -255,6 +275,7 @@ export abstract class WordSyntax {
   private braced(start: number, quoted: boolean): Part {
     const bash = this.dialect === 'bash';
     const rest = this.source.slice(this.i);
+    if (bash && /^[ \t\n|]/u.test(rest)) this.lacks(start, 'parameter');
     if (bash && /^#[a-zA-Z_]\w*\[/u.test(rest)) this.lacks(start, 'array');
     const length = /^#(?:[a-zA-Z_]\w*|\d+|[@*#?$!-])\}/u.test(rest);
     if (length) this.i++;
@@ -324,11 +345,12 @@ export abstract class WordSyntax {
         return this.lacks(start, 'parameter');
     }
     if (token === ':') {
-      const offset = this.word({ kind: 'arithmetic', quoted: true, stops: ':}' });
+      const expression = (stops: string): Word =>
+        this.noElement(this.word({ kind: 'arithmetic', quoted: true, stops }), start);
+      const offset = expression(':}');
       if (this.char !== ':') return { kind: 'substring', offset } as const;
       this.i++;
-      const length = this.word({ kind: 'arithmetic', quoted: true, stops: '}' });
-      return { kind: 'substring', offset, length } as const;
+      return { kind: 'substring', offset, length: expression('}') } as const;
     }
     return {
       kind: 'default',
