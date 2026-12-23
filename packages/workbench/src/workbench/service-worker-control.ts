@@ -46,7 +46,12 @@ export function claimUncontrolledPage(
   container: Pick<ServiceWorkerControlContainer, 'controller'>,
   active: Pick<ServiceWorker, 'postMessage'> | null,
 ): void {
-  if (container.controller === null) active?.postMessage({ type: SW_CLAIM });
+  if (container.controller !== null) return;
+  active?.postMessage({
+    type: SW_CLAIM,
+    frameVersion: SW_FRAME_VERSION,
+    routingVersion: SW_ROUTING_VERSION,
+  });
 }
 
 export function proveRiftyServiceWorkerControl(

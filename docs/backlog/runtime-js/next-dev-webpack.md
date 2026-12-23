@@ -28,7 +28,7 @@ What Next needs of them, taking one out at a time:
 | #1027 | never listens: `http.createServer.options.maxHeaderSize` |
 | #1056 | `GET /` is 500: `AsyncLocalStorage.snapshot is not a function` |
 | #1040 | not run without it; Next starts its server with `--enable-source-maps`, which main refuses |
-| #1054 | page and edit work |
+| #1054 | exits: `TypeError: args is not iterable`, `fork(path, options)` |
 | #1059, its `require.resolve` `options.paths` only | page and edit work |
 
 #1024 and #1026 are on main.

@@ -1,1 +1,1 @@
-- The worker claims its clients on a `SW_CLAIM` message from an uncontrolled page.
+- The worker claims its clients on a `SW_CLAIM` message of its frame and routing versions, sent by an uncontrolled page.

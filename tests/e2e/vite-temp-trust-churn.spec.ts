@@ -34,12 +34,27 @@ test.describe('ADR-0307 — vite temp churn leaves trust and Scratch intact', ()
 
     await openShellTerminal(page);
 
+    // The starter has no Vite config, and only a config makes Vite write a temp module. This one lies
+    // in node_modules: no edit of the project.
+    await runTerminalLineSettled(
+      page,
+      `mkdir -p node_modules/churn && printf 'export default {};\\n' > node_modules/churn/vite.config.mjs`,
+      30_000,
+    );
+    await runTerminalLineSettled(
+      page,
+      'vite build --config node_modules/churn/vite.config.mjs --outDir node_modules/churn/dist',
+      120_000,
+    );
+    await expectTerminalContains(page, /built in/u);
+
     // Vacuity guard: the churn actually happened — vite's config loader used
     // node_modules/.vite-temp (the temp file itself is removed after import,
     // the directory stays). `cd` into it fails loudly if it never existed.
     await runTerminalLineSettled(page, 'cd /home/project/node_modules/.vite-temp', 60_000);
     await runTerminalLineSettled(page, 'pwd', 30_000);
-    await expectTerminalContains(page, '/home/project/node_modules/.vite-temp');
+    // The line `pwd` prints, not the echoed `cd`.
+    await expectTerminalContains(page, /\n\/home\/project\/node_modules\/\.vite-temp\s*\n/u);
     await runTerminalLineSettled(page, 'cd /home/project', 30_000);
 
     // The install claim survived the churn: the revoke path would have deleted

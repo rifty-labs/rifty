@@ -80,7 +80,7 @@ describe('service-worker control ping', () => {
 });
 
 describe('service-worker claim', () => {
-  it('claims its clients when an uncontrolled page asks, and only then', async () => {
+  it('claims its clients when a page of its protocol versions asks, and only then', async () => {
     const messageListeners = await loadMessageListeners();
     const { clients } = globalThis.self as unknown as { clients: { claim: () => Promise<void> } };
     const waitUntil = vi.fn();
@@ -90,8 +90,16 @@ describe('service-worker claim', () => {
     };
     send(null);
     send({ type: 'other' });
-    expect(clients.claim).not.toHaveBeenCalled();
+    const claim = {
+      type: SW_CLAIM,
+      frameVersion: SW_FRAME_VERSION,
+      routingVersion: SW_ROUTING_VERSION,
+    };
     send({ type: SW_CLAIM });
+    send({ ...claim, frameVersion: '999' });
+    send({ ...claim, routingVersion: '999' });
+    expect(clients.claim).not.toHaveBeenCalled();
+    send(claim);
     expect(clients.claim).toHaveBeenCalledTimes(1);
     expect(waitUntil).toHaveBeenCalledTimes(1);
   });

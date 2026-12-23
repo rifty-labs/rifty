@@ -400,7 +400,7 @@ final-green: 2026-09-02 — pass @ 712deeee3 (verify pass; 1 finding adjudicated
 - Preset id `real-vite` kept for the deep-link, landing, and benchmark
   contracts; only its label/blurb change.
 - Vite 7 + `@vitejs/plugin-react` 5: the Fast Refresh path has evidence only on
-  Vite 7 here; Vite 8 HMR stays disabled (ADR-0161/0317).
+  Vite 7 here.
 - PR #111 is a quarry: re-author the template on main's spec shape, port its
   portability test and the two e2e specs; never cherry-pick.
 - Template source split by file group (app, pages/components, data/styles);

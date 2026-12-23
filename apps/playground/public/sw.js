@@ -1000,7 +1000,10 @@
   });
   self.addEventListener("message", createControlPingHandler(void 0, previewPrefix));
   self.addEventListener("message", (event) => {
-    if (event.data?.type === SW_CLAIM) event.waitUntil(self.clients.claim());
+    const { type, frameVersion, routingVersion } = event.data ?? {};
+    if (type !== SW_CLAIM) return;
+    if (frameVersion !== SW_FRAME_VERSION || routingVersion !== SW_ROUTING_VERSION) return;
+    event.waitUntil(self.clients.claim());
   });
   installPreviewInterceptor(self, previewPrefix);
   installSyncFsInterceptor(self);

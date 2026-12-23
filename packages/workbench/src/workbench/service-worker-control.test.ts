@@ -301,6 +301,8 @@ describe('page without a controller', () => {
     claimUncontrolledPage({ controller: null }, null);
     expect(active.postMessage).not.toHaveBeenCalled();
     claimUncontrolledPage({ controller: null }, active);
-    expect(active.postMessage.mock.calls).toEqual([[{ type: SW_CLAIM }]]);
+    expect(active.postMessage.mock.calls).toEqual([
+      [{ type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION }],
+    ]);
   });
 });
