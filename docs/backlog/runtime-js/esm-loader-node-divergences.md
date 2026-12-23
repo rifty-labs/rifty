@@ -27,6 +27,10 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   (`__esModule,a,b,default,module.exports`). Same constructor as `builtin-esm-namespace-key-order`.
 - `import * as j from './x.json' with { type: 'json' }`: keys `default` and each top-level key, so
   `import { k } from` a JSON file loads; Node: `default` only (a named import is a SyntaxError).
+- `import` of a `.json` under a guest's `require.extensions['.json']` gives what the hook set; Node reads
+  the file itself (PR #1059 delta review).
+- `import.meta.main` in `node --input-type=module -e`: `false`; Node 24.16.0 `true` (same review;
+  `loader.ts` `importNodeEvalModule`, its comment says otherwise).
 - `import(new URL('./m.mjs?a', import.meta.url))` and `?b`: one shared instance, the query dropped
   (Node: two). The registry is keyed by file path (`ResolvedModule.id`), not by URL. A gap in the
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
