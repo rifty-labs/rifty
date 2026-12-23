@@ -482,8 +482,8 @@ being written, they work in this session only and the old `node_modules` may be 
 disk; your own files stay. The summary names the way out, for a lock
 from another catalog `rm -f package-lock.json && npm install` in a project terminal;
 installed versions may change, so the Workbench never does it by itself. An open writes none
-of your files except the `package-lock.json` of an install it completed, never through a
-symbolic link. The issue clears when storage keeps an `npm install`, its lock included.
+of your files except the `package-lock.json` of an install it completed; if that file or
+`package.json` is a symbolic link, it installs nothing. The issue clears when storage keeps an `npm install`, its lock included.
 Until the project is reopened, `project.run()` runs `npm install` before the dev server, in
 the run terminal (ADR-0635).
 

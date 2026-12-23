@@ -30,7 +30,6 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
@@ -39,7 +38,7 @@ import {
   lockfilePackageBinSources,
   packageLinkTargets,
 } from './installer-bin-claims.ts';
-import { changedLockfileText, readExistingLockfile } from './installer-lockfile-reader.ts';
+import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import {
   assertLockfileReplayCoverage,
   expandReplaySkipClosure,
@@ -132,7 +131,7 @@ export interface InstallOptions {
    * write to the tree: a host that replaces `node_modules` clears it here, so an install that
    * cannot complete leaves the old tree (ADR-0635).
    */
-  beforeLink?: (lockfileChanges: boolean) => void;
+  beforeLink?: () => void;
   /** `beforeLink` clears `node_modules`: the old lock's bins are gone with it and claim nothing. */
   replacesTree?: boolean;
   /**
@@ -515,24 +514,8 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  const lockfile = buildPreparedInstallLockfile(
-    rootName,
-    normalizedRootVersion,
-    preparedPackages,
-    shadowPlan,
-    embeddedSources,
-    rootLockfileDependencyMaps,
-  );
-  if (fullLockfileReplay) {
-    preserveSkippedLockfileEntries(
-      lockfile,
-      existingLockfile!,
-      resolved.replayAccounting.skippedLockfilePaths,
-    );
-  }
-  const nextLockfile = await changedLockfileText(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
-  opts.beforeLink?.(nextLockfile !== null);
+  opts.beforeLink?.();
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
@@ -552,8 +535,23 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  if (nextLockfile !== null)
-    await opts.vfs.writeFile(joinPath(opts.cwd, 'package-lock.json'), nextLockfile);
+  const lockfile = buildPreparedInstallLockfile(
+    rootName,
+    normalizedRootVersion,
+    preparedPackages,
+    shadowPlan,
+    embeddedSources,
+    rootLockfileDependencyMaps,
+  );
+  if (fullLockfileReplay) {
+    preserveSkippedLockfileEntries(
+      lockfile,
+      existingLockfile!,
+      resolved.replayAccounting.skippedLockfilePaths,
+    );
+  }
+  // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
+  await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
   substitutions.flush();
   const result: InstallResult = {

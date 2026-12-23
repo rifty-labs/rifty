@@ -115,6 +115,13 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
   }
 }
 
+/** What an install would do to the file a link names is not judged: the open installs nothing. */
+function assertInputsNotLinks(authority: OwnerVfsAuthority, root: string): void {
+  for (const name of ['package.json', 'package-lock.json'])
+    if (lstatOrNull(authority, `${root}/${name}`)?.isSymbolicLink)
+      throw new Error(`${name} is a symbolic link; opening a project installs nothing then`);
+}
+
 /** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
 function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
   if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
@@ -319,6 +326,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
         if (command.fallback === 'install') {
           // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
+          assertInputsNotLinks(options.fsSync, command.project.root);
           staleTrees.add(command.project.root);
           assertRestorableInputs(options.fsSync, command.project.root);
           return;
@@ -384,16 +392,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           prepareEmptyInstall: async () => void staleTrees.add(root),
           replacesTree: () => staleTrees.has(root),
-          beforeLink: (lockfileChanges) => {
-            // The lock of a completed install is the one user file an open writes, never through a link.
-            if (
-              request.type === 'ensure' &&
-              lockfileChanges &&
-              lstatOrNull(options.fsSync, `${root}/package-lock.json`)?.isSymbolicLink
-            )
-              throw new Error(
-                'package-lock.json is a symbolic link and this install would change it',
-              );
+          beforeLink: () => {
             if (staleTrees.delete(root))
               options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
           },

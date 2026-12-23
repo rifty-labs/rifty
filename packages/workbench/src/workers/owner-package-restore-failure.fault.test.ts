@@ -132,7 +132,18 @@ async function savedProject() {
   expect(await open()).toMatchObject({ outcome: 'installed' });
   await state.quiesce();
   expect(claimsInstall()).toBe(true);
-  return { authority, claimsInstall, faults, onPackagesRestored, open, shell, state, tree, write };
+  return {
+    authority,
+    links,
+    claimsInstall,
+    faults,
+    onPackagesRestored,
+    open,
+    shell,
+    state,
+    tree,
+    write,
+  };
 }
 
 type Saved = Awaited<ReturnType<typeof savedProject>>;
@@ -420,8 +431,8 @@ describe('a saved project whose packages cannot be restored', () => {
   });
 });
 
-/** Everything of the user's: kind, bytes or link target, and mode of each entry outside node_modules. */
-function userFiles({ authority }: Saved): Record<string, string> {
+/** Everything of the user's outside node_modules: kind, bytes, mode; of a link, also what it names. */
+function userFiles({ authority, links }: Saved): Record<string, string> {
   const entries: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const { name } of authority.readdirSync(dir)) {
@@ -429,7 +440,7 @@ function userFiles({ authority }: Saved): Record<string, string> {
       if (path === `${ROOT}/node_modules`) continue;
       const stat = authority.lstatSync(path);
       const content = stat.isSymbolicLink
-        ? `-> ${authority.readlinkSync(path)}`
+        ? `-> ${authority.readlinkSync(path)} ${links.existsSync(path) ? decode(links.readFileBytesSync(path)) : 'nothing'}`
         : stat.isFile
           ? decode(authority.readFileBytesSync(path))
           : 'directory';
@@ -461,6 +472,11 @@ const MANIFESTS: Record<string, Damage> = {
     project.write('/src/manifest.json', manifest({ ms: '2.0.0' }));
     link('/package.json', 'src/manifest.json')(project);
   },
+  'a link to package-lock.json': link('/package.json', 'package-lock.json'),
+  'a link into node_modules': (project) => {
+    project.write('/node_modules/data.json', manifest({ ms: '2.0.0' }));
+    link('/package.json', 'node_modules/data.json')(project);
+  },
 };
 const LOCKS: Record<string, Damage> = {
   saved: () => {},
@@ -478,6 +494,14 @@ const LOCKS: Record<string, Damage> = {
   },
   'a link to package.json': link('/package-lock.json', 'package.json'),
   'a link to nothing': link('/package-lock.json', 'src/none.json'),
+  'a link into node_modules': (project) => {
+    const { authority, write } = project;
+    write(
+      '/node_modules/lock.json',
+      decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`)),
+    );
+    link('/package-lock.json', 'node_modules/lock.json')(project);
+  },
 };
 const CONDITIONS: Record<string, Damage> = {
   'all reachable': () => {},
@@ -516,9 +540,15 @@ describe('an open writes no file of the user', () => {
     await project.state.quiesce();
 
     const after = userFiles(project);
-    const lockWasLink = lock.startsWith('a link');
+    if (lock.startsWith('a link') || wanted.startsWith('a link')) {
+      expect(failure).toMatch(/is a symbolic link; opening a project installs nothing then/);
+      expect(after).toEqual(before);
+      expect(authority.existsSync(`${ROOT}/node_modules/kleur/package.json`)).toBe(oldTree);
+      expect(project.claimsInstall()).toBe(false);
+      return;
+    }
     const installed = failure === undefined || failure.startsWith('Packages were not saved');
-    if (installed && !lockWasLink) {
+    if (installed) {
       // The one exception: a completed install writes its lock, as npm install does.
       const { '/package-lock.json': written, ...others } = after;
       const { '/package-lock.json': _, ...othersBefore } = before;
@@ -543,7 +573,37 @@ describe('an open writes no file of the user', () => {
       expect(failure).toBeUndefined();
       expect(authority.existsSync(`${ROOT}/node_modules/kleur`)).toBe(false);
     }
-    if (wanted !== 'saved' && !unreadable.includes(wanted) && lockWasLink)
-      expect(failure).toBeDefined();
+  });
+
+  it('a linked package.json or package-lock.json whose install is on record: healthy, nothing written', async () => {
+    const project = await savedProject();
+    const { authority, write } = project;
+    for (const name of ['package.json', 'package-lock.json']) {
+      write(`/src/${name}`, decode(authority.readFileBytesSync(`${ROOT}/${name}`)));
+      link(`/${name}`, `src/${name}`)(project);
+    }
+    const before = userFiles(project);
+
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    expect(userFiles(project)).toEqual(before);
+  });
+
+  it('a linked package-lock.json: the npm install the notice names installs through it, as npm does', async () => {
+    const project = await savedProject();
+    const { authority, write } = project;
+    write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
+    write(
+      '/node_modules/lock.json',
+      decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`)),
+    );
+    link('/package-lock.json', 'node_modules/lock.json')(project);
+
+    expect(packageRestoreFailure(await project.open())).toMatch(/In the terminal: npm install/);
+    expect((await project.shell.run('npm install')).exitCode).toBe(0);
+    await project.state.quiesce();
+    expect(decode(authority.readFileBytesSync(`${ROOT}/node_modules/lock.json`))).toContain(
+      '"node_modules/ms"',
+    );
+    expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
   });
 });

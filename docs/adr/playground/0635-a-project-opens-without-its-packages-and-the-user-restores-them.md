@@ -19,8 +19,9 @@ companion's saved projects.
   still reject.
 - An open writes and deletes no file of the user: not `package.json`, not `package-lock.json`, not
   what they link to. Its own are `node_modules` and the install claim. One exception: an install that
-  completes writes its lock, as `npm install` does, but never through a link; an install that would
-  change a linked lock is refused. Checked as a class (manifest × lock × condition), not per case.
+  completes writes its lock, as `npm install` does. If `package.json` or `package-lock.json` is a
+  symbolic link, the open installs nothing, wherever the link goes: judging each target lost files
+  twice in review. Checked as a class (manifest × lock × condition), not per case.
 - A failed restore also leaves the old `node_modules`. The claim is demoted, so nothing reports a
   completed install, no runtime bindings attach (ADR-0602) and the next open tries again.
 - The cause is `workbench.health`: `degraded`, scope `packages`, `recovery: 'none'`, text that ends
