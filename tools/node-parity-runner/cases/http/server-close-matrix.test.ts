@@ -20,8 +20,9 @@ const UNREAD_MS = 2_000;
 
 it('server.close() finishes wherever Node 24 finishes it', async () => {
   const cells = matrixCells();
-  const [first, second] = await Promise.all([runMatrix(cells), runMatrix(cells)]);
-  // Not beside them: its ends are compared with theirs.
+  // In turn: each is eight processes, and the tests beside this one need the machine too.
+  const first = await runMatrix(cells);
+  const second = await runMatrix(cells);
   const rifty = await runMatrix(cells, REPO);
   if (process.env.RIFTY_MATRIX_REPORT)
     writeFileSync(
