@@ -38,6 +38,7 @@ async function boot(page: Page, workspaceId: string): Promise<void> {
 /** Lines as the screen shows them; two processes of one group print in either order. */
 const lines = (text: string) =>
   text
+    .replace('^C', '^C\n')
     .replaceAll('\r', '')
     .split('\n')
     .filter((line) => line !== '')
@@ -69,6 +70,8 @@ test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
     const rows: readonly {
       readonly line: string;
       readonly up: string;
+      /** Two programs say it. */
+      readonly both?: true;
       readonly node: string;
       readonly exit: { readonly code: number | null; readonly signal: string | null };
     }[] = [
@@ -94,7 +97,8 @@ test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
       },
       {
         line: 'node_modules/.bin/concurrently -n a,b "node worker.cjs a" "node worker.cjs b" && echo NEXT',
-        up: 'b up',
+        up: ' up',
+        both: true,
         node: '[a] a up\n[b] b up\n^C[b] b stopped\n[a] a stopped\n[a] node worker.cjs a exited with code SIGINT\n[b] node worker.cjs b exited with code SIGINT\nNEXT\n',
         exit: { code: 0, signal: null },
       },
@@ -111,8 +115,11 @@ test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
         exit: INTERRUPTED,
       },
     ];
-    for (const { line, up, node, exit } of rows) {
-      const run = await execLineKeys(page, line, [{ after: up, key: CTRL_C }]);
+    for (const { line, up, both, node, exit } of rows) {
+      const run = await execLineKeys(page, line, [
+        ...(both ? [{ after: up, key: '' }] : []),
+        { after: up, key: CTRL_C },
+      ]);
       expect.soft(lines(run.out), line).toEqual(lines(node));
       expect.soft(run.exit, line).toEqual(exit);
     }
@@ -142,7 +149,7 @@ test('a program without a listener dies, one with a listener gets every Ctrl-C, 
       INTERRUPTED,
     ],
     [
-      `${program(`process.on('SIGINT',(s,n)=>{console.log('H',s,n);process.exit(7)});console.log('RD');${hold}`)} || echo st=$?`,
+      `${program(`process.on('SIGINT',(s,n)=>{console.log('H '+s+' '+n);process.exit(7)});console.log('RD');${hold}`)} || echo st=$?`,
       [{ after: 'RD', key: CTRL_C }],
       'RD\n^CH SIGINT 2\nst=7\n',
       { code: 0, signal: null },
@@ -252,7 +259,8 @@ test('Ctrl-C spares a background job; a stop and a closed tab give a program two
       return { termExit, deafExit, ms: performance.now() - began };
     }, sealedWorkbenchFixtureUrl);
     expect(ends.termExit).toEqual({ code: 0, signal: null });
-    expect(ends.deafExit).toEqual({ code: null, signal: 'SIGKILL' });
+    // SIGKILL's shell status (ADR-0595).
+    expect(ends.deafExit).toEqual({ code: 137, signal: null });
     expect(ends.ms).toBeGreaterThanOrEqual(1_900);
     expect(ends.ms).toBeLessThan(10_000);
     expect(await readOwnerFile(page, '/scratch/term.txt')).toMatchObject({ text: 'SIGTERM' });

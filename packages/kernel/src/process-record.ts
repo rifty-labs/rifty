@@ -49,8 +49,14 @@ export interface ProcessRecord {
   terminate(signal: string, afterDescendants?: Promise<void>): boolean;
   /** A Worker's: a SIGKILL after its accepted end ends a cut still waiting on a dead writer. */
   killPendingCut?(): boolean;
+  /** The signals it listens for ({@link signalBit}), where the process says it. */
+  caughtSignals?: number;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
+  /** It ends of this signal as soon as the descendants that caught it are gone. */
+  dyingOf?: SignalName;
+  /** Tells `dyingOf` to its own realm and to the realm that hosts it. */
+  announceDying?(signal: SignalName): void;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
 }
@@ -68,6 +74,7 @@ export interface ProcessFederationLease {
   settle(code: number | null, signal: string | null): void;
   peerDeath(error: Error): void;
   listening(control: ProcessListeningControl): void;
+  caughtSignals(mask: number): void;
 }
 
 export function throwCollectedErrors(label: string, errors: readonly unknown[]): void {

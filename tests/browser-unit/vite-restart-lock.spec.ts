@@ -107,8 +107,8 @@ test('the vite8 starter as shipped starts again after any end, and after a reloa
     for (const [end, exit, locks] of [
       ['Ctrl-C', { code: null, signal: 'SIGINT' }, 0],
       ['stop', { code: 143, signal: null }, 0],
-      ['kill -9', { code: null, signal: 'SIGKILL' }, 1],
-      ['kill -9', { code: null, signal: 'SIGKILL' }, 1],
+      ['kill -9', { code: 137, signal: null }, 1],
+      ['kill -9', { code: 137, signal: null }, 1],
     ] as const) {
       expect(await startAndEnd(page, end), end).toEqual({ status: 200, exit });
       expect((await pids(page)).locks, end).toHaveLength(locks);

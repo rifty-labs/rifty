@@ -46,7 +46,7 @@ interface ProcessHandleBase extends EventEmitter {
   signalTree(signal: SignalName): boolean;
   controlKill?(pid: number, signal: string, cascade: boolean): boolean;
   /** {@link signal} for descendant `pid`, whose Worker this process's realm hosts. */
-  controlSignal?(pid: number, signal: SignalName): boolean;
+  controlSignal?(pid: number, signal: SignalName, dying?: true): boolean;
 }
 
 /** Handler process; its control loop may own an external Worker (ADR-0539). */
@@ -113,7 +113,7 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    */
   disconnect(): void;
   controlKill(pid: number, signal: string, cascade: boolean): boolean;
-  controlSignal(pid: number, signal: SignalName): boolean;
+  controlSignal(pid: number, signal: SignalName, dying?: true): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
   /**
    * The child's terminal mode events, in order (ADR-0619): its own (no `pid`), or relayed

@@ -16,10 +16,11 @@ import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { decodeIpcFrame, positivePid, rpcRecord } from './process-control-frame.ts';
+import { positivePid, rpcRecord, signalMask } from './process-control-frame.ts';
 import { endedReason } from './process-ended-reason.ts';
 import {
   PROCESS_ABORT_RPC,
+  PROCESS_CAUGHT_SIGNALS_RPC,
   PROCESS_COMMIT_RPC,
   PROCESS_LISTENING_RPC,
   PROCESS_PEER_DEATH_RPC,
@@ -28,7 +29,10 @@ import {
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
   callRequiredUpstream,
+  decodeProcessListening,
+  decodeProcessSettlement,
   reserveProcessFederation,
+  rpcOwner,
 } from './process-federation.ts';
 import type {
   ProcessHandle,
@@ -47,6 +51,7 @@ import {
   throwCollectedErrors,
 } from './process-record.ts';
 import {
+  ALL_SIGNALS,
   FIRST_PID,
   SignalDelivery,
   type SignalOutcome,
@@ -336,7 +341,9 @@ export class ProcessManager {
         return () => parentToChild.off('message', h);
       },
       onSignal(catchSignal) {
-        if (manager.isLive(record)) record.catchSignal = catchSignal;
+        if (!manager.isLive(record)) return;
+        record.catchSignal = catchSignal;
+        federation?.caughtSignals(ALL_SIGNALS); // It answers when asked.
       },
       signal: abortController.signal,
     };
@@ -563,14 +570,45 @@ export class ProcessManager {
     return 'ok';
   }
 
-  /** The root's signal for a process this realm hosts, or a descendant's realm does. */
-  signalHosted(pid: number, signal: SignalName): void {
+  /**
+   * The root's signal for a process this realm hosts, or a descendant's realm does; `dying`: what
+   * that process ends of once its descendants are gone, this realm's own process too.
+   */
+  signalHosted(pid: number, signal: SignalName, dying?: true): void {
     const record = this.table.get(pid);
     const route = this.forwardedRoutes.get(pid);
-    if (record !== undefined) this.signals.one(record, signal);
-    else if (route !== undefined) {
-      this.physicalOwnerHandle(route.ownerPid, route.ownerRoute)?.controlSignal?.(pid, signal);
-    } // Neither: it ended meanwhile.
+    if (record !== undefined) {
+      if (dying) this.signals.dying(record, signal);
+      else this.signals.one(record, signal);
+    } else if (route !== undefined) {
+      const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
+      owner?.controlSignal?.(pid, signal, dying);
+    } else if (dying && pid === readKernelProcessSpec()?.pid) this.realmEnding = true;
+    // Else it ended meanwhile.
+  }
+
+  /** An ancestor's kill, or a signal this process did not catch, ends this realm: its guest is gone. */
+  get ending(): boolean {
+    return this.realmEnding;
+  }
+
+  /** What a process of a nested realm listens for, told to every ledger above it. */
+  remoteCaughtSignals(
+    pid: number,
+    mask: number,
+    ownerPid: number,
+    ownerRoute: SyncRpcCallerContext,
+  ): void {
+    if (this.sameRoute(this.forwardedRoutes.get(pid), ownerPid, ownerRoute)) {
+      callRequiredUpstream(PROCESS_CAUGHT_SIGNALS_RPC, { pid, mask });
+      return;
+    }
+    const record = this.table.get(pid);
+    if (record === undefined) return; // Ended while the word was on its way.
+    if (!this.sameRoute(record, ownerPid, ownerRoute, true)) {
+      throw new Error(`process.caught-signals: PID ${pid} has no matching remote owner`);
+    }
+    record.caughtSignals = mask;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -690,9 +728,12 @@ export class ProcessManager {
       return true;
     };
     record.killPendingCut = () => record.terminate('SIGKILL');
-    // The physical owner knows the listeners: it decides.
+    record.caughtSignals = 0;
     record.catchSignal = (signal) =>
       this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal) ?? false;
+    record.announceDying = (signal) => {
+      this.physicalOwnerHandle(ownerPid, ownerRoute)?.controlSignal?.(pid, signal, true);
+    };
     record.fail = () => false;
     record.peerFail = (error) => {
       if (!this.isLive(record)) return false;
@@ -1249,16 +1290,6 @@ export function readRootProcessSnapshot(): ProcessSnapshot[] {
     : decodeProcessSnapshot(upstream.call(PROCESS_SNAPSHOT_RPC, {}));
 }
 
-function rpcOwner(
-  context: SyncRpcCallerContext | undefined,
-  method: string,
-): { readonly pid: number; readonly route: SyncRpcCallerContext } {
-  return {
-    pid: positivePid(context?.callerPid, `${method} caller`),
-    route: context as SyncRpcCallerContext,
-  };
-}
-
 export function installProcessFederation(manager: ProcessManager): void {
   const handlers = getKernelHandlers();
   const relayOptional = (method: string, payload: unknown): unknown => {
@@ -1357,21 +1388,7 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_SETTLE_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid', 'code', 'signal'], PROCESS_SETTLE_RPC);
-    const pid = positivePid(record.pid, 'process.settle pid');
-    const code =
-      record.code === null
-        ? null
-        : Number.isSafeInteger(record.code) && (record.code as number) >= 0
-          ? (record.code as number)
-          : (() => {
-              throw new TypeError('process.settle code must be null or a non-negative integer');
-            })();
-    const signal =
-      record.signal === null ? null : rpcString(record.signal, 'process.settle signal');
-    if ((code === null) === (signal === null)) {
-      throw new TypeError('process.settle requires exactly one of code or signal');
-    }
+    const { pid, code, signal } = decodeProcessSettlement(payload);
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_SETTLE_RPC);
     const relayed = relayKnownTerminal(
       PROCESS_SETTLE_RPC,
@@ -1386,32 +1403,8 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_LISTENING_RPC, (payload, context) => {
-    const record = rpcRecord(payload, ['pid', 'ports', 'previewScope'], PROCESS_LISTENING_RPC);
-    const pid = positivePid(record.pid, 'process.listening pid');
-    const previewScope =
-      record.previewScope === null
-        ? undefined
-        : rpcString(record.previewScope, 'process.listening previewScope');
-    let control: ProcessListeningControl;
-    try {
-      const frame = decodeIpcFrame({
-        kind: 'control:listening',
-        ports: record.ports,
-        ...(previewScope === undefined ? {} : { previewScope }),
-      });
-      if (frame.kind !== 'control:listening') throw new TypeError('unreachable frame kind');
-      control = {
-        pid,
-        ports: [...frame.ports],
-        ...(frame.previewScope
-          ? {
-              previewScope: frame.previewScope,
-            }
-          : {}),
-      };
-    } catch {
-      throw new TypeError('process.listening ports must be unique valid TCP ports');
-    }
+    const control = decodeProcessListening(payload);
+    const { pid } = control;
     const { pid: ownerPid, route: ownerRoute } = rpcOwner(context, PROCESS_LISTENING_RPC);
     const relayed = relayKnown(
       PROCESS_LISTENING_RPC,
@@ -1448,6 +1441,13 @@ export function installProcessFederation(manager: ProcessManager): void {
       positivePid(record.pid, 'process.signal pid'),
       record.signal === null ? null : decodeSignal(record.signal, 'process.signal signal'),
     );
+  });
+  handlers.register(PROCESS_CAUGHT_SIGNALS_RPC, (payload, context) => {
+    const record = rpcRecord(payload, ['pid', 'mask'], PROCESS_CAUGHT_SIGNALS_RPC);
+    const { pid: ownerPid, route } = rpcOwner(context, PROCESS_CAUGHT_SIGNALS_RPC);
+    const pid = positivePid(record.pid, 'process.caught-signals pid');
+    manager.remoteCaughtSignals(pid, signalMask(record.mask), ownerPid, route);
+    return null;
   });
   handlers.register(PROCESS_SNAPSHOT_RPC, (payload) => {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);

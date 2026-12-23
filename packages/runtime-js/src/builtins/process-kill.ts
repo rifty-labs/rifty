@@ -99,7 +99,7 @@ export interface ProcessSignalsHost {
   post(frame: IpcFrame): boolean;
   table(): {
     signal(pid: number, signal: SignalName | null): SignalOutcome;
-    signalHosted(pid: number, signal: SignalName): void;
+    signalHosted(pid: number, signal: SignalName, dying?: true): void;
   };
   endUnowned(status: number): void;
   /** Nothing more runs after a signal that ends this process, where its thread can be held. */
@@ -120,10 +120,10 @@ export class ProcessSignals {
     });
   }
 
-  /** `pid`: a descendant whose Worker this realm hosts. */
-  receive(signal: SignalName, pid?: number): void {
+  /** `pid`: a descendant whose Worker this realm hosts; `dying`: this process too. */
+  receive(signal: SignalName, pid?: number, dying?: true): void {
     const { process } = this.#host;
-    if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
+    if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
     // Its last listener can go while the signal is on its way.
     else if (process.listenerCount(signal) === 0) this.#defaultAction(signal);
     else process.emit(signal, signal, SIGNALS[signal]);

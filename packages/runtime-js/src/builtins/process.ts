@@ -112,7 +112,7 @@ let currentCwd = '/workspace';
 export interface NodeProcessDescendantAuthority {
   kill(pid: number, signal: string, realmEnding: boolean): boolean;
   signal(pid: number, signal: SignalName | null): SignalOutcome;
-  signalHosted(pid: number, signal: SignalName): void;
+  signalHosted(pid: number, signal: SignalName, dying?: true): void;
   snapshot(): readonly { readonly pid: number }[];
 }
 
@@ -665,7 +665,7 @@ export class NodeProcess extends EventEmitter {
     else if (frame.kind === 'control:kill-tree')
       this.#killDescendant(frame.pid, frame.signal, frame.cascade);
     else if (frame.kind !== 'control:signal') this.#rejectControlFrame();
-    else this.#signals.receive(frame.signal, frame.pid);
+    else this.#signals.receive(frame.signal, frame.pid, frame.dying);
   }
 
   /** A closed or failing control channel drops the frame (and closes): `false`. */
@@ -737,8 +737,8 @@ export class NodeProcess extends EventEmitter {
         Reflect.apply(kill, authority, [pid, signal, realmEnding]) as boolean,
       signal: (pid: number, name: SignalName | null) =>
         Reflect.apply(signal, authority, [pid, name]) as SignalOutcome,
-      signalHosted: (pid: number, name: SignalName) => {
-        Reflect.apply(signalHosted, authority, [pid, name]);
+      signalHosted: (pid: number, name: SignalName, dying?: true) => {
+        Reflect.apply(signalHosted, authority, [pid, name, dying]);
       },
       snapshot: (): readonly { readonly pid: number }[] =>
         Reflect.apply(snapshot, authority, []) as readonly { readonly pid: number }[],

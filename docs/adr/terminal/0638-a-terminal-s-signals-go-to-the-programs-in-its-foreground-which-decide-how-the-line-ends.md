@@ -21,7 +21,8 @@ ends it (131).
    Worker is there and leaves when it ends. A key signals them, never the run. With none there (a
    builtin, a loop between two commands) the run is aborted: 130, as before.
 2. The kernel's `ProcessHandle.signalTree` gives the signal to the program and to each descendant,
-   every one with its own listener or default action.
+   every one with its own listener or default action. So every ledger above a process, not only its
+   host's, holds the mask of the signals it catches.
 3. The last program of the foreground that dies of SIGINT aborts the run, as bash drops the line.
 4. No time limit on a key. The way to end a stuck program is `^\`: SIGQUIT, which almost nothing
    listens for. If a program listens for that too, closing the tab ends it.
@@ -41,6 +42,7 @@ Rejected:
 ## Consequences
 
 - A process with no listener whose descendant caught the signal ends after that descendant. In Node it
-  dies at once and leaves an orphan; here an orphan would lose its host.
+  dies at once and leaves an orphan; here an orphan would lose its host. Meanwhile it is dead to its
+  guest: the same signal passed on by a parent does nothing, and it sees no `'exit'` of its children.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.

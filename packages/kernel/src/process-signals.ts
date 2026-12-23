@@ -24,6 +24,9 @@ export function isIgnoredByDefault(signal: SignalName): boolean {
   return IGNORED.has(signal);
 }
 
+/** The mask of a process that must be asked. */
+export const ALL_SIGNALS = 0x7fffffff;
+
 /** A signal's bit in a `control:caught-signals` mask. */
 export function signalBit(signal: SignalName): number {
   return 1 << (SIGNALS[signal] - 1);
@@ -51,8 +54,16 @@ export class SignalDelivery {
     if (!this.#table.isLive(record)) return false;
     // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
     if (record.terminationRequested && signal !== 'SIGKILL') return true;
-    if (!catches(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
+    // The same when it dies of it below: npm and concurrently pass the terminal's signal on.
+    if (record.dyingOf === signal) return true;
+    if (!deliver(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
     return true;
+  }
+
+  /** It ends of `signal`, not yet: its realm and its host's learn it, its descendants go on. */
+  dying(record: ProcessRecord, signal: SignalName): void {
+    record.dyingOf = signal;
+    record.announceDying?.(signal);
   }
 
   /**
@@ -62,15 +73,23 @@ export class SignalDelivery {
    */
   tree(root: ProcessRecord, signal: SignalName): boolean {
     if (!this.#table.isLive(root)) return false;
-    const members = this.#descendants(root).filter((record) => !record.terminationRequested);
+    // A parent first: it must not see, and answer, the end of a child that dies with it.
+    const members = this.#descendants(root)
+      .filter((record) => !record.terminationRequested)
+      .reverse();
     const caught = new Set(members.filter((record) => catches(record, signal)));
-    if (IGNORED.has(signal)) return true;
-    for (const record of members) {
-      if (caught.has(record) || !this.#table.isLive(record)) continue;
-      if (signal !== 'SIGQUIT' && this.#descendants(record).some((child) => caught.has(child)))
-        this.#waiting.set(record, signal);
-      else this.#table.end(record, signal);
+    if (!IGNORED.has(signal)) {
+      for (const record of members) {
+        if (caught.has(record) || record.terminationRequested || !this.#table.isLive(record))
+          continue;
+        if (signal !== 'SIGQUIT' && this.#descendants(record).some((child) => caught.has(child))) {
+          this.#waiting.set(record, signal);
+          this.dying(record, signal);
+        } else this.#table.end(record, signal);
+      }
     }
+    // After the word that a parent is dying: a listener may pass the signal on to it.
+    for (const record of caught) this.one(record, signal);
     return true;
   }
 
@@ -100,7 +119,12 @@ export class SignalDelivery {
 }
 
 function catches(record: ProcessRecord, signal: SignalName): boolean {
-  return signal !== 'SIGKILL' && record.catchSignal?.(signal) === true;
+  if (signal === 'SIGKILL' || record.catchSignal === undefined) return false;
+  return ((record.caughtSignals ?? ALL_SIGNALS) & signalBit(signal)) !== 0;
+}
+
+function deliver(record: ProcessRecord, signal: SignalName): boolean {
+  return catches(record, signal) && record.catchSignal?.(signal) === true;
 }
 
 export function decodeSignal(value: unknown, owner: string): SignalName {

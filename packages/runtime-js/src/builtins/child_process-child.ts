@@ -14,7 +14,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
-import type { ProcessHandle } from '@riftydev/kernel';
+import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -216,6 +216,8 @@ export class ChildProcess extends EventEmitter {
       } else inline(run);
     };
     handle.on('exit', (code, signal) => {
+      // This process is dead to Node by now: its guest sees no end of a child it waited for.
+      if (globalProcessManager.ending) return;
       // A throwing disconnect listener must not interrupt exit and pipe cleanup.
       if (receiver && ipc !== null) terminal(() => this.finishIpc());
       terminal(() => exit(code, signal), this.#killing);
@@ -240,6 +242,7 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     handle.on('close', (code, signal) => {
+      if (globalProcessManager.ending) return;
       this.#releaseKeepalive();
       terminal(() => close(code, signal));
     });

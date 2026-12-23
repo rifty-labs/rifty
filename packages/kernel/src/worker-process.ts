@@ -21,7 +21,6 @@ import {
   fenceWorker,
   throwCollectedErrors,
 } from './process-record.ts';
-import { signalBit } from './process-signals.ts';
 import { releaseIfRealmExiting } from './shared-globals.ts';
 import type { spawnWithWorkerInput } from './spawn-worker.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
@@ -138,8 +137,6 @@ export function startWorkerProcess(
     #ipcStarted = false;
     #ipcDisconnected = false;
     #controlClosed = false;
-    /** In order with the output and messages by which a sender learns the process is ready. */
-    #caughtSignals = 0;
     #outputDrained = false;
     #outputProjected = false;
     #terminalOutcome: WorkerTerminalOutcome | null = null;
@@ -250,7 +247,9 @@ export function startWorkerProcess(
         } else if (frame.kind === 'control:peer-closing') {
           this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
         } else if (frame.kind === 'control:caught-signals') {
-          this.#caughtSignals = frame.mask;
+          // In order with the output and messages by which a sender learns the process is ready.
+          record.caughtSignals = frame.mask;
+          federation?.caughtSignals(frame.mask);
         } else if (frame.kind === 'control:self-signal') {
           manager.killRecordTree(record, frame.signal);
         } else if (frame.kind === 'control:self-exit') {
@@ -331,21 +330,18 @@ export function startWorkerProcess(
     }
     controlKill(targetPid: number, signal: string, cascade: boolean): boolean {
       if (this.#gone()) return false;
-      ports.ipc.postMessage({
-        kind: 'control:kill-tree',
-        pid: targetPid,
-        signal,
-        cascade,
-      } satisfies IpcFrame);
+      const frame: IpcFrame = { kind: 'control:kill-tree', pid: targetPid, signal, cascade };
+      ports.ipc.postMessage(frame);
       return true;
     }
-    controlSignal(targetPid: number, signal: SignalName): boolean {
+    controlSignal(targetPid: number, signal: SignalName, dying?: true): boolean {
       if (this.#gone()) return false;
-      ports.ipc.postMessage({ kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame);
+      const frame = { kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame;
+      ports.ipc.postMessage(dying ? { ...frame, dying } : frame);
       return true;
     }
     _catchSignal(signal: SignalName): boolean {
-      if (this.#controlClosed || !(this.#caughtSignals & signalBit(signal))) return false;
+      if (this.#controlClosed) return false;
       ports.ipc.postMessage({ kind: 'control:signal', signal } satisfies IpcFrame);
       return true;
     }
@@ -738,7 +734,9 @@ export function startWorkerProcess(
   record.handle = handle;
   record.terminate = (signal, afterDescendants) => handle._terminate(signal, afterDescendants);
   record.killPendingCut = () => handle._killPendingCut();
+  record.caughtSignals = 0;
   record.catchSignal = (signal) => handle._catchSignal(signal);
+  record.announceDying = (signal) => handle.controlSignal(pid, signal, true);
   record.fail = (code) => handle._fail(code);
   record.peerFail = (error) => handle._peerFail(error);
   manager.admit(record);

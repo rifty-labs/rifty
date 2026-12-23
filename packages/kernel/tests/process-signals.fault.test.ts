@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getKernelDispatcher } from '../src/ipc/kernel-dispatcher.ts';
 import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
 import { decodeReply, encodeRequest } from '../src/ipc/sync-rpc.ts';
+import { decodeIpcFrame } from '../src/process-control-frame.ts';
 import {
   type ProcessIO,
   ProcessManager,
@@ -42,7 +43,15 @@ function catching(signals: readonly SignalName[], got: SignalName[]) {
 
 class PortWorker implements WorkerLike {
   readonly terminate = vi.fn();
-  init: { spec: { stdio: { ipc: MessagePort } } } | undefined;
+  init:
+    | {
+        spec: {
+          stdio: { ipc: MessagePort };
+          syncRing: SharedArrayBuffer;
+          payloadCapacity: number;
+        };
+      }
+    | undefined;
   postMessage(message: unknown): void {
     this.init ??= message as typeof this.init;
   }
@@ -140,6 +149,9 @@ describe('ProcessManager.signal', () => {
     // A second Ctrl-C reaches the listener again.
     expect(npm.signalTree('SIGINT')).toBe(true);
     expect(got).toEqual(['SIGINT', 'SIGINT']);
+    // npm passes the signal on to its `sh`, which is dying of it already.
+    expect(npm.signal('SIGINT')).toBe(true);
+    expect([npm.signalCode, server.signalCode]).toEqual([null, null]);
 
     finish();
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
@@ -182,6 +194,85 @@ describe('ProcessManager.signal', () => {
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');
     expect(handle.signalCode).toBe('SIGINT');
     expect(manager.signal(handle.pid, 'SIGINT')).toBe('ESRCH');
+  });
+
+  it('the terminal signal in a nested realm: asks its ledger, tells who is dying first', async () => {
+    const manager = new ProcessManager();
+    installProcessFederation(manager);
+    const { worker, handle: npm, controls } = spawnWorker(manager);
+    const spec = worker.init?.spec;
+    if (spec === undefined) throw new Error('worker got no spec');
+    const caller = SabRing.attach(spec.syncRing, spec.payloadCapacity);
+    const call = async (method: string, payload: unknown) => {
+      caller.writeRequest(encodeRequest({ method, payload }));
+      return decodeReply(await caller.waitReplyAsync(5_000));
+    };
+    const start = async (command: string, ppid: number): Promise<number> => {
+      const reply = await call('process.reserve', { command, ppid, cwd: '/' });
+      const pid = Number(reply.value);
+      expect(await call('process.commit', { pid })).toMatchObject({ ok: true });
+      return pid;
+    };
+    const sh = await start('sh', npm.pid);
+    const server = await start('node', sh);
+    const mask = signalBit('SIGINT');
+    expect(await call('process.caught-signals', { pid: server, mask: -1 })).toMatchObject({
+      ok: false,
+    });
+    expect(await call('process.caught-signals', { pid: server, mask })).toMatchObject({
+      ok: true,
+    });
+    // It ended while its word was on the way.
+    expect(await call('process.caught-signals', { pid: 999_999, mask })).toMatchObject({
+      ok: true,
+    });
+
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    const told = [
+      { kind: 'control:signal', signal: 'SIGINT', pid: npm.pid, dying: true },
+      { kind: 'control:signal', signal: 'SIGINT', pid: sh, dying: true },
+      { kind: 'control:signal', signal: 'SIGINT', pid: server },
+    ];
+    await vi.waitFor(() => expect(controls).toEqual(told));
+    // npm passes the signal on to sh.
+    expect(await call('process.signal', { pid: sh, signal: 'SIGINT' })).toMatchObject({
+      value: 'ok',
+    });
+    expect([npm.signalCode, manager.signal(sh, null)]).toEqual([null, 'ok']);
+
+    await call('process.settle', { pid: server, code: 0, signal: null });
+    await vi.waitFor(() =>
+      expect(controls).toEqual([
+        ...told,
+        { kind: 'control:kill-tree', signal: 'SIGINT', pid: sh, cascade: false },
+      ]),
+    );
+    await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
+    await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('a realm told that a process it hosts is dying tells the process, and signals it no more', async () => {
+    const manager = new ProcessManager();
+    const { handle, controls } = spawnWorker(manager);
+    manager.signalHosted(handle.pid, 'SIGINT', true);
+    expect(manager.signal(handle.pid, 'SIGINT')).toBe('ok');
+    expect(handle.signalCode).toBeNull();
+    await vi.waitFor(() =>
+      expect(controls).toEqual([
+        { kind: 'control:signal', signal: 'SIGINT', pid: handle.pid, dying: true },
+      ]),
+    );
+    expect(manager.signal(handle.pid, 'SIGTERM')).toBe('ok');
+    expect(handle.signalCode).toBe('SIGTERM');
+  });
+
+  it('refuses a malformed dying frame', () => {
+    const frame = { kind: 'control:signal', signal: 'SIGINT', pid: 7, dying: true };
+    expect(decodeIpcFrame(frame)).toEqual(frame);
+    expect(() => decodeIpcFrame({ ...frame, dying: false })).toThrow(TypeError);
+    expect(() => decodeIpcFrame({ kind: 'control:signal', signal: 'SIGINT', dying: true })).toThrow(
+      TypeError,
+    );
   });
 
   it('answers a nested realm, and refuses a malformed request', async () => {
