@@ -295,7 +295,7 @@ export function commandOutputAfterEcho(buffer: string, line: string): string | n
 }
 
 function echoCount(buffer: string, line: string): number {
-  return buffer.replaceAll('\r\n', '\n').split(`${echoOf(line)}\n`).length - 1;
+  return buffer.replaceAll('\r\n', '\n').split(echoOf(line)).length - 1;
 }
 
 /**
