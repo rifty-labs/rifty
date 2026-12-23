@@ -120,7 +120,11 @@ export {
   startTtyMode,
 } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
-export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export {
+  parseBinLauncherTarget,
+  runNodeEntry,
+  type RunNodeEntryOptions,
+} from '../builtins/node-entry.ts';
 // A no-COI realm's program install (ADR-0622): `fetch` is the entry's part.
 export {
   type NodeFetch,

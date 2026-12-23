@@ -1,7 +1,6 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
-import { parseBinLauncherTarget } from '@riftydev/runtime-js/builtins/node-entry';
-import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
+import { parseBinLauncherTarget, resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
 import {
   browserTwinLauncher,
   isBrowserTwinPackage,
