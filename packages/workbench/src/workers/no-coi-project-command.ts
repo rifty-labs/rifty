@@ -17,6 +17,7 @@ import {
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
+  nodeEvalEntryOptions,
   openCommandHttp,
   openCommandStdio,
   runNodeEntry,
@@ -142,7 +143,7 @@ export async function runNoCoiProjectCommand(
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
       riftyProcess.env = { ...ctx.env };
-      riftyProcess.argv = [...argv];
+      riftyProcess.argv = [riftyProcess.execPath, ...argv];
       riftyProcess.execArgv = [...execArgv];
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
@@ -282,7 +283,7 @@ export async function runNoCoiProjectCommand(
             cwd: ctx.cwd,
             bin: entryPath.includes('/node_modules/.bin/'),
           },
-          ['node', entryPath, ...args],
+          [entryPath, ...args],
           [],
           ctx,
         ),
@@ -313,9 +314,6 @@ export async function runNoCoiProjectCommand(
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
-        case 'missing':
-          ctx.stderr.write('node: missing entry file\nUsage: node <file> [args]\n');
-          return 1;
         case 'version':
           ctx.stdout.write(`${riftyProcess.version}\n`);
           return 0;
@@ -330,8 +328,6 @@ export async function runNoCoiProjectCommand(
             'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
           );
           return 1;
-        case 'evalModule':
-          throw new NotImplementedError('workbench.node.eval-module-context');
         case 'evalTypeScript':
           throw new NotImplementedError('runtime-js.node-eval-typescript-context');
         case 'preloadContext':
@@ -340,15 +336,8 @@ export async function runNoCoiProjectCommand(
           throw new NotImplementedError('workbench.node.print-program-context');
         case 'eval':
           return executeNode(
-            {
-              kind: 'eval',
-              vfs: hooks.fs,
-              cwd: ctx.cwd,
-              source: invocation.source,
-              print: invocation.print,
-              explicitCommonJs: invocation.execArgv.includes('--input-type=commonjs'),
-            },
-            ['node', ...invocation.scriptArgs],
+            { ...nodeEvalEntryOptions(invocation), vfs: hooks.fs, cwd: ctx.cwd },
+            invocation.scriptArgs,
             invocation.execArgv,
             ctx,
           );
@@ -356,14 +345,10 @@ export async function runNoCoiProjectCommand(
           if (invocation.execArgv !== undefined) {
             throw new NotImplementedError('workbench.node.preload-context');
           }
-          const entry = resolveNodeEntry(ctx.cwd, invocation.arg);
-          if (!entry.ok) {
-            ctx.stderr.write(entry.message);
-            return 1;
-          }
+          const entryPath = resolveNodeEntry(ctx.cwd, invocation.arg);
           return executeNode(
-            { vfs: hooks.fs, entryPath: entry.path, cwd: ctx.cwd },
-            ['node', entry.path, ...invocation.scriptArgs],
+            { vfs: hooks.fs, entryPath, cwd: ctx.cwd },
+            [entryPath, ...invocation.scriptArgs],
             [],
             ctx,
           );

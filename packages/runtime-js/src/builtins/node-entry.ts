@@ -20,9 +20,12 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
+import {
+  drainProgramEntry,
+  registerNodeEvalDrainLifecycle,
+} from '../internal/event-loop-keepalive.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { forgetUncountedSources } from '../internal/pending-imports.ts';
+import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
 import {
   type ModuleLoader,
@@ -31,6 +34,8 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import { isBrokenEsModule, parsesAsJavaScriptScript } from '../module-loader/node-eval-error.ts';
+import { detectJavaScriptKind } from '../module-loader/resolver-profile.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { type InspectOptions, formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { autoInspectOptions } from './console.ts';
@@ -227,8 +232,15 @@ export interface RunNodeEvalEntryOptions {
   readonly vfs: FsSync;
   readonly cwd: string;
   readonly source: string;
+  /** The program is what `process.stdin` delivers up to its end; `source` is ''. */
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
+  /**
+   * ES module source runs as one: by syntax, or by `--input-type`. Absent (the isolate host):
+   * the source has no ES modules, `import()` included.
+   */
+  readonly esModule?: 'detect' | 'always' | 'never';
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
 }
@@ -249,6 +261,36 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
   return null;
 }
 
+/** Node's `readStdin` (`internal/process/execution`): the program is fd 0 up to its end. */
+function readStdinProgram(): Promise<string> {
+  const { stdin } = globalThis.process;
+  return new PromisePrimordial((resolve, reject) => {
+    let source = '';
+    stdin.setEncoding('utf8');
+    stdin.on('data', (chunk) => {
+      source += chunk;
+    });
+    stdin.once('error', reject);
+    stdin.on('end', () => {
+      stdin.removeListener('error', reject);
+      resolve(source);
+    });
+  });
+}
+
+/**
+ * ADR-0445: Node delivers an entry's failure to `uncaughtException`; a handled one leaves the
+ * loop running. The fatal report prints the loader's error in Node's shape itself, frames
+ * included; the text-built stand-in is for hosts that print `err.stack`.
+ */
+function entryFailed(err: unknown, origin: UncaughtOrigin): void {
+  const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
+  const outcome = dispatchUncaughtException(printed, origin);
+  if (outcome.kind === 'handled') return;
+  if (outcome.kind === 'exited') throw outcome.signal;
+  throw terminateFatalToParent(printed) ?? printed;
+}
+
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   refreshRuntimeJsProcessBuiltin();
@@ -265,11 +307,29 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // `process`, its streams, or their methods. Late eval terminals are runtime
     // work and must not trust guest-mutated globals.
     const terminalProcess = captureNodeEvalTerminalProcess();
-    setFatalEvalSource(opts.source);
-    const preparation = prepareNodeEvalCompiler(opts.source);
+    const source = opts.fromStdin ? await readStdinProgram() : opts.source;
+    const name = opts.fromStdin ? '[stdin]' : '[eval]';
+    // Node's detection for eval source has no CommonJS wrapper: a script that redeclares
+    // `module` or `require` stays one.
+    const detect = opts.esModule === 'detect' && !parsesAsJavaScriptScript(source);
+    if (
+      opts.esModule === 'always' ||
+      (detect && detectJavaScriptKind(undefined, source, true) === 'esm')
+    ) {
+      return runNodeEvalModule(opts, source);
+    }
+    setFatalEvalSource(source);
+    const preparation = prepareNodeEvalCompiler(source);
     const compiler = preparation === undefined ? undefined : await preparation;
+    if (
+      detect &&
+      isBrokenEsModule(source) &&
+      !compiler?.requiresTypeScriptEvalContext(source, parsesAsJavaScriptScript)
+    ) {
+      return runNodeEvalModule(opts, source);
+    }
     setFatalEvalRejection((reason) =>
-      projectNodeEvalError(reason, opts.source, 'unhandled', compiler),
+      projectNodeEvalError(reason, source, 'unhandled', compiler, name),
     );
     let completion: unknown;
     let printCompletion = opts.print;
@@ -279,14 +339,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         cwd: opts.cwd,
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
+        name,
+        imports: opts.esModule !== undefined,
         ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-      }).run(opts.source);
+      }).run(source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
       const outcome = dispatchUncaughtException(error, 'uncaughtException');
       if (outcome.kind === 'exited') throw outcome.signal;
       if (outcome.kind !== 'handled')
-        throw projectNodeEvalError(error, opts.source, 'sync', compiler);
+        throw projectNodeEvalError(error, source, 'sync', compiler, name);
       printCompletion = false;
     }
     const print = printCompletion ? terminalProcess.printer() : undefined;
@@ -304,9 +366,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       projectUnhandled: (reason, origin) =>
         projectNodeEvalError(
           reason,
-          opts.source,
+          source,
           origin === 'uncaught-error' ? 'uncaught' : 'unhandled',
           compiler,
+          name,
         ),
       terminateUnhandled: (reason) => {
         terminalProcess.writeStderr(
@@ -369,16 +432,32 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // on the child stderr instead of rifty's ModuleLoadError name + frames
     // (backlog/runtime-js/node-entry-miss-node-shape). All other throws are
     // re-raised unchanged.
-    // The fatal report prints the loader's error in Node's shape itself, frames
-    // included; the text-built stand-in is for hosts that print `err.stack`.
-    const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
-    // ADR-0445: Node delivers an entry throw to `uncaughtException`; a handled
-    // one leaves the loop running.
-    const outcome = dispatchUncaughtException(printed, origin);
-    if (outcome.kind === 'handled') return;
-    if (outcome.kind === 'exited') throw outcome.signal;
-    throw terminateFatalToParent(printed) ?? printed;
+    entryFailed(err, origin);
   }
+}
+
+/**
+ * ES module source: Node's entry evaluated by its ES module loader, so its loop drains from
+ * launch (ADR-0594: a stalled top-level await ends there); a shared realm waits for it (§7).
+ */
+async function runNodeEvalModule(opts: RunNodeEvalEntryOptions, source: string): Promise<void> {
+  if (opts.print) {
+    const stack = 'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input';
+    const error = new Error('--print cannot be used with ESM input');
+    return entryFailed(
+      Object.assign(error, { stack, code: 'ERR_EVAL_ESM_CANNOT_PRINT' }),
+      'uncaughtException',
+    );
+  }
+  const evaluation = createNodeEvalScriptRunner(opts)
+    .importModule(source)
+    .then(
+      () => {},
+      (error: unknown) => entryFailed(error, 'unhandledRejection'),
+    );
+  await (isSharedRealm()
+    ? evaluation
+    : drainProgramEntry(evaluation, { capMs: Number.POSITIVE_INFINITY }));
 }
 
 /** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */
