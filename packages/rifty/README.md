@@ -180,7 +180,7 @@ without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-cryp
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
-A program's first `node:crypto` key or signature reads `node-crypto.wasm` (0.7 MB gzipped) from
+A program's first `node:crypto` key, signature, cipher or password hash reads `node-crypto.wasm` (0.7 MB gzipped) from
 beside the Worker's files: Vite's and webpack's builds emit it there. Another bundler: serve
 `@riftydev/runtime-js/node-crypto.wasm` there, or set `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in
 the Worker to its URL. The dev servers of Vite 5 and 7 (8 does) do not serve it beside a pre-bundled Worker;

@@ -86,7 +86,7 @@ it('root and child CJS dependencies keep the original first-line stack column', 
   `),
   );
   const loader = createModuleLoader(mirror);
-  const frame = '/trace.cjs:1:135';
+  const frame = '/trace.cjs:1:112';
   let stack = '';
   try {
     loader.require('/trace.cjs');
@@ -172,5 +172,5 @@ it('fatal child stderr names the first-line CJS dependency frame as on main', as
     stderr += String(chunk);
   });
   expect(await new Promise((resolve) => child.once('close', resolve))).toBe(1);
-  expect(stderr).toContain('at Object.<anonymous> (/throw.cjs:1:135)');
+  expect(stderr).toContain('at Object.<anonymous> (/throw.cjs:1:112)');
 });

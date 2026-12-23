@@ -8,8 +8,8 @@ in the package (or the project for `root …`), comparing the exit code and ever
 the script wrote. Node 24.16.0 on Linux x64 vs the Workbench terminal (COI) with the
 live registry. Cases and the Node side: `install-script-cases.mjs`.
 
-37 of 55 answer as Node. Of the 18 others: 9 need a native binary, 2 fail in
-`npm install` before scripts, 7 are rifty gaps. A cell is the exit code and
+37 of 55 answer as Node. Of the 18 others: 10 need a native binary, 2 fail in
+`npm install` before scripts, 6 are rifty gaps. A cell is the exit code and
 the number of files written.
 
 | Case | Script | Node | rifty | Same | Why |
@@ -42,7 +42,7 @@ the number of files written.
 | `tesseract.js@5` | postinstall | 0 | 0 | ✅ |  |
 | `lefthook@2` | postinstall | 0 | 0 | ✅ |  |
 | `gatsby-telemetry@4` | postinstall | 1 | 1 | ✅ | the published version has no such script |
-| `@prisma/engines@6` | postinstall | 0, 2 files | 1 | ❌ | `runtime-js/object-assign-global-nonliteral-load-time-false-positive` |
+| `@prisma/engines@6` | postinstall | 0, 2 files | 0 | ❌ | native: the engines' host, binaries.prisma.sh, sends no CORS header. Measured at `f10d1a644` |
 | `esbuild@0.25` | postinstall | 0, 1 file | 1 | ❌ | native; `npm install` replaces the package, its script does not run |
 | `husky@4` | install, postinstall | 0; 0 | 0; 0 | ✅ |  |
 | `sharp@0.33` | install | 0 | 0 | ✅ |  |
@@ -64,7 +64,7 @@ the number of files written.
 | `yarn@1` | preinstall | 0 | 1 | ❌ | `(…)` in the shell, #1064 |
 | `prisma@6` | preinstall | 0 | 0 | ✅ |  |
 | `prisma@7` | preinstall | 0 | install 1 | ❌ | `npm install` fails before scripts, #1045 |
-| `prisma generate` | postinstall | 0, 11 files | 0, 9 files | ❌ | same item: `prisma -v` fails, so the script skips `generate`. Run by hand without `INIT_CWD`, so Node found no schema either |
+| `prisma generate` | postinstall | 0, 11 files | 0, 9 files | ❌ | `runtime-js/process-binding-public-modules`: `prisma -v` fails, so the script skips `generate`. Run by hand without `INIT_CWD`, so Node found no schema either |
 | `root prepare: husky@9, no .git` | prepare | 0 | 1 | ❌ | `spawnSync('git')`: a shell command, not a program file |
 | `root prepare: husky@9, .git` | prepare | 0 | 1 | ❌ | same |
 | `root prepare: husky install@8, .git` | prepare | 0 | 1 | ❌ | same |
@@ -84,8 +84,8 @@ Same date, npm 11.21.3 from the npm image in the Workbench terminal (COI):
 | `protobufjs@7` | 0 | 0 | same output, same `protobufjs` files |
 | root `postinstall: patch-package` | 0 | 0 | same output, `ms` patched identically |
 | root `prepare: husky`, husky@9 | 0 | 1 | `spawnSync('git')`, as above |
-| `prisma@6` + `@prisma/client@6` | 0 | 1 | the `Object.assign` guard, as above |
-| `bufferutil@4` | 0 | 1 | native. npm puts its own `node-gyp` wrapper in PATH, an sh script that calls `node`: `shell.script.external-command` |
+| `prisma@6` + `@prisma/client@6` | 0 | 0 | at `f10d1a644`: installs, but without the generated client (`prisma` stops on `process.binding`) and without the native engines (CORS) |
+| `bufferutil@4` | 0 | 1 | native. npm puts its own `node-gyp` wrapper in PATH, an sh script that calls `node`: `shell.script.external-command`, a wall of the shell, #1064 and what follows it |
 
 A failed script ends as in npm: `npm error code 1`, `path`, `command failed`,
 the tree rolled back.
