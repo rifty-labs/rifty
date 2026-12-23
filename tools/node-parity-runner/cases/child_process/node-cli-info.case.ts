@@ -9,6 +9,7 @@ export default {
       'project/show.js': 'console.log("ran");',
       'project/pre.js':
         'console.log("preload", process.execArgv.join()); process.on("exit", (code) => console.log("exit", code));',
+      'project/exits.js': 'process.nextTick(() => { console.log("tick"); process.exit(4); });',
       'project/a.env': 'NODE_OPTIONS=--no-deprecation',
     },
   },
@@ -37,6 +38,8 @@ const info = (args, NODE_OPTIONS) => new Promise((resolve) => {
   // Printed by a started process: preloads run first, a failure to start wins.
   await info(['--help', '-r', './pre.js', 'show.js']);
   await info(['--help'], '-r ./pre.js');
+  await info(['-r', './exits.js', '--help']);
+  await info(['--input-type=module-typescript', '--help']);
   await info(['--help', '-e', 'console.log(1)', '-p']);
   await run(['-h', '-r', './nope.js'], { show: (text) => /MODULE_NOT_FOUND/.test(text) });
   await info(['--help'], '--bogus');
@@ -47,5 +50,5 @@ const info = (args, NODE_OPTIONS) => new Promise((resolve) => {
   await info(['--v8-options', '--check', '-e', '1']);
 })();`,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 13,
+  expectedPhysicalWorkers: 15,
 } satisfies ParityCase;

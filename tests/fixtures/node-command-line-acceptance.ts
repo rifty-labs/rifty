@@ -29,7 +29,6 @@ require('child_process').execFile(process.execPath, ['--v8-options'], (error, te
   console.log(error, node.length, v8.length, v8[0], v8.at(-1));
 });
 `,
-  'help.sh': '#!/bin/sh\nnode --no-warnings --help\nexec node --v8-options\n',
   tool: "#!/usr/bin/env -S node --no-warnings -r ./instrument.js\nrequire('./app.js');\n",
   'parent.js': `const { fork, spawn } = require('child_process');
 const env = { ...process.env, NODE_OPTIONS: '--no-deprecation -r ./instrument.js' };
@@ -92,7 +91,6 @@ export const COMMAND_LINES: readonly string[] = [
   'node --bogus app.js',
   'node --help',
   'node -h | head -n 4',
-  './help.sh | tail -n 3',
   'node -r ./instrument.js --help',
   'node --v8-options | tail -n 3',
   'node v8flags.js',

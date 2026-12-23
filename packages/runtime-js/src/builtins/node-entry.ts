@@ -333,8 +333,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const module = options.inputType === 'module';
     const commonJs = opts.explicitCommonJs === true || options.inputType === 'commonjs';
     if (module && !opts.esModule) throw nodeOptionGap('--input-type=module');
+    // Read before the preloads run: nothing they queue comes before the text.
+    const help = options.help && {
+      given: options.help,
+      ...(await import('../node-cli-info/text.ts')),
+    };
     // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-    if (options.inputType?.endsWith('-typescript'))
+    if (help === undefined && options.inputType?.endsWith('-typescript'))
       throw new NotImplementedError('runtime-js.node-eval-typescript-context');
     const runner = createNodeEvalScriptRunner({
       vfs: opts.vfs,
@@ -349,10 +354,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
     }
-    if (options.help !== undefined) {
-      const { helpText } = await import('../node-cli-info/text.ts');
+    if (help !== undefined) {
       const { stdout } = globalThis.process as { stdout?: { columns?: number } };
-      return terminalProcess.printer()(helpText(primordials, options.help, stdout?.columns));
+      return terminalProcess.printer()(help.helpText(primordials, help.given, stdout?.columns));
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
     if (options.check) {

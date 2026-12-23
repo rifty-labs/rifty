@@ -51,7 +51,7 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   const { execArgv, positionals, values, error, gap } = parseNodeCommandLine(args);
   if (error !== null) return { kind: 'usageError', message: error };
   // Node's order, whatever the line's.
-  if (values.has('--run')) throw nodeOptionGap('--run');
+  if (values.get('--run')) throw nodeOptionGap('--run');
   if (values.get('--version') === true) return { kind: 'version' };
   if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
   if (values.get('--v8-options') === true) return { kind: 'v8Options' };
