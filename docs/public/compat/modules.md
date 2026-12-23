@@ -278,6 +278,6 @@ Every realm rifty creates (isolate guest, kernel Node workers incl. worker_threa
 | A getter as `Error.prepareStackTrace` | ❌ | Read once per format (Node twice: creation realm, then main realm); a getter that throws on its second read does not throw |
 | Chromium 108: `Object.getOwnPropertyDescriptor(err, 'stack')` | ❌ | Formats the stack then (V8 10.8; Node and Chromium 148: on the read), so a message set afterwards is missing from the header |
 | `vm` contexts of the no-COI rewrite engine (ADR-0383) | ❌ | Share the host's `Error`: `typeof Error.prepareStackTrace` is `'function'` in a new context and a context's assignment is the host's (Node: `'undefined'`, local) |
-| Source-map branch of the default (`--enable-source-maps`: named on stderr, the program runs; `process.setSourceMapsEnabled`, `module.setSourceMapsSupport`) | ❌ | The default never maps frames; the two functions are absent (`TypeError: … is not a function`), tracked in `backlog/runtime-js/process-module-loader-surface` |
+| Source-map branch of the default (`--enable-source-maps`, `process.setSourceMapsEnabled(true)`: named on stderr once, the program runs, `process.sourceMapsEnabled` tells; `module.setSourceMapsSupport`) | ❌ | The default never maps frames; `module.setSourceMapsSupport` is absent (`TypeError: … is not a function`), tracked in `backlog/runtime-js/process-module-loader-surface` |
 
 - The in-Worker VFS is in-memory only (M4 adds OPFS).

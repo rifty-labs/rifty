@@ -96,8 +96,7 @@ stays the generated file, as rifty does. So the residual is enabled mode, owned
 here: when it lands, read the inline maps of plain JS and
 CommonJS, keep `sources`/`sourceRoot` and name the frame by its source. Today
 `--enable-source-maps` runs the program and says on stderr that traces are not
-mapped (ADR-0632);
-`process.setSourceMapsEnabled` is absent (`TypeError` on call).
+mapped (ADR-0632), and so does `process.setSourceMapsEnabled(true)` (tsx calls it).
 
 EXCLUDE `import.meta.resolve` — owned by `runtime-js/import-meta-resolve-node-results` (Node's absent-file URL, non-`file:` parent errors) and ADR-0449 (parent argument). `file://` import is shipped and covered in `tests/conformance/modules/resolver.test.ts`.
 

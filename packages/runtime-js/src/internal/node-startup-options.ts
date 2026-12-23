@@ -20,6 +20,8 @@ export interface NodeStartupOptions {
   readonly inputType: string | undefined;
   /** `--[no-]strip-types`, `--experimental-transform-types`: what happens to a `.ts`. */
   readonly typeScript: 'strip' | 'transform' | false;
+  /** `--enable-source-maps`: `process.sourceMapsEnabled` at the start. */
+  readonly sourceMaps: boolean;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
   /** What this program was told it runs without. */
@@ -44,6 +46,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
         : values.get('--experimental-transform-types') === true
           ? 'transform'
           : 'strip',
+    sourceMaps: values.get('--enable-source-maps') === true,
     disabledWarnings: list('--disable-warning'),
     toldUndelivered: new Set<string>(),
   });
