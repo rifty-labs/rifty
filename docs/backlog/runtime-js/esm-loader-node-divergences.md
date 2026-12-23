@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/sr
 
 Measured 2026-12-07 on the isolate guest (`sandbox.exec(entry)`) vs `node <entry>` v24.16.0 over the
 same files; each is a pinned row of `packages/isolate-host/tests/esm-files-rows.ts` (owner this item)
-or of `require-esm.test.ts` (hook rows). The loader is shared (`packages/runtime-js/src/module-loader`),
+or of `require-esm.test.ts`. The loader is shared (`packages/runtime-js/src/module-loader`),
 so the browser hosts carry the same code path — by source, not measured there. Compat: modules.md
 "ES module resolution and shapes Node differs on".
 
@@ -32,11 +32,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   resolver (PR #664 review round 1) also threw for entry paths holding `#`/`?` and for
   `import.meta.resolve` (round 2): reverted.
   Per-URL identity: `runtime-js/esm-per-url-module-identity`.
-- a trailing slash: `import('./m.mjs/')` loads `m.mjs` (Node `ERR_UNSUPPORTED_DIR_IMPORT`),
-  `require('./c.js/')` loads `c.js` (Node `MODULE_NOT_FOUND`).
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
-- `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
-  module._compile is not a function` (`require-esm.test.ts` hook rows).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
 
@@ -55,6 +51,7 @@ Loud (throws where Node loads, or Node's error under another text):
   `runtime-js/esm-per-url-module-identity`.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
+- `import('./m.mjs/')`: `MODULE_NOT_FOUND`; Node `ERR_UNSUPPORTED_DIR_IMPORT`.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of
@@ -70,16 +67,12 @@ Loud (throws where Node loads, or Node's error under another text):
 
 - an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
   2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
-  runs the ES module once, `import()` fails `ERR_REQUIRE_CYCLE_MODULE` (a static edge:
-  `ERR_LEXER_ESM_SYNTAX`), a later `require` loads it; Node runs nothing, both fail
+  runs the ES module once, the import fails `ERR_REQUIRE_CYCLE_MODULE`, a later
+  `require` loads it; Node runs nothing, both fail
   `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
 - a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
   loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
   Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
-- a replaced `.js` hook compiles an extensionless ESM-syntax file under `"type": "commonjs"`
-  (`m._compile(transformed, f)`), then `import()` of it (PR #971 review r3): `ERR_LEXER_ESM_SYNTAX`
-  (the namespace lexes the file's own ESM bytes); Node: `default` = the hook's `module.exports`
-  (`Object.keys` `['default', 'module.exports']`). A lexer-transparent file (`await 0;`) matches Node.
 - a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
   file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is
   `ERR_UNKNOWN_FILE_EXTENSION` (Node runs it as CommonJS; reviewer's run, not reproduced here).

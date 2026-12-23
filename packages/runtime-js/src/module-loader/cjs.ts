@@ -17,6 +17,7 @@ import {
   type ModuleRegistry,
   createModuleRecord,
 } from './registry.ts';
+import type { RequireResolve } from './require-resolve.ts';
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 
@@ -102,7 +103,7 @@ export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename
 export type CjsExtensions = Record<string, CjsExtensionHook>;
 
 export type CjsRequire = ((specifier: string) => unknown) & {
-  resolve(specifier: string): string;
+  resolve: RequireResolve;
   cache: Record<string, CjsModule>;
   extensions: CjsExtensions;
   main: CjsModule | undefined;

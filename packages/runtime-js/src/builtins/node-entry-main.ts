@@ -1,6 +1,33 @@
 import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
+import { dispatchUncaughtException, terminateFatal } from './process-lifecycle-events.ts';
+
+const reflectDefinePropertyPrimordial = Reflect.defineProperty;
+
+/** Node Module._load(isMain): `process.mainModule` is a plain own data property. */
+export function publishMainModule(module: object | undefined): void {
+  const process = (globalThis as { process?: object }).process;
+  if (process === undefined) return;
+  reflectDefinePropertyPrimordial(process, 'mainModule', {
+    value: module,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/** Node `runEntryPointWithESMLoader`: an ES module main guest code started; its failure is the process's. */
+export async function runEsmMain(importMain: () => Promise<unknown>): Promise<void> {
+  try {
+    await importMain();
+  } catch (error) {
+    const outcome = dispatchUncaughtException(error, 'unhandledRejection');
+    if (outcome.kind === 'handled') return;
+    // The realm's rejection trap settles the run with the exit signal.
+    throw outcome.kind === 'exited' ? outcome.signal : (terminateFatal(error) ?? error);
+  }
+}
 
 type NodeMainImport = (
   specifier: string,
