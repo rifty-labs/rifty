@@ -553,25 +553,37 @@ function defineServer(): ServerConstructor {
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
-/** Whether the bytes so far are the whole reply by its own head: a client waits for no more. */
-function wholeReply(method: string): (chunk: Uint8Array) => boolean {
+/** Whether the bytes so far are the whole reply by its own framing: a client waits for no more. */
+function wholeReply(method: string): (bytes: Uint8Array) => boolean {
   let text = '';
+  let chunked = false;
+  /** Bytes still due of the body, or of the chunk at hand with its CRLF. */
   let due: number | undefined;
-  return (chunk) => {
-    text += unpooledCopy(chunk).toString('latin1');
+  return (bytes) => {
+    text += unpooledCopy(bytes).toString('latin1');
     if (due === undefined) {
       const end = text.indexOf('\r\n\r\n') + 4;
       if (end < 4) return false;
       const head = text.slice(0, end);
-      const length = /\r\ncontent-length: *(\d+)\r\n/i.exec(head)?.[1];
-      const bodyless = method === 'HEAD' || /^HTTP\/1\.\d (204|304) /.test(head);
-      due = (bodyless ? 0 : Number(length ?? Number.POSITIVE_INFINITY)) + end - text.length;
-    } else due -= chunk.byteLength;
-    text = text.slice(-LAST_CHUNK.length);
-    return due <= 0 || text === LAST_CHUNK;
+      text = text.slice(end);
+      if (method === 'HEAD' || /^HTTP\/1\.\d (204|304)\b/.test(head)) return true;
+      chunked = /\r\ntransfer-encoding:[^\r\n]*\bchunked[ \t]*\r\n/i.test(head);
+      const length = /\r\ncontent-length:[ \t]*(\d+)[ \t]*\r\n/i.exec(head)?.[1];
+      due = chunked ? 0 : Number(length ?? Number.POSITIVE_INFINITY);
+    }
+    for (;;) {
+      const here = Math.min(due, text.length);
+      due -= here;
+      text = text.slice(here);
+      if (!chunked || due > 0) return due === 0;
+      const size = /^([0-9a-f]+)[^\r\n]*\r\n/i.exec(text);
+      if (!size) return false;
+      due = Number.parseInt(size[1] as string, 16) + 2;
+      if (due === 2) return /^[^\r\n]+\r\n(?:[^\r\n]+\r\n)*\r\n/.test(text);
+      text = text.slice(size[0].length);
+    }
   };
 }
-const LAST_CHUNK = '\r\n0\r\n\r\n';
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
 export function framedReply(chunks: Uint8Array[]): Response {

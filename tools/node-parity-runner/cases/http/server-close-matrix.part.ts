@@ -48,7 +48,12 @@ async function runPart(entry: string, { cells, places, node }: Part): Promise<Pa
           else servers.postMessage(message);
         });
       servers.on('message', (message: Message) => {
-        if (message.type === 'open' || message.type === 'leave' || message.type === 'read')
+        if (
+          message.type === 'open' ||
+          message.type === 'leave' ||
+          message.type === 'read' ||
+          message.type === 'drop'
+        )
           (killed.has(message.id) ? toKill : clients).postMessage(message);
         if (message.type === 'kill')
           void toKill.terminate().then(() => servers.postMessage(message));

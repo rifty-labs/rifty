@@ -21,7 +21,7 @@ any option. The port registry has requests, not TCP connections.
    The socket alone ends it, and only it knows whether it lives: `req.destroy()`, `res.destroy()` before the response
    closed, and a client that leaves destroy it; response and request follow from its close. The upload's pump tells it
    the end of the upload, read by the program or not. It holds `close()` and the process until the program gave the
-   whole answer: `end()`, or all its `Content-Length` says. Neither the rest of an upload nor the reader holds them:
+   whole answer: `end()`, or all its `Content-Length` says, where the client's body ends too. Neither the rest of an upload nor the reader holds them:
    Node has a kernel that takes the bytes and a client that closes, the registry neither, and each of them was a hang.
    A reader that takes nothing for 2 s while the program waits for `'drain'` stops holding them too. So `close()` can
    finish before Node's; the answer still goes out. Acceptance: it finishes wherever Node's does and a client gets all

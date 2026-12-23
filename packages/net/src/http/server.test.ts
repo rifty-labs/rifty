@@ -854,3 +854,77 @@ describe('server.close() — waits for the answer, not for its reader', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(PART.length * 16);
   });
 });
+
+describe('a Content-Length reached without end()', () => {
+  it("ends the body, and the client that left with it does not cut the program's end()", async () => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      for (const event of ['finish', 'close']) res.on(event, () => events.push(event));
+      res.setHeader('Content-Length', 5);
+      res.write('whole');
+      setTimeout(() => res.end(), 30);
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const client = new AbortController();
+    const request = new Request(`http://localhost:${port}/`, { signal: client.signal });
+    expect(await (await dispatchToPort(port, request)).text()).toBe('whole');
+    client.abort();
+    await vi.waitFor(() => expect(events).toEqual(['finish', 'close']));
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("does so after 'drain' when the body fills the queue", async () => {
+    const events: string[] = [];
+    const server = createServer((_req, res) => {
+      res.setHeader('Content-Length', 200_000);
+      expect(res.write(new Uint8Array(200_000), () => events.push('written'))).toBe(false);
+      res.on('drain', () => events.push('drain'));
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    expect((await response.arrayBuffer()).byteLength).toBe(200_000);
+    expect(events).toEqual(['drain', 'written']);
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
+describe('a raw reply of net.Server', () => {
+  const reply = async (head: string, ...writes: string[]): Promise<string> => {
+    const server = net.createServer((socket) => {
+      socket.once('data', async () => {
+        for (const bytes of [`HTTP/1.1 ${head}\r\n\r\n${writes[0]}`, ...writes.slice(1)]) {
+          socket.write(bytes);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        if (writes.length > 1) socket.end();
+      });
+    });
+    server.listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    await new Promise((resolve) => server.close(resolve));
+    return response.text();
+  };
+  const chunked = '200 OK\r\nTransfer-Encoding: chunked';
+
+  // It never ends its socket.
+  it.each([
+    ['Content-Length:\t5', '200 OK\r\nContent-Length:\t5', 'whole'],
+    ['Content-Length: 5 and spaces', '200 OK\r\nContent-Length: 5  ', 'whole'],
+    ['chunks', chunked, '5\r\nwhole\r\n0\r\n\r\n'],
+    ['chunks with an extension', chunked, '5;a=b\r\nwhole\r\n0;a=b\r\n\r\n'],
+    ['chunks with trailers', chunked, '5\r\nwhole\r\n0\r\nX-Info: hi\r\n\r\n'],
+    ['204', '204 No Content', ''],
+  ])('is whole by its head: %s', async (_name, head, body) => {
+    expect(await reply(head, body)).toBe(body);
+  });
+
+  // Its first write ends as chunks do.
+  it.each([
+    ['Content-Length', '200 OK\r\nContent-Length: 13', ['abc\r\n0\r\n\r\n', 'xyz']],
+    ['no framing', '200 OK', ['abc\r\n0\r\n\r\n', 'xyz']],
+    ['a chunk', chunked, ['d\r\nabc\r\n0\r\n\r\n', 'xyz\r\n0\r\n\r\n']],
+  ])('is not cut inside its body: %s', async (_name, head, writes) => {
+    expect(await reply(head, ...writes)).toBe(writes.join(''));
+  });
+});

@@ -564,10 +564,10 @@ export function serveCrossRealmPreview(
     }
   };
 
-  return exchanges.answerUntilDrained(channel, (data) => {
+  return exchanges.answerUntilDrained(channel, (data, out) => {
     const frame = data as PreviewPortFrame;
     if (frame.type !== 'request') return undefined;
-    return exchanges.answerClient(channel, frame, (client) => answer(frame, client));
+    return exchanges.answerClient(channel, frame, (client) => answer(frame, client), out);
   });
 }
 

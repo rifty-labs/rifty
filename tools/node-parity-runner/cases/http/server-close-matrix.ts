@@ -39,11 +39,12 @@ export const ANSWERS = [
   'part+destroy',
   'whole+req.destroy',
 ] as const;
-/** A `net.Server`'s: raw bytes on the socket. */
+/** A `net.Server`'s: raw bytes on the socket. `split`: in two writes, the first ends as chunks do. */
 export const RAW_ANSWERS = [
   'none',
   'part-open',
   'length-open',
+  'length-split',
   'chunked-open',
   '204-open',
   'whole',
@@ -155,7 +156,7 @@ export function matrixCells(): Cell[] {
 export interface Outcome {
   /** ms from `server.close()` to its callback; `null`: not within {@link HANGS_MS}. */
   readonly closed: number | null;
-  /** What the client got, until it left; of a big answer how many bytes. */
+  /** What the client got, until it left; how many bytes at its end. */
   readonly client: string;
   /** The program never got the request, or the server's parser failed before the answer ended. */
   readonly disturbed: boolean;

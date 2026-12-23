@@ -25,6 +25,8 @@ export interface ServerExchange {
   readonly signal: AbortSignal;
   /** The answer's head went out. */
   sent(): boolean;
+  /** The client has the whole body, the program has not ended it. */
+  unended(): boolean;
   /** The connection is gone: request aborted, response closed. */
   reset(): void;
   /** Answer in the program's place, if nothing was sent. */
@@ -118,6 +120,8 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     socket.#req = exchange.req;
     const { signal } = exchange;
     const left = (): void => {
+      // It has all it wanted. Node's leaves later than an `end()` that is on its way: that one closes.
+      if (socket.#exchange && exchange.unended()) return;
       // A parked upload observes the reset at its next read or reply.
       if (exchange.req[demand] && socket.#exchange && !exchange.sent())
         exchange.req.once('close', () => socket.destroy());

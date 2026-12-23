@@ -21,10 +21,11 @@ export interface Lib {
 }
 
 export type Message =
-  /** Server → client: the cell's port; it may leave; the cell is over, say what it got. */
+  /** Server → client: the cell's port; it may leave; `close()` finished, say what it got; the cell is over. */
   | { readonly type: 'open'; readonly id: string; readonly port: number }
   | { readonly type: 'leave'; readonly id: string }
   | { readonly type: 'read'; readonly id: string }
+  | { readonly type: 'drop'; readonly id: string }
   /** Client → server: it has all it will get; it has left; it has said. */
   | { readonly type: 'got'; readonly id: string }
   | { readonly type: 'left'; readonly id: string }
@@ -93,7 +94,6 @@ function startClient({ http }: Lib, cell: Cell, port: number, again?: () => void
   };
   const got = gate();
   const done = gate();
-  const big = isBig(cell);
   let bytes = 0;
   const agent = new http.Agent({ keepAlive: cell.keepAlive });
   const method =
@@ -115,7 +115,7 @@ function startClient({ http }: Lib, cell: Cell, port: number, again?: () => void
       setTimeout(() => res.resume(), SLOW_MS);
     });
     res.on('end', () => {
-      note(big ? `end ${bytes}` : 'end');
+      note(`end ${bytes}`);
       got.open();
       done.open();
     });
@@ -165,6 +165,8 @@ interface Served {
 const RAW_204 = 'HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n';
 const RAW_CHUNKED =
   'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nwhole\r\n0\r\n\r\n';
+const RAW_SPLIT =
+  'HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nab\r\n0\r\n\r\n';
 const RAW_HEAD = 'HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n';
 
 function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error) => void): Served {
@@ -202,6 +204,10 @@ function startServer(lib: Lib, cell: Cell, close: () => void, refuse: (e: Error)
       if (cell.answer === 'part-open') raw.write(`${RAW_HEAD}pa`);
       if (cell.answer === 'length-open') raw.write(`${RAW_HEAD}whole`);
       if (cell.answer === 'chunked-open') raw.write(RAW_CHUNKED);
+      if (cell.answer === 'length-split') {
+        raw.write(RAW_SPLIT);
+        setTimeout(() => raw.end('tail'), 20);
+      }
       if (cell.answer === '204-open') raw.write(RAW_204);
       if (cell.answer === 'whole') raw.end(`${RAW_HEAD}whole`);
       if (cell.answer === 'end') raw.end();
@@ -273,6 +279,9 @@ function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, num
   });
   let toKill = cells.filter((cell) => cell.leaver === 'killed-client').length;
 
+  /** Ends what a cell left, once the process's hold was read. */
+  const drops: (() => void)[] = [];
+
   const run = async (cell: Cell): Promise<() => Promise<void>> => {
     let refused: string | undefined;
     let closedIn: number | null = null;
@@ -340,11 +349,19 @@ function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, num
         await inTime(remote.said.passed);
         if (reading(cell)) await inTime(remote.said.passed);
       }
-      served.server.closeAllConnections?.();
-      try {
-        served.socketLeaves();
-      } catch {}
-      client?.drop();
+      const end = (): void => {
+        served.server.closeAllConnections?.();
+        try {
+          served.socketLeaves();
+        } catch {}
+      };
+      // An open connection holds its process: what still holds it after these is of closed servers.
+      if (closedIn === null) end();
+      drops.push(() => {
+        end();
+        client?.drop();
+        if (cell.two) post({ type: 'drop', id: cell.id });
+      });
     };
   };
 
@@ -370,7 +387,10 @@ function runServers(lib: Lib, cells: readonly Cell[], places: Record<string, num
     await Promise.all(results);
     await lib.afterDeath(); // of a client killed while its request was on the way
     await wait(500);
-    post({ type: 'over', held: lib.held(), uncaught: [...uncaught] });
+    const held = lib.held();
+    for (const drop of drops) drop();
+    await wait(500);
+    post({ type: 'over', held, uncaught: [...uncaught] });
   })();
 }
 
@@ -395,12 +415,12 @@ function runClients(lib: Lib, cells: ReadonlyMap<string, Cell>): void {
       clients.get(message.id)?.leave();
       post({ type: 'left', id: message.id });
     }
+    if (message.type === 'drop') clients.get(message.id)?.drop();
     if (message.type === 'read') {
       const client = clients.get(message.id);
       const say = (): void => {
         post({ type: 'client', id: message.id, log: client?.log() ?? '' });
         post({ type: 'said', id: message.id });
-        client?.drop();
       };
       if (client && reading(cells.get(message.id) as Cell)) void inTime(client.done).then(say);
       else say();

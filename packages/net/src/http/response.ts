@@ -62,6 +62,8 @@ export class ServerResponse extends EventEmitter {
   #contentLength: number | undefined;
   /** What of the body its `Content-Length` still promises; without one only `end` ends it. */
   #due = Number.POSITIVE_INFINITY;
+  /** The client has the end of the body. */
+  #ended = false;
   #sent = false;
   #flushed = false;
   #noBody = false;
@@ -121,6 +123,7 @@ export class ServerResponse extends EventEmitter {
       req,
       signal,
       sent: () => res.#sent,
+      unended: () => res.#ended && !res.#noBody && !res.finished,
       reset: () => res.#reset(),
       answer: (response) => res.#resolve(response),
     });
@@ -144,7 +147,7 @@ export class ServerResponse extends EventEmitter {
   }
 
   get writableLength(): number {
-    if (this.#flushed || this.destroyed) return 0;
+    if (this.#ended || this.destroyed) return 0;
     return this.#queueSize - (this.#controller.desiredSize ?? 0);
   }
 
@@ -364,10 +367,18 @@ export class ServerResponse extends EventEmitter {
     this.#give(0);
   }
 
-  /** The program gave `bytes` of the body. */
+  /** The program gave `bytes` of the body; with the last its `Content-Length` says the client has all. */
   #give(bytes: number): void {
     this.#due -= bytes;
-    if (this.#due <= 0 && this.#exchange) ServerSocket.answered(this.#exchange.socket);
+    if (this.#due > 0) return;
+    if (this.#exchange) ServerSocket.answered(this.#exchange.socket);
+    // A closed stream pulls no more: `'drain'` comes first.
+    if (!this.#needDrain) this.#endBody();
+  }
+
+  #endBody(): void {
+    if (!this.#ended) this.#controller.close();
+    this.#ended = true;
   }
 
   /** OutgoingMessage is write-only (`_http_outgoing.js` ServerResponse.pipe). */
@@ -402,7 +413,7 @@ export class ServerResponse extends EventEmitter {
       this.#needDrain = true;
       if (this.#exchange) ServerSocket.blocked(this.#exchange.socket, true);
     }
-    if (bytes.byteLength) this.#controller.enqueue(bytes);
+    if (bytes.byteLength && !this.#ended) this.#controller.enqueue(bytes);
     if (this.#needDrain && this.writableLength === 0) this.#scheduleFlush();
     this.#give(bytes.byteLength);
   }
@@ -421,6 +432,7 @@ export class ServerResponse extends EventEmitter {
       if (this.#exchange) ServerSocket.blocked(this.#exchange.socket, false);
       const finish = this.finished;
       if (finish && !this.#flushed) this.#finishBody();
+      else if (this.#due <= 0) this.#endBody();
       // A drain listener may write the next batch or end the response.
       if (drain) this.emit('drain');
       for (const callback of callbacks) callback(null);
@@ -430,7 +442,7 @@ export class ServerResponse extends EventEmitter {
 
   #finishBody(): void {
     this.#flushed = true;
-    this.#controller.close();
+    this.#endBody();
   }
 
   #writeError(done?: WriteCallback): void {

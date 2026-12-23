@@ -6,11 +6,11 @@ import { onRealmDeath } from './realm-life.ts';
  * Answers every message of `channel` until the returned teardown, idempotent. A port can be given
  * up while a request is answered (`server.close()` in a handler, inside `answer` itself): the
  * channel, and the process, stay until that answer is out. `answer` returns undefined for a
- * message it ignores.
+ * message it ignores; it can end after its answer is out, which it says by `out`.
  */
 export function answerUntilDrained(
   channel: BroadcastChannel,
-  answer: (data: unknown) => Promise<void> | undefined,
+  answer: (data: unknown, out: () => void) => Promise<void> | undefined,
 ): () => void {
   let torn = false;
   let answering = 0;
@@ -19,7 +19,7 @@ export function answerUntilDrained(
     const release = holdLoop();
     answering++;
     try {
-      await answer(event.data);
+      await answer(event.data, release);
     } finally {
       release();
       if (--answering === 0 && torn) channel.close();
@@ -43,13 +43,15 @@ export interface Client {
 }
 
 /**
- * Runs `answer` for one request and hears its client until the request's connection closed. An
- * answer not read to its end (the client left, the bridge refused it) is cancelled.
+ * Runs `answer` for one request and hears its client until the request's connection closed; the
+ * process is held by the answer (`out`) and by the connection itself (ADR-0631). An answer not read
+ * to its end (the client left, the bridge refused it) is cancelled.
  */
 export async function answerClient(
   channel: BroadcastChannel,
   request: { readonly requestId: string; readonly realm?: string },
   answer: (exchange: Client) => Promise<void>,
+  out: () => void,
 ): Promise<void> {
   const client = new AbortController();
   const over = new AbortController();
@@ -78,6 +80,7 @@ export async function answerClient(
   } finally {
     // Rejects for a body that failed: it has ended.
     await response?.body?.cancel().catch(() => {});
+    out();
     await closed;
     over.abort();
     channel.removeEventListener('message', onMessage);

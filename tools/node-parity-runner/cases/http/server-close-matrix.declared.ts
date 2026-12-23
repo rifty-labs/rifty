@@ -27,7 +27,7 @@ export const DECLARED: readonly Declared[] = [
   {
     why: 'a connection another process ends without an answer is a 502 of the bridge',
     applies: (cell, node, rifty) =>
-      cell.two && rifty === '502 data end' && (node === LOST || cell.server === 'net'),
+      cell.two && /^502 data end/.test(rifty) && (node === LOST || cell.server === 'net'),
   },
   {
     why: "a net.Server's raw reply is sent when its socket ends (backlog net/net-framed-reply-framing)",
@@ -35,11 +35,12 @@ export const DECLARED: readonly Declared[] = [
       cell.server === 'net' && cell.answer === 'part-open' && received(rifty) === '',
   },
   {
-    why: 'a client hears the end of an answer by `end()`, not by its Content-Length (backlog net/http-content-length-ends-answer)',
+    why: 'a chunked raw reply keeps its chunk framing (backlog net/net-framed-reply-framing)',
     applies: (cell, node, rifty) =>
-      cell.server === 'http' &&
-      cell.answer.startsWith('length') &&
-      received(node).replace(/ end$/, '') === received(rifty),
+      cell.server === 'net' &&
+      cell.answer === 'chunked-open' &&
+      node.startsWith('200 data end 5') &&
+      rifty.startsWith('200 data end 15'),
   },
   {
     why: 'Node resets a client that still sends to a closed connection, before its answer or after',
