@@ -17,3 +17,5 @@ for (const transport of ['polling', 'websocket']) {
 console.log(await get(4393, '/'));
 await server.close();
 console.log(`closed ${!http.listening}`);
+const closed = performance.now();
+process.on('exit', () => console.log(`exits at once ${performance.now() - closed < 5000}`));

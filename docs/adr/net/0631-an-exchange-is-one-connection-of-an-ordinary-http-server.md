@@ -18,15 +18,20 @@ any option. The port registry has requests, not TCP connections.
 2. An exchange is one connection: `ServerSocket` opens with the request and closes once the reply is out and the
    upload read. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
    `closeAllConnections`, `req.socket.destroy()`, `close()` waiting. No keep-alive: a connection is never idle.
+   Nothing leaves a destroyed one; its error is `'clientError'`. Raw bytes written before a response starts are the
+   reply (that handler's documented use); after it, a raw write throws. `net.Server` and upgraded sockets go through
+   the same `openConnection`.
 3. Options are validated as Node's. Delivered: message classes, `requestTimeout`, `highWaterMark`, `uniqueHeaders`,
    `rejectNonStandardBodyWrites`. Kept and readable, no effect, because the transport owns the matter: keep-alive,
    head parsing and TCP settings. Refused: `optimizeEmptyRequests`, `shouldUpgradeCallback`, `pauseOnConnect`,
    `blockList`. Unknown keys are ignored. The table is `docs/public/compat/http.md`.
 4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a pipe path, `fd` or
    `handle` throws by name — before, a path bound a port nobody asked for.
-5. A server holds the process while referenced or while a connection is open (`portsHoldLoop`). In no-COI a server
-   left listening at the program's end retires the realm.
-6. A request to a port this realm is still claiming (ADR-0186) waits for the claim: in Node `listen()` has bound.
+5. A server holds the process while referenced; an open connection, or a reply on its way to another realm, holds it
+   past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
+   the realm.
+6. A `node:http` request to a port this realm is still claiming (ADR-0186) waits for the claim, a second `listen` on
+   it is refused and `close()` frees it: in Node `listen()` has bound. `fetch` does not wait.
 7. `https.Server` exists for `instanceof` and `extends`; constructing it is the TLS ceiling (ADR-0010).
 
 ## Consequences

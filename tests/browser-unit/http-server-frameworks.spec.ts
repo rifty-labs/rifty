@@ -30,7 +30,14 @@ const EXPECTED = {
     'ExpressAdapter 200 [{"name":"Tom"}] 404 {"message":"no cat","error":"Not Found","statusCode":404}',
     'FastifyAdapter 200 [{"name":"Tom"}] 404 {"message":"no cat","error":"Not Found","statusCode":404}',
   ],
-  'socketio.mjs': ['polling got hi', 'websocket got hi', '200 page', 'closed true'],
+  'shutdown.mjs': ['quit 200 answered /quit', 'slow 200 answered /slow', 'exit, closed true'],
+  'socketio.mjs': [
+    'polling got hi',
+    'websocket got hi',
+    '200 page',
+    'closed true',
+    'exits at once true',
+  ],
   'unref.mjs': ['answered true', 'closed', 'exit'],
 };
 

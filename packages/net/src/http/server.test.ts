@@ -441,6 +441,28 @@ describe('HttpServer — WebSocket upgrade bridge', () => {
     httpServer.close();
   });
 
+  it('counts an upgraded connection and lets a response refuse the upgrade (@fastify/websocket)', async () => {
+    const server = createServer();
+    const heads: unknown[] = [];
+    server.on('upgrade', (req, socket) => {
+      const res = new httpDefault.ServerResponse(req as never);
+      res.assignSocket(socket as never);
+      server.getConnections((_error, count) => heads.push(count));
+      res.on('finish', () => heads.push('finish', res.socket === (socket as unknown)));
+      res.writeHead(404).end('no route');
+    });
+    await listenOn(server, 4118);
+    const ws = new BridgedWebSocket('ws://localhost:4118/none');
+    const { code } = await new Promise<CloseEvent>((resolve) =>
+      ws.addEventListener('close', (event) => resolve(event as CloseEvent), { once: true }),
+    );
+    expect(code).toBe(1006);
+    expect(heads).toEqual([1, 'finish', true]);
+    server.getConnections((_error, count) => heads.push(count));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(heads.at(-1)).toBe(0);
+  });
+
   it('lets the real ws server choose the accepted subprotocol', async () => {
     const { WebSocketServer } = requireFromHere('ws') as {
       WebSocketServer: RealWsServerCtor;

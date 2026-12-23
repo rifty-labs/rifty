@@ -312,7 +312,8 @@ export class IncomingMessage extends Readable {
 
   /** Node's constructor takes the socket (a subclass or an adapter passes its own). */
   constructor(source: IncomingMessageSocket | Request) {
-    super({ objectMode: false });
+    const { readableHighWaterMark: highWaterMark } = (source ?? {}) as Partial<Readable>;
+    super({ objectMode: false, ...(highWaterMark === undefined ? {} : { highWaterMark }) });
     // _http_incoming: suppress speculative read(0) until actual demand.
     this._readableState.readingMore = true;
     this.headers = {};

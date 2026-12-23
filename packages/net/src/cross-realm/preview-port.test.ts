@@ -17,6 +17,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { portsHoldLoop } from '../registry.ts';
 import { channelNameFor } from '../ws/bridge.ts';
 import {
   type CrossRealmPortHandler,
@@ -392,6 +393,35 @@ describe('cross-realm preview port — happy path', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ acceptEncoding: null, xTrace: 'kept' });
+  });
+});
+
+describe('cross-realm preview port — a port given up while a request is answered', () => {
+  it('delivers that reply, holds the process until it is out, answers nothing new', async () => {
+    let reply!: (body: string) => void;
+    let asked = 0;
+    const teardown = serveCrossRealmPreview(5106, async () => {
+      asked++;
+      return new Response(
+        await new Promise<string>((resolve) => {
+          reply = resolve;
+        }),
+      );
+    });
+    cleanup.add(teardown);
+    const client = bridgeCrossRealmPreview(5106, { timeoutMs: 100 });
+    cleanup.add(client.dispose);
+
+    const response = client(new Request('http://preview.local/quit'));
+    await vi.waitFor(() => expect(asked).toBe(1));
+    teardown();
+    expect(portsHoldLoop()).toBe(true);
+    reply('bye');
+    expect(await (await response).text()).toBe('bye');
+    await vi.waitFor(() => expect(portsHoldLoop()).toBe(false));
+
+    expect((await client(new Request('http://preview.local/late'))).status).toBe(502);
+    expect(asked).toBe(1);
   });
 });
 

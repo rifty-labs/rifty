@@ -92,8 +92,21 @@ export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
 }
 
+let holds = 0;
+
+/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
+export function holdLoop(): () => void {
+  let held = true;
+  holds++;
+  return () => {
+    if (held) holds--;
+    held = false;
+  };
+}
+
 /** A listening server holds its process's event loop, unless the program called `unref()` on it. */
 export function portsHoldLoop(): boolean {
+  if (holds > 0) return true;
   for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
   return false;
 }

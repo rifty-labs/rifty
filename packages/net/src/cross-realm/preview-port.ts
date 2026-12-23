@@ -25,6 +25,7 @@ import {
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
+import { answerUntilDrained } from './answer-until-drained.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 
 /**
@@ -280,9 +281,7 @@ export function serveCrossRealmPreview(
   const channel = openHostBroadcastChannel(channelName);
   const streamDrainTimeoutMs = opts.streamDrainTimeoutMs ?? DEFAULT_STREAM_DRAIN_TIMEOUT_MS;
 
-  const onMessage = async (event: MessageEvent): Promise<void> => {
-    const frame = event.data as PreviewPortFrame;
-    if (frame.type !== 'request') return;
+  const answer = async (frame: PreviewPortFrame & { type: 'request' }): Promise<void> => {
     const live = frame.live === true;
     if (
       !live &&
@@ -549,15 +548,10 @@ export function serveCrossRealmPreview(
     }
   };
 
-  channel.addEventListener('message', onMessage as unknown as EventListener);
-
-  let torn = false;
-  return (): void => {
-    if (torn) return;
-    torn = true;
-    channel.removeEventListener('message', onMessage as unknown as EventListener);
-    channel.close();
-  };
+  return answerUntilDrained(channel, (data) => {
+    const frame = data as PreviewPortFrame;
+    return frame.type === 'request' ? answer(frame) : undefined;
+  });
 }
 
 async function drainBodyWithDeadline(

@@ -10,7 +10,16 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { isUint8Array } from '@riftydev/io/internal';
-import { invalidArgType, invalidArgValue, nodeError } from './client-headers.ts';
+import {
+  type OutgoingHeaderValue,
+  OutgoingHeaders,
+  headersSent,
+  invalidArgType,
+  invalidArgValue,
+  nodeError,
+  validateHeader,
+  validateReason,
+} from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
 import {
   type IncomingMessage,
@@ -21,21 +30,13 @@ import {
 } from './request.ts';
 import { ServerSocket } from './server-socket.ts';
 import { STATUS_CODES } from './status-codes.ts';
+import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
-// Kept with their ORIGINAL type (numbers stay numbers for `getHeader`/`getHeaders`
-// parity) until the head is stored. Arrays hold the appended/multi values.
-type HeaderValue = string | number | Array<string | number>;
+type HeaderValue = OutgoingHeaderValue;
 type WriteHeadHeaders = Record<string, HeaderValue> | readonly HeaderValue[];
-
-function headersSentError(action: string): Error {
-  return nodeError(
-    new Error(`Cannot ${action} headers after they are sent to the client`),
-    'ERR_HTTP_HEADERS_SENT',
-  );
-}
 
 export interface ServerResponseOptions {
   readonly highWaterMark?: number | undefined;
@@ -60,8 +61,9 @@ export class ServerResponse extends EventEmitter {
   readonly writableHighWaterMark: number;
   readonly #rejectBody: boolean;
   #uniqueHeaders: ReadonlySet<string> | undefined;
-  /** `null` until a header is set on its own: `writeHead`'s are then not listed, as in Node. */
-  #headers: Record<string, HeaderValue> | null = null;
+  readonly #headers = new OutgoingHeaders();
+  /** Automatic framing the program took out (`_removedContLen`, `_removedTE`). */
+  readonly #removed = new Set<string>();
   #head: ResponseInit | undefined;
   #contentLength: number | undefined;
   #sent = false;
@@ -188,6 +190,29 @@ export class ServerResponse extends EventEmitter {
     this.socket = socket;
   }
 
+  /**
+   * `_http_server.js` `assignSocket`, for a refused upgrade answered as a request
+   * (`@fastify/websocket`): the socket takes the head in place of its handshake.
+   */
+  assignSocket(socket: WebSocketUpgradeSocket): void {
+    if (!(socket instanceof WebSocketUpgradeSocket))
+      throw new NotImplementedError(
+        'http.ServerResponse.assignSocket',
+        'a response is written to its own connection or to an upgrade socket only',
+      );
+    this.socket = socket as never;
+    Object.assign(socket, { _httpMessage: this });
+    this.emit('socket', socket);
+    void this.#response.then((response) => {
+      if (!(response instanceof Error) && !socket.destroyed) socket.write(this._header);
+    });
+  }
+
+  detachSocket(socket: object): void {
+    Object.assign(socket, { _httpMessage: null });
+    this.socket = null;
+  }
+
   /** The connection's idle timeout (`'timeout'` here, on the server and on a request still arriving). */
   setTimeout(msecs: number, callback?: (socket: ServerSocket) => void): this {
     if (callback) this.on('timeout', callback as never);
@@ -197,70 +222,45 @@ export class ServerResponse extends EventEmitter {
   }
 
   setHeader(name: string, value: string | string[] | number): this {
-    if (this._header) throw headersSentError('set');
-    this.#headers ??= {};
-    this.#headers[name.toLowerCase()] = value;
+    this.#headers.set(name, value);
     return this;
   }
 
   /** `_http_outgoing.js` `setHeaders`: a `Headers` or a `Map`; its cookies are set together. */
   setHeaders(headers: Headers | ReadonlyMap<string, string | string[] | number>): this {
-    if (this._header) throw headersSentError('set');
-    if (!(headers instanceof Map) && !(headers instanceof Headers))
-      throw invalidArgType('headers', 'an instance of Headers or Map', headers);
-    const cookies: string[] = [];
-    for (const [name, value] of headers) {
-      if (name === 'set-cookie') cookies.push(...([value].flat() as string[]));
-      else this.setHeader(name, value);
-    }
-    if (cookies.length > 0) this.setHeader('set-cookie', cookies);
+    this.#headers.setAll(headers);
     return this;
   }
 
   getHeader(name: string): HeaderValue | undefined {
-    return this.#headers?.[name.toLowerCase()];
+    return this.#headers.get(name);
   }
 
   removeHeader(name: string): void {
-    if (this._header) throw headersSentError('remove');
-    delete this.#headers?.[name.toLowerCase()];
+    this.#headers.remove(name);
+    this.#removed.add(name.toLowerCase());
   }
 
-  /**
-   * Shallow clone of the outgoing headers as a NULL-prototype object (Node
-   * shape — does not inherit `Object.prototype`), keyed by lowercased name and
-   * preserving each value's original type. Adding/removing keys on the result
-   * does not affect the response; array values (from `appendHeader`) are shared
-   * by reference, exactly as in Node's `getHeaders()`.
-   */
+  /** Null-prototype copy, as in Node; array values are shared by reference. */
   getHeaders(): Record<string, HeaderValue> {
-    return Object.assign(Object.create(null), this.#headers);
+    return this.#headers.toObject();
   }
 
   /** Lowercased outgoing header names, in insertion order. */
   getHeaderNames(): string[] {
-    return Object.keys(this.#headers ?? {});
+    return this.#headers.names();
   }
 
-  /** Case-insensitive presence check for an outgoing header. */
+  getRawHeaderNames(): string[] {
+    return this.#headers.rawNames();
+  }
+
   hasHeader(name: string): boolean {
-    return name.toLowerCase() in (this.#headers ?? {});
+    return this.#headers.has(name);
   }
 
-  /**
-   * Append a value to an outgoing header (Node `appendHeader`). First write of a
-   * name behaves like `setHeader`; a repeat merges into an array, preserving
-   * insertion slot. Throws `ERR_HTTP_HEADERS_SENT` once headers are flushed.
-   */
   appendHeader(name: string, value: string | string[] | number): this {
-    if (this._header) throw headersSentError('append');
-    const key = name.toLowerCase();
-    const existing = this.#headers?.[key];
-    if (!this.#headers || existing === undefined) return this.setHeader(name, value);
-    const merged: Array<string | number> = Array.isArray(existing) ? [...existing] : [existing];
-    if (Array.isArray(value)) merged.push(...value);
-    else merged.push(value);
-    this.#headers[key] = merged;
+    this.#headers.append(name, value);
     return this;
   }
 
@@ -292,7 +292,7 @@ export class ServerResponse extends EventEmitter {
   }
 
   writeHead(status: number, reason?: string | WriteHeadHeaders, headers?: WriteHeadHeaders): this {
-    if (this._header) throw headersSentError('write');
+    if (this._header) throw headersSent('write');
     const code = status | 0;
     if (code < 100 || code > 999)
       throw nodeError(
@@ -304,7 +304,8 @@ export class ServerResponse extends EventEmitter {
     this.statusCode = code;
     const from = headers ?? (typeof reason === 'string' ? undefined : reason);
     const given = headerPairs(from);
-    if (!this.#headers) {
+    if (this.#headers.names().length === 0) {
+      for (const [name, value] of given) validateHeader(name, value);
       this.#storeHead(given);
       return this;
     }
@@ -313,7 +314,7 @@ export class ServerResponse extends EventEmitter {
     if (list) for (const [name] of given) this.removeHeader(name);
     for (const [name, value] of given)
       this[list ? 'appendHeader' : 'setHeader'](name, value as string);
-    this.#storeHead(Object.entries(this.#headers));
+    this.#storeHead(Object.entries(this.getHeaders()));
     return this;
   }
 
@@ -324,6 +325,8 @@ export class ServerResponse extends EventEmitter {
 
   /** `_http_outgoing.js` `_storeHeader` */
   #storeHead(pairs: readonly (readonly [string, HeaderValue])[]): void {
+    const statusText = this.statusMessage ?? '';
+    validateReason(statusText);
     const headers = new Headers();
     for (const [name, value] of pairs) {
       if (!Array.isArray(value)) headers.append(name, String(value));
@@ -335,12 +338,13 @@ export class ServerResponse extends EventEmitter {
     const { statusCode: status } = this;
     this.#noBody ||= status === 204 || status === 205 || status === 304 || status < 200;
     if (!this.#noBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
-      if (this.#contentLength === undefined) headers.set('transfer-encoding', 'chunked');
-      else headers.set('content-length', String(this.#contentLength));
+      if (this.#contentLength !== undefined && !this.#removed.has('content-length'))
+        headers.set('content-length', String(this.#contentLength));
+      else if (!this.#removed.has('transfer-encoding')) headers.set('transfer-encoding', 'chunked');
     }
-    const statusText = this.statusMessage ?? '';
     this.#head = { status, statusText, headers };
     this._header = `HTTP/1.1 ${status} ${statusText}\r\n${[...headers].map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`;
+    this.#headers.sent = true;
   }
 
   flushHeaders(): void {
@@ -348,8 +352,13 @@ export class ServerResponse extends EventEmitter {
     this.#sendHead();
   }
 
+  /** The program destroyed the connection: nothing goes out, `'close'` is on its way. */
+  get #cut(): boolean {
+    return this.#exchange?.socket.destroyed ?? false;
+  }
+
   #sendHead(writeCallback?: WriteCallback): void {
-    if (this.#sent || this.destroyed) return;
+    if (this.#sent || this.destroyed || this.#cut) return;
     if (this.#exchange?.request.signal.aborted) {
       if (writeCallback) deferTick(() => writeCallback(connectionReset()));
       this.#disconnect();
@@ -372,7 +381,7 @@ export class ServerResponse extends EventEmitter {
     if (!prepared) return false;
     const { bytes, done } = prepared;
     this.#sendHead(done);
-    if (this.destroyed) return false;
+    if (this.destroyed || this.#cut) return false;
     if (!bytes) {
       if (done) deferTick(() => done());
       return true;
@@ -488,7 +497,8 @@ export class ServerResponse extends EventEmitter {
       this._implicitHeader();
     }
     if (this.#noBody) {
-      if (this.#rejectBody)
+      // Node sends a 205's body; a fetch Response cannot carry it.
+      if (this.#rejectBody && this.statusCode !== 205)
         throw nodeError(
           new Error('Adding content for this request method or response status is not allowed.'),
           'ERR_HTTP_BODY_NOT_ALLOWED',
@@ -513,7 +523,7 @@ export class ServerResponse extends EventEmitter {
     const { bytes, done } = prepared;
     this.#sendHead();
     this.finished = true;
-    if (this.destroyed) return this;
+    if (this.destroyed || this.#cut) return this;
     if (done) this.once('finish', done as () => void);
     if (bytes && !this.#noBody) this.#enqueue(bytes);
     // Like an uncorked socket that accepted the complete body, finish the
@@ -565,6 +575,7 @@ export class ServerResponse extends EventEmitter {
     if (res.destroyed && !res.#flushed) throw connectionReset();
     const response = await res.#response;
     if (response instanceof Error) throw response;
+    if (res.#sent && res.#cut && !res.#flushed) throw connectionReset();
     return response;
   }
 }

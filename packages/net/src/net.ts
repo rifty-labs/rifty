@@ -24,7 +24,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
-import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { abandonClaim, claimPort, isPortClaimed, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import { invalidArgType, invalidArgValue, nodeError, received } from './http/client-headers.ts';
@@ -44,6 +44,7 @@ import { localServer } from './port-registrations.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
+  holdLoop,
   isPortBound,
   portRegistrationOwner,
   registerPort,
@@ -238,7 +239,7 @@ function closeOnAbort(server: Server, signal: unknown): void {
 function bind(server: Server, requested: number): void {
   const refuse = (): void =>
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
-  if (requested !== 0 && isPortBound(requested)) {
+  if (requested !== 0 && (isPortBound(requested) || isPortClaimed(requested))) {
     deferTick(refuse);
     return;
   }
@@ -250,7 +251,7 @@ function bind(server: Server, requested: number): void {
       handle.port,
       (request) => server[serveRequest](request),
       portRegistrationOwner(server),
-      () => !server._unref || server._connections > 0,
+      () => !server._unref,
     );
     server[portChanged]?.(true);
   };
@@ -273,6 +274,26 @@ function bind(server: Server, requested: number): void {
     open();
     server.emit('listening');
   });
+}
+
+/**
+ * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
+ * server's, which it keeps from `'close'`, and the process's, until the returned `close`.
+ */
+export function openConnection(server: Server, localPort: number): () => void {
+  if (server.maxConnections != null && server._connections >= server.maxConnections) {
+    const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
+    const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
+    server.emit('drop', { ...local, ...remote } as never);
+    throw connResetException('socket hang up');
+  }
+  server._connections++;
+  const release = holdLoop();
+  return () => {
+    release();
+    server._connections--;
+    server._emitCloseIfDrained();
+  };
 }
 
 /** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */
@@ -388,6 +409,7 @@ function defineServer(): ServerConstructor {
       this.once('close', handle ? (cb as () => void) : stopped);
     }
     this._handle = null;
+    if (handle && !handle.bound) abandonClaim(handle.port);
     if (handle?.bound) {
       releasePort(handle.port); // stop answering cross-realm claims (ADR-0186 D4)
       unregisterPort(handle.port);
@@ -422,6 +444,7 @@ function defineServer(): ServerConstructor {
   });
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
+    const closed = openConnection(this, this._handle?.port ?? 0);
     const socket = new HttpFramedSocket(true, this);
     // Resolve from a 'response' event, else synthesise a Response from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
@@ -433,7 +456,6 @@ function defineServer(): ServerConstructor {
       socket.once('finish', settle);
       socket.once('close', settle);
     });
-    this._connections++;
     try {
       this.emit('connection', socket);
       // Feed raw request bytes through the socket for the HTTP server to parse.
@@ -448,8 +470,7 @@ function defineServer(): ServerConstructor {
       peerEOF(socket);
       return Array.isArray(result) ? framedReply(result) : result;
     } finally {
-      this._connections--;
-      this._emitCloseIfDrained();
+      closed();
     }
   };
 
@@ -459,14 +480,15 @@ function defineServer(): ServerConstructor {
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
-function framedReply(chunks: Uint8Array[]): Response {
+export function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
   const text = UTF8_DECODER.decode(all);
   const sep = text.indexOf('\r\n\r\n');
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
   const lines = text.slice(0, sep).split('\r\n');
-  const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
+  const [, code = 200, ...reason] = (lines[0] ?? '').split(' ');
+  const status = Number(code);
   const headers = new Headers();
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':');
@@ -474,7 +496,7 @@ function framedReply(chunks: Uint8Array[]): Response {
     headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
   }
   const body = status === 204 || status === 205 || status === 304 ? null : text.slice(sep + 4);
-  return new Response(body, { status, headers });
+  return new Response(body, { status, statusText: reason.join(' '), headers });
 }
 
 export function createServer(

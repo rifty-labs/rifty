@@ -45,9 +45,9 @@ in-process vs live Node v24.16.0):
 - `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
-26 operations. The HTTP and upgrade sockets extend Duplex. Raw HTTP
-socket writes and end still throw `NotImplementedError` (fetch owns the
-wire). See `net/ws-bridge-close` for upgrade teardown.
+26 operations. The HTTP and upgrade sockets extend Duplex. A raw
+socket write after a response started still throws `NotImplementedError`
+(fetch owns the wire; ADR-0631). See `net/ws-bridge-close` for upgrade teardown.
 
 The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
 - GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.

@@ -3,13 +3,20 @@
  * request and closes once the reply is out and the upload read, so Node's per-connection parts
  * (`'connection'`, the idle timeout, `closeAllConnections`, `server.close()` waiting) act on it.
  */
-import { type EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
+import {
+  Duplex,
+  type EventEmitter,
+  NotImplementedError,
+  deferTick,
+  unpooledCopy,
+} from '@riftydev/io';
+import { framedReply } from '../net.ts';
 import { nodeError } from './client-headers.ts';
-import { HttpSocketStream, responseTick, timerDuration } from './client-socket.ts';
+import { responseTick, timerDuration } from './client-socket.ts';
 import type { IncomingMessage, IncomingMessageSocket } from './request.ts';
 import type { ServerResponse } from './response.ts';
 
-/** How the socket reaches the response it carries (`ServerResponse[bindRequest]`). */
+/** How the socket reaches the response it carries (`ServerResponse.tie`). */
 export interface ServerExchange {
   readonly req: IncomingMessage;
   /** The peer is gone: request aborted, response closed. */
@@ -18,7 +25,7 @@ export interface ServerExchange {
   answer(response: Response): void;
 }
 
-export class ServerSocket extends HttpSocketStream implements IncomingMessageSocket {
+export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly remoteFamily = 'IPv4';
   readonly remotePort = 0;
@@ -30,25 +37,60 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
   /** Unset until `setTimeout`, as in Node. */
   declare timeout?: number;
   readonly #openedAt = performance.now();
+  #expired = false;
+  readonly #raw: Uint8Array[] = [];
   readonly #closed: (socket: ServerSocket) => void;
   #exchange: ServerExchange | undefined;
+  /** Outlives the exchange while its upload still arrives. */
+  #req: IncomingMessage | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(localPort: number, closed: (socket: ServerSocket) => void) {
-    const options = { allowHalfOpen: true, emitClose: false };
+  constructor(localPort: number, highWaterMark: number, closed: (socket: ServerSocket) => void) {
+    const options = { allowHalfOpen: true, emitClose: false, highWaterMark };
     super(options);
     this.localPort = localPort;
     this.#closed = closed;
   }
 
+  override _read(): void {}
+
+  // Before a response starts, bytes are the reply in its place (`'clientError'` handlers); it goes
+  // out when the program ends or destroys the socket.
+  override write(...args: unknown[]): boolean {
+    this.#assertRaw();
+    return Reflect.apply(super.write, this, args);
+  }
+
+  override end(...args: unknown[]): this {
+    if (args[0] != null && typeof args[0] !== 'function') this.#assertRaw();
+    return Reflect.apply(super.end, this, args);
+  }
+
+  #assertRaw(): void {
+    if (this.#exchange && !this._httpMessage?.headersSent) return;
+    throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+  }
+
+  override _write(chunk: Uint8Array, _encoding: string, cb: () => void): void {
+    this.#raw.push(unpooledCopy(chunk));
+    cb();
+  }
+
+  override _final(cb: () => void): void {
+    cb();
+    // A finished response closes the connection itself, once its bytes are out.
+    if (!this._httpMessage?.finished) this.destroy();
+  }
+
   // What the server and the response do with a connection is not on the object the program gets.
   static carry(socket: ServerSocket, exchange: ServerExchange): void {
     socket.#exchange = exchange;
+    socket.#req = exchange.req;
   }
 
   /** The response is closed. An upload still arriving keeps the connection, as Node's keep-alive. */
   static release(socket: ServerSocket): void {
-    const req = socket.#exchange?.req;
+    const req = socket.#req;
     socket.#exchange = undefined;
     socket._httpMessage = null;
     if (req && !req.complete && !req.destroyed) req.once('close', () => socket.destroy());
@@ -59,6 +101,7 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
     clearTimeout(this.#timer);
     const exchange = this.#exchange;
     this.#exchange = undefined;
+    if (this.#raw.length > 0) exchange?.answer(framedReply(this.#raw));
     cb(err);
     const closed = (): void => {
       this.emit('close', !!err);
@@ -92,7 +135,7 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
 
   /** `_http_server.js` `socketOnTimeout`: destroyed unless someone listens. */
   static onIdle(socket: ServerSocket): void {
-    const req = socket.#exchange?.req;
+    const req = socket.#req;
     const heard = [
       req && !req.complete && req.emit('timeout', socket),
       socket._httpMessage?.emit('timeout', socket),
@@ -103,20 +146,33 @@ export class ServerSocket extends HttpSocketStream implements IncomingMessageSoc
 
   /** `requestTimeout` (`checkConnections` → `socketOnError`): the request has not arrived in full. */
   static expire(socket: ServerSocket, requestTimeout: number): void {
-    const req = socket.#exchange?.req;
-    if (!req || req.complete || performance.now() - socket.#openedAt < requestTimeout) return;
-    const err = nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT');
-    if (socket.listenerCount('error') === 0) socket.on('error', () => {});
-    if (socket.server.emit('clientError', err, socket)) return;
-    socket.#exchange?.answer(
-      new Response(null, {
-        status: 408,
-        statusText: 'Request Timeout',
-        headers: { connection: 'close' },
-      }),
-    );
-    socket.destroy(err);
+    const req = socket.#req;
+    if (socket.#expired || !req || req.complete) return;
+    if (performance.now() - socket.#openedAt < requestTimeout) return;
+    socket.#expired = true;
+    socket.#onError(nodeError(new Error('Request timeout'), 'ERR_HTTP_REQUEST_TIMEOUT'));
   }
+
+  /** `_http_server.js` `connectionListenerInternal`: the server hears its connection's errors. */
+  static serve(socket: ServerSocket, server: EventEmitter): void {
+    socket.server = server;
+    socket.on('error', socket.#onError as never);
+    socket.on('timeout', () => ServerSocket.onIdle(socket));
+  }
+
+  /** `_http_server.js` `socketOnError` */
+  readonly #onError = (err: Error & { code?: string }): void => {
+    this.removeListener('error', this.#onError as never);
+    if (this.listenerCount('error') === 0) this.on('error', () => {});
+    if (this.server.emit('clientError', err, this)) return;
+    if (!this.destroyed) {
+      const [status, statusText] =
+        err.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? [408, 'Request Timeout'] : [400, 'Bad Request'];
+      const headers = { connection: 'close' };
+      this.#exchange?.answer(new Response(null, { status, statusText, headers }));
+    }
+    this.destroy(err);
+  };
 
   // The registry has no TCP connection for these to act on, nor one that holds the loop.
   setNoDelay(_enable?: unknown): this {

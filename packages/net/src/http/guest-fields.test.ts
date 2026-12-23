@@ -48,8 +48,6 @@ it('adds no string-named state beside Node’s own names', async () => {
     sendBridgeFrame: () => {},
   });
   const known = new Set(names(node.socket));
-  // `encrypted` is a TLS socket's; the rest is the bridge's side of the socket.
-  expect(names(socket).filter((name) => !known.has(name) && !name.startsWith('_'))).toEqual([
-    'encrypted',
-  ]);
+  // `encrypted` is a TLS socket's.
+  expect(names(socket).filter((name) => !known.has(name))).toEqual(['encrypted']);
 });

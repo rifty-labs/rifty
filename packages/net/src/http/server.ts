@@ -11,6 +11,7 @@
 import {
   Buffer,
   NotImplementedError,
+  deferTick,
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
@@ -18,6 +19,7 @@ import {
   Server as NetServer,
   type ServerOptions,
   inheritServer,
+  openConnection,
   portChanged,
   serveRequest,
 } from '../net.ts';
@@ -68,7 +70,7 @@ function assertBoolean(value: unknown, name: string): void {
 const kMessages = Symbol('messages');
 const kConnections = Symbol('connections');
 const kChecker = Symbol('connectionsChecker');
-const kUpgrades = Symbol('upgrades');
+const kStopUpgrades = Symbol('stopUpgrades');
 
 /** Node's `http.Server`. What each timeout and option does here: `docs/public/compat/http.md`. */
 export interface HttpServer extends NetServer {
@@ -96,7 +98,7 @@ export interface HttpServer extends NetServer {
   };
   [kConnections]: Set<ServerSocket>;
   [kChecker]?: ReturnType<typeof setInterval> | undefined;
-  [kUpgrades]: UpgradeBridge;
+  [kStopUpgrades]?: () => void;
 }
 
 export interface HttpServerConstructor {
@@ -186,7 +188,6 @@ function defineHttpServer(): HttpServerConstructor {
     this.maxHeadersCount = null;
     this.maxRequestsPerSocket = 0;
     this[kConnections] = new Set();
-    this[kUpgrades] = new UpgradeBridge(this);
     return undefined;
   }
   inheritServer(Server, NetServer);
@@ -211,8 +212,8 @@ function defineHttpServer(): HttpServerConstructor {
   };
 
   proto[portChanged] = function portOpened(open) {
-    if (open) this[kUpgrades].open((this._handle as { port: number }).port);
-    else this[kUpgrades].close();
+    if (open) this[kStopUpgrades] = serveUpgrades(this, (this._handle as { port: number }).port);
+    else this[kStopUpgrades]?.();
   };
 
   proto[serveRequest] = function serveHttp(request) {
@@ -223,22 +224,15 @@ function defineHttpServer(): HttpServerConstructor {
         headers: { 'content-type': 'text/plain' },
       });
     }
-    const socket = new ServerSocket(this._handle?.port ?? 0, (closed) => {
-      this[kConnections].delete(closed);
-      this._connections--;
-      this._emitCloseIfDrained();
+    const port = this._handle?.port ?? 0;
+    const closed = openConnection(this, port);
+    const socket = new ServerSocket(port, this.highWaterMark, () => {
+      this[kConnections].delete(socket);
+      closed();
     });
-    if (this.maxConnections != null && this._connections >= this.maxConnections) {
-      const { localAddress, localPort, remoteAddress, remoteFamily, remotePort } = socket;
-      const local = { localAddress, localPort, localFamily: remoteFamily };
-      this.emit('drop', { ...local, remoteAddress, remotePort, remoteFamily });
-      throw connectionReset();
-    }
-    this._connections++;
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
-    socket.server = this;
-    socket.on('timeout', () => ServerSocket.onIdle(socket));
+    ServerSocket.serve(socket, this);
     if (this.timeout) socket.setTimeout(this.timeout);
     this.emit('connection', socket);
     if (socket.destroyed) throw connectionReset();
@@ -253,8 +247,10 @@ function defineHttpServer(): HttpServerConstructor {
     try {
       this.emit('request', req, res);
     } catch (err) {
-      ServerSocket.release(socket);
-      throw err;
+      // Node's parser callback: the program's `uncaughtException`, the exchange stays open.
+      deferTick(() => {
+        throw err;
+      });
     }
     return ServerResponse.toResponse(res);
   };
@@ -264,61 +260,48 @@ function defineHttpServer(): HttpServerConstructor {
 
 export const HttpServer: HttpServerConstructor = /* @__PURE__ */ defineHttpServer();
 
-/** WebSocket opens for the server's port, over the per-port BroadcastChannel (ADR-0189). */
-class UpgradeBridge {
-  private channel: BroadcastChannel | null = null;
-  private readonly sockets: Map<string, WebSocketUpgradeSocket> = new Map();
-
-  constructor(private readonly server: HttpServer) {}
-
-  open(port: number): void {
-    if (typeof BroadcastChannel === 'undefined') return;
-    this.channel = openHostBroadcastChannel(portChannelNameForPort(port));
-    this.channel.addEventListener('message', this.onMessage);
-  }
-
-  close(): void {
-    for (const socket of this.sockets.values()) socket.destroy();
-    this.sockets.clear();
-    this.channel?.removeEventListener('message', this.onMessage);
-    this.channel?.close();
-    this.channel = null;
-  }
-
-  private onMessage = (event: MessageEvent): void => {
-    const frame = event.data as WebSocketBridgeFrame;
-    const { channel } = this;
-    if (!channel || channel !== event.currentTarget) return;
-    if (frame.type === 'open') {
-      this.accept(channel, frame);
-      return;
-    }
-    const socket = this.sockets.get(frame.cid);
-    if (!socket) return;
-    if (frame.type === 'msg' && frame.data !== undefined) {
-      socket._receiveBridgeMessage(frame.data, frame.opcode);
-      return;
-    }
-    if (frame.type === 'close' && frame.from === 'client') {
-      socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
-    }
+/**
+ * WebSocket opens for the server's port, over the per-port BroadcastChannel (ADR-0189). The
+ * returned stop refuses new ones; an upgraded socket is the program's and outlives `close()`.
+ */
+function serveUpgrades(server: HttpServer, port: number): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const channel = openHostBroadcastChannel(portChannelNameForPort(port));
+  const sockets = new Map<string, WebSocketUpgradeSocket>();
+  let stopped = false;
+  const closeIfDrained = (): void => {
+    if (stopped && sockets.size === 0) channel.close();
   };
 
-  private accept(channel: BroadcastChannel, frame: WebSocketBridgeFrame): void {
-    const { server } = this;
+  channel.addEventListener('message', (event: MessageEvent): void => {
+    const frame = event.data as WebSocketBridgeFrame;
+    const socket = sockets.get(frame.cid);
+    if (frame.type === 'open') {
+      if (!stopped) accept(frame);
+    } else if (!socket) return;
+    else if (frame.type === 'msg' && frame.data !== undefined)
+      WebSocketUpgradeSocket.receive(socket, frame.data, frame.opcode);
+    else if (frame.type === 'close' && frame.from === 'client')
+      WebSocketUpgradeSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
+  });
+
+  const accept = (frame: WebSocketBridgeFrame): void => {
     if (server.listenerCount('upgrade') === 0) return;
     if (frame.url === undefined) return;
+    const { cid } = frame;
+    const refuse = (reason: string): void =>
+      channel.postMessage({
+        type: 'close',
+        cid,
+        code: 1006,
+        reason,
+        from: 'server',
+      } satisfies WebSocketBridgeFrame);
     let url: URL;
     try {
       url = new URL(frame.url);
     } catch {
-      channel.postMessage({
-        type: 'close',
-        cid: frame.cid,
-        code: 1006,
-        reason: 'invalid websocket url',
-        from: 'server',
-      } satisfies WebSocketBridgeFrame);
+      refuse('invalid websocket url');
       return;
     }
     // Port channel owns remapped guest intent; consumer validates path/protocols (ADR-0189).
@@ -327,16 +310,27 @@ class UpgradeBridge {
     }
     const key = isValidWebSocketKey(frame.key) ? frame.key : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
+    let closed: () => void;
+    try {
+      closed = openConnection(server, port);
+    } catch {
+      refuse('socket hang up');
+      return;
+    }
     const socket = new WebSocketUpgradeSocket({
-      cid: frame.cid,
+      cid,
       url: frame.url,
       protocols,
       encrypted: url.protocol === 'wss:',
+      key,
       sendBridgeFrame: (reply) => channel.postMessage(reply),
     });
-    socket._setRequestKey(key);
-    this.sockets.set(frame.cid, socket);
-    socket.once('close', () => this.sockets.delete(frame.cid));
+    sockets.set(cid, socket);
+    socket.once('close', () => {
+      sockets.delete(cid);
+      closed();
+      closeIfDrained();
+    });
     const req = new server[kMessages].IncomingMessage(socket);
     req[receive]({
       method: 'GET',
@@ -351,7 +345,12 @@ class UpgradeBridge {
       upgrade: true,
     });
     server.emit('upgrade', req, socket, Buffer.alloc(0));
-  }
+  };
+
+  return () => {
+    stopped = true;
+    closeIfDrained();
+  };
 }
 
 export function createServer(
@@ -486,7 +485,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       return;
     }
     if (frame.type === 'msg' && opened && frame.data !== undefined) {
-      socket._receiveBridgeMessage(frame.data, frame.opcode);
+      WebSocketClientSocket.receive(socket, frame.data, frame.opcode);
       return;
     }
     if (frame.type === 'close' && frame.from === 'server') {
@@ -495,7 +494,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
         opts.onFailure(new Error(frame.reason || 'websocket upgrade rejected'));
         return;
       }
-      socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
+      WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
       cleanup();
     }
   };
@@ -606,7 +605,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
   const onMessage = (event: MessageEvent): void => {
     if (opts.isAborted()) return;
     void normaliseNativeWebSocketMessage(event.data).then(
-      (data) => socket._receiveBridgeMessage(data),
+      (data) => WebSocketClientSocket.receive(socket, data),
       (err) => socket.destroy(err as Error),
     );
   };
@@ -616,7 +615,7 @@ export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
       onError();
       return;
     }
-    socket._receiveBridgeClose(event.code, event.reason);
+    WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
     cleanup();
   };
 
