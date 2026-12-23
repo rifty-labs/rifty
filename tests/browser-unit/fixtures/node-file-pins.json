@@ -630,7 +630,11 @@
       "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
       "exitCode": 1
     },
-    "throw-line-one-hook-named": "node",
+    "throw-line-one-hook-named": {
+      "stdout": "",
+      "stderr": "Error: line one\n    at fail (<root>/main.js:1:170)\n    at Object.<anonymous> (<root>/main.js:1:195)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
@@ -1437,7 +1441,11 @@
       "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:120)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
       "exitCode": 1
     },
-    "throw-line-one-hook-named": "node",
+    "throw-line-one-hook-named": {
+      "stdout": "",
+      "stderr": "Error: line one\n    at fail (<root>/main.js:1:170)\n    at Object.<anonymous> (<root>/main.js:1:195)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
     "throw-node-error": {
       "stdout": "",
       "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:121)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object._compile (<runtime>/packages/runtime-js/src/module-loader/module-binding.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
@@ -2141,7 +2149,11 @@
       "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at [eval]:1:256\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
-    "throw-line-one-hook-named": "node",
+    "throw-line-one-hook-named": {
+      "stdout": "",
+      "stderr": "Error: line one\n    at fail (<root>/main.js:1:65)\n    at Object.<anonymous> (<root>/main.js:1:90)\n    at [eval]:1:290\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
     "throw-node-error": "node",
     "stack-callsite-shape": "node",
     "stack-hook-after-offset-script": {

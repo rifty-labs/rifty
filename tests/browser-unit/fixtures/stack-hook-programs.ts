@@ -356,11 +356,11 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
-    // The hook's name brings the accessor, the `await` a column shift: line 1 is corrected once.
+    // The assignment brings the accessor, the `await` a column shift: line 1 is corrected once.
     name: 'throw-line-one-hook-named',
     files: {
       'main.js':
-        "const later = async () => { await 0; }; function fail() { throw new Error('line one'); } fail(); // prepareStackTrace\n",
+        "const later = async () => { await 0; }; function fail() { throw new Error('line one'); } fail(); // prepareStackTrace =\n",
     },
     argv: ['main.js'],
   },
