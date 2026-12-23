@@ -68,9 +68,17 @@ function preparationFailed(job: EsmJob, deps: EsmLoaderDeps, error: unknown): vo
 }
 
 /** Starts the module's own preparation; its outcome lands on `preparedPromise`. */
-function startPreparation(job: EsmJob, deps: EsmLoaderDeps): void {
+function startPreparation(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
+  const onResolved = deps.hooks?.active
+    ? (dependency: ResolvedModule) => {
+        if (dependency.kind !== 'esm' || graph.jobs.has(moduleKey(dependency))) return undefined;
+        const child = joinDependencyJob(dependency, deps, graph);
+        gatherClosure(child, deps, graph);
+        return child.preparationError;
+      }
+    : undefined;
   try {
-    preparationSucceeded(job, deps, finishPreparation(job.resolved, deps, 'async'));
+    preparationSucceeded(job, deps, finishPreparation(job.resolved, deps, 'async', onResolved));
   } catch (error) {
     preparationFailed(job, deps, error);
   }
@@ -82,7 +90,7 @@ function startPreparation(job: EsmJob, deps: EsmLoaderDeps): void {
  */
 function gatherClosure(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
   if (graph.owned.has(job) && !job.preparationSettled && job.phase === 'preparing') {
-    startPreparation(job, deps);
+    startPreparation(job, deps, graph);
   }
   const gather = (): void => gatherDependencies(job, deps, graph);
   if (job.preparationSettled) {
@@ -154,8 +162,28 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
   if (job.phase === 'loaded' || job.phase === 'errored' || job.prepared) return;
   if (graph.visiting.has(job)) return;
   graph.visiting.add(job);
+  const prepareDependency = (dependency: ResolvedModule): undefined => {
+    if (dependency.kind !== 'esm') return;
+    const found = getOrCreateDependencyJob(dependency, deps, 'sync');
+    if (found.job.phase === 'preparing' && found.job.mode === 'async') {
+      throw requireRaceError(found.job.resolved.id);
+    }
+    if (found.job.phase === 'evaluating') {
+      throw found.job.mode === 'async'
+        ? requireRaceError(found.job.resolved.id)
+        : requireCycleError(found.job.resolved.id);
+    }
+    if (found.created) graph.owned.add(found.job);
+    if (graph.owned.has(found.job)) prepareSyncGraph(found.job, deps, graph);
+  };
+  const hooked = deps.hooks?.active;
   try {
-    const prepared = finishPreparation(job.resolved, deps, 'sync');
+    const prepared = finishPreparation(
+      job.resolved,
+      deps,
+      'sync',
+      hooked ? prepareDependency : undefined,
+    );
     job.prepared = prepared;
     if (!prepared.unresolved) {
       predeclareLinkedExports(job);
@@ -163,19 +191,8 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
       job.phase = 'prepared';
       settlePreparationSuccess(job);
     }
-    for (const dependency of prepared.dependencies) {
-      if (dependency.resolved.kind !== 'esm') continue;
-      const found = getOrCreateDependencyJob(dependency.resolved, deps, 'sync');
-      if (found.job.phase === 'preparing' && found.job.mode === 'async') {
-        throw requireRaceError(found.job.resolved.id);
-      }
-      if (found.job.phase === 'evaluating') {
-        throw found.job.mode === 'async'
-          ? requireRaceError(found.job.resolved.id)
-          : requireCycleError(found.job.resolved.id);
-      }
-      if (found.created) graph.owned.add(found.job);
-      if (graph.owned.has(found.job)) prepareSyncGraph(found.job, deps, graph);
+    if (!hooked) {
+      for (const dependency of prepared.dependencies) prepareDependency(dependency.resolved);
     }
     if (prepared.unresolved) throw prepared.unresolved.error;
   } finally {
@@ -257,7 +274,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
   observeAsyncJob(graph, root);
   let crossedAsyncBoundary = false;
   try {
-    if (own) startPreparation(root, deps);
+    if (own) startPreparation(root, deps, graph);
     gatherClosure(root, deps, graph);
     let failure = firstPreparationFailure(root, graph, new Set());
     if (failure instanceof Promise) {

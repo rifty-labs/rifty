@@ -53,13 +53,19 @@ export type ModuleRoute = 'import' | 'require' | 'main';
 // not a parity regression. opencode imports `.txt`/`.sql`/`.md`/`.prompt`.
 const TEXT_EXTENSIONS = ['.txt', '.sql', '.md', '.prompt'] as const;
 
+export const isTextFile = (path: string): boolean =>
+  TEXT_EXTENSIONS.some((extension) => path.endsWith(extension));
+
 export interface ResolvedModule {
   readonly id: string;
   readonly kind: ModuleKind;
   readonly source: string;
   /** Query and hash the module was imported with: its URL has them, its path does not. */
   readonly suffix?: string;
-  /** The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`). */
+  /**
+   * The module's own URL when that is not its path's file URL (`node -e`'s `[eval1]`); equal to `id`
+   * for a module that is no file (`virtual:x` of a hook).
+   */
   readonly url?: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
   readonly packageRoot: string | null;
@@ -72,6 +78,11 @@ export interface ResolvedModule {
   readonly besideImport?: boolean;
   /** The nearest package's `type`. */
   readonly packageType?: string | undefined;
+  /**
+   * Set on a module `import` loaded under hooks; true for CommonJS text a load hook gave in the
+   * file's place: its `require` is `import`'s.
+   */
+  readonly hooked?: boolean;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
   readonly typescript?: boolean;
 }

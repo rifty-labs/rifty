@@ -15,6 +15,7 @@ import { type ExportsField, resolveExports, resolveImports } from './package-map
 import {
   type ModuleKind,
   type ModuleRoute,
+  type PackageScopeRecord,
   type ResolvedModule,
   readResolvedModule,
 } from './resolved-module-read.ts';
@@ -23,6 +24,7 @@ import {
   IMPORT_RESOLUTION,
   REQUIRE_EXTENSIONS,
   TSCONFIG_RESOLUTION,
+  conditionsImposed,
   requireResolutionOrder,
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
@@ -96,7 +98,11 @@ export type ResolvedPath =
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
-  readResolved(filePath: string): ResolvedModule;
+  readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
+  scopeOf(filePath: string): PackageScopeRecord | null;
+  readonly hasTwins: boolean;
+  /** What `require` has resolved: `<directory>\0<request>` and the file. */
+  requiredFrom(): [string, string][];
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -244,7 +250,8 @@ export function createResolver(
     // a miss leaves the memo untouched so a later-created file resolves, and
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
-    const cached = opts.lookup ? undefined : resolveCache.get(resolveKey);
+    const memo = !opts.lookup && !conditionsImposed();
+    const cached = memo ? resolveCache.get(resolveKey) : undefined;
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const entry =
@@ -265,7 +272,7 @@ export function createResolver(
         : requireNotFound(specifier, opts.fromFile, entry);
     }
     // A cache-busting query is new on every import: no memo to grow.
-    if (!opts.lookup && target.suffix === '') resolveCache.set(resolveKey, target.path);
+    if (memo && target.suffix === '') resolveCache.set(resolveKey, target.path);
     return fileTarget(target.path, opts.esm, target.suffix);
   };
   return {
@@ -282,6 +289,10 @@ export function createResolver(
     }),
     resolvePath,
     readResolved: finish,
+    scopeOf: findScope,
+    hasTwins: twinHook !== undefined,
+    requiredFrom: () =>
+      [...resolveCache].flatMap(([key, file]) => (key[0] === '0' ? [[key.slice(2), file]] : [])),
     resolve(specifier, opts) {
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {
