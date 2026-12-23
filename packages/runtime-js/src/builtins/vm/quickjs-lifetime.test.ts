@@ -11,7 +11,7 @@
  */
 
 import type { QuickJSContext } from 'quickjs-emscripten-core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
@@ -435,6 +435,39 @@ it('a getter that makes a new object on each read ends the copy, and the context
     expect(quickjsEngine.runInContext('made.v', context)).toBe(1);
   } finally {
     quickjsEngine.disposeContext(context);
+  }
+});
+
+it('a copy that fails on every run keeps its seeds for the next, not a new set each time', () => {
+  const tree: Record<string, unknown> = { item: { v: 1 }, after: { v: 2 } };
+  tree.self = tree;
+  let fail = true;
+  Object.defineProperty(tree, 'bad', {
+    enumerable: true,
+    get() {
+      if (fail) throw new Error('read');
+      return 3;
+    },
+    set() {},
+  });
+  const context = { tree };
+  const ctx = freshContext();
+  const membrane = new Membrane(ctx, membraneHost);
+  const tracked = vi.spyOn(membrane.lifetime, 'trackInfra');
+  try {
+    expect(() => membrane.reseedContext(context)).toThrow('read');
+    tracked.mockClear();
+    for (let i = 0; i < 5; i++) expect(() => membrane.reseedContext(context)).toThrow('read');
+    expect(tracked).not.toHaveBeenCalled();
+    fail = false;
+    membrane.reseedContext(context);
+    const read = ctx.unwrapResult(
+      ctx.evalCode('[tree.item.v, tree.after.v, tree.bad, tree.self === tree].join()'),
+    );
+    expect(ctx.getString(read)).toBe('1,2,3,true');
+    read.dispose();
+  } finally {
+    membrane.lifetime.markPending();
   }
 });
 

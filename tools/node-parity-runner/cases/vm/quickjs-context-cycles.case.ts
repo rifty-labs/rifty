@@ -33,6 +33,15 @@ show('again', () => { const w = windowed({ a: 1 }); run(w, 'b = 2'); return [ctx
 show('in another', () => { const a = {}; a.me = a; ctx(a); const b = { a }; b.b = b; ctx(b); return [run(b, 'a.me === a'), run(a, 'q = 1; me.q'), a.me === a, b.a === a]; });
 show('throw', () => { const w = windowed(); try { run(w, 'window.p = 1; throw new Error("x")'); } catch (e) { return [e.message, w.p, w.window === w]; } });
 show('new context', () => { const w = { v: 1 }; w.w = w; return [vm.runInNewContext('w.w.v + 1; w.n = 2', w), w.n]; });
+show('argument', () => { const w = windowed(); w.f = () => w; return [run(w, '(x) => x')(w) === w, run(w, 'f() === globalThis')]; });
+// The copy in and the copy back visit an object's keys in order, a child whole before its parent's next key.
+show('getter order', () => { let i = 0; const f = () => ({ get n() { return ++i; }, set n(v) {} }); return run(ctx({ a: [f(), f()] }), '[a[0].n, a[1].n].join()'); });
+show('getter calls the context', () => { const w = windowed(); const sum = run(w, '(a) => a.length'); w.cart = { items: [1, 2, 3], get n() { return sum(this.items); }, set n(v) {} }; return run(w, 'cart.n'); });
+show('getter runs the context', () => { const w = windowed(); w.t = { a: { v: 4 }, get x() { delete this.x; return run(w, 't.a.v'); } }; return run(w, 't.x'); });
+show('setter order', () => { const log = []; const o = { k: {} }; for (const [on, n] of [[o.k, 'b'], [o, 'c']]) { let v = 0; Object.defineProperty(on, n, { get: () => v, set: (x) => { log.push(n); v = x; }, enumerable: true }); } run(ctx({ o }), 'o.k.b = 2; o.c = 2'); return log; });
+show('setter reads the change', () => { const cur = { x: 0 }; const p = { x: 0 }; const s = { len: 0, get pos() { return cur; }, set pos(v) { this.len = v.x; } }; run(ctx({ s, p }), 'p.x = 3; s.pos = p'); return s.len; });
+show('built-in replaced', () => { const w = windowed({ JSON, Math: 1 }); run(w, 'JSON = { parse: () => 3 }; Math = 5'); return run(w, '[JSON.parse(), Math].join()'); });
+show('disposer', () => { const w = {}; const o = { w, n: 0, [Symbol.dispose]() { this.n++; } }; w.o = o; ctx(w); run(w, 'o.n = 4; o[Symbol.dispose]()'); return [o.w === w, o.n]; });
 show('script', () => { const w = windowed(); return [new vm.Script('window.s = 1; s').runInContext(w), w.s]; });
 `,
 } satisfies ParityCase;

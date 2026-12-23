@@ -190,10 +190,12 @@ happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
 - ❌ An accessor in a context object, or in an object it holds, is read once before the run and its value
   assigned back after it: without a setter the run ends in `TypeError`
   (`backlog/runtime-js/vm-context-accessors-read-once`). A getter that returns a new object with such a
-  getter on every read is a `RangeError`, as is data more than 100,000 links deep.
+  getter on every read is a `RangeError`, as is data more than 50,000 links deep.
 - ❌ Only own enumerable string keys cross. A context object's inherited, non-enumerable or
   symbol-keyed members are no globals, and `this.Array = globalThis.Array` in a context does not reach
-  the object, so a happy-dom `Window` has no `window.Array` or `window.eval`
+  the object, so a happy-dom `Window` has no `window.Array` or `window.eval`. The same holds for objects
+  it holds: a class instance has no methods there, so `document.createElement` in the context of a
+  happy-dom window is not a function
   (`backlog/runtime-js/vm-context-own-enumerable-keys-only`).
 - A context object reachable from a value it holds (`w.a.up = w`, a closure over `w`) is not collected
   before the process ends.

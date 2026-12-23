@@ -24,6 +24,9 @@ class P { m() {} } const p = new P(); vm.createContext(p);
 vm.runInContext('typeof m', p);    // Node 'function' · rifty 'undefined'
 ```
 
+The same for objects the context object holds: `document.createElement('p')` run in the context of a
+happy-dom window is `TypeError: not a function`.
+
 happy-dom 21.0.4 fills its window with the first form (`VMGlobalPropertyScript.js`): its built-in constructors and functions.
 
 Why: the engine copies `Object.keys` in and the global's enumerable keys out. An assignment of a

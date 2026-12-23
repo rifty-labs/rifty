@@ -180,13 +180,7 @@ const WELL_KNOWN_SYMBOL_NAMES = [
 ] as const;
 
 /** Links a copied object may be away from its root. No program's data; Node has no limit. */
-const MAX_SEED_DEPTH = 100_000;
-
-interface UnfilledSeed {
-  readonly seed: QuickJSHandle;
-  readonly value: object;
-  readonly depth: number;
-}
+const MAX_SEED_DEPTH = 50_000;
 
 const DISPOSAL_KEYS = [
   ['dispose', 'SymbolDispose'],
@@ -200,7 +194,10 @@ type InboundSeed = {
   pendingRefresh?: boolean;
   dispose?: unknown;
   asyncDispose?: unknown;
+  /** Its copy threw half way: the next one fills it again. */
+  partial?: boolean;
 };
+type UnfilledSeed = { entry: InboundSeed; value: object };
 
 export class Membrane {
   readonly #ctx: QuickJSContext;
@@ -307,10 +304,8 @@ export class Membrane {
   #boundary: { keys?: readonly string[]; receivers?: readonly object[] } = {};
   /** The context object; weak, for its collection tears this membrane down. */
   readonly #contexts = new WeakSet<object>();
-  /** Seeds whose properties are still to be copied: a cycle or a long chain costs no stack. */
-  #unfilled: UnfilledSeed[] | undefined;
-  /** Links from the first seed of this copy to the one being filled. */
-  #depth = 0;
+  /** While `#fillSeed` marshals one property: the new seed it met, for it to fill next. */
+  #met: { seed?: UnfilledSeed } | undefined;
 
   constructor(ctx: QuickJSContext, host: MembraneHost) {
     this.#ctx = ctx;
@@ -454,8 +449,6 @@ export class Membrane {
         return ctx.newBigInt(value);
       case 'object': {
         if (value === null) return ctx.null;
-        // Node reads the sandbox off itself as the context's global (`window === globalThis`).
-        if (this.#contexts.has(value)) return ctx.global.dup();
         // Exotic IN (T10): a host Date/RegExp/TypedArray must mirror as a REAL
         // guest exotic (correct brand/methods/data) with a SEVERED prototype so
         // `instanceof guestCtor` is FALSE — symmetric with the OUT mirror + the
@@ -475,6 +468,15 @@ export class Membrane {
     }
   }
 
+  #isContext(value: unknown): boolean {
+    return typeof value === 'object' && value !== null && this.#contexts.has(value);
+  }
+
+  /** Node reads the sandbox off itself as the context's global (`window === globalThis`). */
+  #marshalSlot(value: unknown): QuickJSHandle {
+    return this.#isContext(value) ? this.#ctx.global.dup() : this.marshalHostToGuest(value);
+  }
+
   #marshalInboundObject(value: object): QuickJSHandle {
     const cached = this.#inboundGuest.get(value);
     const isArray = Array.isArray(value);
@@ -485,39 +487,67 @@ export class Membrane {
     // Own the handle before a descriptor trap or an inbound method can throw.
     if (!cached) this.#lifetime.trackInfra(seed);
     this.#refreshDisposers(entry, value);
-    if (cached) return seed.dup();
-    // Known before its properties are: one of them may lead back here.
-    this.#hostOrigins.set(this.#idOf(seed), value);
-    this.#inboundGuest.set(value, entry);
-    this.#rebrandGuestGeneric(seed, isArray ? 'Array' : 'Object');
-    const unfilled = { seed, value, depth: this.#depth + 1 };
-    if (this.#unfilled) this.#unfilled.push(unfilled);
-    else this.#fillSeeds(unfilled);
+    if (cached && !cached.partial) return seed.dup();
+    entry.partial = false;
+    if (!cached) {
+      // Known before its properties are: one of them may lead back here.
+      this.#hostOrigins.set(this.#idOf(seed), value);
+      this.#inboundGuest.set(value, entry);
+      this.#rebrandGuestGeneric(seed, isArray ? 'Array' : 'Object');
+    }
+    if (this.#met) this.#met.seed = { entry, value };
+    else this.#fillSeed({ entry, value });
     return seed.dup();
   }
 
-  #fillSeeds(first: UnfilledSeed): void {
-    const queue = [first];
-    const taken: UnfilledSeed[] = [];
-    this.#unfilled = queue;
+  /**
+   * Copy each own enumerable host key/index onto the guest seed, and so on for every new seed it
+   * leads to. Depth first, each object whole before its parent's next key (a getter there may call
+   * the guest); a stack of its own, so a cycle or a long chain costs none of the engine's.
+   */
+  #fillSeed(root: UnfilledSeed): void {
+    const ctx = this.#ctx;
+    const open: InboundSeed[] = [];
+    const frame = ({ entry, value }: UnfilledSeed) => {
+      open.push(entry);
+      const keys = Array.isArray(value) ? value.keys() : Object.keys(value).values();
+      return {
+        seed: entry.handle,
+        from: value as Record<string | number, unknown>,
+        keys: keys as Iterator<string | number>,
+      };
+    };
     try {
-      // Deepest first: a getter that makes a new object on each read ends at the limit.
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        taken.push(next);
-        if (next.depth > MAX_SEED_DEPTH) throw new RangeError('Maximum call stack size exceeded');
-        this.#depth = next.depth;
-        this.#populateSeed(next.seed, next.value);
+      const stack = [frame(root)];
+      for (let top = stack.at(-1); top; top = stack.at(-1)) {
+        const { done, value: key } = top.keys.next();
+        if (done) {
+          stack.pop();
+          open.pop();
+          continue;
+        }
+        const held = top.from[key];
+        const met: { seed?: UnfilledSeed } = {};
+        this.#met = met;
+        let elem: QuickJSHandle;
+        try {
+          elem = this.#marshalSlot(held);
+        } finally {
+          this.#met = undefined;
+        }
+        try {
+          ctx.setProp(top.seed, key, elem);
+        } finally {
+          if (!this.#isContextConstant(elem)) elem.dispose();
+        }
+        if (met.seed) stack.push(frame(met.seed));
+        // A getter that makes a new object on each read has no end.
+        if (stack.length > MAX_SEED_DEPTH) throw new RangeError('Maximum call stack size exceeded');
       }
     } catch (error) {
-      // A getter or a Proxy trap threw: a later run copies these again, whole.
-      for (const { seed, value } of [...taken, ...queue]) {
-        this.#inboundGuest.delete(value);
-        this.#hostOrigins.delete(this.#idOf(seed));
-      }
+      // A getter or a Proxy trap threw.
+      for (const entry of open) entry.partial = true;
       throw error;
-    } finally {
-      this.#unfilled = undefined;
-      this.#depth = 0;
     }
   }
 
@@ -546,7 +576,7 @@ export class Membrane {
     const keys = new Set([...Object.keys(host), ...this.#ownEnumerableKeys(guest)]);
     for (const key of keys) {
       const h = this.#host.primordials.ObjectGetOwnPropertyDescriptor(host, key);
-      if (h && (!h.enumerable || !('value' in h))) continue;
+      if (h && (!h.enumerable || !('value' in h) || this.#isContext(h.value))) continue;
       const g = this.#reflectDescriptor(guest, key);
       if (g && (!g.enumerable || !('value' in g))) continue;
       if (h && g && this.#host.primordials.ObjectIs(h.value, g.value)) continue;
@@ -593,30 +623,6 @@ export class Membrane {
     return guestFn.dup();
   }
 
-  /** Set each own enumerable host key onto the guest seed; `#fillSeeds` does the objects among them. */
-  #populateSeed(seed: QuickJSHandle, value: object): void {
-    const ctx = this.#ctx;
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        const elem = this.marshalHostToGuest(value[i]);
-        try {
-          ctx.setProp(seed, i, elem);
-        } finally {
-          if (!this.#isContextConstant(elem)) elem.dispose();
-        }
-      }
-      return;
-    }
-    for (const key of Object.keys(value as Record<string, unknown>)) {
-      const elem = this.marshalHostToGuest((value as Record<string, unknown>)[key]);
-      try {
-        ctx.setProp(seed, key, elem);
-      } finally {
-        if (!this.#isContextConstant(elem)) elem.dispose();
-      }
-    }
-  }
-
   /**
    * Rebrand an INBOUND object/array seed (T19): set its [[Prototype]] to a
    * cross-realm flat proto carrying the kind's full method chain (`Array`/`Object`)
@@ -661,7 +667,7 @@ export class Membrane {
         ctx.setProp(ctx.global, key, cached.handle);
         continue;
       }
-      const valueH = this.marshalHostToGuest(value);
+      const valueH = this.#marshalSlot(value);
       try {
         if (host) seen.add(host);
         if (host && cached && (cached.pendingRefresh || cached.dispose || cached.asyncDispose)) {
@@ -727,10 +733,16 @@ export class Membrane {
     // guest global's enumerable keys → drop it from the sandbox too (Node's live
     // contextified object reflects the delete). Only pre-run seeded keys are
     // considered, so a NEW global is never spuriously deleted.
-    // `sandbox.globalThis = sandbox`: a built-in's name stays non-enumerable, so ask for all names.
-    const present = new Set(this.#ownKeys(ctx.global, 'names', ctx.getString));
+    const present = new Set(guestKeys);
     for (const key of this.#boundary.keys ?? []) {
-      if (!present.has(key) && key in context) delete context[key];
+      if (present.has(key) || !(key in context)) continue;
+      // `sandbox.globalThis = sandbox`: there all the same, the engine's own is not enumerable.
+      const still = ctx.getProp(ctx.global, key);
+      try {
+        if (!this.#isOwnGlobal(still, context, key)) delete context[key];
+      } finally {
+        still.dispose();
+      }
     }
     this.#boundary = { receivers: [...receivers] };
   }
@@ -766,40 +778,41 @@ export class Membrane {
   #sweepInto(guestSeed: QuickJSHandle, host: object, swept: Set<object>): void {
     if (swept.has(host)) return;
     const ctx = this.#ctx;
-    swept.add(host);
-    const queue = [{ seed: guestSeed.dup(), host }];
+    const frame = (guest: QuickJSHandle, to: object) => {
+      swept.add(to);
+      const keys = this.#ownEnumerableKeys(guest);
+      return { seed: guest.dup(), host: to as Record<string, unknown>, keys, next: 0 };
+    };
+    const stack = [frame(guestSeed, host)];
     try {
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        const target = next.host as Record<string, unknown>;
+      for (let top = stack.at(-1); top; top = stack.at(-1)) {
+        const key = top.keys[top.next++];
+        if (key === undefined) {
+          stack.pop();
+          top.seed.dispose();
+          // A setter in the parent gets the object with the guest's changes in it.
+          const parent = stack.at(-1);
+          if (parent) parent.host[parent.keys[parent.next - 1] as string] = top.host;
+          continue;
+        }
+        const childH = ctx.getProp(top.seed, key);
         try {
-          for (const key of this.#ownEnumerableKeys(next.seed)) {
-            const childH = ctx.getProp(next.seed, key);
-            try {
-              if (this.#isOwnGlobal(childH, target, key)) continue;
-              const origin = this.#originOf(childH);
-              if (origin !== undefined && !swept.has(origin)) {
-                swept.add(origin);
-                queue.push({ seed: childH.dup(), host: origin });
-              }
-              target[key] = origin ?? this.wrapGuestToHost(childH);
-            } finally {
-              childH.dispose();
-            }
-          }
+          if (this.#isOwnGlobal(childH, top.host, key)) continue;
+          const origin = this.#originOf(childH);
+          if (origin !== undefined && !swept.has(origin)) stack.push(frame(childH, origin));
+          else top.host[key] = origin ?? this.wrapGuestToHost(childH);
         } finally {
-          next.seed.dispose();
+          childH.dispose();
         }
       }
     } finally {
-      for (const { seed } of queue) seed.dispose();
+      for (const { seed } of stack) seed.dispose();
     }
   }
 
   /** A slot that holds the context object, read back as the global it crossed as. */
   #isOwnGlobal(guest: QuickJSHandle, host: Record<string, unknown>, key: string): boolean {
-    if (!this.#ctx.eq(guest, this.#ctx.global)) return false;
-    const held = host[key];
-    return typeof held === 'object' && held !== null && this.#contexts.has(held);
+    return this.#ctx.eq(guest, this.#ctx.global) && this.#isContext(host[key]);
   }
 
   /**
