@@ -111,6 +111,14 @@ describe('a text that is no syntax', () => {
   });
 });
 
+// bash 5.3 live; CI's 5.2 puts the character itself between quotes.
+it('`set -x` writes a control character so that it is seen', async () => {
+  const run = await shell().sh.run(
+    'set -x; echo "tab\tx" "nl\nx" "it\'s\tx" > /dev/null; X="a\tb"',
+  );
+  expect(run.stderr).toBe("+ echo $'tab\\tx' $'nl\\nx' $'it\\'s\\tx'\n+ X=$'a\\tb'\n");
+});
+
 describe('sh -c takes $0, parameters and options', () => {
   it.each([
     [`sh -c 'echo "$0 $1 $# $@"' _ a "b c"`, '_ a 2 a b c\n', ''],

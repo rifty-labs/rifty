@@ -125,7 +125,7 @@ printf 'echo "$1 $#"; shift\n' > e.sh; set -- p q; . ./e.sh z; echo "$1 $#"; X=1
 printf 'echo a\n\necho z > nodir/x\necho $NOPE\n' > e.sh; set -u; . ./e.sh; echo no
 printf 'f() { echo ${1?gone}; }\n' > e.sh; . ./e.sh; f
 echo 'echo e' > e.sh; source e.sh; source /dev/stdin <<< 'echo std'
-set -x; echo a "b c" '' '$x' "it's" 'a"b' a\*b "tab	x" "nl⏎x" "'" é > /dev/null
+set -x; echo a "b c" '' '$x' "it's" 'a"b' a\*b "'" é > /dev/null
 set -x; echo é '~' a=b '#' '{' '!' a#b x~ 'a,b' 'a:b' = % @ '^' ']' '[' a-b 'a;b' 'a(b' '\' a~ :~ 'a #'
 set -x; X=1; X="a b" Y=2; X=1 echo hi; X+=2; X+=3 true; Y=; Z=$(echo b) W=$(echo c); echo $(echo $(echo d))
 set -x; for i in 1 "b c"; do :; done; for i; do :; done; case "$i" in b*) echo y;; esac; [ -f f ] && echo y
@@ -153,3 +153,5 @@ printf 'echo a\n\necho z > nodir/x\n: > nodir/x\n' > e.sh; . ./e.sh; echo no
 echo a⏎eval '⏎export 1a'; echo no
 set -x; echo a "b c" '' "it's"; X="a b" Y=2; X=1 echo $(echo c); for i in 1; do :; done; > o; X=1 > o
 set -x; [ 1 = 1 ]; f() { local a="b c"; return 2; }; X=1 f
+## bash 5.3
+set -x; echo "tab	x" "nl⏎x" "it's	x" > /dev/null; X="a	b"
