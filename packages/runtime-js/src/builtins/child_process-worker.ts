@@ -195,33 +195,32 @@ export function snapshotChildEnvironment(
   return Object.fromEntries(pairs);
 }
 
-/** This process's own fd 1/2 behind an inherited target: Node shares the fd itself. */
-const OWN_FD = new WeakMap<object, 1 | 2>();
+/** A fd of this process as a child's: Node shares the fd itself, this program's stream is no part. */
+function sharedOutput(source: OutputFdSource): WritableTarget {
+  const target: WritableTarget & { readonly [OUTPUT_FD]: OutputFdSource } = {
+    [OUTPUT_FD]: source,
+    isFile: source.isFile,
+    write(chunk) {
+      if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
+        throw new TypeError('stdio chunk must be bytes or string');
+      source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+    },
+  };
+  return target;
+}
 
 export function activeProcessStdio(): ParentStdio {
   const process = activeProcess();
   const sources = (process as { [PROCESS_FDS]?: ProcessFdSources } | undefined)?.[PROCESS_FDS];
-  const rawOutput = (source: OutputFdSource, fd: 1 | 2): WritableTarget => {
-    const target: WritableTarget = {
-      isFile: source.isFile,
-      write(chunk) {
-        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
-          throw new TypeError('stdio chunk must be bytes or string');
-        source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
-      },
-    };
-    OWN_FD.set(target, fd);
-    return target;
-  };
   return {
     get stdin() {
       return spawnParentPid === null ? readable(process?.stdin) : spawnParentStdin;
     },
     get stdout() {
-      return sources?.stdout ? rawOutput(sources.stdout, 1) : writable(process?.stdout);
+      return sources?.stdout ? sharedOutput(sources.stdout) : writable(process?.stdout);
     },
     get stderr() {
-      return sources?.stderr ? rawOutput(sources.stderr, 2) : writable(process?.stderr);
+      return sources?.stderr ? sharedOutput(sources.stderr) : writable(process?.stderr);
     },
   };
 }
@@ -247,15 +246,8 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   const onTty = (target: WritableTarget | undefined): boolean => {
     if (target === undefined) return false;
     const source = (target as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
-    const fd =
-      OWN_FD.get(target) ??
-      (source === undefined
-        ? undefined
-        : source === sources?.stdout
-          ? 1
-          : source === sources?.stderr
-            ? 2
-            : undefined);
+    if (source === undefined) return false;
+    const fd = source === sources?.stdout ? 1 : source === sources?.stderr ? 2 : undefined;
     return fd !== undefined && fds[fd] === true;
   };
   const input = (plan.stdin as { [STDIN_FD]?: unknown } | undefined)?.[STDIN_FD];
@@ -346,7 +338,8 @@ function output(
   if (typeof entry === 'string') return invalidStdio(entry, `fd ${fd}`);
   const target = writable(entry);
   if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);
-  return { expose: false, target };
+  const source = (entry as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
+  return { expose: false, target: source ? sharedOutput(source) : target };
 }
 
 function missingForkIpc(): never {

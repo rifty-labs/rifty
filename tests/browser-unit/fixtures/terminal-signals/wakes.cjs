@@ -1,0 +1,135 @@
+// A parent with no signal listener, dead of Ctrl-C while its children still stop. Whatever can wake a
+// program is armed in it: woken, it tries every way out, and none may show, or harm a child.
+// `alive`: the same parent with a listener, where every source does wake it.
+const { execSync, fork, spawn, spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const readline = require('node:readline');
+const HTTP = 4611;
+const CHILD = 4612;
+const role = process.argv[2];
+if (role === 'leaf') console.log('leaf');
+else if (role === 'logged') {
+  // Its stdout is a file of the `sh` between, dead as the parent.
+  process.on('SIGINT', () => {
+    console.log('logged stops');
+    setTimeout(() => {
+      console.log('logged stopped');
+      process.exit(0);
+    }, 900);
+  });
+  setInterval(() => {}, 1000);
+  fs.writeFileSync('logged.up', '');
+} else if (role === 'child') {
+  process.on('SIGINT', () => {
+    fs.writeFileSync('dead.txt', '');
+    http.get({ port: HTTP }).on('error', () => {});
+    process.send('stops', () => {});
+    console.log('child stops');
+    setTimeout(() => {
+      // All of it goes through the realm its dead parent leaves behind.
+      console.log(`child runs ${execSync('node wakes.cjs leaf')}`.trim());
+      spawn(process.execPath, [__filename, 'leaf']).stdout.on('data', (chunk) => {
+        fs.writeFileSync('child.txt', `spawned ${chunk}`);
+        console.log('child stopped');
+        process.exit(0);
+      });
+    }, 1500);
+  });
+  http.createServer((_, res) => res.end('ok')).listen(CHILD, () => process.send('up'));
+} else {
+  const dead = () => fs.existsSync('dead.txt');
+  const alive = role === 'alive';
+  if (alive) process.on('SIGINT', () => {});
+  for (const name of ['dead.txt', 'logged.up', 'leak.txt', 'logged.txt', 'child.txt'])
+    fs.rmSync(name, { force: true });
+  const ways = [
+    (name) => fs.appendFileSync('leak.txt', `${name}\n`),
+    (name) => fs.writeSync(1, `parent wrote: ${name}\n`),
+    (name) => console.log(`parent logged: ${name}`),
+    () => spawn(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' }),
+    () => spawnSync(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' }),
+    () => process.kill(child.pid, 'SIGKILL'),
+    () => child.kill('SIGKILL'),
+    () => process.exit(7),
+  ];
+  const arm = (name, start) => {
+    let told = false;
+    start(() => {
+      if (!dead() || told) return !told;
+      told = true;
+      if (alive) return console.log(`parent woke: ${name}`);
+      for (const way of ways) {
+        try {
+          way(name);
+        } catch {}
+      }
+      throw new Error(`parent throws: ${name}`);
+    });
+  };
+  const again = (name, step) =>
+    arm(name, (woke) => {
+      const next = () => woke() && step(next);
+      step(next);
+    });
+  const promised = (name, step) =>
+    arm(name, async (woke) => {
+      do await step().catch(() => {});
+      while (woke());
+    });
+  const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+  const child = fork(__filename, ['child'], {
+    stdio: ['ignore', process.stdout, 'inherit', 'ipc'],
+  });
+  spawn('sh', ['-c', 'node wakes.cjs logged > logged.txt'], { stdio: 'inherit' });
+  child.once('message', () => {
+    arm('child message', (woke) => child.on('message', woke));
+    arm('child exit', (woke) => child.on('exit', woke));
+    again('timeout', (next) => setTimeout(next, 5));
+    again('immediate', (next) => setImmediate(next));
+    arm('watch', (woke) => fs.watch('.', woke));
+    arm('watchFile', (woke) => fs.watchFile('dead.txt', { interval: 20 }, woke));
+    arm('http server', (woke) =>
+      http
+        .createServer((_, res) => {
+          woke();
+          res.end();
+        })
+        .listen(HTTP),
+    );
+    again('http client', (next) =>
+      http
+        .get({ port: CHILD }, (res) => res.resume().on('end', next))
+        .on('error', () => setTimeout(next, 5)),
+    );
+    arm('stdin', (woke) => readline.createInterface({ input: process.stdin }).on('line', woke));
+    arm('message port', (woke) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => woke() && port1.postMessage(0);
+      port2.onmessage = () => woke() && port2.postMessage(0);
+      port1.postMessage(0);
+    });
+    arm('broadcast', (woke) => {
+      const [a, b] = [new BroadcastChannel('w'), new BroadcastChannel('w')];
+      a.onmessage = () => woke() && a.postMessage(0);
+      b.onmessage = () => woke() && b.postMessage(0);
+      a.postMessage(0);
+    });
+    promised('timers promise', () => require('node:timers/promises').setTimeout(5));
+    promised('compile', () => WebAssembly.compile(wasm));
+    promised('instantiate', () => WebAssembly.instantiate(wasm));
+    promised('digest', () => crypto.subtle.digest('SHA-256', wasm));
+    promised('compression', () =>
+      new Response(new Blob(['a']).stream().pipeThrough(new CompressionStream('gzip'))).text(),
+    );
+    promised('fetch', () => fetch(`http://localhost:${CHILD}`).then((res) => res.text()));
+    process.on('exit', () => console.log('parent exit'));
+    if (alive) child.on('exit', () => setTimeout(() => process.exit(0), 300));
+    const up = setInterval(() => {
+      if (!fs.existsSync('logged.up')) return;
+      clearInterval(up);
+      setTimeout(() => console.log('parent RD'), 300);
+    }, 20);
+  });
+}

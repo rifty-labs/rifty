@@ -39,4 +39,11 @@ else if (process.argv[2] === 'worker') {
   fork(__filename, ['worker'], { stdio: 'inherit' });
   new Worker(__filename);
   atStop(() => lives('timer'));
+  // A promise of the engine's own, no timer or event of Node's.
+  const compiled = async () => {
+    while (!fs.existsSync('stopping.txt'))
+      await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    lives('promise');
+  };
+  compiled();
 }

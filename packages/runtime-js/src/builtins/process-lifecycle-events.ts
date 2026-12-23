@@ -1,10 +1,9 @@
 /**
- * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the realm's active
- * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
- * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
+ * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the active process's
+ * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
-import { globalProcessManager } from '@riftydev/kernel';
+import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
@@ -91,12 +90,10 @@ export interface NodeProcessExitHost {
 }
 
 /**
- * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through
- * the property by `exit()`, the fatal handler and `nextTick`.
- * Only a terminal ends a control-port process. A drain-only host stops at its first fatal.
- * Natural and fatal exit join the pool around 'exit'. A nested exit wins.
- * A realm report stands unless the guest cancels all reports of that error
- * (ADR-0340). Settle after dispatch or before the next uncaught dispatch.
+ * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through the property by
+ * `exit()`, the fatal handler and `nextTick`. Only a terminal ends a control-port process. A
+ * drain-only host stops at its first fatal. Natural and fatal exit join the pool around 'exit'. A
+ * nested exit wins. A realm report stands unless the guest cancels all reports of that error (ADR-0340).
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
@@ -128,7 +125,7 @@ export class NodeProcessExit {
   }
 
   get exiting(): boolean {
-    return this.#exiting || globalProcessManager.signals.guestDead;
+    return this.#exiting || isGuestDead();
   }
 
   #setExiting(exiting: boolean): void {
@@ -166,6 +163,7 @@ export class NodeProcessExit {
   }
 
   get alreadyDead(): boolean {
+    if (isGuestDead()) return true;
     return this.#host.explicitExitSent() || (this.fatalStatus !== null && !this.hasExitControl);
   }
 
@@ -361,6 +359,7 @@ export class NodeProcessExit {
     joinPool = true,
     explicit = false,
   ): never {
+    assertGuestAlive();
     if (joinPool) completeSubmittedIo(this.#host.process);
     const signal = this.#exitSignal(status, died);
     if (

@@ -56,6 +56,7 @@ import {
   type KernelSyncBinaryCall,
   type KernelSyncCall,
   isExitingLeaf,
+  isGuestDead,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -542,6 +543,8 @@ export function installWorkerEntry(
       },
     });
 
+    // Its end is told already; the realm hosts its descendants until the parent ends it.
+    if (isGuestDead()) return;
     // ADR-0144: a `serve` worker that finished setup cleanly stays alive; every
     // other case posts exit + closes the realm. (Lets the parent observe exit
     // before the realm dies.)

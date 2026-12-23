@@ -9,11 +9,9 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Limitation: code that captured the original `.then` before our patch bypasses the drain.
  */
-import type { SignalName } from '@riftydev/io';
+import { NotImplementedError, type SignalName } from '@riftydev/io';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -23,7 +21,7 @@ import {
   hasSpawnedWorker,
   markRealmExiting,
 } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs/internal';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,
@@ -601,6 +599,7 @@ export class NodeProcess extends EventEmitter {
     });
 
     this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
+      assertGuestAlive();
       if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
       if (this.#ipcDisconnected) return false;
       const serialization = this.#ipcSerialization;
@@ -613,6 +612,7 @@ export class NodeProcess extends EventEmitter {
     };
 
     this.disconnect = (): void => {
+      assertGuestAlive();
       if (this.#ipcDisconnected) return;
       try {
         port.postMessage({ kind: 'ipc:disconnect' } satisfies IpcFrame);

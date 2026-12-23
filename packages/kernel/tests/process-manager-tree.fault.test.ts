@@ -11,6 +11,7 @@ import {
   readRootProcessSnapshot,
 } from '../src/process-manager.ts';
 import {
+  KERNEL_GUEST_DEATH_KEY,
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
   markRealmExiting,
@@ -170,6 +171,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY);
     Reflect.deleteProperty(globalThis, KERNEL_PROCESS_SPEC_KEY);
     Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
     Reflect.deleteProperty(globalThis, '__riftyKernelSyncBinaryCall');
@@ -1542,6 +1544,7 @@ describe('ProcessManager ending-realm cascade (ADR-0548)', () => {
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();

@@ -7,6 +7,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { classifyNodeInvocation } from '../node-cli-invocation.ts';
 import {
@@ -102,6 +103,7 @@ function inheritedResult(raw: unknown): InheritedResult {
 }
 
 function resolveCommand(file: string, args: string[], opts: SpawnSyncOptions) {
+  assertGuestAlive();
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   // A `cwd` it cannot enter: Node's ENOENT / ENOTDIR result for the command.

@@ -1,4 +1,5 @@
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
 import { FS_METHODS } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -23,7 +24,14 @@ export function installSqliteFiles(
       : undefined;
   const fs = syncMirror();
   const links = linkView(fs);
-  const control = sqliteControl(call, undefined, layout);
+  const control = sqliteControl(
+    (method, request) => {
+      assertGuestAlive();
+      return call(method, request);
+    },
+    undefined,
+    layout,
+  );
   const pause = new Int32Array(new SharedArrayBuffer(4));
   const dispatcher = getKernelDispatcher();
   setSqliteFileHost({

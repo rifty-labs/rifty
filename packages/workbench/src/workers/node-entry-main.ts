@@ -143,8 +143,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
+    // Held: it answers a live child's execSync also once this program is dead.
+    const guestFs = syncMirror();
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
-      getVfs: () => syncMirror(),
+      getVfs: () => guestFs,
     });
   }
 

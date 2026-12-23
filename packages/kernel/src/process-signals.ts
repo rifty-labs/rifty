@@ -47,29 +47,9 @@ export class SignalDelivery {
     ProcessRecord,
     { readonly signal: SignalName; readonly caught: readonly ProcessRecord[] }
   >();
-  /**
-   * The program of this realm's own process is dead to Node, though its realm still hosts its
-   * descendants. Whatever runs or starts work for that program asks here.
-   */
-  guestDead = false;
-  readonly #atGuestDeath = new Set<() => void>();
 
   constructor(table: SignalTable) {
     this.#table = table;
-  }
-
-  guestDied(): void {
-    this.guestDead = true;
-    for (const run of [...this.#atGuestDeath]) run();
-    this.#atGuestDeath.clear();
-  }
-
-  /** Returns its cancel. */
-  atGuestDeath(run: () => void): () => void {
-    this.#atGuestDeath.add(run);
-    return () => {
-      this.#atGuestDeath.delete(run);
-    };
   }
 
   /** `pid`, which this realm runs, died of a signal its descendants still handle. */

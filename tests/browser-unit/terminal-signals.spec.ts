@@ -284,9 +284,15 @@ test('a program that died of the key starts nothing more: not the rest of its li
       ['> worker RD', 'worker RD', 'worker stops', 'worker stopped'],
       INTERRUPTED,
     ],
+    [
+      'node orphan.cjs',
+      CTRL_C,
+      ['child RD', 'child disconnected', 'child exit', 'child ignores', 'child input ends'],
+      INTERRUPTED,
+    ],
   ];
   try {
-    for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs'])
+    for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'orphan.cjs'])
       await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
     await writeOwnerFile(
       page,
@@ -317,6 +323,49 @@ test('a program that died of the key starts nothing more: not the rest of its li
       const caret = key === CTRL_C ? '^C' : '^\\';
       expect.soft(lines(run.out), line).toEqual([...node, caret].sort());
       expect.soft(run.exit, line).toEqual(exit);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+/** Each of these wakes a living program; the dead one's ways out are in `wakes.cjs`. */
+const WAKES = [
+  ...['child message', 'child exit', 'timeout', 'immediate', 'watch', 'watchFile', 'http server'],
+  ...['http client', 'stdin', 'message port', 'broadcast', 'timers promise', 'compile'],
+  ...['instantiate', 'digest', 'compression', 'fetch'],
+];
+test('nothing a dead parent is woken by gets out of it or harms its children', async ({ page }) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-wakes');
+  const program = new URL('./fixtures/terminal-signals/wakes.cjs', import.meta.url);
+  const children = ['child runs leaf', 'child stopped', 'child stops'];
+  const steps = [
+    { after: 'parent RD', key: CTRL_C },
+    { after: 'child stops', key: 'typed\r' },
+  ];
+  try {
+    await writeOwnerFile(page, '/scratch/wakes.cjs', readFileSync(program, 'utf8'));
+    const alive = await execLineKeys(page, 'node wakes.cjs alive', steps);
+    expect
+      .soft(lines(alive.out).filter((line) => line.startsWith('parent woke')))
+      .toEqual(WAKES.map((name) => `parent woke: ${name}`).sort());
+    // The second start listens on the ports of the first.
+    for (const run of ['first', 'second']) {
+      const { out, exit } = await execLineKeys(page, 'node wakes.cjs', steps);
+      expect
+        .soft(
+          lines(out).filter((line) => line !== 'typed'),
+          run,
+        )
+        .toEqual([...children, 'parent RD', '^C'].sort());
+      expect.soft(exit, run).toEqual(INTERRUPTED);
+      expect.soft(await readOwnerFile(page, '/scratch/leak.txt'), run).toMatchObject({ ok: false });
+      for (const [name, text] of [
+        ['logged.txt', 'logged stops\nlogged stopped\n'],
+        ['child.txt', 'spawned leaf\n'],
+      ])
+        expect.soft(await readOwnerFile(page, `/scratch/${name}`), run).toMatchObject({ text });
     }
   } finally {
     await closeOwner(page);

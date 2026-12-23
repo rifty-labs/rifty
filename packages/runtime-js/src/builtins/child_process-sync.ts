@@ -7,6 +7,7 @@
 
 import { Buffer, NotImplementedError, unpooledCopy } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { bytesToBase64 } from '../ipc/fs-rpc-protocol.ts';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
@@ -81,6 +82,7 @@ export function execSync(
 ): Uint8Array;
 export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string;
 export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string {
+  assertGuestAlive();
   const api = readKernelSyncApi();
   if (api !== null && isSabIpcSupported() && getKernelWorkerUrl() !== null) {
     const parent = requireNodeProcessContext('execSync');

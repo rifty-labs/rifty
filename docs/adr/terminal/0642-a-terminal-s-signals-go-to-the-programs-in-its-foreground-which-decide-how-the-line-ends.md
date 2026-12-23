@@ -42,10 +42,14 @@ Rejected:
 ## Consequences
 
 - A process with no listener whose descendant caught the signal is dead at once, as in Node, but stays
-  in the table until that descendant ends: an orphan would lose its host. Dead is one state, in the
-  kernel (`SignalDelivery.guestDead`, `dyingOf`), read by all that runs or starts work for the
-  program: timers, ticks of the loop, children's events, IPC and pipes, `spawn`, its threads. A `sh`
-  drops the rest of its line. Children started in the meantime are not waited for.
+  in the table until that descendant ends: an orphan would lose its host. Its code cannot be stopped
+  (a browser promise resumes it), so the border is its ways out: one realm-wide state (`guestDied`,
+  `assertGuestAlive`) that its files, output, `spawn`, `kill`, IPC, `exit` and `fetch` ask first; the call
+  unwinds, an uncaught error means nothing, the status is the signal's. The realm's work for live
+  descendants takes the same channels and never asks. Rejected: silencing each thing that can wake a
+  program (the list is never full), and an empty child or stream as the answer (the program's
+  TypeError on it ended the children). A `sh` drops the rest of its line. Children started in the
+  meantime are not waited for.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
   listener): 130 or 131, the rest of its line dropped, also when its program exits 0.
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.

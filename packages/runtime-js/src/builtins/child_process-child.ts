@@ -14,7 +14,8 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
-import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import type { ProcessHandle } from '@riftydev/kernel';
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
@@ -51,6 +52,15 @@ export let retiredParentCleanup: (child: object) => ((release: () => void) => vo
 // Public construction ignores arguments. Only the runtime can supply a live handle.
 export const childStart = Symbol('childStart');
 
+interface ChildStreams {
+  readonly receiver?: SameRealmParent;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly stdin: Writable;
+  readonly expose: readonly [boolean, boolean, boolean];
+  readonly slots: number;
+}
+
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
   declare readonly pid: number;
@@ -86,14 +96,7 @@ export class ChildProcess extends EventEmitter {
           handle: ProcessHandle,
           /** The fork's IPC `serialization`; `null` without an IPC channel. */
           ipc: NodeIpcSerialization | null,
-          streams: {
-            readonly receiver?: SameRealmParent;
-            readonly stdout: Readable;
-            readonly stderr: Readable;
-            readonly stdin: Writable;
-            readonly expose: readonly [boolean, boolean, boolean];
-            readonly slots: number;
-          },
+          streams: ChildStreams,
         ]
   ) {
     super();
@@ -187,7 +190,7 @@ export class ChildProcess extends EventEmitter {
     for (const pipe of pipes) {
       pipe.once('close', settle);
     }
-    if (!receiver) this.#hushAtDeath(handle, streams);
+    if (!receiver) this.#letGoAtDeath(handle, streams);
     const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
       // A same-realm fork already queued exit behind its spawn tick. A refused
@@ -253,6 +256,7 @@ export class ChildProcess extends EventEmitter {
       this.connected = true;
       this.channel = nodeIpcChannel('child_process');
       this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
+        assertGuestAlive();
         if (unsupported.length > 0) {
           throw new NotImplementedError('child_process.send.arguments');
         }
@@ -277,18 +281,20 @@ export class ChildProcess extends EventEmitter {
     }
   }
 
-  /** A parent dead of a signal reads no pipe. Its own child only: a sh's is the sh's to show. */
-  #hushAtDeath(
-    handle: ProcessHandle,
-    { stdout, stderr, expose }: { stdout: Readable; stderr: Readable; expose: readonly boolean[] },
-  ): void {
+  /**
+   * A parent dead of a signal holds no end of a pipe: its child's output goes nowhere, its input and
+   * IPC end. Its own child only: a sh's is the sh's to show.
+   */
+  #letGoAtDeath(handle: ProcessHandle, { stdin, stdout, stderr, expose }: ChildStreams): void {
+    if (handle.ppid !== (this.ownerProcess as { pid?: unknown }).pid) return;
     const pipes = [stdout, stderr].filter((_, index) => expose[index + 1]);
-    if (pipes.length === 0 || handle.ppid !== (this.ownerProcess as { pid?: unknown }).pid) return;
-    const cancel = globalProcessManager.signals.atGuestDeath(() => {
+    const cancel = atGuestDeath(() => {
       for (const pipe of pipes) {
         retireEventEmitterListeners(pipe);
         pipe.on('data', () => {});
       }
+      if (expose[0]) stdin.end();
+      if (this.connected && handle.kind === 'worker') handle.disconnect();
     });
     handle.on('close', cancel);
   }
@@ -396,6 +402,7 @@ export class ChildProcess extends EventEmitter {
   }
 
   kill(sig: string | number = 'SIGTERM'): boolean {
+    assertGuestAlive();
     const signal = childSignal(sig);
     const handle = this.handle;
     if (!handle || this.#status !== null) return false;

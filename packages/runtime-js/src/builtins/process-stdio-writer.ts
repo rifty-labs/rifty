@@ -4,6 +4,7 @@
  */
 import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
+import { assertGuestAlive } from '@riftydev/kernel/internal';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
@@ -134,6 +135,7 @@ export function makeStdioWriter(
       encodingOrCallback?: Encoding | WriteCallback,
       callback?: WriteCallback,
     ) {
+      assertGuestAlive();
       const cb = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
       const bytes = encodeChunk(
         chunk,

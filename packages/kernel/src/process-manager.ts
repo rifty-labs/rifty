@@ -60,7 +60,7 @@ import {
   pidAfter,
 } from './process-signals.ts';
 import { decodeProcessSnapshot, rpcString } from './process-snapshot.ts';
-import { readKernelProcessSpec, readKernelSyncApi } from './shared-globals.ts';
+import { guestDied, isGuestDead, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
 export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './worker-process.ts';
@@ -154,8 +154,7 @@ export class ProcessManager {
     callerRecord: (caller) => this.physicalRoutes.get(caller),
     realmEnding: () =>
       this.realmEnding ||
-      (this.signals.guestDead &&
-        [...this.table.values()].filter((of) => of.physicalRoute).length <= 1),
+      (isGuestDead() && [...this.table.values()].filter((of) => of.physicalRoute).length <= 1),
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
     signals: this.signals,
     failRecord: (record, code) => this.failRecord(record, code),
@@ -543,7 +542,7 @@ export class ProcessManager {
   kill(pid: number, signal = 'SIGTERM', realmEnding = false): boolean {
     if (realmEnding) {
       this.realmEnding = true;
-      this.signals.guestDied();
+      guestDied();
     }
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
     // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): escalation stops the
@@ -595,7 +594,7 @@ export class ProcessManager {
       const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
       owner?.controlSignal?.(pid, signal, dying);
     } else {
-      if (dying && pid === readKernelProcessSpec()?.pid) this.signals.guestDied();
+      if (dying && isRealmProcess(pid)) guestDied();
       // Its threads die with it. A no-COI realm's children report to the root past it: look below.
       for (const { handle } of [...this.table.values(), ...this.hiddenThreads])
         handle?.controlSignal?.(pid, signal, dying);
@@ -784,7 +783,7 @@ export class ProcessManager {
       this.pendingRemote.get(pid)?.upstreamAuthority ??
       (this.forwardedRoutes.has(pid) ? true : undefined) ??
       this.table.get(pid)?.upstreamAuthority ??
-      (readKernelProcessSpec()?.pid === pid ? true : undefined) ??
+      (isRealmProcess(pid) ? true : undefined) ??
       false
     );
   }

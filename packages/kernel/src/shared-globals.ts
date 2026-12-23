@@ -117,6 +117,7 @@ export const KERNEL_PROCESS_SPEC_KEY = '__riftyProcessSpec__' as const;
 export const KERNEL_ENTRY_BOOTSTRAP_KEY = '__riftyKernelEntryBootstrap__' as const;
 export const KERNEL_SPAWNED_WORKER_KEY = '__riftySpawnedWorker__' as const;
 export const KERNEL_REALM_EXIT_KEY = '__riftyRealmExit__' as const;
+export const KERNEL_GUEST_DEATH_KEY = '__riftyGuestDeath__' as const;
 interface GlobalWithKernelHooks {
   [KERNEL_SYNC_CALL_KEY]?: KernelSyncCall;
   [KERNEL_SYNC_BINARY_CALL_KEY]?: KernelSyncBinaryCall;
@@ -217,6 +218,11 @@ export function publishKernelProcessSpec(spec: KernelProcessSpec): void {
  */
 export function readKernelProcessSpec(): KernelProcessSpec | null {
   return asGlobal()[KERNEL_PROCESS_SPEC_KEY] ?? null;
+}
+
+/** `pid` is this realm's own process, not one it hosts. */
+export function isRealmProcess(pid: number): boolean {
+  return readKernelProcessSpec()?.pid === pid;
 }
 
 /**
@@ -321,4 +327,55 @@ export function releaseIfRealmExiting(release: () => void, end: () => void): boo
   release();
   exit.defer(end);
   return true;
+}
+
+interface GuestDeath {
+  dead: boolean;
+  readonly runs: Set<() => void>;
+}
+
+/**
+ * Realm-wide, like {@link realmExit}: the program of this realm's own process died of a signal, and
+ * the realm goes on for its live descendants (ADR-0642). Its code may still be resumed (an engine's
+ * promise), so the border is on the program's side: whatever it does outward asks
+ * {@link assertGuestAlive}; the realm's work for a descendant (its fs calls, its inherited output)
+ * takes the same channels and never asks.
+ */
+function guestDeath(): GuestDeath {
+  const realm = globalThis as Record<string, unknown>;
+  const existing = realm[KERNEL_GUEST_DEATH_KEY];
+  if (existing !== undefined) return existing as GuestDeath;
+  const created: GuestDeath = { dead: false, runs: new Set() };
+  Object.defineProperty(realm, KERNEL_GUEST_DEATH_KEY, { value: created, configurable: true });
+  return created;
+}
+
+export function isGuestDead(): boolean {
+  const state = (globalThis as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY];
+  return (state as GuestDeath | undefined)?.dead === true;
+}
+
+export function guestDied(): void {
+  const state = guestDeath();
+  state.dead = true;
+  for (const run of [...state.runs]) run();
+  state.runs.clear();
+}
+
+/** Returns its cancel. */
+export function atGuestDeath(run: () => void): () => void {
+  const { runs } = guestDeath();
+  runs.add(run);
+  return () => {
+    runs.delete(run);
+  };
+}
+
+/** A dead program's call does not return: the exit signal unwinds it, and nothing reports that. */
+export function assertGuestAlive(): void {
+  if (!isGuestDead()) return;
+  throw Object.assign(new Error('this process died of a signal'), {
+    code: 'RIFTY_PROCESS_EXIT',
+    exitCode: 0,
+  });
 }

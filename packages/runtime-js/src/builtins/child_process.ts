@@ -5,7 +5,7 @@
  * The host supplies command lookup and sh (ADR-0595). A shell's nested
  * commands re-enter here through spawnUnder with private stdio pipes.
  */
-import { createChildOutput } from '@riftydev/kernel/internal';
+import { assertGuestAlive, createChildOutput } from '@riftydev/kernel/internal';
 
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -115,8 +115,7 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
-  // Code of a dead process that a host promise still resumed: it starts nothing.
-  if (globalProcessManager.signals.guestDead) return new ChildProcess();
+  assertGuestAlive();
   // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||

@@ -8,6 +8,7 @@
  * fdTable) — this implements only the `FsSync` methods.
  */
 
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import type { FsSync, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
@@ -320,5 +321,7 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall): SyncRpcFsSync {
   const vfs = new SyncRpcFsSync(call, callBinary);
   setSyncMirror(vfs);
+  // The program's view alone: `vfs` still serves its live descendants.
+  atGuestDeath(() => setSyncMirror(new Proxy({} as FsSync, { get: () => assertGuestAlive })));
   return vfs;
 }

@@ -13,6 +13,12 @@ import {
 } from '../src/process-manager.ts';
 import { FIRST_PID, firstPidAt, pidAfter, signalBit } from '../src/process-signals.ts';
 import {
+  KERNEL_GUEST_DEATH_KEY,
+  assertGuestAlive,
+  atGuestDeath,
+  isGuestDead,
+} from '../src/shared-globals.ts';
+import {
   type WorkerLike,
   clearKernelDispatcher,
   clearKernelWorkerUrl,
@@ -110,6 +116,7 @@ async function npmTree() {
 describe('ProcessManager.signal', () => {
   beforeEach(() => setKernelWorkerUrl('https://example.invalid/kernel-worker.js'));
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, KERNEL_GUEST_DEATH_KEY);
     clearWorkerFactoryForTests();
     clearKernelWorkerUrl();
     clearKernelDispatcher();
@@ -332,14 +339,22 @@ describe('ProcessManager.signal', () => {
     expect([server.exitCode, late.signalCode]).toEqual([0, 'SIGINT']);
   });
 
-  it("this realm's own process, told it is dead, is dead for whoever asks", () => {
+  it("this realm's own process, told it is dead, is dead for whoever asks", async () => {
     const manager = new ProcessManager();
     const seen: string[] = [];
-    manager.signals.atGuestDeath(() => seen.push('told'));
-    manager.signals.atGuestDeath(() => seen.push('gone'))();
-    expect(manager.signals.guestDead).toBe(false);
+    atGuestDeath(() => seen.push('told'));
+    atGuestDeath(() => seen.push('gone'))();
+    expect(isGuestDead()).toBe(false);
+    expect(assertGuestAlive).not.toThrow();
     manager.kill(999_999, 'SIGINT', true);
-    expect([manager.signals.guestDead, seen]).toEqual([true, ['told']]);
+    expect([isGuestDead(), seen]).toEqual([true, ['told']]);
+    // The built worker's `process` comes from another copy of the kernel than its process table.
+    vi.resetModules();
+    expect((await import('../src/shared-globals.ts')).isGuestDead()).toBe(true);
+    // Its call unwinds as an exit already told: no report, no second status.
+    expect(assertGuestAlive).toThrow(
+      expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT', exitCode: 0 }),
+    );
   });
 
   it('a parent in a nested realm learns it is dying before its child ends of the same signal', async () => {
