@@ -41,7 +41,7 @@ test('node runs the program on stdin as Node does on a terminal line', async ({ 
     await execLine(page, 'node &');
     await expect
       .poll(async () => (await execLine(page, 'jobs')).out, { timeout: 20_000 })
-      .not.toContain('Running');
+      .toContain('Done node');
     // On the terminal itself Node opens its REPL: refused by name, also for an inheriting child.
     for (const [line, feature] of [
       ['node', 'workbench.node.repl'],
