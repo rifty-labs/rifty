@@ -204,8 +204,10 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     kernelCapableRealm();
     await withParentProcess(async (parent) => {
       const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
-      parent.env.NODE_OPTIONS = '--trace-exit';
-      await workerError(() => new Worker('/worker.cjs', { execArgv: ['--no-trace-exit'] }));
+      parent.env.NODE_OPTIONS = '--experimental-shadow-realm';
+      await workerError(
+        () => new Worker('/worker.cjs', { execArgv: ['--no-experimental-shadow-realm'] }),
+      );
       expect(told).not.toHaveBeenCalled();
     });
   });
