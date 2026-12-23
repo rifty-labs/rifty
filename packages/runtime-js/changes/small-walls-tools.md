@@ -1,3 +1,3 @@
 - Minified ES modules run: `await(0, f)()`, ``await`x` `` and `await[1]` at the top level no longer throw `await__tla is not defined`.
 - `require.resolve('fs')` is `'fs'`, as in Node (was `'node:fs'`).
-- `process.argv[0]` is `process.execPath` in every process and thread, so a CLI that starts itself again with `spawn(process.argv[0], …)` finds node (was `spawn rifty ENOENT`).
+- `process.argv[0]` is `process.execPath` in every process and thread (a no-COI program the host starts still has `'node'`), so a CLI that starts itself again with `spawn(process.argv[0], …)` finds node (was `spawn rifty ENOENT`).
