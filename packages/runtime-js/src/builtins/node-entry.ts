@@ -322,7 +322,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
-  startNodeProcess(opts.vfs, opts.cwd);
+  const worker = startNodeProcess(opts.vfs, opts.cwd);
   const options = nodeStartupOptions();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
@@ -449,7 +449,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   };
   try {
     requirePreloads(loader, opts.cwd);
-    if (options.check) {
+    if (options.check && !worker) {
       if (options.inputType !== undefined) onEsm();
       const { id: path } = loader.resolver.resolve(opts.entryPath, {
         fromFile: opts.entryPath,

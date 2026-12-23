@@ -28,7 +28,8 @@ const PROCESS_ALIASES = [
   ['--trace-deprecation', true, 'traceDeprecation'],
 ] as const;
 
-export function startNodeProcess(vfs: FsSync, cwd: string): void {
+/** Whether the program is a Worker's: Node runs it whatever `--check` says. */
+export function startNodeProcess(vfs: FsSync, cwd: string): boolean {
   const current = (globalThis as { process?: StartingProcess }).process;
   // An embedder's own process was not started for this program: none of its options apply.
   const process = exitStateOf(current) === null ? undefined : current;
@@ -58,7 +59,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   installNodeStartupOptions(values);
   // A Worker's own were told where it was made, its parent's by the parent.
   tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
-  if (process === undefined) return;
+  if (process === undefined) return worker;
   for (const [option, given, name] of PROCESS_ALIASES) {
     if (values.get(option) !== given) continue;
     Object.defineProperty(process, name, {
@@ -75,4 +76,5 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   if (title !== undefined) Reflect.set(process, 'title', title);
   const frames = values.get('--stack-trace-limit');
   if (frames !== undefined) Error.stackTraceLimit = Number(frames);
+  return worker;
 }
