@@ -348,41 +348,40 @@ export class Runner {
       if (split) for (const field of this.fields(word, values, state, tilde)) fields.push(field);
       else fields.push(this.join(word, values, state, true));
       // bash decides on the word as written, dash on the first field but `command`.
-      declaration = (this.bash ? words[0]!.raw : fields.find((f) => f !== 'command')) === 'export';
+      const leads = this.bash ? words[0]!.raw : fields.find((f) => !/^(command|--)$/u.test(f));
+      declaration = leads === 'export';
     }
+    const [name, ...args] = fields;
+    const special = name !== undefined && this.host.special(name);
+    // In bash a special builtin's assignments are its own; in dash they stay.
+    const own = name !== undefined && (this.bash || !special);
     // Each assignment sees the ones before it, a program in it too.
     const scope = state.clone();
     scope.inner = state.inner;
     const assignments: [string, string][] = [];
     for (const word of command.assignments) {
-      const [, name, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
+      const [, to, append] = /^(\w+)(\+?)=/u.exec(word.raw)!;
       const read = this.values(word, scope, fds, track);
       const value = this.join(word, read instanceof Promise ? await read : read, scope, true);
       const pair: [string, string] = [
-        name!,
-        (append ? (scope.vars.get(name!) ?? '') : '') + value.slice(value.indexOf('=') + 1),
+        to!,
+        (append ? (scope.vars.get(to!) ?? '') : '') + value.slice(value.indexOf('=') + 1),
       ];
       scope.vars.set(...pair);
-      if (fields.length > 0 || state.allexport) scope.exported.add(name!);
+      if (own || state.allexport) scope.exported.add(to!);
       assignments.push(pair);
     }
-    const keep = (): void => {
-      for (const [name, value] of assignments) state.assign(name, value);
-    };
     const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
-    const [name, ...args] = fields;
-    const special = name !== undefined && this.host.special(name);
     if (name !== undefined) {
-      const own = command.redirects.length > 0;
+      const redirected = command.redirects.length > 0;
       this.host.check(name, args, {
         top: main,
         piped: fds.has(0) || command.redirects.some((r) => r.op === '<'),
-        redirected: own || fds !== this.root,
-        own,
+        redirected: redirected || fds !== this.root,
+        own: redirected,
       });
     }
-    // In bash a special builtin's assignments are its own; in dash they stay.
-    if (name === undefined || (special && !this.bash)) keep();
+    if (!own) for (const pair of assignments) state.assign(...pair);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
     const assigned = new Map(assignments);

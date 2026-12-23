@@ -3,7 +3,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
 
 function shell(): Shell {
@@ -155,6 +155,36 @@ describe('the terminal shell across lines', () => {
     // physical: observed 2 KB, margin 900× (linux-x64, WSL2, 2026-12-23)
     expect(heap[1]! - heap[0]!).toBeLessThan(2_000_000);
   }, 30_000);
+
+  it.each([
+    ["echo no; read 'a[0]' < f", undefined],
+    ["echo no; command unset 'X[0]'", undefined],
+    ['echo no; set -s', 'sh'],
+    ['echo no; command set -ep', 'sh'],
+    ['echo no; set -i', 'sh'],
+  ])('%j is refused before anything runs', async (line, shName) => {
+    const out: string[] = [];
+    const run = new Shell({ fileSystem: new MemoryFsSync(), ...(shName ? { shName } : {}) }).run(
+      line,
+      { onChunk: (chunk) => out.push(chunk) },
+    );
+    await expect(run).rejects.toMatchObject({ feature: 'shell.builtin-option' });
+    expect(out).toEqual([]);
+  });
+
+  it('a loop of `sleep` leaves nothing on the signal of its line', async () => {
+    const added = vi.spyOn(EventTarget.prototype, 'addEventListener');
+    const removed = vi.spyOn(EventTarget.prototype, 'removeEventListener');
+    try {
+      await shell().run('for i in 1 2 3; do sleep 0; done');
+      const left = new Set(added.mock.calls.map(([, listener]) => listener));
+      expect(left.size).toBeGreaterThan(3);
+      for (const [, listener] of removed.mock.calls) left.delete(listener);
+      expect(left.size).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 
   it('`break` in a job of a loop ends the job alone, silently', async () => {
     const sh = shell();
