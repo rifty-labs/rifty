@@ -253,10 +253,26 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     return binding.resolveFilename(request, parent, options);
   };
 
+  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
+  const preloadModules = function (requests: unknown): void {
+    if (!Array.isArray(requests)) return;
+    const Module = M as unknown as new (id: string, parent: null) => ModuleInstance;
+    const parent = new Module('internal/preload', null);
+    parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)('.');
+    for (const request of requests) parent.require(request);
+  };
+
   proto.require = requireDefault;
   proto._compile = binding.compile;
   // Node's are anonymous (`Module._load = function (…)`).
-  for (const fn of [requireDefault, loadDefault, resolveDefault, binding.compile, nodeModulePaths])
+  for (const fn of [
+    requireDefault,
+    loadDefault,
+    resolveDefault,
+    preloadModules,
+    binding.compile,
+    nodeModulePaths,
+  ])
     Object.defineProperty(fn, 'name', { __proto__: null, value: '' } as PropertyDescriptor);
   // Null-prototype descriptors: a `value` left on Object.prototype is not read (no-coi-process-state).
   Object.defineProperties(proto, {
@@ -286,14 +302,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     createRequire: function (from: string | URL): RequireFn {
       return binding.createRequire(createRequirePath(from));
     },
-    // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
-    _preloadModules: function (requests: unknown): void {
-      if (!Array.isArray(requests)) return;
-      const Module = M as unknown as new (id: string, parent: null) => ModuleInstance;
-      const parent = new Module('internal/preload', null);
-      parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)('.');
-      for (const request of requests) parent.require(request);
-    },
+    _preloadModules: preloadModules,
     // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
     syncBuiltinESMExports: function (): void {
       binding.syncBuiltinESMExports();

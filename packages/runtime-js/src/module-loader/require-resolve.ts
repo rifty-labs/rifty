@@ -1,84 +1,95 @@
 import { NotImplementedError } from '@riftydev/io';
-import { dirname, joinPath } from '@riftydev/vfs/internal';
+import { dirname } from '@riftydev/vfs/internal';
 import { isLoaderBuiltin, nodeModulePaths } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
-import { validators } from '../internal/node-validators.ts';
-import { ModuleLoadError } from './errors.ts';
-import { type Resolver, moduleNotFound } from './resolver.ts';
+import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
+import type { CjsModule } from './registry.ts';
+import { type Resolver, isRelativeSpecifier } from './resolver.ts';
+
+const ArrayIsArray = Array.isArray;
 
 /** `require.resolve`, as Node's `makeRequireFunction` builds it. */
 export interface RequireResolve {
-  (request: string, options?: { readonly paths?: readonly string[] }): string;
+  (request: string, options?: unknown): string;
   paths(request: string): string[] | null;
 }
 
 /** `require.resolve` of the module in file `from`. */
-export function createRequireResolve(resolver: Resolver, from: string): RequireResolve {
+export function createRequireResolve(
+  resolver: Resolver,
+  from: string,
+  parent: CjsModule | undefined,
+): RequireResolve {
   function resolve(request: string, options?: unknown): string {
     validators.validateString(request, 'request');
     if (isLoaderBuiltin(request)) return request;
-    return (
-      resolveFromOptions(resolver, request, from, options) ?? resolvedId(resolver, request, from)
-    );
+    return resolvedId(resolver, request, from, lookupOf(request, options));
   }
   function paths(request: string): string[] | null {
     validators.validateString(request, 'request');
     if (isLoaderBuiltin(request)) return null;
-    const dir = dirname(from);
-    return isRelativeLookup(request) ? [dir] : nodeModulePaths(dir);
+    if (isLookedUpBesideParent(request)) return [dirname(from)];
+    // Node appends its global directories; rifty searches none (backlog cjs-node-path).
+    const own: unknown = parent?.paths;
+    return ArrayIsArray(own) && own.length > 0 ? [...own] : null;
   }
   resolve.paths = paths;
   return resolve;
 }
 
-/** Node `_resolveLookupPaths`: `.`, `..`, `./…`, `..…` search a directory, the rest `node_modules`. */
-export function isRelativeLookup(request: string): boolean {
-  return request[0] === '.' && (request.length === 1 || /^\.[./]/.test(request));
-}
-
-/** `_resolveFilename`'s `options.paths`: the first of them that finds `request`; `undefined` when they do not apply. */
-export function resolveFromOptions(
+/** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */
+export function resolvedId(
   resolver: Resolver,
   request: string,
-  from: string,
-  options: unknown,
-): string | undefined {
-  if (typeof options !== 'object' || options === null) return undefined;
-  const { paths, conditions } = options as {
-    readonly paths?: unknown;
-    readonly conditions?: unknown;
-  };
-  if (conditions !== undefined) {
+  fromFile: string,
+  lookup?: Iterable<string>,
+): string {
+  const target = resolver.resolvePath(request, { fromFile, esm: false, lookup });
+  if (target.kind === 'builtin') return target.id;
+  return target.canonical ? target.path : resolver.readResolved(target.path).id;
+}
+
+/** Node `Module._resolveLookupPaths`: `.`, `..`, `./…`, `..…` are looked up beside the parent. */
+export function isLookedUpBesideParent(request: string): boolean {
+  return request[0] === '.' && (request.length === 1 || request[1] === '.' || request[1] === '/');
+}
+
+/**
+ * The `options` of `require.resolve` / `Module._resolveFilename`: the directories to search
+ * instead of the parent's (`ResolveOptions.lookup`), or undefined for the parent's own.
+ * `options.paths` is read as often as Node reads it.
+ */
+export function lookupOf(request: string, options: unknown): Iterable<string> | undefined {
+  const given = options as { readonly paths?: unknown; readonly conditions?: unknown } | null;
+  if (given?.conditions) {
     throw new NotImplementedError(
       'module._resolveFilename.options',
       'options.conditions is not read: rifty resolves with its own conditions',
     );
   }
-  if (paths === undefined) return undefined;
-  if (!Array.isArray(paths)) throw invalidArgValue('options.paths', paths, 'is invalid');
-  if (request[0] === '/' || request[0] === '#') return undefined;
-  // Node takes only `./…` and `../…` from the paths; `.` and `..` from the cwd.
-  const bases = request === '.' || request === '..' ? paths.map(() => '.') : paths;
-  for (const base of bases) {
-    try {
-      return resolvedId(resolver, request, joinPath(pathModule.resolve(base), '[module]'));
-    } catch (error) {
-      // A package that exists but does not export the request ends the search, as Node's.
-      if (!isMiss(error)) throw error;
-    }
+  if (typeof given !== 'object' || given === null) return undefined;
+  if (!ArrayIsArray(given.paths)) {
+    const { paths } = given;
+    if (paths === undefined) return undefined;
+    throw invalidArgValue('options.paths', paths, 'is invalid');
   }
-  throw moduleNotFound(request, from, false);
+  if (isRelativeSpecifier(request)) return baseDirectories(given.paths);
+  const lookup: string[] = [];
+  for (let i = 0; i < (given.paths as unknown[]).length; i++) {
+    const chain = nodeModulePaths((given.paths as string[])[i] as string);
+    // Node looks `..x` up in the cwd here: its stand-in parent has no filename.
+    const dirs = isLookedUpBesideParent(request) ? [pathModule.resolve('.')] : chain;
+    for (const dir of dirs) if (!lookup.includes(dir)) lookup.push(dir);
+  }
+  return lookup;
 }
 
-/** No file found where the search looked: not a package that refuses the request. */
-export function isMiss(error: unknown): boolean {
-  return error instanceof ModuleLoadError && error.requireStack !== undefined;
-}
-
-/** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */
-export function resolvedId(resolver: Resolver, request: string, fromFile: string): string {
-  const target = resolver.resolvePath(request, { fromFile, esm: false });
-  if (target.kind === 'builtin') return target.id;
-  return target.canonical ? target.path : resolver.readResolved(target.path).id;
+/** Taken from the cwd and checked as they are searched: Node never reaches an entry behind the first hit. */
+export function* baseDirectories(paths: readonly unknown[]): Iterable<string> {
+  for (let i = 0; i < paths.length; i++) {
+    const dir = paths[i];
+    if (typeof dir !== 'string') throw new ERR_INVALID_ARG_TYPE('paths', 'array of strings', paths);
+    yield pathModule.resolve(dir);
+  }
 }

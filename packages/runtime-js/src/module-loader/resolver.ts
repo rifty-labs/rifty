@@ -43,6 +43,12 @@ export interface ResolveOptions {
   readonly fromFile: string;
   /** ESM (true) or CJS (false) mode — selects conditions and legacy suffix fallback. */
   readonly esm: boolean;
+  /**
+   * `require.resolve(id, { paths })`: the directories to search instead of `fromFile`'s — base
+   * directories for a relative request, `node_modules` directories for a bare one. An absolute or
+   * `#` request ignores them, as Node.
+   */
+  readonly lookup?: Iterable<string> | undefined;
   /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
   readonly main?: boolean;
 }
@@ -238,6 +244,12 @@ export function createResolver(
       }
     }
 
+    if (opts.lookup !== undefined && !isAbsolute(specifier)) {
+      const found = resolveInLookup(vfs, pkgCache, specifier, opts.lookup, orderFor(false));
+      if (found === null) throw moduleNotFound(specifier, opts.fromFile, opts.esm);
+      return fileTarget(found, opts.esm);
+    }
+
     // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
     // the full node_modules walk; cached CJS requires can then hit `require.cache`
     // without re-reading source bytes. Only SUCCESSFUL resolutions are cached —
@@ -355,7 +367,7 @@ function fileUrlToVfsPath(specifier: string, fromFile: string): string {
  *    into the CJS form and masquerade as Node parity).
  *    TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
  */
-export function moduleNotFound(specifier: string, fromFile: string, esm: boolean): ModuleLoadError {
+function moduleNotFound(specifier: string, fromFile: string, esm: boolean): ModuleLoadError {
   const isEntrySelfRef =
     isAbsolute(specifier) && normalizePath(specifier) === normalizePath(fromFile);
   if (!esm || isEntrySelfRef) {
@@ -381,7 +393,7 @@ export function moduleNotFound(specifier: string, fromFile: string, esm: boolean
 }
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
-function isRelativeSpecifier(specifier: string): boolean {
+export function isRelativeSpecifier(specifier: string): boolean {
   return (
     specifier.startsWith('./') ||
     specifier.startsWith('../') ||
@@ -405,7 +417,26 @@ function resolveSpecifierToFile(
   if (isAbsolute(specifier)) {
     return resolveAsFileOrDir(vfs, pkgCache, normalizePath(specifier), order);
   }
-  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, esm, order);
+  return resolveBareSpecifier(vfs, pkgCache, specifier, nodeModulesPaths(fromDir), esm, order);
+}
+
+/** Node `Module._findPath` over a caller's list: CommonJS only. */
+function resolveInLookup(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  specifier: string,
+  lookup: Iterable<string>,
+  order: FileDirResolutionOrder,
+): string | null {
+  if (!isRelativeSpecifier(specifier))
+    return resolveBareSpecifier(vfs, pkgCache, specifier, lookup, false, order);
+  for (const dir of lookup) {
+    // Node skips an entry that is not a directory, a file `x` for `../y` included.
+    if (vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
+    const found = resolveAsFileOrDir(vfs, pkgCache, joinPath(dir, specifier), order);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 /**
@@ -566,12 +597,12 @@ function resolveBareSpecifier(
   vfs: FsSync,
   pkgCache: PkgCache,
   specifier: string,
-  fromDir: string,
+  nodeModulesDirs: Iterable<string>,
   esm: boolean,
   order: FileDirResolutionOrder,
 ): string | null {
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
-  for (const nodeModulesDir of nodeModulesPaths(fromDir)) {
+  for (const nodeModulesDir of nodeModulesDirs) {
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, esm);
     if (exported !== null) return exported;
 
@@ -713,7 +744,7 @@ function resolveImportsSpecifier(
             return resolveExactPackageTarget(vfs, normalizePath(resolved));
           }
           // Bare specifier — recurse through the normal bare resolver.
-          return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm, order);
+          return resolveBareSpecifier(vfs, pkgCache, resolved, nodeModulesPaths(dir), esm, order);
         }
       }
       // First package.json found, no match — stop walking (Node spec).

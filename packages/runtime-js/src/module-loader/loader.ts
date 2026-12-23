@@ -501,11 +501,11 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = createRequireResolve(resolver, from);
-    req.cache = cjsCache;
-    req.extensions = cjsExtensions;
+    req.resolve = createRequireResolve(resolver, from, parent);
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.
     req.main = mainModule;
+    req.extensions = cjsExtensions;
+    req.cache = cjsCache;
     return req;
   }
 
