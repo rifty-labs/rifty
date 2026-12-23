@@ -44,9 +44,12 @@ export function withoutInsertions(text: string): string {
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;
 const HINT =
   /(\(intermediate value\) is not iterable) \(cannot read property Symbol\(Symbol\.iterator\)\)/;
-/** V8's text for an awaited value, as it is without the rewrite. */
+/** V8's text for an awaited value, or one that quotes a function, as it is without the rewrite. */
 export function withoutNames(message: string): string {
-  if (!apply(includes, message, ['(intermediate value)'])) return message;
-  const text = apply(replace, message, [VALUE, '$1$2']) as string;
-  return apply(replace, text, [HINT, '$1']) as string;
+  let text = message;
+  if (apply(includes, text, ['(intermediate value)'])) {
+    text = apply(replace, text, [VALUE, '$1$2']) as string;
+    text = apply(replace, text, [HINT, '$1']) as string;
+  }
+  return withoutInsertions(text);
 }

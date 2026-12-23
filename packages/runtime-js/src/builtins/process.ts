@@ -512,7 +512,6 @@ export class NodeProcess extends EventEmitter {
         this.on('removeListener', this.#ipcReleaseHook);
       }
       markTty(this, terminal, (frame) => this.#postControl(frame));
-      if (!this.#workerThread) this.#signals.watchListeners();
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -524,6 +523,7 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
     }
+    if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);

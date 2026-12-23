@@ -67,6 +67,7 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | an HTTP client request and its socket | the creator of the request the socket carries now, whoever ends it; a `destroy(error)`'s `'error'`: its caller, as in Node | none |
 | an HTTP server's request | `listen()`, as in Node; the connection's end: nobody, as in Node | an upgraded socket's data, `'drain'` and a write callback after a full buffer: no store |
 | a child process, a `Worker`, a zlib stream, an `fs.watch` watcher | the call that made it, whoever writes to it; watchers share one poll, not a frame | none |
+| a signal's listeners | the call that added its first one, whoever sends it, as in Node | none |
 | `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |

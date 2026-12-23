@@ -18,6 +18,12 @@ const c: ParityCase = {
     S.run('a', () => { log.write('line'); log.flush(() => { (seen.flush ??= new Set()).add(g()); }); own.write(zlib.gzipSync('1')); broken.end('no gzip'); });
     S.run('b', () => { log.end('line'); own.end(zlib.gzipSync('2')); });
     S.run('c', () => zlib.gzip('x', () => { seen.gzip = [g()]; }));
+    const process = require('node:process');
+    for (const [signal, owner] of [['SIGUSR2', 'one'], ['SIGHUP', undefined]]) {
+      const listen = () => { over.push(new Promise((r) => process.on(signal, async () => { const now = g(); await 1; (seen[signal] ??= new Set()).add(now + g()); r(); }))); };
+      if (owner) S.run(owner, listen); else listen();
+      S.run('sender', () => process.kill(process.pid, signal));
+    }
     for (const name of ['w1', 'w2']) fs.writeFileSync(name, '');
     fs.mkdirSync('w3');
     const watch = (owner, name) => S.run(owner, () => { const w = fs.watch(name, () => { (seen['watch ' + name] ??= new Set()).add(g()); }); over.push(new Promise((r) => w.on('change', () => setTimeout(() => { w.close(); r(); }, 1)))); return w; });

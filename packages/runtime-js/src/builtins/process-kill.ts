@@ -8,6 +8,7 @@ import {
   signalName,
   signalNames,
 } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { invalidArgType } from '../internal/node-received.ts';
@@ -123,6 +124,8 @@ export interface ProcessSignalsHost {
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
+  /** Node's signal handle calls back in the store its first listener was added in. */
+  readonly #frames = new Map<SignalName, object | null>();
   readonly kill: ReturnType<typeof createKill>;
 
   constructor(host: ProcessSignalsHost) {
@@ -138,7 +141,10 @@ export class ProcessSignals {
   receive(signal: SignalName, pid?: number): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal);
     // Caught when sent, as in Node: nothing happens if its last listener has gone since.
-    else emitSignal(this.#host.process, signal);
+    else {
+      const frame = this.#frames.get(signal) ?? null;
+      runInFrame(frame, emitSignal, undefined, [this.#host.process, signal]);
+    }
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -153,6 +159,7 @@ export class ProcessSignals {
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
+      if (!catches(process, event)) this.#frames.set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {

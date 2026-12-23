@@ -7,7 +7,11 @@ const c: ParityCase = {
   code: `
     const of = (error) => { const [head, frame] = error.stack.split('\\n'); return head + ' @' + /:(\\d+)\\)?$/.exec(frame)?.[1]; };
     const none = undefined, one = 1, some = { x: 1, deep: {} };
+    const quoted = async () => { await 1; };
     const rows = {
+      async 'a function quoted, extends'() { class A extends quoted {} },
+      async 'a function quoted, construct'() { Reflect.construct(quoted, []) },
+      async 'a function quoted, receiver'() { Map.prototype.get.call(quoted, 1) },
       async call() { (await one)() },
       async 'method of a value'() { (await some).missing() },
       async 'method, computed'() { (await some)['x']() },
