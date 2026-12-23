@@ -1,5 +1,5 @@
 /**
- * Five npm packages that read or write the global `Function` when they load (ADR-0630), used by one
+ * Five npm packages that read or write the global `Function` when they load (ADR-0641), used by one
  * program; its output is Node v24.16.0's (`no-coi/no-coi-function-readers.spec.ts` runs both).
  * The tree: `tests/registry-locks/e2e-function-readers`.
  */

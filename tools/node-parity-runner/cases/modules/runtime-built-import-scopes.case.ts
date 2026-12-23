@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0630: a module and a runtime-built function load whatever scope tools they use beside
+// ADR-0641: a module and a runtime-built function load whatever scope tools they use beside
 // `import()`: `with`, `eval`, a nested `Function`. The forms the retired guards refused, those
 // whose `import()` runs through rifty (FORMS), and those whose text an indirect or composed
 // `eval` compiles, built and not called (LOADS: that `import()` is the engine's, compat

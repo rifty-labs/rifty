@@ -4,7 +4,7 @@ import { rewriteDirectEvalImportCallArgument, staticString } from './direct-eval
 import type { EsmEdit, EsmReplacement } from './esm-edits.ts';
 
 /**
- * The rewrites that give a module's runtime-built code its `import()` base (ADR-0171, ADR-0630):
+ * The rewrites that give a module's runtime-built code its `import()` base (ADR-0171, ADR-0641):
  * `Function` called or constructed in place is renamed to the module's own routed constructor;
  * for a CommonJS module and a constructed function also `import(…)` and the literal text of a
  * direct `eval`. It refuses nothing: a site it does not route runs the realm's `Function`.

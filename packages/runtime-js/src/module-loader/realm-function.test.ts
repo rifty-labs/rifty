@@ -13,7 +13,7 @@ function load(source: string): unknown {
   return createModuleLoader(vfs).require('/a.cjs', '/entry.cjs');
 }
 
-describe('realm Function (ADR-0630)', () => {
+describe('realm Function (ADR-0641)', () => {
   // First: this file's worker is one realm and the swap is for good.
   it("a loader alone leaves an embedder's realm its own", () => {
     const own = globalThis.Function;

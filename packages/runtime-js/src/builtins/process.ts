@@ -469,7 +469,7 @@ export class NodeProcess extends EventEmitter {
       installProcessExitErrorTrap();
       this.pid = spec.pid;
       this.ppid = spec.ppid;
-      this.argv = [...spec.argv];
+      this.argv = [this.execPath, ...spec.argv.slice(1)]; // Node's patchProcessObject
       const launch = readNodeEntryBootstrapIfPresent()?.launch;
       this.execArgv = [...(launch?.execArgv ?? [])];
       // Copy so per-process env mutation does not leak into the published
@@ -510,7 +510,7 @@ export class NodeProcess extends EventEmitter {
     } else {
       this.pid = 1;
       this.ppid = 0;
-      this.argv = ['rifty', 'repl'];
+      this.argv = [this.execPath, 'repl'];
       this.env = Object.create(null);
       this.stdout = makeDefaultStdioWriter(1, nextTick);
       this.stderr = makeDefaultStdioWriter(2, nextTick);
