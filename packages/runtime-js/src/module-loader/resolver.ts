@@ -408,9 +408,10 @@ function resolveSpecifierToFile(
 ): string | null {
   if (isRelativeSpecifier(specifier)) {
     for (const dir of lookup ?? [fromDir]) {
-      // Node skips a listed entry that is not a directory, a file `x` for `../y` included.
-      if (lookup && vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
-      const found = resolveAsFileOrDir(vfs, pkgCache, joinPath(dir, specifier), order);
+      const base = joinPath(dir, specifier);
+      // Node: `.` in an entry that is no directory is a miss; `../y` from it is looked up.
+      if (lookup && base === dir && vfs.statSyncOrNull(dir)?.isDirectory !== true) continue;
+      const found = resolveAsFileOrDir(vfs, pkgCache, base, order);
       if (found !== null) return found;
     }
     return null;

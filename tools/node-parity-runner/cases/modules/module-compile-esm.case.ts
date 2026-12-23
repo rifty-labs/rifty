@@ -12,6 +12,11 @@ const c: ParityCase = {
       'typed/a.js': 'export const a = 1;',
       'plain/a.js': "module.exports = 'plain';",
       'plain/b.cjs': "module.exports = 'cjs';",
+      'plain/loaded.js': "module.exports = 'loaded';",
+      'plain/esm.js': "export default 'esm';",
+      'module/package.json': '{"type":"module"}',
+      'module/a.js': "export default 'typed';",
+      'typescript.ts': 'export const v: number = 1;',
       'plain/hooked.js': '1;',
       'plain/hooked.data': '1;',
     },
@@ -40,6 +45,7 @@ const c: ParityCase = {
     row('seen', globalThis.seen);
     row('format commonjs', compile('c.js', 'exports.v = typeof module;', 'commonjs'));
     row('format commonjs, esm text', Array.isArray(compile('ce.js', 'export const v = 1;', 'commonjs')));
+    row('no known format', [compile('fn.js', 'exports.v = 1;', null), compile('fj.js', 'exports.v = 1;', 'json')]);
     row('commonjs', compile('cc.js', "exports.v = typeof module; return 'returned';"));
     row('module.exports name', compile('me.js', "const f = { own: true }; export { f as 'module.exports' }; export default 1;").exports);
     row('top-level await', compile('tla.js', 'export const v = await 1;')[1]);
@@ -50,11 +56,18 @@ const c: ParityCase = {
     // The same name again: Node's ES module cache answers.
     row('again', compile('m.js', 'export const value = 456;', 'module').exports);
 
+    // A file \`require\` loaded as CommonJS: \`require.cache\` keeps it, the text is its ES module.
+    require('./plain/loaded.js');
+    row('over a loaded file', [compile('plain/loaded.js', 'export const v = 11;').exports, require('./plain/loaded.js')]);
+
+    // The text is JavaScript already, whatever the file's suffix (ts-node with "module": "ESNext").
+    Module._extensions['.ts'] = (m, filename) => m._compile('export const v = 1;', filename);
+    row('typescript suffix', [require('./typescript'), compile('t.tsx', 'export const v = 2;', 'module').exports]);
+
     // A package that says commonjs is not detected.
     try { require('./typed/a.js'); } catch { row('typed', 'refused'); }
 
     // A hook that hands Node ES module text.
-    const js = Module._extensions['.js'];
     const formats = [];
     const own = Module.prototype._compile;
     Module.prototype._compile = function (content, filename, format) {
@@ -66,6 +79,17 @@ const c: ParityCase = {
     try { require('./typed/a.js'); } catch {}
     Module.prototype._compile = own;
     row('formats', formats);
+
+    // A hook that hands the file to Node's handler with its own \`_compile\` (pirates, Next.js).
+    const js = Module._extensions['.js'];
+    Module._extensions['.js'] = (m, filename) => {
+      const compile = m._compile;
+      m._compile = function (content, name, format) {
+        return compile.call(this, content.replace("default '", "default '" + format + ' '), name, format);
+      };
+      js(m, filename);
+    };
+    for (const name of ['./plain/esm.js', './module/a.js']) row(name, [require(name).default, require(name) === require(name)]);
 
     // Hooks as pirates installs them: the text they compile is ES module text.
     const hook = (m, filename) => m._compile("export const from = '" + path.basename(filename) + "'; export default typeof module;", filename);

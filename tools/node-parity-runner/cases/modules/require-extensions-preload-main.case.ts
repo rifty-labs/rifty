@@ -12,6 +12,11 @@ require.extensions['.tsx'] = (m, f) => m._compile(
       'project/main.tsx':
         "import { v } from './dep';\nconst n: number = v;\nconsole.log('main', n, require.main === module);\nexports.n = n;",
       'project/dep.tsx': 'exports.v = 42;',
+      // ts-node with "module": "ESNext": the hook leaves the ES module syntax.
+      'project/esm.cjs':
+        "require.extensions['.ts'] = (m, f) => m._compile(require('fs').readFileSync(f, 'utf8').replace(': number', ''), f);",
+      'project/esm.ts':
+        "import path from 'node:path';\nconst n: number = await 1;\nconsole.log('esm main', n, path.sep, typeof require, process.mainModule === undefined, import.meta.main);",
       'project/js.cjs': "require.extensions['.js'] = (m) => console.log('hook', m.id);",
       'project/commonjs/package.json': '{"type":"commonjs"}',
       'project/commonjs/cli': "import p from 'node:path';\nconsole.log(p.sep);",
@@ -20,10 +25,10 @@ require.extensions['.tsx'] = (m, f) => m._compile(
   },
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 3,
+  expectedPhysicalWorkers: 4,
   code: `
 const { spawn } = require('node:child_process');
-const runs = [['./register.cjs', 'main.tsx'], ['./js.cjs', 'commonjs/cli'], ['./js.cjs', 'commonjs/cli.js']];
+const runs = [['./register.cjs', 'main.tsx'], ['./esm.cjs', 'esm.ts'], ['./js.cjs', 'commonjs/cli'], ['./js.cjs', 'commonjs/cli.js']];
 const next = () => {
   const run = runs.shift();
   if (run) spawn(process.execPath, ['-r', ...run], { stdio: 'inherit' })

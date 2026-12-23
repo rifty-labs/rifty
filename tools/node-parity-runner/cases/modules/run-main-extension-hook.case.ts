@@ -9,29 +9,55 @@ export default {
   setup: {
     files: {
       'project/syntax.js': "import 'node:fs';\nexport const jsx = <a/>;\n",
+      'project/plain.js':
+        "export const x = 1;\nconsole.log('raw', import.meta.main, process.mainModule === undefined);\n",
+      'project/entry.mjs': "console.log('mjs', import.meta.main);\n",
       'project/typed/package.json': '{"type":"module"}',
       'project/typed/main.js':
         "console.log('esm', import.meta.main, process.mainModule === undefined);\n",
       'project/runner.cjs': `
 const M = require('module');
+const own = require.extensions['.js'];
 require.extensions['.js'] = (m) => { m.exports = 'hooked'; console.log('hook', m.id, m.filename.slice(__dirname.length)); };
 const show = (n, f) => { let r; try { r = f(); } catch (e) { r = [e.name, e.code]; } console.log(n, JSON.stringify(r)); };
-if (process.argv[2] === 'load') show('load', () => M._load(__dirname + '/syntax.js', null, true));
-else show('runMain', () => M.runMain(process.argv[3]));
+const [, , how, file] = process.argv;
+const f = require('path').resolve(file);
+if (how === 'default') require.extensions['.js'] = own;
+// pirates: the default handler over a patched \`_compile\`; Node imports the main's own text.
+if (how === 'pirates') require.extensions['.js'] = (m, name) => {
+  const compile = m._compile;
+  m._compile = function (text, name) { console.log('patched', m.id); return compile.call(this, text.replace('raw', 'compiled'), name); };
+  own(m, name);
+};
+if (how === 'load' || how === 'default') show('load', () => {
+  const value = M._load(f, null, true);
+  return [value, value === require(f), f in require.cache, process.mainModule === undefined];
+});
+else show('runMain', () => M.runMain(file));
 console.log('sync end');
 `,
     },
   },
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 3,
+  expectedPhysicalWorkers: 9,
   code: `
 const { spawn } = require('node:child_process');
 const run = (...args) => new Promise((resolve) => {
   spawn(process.execPath, ['runner.cjs', ...args], { stdio: 'inherit' }).on('close', resolve);
 });
 (async () => {
-  for (const args of [['load'], ['runMain', './syntax.js'], ['runMain', './typed/main.js']]) console.log(await run(...args));
+  for (const args of [
+    ['load', './syntax.js'],
+    ['runMain', './syntax.js'],
+    ['runMain', './typed/main.js'],
+    ['load', './plain.js'],
+    ['runMain', './plain.js'],
+    ['pirates', './plain.js'],
+    ['default', './plain.js'],
+    ['default', './entry.mjs'],
+    ['runMain', 'plain.js'],
+  ]) console.log(await run(...args));
 })();
 `,
 } satisfies ParityCase;

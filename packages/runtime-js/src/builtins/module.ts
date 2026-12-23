@@ -51,6 +51,8 @@ export interface ModuleBinding {
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
   /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
   load(filename: string, parent: ModuleInstance | undefined, isMain?: boolean): unknown;
+  /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
+  importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
   compile(this: ModuleInstance, content: string, filename: string, format?: unknown): unknown;
   syncBuiltinESMExports(): void;
@@ -311,7 +313,8 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     registerHooks,
     builtinModules: builtinModulesView(),
     runMain: function executeUserEntryPoint(main: string = globalThis.process.argv[1] as string) {
-      (M._load as typeof loadDefault)(pathModule.resolve(main), undefined, true);
+      if (binding.importMain?.(pathModule.resolve(main))) return;
+      (M._load as typeof loadDefault)(main, undefined, true);
     },
     register,
     constants,

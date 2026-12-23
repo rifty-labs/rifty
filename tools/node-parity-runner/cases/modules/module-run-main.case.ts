@@ -18,6 +18,8 @@ console.log(require('./inner.cjs'), process.argv.slice(2), this === exports);
       'project/app/named.mjs': "export const inner = 'inner';",
       'project/app/syntax.js':
         "import { inner } from './named.mjs'; console.log('detected', inner, typeof module);",
+      'project/app/throws.mjs': "throw new RangeError('from esm main');",
+      'project/app/late.js': "export {}; await 1; throw new RangeError('late');",
       'project/app/throws.cjs': "throw new RangeError('from main');",
       'project/runner.cjs': `
 const Module = require('module');
@@ -25,6 +27,9 @@ const path = require('path');
 const [how, file, ...rest] = process.argv.slice(2);
 process.argv = [process.argv[0], path.resolve(file), ...rest];
 console.log(how, file);
+// The process's failure, not a rejection of the program's.
+process.on('unhandledRejection', (e) => console.log('unhandledRejection', e.message));
+process.on('uncaughtExceptionMonitor', (e, origin) => console.log('fatal', e.message.split(__dirname).join('.').split('\\n')[0], origin));
 try {
   const value = how === 'runMain' ? Module.runMain() : Module._load(process.argv[1], null, true);
   console.log('returned', typeof value, require.main === module);
@@ -34,7 +39,7 @@ try {
   },
   cwd: '/project',
   kind: 'child-worker',
-  expectedPhysicalWorkers: 7,
+  expectedPhysicalWorkers: 9,
   code: `
 const { spawn } = require('node:child_process');
 const run = (how, file) => new Promise((resolve) => {
@@ -49,6 +54,8 @@ const run = (how, file) => new Promise((resolve) => {
     ['runMain', 'app/throws.cjs'],
     ['runMain', 'app/missing.cjs'],
     ['load', 'app/throws.cjs'],
+    ['runMain', 'app/throws.mjs'],
+    ['load', 'app/late.js'],
   ]) console.log(await run(how, file));
 })();
 `,

@@ -27,7 +27,7 @@ import {
   resolvedId,
 } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
-import type { Resolver } from './resolver.ts';
+import { type Resolver, isRelativeSpecifier } from './resolver.ts';
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
@@ -42,6 +42,9 @@ export interface LoaderModuleSeams {
   deps(): CjsLoaderDeps & EsmLoaderDeps;
   /** Node `_load(file, null, true)`: `file` becomes the process's main module. */
   loadMain(file: string): unknown;
+  importMain(file: string): boolean;
+  /** Node `loadESMFromCJS` of the process's main `module`: imports it, else false. */
+  importCompiledMain(module: ModuleInstance, compiled: ResolvedModule): boolean;
   /** Whether Node would compile `text`, given without a format, as an ES module. */
   isEsmText(text: string): boolean;
   syncBuiltinESMExports(): void;
@@ -83,27 +86,30 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       if (!(this instanceof nodeModule.Module)) {
         throw new NotImplementedError('module.prototype._compile', 'the receiver is not a Module');
       }
-      if (format !== undefined && format !== 'commonjs' && format !== 'module') {
+      if (typeof format === 'string' && format.endsWith('typescript')) {
         throw new NotImplementedError(
           'module.prototype._compile.format',
-          'rifty compiles commonjs and module text here',
+          'rifty compiles JavaScript text here',
         );
       }
-      if (format === 'module' || (format === undefined && seams.isEsmText(content))) {
+      if (format === 'module' || (format !== 'commonjs' && seams.isEsmText(content))) {
         const esm: ResolvedModule = {
           id: pathModule.resolve(filename),
           kind: 'esm',
           source: content.replace(/^\uFEFF?(?:#!.*)?/, ''),
           packageRoot: null,
+          compiled: true,
         };
-        // A hook compiling the file `require` is loading: `Module._cache` keeps the CommonJS
-        // record, the ES module takes the name in the registry (Node: two caches).
-        if (seams.registry.get(esm.id) === (this as object)) seams.registry.invalidate(esm.id);
+        if (seams.importCompiledMain(this, esm)) return undefined;
+        // `Module._cache` keeps the file's CommonJS record, the ES module takes the name in the
+        // registry (Node: two caches).
+        if (seams.registry.get(esm.id)?.kind !== 'esm') seams.registry.invalidate(esm.id);
         this.exports = requireEsm(esm, { ...seams.deps() });
         return undefined;
       }
       return compileCjsSource(this as CjsModule, content, filename, seams.deps());
     },
+    importMain: seams.importMain,
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
   return nodeModule;
@@ -145,44 +151,33 @@ function resolveModuleFilename(
     file !== undefined && vfs.statSyncOrNull(file)?.isDirectory === true
       ? joinPath(dirname(file), '[module]')
       : file;
-  if (lookup !== undefined && request[0] !== '#' && request[0] !== '/') {
-    const from = anchor ?? joinPath(getProcessCwd(), '[module]');
-    return resolvedId(resolver, request, from, lookup);
-  }
   // `..x` is bare to the resolver.
   const relative = isLookedUpBesideParent(request);
-  if (relative || request[0] === '/' || request.startsWith('node:')) {
-    const from =
-      anchor !== undefined && parent?.id ? anchor : joinPath(getProcessCwd(), '[module]');
-    const spelled = relative && !/^\.\.?(\/|$)/.test(request) ? `./${request}` : request;
-    return anchor === undefined
-      ? withoutFile(parent, () => resolvedId(resolver, spelled, from))
-      : resolvedId(resolver, spelled, from);
-  }
-  const from = anchor ?? joinPath(getProcessCwd(), '[module]');
-  const paths: unknown = parent?.paths;
-  const dirs = request[0] === '#' ? undefined : baseDirectories(Array.isArray(paths) ? paths : []);
-  return anchor === undefined
-    ? withoutFile(parent, () => resolvedId(resolver, request, from, dirs))
-    : resolvedId(resolver, request, from, dirs);
-}
-
-/** Node's report of a miss names a parent by its filename, else its id; no parent, no stack. */
-function withoutFile<T>(parent: ModuleInstance | undefined, resolve: () => T): T {
+  const spelled = relative && !isRelativeSpecifier(request) ? `./${request}` : request;
+  const cwd = joinPath(getProcessCwd(), '[module]');
+  const from = anchor !== undefined && (parent?.id || !relative) ? anchor : cwd;
+  // The resolver reads them for a relative or bare request only.
+  const dirs = lookup ?? (relative ? undefined : parentPaths(parent));
   try {
-    return resolve();
+    return resolvedId(resolver, spelled, from, dirs);
   } catch (error) {
-    if (!(error instanceof ModuleLoadError) || error.requireStack === undefined) throw error;
-    const stack = parent?.id ? [String(parent.id)] : [];
+    if (from !== cwd || !(error instanceof ModuleLoadError) || !error.requireStack) throw error;
+    // Node's report of a miss names a parent by its filename, else its id; no parent, no stack.
+    const name = parent?.filename || parent?.id;
     const head = error.message.split('\nRequire stack:')[0] as string;
     throw new ModuleLoadError(
       'MODULE_NOT_FOUND',
       error.specifier,
-      stack.length === 0 ? head : `${head}\nRequire stack:\n- ${stack[0]}`,
+      name ? `${head}\nRequire stack:\n- ${name}` : head,
       error.importer,
-      stack,
+      name ? [name] : [],
     );
   }
+}
+
+function parentPaths(parent: ModuleInstance | undefined): Iterable<string> {
+  const paths: unknown = parent?.paths;
+  return baseDirectories(Array.isArray(paths) ? paths : []);
 }
 
 const GETTER = Symbol('getter');
