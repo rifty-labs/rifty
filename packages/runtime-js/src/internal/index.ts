@@ -128,6 +128,16 @@ export {
 export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+// ADR-0631: the session's ESM transform store, guest client and wire frames.
+export {
+  ESM_STORE_GET,
+  ESM_STORE_MIN_SOURCE,
+  ESM_STORE_PUT,
+  type EsmTransformStore,
+  createEsmTransformStoreClient,
+  decodeEsmStorePut,
+  encodeEsmStorePut,
+} from '../module-loader/esm-transform-store.ts';
 export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,

@@ -10,13 +10,13 @@ import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-rep
 import {
   REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
   assertNoLifecycleScripts,
+  requiredDependencyEdges,
 } from './installer-request.ts';
 import {
   type ResolutionSource,
   type ResolveContext,
   type ResolvedPin,
   lockfileReuseDecision,
-  rangeIsUnconstrained,
   registryOwnsIncrementalMiss,
 } from './installer-walk.ts';
 import type { InstallOptions, InstallResolution } from './installer.ts';
@@ -37,8 +37,8 @@ import {
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
 import { resolveEffectivePackageRequest } from './overrides.ts';
-import type { Packument, VersionManifest } from './registry.ts';
-import { matchesRange, pickBestVersion } from './semver.ts';
+import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
+import { matchesRange } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
@@ -376,9 +376,8 @@ type RegistrySource = ResolutionSource & {
 
 /**
  * Live-resolve source: apply overrides, fetch packument (cached),
- * then choose a version. Bare/unconstrained requests prefer `dist-tags.latest`
- * (npm parity); explicit ranges stay semver-only and throw "No matching
- * version" rather than silently falling back to latest. Diamond conflicts are
+ * then choose a version as npm does (`pickPackumentVersion`); a range nothing
+ * satisfies throws "No matching version". Diamond conflicts are
  * not detected here post-M11; each call picks the best version for its own
  * (name, range) and the walk decides placement.
  */
@@ -506,21 +505,24 @@ function createRegistrySource(
       );
 
       const packument = await loadPackument(effectiveName);
-      const versions = Object.keys(packument.versions);
-      const latestTag = rangeIsUnconstrained(effectiveRange)
-        ? packument['dist-tags']?.latest
-        : undefined;
       if (pin !== undefined && !packument.versions[pin])
         throw new NotImplementedError(
           recipe?.admission.unsupportedFeature ?? `${name}.version`,
           `${name}@${pin} is pinned by package-lock.json; its twin ${effectiveName}@${pin} is not published`,
         );
-      const pick = pin ?? latestTag ?? pickBestVersion(versions, effectiveRange);
+      // `*` picks no prerelease afresh, yet admits the one the project has, as npm's `depValid`.
+      const atRoot = ctx.versionAtRoot?.(installName);
+      const kept =
+        atRoot !== undefined && packument.versions[atRoot] && matchesRange(atRoot, effectiveRange)
+          ? atRoot
+          : undefined;
+      const pick = pin ?? pickPackumentVersion(packument, effectiveRange) ?? kept;
       if (!pick) {
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.
         // TODO(backlog: npm-client/dist-tag-dependency-spec-replay)
-        if (effectiveRange && packument['dist-tags']?.[effectiveRange])
+        const tagged = packument['dist-tags']?.[effectiveRange ?? ''];
+        if (tagged && packument.versions[tagged])
           throw new NotImplementedError(
             'npm-client.dependency-spec.dist-tag',
             `${effectiveName}@${effectiveRange}`,
@@ -580,7 +582,7 @@ function createRegistrySource(
         integrity: expectedIntegrity,
         dependencies:
           shadowProjection === undefined
-            ? (manifest.dependencies ?? {})
+            ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
         bin: manifest.bin,
         peerDependencies:

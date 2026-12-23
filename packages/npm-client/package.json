@@ -52,6 +52,10 @@
   "dependencies": {
     "@riftydev/io": "workspace:*",
     "@riftydev/shadow-registry": "workspace:*",
-    "@riftydev/vfs": "workspace:*"
+    "@riftydev/vfs": "workspace:*",
+    "semver": "7.8.4"
+  },
+  "devDependencies": {
+    "@types/semver": "7.7.1"
   }
 }

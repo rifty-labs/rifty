@@ -24,6 +24,10 @@ ceiling: `NotImplementedError('npm-client.dependency-spec.dist-tag')` after the
 packument read, before any tarball or lock write, for plain and `npm:` specs
 alike — carrier `installer-dist-tag.parity.test.ts`, compat ❌ row.
 
+Named install over an existing `optionalDependencies` entry (PR #1166 review, 2026-12-23): `npm install
+pkg@<tag>` with a tag the registry lacks. npm 11.21.3 exits 1 with `ETARGET` and leaves `package.json`;
+rifty takes the refusal for a skipped optional, exits 0 and saves `npm:null@*`.
+
 ## Next
 
 Owner npm-client (`installer-sources`/`installer-walk`/`installer-lockfile-reader`,
@@ -33,8 +37,7 @@ through `dist-tags`; warm replay (lock present, online and offline, tag moved)
 keeps the retained pin like npm; `updateNames` named install re-resolves the
 tag (ADR-0504/0527 intent); aliases `npm:<name>@<tag>` ride the same rule.
 Replay must recognise a tag spec without a second resolver or cache layer
-(ADR-0527 candidates); rifty's semver subset must not misread a valid range as
-a tag. The ceiling test flips to the parity rows when this lands.
+(ADR-0527 candidates); a valid range must not read as a tag. The ceiling test flips to the parity rows when this lands.
 
 Carrier gap (independent Final 2026-10-19, `reference/pr-375-dist-tag-final-green.json`
 C1, weak row): the committed regression exercises the plain spec; `npm:tagged@next`

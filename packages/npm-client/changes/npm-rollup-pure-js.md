@@ -1,0 +1,2 @@
+- Fix: rollup 2 and 3 install as published, and with them Vite 2, 3 and 4 (COI). They are plain JavaScript, but the installer refused every rollup outside `^4.0.0`. `vite build` works in Vite 2.6, 2.7, 3.1, 3.2 and 4; 2.0–2.5 and 2.8–3.0 install but do not build (reasons in `docs/public/compat/incompatible-packages.md`).
+- Fix: a package that a registry manifest lists in both `dependencies` and `optionalDependencies` is optional, as in npm. Such packages stopped the install at their install script: `fsevents` in most Vite 5.0–5.2 and in most rollup 2 and 3 versions.
