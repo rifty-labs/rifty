@@ -239,8 +239,8 @@ function maybeRewriteLiteral(
   });
 }
 
-/** Vite's `resolve.extensions`: a dev server's own rule, Node's `import` tries none. */
-const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+/** Vite's `resolve.extensions` this server serves: a dev server's own rule, Node's `import` tries none. */
+const EXTENSIONS = ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json'];
 
 function resolveExtensionless(path: string, filePath: string, root: string): string | undefined {
   if (!/^\.{0,2}\//.test(path)) return undefined;

@@ -599,15 +599,14 @@ describe('names the snapshot cannot hold (ADR-0567 16 383 code units)', () => {
 });
 
 describe('boot memory and buffer ownership (PR #419 review)', () => {
-  carrier('an isolate too small for the runtime itself ends as memory, as runCode', async () => {
+  carrier('the least memoryLimitMb holds the runtime and a small file, as runCode', async () => {
     const sb = await createSandbox();
     try {
-      await sb.writeFile('a.js', '1');
+      await sb.writeFile('a.js', 'console.log(1)');
       expect(await sb.exec('a.js', { memoryLimitMb: 8 })).toEqual({
-        stdout: '',
+        stdout: '1\n',
         stderr: '',
-        exitCode: null,
-        termination: 'memory',
+        exitCode: 0,
       });
     } finally {
       await sb.destroy();

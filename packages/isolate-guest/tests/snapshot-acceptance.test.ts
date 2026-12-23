@@ -155,13 +155,13 @@ describe('guest FS snapshot — scenario', () => {
   carrier(
     'restore that runs out of memory while writing leaves an unusable isolate (I3, I4)',
     async () => {
-      // An honest 40 MB blob of two 20 MiB files under a 64 MiB isolate: the
+      // An honest 48 MiB blob of two 24 MiB files under a 64 MiB isolate: the
       // blob fits, a file's copy does not — the failure comes after the write
       // phase began (the old tree is already gone).
       const fs = createMemoryFs().fsSync;
       fs.mkdirSync('/workspace', { recursive: false });
-      fs.writeFileSync('/workspace/a', new Uint8Array(20 * MiB).fill(1));
-      fs.writeFileSync('/workspace/b', new Uint8Array(20 * MiB).fill(2));
+      fs.writeFileSync('/workspace/a', new Uint8Array(24 * MiB).fill(1));
+      fs.writeFileSync('/workspace/b', new Uint8Array(24 * MiB).fill(2));
       const options = { ...OPTIONS, maxBytes: 1 << 30 };
       const file = join(work, 'two-files.blob');
       writeFileSync(file, snapshotFs(fs, options));

@@ -47,8 +47,6 @@ export const RUNTIME_OBJECT_BINDING = '__riftyObject';
 export interface TransformResult {
   /** The rewritten body (no `async () =>` wrapper — caller adds that). */
   readonly body: string;
-  /** 1-based body-line -> 1-based pre-rewrite source line. `0` means generated code. */
-  readonly lineMap: readonly number[];
   /** Every static import / re-export specifier — preloaded by the caller. */
   readonly staticImports: readonly string[];
   /** True when module evaluation itself can suspend (nested functions excluded). */
@@ -101,7 +99,7 @@ function planWithHelperNames(
 /**
  * What `transformEsm` decides about a source: everything but the rendered body. Plain data (a
  * transform store carries it between Workers, `esm-plan-record.ts`); `renderEsmTransform` over the
- * same source makes the same body and line map.
+ * same source makes the same body.
  */
 export interface EsmTransformPlan {
   /** `applyEdits` producers, outermost rank first: declarations, `onParsed`, references, TLA sites. */
@@ -116,10 +114,8 @@ export interface EsmTransformPlan {
 
 /** The plan's body over `source` (the source it was planned from). */
 export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
-  const applied = applyEdits(source, plan.producers);
   return {
-    body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
-    lineMap: [0, ...applied.lineMap],
+    body: `${plan.helpers.rebuildExports}();\n${applyEdits(source, plan.producers)}`,
     staticImports: plan.staticImports,
     hasTopLevelAwait: plan.hasTopLevelAwait,
     linkedExports: plan.linkedExports,

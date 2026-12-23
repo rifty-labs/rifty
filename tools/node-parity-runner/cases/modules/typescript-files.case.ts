@@ -22,6 +22,17 @@ const c: ParityCase = {
       'named-assign.cts': 'exports.left = 1 as number;\nexports.right = <T,>(t: T): T => t;\n',
       'named-assign.mjs':
         "import { left, right } from './named-assign.cts';\nconsole.log('named-assign', left, right(2));\n",
+      // Its names through a CommonJS file that hands it on.
+      'barrel.cjs': "module.exports = require('./barrel-of.ts');\n",
+      'barrel-of.ts': "module.exports = require('./named.ts') as object;\n",
+      'named.ts': 'exports.up = 1 as number;\nexports.down = 2 as number;\n',
+      'barrel.mjs': "import { up, down } from './barrel.cjs';\nconsole.log('barrel', up, down);\n",
+      // Resolving reads no types.
+      'meta.mjs':
+        "for (const id of ['./refused.ts', './m/cfg.ts', 'typed'])\n  console.log('meta', import.meta.resolve(id).split('/').pop());\n",
+      'refused.ts': 'enum A { B }\n',
+      'node_modules/typed/package.json': '{ "main": "index.ts" }',
+      'node_modules/typed/index.ts': 'module.exports = 1 as number;\n',
       'tla.ts': 'export const t: number = await Promise.resolve(4);\n',
       'dyn.ts':
         "module.exports = (async (): Promise<unknown> => (await import('./cfg.ts')).flag)();\n",
@@ -63,7 +74,7 @@ const load = async (label, id) => {
   show('m cts', () => require('./m/c.cts'));
   show('line', () => require('./line.ts').where(1));
   for (const id of ['./named.mjs', './c/esm.ts']) await import(id).then(() => console.log('loaded', id), () => console.log('refused', id));
-  for (const id of ['./imp.mjs', './named-assign.mjs', './tla.ts', './m/main.js', './m/c.cts', './c/cjs.ts', './cfg', './decl.d.ts', './bom.ts', './bang.ts', './plain.ts']) await load(id, id);
+  for (const id of ['./imp.mjs', './named-assign.mjs', './barrel.mjs', './barrel.cjs', './meta.mjs', './tla.ts', './m/main.js', './m/c.cts', './c/cjs.ts', './cfg', './decl.d.ts', './bom.ts', './bang.ts', './plain.ts']) await load(id, id);
   console.log('dyn', await require('./dyn.ts'));
   console.log(Object.keys(require.extensions).join(), process.features.typescript);
   console.log(JSON.stringify(Object.getOwnPropertyDescriptor(process.features, 'typescript'), (k, v) => typeof v === 'function' ? 'fn' : v));

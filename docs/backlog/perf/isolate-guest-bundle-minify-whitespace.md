@@ -1,7 +1,7 @@
 ---
 area: perf
 status: draft
-title: A third of the isolate guest's 7.47 MB bundle is whitespace, comments and syntax esbuild can shorten
+title: About a third of the isolate guest's bundle is whitespace, comments and syntax esbuild can shorten
 created: 2026-11-30
 why: Every guest isolate holds the bundle's text and every worker compiles it; a third of the bytes goes with `minifyWhitespace` (measured), which changes what guests see of rifty's functions and frames.
 sources: [docs/adr/distribution/0558-export-the-isolate-guest-bundle-and-bridge-contract-as-an-unstable-package.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, PR-485, PR-509]
@@ -9,6 +9,9 @@ code: [packages/isolate-guest/scripts/build-guest.mjs]
 ---
 
 ## Context
+
+2026-12-23: the TypeScript compiler left the bundle, 8.6 → 3.2 MB, and the runtime fits in 8 MiB, the option's minimum: the floor
+below no longer speaks for minifying, only the text's size and compile time do (not measured on the smaller bundle).
 
 Measured 2026-11-30 at PR #485's `674208646` (linux-x64, Node v24.16.0, isolated-vm 7.0.2, esbuild 0.28.0),
 before PR #509 made the bundle ASCII; one option changed over `build-guest.mjs`. Probe scripts not kept.

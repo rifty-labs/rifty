@@ -328,14 +328,17 @@ function factoryArguments(
       importSettled();
     }
   };
-  const assetPath = (specifier: string): string => deps.resolve(specifier, resolved.id, true).id;
+  // Where a file is, never what it holds: no types are stripped.
+  const locate = (specifier: string, fromFile: string) =>
+    deps.resolver.resolve(specifier, { fromFile, esm: true });
+  const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
   const metaResolve = (specifier: string, ...parent: unknown[]): string => {
     if (hasURLScheme(specifier, 'node')) return specifier;
     const request = metaResolveRequest(specifier, parent, resolved.id);
     if ('href' in request) return request.href;
     let dependency: ResolvedModule;
     try {
-      dependency = deps.resolve(request.specifier, request.from, true);
+      dependency = locate(request.specifier, request.from);
     } catch (error) {
       const { code, url } = error as { readonly code?: unknown; readonly url?: unknown };
       // Node: a URL that names no file is still the answer.

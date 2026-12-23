@@ -1,4 +1,4 @@
 - TypeScript runs as in Node 24: `node app.ts`, `require` and `import` of `.ts`, `.mts` and `.cts`, their types stripped by the amaro Node carries, with Node's errors (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` for an `enum`); `module.stripTypeScriptTypes`; `process.features.typescript` is `'strip'` (ADR-0643). The first `.ts` of a program reads `amaro.wasm` (`@riftydev/runtime-js/amaro.wasm`, 1 MB gzipped). A `require.extensions` hook for `.ts` gets the file as written.
-- Breaking: the loader options `transformSource` and `workspace` are gone; use ts-node, tsx or a bundler for what stripping does not do.
+- Breaking: the loader options `transformSource` and `workspace` are gone; use ts-node, `@babel/register` or a bundler for what stripping does not do.
 - Breaking: `import './cfg'` no longer finds `cfg.ts`, `cfg.tsx` or `cfg/index.ts`; write the extension, as in Node.
 - A failed `import` is Node's `ERR_MODULE_NOT_FOUND` or `ERR_UNSUPPORTED_DIR_IMPORT`, with its text and `url`.

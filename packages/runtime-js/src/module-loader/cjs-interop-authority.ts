@@ -61,14 +61,16 @@ export function createCjsInteropAuthority(options: {
   const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
-    { readonly source: string; readonly result: CjsStaticExports }
+    { readonly resolved: ResolvedModule; readonly result: CjsStaticExports }
   >();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
-    if (hit?.source === resolved.source) return hit.result;
+    // As Node: a `.ts` read as written and then stripped (or the reverse) keeps the names it has.
+    const other = hit?.resolved.typescript !== resolved.typescript;
+    if (hit && (other || hit.resolved.source === resolved.source)) return hit.result;
     const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { source: resolved.source, result });
+    lexCache.set(resolved.id, { resolved, result });
     return result;
   }
 
@@ -109,7 +111,8 @@ export function createCjsInteropAuthority(options: {
     for (const name of lexed.names) node.names.add(name);
     for (const specifier of lexed.reexports) {
       const child = resolver.resolve(specifier, { fromFile: resolved.id, esm: false });
-      if (child.kind !== 'cjs' && child.kind !== 'esm') continue;
+      // Node's lexer reads a `.ts` as written, whatever its format.
+      if (child.kind !== 'cjs' && child.kind !== 'esm' && child.kind !== 'typescript') continue;
       node.reexports.push(buildStaticNameNode(child, nodes));
     }
     return node;
