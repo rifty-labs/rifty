@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * The Hash/Hmac surface around sha512/sha384 = Node: the name spellings Node
- * accepts (case, trailing spaces/NUL; OpenSSL aliases stay loud, `crypto.test.ts`) and rejects, every `digest`
+ * accepts (case, trailing spaces/NUL; aliases: `hash-streams`) and rejects, every `digest`
  * encoding, `copy()` mid-stream, the errors after `digest()`, Hmac's second
  * `digest()`, data/key type errors. sha256/sha1/md5 rows: the wrapper is shared.
  */

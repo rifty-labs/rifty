@@ -1,1 +1,0 @@
-- Events parity and isolate tests keep both `poison-all` promises alive and print each unhandled rejection as it arrives (#789).

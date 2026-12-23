@@ -1,1 +1,0 @@
-- `check:test-oracles` pins: the RSS reading of `pool-faults` «bounded worker memory» (`≤ 512 MiB`) left with the reading (the row now waits for its worker's `retire` and end).

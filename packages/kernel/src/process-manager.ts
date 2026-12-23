@@ -277,7 +277,12 @@ export class ProcessManager {
       manager.finishSettlement(
         record,
         errors,
-        federation === null ? undefined : () => federation.settle(exitCode, signalCode),
+        federation === null
+          ? undefined
+          : options.remoteControl === undefined
+            ? () => federation.settle(exitCode, signalCode)
+            : // Its realm is gone, with the descendants only that realm would report.
+              () => federation.peerDeath(endedReason()),
       );
       return true;
     };
@@ -421,6 +426,10 @@ export class ProcessManager {
     if (record.published) {
       this.table.delete(record.pid);
       this.settlingPids.add(record.pid);
+      // Children still starting: the realm that would commit or abort them may be gone.
+      for (const [pid, { ppid }] of this.pendingRemote) {
+        if (ppid === record.pid) this.pendingRemote.delete(pid);
+      }
     } else this.hiddenThreads.delete(record);
     if (record.physicalRoute !== undefined) this.physicalRoutes.delete(record.physicalRoute);
     for (const e of emitters) retireEventEmitterListeners(e);
@@ -1239,15 +1248,10 @@ export class ProcessManager {
     const errors: unknown[] = [];
     const owns = (route: ProcessRouteOwner) =>
       this.isPhysicalOwner(owner, route.ownerPid, route.ownerRoute);
-    for (const [pid, pending] of [...this.pendingRemote]) {
-      if (!owns(pending)) continue;
-      try {
-        if (pending.upstreamAuthority) callRequiredUpstream(PROCESS_ABORT_RPC, { pid });
-      } catch (failure) {
-        errors.push(failure);
-      } finally {
-        this.pendingRemote.delete(pid);
-      }
+    try {
+      this.cancelPhysicalPendingReservations(owner);
+    } catch (failure) {
+      errors.push(failure);
     }
     const forwarded = [...this.forwardedRoutes].filter(([, route]) => owns(route));
     const forwardedPids = new Set(forwarded.map(([pid]) => pid));

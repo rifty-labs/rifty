@@ -1,1 +1,0 @@
-- Ship a reproducible sql.js build with SQLite VFS registration in `@riftydev/net/sql.wasm`. Database paths still open in memory.

@@ -1,0 +1,10 @@
+{
+  "name": "encrypted-tokens",
+  "private": true,
+  "dependencies": {
+    "jose": "6.3.1",
+    "jose4": "npm:jose@4.15.9",
+    "jose5": "npm:jose@5.10.0",
+    "openpgp": "6.3.3"
+  }
+}

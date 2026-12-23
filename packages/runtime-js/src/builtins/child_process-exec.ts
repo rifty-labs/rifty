@@ -24,6 +24,7 @@ import {
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -36,6 +37,7 @@ import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { cpuUsage, memoryUsage } from './loud-members.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -64,6 +66,7 @@ import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
+import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -412,6 +415,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
+      memoryUsage,
+      cpuUsage,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       execPath: NODE_PROCESS_IDENTITY.execPath,
@@ -546,7 +551,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
-    const perf = createPerfHooks(localSetImmediate, childProcess);
+    const perf = createPerfHooks(localSetImmediate, localSetInterval, childProcess);
     // Without the zlib group: the registry's (its absence, ADR-0621), as the loader gives it.
     const zlibGroup = groupHooks.zlib;
     let zlib: Record<string, unknown> | undefined;
@@ -570,6 +575,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
+      if (loadBuiltin('util') === utilModule)
+        overrides.set('node:util', childUtilModule(childProcess));
       if (loadBuiltin('timers') === timersModule)
         overrides.set('node:timers', {
           setTimeout: localSetTimeout,
@@ -655,7 +662,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         },
       });
     }
-    const validatedFunction = new Function(
+    const validatedFunction = new HostFunction(
       '__stdout_write',
       '__stderr_write',
       '__process',
@@ -672,7 +679,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'require',
       `${code}\n//# sourceURL=${scriptPath}`,
     ) as (...args: unknown[]) => unknown;
-    const createChildFunction = new Function(
+    const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,

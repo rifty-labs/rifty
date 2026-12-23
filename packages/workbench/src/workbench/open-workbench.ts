@@ -273,6 +273,10 @@ function createWorkbench(
       healthAuthority.storageLayout(event.summary);
       return;
     }
+    if (event.kind === 'packages') {
+      healthAuthority.packages(event.summary);
+      return;
+    }
     if (event.kind === 'fatal-invariant') {
       healthAuthority.projectOpen(undefined);
       healthAuthority.invariant.fatal({ summary: event.summary });

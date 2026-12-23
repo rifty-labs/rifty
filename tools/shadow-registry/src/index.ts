@@ -7,8 +7,8 @@
  *
  *   - `bakedOverrides` — full-package substitutions consumed by the npm
  *     installer's override hook (D-005).
- *   - `internalsShims` — install-time file-sets keyed by the INSTALLED trigger
- *     package, written by `install()` into the actual installed package dir
+ *   - `internalsShims` — install-time file-sets keyed by the trigger package's
+ *     registry name (an `npm:` alias has it too), written by `install()` into the actual installed package dir
  *     (nested/hoisted-aware). One content per (name, version-range) — never
  *     run-mode-dependent (ADR-0188).
  *
@@ -62,7 +62,7 @@ export const bakedOverrides: OverrideMap = {
  * Install-time internals shim (ADR-0188). Applied by `@riftydev/npm-client`
  * whenever the KEY package installs at a version inside `range`; outside the
  * range the installer loud-throws `NotImplementedError('shadow-registry.<publicName>@<version>')`
- * — never a stale shim silently applied.
+ * — never a stale shim silently applied — unless the version names no native build (rollup before 4).
  */
 export interface InternalsShim {
   /** Semver range of installed trigger versions the files are proven against. */
@@ -88,13 +88,13 @@ export interface InternalsShim {
   readonly companions?: readonly string[];
 }
 
-/** Install-time internals shims keyed by the INSTALLED trigger package name. */
+/** Install-time internals shims keyed by the trigger package's registry name. */
 export const internalsShims: Record<string, InternalsShim> = {
   // Rollup ships platform-native bindings rifty can never run; the shim
   // delegates to @rollup/wasm-node, companion-pinned to rollup's own version
   // (the serialized AST buffer layout is version-coupled).
   rollup: {
-    range: '^4.0.0',
+    range: '^4.0.0 || ^5.0.0',
     companions: ['@rollup/wasm-node'],
     files: { 'dist/native.js': ROLLUP_NATIVE_SHIM },
   },

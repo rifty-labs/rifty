@@ -111,7 +111,10 @@ test('`2>&1` shows output as the program writes it, and Ctrl+C ends the line', a
     `echo 'console.log("up"); console.error("warned"); setInterval(() => {}, 1000)' > serve.js`,
   );
   for (const line of ['node serve.js 2>&1; echo after', '{ node serve.js; } 2>&1 && echo after']) {
-    await runTerminalLineSettled(page, 'clear');
+    await runTerminalLine(page, 'clear');
+    // It takes its own echo off the screen.
+    await expect.poll(async () => (await rows(page)).join('')).toBe('>');
+    await idle(page);
     await runTerminalLine(page, line);
     // The program never ends by itself: what shows did so while it ran.
     await shows(page, 'up', 'warned');
