@@ -2,6 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 /** ADR-0638: a path with whitespace, a `vm` script's `filename` (jiti), and the slot when the guest owns it. */
 export default {
+  patchesSharedRealm: true,
   code: "require('./my app/main.js');",
   setup: {
     files: {

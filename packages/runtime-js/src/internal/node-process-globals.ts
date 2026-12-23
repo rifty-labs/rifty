@@ -79,19 +79,24 @@ export function captureNodeProcessGlobals(
   ]);
   const restoreIdentity = process && captureNodeProcessIdentity(process);
   const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
+  // An accessor here already: an earlier process of the realm sealed `Error` over it.
   const stackHook = readPrepareStackTrace();
+  const sealedHook = putBackStackHook(stackHook);
   return () => {
     let unrestored: string | null = null;
     const errors = restoreErrors();
-    // Sealed by an earlier process: the same accessor, this one's hook in it.
-    putBackStackHook(stackHook);
+    // The same descriptor then, this process's hook in it.
+    const hookLost = !putBackStackHook(stackHook) && sealedHook;
     const identity = restoreIdentity?.();
     const retire =
       errors.retire ||
       identity?.identityLost === true ||
       (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) ||
       (identity?.retire ? 'after-flush' : false);
-    const lostValue = errors.lostValue ?? identity?.lostValue ?? null;
+    const lostValue =
+      errors.lostValue ??
+      (hookLost ? 'Error.prepareStackTrace changed and Error frozen' : identity?.lostValue) ??
+      null;
     for (const [key, descriptor] of prior) {
       const restored =
         descriptor === undefined

@@ -37,6 +37,8 @@ export interface ModuleFrames {
   readonly file: string;
   /** Line-1 columns the CommonJS wrapper adds; undefined for an ES module (positions: compat). */
   readonly lineOnePrefix?: number;
+  /** Line-1 columns a hook read: in its text they are the source's already (the fatal report). */
+  columnsRead?: Record<number, true>;
 }
 
 type ModulesByUrl = (url: string) => ModuleFrames | undefined;
@@ -157,7 +159,8 @@ function ownMember(target: CallSiteLike, key: PropertyKey): unknown {
 }
 
 /** `toString()` stays V8's, as the default stack text (compat "CJS stack positions"). */
-function moduleHandler({ file, lineOnePrefix = 0 }: ModuleFrames): ProxyHandler<CallSiteLike> {
+function moduleHandler(frames: ModuleFrames): ProxyHandler<CallSiteLike> {
+  const { file, lineOnePrefix = 0 } = frames;
   return {
     get(target, key) {
       switch (key) {
@@ -175,8 +178,15 @@ function moduleHandler({ file, lineOnePrefix = 0 }: ModuleFrames): ProxyHandler<
             return name === 'Object.<anonymous>' || name === 'eval' ? null : name;
           };
         case 'getColumnNumber':
-          return () =>
-            shiftColumn(-lineOnePrefix, target.getLineNumber(), target.getColumnNumber());
+          return () => {
+            const line = target.getLineNumber();
+            const column = shiftColumn(-lineOnePrefix, line, target.getColumnNumber());
+            if (line === 1 && column !== null) {
+              frames.columnsRead ??= { __proto__: null } as unknown as Record<number, true>;
+              frames.columnsRead[column] = true;
+            }
+            return column;
+          };
         case 'getEnclosingColumnNumber':
           return () =>
             shiftColumn(

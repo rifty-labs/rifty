@@ -140,13 +140,15 @@ Error.prepareStackTrace ??= (error) => String(error); // tsx runs without Node's
 const a = run(() => { nameModuleFrames('/a.js', { file: '/a.js' }, 'Error.prepareStackTrace = f'); Error.prepareStackTrace = () => 'a'; Object.seal(Error); return first(); });
 const b = run(() => { const start = first(); Error.prepareStackTrace = () => 'b'; return start + ' ' + first(); });
 const c = run(first);
-process.stdout.write(JSON.stringify([a, b, c]));`;
+const d = run(() => { Error.prepareStackTrace = () => 'd'; Object.freeze(Error); return first(); });
+process.stdout.write(JSON.stringify([a, b, c, d]));`;
     const child = spawnSync(TSX, ['--eval', code], { encoding: 'utf8' });
     expect(child.status, child.stderr).toBe(0);
     expect(JSON.parse(child.stdout)).toEqual([
       ['a', null],
       ['Error: x b', null],
       ['Error: x', null],
+      ['d', 'Error.prepareStackTrace changed and Error frozen'],
     ]);
   });
 

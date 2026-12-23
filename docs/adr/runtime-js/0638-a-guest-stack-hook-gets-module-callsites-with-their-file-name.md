@@ -31,7 +31,8 @@ cannot tell V8's read from a guest's.
    `getScriptNameOrSourceURL()`, `isEval()`, `getEvalOrigin()`, `getFunctionName()` (null for the
    wrapper and for a nameless function), and CommonJS columns. The rest is V8's CallSite.
 4. `toString()` and the default stack text stay V8's: the fatal report corrects that text itself and
-   would correct it twice.
+   would correct it twice. A line-1 column a hook read is the source's, so the report leaves it
+   (`columnsRead`): source-map-support writes its own text.
 
 ## Alternatives
 
@@ -53,5 +54,6 @@ cannot tell V8's read from a guest's.
   gets V8's CallSites. So does one put there with `Object.defineProperty`, and every hook set after
   it while the slot is a guest's accessor (`error-callsites`).
 - (-) The default text of a frame in a path with whitespace reads `my%20app` (before: no path at all).
-- Guard: parity `modules/callsite-file-names`, `modules/callsite-spaced-path-and-slot`; node-file rows `stack-callsite-shape`,
-  `stack-guest-hooks` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.
+- Guard: parity `modules/callsite-file-names`, `modules/callsite-spaced-path-and-slot`,
+  `modules/ts-stack-remap-spaced-path`; node-file rows `stack-callsite-shape`, `stack-guest-hooks`,
+  `throw-spaced-path`, `throw-line-one-hook-text` on three hosts; Chromium `e2e/callsites`, `no-coi/no-coi-callsites`.

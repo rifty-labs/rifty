@@ -105,10 +105,11 @@ export function moduleFileOf(url: string): string | undefined {
 
 /**
  * How far line 1 columns of `filename`'s CJS factory frames sit right of the source (the fatal
- * report projects them back); undefined when not compiled.
+ * report projects them back); undefined when not compiled, 0 for a `column` a guest hook read.
  */
-export function cjsLineOnePrefix(filename: string): number | undefined {
-  return owner.modules(sourceURLOf(filename))?.lineOnePrefix;
+export function cjsLineOnePrefix(filename: string, column?: number): number | undefined {
+  const frames = owner.modules(sourceURLOf(filename));
+  return column !== undefined && frames?.columnsRead?.[column] ? 0 : frames?.lineOnePrefix;
 }
 
 function createOwner(): StackHookOwner {
@@ -255,8 +256,9 @@ function createOwner(): StackHookOwner {
     nameModule(url, frames, source) {
       apply(MapPrototypeSet, moduleFrames, [url, frames]);
       if (!apply(RegExpPrototypeExec, ASSIGNS_HOOK, [source])) return;
-      // A guest's own accessor sees the assignment, as in Node.
-      if (!getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')?.get) installProjection();
+      // A guest's own accessor sees the assignment, its read-only slot refuses it, as in Node.
+      const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+      if (slot === undefined || slot.writable === true) installProjection();
     },
   };
 }

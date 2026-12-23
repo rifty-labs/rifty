@@ -1,3 +1,4 @@
+import { sourceURLOf } from '../builtins/vm/callsite-projection.ts';
 import {
   formatStackTrace,
   readPrepareStackTrace,
@@ -235,7 +236,7 @@ function decodeVlqSegment(segment: string): number[] {
 }
 
 function remapStack(stack: string, id: string, entry: SourceMapEntry, lineOffset: number): string {
-  const escapedId = escapeRegExp(id);
+  const escapedId = escapeRegExp(sourceURLOf(id));
   const framePattern = new RegExp(`${escapedId}:(\\d+):(\\d+)`, 'g');
   return stack.replace(framePattern, (frame, lineText: string, columnText: string) => {
     const bodyLine = Number(lineText) - lineOffset;

@@ -368,8 +368,8 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
     // V8 takes no `sourceURL` with whitespace: the frames read it escaped, a hook the path.
     name: 'throw-spaced-path',
     files: {
-      'main.js': "require('./my app/main.js');\n",
-      'my app/main.js': `const { basename } = require('path');
+      'main.js': "require('./my app (1)/main.js');\n",
+      'my app (1)/main.js': `const { basename } = require('path');
 const who = () => {
   const prev = Error.prepareStackTrace;
   Error.prepareStackTrace = (_, sites) => sites;
@@ -382,6 +382,15 @@ function fail() {
   throw new Error('spaced');
 }
 fail();
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // As source-map-support: the hook's text holds the source's columns already.
+    name: 'throw-line-one-hook-text',
+    files: {
+      'main.js': `Error.prepareStackTrace = (error, sites) => error + sites.filter((s) => String(s.getFileName()).endsWith('main.js')).map((s) => '\\n    at ' + (s.getFunctionName() || 'top') + ' (' + s.getFileName() + ':' + s.getLineNumber() + ':' + s.getColumnNumber() + ')').join(''); function fail() { throw new Error('minified'); } fail();
 `,
     },
     argv: ['main.js'],

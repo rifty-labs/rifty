@@ -50,7 +50,8 @@ interface FrameLocation {
 /** `file:line:col` of a V8 frame line (`at f (loc)`, `at loc`, eval origins excluded). */
 function frameLocation(frame: string): FrameLocation | null {
   const body = frame.replace(/^\s+at (?:async )?/u, '');
-  const inner = /\(([^()]*)\)$/u.exec(body)?.[1] ?? body;
+  // The first ` (` opens the location: a path may hold parentheses of its own.
+  const inner = /^[^(]* \((?!eval at )(.*)\)$/u.exec(body)?.[1] ?? body;
   const m = /^(.*):(\d+):(\d+)$/u.exec(inner);
   if (m === null) return null;
   return { file: m[1] as string, line: Number(m[2]), column: Number(m[3]) };
@@ -215,7 +216,7 @@ function asNodeFrame(frame: string): string {
       ? undefined
       : location.file === '[eval]'
         ? 0
-        : cjsLineOnePrefix(location.file);
+        : cjsLineOnePrefix(location.file, location.line === 1 ? location.column : undefined);
   if (location === null || prefix === undefined) return frame;
   let text = frame;
   if (prefix > 0 && location.line === 1 && location.column > prefix) {
