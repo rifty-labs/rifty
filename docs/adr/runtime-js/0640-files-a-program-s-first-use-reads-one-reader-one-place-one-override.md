@@ -36,3 +36,24 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
 
 Rejected: a promise-based load before a program starts (its cost returns to every start); passing a
 compiled `Module` between workers (a channel for a sub-millisecond compile).
+
+## Cost
+
+Chromium, Vite 8 production build served from localhost, a fresh browser per round, five interleaved
+rounds, loaded machine; median (range), ms, inline base64 → file:
+
+- First `gzipSync` of 1 KB: 6.4 (5.5–10.3) → 9.8 (8.9–27.5); the next 0.2 → 0.3; the first of the next
+  program in that realm 0.4 → 0.5.
+- In a child process: nothing cached 9.9 (7.0–10.8) → 10.0 (5.8–14.2), file in the HTTP cache
+  9.0 (5.9–11.3) → 5.7 (5.0–7.9).
+- First compressed reply of Express with `compression`: 13.6 (12.0–83.3) → 26.4 (15.1–36.4); the next
+  4.7 → 4.6; first reply of a second server 5.1 → 4.9.
+
+A network adds one request (63 KB, 35 KB if the host compresses it), once per HTTP cache.
+
+## Consequences
+
+- A host that bundles the worker with a tool that does not emit `new URL('./file', import.meta.url)`
+  (esbuild) copies the runtime's `.wasm` files; without it Vite's `vite build` in a guest fails by
+  name, at its gzip size report. The packed consumer proves the copied form.
+- The Workbench's owner reads the file at open when it commits a project to git: git deflates.
