@@ -9,6 +9,7 @@
   var SW_PREVIEW_READY = "rifty:preview:ready";
   var SW_PREVIEW_GOODBYE = "rifty:preview:goodbye";
   var SW_PREVIEW_REQUEST = "rifty:preview:request";
+  var SW_CLAIM = "rifty:sw:claim";
   var SW_ERROR_PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH";
 
   // ../../packages/service-worker/src/control-ping.ts
@@ -998,6 +999,9 @@
     event.waitUntil(self.clients.claim());
   });
   self.addEventListener("message", createControlPingHandler(void 0, previewPrefix));
+  self.addEventListener("message", (event) => {
+    if (event.data?.type === SW_CLAIM) event.waitUntil(self.clients.claim());
+  });
   installPreviewInterceptor(self, previewPrefix);
   installSyncFsInterceptor(self);
 })();
