@@ -1,8 +1,13 @@
-// The active project's npm image overlay, mounted on its first shell line; with a mirror buffer, the image's
+// The active project's npm image overlay, mounted on its first shell line, or in the `fallback` mode by the
+// first command rifty's own npm does not have; with a mirror buffer, the image's
 // metadata published for guest Workers at its owned root (ADR-0628).
+import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
+import type { NpmImageMode } from '../glue/npm-image-mode.ts';
 import { NPM_IMAGE_ROOT, guestPrivateRoot } from './guest-layout.ts';
 import { type NoCoiProjectFsInner, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { emptyNpmImage, fetchNpmImage, npmMount } from './npm-image.ts';
+import { NPM_MOUNT, type NpmMountReply } from './npm-process.ts';
 
 /** Under it the overlay answers from the image alone, and refuses every write (`npmMount`). */
 export const NPM_IMAGE_MIRROR_ROOT = NPM_IMAGE_ROOT;
@@ -12,6 +17,7 @@ export interface ProjectNpmOptions {
   readonly root: string;
   readonly url: string;
   readonly registry: string | undefined;
+  readonly mode?: NpmImageMode;
   /** Serializes the first use across PTYs (the package FIFO). */
   readonly serialize: (signal: AbortSignal, mount: () => Promise<void>) => Promise<unknown>;
   /** Made at owner start, inherited by every Worker; `null` without growable shared memory. */
@@ -19,23 +25,28 @@ export interface ProjectNpmOptions {
 }
 
 export function createProjectNpm(options: ProjectNpmOptions) {
-  const { authority, root, url, mirror } = options;
+  const { authority, root, url, mirror, mode = 'replace' } = options;
+  const replace = mode === 'replace';
   const base = guestPrivateRoot(root);
   const mounted = createNoCoiProjectFs(authority);
   let publisher: ShmMirrorPublisher | null = null;
   let closed = false;
+  let full = false;
+  // The guest layout has the prefix from the start; until the image comes it is there, without npm.
+  if (!replace) mounted.mount(npmMount(authority, emptyNpmImage(base), base, false));
   return {
     fs: mounted.fs,
     registry: options.registry,
+    mode,
     async prepare(signal: AbortSignal) {
-      if (mounted.imageMounted) return;
+      if (full) return;
       await options.serialize(signal, async () => {
         signal.throwIfAborted();
         if (closed) throw new Error('npm image: project closed');
-        if (mounted.imageMounted) return;
-        const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
-        const image = await fetchNpmImage(url, signal, base);
-        mounted.mount(npmMount(authority, image, base));
+        if (full) return;
+        const image = await fetchNpmImage(url, signal, base, replace);
+        mounted.mount(npmMount(authority, image, base, replace));
+        full = true;
         // Nothing writes the image after this: its only holder is the mount, which refuses writes.
         if (mirror === null || closed) return;
         publisher = new ShmMirrorPublisher(image, { buffer: mirror });
@@ -52,3 +63,16 @@ export function createProjectNpm(options: ProjectNpmOptions) {
 }
 
 export type ProjectNpm = ReturnType<typeof createProjectNpm>;
+
+/** A guest's npm process asks for the npm image (npm-process.ts). */
+export function installNpmMount(dispatcher: SyncRpcDispatcher, npm: ProjectNpm): () => void {
+  const closing = new AbortController();
+  dispatcher.register(NPM_MOUNT, async (): Promise<NpmMountReply> => {
+    await npm.prepare(closing.signal);
+    return { registry: npm.registry ?? null };
+  });
+  return () => {
+    closing.abort();
+    dispatcher.unregister(NPM_MOUNT);
+  };
+}

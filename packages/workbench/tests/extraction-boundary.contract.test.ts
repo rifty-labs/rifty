@@ -412,7 +412,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 209 → 210: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
     // 210 → 211: glue/npm-log.ts, npm's `loglevel`.
     // 211 → 212: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json.
-    expect(packageProductionFiles).toHaveLength(212);
+    // 212 → 218 (ADR-0650): glue/npm-route.ts and npm-names.ts, who answers an npm command;
+    // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
+    // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
+    expect(packageProductionFiles).toHaveLength(218);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

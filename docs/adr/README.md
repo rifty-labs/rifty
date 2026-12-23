@@ -486,6 +486,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0620 | No-COI ready does not wait for what runs a program |
 | 0622 | The no-COI owner's entry holds its composition |
 | 0625 | Isolate guest crypto.subtle runs over Node WebCrypto through per-call opaque host key handles |
+| 0650 | Rifty npm first, the original npm answers the rest |
 
 ## Superseded (removed)
 

@@ -35,7 +35,11 @@ declare const self: DedicatedWorkerGlobalScope;
 
 // What the no-COI owner needs before ready, here and not from `./internal`: under code splitting
 // that barrel's re-exports put what runs a program in its importer's start graph (ADR-0620).
-export { installNoCoiChildFsOwner, noCoiNpmImageUrl } from './ipc/no-coi-child-transport.ts';
+export {
+  installNoCoiChildFsOwner,
+  noCoiNpmFallback,
+  noCoiNpmImageUrl,
+} from './ipc/no-coi-child-transport.ts';
 export { validateCommandInput, validateProjectOptions } from './host-project-inputs.ts';
 export {
   claimSandboxToolchainResidentTransition,

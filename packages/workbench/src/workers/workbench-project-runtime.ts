@@ -17,6 +17,8 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import type { NpmImageMode } from '../glue/npm-image-mode.ts';
+import { NPM_CLI, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
@@ -29,6 +31,7 @@ import { createDevServerController } from './dev-server-controller.ts';
 import { type GuestRoots, createGuestLayout, resolveGuestPath } from './guest-layout.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { readNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { npmRefusal } from './npm-process.ts';
 import { createOwnerChildBinExecutor } from './owner-child-bin-executor.ts';
 import { createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import {
@@ -68,6 +71,7 @@ export interface WorkbenchProjectRuntimeOptions {
     readonly fs: FsSync;
     readonly prepare: (signal: AbortSignal) => Promise<void>;
     readonly registry?: string;
+    readonly mode?: NpmImageMode;
   };
   readonly nodeEntryWorkerUrl: string;
   readonly devServerWorkerUrl: string;
@@ -167,8 +171,10 @@ export function createWorkbenchProjectRuntime(
 ): WorkbenchProjectRuntime {
   const projectRoot = assertProjectRoot(options);
   const layout = createGuestLayout(options.publicRoot, projectRoot, !!options.npm);
+  // `fallback`: rifty's npm stays, the image answers what it does not have.
+  const originalNpm = options.npm?.mode === 'fallback' ? undefined : options.npm;
   // Every Shell here is a terminal session's (`project.run` included).
-  const login: Readonly<Record<string, string>> = !options.npm
+  const login: Readonly<Record<string, string>> = !originalNpm
     ? { ...RIFTY_LOGIN_ENV, ...RIFTY_TERMINAL_ENV }
     : {
         ...RIFTY_LOGIN_ENV,
@@ -176,8 +182,8 @@ export function createWorkbenchProjectRuntime(
         ...(options.packageConfig.cfg.runtime === 'node-server'
           ? { PORT: String(options.packageConfig.cfg.port) }
           : {}),
-        ...(options.npm.registry
-          ? { npm_config_registry: options.npm.registry }
+        ...(originalNpm.registry
+          ? { npm_config_registry: originalNpm.registry }
           : { npm_config_offline: 'true' }),
       };
   const guestRoots: GuestRoots = Object.freeze({
@@ -322,7 +328,10 @@ export function createWorkbenchProjectRuntime(
     const shell = new Shell({
       shName,
       cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
-      externalNpx: !!options.npm,
+      externalNpx: !!originalNpm,
+      ...(options.npm && !originalNpm
+        ? { npxPackages: (args, ctx) => spawnNodeEntry(NPX_CLI, args, ctx) }
+        : {}),
       env,
       execBin: executeInstalledBin,
       execSh: async (zero, args, ctx) => {
@@ -363,10 +372,13 @@ export function createWorkbenchProjectRuntime(
           : { observeOperation: options.observeNpmOperation }),
       },
     );
-    if (!options.npm)
+    if (!originalNpm)
       shell.registerCommand('npm', async (args, ctx) => {
+        const route = routeNpm(args);
+        if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
+        if (route.by === 'original' && options.npm) return spawnNodeEntry(NPM_CLI, args, ctx);
         try {
-          return await npm(args, ctx);
+          return await npm(route.by === 'rifty' ? [...route.args] : args, ctx);
         } catch (error) {
           return namespace.rethrowOwnerError(error);
         }
@@ -452,7 +464,7 @@ export function createWorkbenchProjectRuntime(
   const ptyServer = createPtyServer({
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
-    prepareShell: options.npm?.prepare,
+    prepareShell: originalNpm?.prepare,
     beforeExit: options.publicationBarrier,
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),

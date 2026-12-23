@@ -508,6 +508,13 @@ Use separate storage for client installations and snapshots. Original npm mode
 rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
 sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
 
+`npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
+substitutions, and lets the original npm answer only the commands the client does not have
+(`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
+the first project command. Programs of the sandbox find the same `npm` on PATH. `npm update`,
+`dedupe`, `prune`, `rebuild`, `link`, `audit fix`, and an install started by a program, are
+refused by name (ADR-0650).
+
 ### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest

@@ -15,17 +15,28 @@ import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
+/** The npm image answers only what rifty's own npm does not have (`npmImageMode: 'fallback'`). */
+export interface NoCoiNpmFallback {
+  /** The original npm's registry; `null`: none is connected. */
+  readonly registry: string | null;
+}
+
 export interface NoCoiChildTransport {
   readonly endpoint: string;
   readonly httpRegistry?: string;
   readonly npmImageUrl?: string;
+  readonly npmFallback?: NoCoiNpmFallback;
   readonly allowedCommands?: readonly string[];
   readonly workerUrl: string;
 }
 let transport: NoCoiChildTransport | null = null;
 let ownerImageUrl: string | undefined;
+let ownerFallback: NoCoiNpmFallback | undefined;
 export function noCoiNpmImageUrl(): string | undefined {
   return transport?.npmImageUrl ?? ownerImageUrl;
+}
+export function noCoiNpmFallback(): NoCoiNpmFallback | undefined {
+  return transport?.npmFallback ?? ownerFallback;
 }
 let ownerCommands: (() => readonly string[] | undefined) | undefined;
 export function assertProjectCommand(
@@ -86,6 +97,7 @@ export function installNoCoiChildFsOwner(
     if (!event.isTrusted || frame?.type !== 'no-coi-http-registry') return;
     target.removeEventListener('message', configure);
     ownerImageUrl = frame.npmImageUrl;
+    ownerFallback = frame.npmFallback;
     registry = frame.config;
     installRegistry(registry);
   };
@@ -103,6 +115,7 @@ export function installNoCoiChildFsOwner(
       endpoint: event.data.endpoint,
       workerUrl: event.data.workerUrl,
       ...(ownerImageUrl ? { npmImageUrl: ownerImageUrl } : {}),
+      ...(ownerFallback ? { npmFallback: ownerFallback } : {}),
       ...(registry ? { httpRegistry: registry } : {}),
     });
     const handlers = getKernelHandlers();

@@ -16,11 +16,9 @@ import { MemoryVfs } from '@riftydev/vfs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../../packages/io/src/index.ts';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { createNpmScriptShellCommand } from '../../packages/workbench/src/glue/npm-scripts.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
-import {
-  createNpmScriptShellCommand,
-  createNpmShellCommand,
-} from '../../packages/workbench/src/glue/npm-shell-command.ts';
+import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../packages/workbench/src/glue/run-nested-shell-command.ts';
 
 const NPM = new URL(

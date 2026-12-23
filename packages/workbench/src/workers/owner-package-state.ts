@@ -141,7 +141,8 @@ function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): voi
 
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
-  const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
+  const { RIFTY_NPM_IMAGE, RIFTY_NPM_IMAGE_MODE } = options.nodeWorkerRuntimeEnv;
+  const originalNpm = !!RIFTY_NPM_IMAGE && RIFTY_NPM_IMAGE_MODE !== 'fallback';
   if (
     registry === undefined &&
     (options.resolverUrl || options.resolverBundleBaseUrl || options.resolverPin)

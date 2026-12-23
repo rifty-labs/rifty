@@ -11,7 +11,23 @@ const decodedSize = 12_473_222;
 const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
 const label = 'npm 11.21.3 image';
 
-export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
+const BIN = '/usr/local/bin';
+const MODULES = '/usr/local/lib/node_modules';
+
+/** The prefix with no npm in it: what a project shows until the image is needed. */
+export function emptyNpmImage(base = ''): FsSync {
+  const fs = new MemoryFsSync();
+  for (const path of [BIN, MODULES]) fs.mkdirSync(base + path, { recursive: true });
+  return fs;
+}
+
+/** `commands`: npm and npx are links in `/usr/local/bin`; without them only npm's own directory. */
+export async function fetchNpmImage(
+  url: string,
+  signal: AbortSignal,
+  base = '',
+  commands = true,
+): Promise<FsSync> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
       label,
@@ -35,9 +51,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
     const rows: [string, number, string | number][] = JSON.parse(
       new TextDecoder().decode(bytes.subarray(0, end)),
     );
-    const fs = new MemoryFsSync();
+    const fs = emptyNpmImage(base);
     let at = end + 1;
     for (const [guest, mode, value] of rows) {
+      if (!commands && guest.startsWith(`${BIN}/`)) continue;
       const path = base + guest;
       fs.mkdirSync(dirname(path), { recursive: true });
       if (typeof value === 'string') fs.symlinkSync(value, path);
@@ -53,10 +70,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.
-export function npmMount(store: FsSync, image: FsSync, base = '') {
-  const bin = `${base}/usr/local/bin`;
-  const modules = `${base}/usr/local/lib/node_modules`;
-  const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
+export function npmMount(store: FsSync, image: FsSync, base = '', commands = true) {
+  const bin = base + BIN;
+  const modules = base + MODULES;
+  const roots = [`${modules}/npm`, ...(commands ? [`${bin}/npm`, `${bin}/npx`] : [])];
   // Missing ancestors belong to the image until a guest writes a global sibling.
   const parents = new Set([
     base || '/',

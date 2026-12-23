@@ -1,6 +1,7 @@
 import { setKernelWorkerUrl } from '@riftydev/kernel';
 import { installHttpRegistry } from '@riftydev/net';
 import { configureNodeEntryWorker } from '@riftydev/runtime-js/builtins/node-entry-url';
+import { type NpmImageMode, validateNpmImageMode } from '../glue/npm-image-mode.ts';
 
 export interface NodeWorkerRuntimeConfig {
   readonly kernelWorkerUrl: string;
@@ -8,6 +9,7 @@ export interface NodeWorkerRuntimeConfig {
   readonly sqliteWasmUrl?: string;
   readonly httpRegistry?: string;
   readonly npmImageUrl?: string;
+  readonly npmImageMode?: NpmImageMode;
 }
 
 function objectRecord(value: unknown, owner: string): Record<string, unknown> {
@@ -50,6 +52,7 @@ export function snapshotNodeWorkerRuntimeConfig(
       'kernelWorkerUrl',
       'nodeEntryWorkerUrl',
       ...(Object.hasOwn(record, 'npmImageUrl') ? ['npmImageUrl'] : []),
+      ...(Object.hasOwn(record, 'npmImageMode') ? ['npmImageMode'] : []),
       ...(Object.hasOwn(record, 'httpRegistry') ? ['httpRegistry'] : []),
       ...(Object.prototype.hasOwnProperty.call(record, 'sqliteWasmUrl') ? ['sqliteWasmUrl'] : []),
     ],
@@ -61,6 +64,11 @@ export function snapshotNodeWorkerRuntimeConfig(
     ...(record.npmImageUrl === undefined
       ? {}
       : { npmImageUrl: nonEmptyString(record.npmImageUrl, `${owner}.npmImageUrl`) }),
+    ...(record.npmImageMode === undefined
+      ? {}
+      : {
+          npmImageMode: validateNpmImageMode(record.npmImageMode, record.npmImageUrl !== undefined),
+        }),
     ...(record.httpRegistry === undefined
       ? {}
       : { httpRegistry: nonEmptyString(record.httpRegistry, `${owner}.httpRegistry`) }),
@@ -91,6 +99,7 @@ export function buildNodeWorkerRuntimeEnv(
     RIFTY_KERNEL_WORKER_URL: snapshot.kernelWorkerUrl,
     RIFTY_NODE_ENTRY_WORKER_URL: snapshot.nodeEntryWorkerUrl,
     ...(snapshot.npmImageUrl && { RIFTY_NPM_IMAGE: snapshot.npmImageUrl }),
+    ...(snapshot.npmImageMode && { RIFTY_NPM_IMAGE_MODE: snapshot.npmImageMode }),
     ...(snapshot.httpRegistry === undefined ? {} : { RIFTY_HTTP_REGISTRY: snapshot.httpRegistry }),
     ...(snapshot.sqliteWasmUrl === undefined
       ? {}
@@ -109,6 +118,9 @@ export function readNodeWorkerRuntimeConfig(
     kernelWorkerUrl: required(env, 'RIFTY_KERNEL_WORKER_URL', owner),
     nodeEntryWorkerUrl: required(env, 'RIFTY_NODE_ENTRY_WORKER_URL', owner),
     ...(env.RIFTY_NPM_IMAGE && { npmImageUrl: env.RIFTY_NPM_IMAGE }),
+    ...(env.RIFTY_NPM_IMAGE_MODE && {
+      npmImageMode: validateNpmImageMode(env.RIFTY_NPM_IMAGE_MODE, !!env.RIFTY_NPM_IMAGE),
+    }),
     ...(env.RIFTY_HTTP_REGISTRY === undefined
       ? {}
       : { httpRegistry: required(env, 'RIFTY_HTTP_REGISTRY', owner) }),

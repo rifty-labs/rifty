@@ -25,6 +25,7 @@ export interface SealedWorkbenchBootOptions {
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
   readonly npmImageUrl?: string;
+  readonly npmImageMode?: 'replace' | 'fallback';
   readonly registryUrl?: string;
   readonly workerAssets?: HostAssets;
   readonly namespace?: string;
@@ -261,6 +262,7 @@ export async function openSealedWorkbenchFixture(
   try {
     workbench = await openPlaygroundWorkbench({
       npmImageUrl: options.npmImageUrl,
+      npmImageMode: options.npmImageMode,
       deployment: {
         workers: { ...assets.workers, owner: ownerWorkerReference },
         serviceWorker: { url: '/sw.js', scope: '/' },

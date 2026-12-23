@@ -1,0 +1,286 @@
+/**
+ * npm's commands that run a project's scripts, and the entry of the built-in npm: what a host
+ * without the installer, and a `npm` started by a program, need of it.
+ */
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
+import type { Vfs } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
+import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { atLogLevel, isNpmFailure, npmLog, takeLogLevel } from './npm-log.ts';
+import { readPackageJsonScripts } from './npm-package-json.ts';
+import type { NpmShellCommandDeps } from './npm-shell-command.ts';
+import { UNINSTALL_ALIASES } from './npm-uninstall.ts';
+
+export type NpmInstallCommand = 'install' | 'uninstall';
+export type NpmInstallHandler = (
+  args: string[],
+  ctx: CommandContext,
+  command: NpmInstallCommand,
+) => ShellCommandResult | Promise<ShellCommandResult>;
+
+type NpmScriptCommandDeps = Pick<NpmShellCommandDeps, 'vfs' | 'runScript' | 'mapInvocationContext'>;
+
+/** Existing npm parsing/lifecycles for hosts whose installation has a separate owner. */
+export function createNpmScriptShellCommand(
+  deps: NpmScriptCommandDeps,
+  install?: NpmInstallHandler,
+): ShellCommand {
+  return npmCommand(
+    deps,
+    install ??
+      (() => {
+        throw new NotImplementedError('sandbox.project.npm-install', 'use toolchain.install');
+      }),
+  );
+}
+
+export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): ShellCommand {
+  return async (rawArgs, rawContext) => {
+    const { flag, rest } = takeLogLevel(rawArgs);
+    const invocation = npmPrefixInvocation(rest, rawContext);
+    if (invocation === null) return 1;
+    const { args } = invocation;
+    const mapped = deps.mapInvocationContext?.(invocation.context) ?? invocation.context;
+    if (invocation.explicitPrefix) await rejectNpmWorkspacesAt(deps.vfs, mapped.cwd);
+    const prefixed = invocation.explicitPrefix
+      ? mapped
+      : { ...mapped, cwd: await nearestNpmPrefix(deps.vfs, mapped.cwd) };
+    const ctx = await atLogLevel(deps.vfs, prefixed, flag);
+    if (ctx === null) return 1;
+    const sub = args[0];
+    // Bare `npm` and the help flags print the command list (one per line), but
+    // keep npm's observable usage-exit contract: these forms return 1.
+    if (!sub || sub === '-h' || sub === '--help') {
+      printNpmHelp(ctx);
+      return 1;
+    }
+    if (sub === 'help') {
+      if (args.length === 1) {
+        printNpmHelp(ctx);
+        return 0;
+      }
+      throw new NotImplementedError(
+        'npm.help.topic',
+        `${args.slice(1).join(' ')} help is outside the browser npm subset`,
+      );
+    }
+    const isUninstall = UNINSTALL_ALIASES.has(sub);
+    if (isUninstall || sub === 'install' || sub === 'i' || sub === 'add') {
+      try {
+        return await install(args.slice(1), ctx, isUninstall ? 'uninstall' : 'install');
+      } catch (error) {
+        if (npmLog(ctx).silent && isNpmFailure(error)) return 1;
+        throw error;
+      }
+    }
+    if (sub === 'run' || sub === 'run-script') {
+      return runPackageScript(args.slice(1), ctx, deps);
+    }
+    // Lifecycle aliases: real npm runs `npm test/start/stop/restart` as the
+    // matching script (the `node server.js` default for `start` is out of scope).
+    if (sub === 'test' || sub === 'start' || sub === 'stop' || sub === 'restart') {
+      return runPackageScript([sub, ...args.slice(1)], ctx, deps);
+    }
+    ctx.stderr.write(
+      `npm: unknown subcommand '${sub}' — run \`npm help\` for a list of commands\n`,
+    );
+    return 1;
+  };
+}
+
+/** Supported subcommands, one row per help line. Aliases fold into the summary
+ *  (no fake separate `i`/`add` commands) so the list stays honest. */
+const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
+  { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
+  { usage: 'npm uninstall <pkg>…', summary: 'remove dependencies (aliases: rm, remove, un, r)' },
+  { usage: 'npm run <script>', summary: 'run a package.json script' },
+  { usage: 'npm test', summary: 'run the "test" script' },
+  { usage: 'npm start', summary: 'run the "start" script' },
+  { usage: 'npm stop', summary: 'run the "stop" script' },
+  { usage: 'npm restart', summary: 'run the "restart" script' },
+  { usage: 'npm help', summary: 'show this help' },
+];
+
+/** Print the supported command list, one command per line (stdout). */
+function printNpmHelp(ctx: CommandContext): void {
+  const width = Math.max(...NPM_COMMANDS.map((c) => c.usage.length));
+  const lines = [
+    'npm <command> — a browser-native subset of npm',
+    '',
+    'Commands:',
+    ...NPM_COMMANDS.map((c) => `  ${c.usage.padEnd(width)}  ${c.summary}`),
+  ];
+  ctx.stdout.write(`${lines.join('\n')}\n`);
+}
+
+async function readPackageScripts(vfs: Vfs, cwd: string): Promise<Record<string, string>> {
+  const path = `${cwd}/package.json`;
+  if (!(await vfs.exists(path))) return {};
+  const text = await vfs.readFileText(path);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (err) {
+    throw new Error(`npm: package.json at ${path} is not valid JSON: ${(err as Error).message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`npm: package.json at ${path} must be an object`);
+  }
+  return readPackageJsonScripts(parsed as Record<string, unknown>);
+}
+
+async function runPackageScript(
+  rawArgs: string[],
+  ctx: CommandContext,
+  deps: NpmScriptCommandDeps,
+): Promise<ShellCommandResult> {
+  const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
+  const log = npmLog(ctx);
+  const scriptName = args[0];
+  if (!scriptName) {
+    // npm lists the scripts here, and lists nothing at this level.
+    if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
+    ctx.stderr.write('npm: missing script name (try `npm run dev`)\n');
+    return 1;
+  }
+  if (scriptName.startsWith('-')) {
+    ctx.stderr.write(`npm: flag '${scriptName}' not supported for run\n`);
+    return 1;
+  }
+
+  const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
+  const command = packageScripts[scriptName];
+  if (!command) {
+    log.error(`npm: missing script '${scriptName}'\n`);
+    return 1;
+  }
+  if (!deps.runScript) {
+    ctx.stderr.write('npm: script execution is not available in this shell\n');
+    return 1;
+  }
+  // npm: `ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
+  const scriptSteps = [
+    [`pre${scriptName}`, hooks[`pre${scriptName}`]],
+    [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
+    [`post${scriptName}`, hooks[`post${scriptName}`]],
+  ].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  let result: ShellCommandResult = 0;
+  for (const [name, scriptCommand] of scriptSteps) {
+    log.output(`> ${scriptCommand}\n`);
+    result = await deps.runScript(name, scriptCommand, ctx);
+    if (shellCommandExitCode(result) !== 0) return result;
+  }
+  return result;
+}
+
+function scriptForwardArgs(args: readonly string[]): readonly string[] {
+  const rest = args.slice(1);
+  return rest[0] === '--' ? rest.slice(1) : [];
+}
+
+function appendScriptArguments(command: string, args: readonly string[]): string {
+  if (args.length === 0) return command;
+  return `${command} ${args.map(quoteShellWord).join(' ')}`;
+}
+
+function quoteShellWord(value: string): string {
+  if (value.length > 0 && !/[\s'"\\;&|<>$*?\[]/u.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function npmPrefixInvocation(
+  args: readonly string[],
+  context: CommandContext,
+): {
+  readonly args: readonly string[];
+  readonly context: CommandContext;
+  readonly explicitPrefix: boolean;
+} | null {
+  const first = args[0];
+  if (first !== '--prefix' && !first?.startsWith('--prefix=')) {
+    return { args, context, explicitPrefix: false };
+  }
+  const inline = first.startsWith('--prefix=');
+  const prefix = inline ? first.slice('--prefix='.length) : args[1];
+  if (prefix === undefined || prefix.length === 0 || prefix.includes('\0')) {
+    context.stderr.write('npm: --prefix requires a non-empty path\n');
+    return null;
+  }
+  const cwd = normalizePath(prefix.startsWith('/') ? prefix : `${context.cwd}/${prefix}`);
+  return {
+    args: args.slice(inline ? 1 : 2),
+    context: { ...context, cwd },
+    explicitPrefix: true,
+  };
+}
+
+async function nearestNpmPrefix(vfs: Vfs, cwd: string): Promise<string> {
+  const original = normalizePath(cwd);
+  let nearest: string | null = null;
+  let candidate = original;
+  for (;;) {
+    const base = candidate === '/' ? '' : candidate;
+    const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
+    if (hasPackageJson) await rejectNpmWorkspacesAt(vfs, candidate);
+    if (
+      nearest === null &&
+      (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
+    ) {
+      nearest = candidate;
+    }
+    if (candidate === '/') return nearest ?? original;
+    const separator = candidate.lastIndexOf('/');
+    candidate = separator <= 0 ? '/' : candidate.slice(0, separator);
+  }
+}
+
+async function rejectNpmWorkspacesAt(vfs: Vfs, root: string): Promise<void> {
+  const base = root === '/' ? '' : root;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await vfs.readFileText(`${base}/package.json`)) as unknown;
+  } catch {
+    // npm ignores an unreadable/non-normalizable package.json during prefix discovery.
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+  const workspaces = (parsed as Record<string, unknown>).workspaces;
+  if (!workspaces) return;
+
+  assertNpmWorkspaceDeclaration(workspaces);
+  throw new NotImplementedError(
+    'npm.workspaces',
+    'workspace-aware manifest, lockfile, and lifecycle routing is not implemented',
+  );
+}
+
+function assertNpmWorkspaceDeclaration(workspaces: unknown): void {
+  const declaration =
+    workspaces !== null &&
+    typeof workspaces === 'object' &&
+    !Array.isArray(workspaces) &&
+    Array.isArray((workspaces as Record<string, unknown>).packages)
+      ? (workspaces as { readonly packages: readonly unknown[] }).packages
+      : workspaces;
+  if (!Array.isArray(declaration) || declaration.some((pattern) => typeof pattern !== 'string')) {
+    throw Object.assign(new TypeError('EWORKSPACESCONFIG: workspaces config expects an Array'), {
+      code: 'EWORKSPACESCONFIG' as const,
+    });
+  }
+}
+
+async function npmPrefixMarker(
+  vfs: Vfs,
+  path: string,
+  kind: 'file' | 'directory',
+): Promise<boolean> {
+  try {
+    const stat = await vfs.stat(path);
+    return kind === 'file' ? stat.isFile : stat.isDirectory;
+  } catch {
+    // npm 11.17 treats every marker stat failure as a miss and keeps walking.
+    return false;
+  }
+}

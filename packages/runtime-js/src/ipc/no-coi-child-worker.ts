@@ -71,6 +71,8 @@ export function installNoCoiChildWorker(
     cwd: string,
     entry?: string,
   ) => Promise<TwinSubstitution>,
+  /** An entry the host answers itself: its exit code; `undefined`: node runs it. */
+  enterProgram?: (entry: string, call: KernelSyncApi['call']) => Promise<number | undefined>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
@@ -165,6 +167,8 @@ export function installNoCoiChildWorker(
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
+        const code = await enterProgram?.(entryPath, api.call);
+        if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,
