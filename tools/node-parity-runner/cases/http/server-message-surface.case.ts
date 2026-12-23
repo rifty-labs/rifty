@@ -27,7 +27,7 @@ const c: ParityCase = {
       res.end();
     });
     server.listen(0, () => {
-      http.get({ port: server.address().port, agent: false }, (res) => {
+      http.get({ host: '127.0.0.1', port: server.address().port, agent: false }, (res) => {
         let body = '';
         res.on('data', (c) => (body += c)).on('end', () => {
           console.log(res.statusCode, res.statusMessage);
