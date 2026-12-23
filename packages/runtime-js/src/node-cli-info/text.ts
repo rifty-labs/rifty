@@ -1,8 +1,8 @@
 /**
  * What `node --help` and `node --v8-options` print. Loaded on use only, never with a program:
- * half of it is V8's list.
+ * half of it is V8's list. No import of io here: in the one-file isolate guest it would make io's
+ * modules start late.
  */
-import { primordials } from '@riftydev/io/internal/primitives';
 import type { NodeOptionValue } from '../internal/node-command-line.ts';
 import { aliases, options, types } from './generated/option-info.js';
 import printHelp from './generated/print-help.js';
@@ -12,6 +12,7 @@ export { default as v8OptionsText } from './generated/v8-options.js';
 
 /** Node's `internal/main/print_help`, for a stdout of `columns` (undefined: no terminal). */
 export function helpText(
+  primordials: Readonly<Record<string, unknown>>,
   given: ReadonlyMap<string, NodeOptionValue>,
   columns: number | undefined,
 ): string {

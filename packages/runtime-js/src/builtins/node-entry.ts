@@ -17,7 +17,7 @@
  * VFS sync mirror and the Node `process` shim are already installed.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
@@ -352,7 +352,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (options.help !== undefined) {
       const { helpText } = await import('../node-cli-info/text.ts');
       const { stdout } = globalThis.process as { stdout?: { columns?: number } };
-      return terminalProcess.printer()(helpText(options.help, stdout?.columns));
+      return terminalProcess.printer()(helpText(primordials, options.help, stdout?.columns));
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
     if (options.check) {
