@@ -31,7 +31,12 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
+import {
+  getKernelDispatcher,
+  globalProcessManager,
+  readKernelProcessSpec,
+  readKernelSyncApi,
+} from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -41,6 +46,7 @@ import {
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type EsmTransformStore,
   awaitDrain,
   drainProgramEntry,
   exitNodeProcessNaturally,
@@ -64,6 +70,7 @@ import {
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
+import { guestEsmTransformStore } from './guest-esm-transform-store.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runShProcess } from './node-entry-sh.ts';
@@ -115,6 +122,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // ADR-0150: a supervised child that reads the owner fs over sync-RPC makes the
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
   let twins: { twinSubstitution?: TwinSubstitution } = {};
+  let esmTransformStore: EsmTransformStore | undefined;
   if (launch.remoteFs) {
     const syncApi = readKernelSyncApi();
     if (syncApi === null) {
@@ -137,6 +145,12 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
+    esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
+      relayed: readKernelProcessSpec()?.relayed,
+      ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
+      ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
+      originalNpm: !!nodeWorkerRuntimeConfig.npmImageUrl,
+    });
     installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
     installSqliteFiles(
       sqliteCall(syncApi),
@@ -209,6 +223,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
         })
       : runNodeEntry({
           ...twins,
+          ...(esmTransformStore === undefined ? {} : { esmTransformStore }),
           vfs: syncMirror(),
           entryPath: requiredEntryPath(entryPath),
           cwd: proc.cwd(),
