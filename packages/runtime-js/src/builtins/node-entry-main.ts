@@ -2,6 +2,20 @@ import type { ModuleLoader } from '../module-loader/loader.ts';
 import type { NamespaceBox } from '../module-loader/namespace-box.ts';
 import type { CjsModule } from '../module-loader/registry.ts';
 
+const reflectDefinePropertyPrimordial = Reflect.defineProperty;
+
+/** Node Module._load(isMain): `process.mainModule` is a plain own data property. */
+export function publishMainModule(module: object): void {
+  const process = (globalThis as { process?: object }).process;
+  if (process === undefined) return;
+  reflectDefinePropertyPrimordial(process, 'mainModule', {
+    value: module,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 type NodeMainImport = (
   specifier: string,
   from: string,

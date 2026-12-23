@@ -4,7 +4,7 @@ import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
-import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { importNodeMain, nodeMainImports, publishMainModule } from '../builtins/node-entry-main.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -199,7 +199,8 @@ function createModuleLoaderCore(
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
   let childProcessBuiltin: Record<string, unknown> | undefined;
-  const resolver = createResolver(vfs, opts);
+  const cjsExtensions = Object.create(null) as CjsExtensions;
+  const resolver = createResolver(vfs, opts, () => Object.keys(cjsExtensions));
   const http = createHttpBuiltins?.(loaderEnvironment());
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
@@ -241,7 +242,6 @@ function createModuleLoaderCore(
     return value;
   };
   let detectedCommonJs: string | undefined;
-  const cjsExtensions = Object.create(null) as CjsExtensions;
   const nodeModule = createLoaderModule({
     vfs,
     resolver,
@@ -251,6 +251,19 @@ function createModuleLoaderCore(
     detachedRequire: (from) => detachedRequire(from),
     loadBuiltin: loadBuiltinForLoader,
     deps: () => deps,
+    loadMain: (file) => {
+      const resolved = resolver.resolve(file, { fromFile: file, esm: false, main: true });
+      if (resolved.kind === 'esm') {
+        void importNodeMain(loader, file, file, publishMainModule);
+        return {};
+      }
+      pendingMain = { id: resolved.id, onMain: publishMainModule };
+      try {
+        return deps.loadSync(resolved);
+      } finally {
+        pendingMain = undefined;
+      }
+    },
     isEsmText: (text) => {
       const known = text === detectedCommonJs;
       detectedCommonJs = undefined;

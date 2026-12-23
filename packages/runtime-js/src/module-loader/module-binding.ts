@@ -35,6 +35,8 @@ export interface LoaderModuleSeams {
   loadBuiltin(id: string): Record<string, unknown>;
   /** The loader's deps, read at call time (they are built after the Module function). */
   deps(): CjsLoaderDeps & EsmLoaderDeps;
+  /** Node `_load(file, null, true)`: `file` becomes the process's main module. */
+  loadMain(file: string): unknown;
   /** Whether Node would compile `text`, given without a format, as an ES module. */
   isEsmText(text: string): boolean;
   syncBuiltinESMExports(): void;
@@ -48,7 +50,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     createRequire: seams.detachedRequire,
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
-    load(filename, parent) {
+    load(filename, parent, isMain) {
       if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
         // Node's `_load` reads `_cache` before a scheme-less builtin.
         if (!filename.startsWith('node:') && seams.cache[filename] !== undefined) {
@@ -69,6 +71,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       const file = pathModule.resolve(filename);
       const cached = tryLoadCachedCjs(file, seams.registry, seams.cache, owner);
       if (cached !== CJS_CACHE_MISS) return cached;
+      if (isMain) return seams.loadMain(file);
       return seams.deps().loadSync(seams.resolver.readResolved(file), owner);
     },
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {

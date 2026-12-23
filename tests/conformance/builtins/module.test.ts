@@ -122,10 +122,9 @@ describe('node:module', () => {
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          absent: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport', 'getSourceMapsSupport', 'findSourceMap', 'globalPaths', '_initPaths', '_resolveLookupPaths'].filter((k) => k in M),
+          absent: ['_debug', '_findPath', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport', 'getSourceMapsSupport', 'findSourceMap', 'globalPaths', '_initPaths', '_resolveLookupPaths'].filter((k) => k in M),
           protoAbsent: ['load', 'isPreloading'].filter((k) => k in M.prototype || k in module),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
-          isMain: gap(() => M._load('./dep.js', module, true)),
           format: gap(() => new M('/app/x.ts', null)._compile('let v: number;', '/app/x.ts', 'commonjs-typescript')),
         };
       `,
@@ -141,7 +140,6 @@ describe('node:module', () => {
         gap('wrapper'),
         '(function (exports, require, module, __filename, __dirname) { x\n});',
       ],
-      isMain: gap('_load'),
       format: gap('prototype._compile.format'),
     });
   });

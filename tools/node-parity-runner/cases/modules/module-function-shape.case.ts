@@ -12,7 +12,6 @@ const ABSENT = [
   '_pathCache',
   '_debug',
   '_findPath',
-  'runMain',
   'findPackageJSON',
   'stripTypeScriptTypes',
   'SourceMap',

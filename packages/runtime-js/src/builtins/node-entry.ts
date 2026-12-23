@@ -37,7 +37,7 @@ import { autoInspectOptions } from './console.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
-import { importNodeMain } from './node-entry-main.ts';
+import { importNodeMain, publishMainModule } from './node-entry-main.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
   type UncaughtOrigin,
@@ -53,20 +53,7 @@ import {
 const utf8 = new TextDecoder();
 const reflectApplyPrimordial = Reflect.apply;
 const PromisePrimordial = Promise;
-const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
-
-/** Node Module._load(isMain): `process.mainModule` is a plain own data property. */
-function publishMainModule(module: object): void {
-  const process = (globalThis as { process?: object }).process;
-  if (process === undefined) return;
-  reflectDefinePropertyPrimordial(process, 'mainModule', {
-    value: module,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
-}
 
 interface NodeEvalTerminalProcess {
   /** `-p`: the global console's `log` once the script has run, called bare (Node's `internal/process/execution`). */

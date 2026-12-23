@@ -49,8 +49,8 @@ export interface ModuleBinding {
   createRequire(from: string): RequireFn;
   /** `_resolveFilename` past the builtin check. */
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
-  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`. */
-  load(filename: string, parent: ModuleInstance | undefined): unknown;
+  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`, as the process's main for `isMain`. */
+  load(filename: string, parent: ModuleInstance | undefined, isMain?: boolean): unknown;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
   compile(this: ModuleInstance, content: string, filename: string, format?: unknown): unknown;
   syncBuiltinESMExports(): void;
@@ -239,10 +239,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
         'a patched _resolveFilename answered a non-string or node: filename',
       );
     }
-    if (isMain && !isLoaderBuiltin(filename)) {
-      throw new NotImplementedError('module._load', 'rifty starts the main module itself');
-    }
-    return binding.load(filename, parent);
+    return binding.load(filename, parent, isMain);
   };
   // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const resolveDefault = function (
@@ -304,6 +301,9 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     Module: M,
     registerHooks,
     builtinModules: builtinModulesView(),
+    runMain: function executeUserEntryPoint(main: string = globalThis.process.argv[1] as string) {
+      (M._load as typeof loadDefault)(pathModule.resolve(main), undefined, true);
+    },
     register,
     constants,
     enableCompileCache,

@@ -18,9 +18,10 @@ import {
 import {
   type FileDirResolutionOrder,
   IMPORT_RESOLUTION,
+  REQUIRE_EXTENSIONS,
   TSCONFIG_RESOLUTION,
   activeConditions,
-  resolutionOrder,
+  requireResolutionOrder,
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
@@ -110,7 +111,11 @@ export interface Resolver {
 /** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
 type PkgCache = Map<string, PackageJson>;
 
-export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}): Resolver {
+export function createResolver(
+  store: FsSync,
+  resolverOpts: ResolverOptions = {},
+  requireExtensions: () => readonly string[] = () => REQUIRE_EXTENSIONS,
+): Resolver {
   const vfs = linkView(store);
   const explicitPaths = resolverOpts.paths;
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
@@ -131,6 +136,8 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
+  const orderFor = (esm: boolean) =>
+    esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook, route);
@@ -184,7 +191,14 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     }
 
     if (specifier.startsWith('#')) {
-      const filePath = resolveImportsSpecifier(vfs, pkgCache, specifier, fromDir, opts.esm);
+      const filePath = resolveImportsSpecifier(
+        vfs,
+        pkgCache,
+        specifier,
+        fromDir,
+        opts.esm,
+        orderFor(opts.esm),
+      );
       if (filePath === null) {
         throw new ModuleLoadError(
           'MODULE_NOT_FOUND',
@@ -233,7 +247,14 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     const cached = resolveCache.get(resolveKey);
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
-    const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
+    const filePath = resolveSpecifierToFile(
+      vfs,
+      pkgCache,
+      specifier,
+      fromDir,
+      opts.esm,
+      orderFor(opts.esm),
+    );
     if (filePath === null) {
       throw moduleNotFound(specifier, opts.fromFile, opts.esm);
     }
@@ -375,8 +396,8 @@ function resolveSpecifierToFile(
   specifier: string,
   fromDir: string,
   esm: boolean,
+  order: FileDirResolutionOrder,
 ): string | null {
-  const order = resolutionOrder(esm);
   if (isRelativeSpecifier(specifier)) {
     const base = joinPath(fromDir, specifier);
     return resolveAsFileOrDir(vfs, pkgCache, base, order);
@@ -384,7 +405,7 @@ function resolveSpecifierToFile(
   if (isAbsolute(specifier)) {
     return resolveAsFileOrDir(vfs, pkgCache, normalizePath(specifier), order);
   }
-  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, esm);
+  return resolveBareSpecifier(vfs, pkgCache, specifier, fromDir, esm, order);
 }
 
 /**
@@ -547,8 +568,8 @@ function resolveBareSpecifier(
   specifier: string,
   fromDir: string,
   esm: boolean,
+  order: FileDirResolutionOrder,
 ): string | null {
-  const order = resolutionOrder(esm);
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   for (const nodeModulesDir of nodeModulesPaths(fromDir)) {
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, esm);
@@ -674,6 +695,7 @@ function resolveImportsSpecifier(
   specifier: string,
   fromDir: string,
   esm: boolean,
+  order: FileDirResolutionOrder,
 ): string | null {
   let dir = fromDir;
   while (true) {
@@ -691,7 +713,7 @@ function resolveImportsSpecifier(
             return resolveExactPackageTarget(vfs, normalizePath(resolved));
           }
           // Bare specifier — recurse through the normal bare resolver.
-          return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm);
+          return resolveBareSpecifier(vfs, pkgCache, resolved, dir, esm, order);
         }
       }
       // First package.json found, no match — stop walking (Node spec).
