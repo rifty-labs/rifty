@@ -218,6 +218,34 @@ describe('node-crypto.wasm', () => {
     expect(run(crypto)).toEqual(run(native));
   });
 
+  it('fake timers installed before the first call, and again before a later one, change nothing', async () => {
+    const run = async (c: Crypto) => {
+      const data = Buffer.from('a');
+      const signature = await new Promise<Buffer>((resolve, reject) => {
+        c.sign('sha256', data, PEM, (error, value) => (error ? reject(error) : resolve(value)));
+      });
+      const verified = await new Promise((resolve, reject) => {
+        c.verify('sha256', data, PUBLIC_PEM, signature, (error, value) =>
+          error ? reject(error) : resolve(value),
+        );
+      });
+      return [Date.now(), native.verify('sha256', data, PUBLIC_PEM, signature), verified];
+    };
+    expect(loaded()).toBe(false);
+    for (const now of [0, 5e12]) {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'setInterval', 'setImmediate', 'Date', 'performance'],
+        now,
+      });
+      try {
+        expect(await run(crypto)).toEqual(await run(native));
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    expect(loaded()).toBe(true);
+  });
+
   it('argument errors name what Node’s source names', () => {
     for (const name of ['createPrivateKey', 'createPublicKey'] as const)
       expect(caught(() => crypto[name](null as never)).message).toBe(
