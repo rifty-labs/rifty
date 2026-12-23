@@ -386,6 +386,7 @@ function endNaturally(): unknown {
 
 function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
+    riftyProcess.argv = [riftyProcess.execPath];
     return runNodeEntry({
       kind: 'eval',
       vfs: syncMirror(),

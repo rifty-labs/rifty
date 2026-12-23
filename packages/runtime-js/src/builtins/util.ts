@@ -18,10 +18,12 @@ import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { parseEnv } from './dotenv.ts';
+import { runningEvalSource } from './fatal-report.ts';
+import { createParseArgs } from './perf/parse-args.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
+// Loaded here it also binds `tty-colors.ts`'s `process` before `styleText` reads it.
+import { publicNodeProcess } from './process-public.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
-// Binds `tty-colors.ts`'s `process` before `styleText` reads it.
-import './process-public.ts';
 import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
@@ -361,13 +363,18 @@ export function inherits(ctor: unknown, superCtor: unknown): void {
 // Full predicate set lives in its own module (also registered as the standalone
 // `node:util/types` builtin). Re-exported here as `util.types`, matching Node.
 export { types } from './util-types.ts';
-export { aborted };
+export { aborted, parseArgs };
 
 // Not named like the classes: a bundle symbol `TextDecoder` makes esbuild rename the isolate guest's
 // own class (`Class constructor TextDecoder2 …`, ADR-0577).
 const utilTextEncoder = globalThis.TextEncoder;
 const utilTextDecoder = globalThis.TextDecoder;
 export { utilTextEncoder as TextEncoder, utilTextDecoder as TextDecoder };
+
+const parseArgs = createParseArgs(
+  () => (publicNodeProcess() as { argv: unknown }).argv,
+  runningEvalSource,
+);
 
 const util = {
   aborted,
@@ -376,6 +383,7 @@ const util = {
   formatWithOptions,
   styleText,
   stripVTControlCharacters,
+  parseArgs,
   parseEnv,
   isDeepStrictEqual,
   debuglog,
@@ -388,4 +396,15 @@ const util = {
   TextEncoder: utilTextEncoder,
   TextDecoder: utilTextDecoder,
 };
-export default util;
+/** A same-realm child's: `parseArgs` over its own `argv`, a file's even under an `-e` parent. */
+export function childUtilModule(process: { argv: unknown }) {
+  return {
+    ...util,
+    parseArgs: createParseArgs(
+      () => process.argv,
+      () => '',
+    ),
+  };
+}
+
+export default { ...util };
