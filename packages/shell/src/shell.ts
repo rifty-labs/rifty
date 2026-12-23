@@ -13,6 +13,7 @@ import { isMissingBuiltin } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
+import { findCmd } from './commands/find.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
@@ -236,17 +237,15 @@ export class Shell {
       () => this.registeredCommandNames(),
     );
     for (const [name, cmd] of Object.entries(builtins)) this.commands.set(name, cmd);
-    this.commands.set(
-      'env',
-      envCmd({
-        host: (name) => this.customCommands.get(name),
-        shell: (name) => this.commands.get(name),
-        fileSystem: () => this.activeFileSystem(),
-        execBin: this.execBin,
-        execSh: this.execSh,
-        assertCommand: this.assertCommand,
-      }),
-    );
+    const programs = {
+      host: (name: string) => this.customCommands.get(name),
+      shell: (name: string) => this.commands.get(name),
+      fileSystem: () => this.activeFileSystem(),
+      execBin: this.execBin,
+      execSh: this.execSh,
+      assertCommand: this.assertCommand,
+    };
+    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(

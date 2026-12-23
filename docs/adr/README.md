@@ -139,6 +139,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
+| 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
 | 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
@@ -290,6 +291,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
+| 0635 | A project opens without its packages, and the user restores them |
 
 ### toolchain-build
 

@@ -1,0 +1,1 @@
+- A process asks the session's ESM transform store before transforming an ES module of ≥ 64 KiB and offers its plan after (ADR-0631). Hosts without a store run as before.

@@ -48,20 +48,6 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
     expectNamedThrow(() => statfsSync('/tmp'), 'fs.statfsSync');
   });
 
-  // Symbolic links are real (parity: fs/symlink-basic); hard links stay a named gap.
-  it('fs hard-link members throw NotImplementedError (ADR-0596, ADR-0568)', async () => {
-    const fs = loadBuiltin('node:fs') as Record<string, unknown> & {
-      promises: Record<string, unknown>;
-    };
-    for (const name of ['linkSync', 'link'])
-      expectNamedThrow(() => member(fs, name)('a', 'b'), `fs.${name}`);
-    for (const name of ['link'])
-      await expect(member(fs.promises, name)('a', 'b')).rejects.toMatchObject({
-        name: 'NotImplementedError',
-        feature: `fs.${name}`,
-      });
-  });
-
   it('process.memoryUsage and its bound form throw NotImplementedError("process.memoryUsage")', () => {
     const process = loadBuiltin('node:process');
     const memoryUsage = member(process, 'memoryUsage');

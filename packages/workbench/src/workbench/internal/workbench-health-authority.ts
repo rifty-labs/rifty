@@ -85,6 +85,8 @@ export interface WorkbenchHealthAuthority {
     fatal(input: WorkbenchFatalHealthInput): void;
   };
   storageLayout(summary: string): void;
+  /** Belongs to the open project: closing its generation clears it. */
+  packages(summary: string | undefined): void;
   projectOpen(progress: WorkbenchProjectOpenProgress | undefined): void;
   openGeneration(id: string): WorkbenchHealthGeneration;
   close(): void;
@@ -145,6 +147,7 @@ export function createWorkbenchHealthAuthority(
   let storageLayoutIssue:
     | Extract<WorkbenchHealthIssue, { readonly scope: 'storage-layout' }>
     | undefined;
+  let packagesIssue: Extract<WorkbenchHealthIssue, { readonly scope: 'packages' }> | undefined;
   let fatalIssue: FatalIssueRecord | null = null;
   let activeGeneration: GenerationState | null = null;
   let closed = false;
@@ -166,6 +169,7 @@ export function createWorkbenchHealthAuthority(
     if (fatalIssue !== null) issues.push(fatalIssue.issue);
     if (ownerIssue !== null) issues.push(ownerIssue.issue);
     if (storageLayoutIssue !== undefined) issues.push(storageLayoutIssue);
+    if (packagesIssue !== undefined) issues.push(packagesIssue);
     for (const scope of DEGRADED_SCOPE_ORDER) {
       const record = degraded.get(scope);
       if (record !== undefined && (generation === null || record.generation === generation)) {
@@ -376,7 +380,8 @@ export function createWorkbenchHealthAuthority(
       if (generation.closed) return;
       generation.closed = true;
       if (activeGeneration === generation) activeGeneration = null;
-      let changed = false;
+      let changed = packagesIssue !== undefined;
+      packagesIssue = undefined;
       for (const scope of DEGRADED_SCOPE_ORDER) {
         if (degraded.get(scope)?.generation !== generation) continue;
         degraded.delete(scope);
@@ -444,6 +449,19 @@ export function createWorkbenchHealthAuthority(
       });
       publish();
     },
+    packages(summary: string | undefined): void {
+      assertAuthorityOpen();
+      packagesIssue =
+        summary === undefined
+          ? undefined
+          : Object.freeze({
+              kind: 'degraded',
+              scope: 'packages',
+              summary: inspectSummary(summary),
+              recovery: 'none',
+            });
+      publish();
+    },
     projectOpen(progress: WorkbenchProjectOpenProgress | undefined): void {
       if (closed || (progress === undefined && projectOpen === undefined)) return;
       projectOpen =
@@ -469,6 +487,7 @@ export function createWorkbenchHealthAuthority(
       degraded.clear();
       ownerIssue = null;
       storageLayoutIssue = undefined;
+      packagesIssue = undefined;
       closed = true;
       globalListeners.clear();
     },

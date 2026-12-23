@@ -92,6 +92,31 @@ function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** What the user reads when a project opens without its packages (ADR-0635). */
+function restoreFailureText(error: unknown, root: string): string {
+  const cause =
+    error instanceof PackageAcquisitionError && error.failure !== 'snapshot-unavailable'
+      ? error.cause
+      : error;
+  const detail = (cause instanceof AggregateError ? cause.errors : [cause])
+    .map(reasonOf)
+    .join('; ')
+    .replaceAll(root, '');
+  const what =
+    error instanceof PackageAcquisitionError && error.failure === 'claim'
+      ? `Storage did not take the install record: ${detail}`
+      : detail;
+  // npm install over a refused lock is refused again. Not every lock fault carries the code, so any
+  // other cause names both ways; a lock that only misses a download is sound and is one of those.
+  const { code, reason } = (cause ?? {}) as { readonly code?: unknown; readonly reason?: unknown };
+  const reresolve = 'rm -f package-lock.json && npm install (installed versions may change)';
+  const command =
+    code === 'EBROKENLOCK' && reason !== 'shadow-replay-cache-miss'
+      ? reresolve
+      : `npm install, once that is fixed. If package-lock.json is at fault: ${reresolve}`;
+  return `${what.replace(/\.$/, '')}. In the terminal: ${command}.`;
+}
+
 function promotionReason(result: InstallStampPromotionResult): string {
   if (result.status === 'stale') return 'stamp-promotion-stale';
   if (result.status === 'refused') return `stamp-promotion-${result.reason}`;
@@ -346,7 +371,9 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   dispatch(command: EnsurePackagesCommand): Promise<AcquisitionProvenance>;
-  dispatch(command: ActivateAndEnsurePackagesCommand): Promise<AcquisitionProvenance>;
+  dispatch(
+    command: ActivateAndEnsurePackagesCommand,
+  ): Promise<AcquisitionProvenance | ProjectAcquisitionPlan>;
   dispatch(command: PrepareFirstMaterializationPackagesCommand): Promise<ProjectAcquisitionPlan>;
   dispatch(command: TerminalInstallCommand): Promise<AcquisitionProvenance | undefined>;
   dispatch(command: PackageJsonEditCommand): Promise<void>;
@@ -595,20 +622,28 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         await this.#adapter.switchProject(command);
         return;
       case 'activate-and-ensure': {
-        const registration = command.register();
+        command.register();
         const from = typeof command.from === 'function' ? command.from() : command.from;
         if (from) this.#rememberProject(from);
         this.#rememberProject(command.to);
         await this.#adapter.switchProject({ type: 'project-switch', from, to: command.to });
-        return this.#ensure({
-          type: 'ensure',
-          project: command.to,
-          packageJsonText: command.packageJsonText,
-          fallback: 'install',
-          ...(command.replaceTreeOnMiss ? { replaceTreeOnMiss: true } : {}),
-          ...(registration.manifestChanged ? { replaceTrustedTree: true } : {}),
-          ...(command.onPromotion ? { onPromotion: command.onPromotion } : {}),
-        });
+        try {
+          return await this.#ensure({
+            type: 'ensure',
+            project: command.to,
+            packageJsonText: command.packageJsonText,
+            fallback: 'install',
+            ...(command.replaceTreeOnMiss ? { replaceTreeOnMiss: true } : {}),
+            ...(command.onPromotion ? { onPromotion: command.onPromotion } : {}),
+          });
+        } catch (error) {
+          this.#invalidatePackageTrees(command.to.root);
+          return Object.freeze({
+            kind: 'install',
+            snapshotFailures: Object.freeze([]),
+            failure: restoreFailureText(error, command.to.root),
+          });
+        }
       }
       case 'prepare-first-materialization':
         return this.#prepareFirstMaterialization(command);
@@ -879,9 +914,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   async #ensure(command: EnsurePackagesCommand): Promise<AcquisitionProvenance> {
-    const existing = command.replaceTrustedTree
-      ? null
-      : await this.#trustedProvenance(command.project, command.packageJsonText);
+    const existing = await this.#trustedProvenance(command.project, command.packageJsonText);
     if (existing !== null) return existing;
 
     const snapshotOnly =
