@@ -10,7 +10,7 @@ const onRoot = async (file: string) => {
   return { [file]: text.replace(PRIMITIVES, "from '@riftydev/io';") };
 };
 
-it('Workbench worker graphs: no stream stack at no-COI start, io in one file per stage', async () => {
+it('Workbench worker graphs: no stream stack, builtin names or absences at no-COI start, io in one file per stage', async () => {
   expect(await noCoiIoRootImporters()).toEqual({ startGraph: [], splitsIo: [] });
 }, 60_000);
 
@@ -28,4 +28,28 @@ it('reds on a root import past the start graph, where nothing beside it takes a 
     startGraph: [],
     splitsIo: [installer],
   });
+}, 60_000);
+
+// The cut S2 took out, put back: `primitives.ts` re-exporting the names table, or an absence group.
+const primitivesWith = async (line: string) => {
+  const file = 'packages/io/src/primitives.ts';
+  return { [file]: `${await readFile(file, 'utf8')}${line}\n` };
+};
+
+it("reds on primitives.ts re-exporting Node's builtin export names", async () => {
+  expect(
+    await noCoiIoRootImporters({
+      sources: await primitivesWith(
+        "export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';",
+      ),
+    }),
+  ).toEqual({ startGraph: ['packages/io/src/primitives.ts'], splitsIo: [] });
+}, 60_000);
+
+it('reds on primitives.ts re-exporting an absence group', async () => {
+  expect(
+    await noCoiIoRootImporters({
+      sources: await primitivesWith("export { zlibAbsent } from './absent-builtins.ts';"),
+    }),
+  ).toEqual({ startGraph: ['packages/io/src/primitives.ts'], splitsIo: [] });
 }, 60_000);
