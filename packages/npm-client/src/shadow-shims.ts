@@ -101,6 +101,10 @@ export async function applyInternalsShims(
     installedVersions.set(pkg.name, versions);
   }
 
+  const installPaths = new Set(
+    packages.map((pkg) => pkg.installPath ?? `node_modules/${pkg.name}`),
+  );
+
   for (const pkg of packages) {
     checkpoint();
     const shim = shimOf(pkg);
@@ -121,6 +125,13 @@ export async function applyInternalsShims(
     }
 
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
+    for (const companion of shim.companions ?? []) {
+      // The companion an update hoisted: its old copy, no longer in the tree, is found first.
+      const nested = `${installPath}/node_modules/${companion}`;
+      if (installPaths.has(nested)) continue;
+      await vfs.rm(joinPath(cwd, nested), { recursive: true, force: true });
+      checkpoint();
+    }
     const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {
       checkpoint();

@@ -267,6 +267,22 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
     expect(await readText(vfs, '/proj/node_modules/.bin/rollup')).toBe(launcher('r'));
   });
 
+  // Vite 5 and rollup 4 to rollup 5, or one of two rollups brought to the other's version.
+  it('an update that hoists the companion leaves no older one for the rollup to find first', async () => {
+    const entries = db();
+    for (const name of ['rollup', '@rollup/wasm-node']) {
+      const published = await Promise.all(
+        ['4.62.2', '5.2.1'].map((version) => cliEntry(name, version)),
+      );
+      entries.set(name, new Map(published.map((entry) => [entry.manifest.version, entry])));
+    }
+    const nested = '/proj/node_modules/rollup/node_modules/@rollup/wasm-node';
+    const { vfs } = await installFixture(entries, { r: 'npm:rollup@5.2.1', rollup: '4.62.2' });
+    expect(await vfs.exists(nested)).toBe(true);
+    await installFixture(entries, { r: 'npm:rollup@5.2.1', rollup: '5.2.1' }, vfs);
+    expect(await vfs.exists(nested)).toBe(false);
+  });
+
   it('refuses an aliased rollup outside the proven range', async () => {
     const entries = db(['rollup', await rollup6()]);
     await expect(installFixture(entries, { r: 'npm:rollup@6.0.0' })).rejects.toThrow(
