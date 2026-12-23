@@ -42,12 +42,20 @@ const CIPHERS = `
 
 const getCiphers = lister(CIPHERS, []);
 
-/** Node's function `name`, taking `length` declared arguments. */
-const forward = (name: Parameters<typeof call>[0], length: number, shown: string = name) =>
-  Object.defineProperties((...args: unknown[]) => call(name, args), {
-    name: { value: shown, configurable: true },
+type Name = Parameters<typeof call>[0];
+/** Node's function `name`, taking `length` declared arguments; `new` calls it too (openpgp 6 does). */
+function forward(name: Name, length: number) {
+  function forwarded(...args: unknown[]): unknown {
+    return call(name, args);
+  }
+  return Object.defineProperties(forwarded, {
+    name: { value: name, configurable: true },
     length: { value: length, configurable: true },
   });
+}
+
+/** Node's are arrows without a name. */
+const rsa = (name: Name) => (key: unknown, buffer: unknown) => call(name, [key, buffer]);
 
 const generateKeyPair = forward('generateKeyPair', 3);
 Object.defineProperty(generateKeyPair, kCustomPromisifyArgs, {
@@ -70,10 +78,10 @@ export const cryptoCiphers = nodeCryptoAvailable
       createECDH: forward('createECDH', 1),
       diffieHellman: forward('diffieHellman', 2),
       getDiffieHellman: createDiffieHellmanGroup,
-      privateDecrypt: forward('privateDecrypt', 2, ''),
-      privateEncrypt: forward('privateEncrypt', 2, ''),
-      publicDecrypt: forward('publicDecrypt', 2, ''),
-      publicEncrypt: forward('publicEncrypt', 2, ''),
+      privateDecrypt: rsa('privateDecrypt'),
+      privateEncrypt: rsa('privateEncrypt'),
+      publicDecrypt: rsa('publicDecrypt'),
+      publicEncrypt: rsa('publicEncrypt'),
       generateKey: forward('generateKey', 3),
       generateKeyPair,
       generateKeyPairSync: forward('generateKeyPairSync', 2),

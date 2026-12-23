@@ -11,7 +11,8 @@ code: [packages/runtime-js/src/node-crypto/host.ts, packages/runtime-js/src/node
 
 ## Context
 
-Not wrong output: same bytes, errors and callback order as Node; a wait. Kept so on 2026-12-23: a
+Not wrong output: same bytes and errors as Node, always asynchronous; a wait, so a 10 ms timer set
+before a long pbkdf2 fires after its callback (Node: before). Kept so on 2026-12-23: a
 project has one developer or agent, and production throughput is a non-goal.
 
 `http` server in the Workbench terminal, Chromium 148, median of 9 (scrypt, pbkdf2), ms; the machine
@@ -48,4 +49,4 @@ serial; Node's pool runs four jobs at once.
 
 ## Reversibility
 
-REVERSIBLE — the callback forms keep their signatures and order.
+REVERSIBLE — the callback forms keep their signatures.

@@ -17,6 +17,8 @@ const c: ParityCase = {
     const fail = (e) => ['throws', e.name, e.constructor.name, e.code, e.message, Object.keys(e).join()].join(' ');
     const attempt = (label, run) => { try { console.log(label, show(run())); } catch (e) { console.log(label, fail(e)); } };
     for (const name of ['createECDH', 'createDiffieHellman', 'getDiffieHellman', 'diffieHellman', 'publicEncrypt', 'ECDH', 'DiffieHellman', 'DiffieHellmanGroup']) console.log(name, crypto[name].name, crypto[name].length);
+    for (const [name, ...args] of [['createECDH', 'prime256v1'], ['createDiffieHellmanGroup', 'modp14'], ['getDiffieHellman', 'modp14'], ['publicEncrypt'], ['getCurves'], ['getHashes']])
+      attempt('new ' + name, () => typeof new crypto[name](...args).getPrivateKey + Object.hasOwn(crypto[name], 'prototype'));
     console.log(crypto.getCurves().join(), crypto.getCurves() !== crypto.getCurves());
 
     const secret = (n) => Buffer.alloc(32, n).toString('hex');
