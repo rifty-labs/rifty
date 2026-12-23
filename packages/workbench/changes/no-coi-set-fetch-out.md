@@ -1,1 +1,0 @@
-- The no-COI owner's program list and child entry state their `fetch` part (ADR-0622; a capability apart from net, provisional and reversible): the stock owner and child hand Node's (`nodeFetch`), as before; a set may hand `fetchAbsent` (the frontend-build set does). The kernel worker entry hands Node's to `installNodeRuntime`.

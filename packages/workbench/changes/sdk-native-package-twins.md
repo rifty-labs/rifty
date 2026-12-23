@@ -1,1 +1,0 @@
-- The no-COI SDK prepares exact-version Rollup and Lightning CSS Wasm bindings from npm hidden locks at Node startup. Read-only cache directories prefixed with `/.rifty-twins+` survive offline reopen.

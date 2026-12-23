@@ -1,1 +1,0 @@
-- Share browser package and entry checks with SDK startup while preserving the installed Rollup shim.

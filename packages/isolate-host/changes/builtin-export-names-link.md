@@ -1,1 +1,0 @@
-- `sandbox.exec` / `runCode` of ES modules: a named import of any name Node v24.16.0 exports from a builtin links (see `@riftydev/runtime-js`, ADR-0623), checked over every builtin the guest ships (`tests/node-builtin-names.test.ts`). `guest.js` 8 613 769 → 8 633 253 bytes (the per-builtin name table).

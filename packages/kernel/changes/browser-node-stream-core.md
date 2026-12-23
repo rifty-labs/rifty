@@ -1,1 +1,0 @@
-- Send worker stdin EOF on destruction and close child output pipes after stream completion callbacks.
