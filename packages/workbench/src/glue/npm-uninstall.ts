@@ -19,13 +19,13 @@ export const UNINSTALL_SAVE_FLAG =
 const PACKAGE_NAME =
   /^(?:@[\w.!~*'()-]+\/(?!\.)|(?![._]|(?:node_modules|favicon\.ico)$|.*\.(?:tgz|tar|tar\.gz)$))[\w.!~*'()-]+$/i;
 
-/** npm's refusal of an argument list, or null. */
-export function uninstallArgumentError(names: readonly string[]): string | null {
-  if (names.length === 0) return 'npm: Must provide a package name to remove\n';
+/** An argument list npm refuses is its own error, unlike the refusals of rifty's parser. */
+export function assertUninstallArguments(names: readonly string[]): void {
+  if (names.length === 0) throw new Error('Must provide a package name to remove');
   const spec = names.find((name) => !PACKAGE_NAME.test(name));
-  if (spec === undefined) return null;
+  if (spec === undefined) return;
   const name = /^(?:@[^@/]+\/)?[^@/.][^@/]*(?=@)/.exec(spec)?.[0] ?? '<pkg>';
-  return `npm: Remove arguments must only contain package names, eg: npm rm ${name}\n`;
+  throw new Error(`Remove arguments must only contain package names, eg: npm rm ${name}`);
 }
 
 /** package.json without the names, in whichever sections they are. */

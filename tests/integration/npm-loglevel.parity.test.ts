@@ -176,9 +176,9 @@ function marked({ stdout, stderr, ...facts }: Printed) {
     stdout: stdout
       .replace(/\n> app@1\.0\.0 \w+\n> .*\n\n/g, '<banner>\n')
       .replace(/^> .*\n/gm, '<banner>\n')
-      .replace(/\nadded 1 package in .*\n/, '<report>\n')
+      .replace(/\n(?:added|removed) 1 package in .*\n/, '<report>\n')
       // rifty's first line comes before the work, so before a failure too.
-      .replace(/^npm: installing .*\n/m, '')
+      .replace(/^npm: (?:installing|removing) .*\n/m, '')
       .replace(/(?:^npm: .*\n)+/m, '<report>\n'),
     stderr: stderr
       .replace(/^npm (?:http|info) .*\n/gm, '')
@@ -212,6 +212,14 @@ const ROWS: readonly (readonly [
   ['npm install missing --quiet', {}, 1, '', '<error>\n'],
   ['npm install missing --loglevel=error', {}, 1, '', '<error>\n'],
   ['npm install missing --silent', {}, 1, '', ''],
+  ['npm install -s && npm uninstall plain', {}, 0, REPORT, ''],
+  ['npm install -s && npm uninstall --quiet plain', {}, 0, REPORT, ''],
+  ['npm install -s && npm uninstall plain --silent', {}, 0, '', ''],
+  ['npm install -s && npm -s rm plain', {}, 0, '', ''],
+  ['npm uninstall', {}, 1, '', '<error>\n'],
+  ['npm uninstall --quiet', {}, 1, '', '<error>\n'],
+  ['npm uninstall --silent', {}, 1, '', ''],
+  ['npm uninstall -s plain@1', {}, 1, '', ''],
   ['npm run hi', {}, 0, BANNERS, 'err\n'],
   ['npm run -s hi', {}, 0, 'pre\nout\n', 'err\n'],
   ['npm run hi --silent', {}, 0, 'pre\nout\n', 'err\n'],
@@ -256,7 +264,7 @@ const ROWS: readonly (readonly [
 describe('npm loglevel', () => {
   it.each(ROWS)('%s %j', async (line, setting, code, stdout, stderr) => {
     const [node, ours] = await Promise.all([npm(line, setting), rifty(line, setting)]);
-    const installed = line.includes('install') && code === 0;
+    const installed = / install/.test(line) && !/ (?:uninstall|rm)/.test(line) && code === 0;
     expect(marked(node), `${node.stdout}${node.stderr}`).toEqual({
       code,
       stdout,

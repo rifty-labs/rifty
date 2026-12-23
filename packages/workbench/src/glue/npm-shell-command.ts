@@ -12,7 +12,7 @@ import {
 import {
   UNINSTALL_ALIASES,
   UNINSTALL_SAVE_FLAG,
-  uninstallArgumentError,
+  assertUninstallArguments,
   uninstallReport,
   withoutPackages,
 } from './npm-uninstall.ts';
@@ -543,8 +543,7 @@ export function parseNpmInstallRequest(
     }
     pkgSpecs.push(spec);
   }
-  const refusal = command === 'uninstall' ? uninstallArgumentError(pkgSpecs) : null;
-  if (refusal !== null) return { status: 'rejected', message: refusal };
+  if (command === 'uninstall') assertUninstallArguments(pkgSpecs);
   return {
     status: 'ready',
     request: {
