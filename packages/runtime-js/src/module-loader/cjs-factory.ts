@@ -1,3 +1,4 @@
+import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
@@ -52,11 +53,11 @@ export function compileCjsFactory(
   // The source alone must be a function body (Node compileFunction): only
   // then are its braces its own, so no `}` of it can close the wrapper and
   // run a line outside it. The wrapper text is never part of this check.
-  new Function(...NODE_PARAMS, `${source}${sourceURL}`);
+  new HostFunction(...NODE_PARAMS, `${source}${sourceURL}`);
   const body = asWrappedBody(source);
   // Child aliases are bound after the body so adding one costs no source columns.
   // V8 infers "eval" for the anonymous factory on the ordinary indirect-eval path.
-  const head = childGlobal ? 'this.eval=' : 'return ';
+  const head = childGlobal ? 'this.eval=' : 'return    '; // Same width: line-1 columns match.
   const tail = childGlobal ? `;let ${CHILD_GLOBALS}=this.globals;return this.eval;` : '';
   const wrapper = `${head}function(${NODE_WRAPPER}){`;
   const definition = `${wrapper}${body}\n}${tail}`;
@@ -64,7 +65,7 @@ export function compileCjsFactory(
   const multiline = /[\r\n\u2028\u2029]/.test(filename);
   const outer = (
     multiline
-      ? new Function(...helpers, `${definition}${sourceURL}`)
+      ? new HostFunction(...helpers, `${definition}${sourceURL}`)
       : indirectEval(`${prefix}${definition}})${sourceURL}`)
   ) as (...helperValues: unknown[]) => Factory;
   if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);

@@ -33,7 +33,7 @@ import {
   type SandboxProjectOptions,
   createSandboxProject,
 } from './sandbox-project.ts';
-import { sandboxRegistry } from './sandbox-registry.ts';
+import { type SandboxToolchainOptions, sandboxRegistry } from './sandbox-registry.ts';
 import {
   PREVIEW_BASE,
   bootServiceWorker,
@@ -88,19 +88,7 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
    * holds both the page and `/preview/`.
    */
   readonly serviceWorkerScope?: string;
-  /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
-  readonly toolchain: {
-    readonly workerUrl: string | URL;
-    readonly registryUrl?: string;
-    readonly registryOrigin?: string;
-    /** Provisional. Same-origin npm image for new project commands. */
-    readonly npmImageUrl?: string | URL;
-    /**
-     * What the image answers: every npm and npx command (`'replace'`, omission), or only those
-     * rifty's own npm does not have (`'fallback'`), fetched by the first of them.
-     */
-    readonly npmImageMode?: 'replace' | 'fallback';
-  };
+  readonly toolchain: SandboxToolchainOptions;
 }
 
 export type SandboxOpening<T extends Sandbox> = Promise<T> & {

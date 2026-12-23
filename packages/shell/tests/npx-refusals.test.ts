@@ -29,11 +29,11 @@ it("npm's own npx answers those forms where the host has it; a bin of the projec
   );
   const shell = new Shell({
     fileSystem: fsSync,
-    npxPackages: (args, ctx) => {
+    npxPackages: async (args, ctx) => {
       ctx.stdout.write(`npm ${args.join(' ')}\n`);
       return 0;
     },
-    execBin: (path, args, ctx) => {
+    execBin: async (path, args, ctx) => {
       ctx.stdout.write(`bin ${path} ${args.join(' ')}\n`);
       return 0;
     },

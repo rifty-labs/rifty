@@ -41,7 +41,7 @@ start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
 sibling, and every worker its unhashed `node-crypto.wasm` sibling, read by a
-program's first `node:crypto` key or signature (0.7 MB gzipped; a call without it
+program's first `node:crypto` key, signature, cipher or password hash (0.7 MB gzipped; a call without it
 fails naming its URL). Copy one complete package build and do not serve these
 unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path).
@@ -249,6 +249,21 @@ installer is disabled in this mode. Project open refuses snapshot application
 and existing npm-client install stamps because `npm ci` could partially
 remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
+
+### Keep rifty's npm, add the rest
+
+`npmImageMode: 'fallback'` beside `npmImageUrl` leaves installs, snapshots and native
+package substitution to rifty's npm. The original npm answers what rifty's does not have:
+`ls`, `view`, `outdated`, `audit`, `config`, `pkg`, `pack`, `init`, `create`, `npm run` with
+no name or with other options, `npx` of a package that is not in the project. The first such
+command downloads the image; if that fails, only that command fails. Commands that would
+change the installed tree behind rifty's record of it (`update`, `dedupe`, `prune`, `rebuild`,
+`link`, `audit fix`) are refused by name, with what to run instead.
+
+A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
+There `install`, `ci` and `uninstall` are refused for now
+([backlog](../../docs/backlog/npm-client/npm-install-from-a-program.md)). Omission is `'replace'`,
+the mode above. See ADR-0643.
 
 ### Use pnpm in the terminal
 

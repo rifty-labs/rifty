@@ -1,12 +1,25 @@
 import { isLoopbackHost, registryOrigin } from '@riftydev/net';
-import type { ToolchainCreateSandboxOptions } from './sandbox.ts';
+
+export interface SandboxToolchainOptions {
+  /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
+  readonly workerUrl: string | URL;
+  readonly registryUrl?: string;
+  readonly registryOrigin?: string;
+  /** Provisional. Same-origin npm image for new project commands. */
+  readonly npmImageUrl?: string | URL;
+  /**
+   * What the image answers: every npm and npx command (`'replace'`, omission), or only those
+   * rifty's own npm does not have (`'fallback'`), fetched by the first of them.
+   */
+  readonly npmImageMode?: 'replace' | 'fallback';
+}
 
 export function sandboxRegistry({
   registryUrl,
   npmImageUrl,
   npmImageMode,
   registryOrigin: origin,
-}: ToolchainCreateSandboxOptions['toolchain']) {
+}: SandboxToolchainOptions) {
   if (
     registryUrl !== undefined &&
     (typeof registryUrl !== 'string' ||

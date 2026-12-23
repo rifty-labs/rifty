@@ -180,7 +180,7 @@ without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`, `node-cryp
 upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
 the hashed files as well makes each child process wait for one more round trip.
 
-A program's first `node:crypto` key or signature reads `node-crypto.wasm` (0.7 MB gzipped) from
+A program's first `node:crypto` key, signature, cipher or password hash reads `node-crypto.wasm` (0.7 MB gzipped) from
 beside the Worker's files: Vite's and webpack's builds emit it there. Another bundler: serve
 `@riftydev/runtime-js/node-crypto.wasm` there, or set `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` in
 the Worker to its URL. The dev servers of Vite 5 and 7 (8 does) do not serve it beside a pre-bundled Worker;
@@ -507,6 +507,13 @@ The built-in client's native package substitutions do not apply.
 Use separate storage for client installations and snapshots. Original npm mode
 rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
 sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
+
+`npmImageMode: 'fallback'` in `toolchain` keeps the default client, its installs and its
+substitutions, and lets the original npm answer only the commands the client does not have
+(`npm ls`, `npm view`, `npm config`, `npm create` …). The first of them fetches the image, not
+the first project command. Programs of the sandbox find the same `npm` on PATH. `npm update`,
+`dedupe`, `prune`, `rebuild`, `link`, `audit fix`, and an install started by a program, are
+refused by name (ADR-0643).
 
 ### Registry connection for default shell installs
 

@@ -128,6 +128,7 @@ export {
 export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
