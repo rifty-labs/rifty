@@ -185,14 +185,6 @@ export interface TtyInheritRow {
   /** parent.cjs typed through `sh -c`, a `#!/bin/sh` launcher or pnpm's `.bin` launcher. */
   readonly typed?: 'sh-c' | 'launcher' | 'pnpm';
   readonly steps: readonly PtyStep[];
-  /** A declared gap: Node's reading and rifty's, both pinned (compat process.md). */
-  readonly declared?: {
-    readonly node: { readonly out: string; readonly status: number };
-    readonly rifty: {
-      readonly out: string;
-      readonly exit: { readonly code: number | null; readonly signal: string | null };
-    };
-  };
 }
 
 /** The line typed for `row`. */
@@ -241,20 +233,6 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
 
 const resize: PtyStep[] = [{ after: TTY_STEP, resize: [100, 24] }];
 
-const SHAPE_LINE = 'C [true,true,true,80,24,true,"function",[true,true,true]]\n';
-/**
- * Declared gap (`backlog/terminal/catchable-sigint-in-terminal`): a cooked Ctrl+C ends the
- * run's tree by SIGTERM, its descendants first, so a waiting parent's `'exit'` listener runs;
- * Node's group SIGINT ends every process at once (status 130). Same on main a2b967d39.
- */
-const sigintGap = (parentSees: string) => ({
-  node: { out: `${SHAPE_LINE}^C`, status: 130 },
-  rifty: {
-    out: `${SHAPE_LINE}^CP exit ${parentSees} isRaw=false\n`,
-    exit: { code: null, signal: 'SIGTERM' },
-  },
-});
-
 /** The routes through sh files and launchers (ADR-0618), each way: the parent's child, the typed parent. */
 export const TTY_ROUTE_ROWS: readonly TtyInheritRow[] = [
   // A child through a sh file, a #!/bin/sh launcher, pnpm's launcher: on the terminal, raw switches it.
@@ -265,7 +243,7 @@ export const TTY_ROUTE_ROWS: readonly TtyInheritRow[] = [
   { argv: 'pnpm exit', steps: keys('k', 'ab\r') },
   { argv: 'pnpm resize', steps: resize },
   // Cooked Ctrl+C ends the whole foreground tree (Node: the process group's SIGINT).
-  { argv: 'direct sigint', steps: keys('\x03'), declared: sigintGap('null SIGTERM') },
+  { argv: 'direct sigint', steps: keys('\x03') },
   // The parent goes raw while a sh file's preamble runs: sh posts no mode (dash never touches
   // the tty), so sh's exit leaves the terminal raw; `exec node` starts node raw, which its exit
   // restores.
@@ -276,13 +254,13 @@ export const TTY_ROUTE_ROWS: readonly TtyInheritRow[] = [
   // ref/unref on an inherited TTY stdin: Node's hold, as the parent's (parity `process/tty-stdin-ref`).
   { argv: 'direct ref', steps: keys('x') },
   { argv: 'sh-file ref', steps: keys('x') },
-  { argv: 'pnpm sigint', steps: keys('\x03'), declared: sigintGap('null SIGTERM') },
+  { argv: 'pnpm sigint', steps: keys('\x03') },
   // The parent typed through sh -c and the launchers passes the terminal on as typed directly.
   { typed: 'sh-c', argv: 'direct exit', steps: keys('k', 'ab\r') },
   { typed: 'launcher', argv: 'direct exit', steps: keys('k', 'ab\r') },
   { typed: 'pnpm', argv: 'direct exit', steps: keys('k', 'ab\r') },
   { typed: 'pnpm', argv: 'sh resize', steps: resize },
-  { typed: 'launcher', argv: 'sh sigint', steps: keys('\x03'), declared: sigintGap('143 null') },
+  { typed: 'launcher', argv: 'sh sigint', steps: keys('\x03') },
 ];
 
 /** Both sides: CRLF (ONLCR, echoed Enter) folded, step markers removed (parity `tty-keys`). */

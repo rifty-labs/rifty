@@ -39,4 +39,4 @@ Rejected:
 - Pids are 8 to 10 digits; `ps` widens its columns.
 - The guarantee needs fewer than 10 process starts a second on average over a session, and a clock
   that is not set back past an earlier session. The range repeats after 6.8 years.
-- A stopped run still ends without its `SIGINT` listener: `backlog/terminal/catchable-sigint-in-terminal`.
+- A terminal's Ctrl-C, a stop and a closed tab use the same delivery: ADR-0638.

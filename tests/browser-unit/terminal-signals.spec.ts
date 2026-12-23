@@ -1,0 +1,263 @@
+/**
+ * Ctrl-C and Ctrl-\ in the Workbench terminal reach the programs, which decide (ADR-0638).
+ * Readings: Node 24.16.0 and the same lines typed into interactive bash 5.3 on a PTY, 2026-12-23.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { type Page, expect, test } from '@playwright/test';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  readOwnerFile,
+  sealedWorkbenchFixtureUrl,
+  writeOwnerFile,
+} from './fixtures.ts';
+
+const CTRL_C = '\x03';
+const CTRL_BACKSLASH = '\x1c';
+const INTERRUPTED = { code: null, signal: 'SIGINT' };
+
+async function boot(page: Page, workspaceId: string): Promise<void> {
+  await gotoHarness(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId,
+    template: 'hidden-empty',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    npmImageUrl: '/assets/npm.bin',
+  });
+}
+
+/** Lines as the screen shows them; two processes of one group print in either order. */
+const lines = (text: string) =>
+  text
+    .replaceAll('\r', '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .sort();
+
+test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
+  test.setTimeout(240_000);
+  await boot(page, 'terminal-signals-real');
+  const programs = new URL('./fixtures/terminal-signals/', import.meta.url);
+  const manifest = JSON.parse(
+    readFileSync(
+      new URL('../registry-locks/bu-terminal-signals/package.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const files = {
+    ...registryLockFile('package-lock.json', 'bu-terminal-signals'),
+    'package.json': JSON.stringify({ ...manifest, scripts: { dev: 'node parent.cjs' } }),
+    ...Object.fromEntries(
+      readdirSync(programs).map((name) => [name, readFileSync(new URL(name, programs), 'utf8')]),
+    ),
+  };
+  try {
+    for (const [name, text] of Object.entries(files))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    const install = await execLine(page, 'npm install --ignore-scripts');
+    expect(install.exit, install.out).toBe(0);
+
+    const rows: readonly {
+      readonly line: string;
+      readonly up: string;
+      readonly node: string;
+      readonly exit: { readonly code: number | null; readonly signal: string | null };
+    }[] = [
+      {
+        line: 'node express.cjs && echo NEXT',
+        up: 'RD',
+        node: 'RD\n^Cclosing\ngoodbye\nNEXT\n',
+        exit: { code: 0, signal: null },
+      },
+      // The port is free: the same server starts again.
+      {
+        line: 'node express.cjs && echo NEXT',
+        up: 'RD',
+        node: 'RD\n^Cclosing\ngoodbye\nNEXT\n',
+        exit: { code: 0, signal: null },
+      },
+      // Nest runs its hooks, then sends itself the signal: the line ends with it.
+      {
+        line: 'node nest.cjs; echo NEXT',
+        up: 'RD',
+        node: 'RD\n^Cdb closed\nshutdown SIGINT\n',
+        exit: INTERRUPTED,
+      },
+      {
+        line: 'node_modules/.bin/concurrently -n a,b "node worker.cjs a" "node worker.cjs b" && echo NEXT',
+        up: 'b up',
+        node: '[a] a up\n[b] b up\n^C[b] b stopped\n[a] a stopped\n[a] node worker.cjs a exited with code SIGINT\n[b] node worker.cjs b exited with code SIGINT\nNEXT\n',
+        exit: { code: 0, signal: null },
+      },
+      {
+        line: 'node parent.cjs; echo NEXT',
+        up: 'child up',
+        node: 'child up\n^Cchild stopped\nparent waits\nchild ended 0 null\nNEXT\n',
+        exit: { code: 0, signal: null },
+      },
+      {
+        line: 'npm run dev; echo NEXT',
+        up: 'child up',
+        node: '\n> dev\n> node parent.cjs\n\nchild up\n^Cchild stopped\nparent waits\nchild ended 0 null\n',
+        exit: INTERRUPTED,
+      },
+    ];
+    for (const { line, up, node, exit } of rows) {
+      const run = await execLineKeys(page, line, [{ after: up, key: CTRL_C }]);
+      expect.soft(lines(run.out), line).toEqual(lines(node));
+      expect.soft(run.exit, line).toEqual(exit);
+    }
+    expect(await readOwnerFile(page, '/scratch/flushed.txt')).toMatchObject({ text: 'saved' });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a program without a listener dies, one with a listener gets every Ctrl-C, Ctrl-\\ ends a stuck one', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-keys');
+  const hold = 'setInterval(()=>{},1e3)';
+  const program = (body: string) => `node -e "${body}"`;
+  const rows: readonly (readonly [
+    line: string,
+    steps: readonly { readonly after: string; readonly key: string }[],
+    out: string,
+    exit: { readonly code: number | null; readonly signal: string | null },
+  ])[] = [
+    [
+      `${program(`console.log('RD');${hold}`)}; echo NEXT`,
+      [{ after: 'RD', key: CTRL_C }],
+      'RD\n^C',
+      INTERRUPTED,
+    ],
+    [
+      `${program(`process.on('SIGINT',(s,n)=>{console.log('H',s,n);process.exit(7)});console.log('RD');${hold}`)} || echo st=$?`,
+      [{ after: 'RD', key: CTRL_C }],
+      'RD\n^CH SIGINT 2\nst=7\n',
+      { code: 0, signal: null },
+    ],
+    [
+      `${program(`let n=0;process.on('SIGINT',()=>{console.log('H'+ ++n);if(n==3)process.exit(0)});console.log('RD');${hold}`)} && echo NEXT`,
+      [
+        { after: 'RD', key: CTRL_C },
+        { after: 'H1', key: CTRL_C },
+        { after: 'H2', key: CTRL_C },
+      ],
+      'RD\n^CH1\n^CH2\n^CH3\nNEXT\n',
+      { code: 0, signal: null },
+    ],
+    [
+      program(`process.once('SIGINT',()=>console.log('H1'));console.log('RD');${hold}`),
+      [
+        { after: 'RD', key: CTRL_C },
+        { after: 'H1', key: CTRL_C },
+      ],
+      'RD\n^CH1\n^C',
+      INTERRUPTED,
+    ],
+    [program("console.log('RD');for(;;);"), [{ after: 'RD', key: CTRL_C }], 'RD\n^C', INTERRUPTED],
+    // bash also prints `Quit (core dumped) node …`; rifty's terminal prints no such notice.
+    [
+      `${program("process.on('SIGINT',()=>{});console.log('RD');for(;;);")}; echo st=$?`,
+      [
+        { after: 'RD', key: CTRL_C },
+        { after: '^C', key: CTRL_BACKSLASH },
+      ],
+      'RD\n^C^\\st=131\n',
+      { code: 0, signal: null },
+    ],
+    [
+      `${program(`process.on('SIGINT',()=>console.log('no'));console.log('RD');${hold}`)}; echo st=$?`,
+      [
+        { after: 'RD', key: CTRL_C },
+        { after: 'no', key: CTRL_BACKSLASH },
+      ],
+      'RD\n^Cno\n^\\st=131\n',
+      { code: 0, signal: null },
+    ],
+  ];
+  try {
+    for (const [line, steps, out, exit] of rows) {
+      const run = await execLineKeys(page, line, steps);
+      expect.soft(run.out.replaceAll('\r', ''), line).toBe(out);
+      expect.soft(run.exit, line).toEqual(exit);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('Ctrl-C spares a background job; a stop and a closed tab give a program two seconds', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await boot(page, 'terminal-signals-ends');
+  const saves = (signal: string, file: string) =>
+    `const fs=require('node:fs');process.on('${signal}',()=>setTimeout(()=>{fs.writeFileSync('${file}','${signal}');process.exit(0)},200));setInterval(()=>{},1000);console.log('RD');`;
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/job.cjs',
+      "process.on('SIGINT',()=>console.log('JOB HIT'));setInterval(()=>{},1000);console.log('JOB UP');",
+    );
+    await writeOwnerFile(page, '/scratch/term.cjs', saves('SIGTERM', 'term.txt'));
+    await writeOwnerFile(page, '/scratch/hup.cjs', saves('SIGHUP', 'hup.txt'));
+    await writeOwnerFile(
+      page,
+      '/scratch/deaf.cjs',
+      "process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('RD');",
+    );
+    const front = await execLineKeys(
+      page,
+      `node job.cjs & node -e "setTimeout(()=>console.log('RD'),1500);setInterval(()=>{},1e3)"`,
+      [{ after: 'RD', key: CTRL_C }],
+    );
+    expect(front.exit).toEqual(INTERRUPTED);
+    expect(front.out).toContain('JOB UP');
+    const jobs = await execLine(page, 'sleep 0.3; jobs');
+    expect(jobs.out).toContain('node job.cjs');
+    expect(front.out + jobs.out).not.toContain('JOB HIT');
+
+    const ends = await page.evaluate(async (url) => {
+      const fixture = await import(/* @vite-ignore */ url);
+      const start = async (line: string) => {
+        const terminal = fixture.currentProject().terminals.open();
+        const up = new Promise<void>((resolve) =>
+          terminal.attach((chunk: string) => chunk.includes('RD') && resolve()),
+        );
+        const run = terminal.run(line, { stdinIsTTY: true });
+        await up;
+        return { terminal, run };
+      };
+      const [term, hup, deaf] = await Promise.all(
+        ['node term.cjs', 'node hup.cjs', 'node deaf.cjs'].map(start),
+      );
+      const began = performance.now();
+      const [termExit, , deafExit] = await Promise.all([
+        term!.run.stop(),
+        hup!.terminal.close(),
+        deaf!.run.stop(),
+      ]);
+      return { termExit, deafExit, ms: performance.now() - began };
+    }, sealedWorkbenchFixtureUrl);
+    expect(ends.termExit).toEqual({ code: 0, signal: null });
+    expect(ends.deafExit).toEqual({ code: null, signal: 'SIGKILL' });
+    expect(ends.ms).toBeGreaterThanOrEqual(1_900);
+    expect(ends.ms).toBeLessThan(10_000);
+    expect(await readOwnerFile(page, '/scratch/term.txt')).toMatchObject({ text: 'SIGTERM' });
+    expect(await readOwnerFile(page, '/scratch/hup.txt')).toMatchObject({ text: 'SIGHUP' });
+  } finally {
+    await closeOwner(page);
+  }
+});

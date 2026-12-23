@@ -1,0 +1,46 @@
+# ADR 0638: A terminal's signals go to the programs in its foreground, which decide how the line ends
+
+Status: Accepted
+Date: 2026-12-23
+
+> TL;DR: Ctrl-C and Ctrl-\ are SIGINT and SIGQUIT to every process of the foreground programs, with no time limit; a stop is SIGTERM and a closed tab SIGHUP, each with a hard end after 2 s
+
+## Context
+
+Every end of a run was one hard end of its Worker. `process.on('SIGINT')` never ran, so a server did
+not close, a file was not flushed, Vite left its lock. Nothing told a Ctrl-C from a stop.
+
+Node 24.16.0 under interactive bash 5.3 on a PTY: `^C` reaches the whole foreground group; a program
+with a listener goes on, exits with its own status and the line continues (`&& next` runs); a program
+that dies of SIGINT ends the line, status 130; a busy loop with a listener answers no `^C`, and `^\`
+ends it (131).
+
+## Decision
+
+1. `ForegroundPrograms` is a run's list of the programs in its foreground. A program joins when its
+   Worker is there and leaves when it ends. A key signals them, never the run. With none there (a
+   builtin, a loop between two commands) the run is aborted: 130, as before.
+2. The kernel's `ProcessHandle.signalTree` gives the signal to the program and to each descendant,
+   every one with its own listener or default action.
+3. The last program of the foreground that dies of SIGINT aborts the run, as bash drops the line.
+4. No time limit on a key. The way to end a stuck program is `^\`: SIGQUIT, which almost nothing
+   listens for. If a program listens for that too, closing the tab ends it.
+5. Ends the user did not type have a limit, since something waits for them: `run.stop()` is SIGTERM, a
+   closed terminal or project SIGHUP, and `STOP_GRACE_MS` (2 s) later SIGKILL. The run is aborted at
+   once, so its line does not go on.
+6. Page: `ProjectTerminalRun.signal('SIGINT' | 'SIGQUIT')` for a run that does not read the terminal,
+   `\x03` and `\x1c` through the line discipline for one that does. The dev server's run takes both.
+
+Rejected:
+
+- A hard end some seconds after Ctrl-C: it cuts a server that drains its connections.
+- A second Ctrl-C as the hard end: Node calls the listener again, and programs count on it.
+- The signal to the program alone, leaving children to it: `npm run`, `concurrently` and
+  `spawn(…, { stdio: 'inherit' })` rely on the group.
+
+## Consequences
+
+- A process with no listener whose descendant caught the signal ends after that descendant. In Node it
+  dies at once and leaves an orphan; here an orphan would lose its host.
+- `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
+- The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.

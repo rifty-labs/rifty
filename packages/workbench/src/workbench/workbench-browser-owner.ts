@@ -717,7 +717,7 @@ export function startBrowserWorkspaceOwner(
         pty.resizeSession(sid, cols, rows),
       resize: (sid: string, rid: string, cols: number, rows: number) =>
         pty.resize(sid, rid, cols, rows),
-      signal: (sid, rid, signal) => pty.signal(sid, rid, signal),
+      signal: pty.signal,
       closeSession: (sid: string, cancellation?: Error) => pty.closeSession(sid, cancellation),
     }) satisfies ProjectTerminalPort;
 
