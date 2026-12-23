@@ -40,7 +40,8 @@ test('production build — a program runs npm scripts, and the first other npm c
   expect(await terminalBuffer(page)).toContain('EXEC_DONE null from-script');
   expect(images).toEqual([]);
 
-  const line = 'npm --prefix child pkg get version';
+  // No check for a newer npm: a gate lane answers no metadata (ADR-0586).
+  const line = 'npm_config_update_notifier=false npm --prefix child pkg get version';
   await runTerminalLineSettled(page, line, 60_000);
   expect(await terminalHistoryExitCode(page, line)).toBe(0);
   expect(await terminalBuffer(page)).toContain('"1.2.3"');
