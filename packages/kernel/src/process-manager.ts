@@ -328,7 +328,7 @@ export class ProcessManager {
         return () => parentToChild.off('message', h);
       },
       onSignal(catchSignal) {
-        record.catchSignal = catchSignal;
+        if (manager.isLive(record)) record.catchSignal = catchSignal;
       },
       signal: abortController.signal,
     };
@@ -389,6 +389,7 @@ export class ProcessManager {
   /** Retire process authority now while preserving handle listeners until close. */
   private retire(record: ProcessRecord, emitters: EventEmitter[]): boolean {
     if (!this.isLive(record)) return false;
+    record.catchSignal = undefined; // It holds the program; a parent's handle holds the record.
     const errors: unknown[] = [];
     if (record.physicalRoute !== undefined) {
       try {
@@ -556,13 +557,11 @@ export class ProcessManager {
   /** The root's signal for a process this realm hosts, or a descendant's realm does. */
   signalHosted(pid: number, signal: SignalName): void {
     const record = this.table.get(pid);
-    if (record !== undefined) {
-      this.signalRecord(record, signal);
-      return;
-    }
     const route = this.forwardedRoutes.get(pid);
-    if (route === undefined) return; // It ended meanwhile.
-    this.physicalOwnerHandle(route.ownerPid, route.ownerRoute)?.controlSignal?.(pid, signal);
+    if (record !== undefined) this.signalRecord(record, signal);
+    else if (route !== undefined) {
+      this.physicalOwnerHandle(route.ownerPid, route.ownerRoute)?.controlSignal?.(pid, signal);
+    } // Neither: it ended meanwhile.
   }
 
   private signalRecord(record: ProcessRecord, signal: SignalName): boolean {
