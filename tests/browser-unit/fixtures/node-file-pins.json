@@ -1709,11 +1709,7 @@
     "tla-worker-port-unref": "node",
     "tla-worker-received-port-unref": "node",
     "tla-fs-read-stream": "node",
-    "tla-before-exit": {
-      "stdout": "",
-      "stderr": "Warning: Detected unsettled top-level await at file://<root>/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-      "exitCode": 13
-    },
+    "tla-before-exit": "node",
     "tla-frame-await-line": {
       "stdout": "at eval (<root>/main.mjs:8:28)\n",
       "stderr": "",

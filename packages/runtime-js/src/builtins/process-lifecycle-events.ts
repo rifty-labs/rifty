@@ -451,6 +451,14 @@ export function isDrainOnlyNodeProcess(): boolean {
   return lifecycleTarget(undefined)?.exit.hasExitControl === false;
 }
 
+/** The loop drained: Node's `EmitProcessBeforeExit`. True = a listener heard it. */
+export function emitProcessBeforeExit(): boolean {
+  const active = lifecycleTarget(undefined);
+  if (active === null) return false;
+  const { exitCode } = active.process as { exitCode?: unknown };
+  return active.process.emit('beforeExit', (exitCode as number) | 0) === true;
+}
+
 /** Drain-only host's natural exit: `'exit'` behind `_exiting`, no terminal yet. */
 export function beginNodeProcessNaturalExit(process: unknown): void {
   naturalExitState(process).beginNatural();

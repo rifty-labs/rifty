@@ -18,6 +18,7 @@ import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
+  emitProcessBeforeExit,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   leaveNodeProcessFatalReport,
@@ -34,6 +35,7 @@ const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
+const queueMicrotaskPrimordial = globalThis.queueMicrotask;
 
 interface KeepaliveState {
   refCount: number;
@@ -385,8 +387,35 @@ export interface DrainOptions {
   released?: () => boolean;
 }
 
+/** Microtask turns a `'beforeExit'` listener's promises and ticks get to start work in. */
+const BEFORE_EXIT_TURNS = 64;
+
 /**
- * Resolve once the event loop has drained (refCount→0), reject on a recorded
+ * `'beforeExit'` on a drained loop; false = nothing heard it, so the process ends. `alive` is called
+ * if the loop holds something once the listeners and their microtasks ran, as Node's
+ * `uv_loop_alive`: the event is due again when that is done.
+ */
+function beforeExitTurn(alive: () => void): boolean {
+  try {
+    if (!emitProcessBeforeExit()) return false;
+  } catch (error) {
+    alive(); // Node's handled uncaught error holds the loop for one turn
+    queueMicrotaskPrimordial(() => {
+      throw error;
+    });
+    return true;
+  }
+  let turns = BEFORE_EXIT_TURNS;
+  const sample = (): void => {
+    if (turns-- > 0) queueMicrotaskPrimordial(sample);
+    else if (keepaliveState().refCount > 0) alive();
+  };
+  sample();
+  return true;
+}
+
+/**
+ * Resolve once the event loop has drained (refCount→0, `'beforeExit'` emitted), reject on a recorded
  * rejection, with the active process's exit terminal, or once `capMs` elapses
  * without draining.
  *
@@ -415,6 +444,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
+    let beforeExitDue = true;
     const finish = (
       outcome:
         | { readonly kind: 'resolved' }
@@ -496,6 +526,17 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         // possibly behind this sample — settle only when the next host task
         // still sees zero refs and no rejection.
         if (idleConfirmed) {
+          idleConfirmed = false;
+          if (beforeExitDue) {
+            beforeExitDue = false;
+            const alive = (): void => {
+              beforeExitDue = true;
+            };
+            if (beforeExitTurn(alive)) {
+              schedule(tick);
+              return;
+            }
+          }
           finish({ kind: 'resolved' });
           return;
         }
@@ -504,6 +545,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         return;
       }
       idleConfirmed = false;
+      beforeExitDue = true;
       if (opts.entryPending?.()) start = now();
       if (now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {
