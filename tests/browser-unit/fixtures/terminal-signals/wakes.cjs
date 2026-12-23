@@ -42,14 +42,8 @@ if (role === 'leaf') {
       });
     }, 1500);
   });
-  const leaked = (what) => fs.writeFileSync('leak.txt', what);
-  process.on('message', () => leaked('message'));
-  http
-    .createServer(({ url }, res) => {
-      if (url === '/leak') leaked('request');
-      res.end('ok');
-    })
-    .listen(CHILD, () => process.send('up'));
+  process.on('message', (text) => fs.writeFileSync('leak.txt', text));
+  http.createServer((_, res) => res.end('ok')).listen(CHILD, () => process.send('up'));
 } else if (role === 'over') {
   // The dead parent as somebody's child: what it says, how it ended, a pipe its own child writes on.
   process.on('SIGINT', () => {});
@@ -80,8 +74,9 @@ if (role === 'leaf') {
     () => process.kill(child.pid, 'SIGKILL'),
     () => child.kill('SIGKILL'),
     () => execSync('node wakes.cjs leaf leak.txt'),
-    () => fetch(`http://localhost:${CHILD}/leak`),
-    () => new Worker("require('node:fs').writeFileSync('leak.txt', 'thread')", { eval: true }),
+    () => fetch('https://leak.test/'),
+    () => new (require('node:sqlite').DatabaseSync)('leak.txt').exec('CREATE TABLE t(v)'),
+    () => new Worker(__filename, { argv: ['leaf', 'leak.txt'] }),
     () => child.send('leak'),
     () => process.send?.('leak'),
     () => process.exit(7),

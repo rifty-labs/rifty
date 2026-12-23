@@ -361,7 +361,6 @@ export class NodeProcessExit {
     joinPool = true,
     explicit = false,
   ): never {
-    assertGuestAlive();
     if (joinPool) completeSubmittedIo(this.#host.process);
     const signal = this.#exitSignal(status, died);
     if (

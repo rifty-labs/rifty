@@ -256,7 +256,6 @@ export class ChildProcess extends EventEmitter {
       this.connected = true;
       this.channel = nodeIpcChannel('child_process');
       this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
-        assertGuestAlive();
         if (unsupported.length > 0) {
           throw new NotImplementedError('child_process.send.arguments');
         }

@@ -11,7 +11,6 @@ import {
   globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
-import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { cloneTransferring } from '../internal/message-port-ref.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
@@ -66,7 +65,6 @@ export class KernelThread {
   private workerData: KernelMessage | undefined;
 
   constructor(owner: unknown, capture: { readonly stdout: boolean; readonly stderr: boolean }) {
-    assertGuestAlive();
     this.stdio = new WorkerStdio(owner as { stdout?: unknown }, capture);
   }
 

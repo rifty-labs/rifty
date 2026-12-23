@@ -135,7 +135,6 @@ export function makeStdioWriter(
       encodingOrCallback?: Encoding | WriteCallback,
       callback?: WriteCallback,
     ) {
-      assertGuestAlive();
       const cb = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
       const bytes = encodeChunk(
         chunk,

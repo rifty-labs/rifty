@@ -290,6 +290,7 @@ test('a program that died of the key starts nothing more: not the rest of its li
       ['child RD', 'child disconnected', 'child exit', 'child ignores', 'child input ends'],
       INTERRUPTED,
     ],
+    ['node orphan.cjs unref', CTRL_C, ['child RD', 'child runs leaf', 'child stops'], INTERRUPTED],
   ];
   try {
     for (const name of ['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'orphan.cjs'])
@@ -338,6 +339,11 @@ const WAKES = [
 test('nothing a dead parent is woken by gets out of it or harms its children', async ({ page }) => {
   test.setTimeout(180_000);
   await boot(page, 'terminal-signals-wakes');
+  const requests: string[] = [];
+  await page.context().route('https://leak.test/**', (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
   const program = new URL('./fixtures/terminal-signals/wakes.cjs', import.meta.url);
   const children = ['child runs leaf', 'child stopped', 'child stops', 'leaf'];
   const steps = [
@@ -370,6 +376,7 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
       ])
         expect.soft(await readOwnerFile(page, `/scratch/${name}`), run).toMatchObject({ text });
     }
+    expect(requests).toEqual([]);
   } finally {
     await closeOwner(page);
   }

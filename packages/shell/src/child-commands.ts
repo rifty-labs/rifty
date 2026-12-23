@@ -81,8 +81,7 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
     const shell = new Shell({
       cwd: io.cwd,
       env: { ...io.env },
-      // Held: a redirect writes its child's output also once this sh and its parent are dead.
-      fileSystem: fileSystem?.() ?? syncMirror(),
+      ...(fileSystem === undefined ? {} : { fileSystem: fileSystem() }),
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       binSh: true,
