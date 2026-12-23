@@ -76,8 +76,9 @@ describe('node:os ABI (ADR-0026 / ADR-0601)', () => {
     vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
     vi.stubGlobal('crossOriginIsolated', false);
 
-    expect(cpus()).toHaveLength(8);
-    expect(availableParallelism()).toBe(8);
+    // ADR-0629: min(host, default cap 4).
+    expect(cpus()).toHaveLength(4);
+    expect(availableParallelism()).toBe(4);
 
     Object.defineProperty(globalThis, TOOLCHAIN_REALM, { value: true, configurable: true });
     expect(cpus()).toHaveLength(1);

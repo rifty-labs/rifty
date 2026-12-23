@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { createChildProcessBuiltin } from '../builtins/child_process.ts';
 import type { KernelWorkers } from '../builtins/kernel-workers.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';

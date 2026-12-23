@@ -255,7 +255,7 @@ export async function provePackedKernelProcessOutOfStartSet(root, report) {
     if (reached.has(file)) continue;
     reached.add(file);
     const text = await readFile(file, 'utf8');
-    for (const [, specifier] of text.matchAll(/(?:\bfrom|^import)\s*['"](\.[^'"]+)['"]/gmu))
+    for (const [, specifier] of text.matchAll(/\b(?:from|import)\s*['"](\.[^'"]+)['"]/gu))
       pending.push(resolve(dirname(file), specifier));
   }
   const row = report.rows.find(({ name }) => name === 'toolchain');
@@ -275,6 +275,54 @@ export async function provePackedKernelProcessOutOfStartSet(root, report) {
     assert(
       (await servedHolding(root, row.runner.eager, pattern)).length > 0,
       `the kernel's ${module} is not fetched with the no-COI owner's program`,
+    );
+  }
+}
+
+/** Node's stream stack in io, each module by a string only it has. */
+const STREAM_STACK = {
+  'streams/host.ts': /["']fs\.streams["']/u,
+  'streams/node/generated/node-streams.js': /"internal\/streams\/duplexify":\s*function/u,
+  'streams/node/generated/node-webstreams.js': /"internal\/webstreams\/util"/u,
+};
+
+/**
+ * Nothing before a Node program runs uses a stream: Node's stream stack comes with what runs one,
+ * never in the no-COI owner's start set (ADR-0620). Over the packed consumer's toolchain row: not in
+ * its start set (`eager`), in its runner, in one served file (one instance). And what that start graph
+ * imports of io, its packed `internal/primitives` entry, reaches none of it in io's `dist`: a host
+ * loading it unbundled fetches it with the program too.
+ */
+export async function provePackedStreamsOutOfStartSet(root, report) {
+  const dist = resolve(root, 'node_modules/@riftydev/io/dist');
+  const reached = new Set();
+  const pending = [resolve(dist, 'internal/primitives.js')];
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (reached.has(file)) continue;
+    reached.add(file);
+    const text = await readFile(file, 'utf8');
+    for (const [, specifier] of text.matchAll(/\b(?:from|import)\s*['"](\.[^'"]+)['"]/gu))
+      pending.push(resolve(dirname(file), specifier));
+  }
+  const row = report.rows.find(({ name }) => name === 'toolchain');
+  for (const [module, pattern] of Object.entries(STREAM_STACK)) {
+    const held = [];
+    for (const file of reached) if (pattern.test(await readFile(file, 'utf8'))) held.push(file);
+    assert.deepEqual(
+      held.map((file) => relative(dist, file)),
+      [],
+      `io's dist/internal/primitives.js reaches ${module}`,
+    );
+    assert.deepEqual(
+      await servedHolding(root, row.eager, pattern),
+      [],
+      `io's ${module} is in the no-COI owner's start set`,
+    );
+    assert.equal(
+      (await servedHolding(root, row.runner.eager, pattern)).length,
+      1,
+      `io's ${module} is not in exactly one file fetched with the no-COI owner's program`,
     );
   }
 }

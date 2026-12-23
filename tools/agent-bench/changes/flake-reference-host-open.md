@@ -1,0 +1,1 @@
+- The no-COI bench page passes the copied `/rifty/sw.js` to the reference host as `serviceWorkerUrl` (now a required connection); the registered URL is unchanged.

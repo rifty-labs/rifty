@@ -28,7 +28,7 @@ pnpm test:packed-consumer
 ## Shared no-COI agent host
 
 `src/host.ts` is the copyable composition used by this packed consumer and
-`tools/agent-bench/src/no-coi-page.ts`. Supply copied worker/probe URLs, namespace,
+`tools/agent-bench/src/no-coi-page.ts`. Supply copied worker/Service Worker/probe URLs, namespace,
 root, a catalog model and API key, optional registry/policy values, and UI callbacks.
 `modes.nonCoi` determines base support; `createSandbox` also registers the copied
 Service Worker required by upstream build children. Defaults are unrestricted inside the project

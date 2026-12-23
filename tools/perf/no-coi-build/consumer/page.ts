@@ -26,6 +26,15 @@ async function open() {
 }
 
 const opened = open();
+// For a driver with no inspector on the page (bench `pairs`): ready, or why not, in the title.
+opened.then(
+  ({ bootMs }) => {
+    document.title = `bench ${JSON.stringify({ bootMs })}`;
+  },
+  (error: unknown) => {
+    document.title = `bench ${JSON.stringify({ error: String(error) })}`;
+  },
+);
 
 async function timed(operation: () => Promise<unknown>): Promise<number> {
   const started = performance.now();

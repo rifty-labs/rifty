@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Fetcher for `@riftydev/npm-client.RegistryClient` that routes every request
  * through the configured npm-registry proxy.
