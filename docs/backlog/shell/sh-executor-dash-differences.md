@@ -75,3 +75,6 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **`! ! true` in a `sh -c` line** runs (dash: a syntax error, 2); a syntax error there is status 1
   with rifty's words (dash 2). Same row.
 - **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.
+- **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
+  character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared
+  differences».

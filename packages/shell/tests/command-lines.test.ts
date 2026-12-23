@@ -138,5 +138,5 @@ describe.runIf(process.platform === 'linux' && live.includes('version 5.'))('liv
       }
     });
     expect(differ.map((c) => c.id)).toEqual([]);
-  });
+  }, 30_000); // One bash per row: a second on an idle machine.
 });

@@ -42,6 +42,12 @@ describe('createShellCompleter', () => {
     });
   });
 
+  it.each(['(gr', 'echo $(gr'])('completes a command name in `%s`', (line) => {
+    expect(makeCompleter()(line, line.length)?.items).toEqual([
+      { value: 'grep ', display: 'grep' },
+    ]);
+  });
+
   it('completes relative VFS paths after the command position', () => {
     const complete = makeCompleter();
     expect(complete('cat src/ma', 10)).toEqual({

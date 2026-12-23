@@ -107,6 +107,13 @@ describe('output reaches where it goes as the program writes it', () => {
     await shell.dispose();
   });
 
+  it('a job whose `>&` names its descriptor by a variable holds it', async () => {
+    const { shell } = running();
+    shell.registerCommand('tick', () => new Promise((resolve) => setTimeout(resolve, 1, 0)));
+    const line = '{ fd=1; (tick; echo ready) >&$fd & } | cat';
+    expect((await shell.run(line)).stdout).toBe('ready\n');
+  });
+
   it('a job another job started holds the pipe too', async () => {
     const { shell } = running();
     shell.registerCommand('tick', () => new Promise((resolve) => setTimeout(resolve, 1, 0)));

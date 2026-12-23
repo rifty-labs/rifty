@@ -234,6 +234,7 @@ export class Shell {
         state.vars.set('OLDPWD', state.vars.get('PWD') ?? state.cwd).set('PWD', path);
         state.cwd = path;
       },
+      this.shName === undefined,
       // `which` projects the same live result used by execution and discovery.
       (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
@@ -655,7 +656,10 @@ function jobHolds(body: Program, fds: Fds): Fds {
   const holds = new Map(fds);
   const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
   for (const { op, fd, target } of lone?.redirects ?? []) {
-    const same = /^[<>]&$/u.test(op) ? holds.get(Number(literalText(target))) : undefined;
+    const text = literalText(target);
+    // `>&$fd`: which one is known when it runs; the job holds what it was given.
+    if (/^[<>]&$/u.test(op) && text === undefined) continue;
+    const same = /^[<>]&$/u.test(op) ? holds.get(Number(text)) : undefined;
     if (same) holds.set(fd, same);
     else holds.delete(fd);
   }

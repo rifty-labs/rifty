@@ -1,6 +1,6 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { Shell } from '../src/index.ts';
+import { Shell, validateShellInput } from '../src/index.ts';
 
 /** Bash's own readings: fixtures/bash/command-lines-bash-5.json. */
 describe('Shell — multi-line input', () => {
@@ -69,5 +69,15 @@ describe('Shell — multi-line input', () => {
     await ran;
 
     expect(seen).toEqual(['v']);
+  });
+
+  it.each([
+    ['cat <<EOF\n${PORT:-3000}', 'incomplete'],
+    ['cat <<A <<B\n${X:-1}\nA\nb', 'incomplete'],
+    ['cat <<EOF\n${PORT:-3000}\nEOF', 'complete'],
+    ['cat <<EOF\n$(echo', 'incomplete'],
+    ['cat <<EOF\n$(echo\nEOF', 'complete'],
+  ])('a heredoc typed line by line is whole at its delimiter: %j', (line, state) => {
+    expect(validateShellInput(line)).toBe(state);
   });
 });
