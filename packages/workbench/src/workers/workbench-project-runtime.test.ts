@@ -2918,6 +2918,8 @@ describe('Workbench project runtime', () => {
     // The real replica mirror; its native commit is the absent browser API: record what each carries.
     vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
     const committed: string[] = [];
+    // The command's commit stays wedged until the prompt is back: the command end must not wait.
+    const wedge = deferred<void>();
     const refuse = () => Promise.reject(new Error('replica writes its image'));
     const store = new OpfsFsSync(
       {
@@ -2933,7 +2935,9 @@ describe('Workbench project runtime', () => {
           assertWritable: () => {},
           closeAfter: () => {},
           commit: async (mutations) => {
-            for (const operation of mutations) committed.push(...operation.paths);
+            const paths = mutations.flatMap((operation) => operation.paths);
+            committed.push(...paths);
+            if (paths.includes(`${ROOT}/out.txt`)) await wedge.promise;
             return { base: false };
           },
         },
@@ -2951,18 +2955,24 @@ describe('Workbench project runtime', () => {
       undefined,
       store,
     );
+    // Setup's writes are on disk: only the command's write can be gathering.
+    await h.authority.flush();
     h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-write' });
-    await h.runtime.handlePtyFrame({
-      type: 'pty:exec',
-      sid: 'terminal-write',
-      rid: 'run-write',
-      line: 'echo written > out.txt',
-      cols: 80,
-      rows: 24,
-      isTTY: true,
-    });
-    // Admitted before the exit frame, though the 100 ms gather deadline is still ahead.
-    expect(atExit).toContain(`${ROOT}/out.txt`);
+    try {
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'terminal-write',
+        rid: 'run-write',
+        line: 'echo written > out.txt',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      // In a commit before the exit frame, well inside its 100 ms gather window.
+      expect(atExit).toContain(`${ROOT}/out.txt`);
+    } finally {
+      wedge.resolve(undefined);
+    }
     await h.runtime.close();
   });
 

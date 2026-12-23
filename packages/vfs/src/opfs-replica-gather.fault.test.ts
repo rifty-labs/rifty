@@ -6,7 +6,8 @@
  * only when the gate opens — what a reopen replays with the codec's own `applyReplicaRecords`.
  * Supplied clock (the OS boundary: fake `setTimeout`/`performance`) for the three documented
  * numbers (ADR-0630, Workbench and SDK READMEs), tested at exactly those values; each property they
- * guard keeps a real-clock row below (deadline, both caps, every barrier).
+ * guard keeps a real-clock row below (deadline, admission behind a commit, both caps and the byte
+ * de-duplication, every barrier, the realm's timers).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
@@ -188,36 +189,6 @@ describe('replica batch gathering (ADR-0630)', () => {
     expect(disk.commits.map((c) => [c.paths, c.at - t0])).toEqual([
       [['/a', '/b'], REPLICA_GATHER_MS],
     ]);
-  });
-
-  it('arms, re-arms, clears and watches on the timers of the realm it opened in: Node timers a shared guest realm installs later are never used', async () => {
-    const disk = replicaDisk();
-    const reportTimeoutMs = 1000;
-    const fs = new OpfsFsSync(root(), surface, {
-      replica: disk.sink,
-      ioReportTimeoutMs: reportTimeoutMs,
-    });
-    const realm = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
-    const guest = vi.fn(() => {
-      throw new Error('a guest timer');
-    });
-    // Installed for the rest of the row: the no-COI guest's timers die with its invocation.
-    Object.assign(globalThis, { setTimeout: guest, clearTimeout: guest });
-    try {
-      fs.writeFileSync('/a', bytes(1)); // arms the deadline
-      fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES)); // re-arms: clears it
-      await vi.advanceTimersByTimeAsync(0); // admitted: arms the report watchdog
-      expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/big']]);
-      const flushed = fs.flush();
-      await vi.advanceTimersByTimeAsync(reportTimeoutMs);
-      // The native commit is wedged; the watchdog still bounds flush().
-      expect(await settle(flushed)).toBe('resolved');
-      expect((await flushed).total).toBe(2);
-      expect(guest).not.toHaveBeenCalled();
-    } finally {
-      Object.assign(globalThis, realm);
-      disk.commits[0]?.open();
-    }
   });
 
   it('behind a commit in flight an op is admitted at its own deadline, or when that commit settles if later', async () => {
@@ -444,12 +415,65 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
     expect(disk.commits.map((c) => c.ops)).toEqual([REPLICA_GATHER_MAX_OPS]);
     await disk.commits[0]?.landed;
     await turn();
-    fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES));
+    // A path counts once, at its last size: three rewrites stay one byte under the cap.
+    const big = new Uint8Array(REPLICA_GATHER_MAX_BYTES - 1);
+    for (let i = 0; i < 3; i++) fs.writeFileSync('/big', big);
+    await turn();
+    expect(disk.commits).toHaveLength(1);
+    fs.writeFileSync('/one', bytes(1));
     await turn();
     expect(disk.commits.map((c) => c.bytes)).toEqual([
       REPLICA_GATHER_MAX_OPS,
       REPLICA_GATHER_MAX_BYTES,
     ]);
+  });
+
+  it('behind a commit in flight an op past its deadline is admitted the moment that commit settles', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.writeFileSync('/a', bytes(1));
+    void fs.flush(); // /a in flight
+    fs.writeFileSync('/b', bytes(2));
+    // The commit runs (about) past /b's deadline: as long as another drain's whole gather window.
+    const other = replicaDisk({ autoOpen: true });
+    const otherStarted = other.nextCommit();
+    new OpfsFsSync(root(), surface, { replica: other.sink }).writeFileSync('/x', bytes(1));
+    await otherStarted;
+    const started = disk.nextCommit();
+    disk.commits[0]?.open();
+    await disk.commits[0]?.landed;
+    const settled = performance.now();
+    await started;
+    const late = (disk.commits[1]?.at ?? 0) - settled;
+    expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
+    // Not a fresh window from the settle.
+    // physical: observed 1.6 ms, margin 31× (linux-x64 WSL2, 30 runs at load average 3, 2026-12-23)
+    expect(late).toBeLessThan(REPLICA_GATHER_MS / 2);
+    disk.commits[1]?.open();
+  });
+
+  it('arms, re-arms, clears and watches on the timers of the realm it opened in: Node timers a shared guest realm installs later are never used', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink, ioReportTimeoutMs: 20 });
+    const realm = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+    const guest = vi.fn(() => {
+      throw new Error('a guest timer');
+    });
+    const started = disk.nextCommit();
+    // Installed for the rest of the row: the no-COI guest's timers die with its invocation.
+    Object.assign(globalThis, { setTimeout: guest, clearTimeout: guest });
+    try {
+      fs.writeFileSync('/a', bytes(1)); // arms the deadline
+      fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES)); // re-arms: clears it
+      await started; // admitted by the realm's timer: arms the report watchdog
+      expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/big']]);
+      // The native commit is wedged; the watchdog still bounds flush().
+      expect((await fs.flush()).total).toBe(2);
+      expect(guest).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(globalThis, realm);
+      disk.commits[0]?.open();
+    }
   });
 
   const barriers: Record<

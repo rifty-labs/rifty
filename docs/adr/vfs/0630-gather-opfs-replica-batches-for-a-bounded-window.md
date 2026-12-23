@@ -7,8 +7,9 @@ Date: 2026-12
 > ready op (next turn at 4096 ops or 16 MiB of capture, at once on every
 > barrier and at a Workbench command's end); a write without a barrier is
 > admitted into a commit at most 100 ms after it is made (on a live event
-> loop) and is on OPFS when that commit lands; a page killed before that
-> reopens to the committed prefix.
+> loop), or when the commit then running lands if later, and is on OPFS when
+> its own commit lands; a page killed before that reopens to the committed
+> prefix.
 
 ## Context
 
@@ -107,9 +108,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
 ## Consequences
 
 - Durability window, documented: without a barrier a write is admitted into
-  a commit at most 100 ms after it is made (a live event loop), and is on
-  OPFS when that commit lands — after the commit then running, if any (main:
-  admitted at once). A tab, Worker or owner killed before that (tab close,
+  a commit at most 100 ms after it is made (a live event loop), or when the
+  commit then running lands if later, and is on OPFS when its own commit
+  lands (main: admitted when the commit then running lands). A tab, Worker or owner killed before that (tab close,
   reload, crash, SDK `dispose`/`restart` of a still-running resident or
   `runtime.writeFile` writer) reopens without those writes — at the last
   committed prefix, never torn; `restart().unflushedWrites` reports SDK
@@ -123,8 +124,12 @@ microtask flags) schedule events, not persistence: nothing to reuse.
 - Proof: `opfs-replica-gather.fault.test.ts` (supplied clock: deadline at
   exactly 100 ms, both caps, a 48 MiB idle burst, a held commit past both
   caps, kill at every point → exact committed prefix, timers of the realm;
-  real clock: the deadline, both caps, every barrier);
+  real clock: the deadline, admission behind a commit, both caps and the
+  byte de-duplication, every barrier, the realm's timers);
   `workbench-project-runtime.test.ts` (a writing command's `pty:exit` finds
-  its write admitted); `tests/browser-unit/replica-gather-reload.spec.ts`
-  (real OPFS: reload mid burst after fsync, mid burst after a flush, right
-  after a command returns to the prompt, mid `npm ci`).
+  its write in a commit, which the command end does not wait for);
+  `tests/browser-unit/replica-gather-reload.spec.ts` (real OPFS: reload mid
+  burst after fsync, mid write stream after a flush, after a flushed install,
+  mid `npm ci`; no browser row at the prompt — an immediate reload may
+  legitimately lose the commit in flight, so only a timing threshold could
+  tell admission at the prompt from 100 ms later).

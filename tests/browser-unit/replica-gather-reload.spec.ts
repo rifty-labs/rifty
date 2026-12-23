@@ -27,18 +27,18 @@ const FILES = 4000;
 const SYNCED = 400;
 /** File `i` of the burst: its own length and fill, so a torn or misplaced file reads wrong. */
 const burst = `const fs=require('node:fs');fs.mkdirSync('burst');let i=0;
-const name=(n)=>'burst/f'+String(n).padStart(4,'0');
+const name=(n)=>'burst/f'+String(n).padStart(6,'0');
 const write=()=>{fs.writeFileSync(name(i),Buffer.alloc(512+(i%997),i%251));i++;};
 const tick=()=>{for(let k=0;k<4&&i<${FILES};k++)write();
 if(i===${SYNCED}){const fd=fs.openSync(name(i-1),'r');fs.fsyncSync(fd);fs.closeSync(fd);console.log('SYNCED');}
 if(i<${FILES})setTimeout(tick,1);else console.log('DONE');};tick();`;
 /** Never ends: a write every 0.25 ms (4 per 1 ms tick), so ops are always gathering. */
 const stream = `const fs=require('node:fs');fs.mkdirSync('stream');let i=0;
-const name=(n)=>'stream/f'+String(n).padStart(4,'0');
+const name=(n)=>'stream/f'+String(n).padStart(6,'0');
 setInterval(()=>{for(let k=0;k<4;k++){fs.writeFileSync(name(i),Buffer.alloc(512+(i%997),i%251));i++;}
 if(i===200)console.log('STREAMING');},1);`;
 const check = `const fs=require('node:fs');const d=process.argv[2];const names=fs.readdirSync(d).sort();let torn=0;
-names.forEach((n,i)=>{const b=fs.readFileSync(d+'/'+n);if(n!=='f'+String(i).padStart(4,'0')||b.length!==512+(i%997)||b.some(x=>x!==i%251))torn++;});
+names.forEach((n,i)=>{const b=fs.readFileSync(d+'/'+n);if(n!=='f'+String(i).padStart(6,'0')||b.length!==512+(i%997)||b.some(x=>x!==i%251))torn++;});
 console.log(JSON.stringify({count:names.length,torn}));`;
 const inspect = `const fs=require('node:fs'),{createHash}=require('node:crypto'),{join}=require('node:path');const t=[];
 const v=(p)=>{const s=fs.lstatSync(p);if(s.isDirectory()){t.push(p);for(const n of fs.readdirSync(p).sort())v(join(p,n));}else t.push(p+' '+createHash('sha256').update(fs.readFileSync(p)).digest('hex'));};

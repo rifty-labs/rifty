@@ -171,11 +171,12 @@ reload. Both use a checksum-validated segmented OPFS replica; every writer share
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
 owner shutdown, a guest `fsync`). Without one, a write is admitted into an OPFS
-commit at most 100 ms after it is made and is on OPFS when that commit lands
-(ADR-0630): a tab closed, reloaded or crashed before that reopens without those
-writes, at the last committed state, never a torn file. A finished command is
-not a barrier (ADR-0261), but it admits what it wrote: back at the prompt, only
-the commit in flight is still landing.
+commit at most 100 ms after it is made, or when the commit then running lands if
+that is later, and is on OPFS when its own commit lands (ADR-0630): a tab closed,
+reloaded or crashed before that reopens without those writes, at the last
+committed state, never a torn file. A finished command is not a barrier
+(ADR-0261), but it admits what it wrote at once: back at the prompt, its writes
+are in the commit in flight or queued right behind it.
 Neither mode lifts
 cross-origin isolation for Workbench: guest `readFileSync` blocks on the SAB
 sync ring. The no-COI SDK toolchain Worker uses the same OPFS pair without
