@@ -126,10 +126,7 @@ export interface SandboxResidentBin {
   readonly previewUrl: string;
 }
 
-export interface SandboxStartBinInput {
-  readonly cwd: string;
-  readonly binPath: string;
-  readonly args: readonly string[];
+export interface SandboxStartBinInput extends ToolchainRunBinRequest {
   readonly port: number;
 }
 

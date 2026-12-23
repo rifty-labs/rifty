@@ -1,1 +1,1 @@
-- `startBin` failures carry `stdout` and `stderr` (what the bin printed); `SerializedRuntimeError` has an optional `exitCode`.
+- `startBin` failures carry `stdout` and `stderr` (what the bin printed); `SerializedRuntimeError` has optional `exitCode`, `stdout`, `stderr`.
