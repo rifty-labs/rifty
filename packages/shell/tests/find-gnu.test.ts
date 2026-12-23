@@ -95,6 +95,27 @@ describe('what find leaves out is refused by name before any effect', () => {
     ["d -exec test -f '{}' ';'", 'shell.builtin'],
     ["d -exec [ -f '{}' ] ';'", 'shell.builtin'],
     ["d -exec /usr/bin/test -f '{}' ';'", 'shell.builtin'],
+    // An action that may change files stands alone: what it does to the rest of the line is GNU's.
+    [
+      "d -name a -exec rm -rf {}.b ';' -exec mv {} {}.b ';' -o -type d -exec rm -rf {} ';'",
+      'shell.find.-exec',
+    ],
+    ["d -type d -exec rm -f {}/c.ts ';' -mtime -1 -exec rm -rf {} ';'", 'shell.find.-exec'],
+    ["d -exec cp {} x ';' -exec echo ';'", 'shell.find.-exec'],
+    ["d -exec grep -q x {} ';' -exec rm {} ';'", 'shell.find.-exec'],
+    ["d -exec echo ';' -exec /bin/rm {} +", 'shell.find.-exec'],
+    ["d -exec echo ';' -exec {} ';'", 'shell.find.-exec'],
+    ["d -exec echo ';' -exec ./echo ';'", 'shell.find.-exec'],
+    ["d -exec touch {} ';' -delete", 'shell.find.-exec'],
+    ["d -delete -exec echo {} ';'", 'shell.find.-delete'],
+    ['d -name a -delete -o -name b -delete', 'shell.find.-delete'],
+    // glibc in `C.UTF-8` takes nothing for it.
+    ...['[а-я]', '[a-я]', '[!é-z]', '[\\а-\\я]', '[[.а.]-[.я.]]', '[a-[=я=]]'].flatMap((range) =>
+      ['-name', '-iname', '-path', '-iwholename'].map(
+        (test) => [`d ${test} '*${range}*' -delete`, 'shell.find.-delete'] as const,
+      ),
+    ),
+    ["d -name '[а-я]' -exec rm {} ';'", 'shell.find.-exec'],
   ];
   it('a program the host does not allow', async () => {
     const assertCommand = (name: string) => {
@@ -102,7 +123,8 @@ describe('what find leaves out is refused by name before any effect', () => {
     };
     const { fs, sh } = shell({ assertCommand });
     const before = paths(fs);
-    await sh.run("find d -delete , -exec rm {} ';'").catch(() => {});
+    const got = await sh.run("find d -print , -exec rm {} ';'").catch(() => undefined);
+    expect(got?.stdout ?? '').toBe('');
     expect(paths(fs)).toEqual(before);
   });
 
@@ -117,8 +139,10 @@ describe('what find leaves out is refused by name before any effect', () => {
     it(words, async () => {
       const { fs, sh } = shell();
       const before = paths(fs);
-      // `-print -delete` would run first.
-      const got = await sh.run(`find ${words.replace(/^d /, 'd -print -delete ')}`);
+      // `-print` (and `-delete`, where the line has no action) would run first.
+      const first =
+        words.includes("';'") || words.includes('-delete') ? '-print' : '-print -delete';
+      const got = await sh.run(`find ${words.replace(/^d /, `d ${first} `)}`);
       expect(got.exitCode).not.toBe(0);
       expect(got.stdout).toBe('');
       expect(got.stderr).toContain(feature);
@@ -229,13 +253,30 @@ describe('programs of -exec', () => {
     expect(seen).toEqual([['-x', 'd/.git/config', 'd/big', 'd/w x']]);
   });
 
+  it('a directory it replaced by a link is not entered', async () => {
+    const { fs, sh } = shell({
+      execBin: async () => {
+        fs.rmSync('/t/d/void', { recursive: true });
+        fs.symlinkSync('s', '/t/d/void');
+        return 0;
+      },
+    });
+    fs.writeFileSync('/t/tool', new TextEncoder().encode('#!/usr/bin/env node\n'));
+    fs.chmodSync('/t/tool', 0o755);
+    expect(await sh.run('find d/void -exec ./tool \\; -print')).toMatchObject({
+      exitCode: 1,
+      stdout: 'd/void\n',
+      stderr: "find: 'd/void': Not a directory\n",
+    });
+  });
+
   describe('a cancelled run stops there', () => {
     const LINES = [
-      "find d -exec rm -rf {} + -exec ./tool ';'",
-      "find d -exec ./tool ';' , -delete",
-      "find d -exec ./tool ';' -o -delete",
-      "find d ! -exec ./tool ';' -delete",
-      "find d extra -exec ./tool ';' -o -exec rm -rf {} ';'",
+      "find d -exec ./tool ';'",
+      "find d -exec ./tool ';' , -print",
+      "find d -exec ./tool ';' -o -print",
+      "find d ! -exec ./tool ';' -print",
+      "find d extra -maxdepth 0 -exec ./tool ';'",
     ];
     for (const line of LINES) {
       it(line, async () => {
@@ -267,11 +308,11 @@ describe('programs of -exec', () => {
         return done;
       };
       const { fs, sh } = shell({ mutationGuard });
-      const got = await sh.run("find d/a.ts -delete , -exec rm d/big ';'", {
+      const got = await sh.run('find d/a.ts d/big -delete -print', {
         signal: stop.signal,
         awaitAbortSettlement: true,
       });
-      expect(got.exitCode).toBe(130);
+      expect(got).toMatchObject({ exitCode: 130, stdout: '' });
       expect([fs.existsSync('/t/d/a.ts'), fs.existsSync('/t/d/big')]).toEqual([false, true]);
     });
 
@@ -285,7 +326,7 @@ describe('programs of -exec', () => {
       setTimeout(() => stop.abort());
       const { fs, sh } = shell();
       const before = paths(fs);
-      const got = await sh.run('find d -name "d*" -o -exec true ";" -name w* -delete', {
+      const got = await sh.run('find d -name "w*" -delete', {
         signal: stop.signal,
         awaitAbortSettlement: true,
       });
@@ -305,6 +346,11 @@ describe('typed lines', () => {
     ['find d -type f -exec grep -l import {} \\;', 'd/a.ts\n'],
     ['find d -name "*.ts" -exec grep -n "import" {} +', 'd/a.ts:1:import x\n'],
     ['find d -name node_modules -prune -exec rm -rf {} + ; find d -name "*.js"', 'd/b.js\n'],
+    [
+      'find . -name node_modules -type d -prune -exec rm -rf {} + ; find . -name "*.js"',
+      './d/b.js\n',
+    ],
+    ['find . -name "*.js" -print -delete', './d/b.js\n./d/node_modules/m/i.js\n'],
     ['find d \\( -name "*.js" -o -name big \\) -size +1k | wc -l', '2\n'],
   ];
   for (const [line, stdout] of LINES) {

@@ -988,75 +988,7 @@
         "d/w x"
       ]
     ],
-    [
-      ["d/ld/..", "-maxdepth", "1", "-name", "ld", "-delete", ",", "-name", "void", "-delete"],
-      0,
-      "",
-      "",
-      ["d/ld", "d/void"]
-    ],
     [["d", "-newer", "extra/", "-delete"], 1, "", "find: 'extra/': Not a directory\n"],
-    [
-      [
-        "d",
-        "-mindepth",
-        "1",
-        "-maxdepth",
-        "1",
-        "-type",
-        "d",
-        "-exec",
-        "rm",
-        "-f",
-        "{}/c.ts",
-        ";",
-        "-mtime",
-        "-1",
-        "-exec",
-        "rm",
-        "-rf",
-        "{}",
-        ";"
-      ],
-      0,
-      "",
-      "",
-      ["d/.git", "d/.git/config", "d/s/c.ts", "d/void"]
-    ],
-    [
-      [
-        "d",
-        "-mindepth",
-        "1",
-        "-type",
-        "d",
-        "-exec",
-        "rm",
-        "-f",
-        "{}/c.ts",
-        ";",
-        "-mtime",
-        "+7",
-        "-exec",
-        "rm",
-        "-rf",
-        "{}",
-        "+"
-      ],
-      0,
-      "",
-      "",
-      [
-        "d/node_modules",
-        "d/node_modules/m",
-        "d/node_modules/m/i.js",
-        "d/s",
-        "d/s/c.ts",
-        "d/s/t",
-        "d/s/t/[x]",
-        "d/s/t/é.ts"
-      ]
-    ],
     [
       [
         "d",
@@ -1129,68 +1061,6 @@
       ["d/dang", "d/l", "d/ld", "d/s/c.ts", "d/s/t/é.ts", "d/void"]
     ],
     [
-      ["d/void", "-exec", "mv", "{}", "old", ";", "-exec", "mv", "d/ld", "{}", ";", "-delete"],
-      1,
-      "",
-      "find: cannot delete 'd/void': Not a directory\n",
-      ["d/ld"]
-    ],
-    [
-      [
-        "d/s/t",
-        "-type",
-        "d",
-        "-exec",
-        "mv",
-        "{}",
-        "old",
-        ";",
-        "-exec",
-        "mv",
-        "d/void",
-        "{}",
-        ";",
-        "-delete"
-      ],
-      0,
-      "",
-      "",
-      ["d/s/t", "d/s/t/[x]", "d/s/t/é.ts", "d/void"]
-    ],
-    [
-      ["d/void", "-exec", "mv", "{}", "old", ";", "-exec", "mv", "d/ld", "{}", ";", "-print"],
-      1,
-      "d/void\n",
-      "find: 'd/void': Not a directory\n",
-      ["d/ld"]
-    ],
-    [
-      [
-        "d/void",
-        "-exec",
-        "mv",
-        "{}",
-        "old",
-        ";",
-        "-exec",
-        "mv",
-        "d/ld",
-        "{}",
-        ";",
-        ",",
-        "-type",
-        "f",
-        "-exec",
-        "rm",
-        "{}",
-        ";"
-      ],
-      1,
-      "",
-      "find: 'd/void': Not a directory\n",
-      ["d/ld"]
-    ],
-    [
       ["d", "-depth", "-name", "s", "-prune", "-delete"],
       1,
       "",
@@ -1204,6 +1074,129 @@
       "",
       ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
     ],
+    [
+      ["d/ld/..", "-maxdepth", "1", "-name", "ld", "-delete", ",", "-name", "void", "-print"],
+      0,
+      "d/ld/../void\n",
+      "",
+      ["d/ld"]
+    ],
+    [
+      ["d", "(", "-name", "*.js", "-o", "-name", "*.ts", ")", "-type", "f", "-delete"],
+      0,
+      "",
+      "",
+      ["d/a.ts", "d/b.js", "d/node_modules/m/i.js", "d/s/c.ts", "d/s/t/é.ts"]
+    ],
+    [
+      ["d", "-type", "f", "-mtime", "+7", "-delete", "-print"],
+      0,
+      "d/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      "",
+      ["d/big", "d/node_modules/m/i.js", "d/s/t/[x]"]
+    ],
+    [
+      ["d", "-type", "d", "-name", "node_modules", "-prune", "-exec", "rm", "-rf", "{}", "+"],
+      0,
+      "",
+      "",
+      ["d/node_modules", "d/node_modules/m", "d/node_modules/m/i.js"]
+    ],
+    [
+      [
+        "d",
+        "-path",
+        "*/node_modules/*",
+        "-prune",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.js",
+        "-exec",
+        "rm",
+        "{}",
+        "+"
+      ],
+      0,
+      "",
+      "",
+      ["d/b.js"]
+    ],
+    [
+      [
+        "d",
+        "-mindepth",
+        "1",
+        "-maxdepth",
+        "1",
+        "-not",
+        "-name",
+        ".git",
+        "-exec",
+        "rm",
+        "-rf",
+        "{}",
+        "+"
+      ],
+      0,
+      "",
+      "",
+      [
+        "d/B.JS",
+        "d/a.ts",
+        "d/b.js",
+        "d/big",
+        "d/dang",
+        "d/l",
+        "d/ld",
+        "d/node_modules",
+        "d/node_modules/m",
+        "d/node_modules/m/i.js",
+        "d/s",
+        "d/s/c.ts",
+        "d/s/t",
+        "d/s/t/[x]",
+        "d/s/t/é.ts",
+        "d/void",
+        "d/w x"
+      ]
+    ],
+    [
+      ["d", "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "{}", ";"],
+      0,
+      "",
+      "",
+      [
+        "d/.git",
+        "d/.git/config",
+        "d/B.JS",
+        "d/a.ts",
+        "d/b.js",
+        "d/big",
+        "d/dang",
+        "d/l",
+        "d/ld",
+        "d/node_modules",
+        "d/node_modules/m",
+        "d/node_modules/m/i.js",
+        "d/s",
+        "d/s/c.ts",
+        "d/s/t",
+        "d/s/t/[x]",
+        "d/s/t/é.ts",
+        "d/void",
+        "d/w x"
+      ]
+    ],
+    [["d", "-type", "d", "-empty", "-print", "-delete"], 0, "d/void\n", "", ["d/void"]],
+    [
+      ["d", "-name", "big", "-exec", "true", "{}", ";", "-exec", "echo", "{}", ";"],
+      0,
+      "d/big\n",
+      ""
+    ],
+    [["d", "-name", "big", "-delete", "-quit"], 0, "", "", ["d/big"]],
     [
       ["d", "-name", "node_modules", "-exec", "rm", "-rf", "{}", ";"],
       1,

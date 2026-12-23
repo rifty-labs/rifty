@@ -15,16 +15,24 @@ const bytesOf = (text: string): string =>
 
 /** Whether a whole name matches `glob`. */
 export function fnmatch(glob: string, ignoreCase = false): (name: string) => boolean {
+  const beyond = /[^\0-\x7f]/u;
   const byCharacter = matcher(glob, ignoreCase, false);
   let byByte: ((name: string) => boolean) | undefined;
   return (name) => {
-    // In an ASCII name the two are one.
     if (byCharacter(name)) return true;
-    if (!/[^\0-\x7f]/u.test(name)) return false;
+    // In ASCII the two are one.
+    if (!beyond.test(name) && !beyond.test(glob)) return false;
     byByte ??= matcher(bytesOf(glob), ignoreCase, true);
     return byByte(bytesOf(name));
   };
 }
+
+/**
+ * Whether `glob` may hold a range with an end beyond ASCII. `[а-я]` takes here what a reader expects;
+ * glibc in `C.UTF-8` takes nothing.
+ */
+export const rangesBeyondAscii = (glob: string): boolean =>
+  /\[.*(?:[^\0-\x7f](?:[.=]\])?-|-(?:\\|\[[.=])?[^\0-\x7f])/su.test(glob);
 
 /** `bytes`: the characters are bytes; one above ASCII is in no class and has no case. */
 function matcher(glob: string, ignoreCase: boolean, bytes: boolean): (name: string) => boolean {

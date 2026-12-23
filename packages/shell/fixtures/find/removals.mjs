@@ -61,13 +61,8 @@ const TESTS = [
   '-mtime +7 -empty',
   '( -empty -o -mtime +7 )',
 ];
-/** What comes before the tests; the last one empties a directory, or changes its time, first. */
-const BEFORE = [
-  '',
-  '-name keep -prune -o',
-  '-path */new.o* -prune -o',
-  '-exec rm -rf {}/old {}/new.e ;',
-];
+/** What comes before the tests. */
+const BEFORE = ['', '-name keep -prune -o', '-path */new.o* -prune -o', '-print'];
 /** [before the tests, after them]. */
 const ACTIONS = [
   ['', '-delete'],

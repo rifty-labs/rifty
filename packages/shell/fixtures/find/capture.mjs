@@ -1,6 +1,6 @@
 // Records GNU find over the argument lists below: exit status, stdout, stderr and the paths it removed.
 // find prints in directory order, so stdout (by line or NUL, a `+` run's by word) and stderr are sorted. `find`'s programs are GNU's (`BIN`: a directory with echo, rm,
-// mv, true, false; not as root). On Linux: `BIN=… node capture.mjs > linux.json`, then `biome format`.
+// true, false; not as root). On Linux: `BIN=… node capture.mjs > linux.json`, then `biome format`.
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -242,10 +242,7 @@ const rows = [
     d/s/.. -exec rm -rf d/s ; -print
     d/s/.. -delete
     d/s/t/../../../d -delete
-    d/ld/.. -maxdepth 1 -name ld -delete , -name void -delete
     d -newer extra/ -delete
-    d -mindepth 1 -maxdepth 1 -type d -exec rm -f {}/c.ts ; -mtime -1 -exec rm -rf {} ;
-    d -mindepth 1 -type d -exec rm -f {}/c.ts ; -mtime +7 -exec rm -rf {} +
     d -mindepth 1 -type d -exec rm -f {}/c.ts ; ! -newer d/a.ts -print
     d -type f ! -name *[![:alnum:]_.-]* -delete
     d -size 0 -delete
@@ -253,13 +250,19 @@ const rows = [
     d -mindepth 1 -mtime +7 -delete
     d -mindepth 1 -depth -mtime -1 -exec rm -rf {} ;
     d -mindepth 1 -mmin -5 -delete
-    d/void -exec mv {} old ; -exec mv d/ld {} ; -delete
-    d/s/t -type d -exec mv {} old ; -exec mv d/void {} ; -delete
-    d/void -exec mv {} old ; -exec mv d/ld {} ; -print
-    d/void -exec mv {} old ; -exec mv d/ld {} ; , -type f -exec rm {} ;
     d -depth -name s -prune -delete
     d -name a.ts -delete -name nope
     d -name node_modules -exec rm -rf {} +
+    d/ld/.. -maxdepth 1 -name ld -delete , -name void -print
+    d ( -name *.js -o -name *.ts ) -type f -delete
+    d -type f -mtime +7 -delete -print
+    d -type d -name node_modules -prune -exec rm -rf {} +
+    d -path */node_modules/* -prune -o -type f -name *.js -exec rm {} +
+    d -mindepth 1 -maxdepth 1 -not -name .git -exec rm -rf {} +
+    d -mindepth 1 -maxdepth 1 -exec rm -rf {} ;
+    d -type d -empty -print -delete
+    d -name big -exec true {} ; -exec echo {} ;
+    d -name big -delete -quit
     d -name node_modules -exec rm -rf {} ;
     d -name node_modules -prune -exec rm -rf {} ;
     d -name node_modules -exec rm -rf {} ; -prune

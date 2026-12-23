@@ -184,10 +184,8 @@ class Search {
       if (file.shown.endsWith('/') && this.fs.lstatSync(at).isSymbolicLink)
         throw new VfsError('ENOTDIR', file.shown);
       await guardVfsMutations(this.ctx.mutationGuard, [{ kind: 'rm', path: at }], () => {
-        if (file.kind === 'd') {
-          if (!this.fs.lstatSync(at).isDirectory) throw new VfsError('ENOTDIR', at);
-          if (this.fs.readdirSync(at).length > 0) throw new VfsError('ENOTEMPTY', at);
-        }
+        if (file.kind === 'd' && this.fs.readdirSync(at).length > 0)
+          throw new VfsError('ENOTEMPTY', at);
         this.fs.rmSync(at, { recursive: file.kind === 'd' });
       });
       return true;
