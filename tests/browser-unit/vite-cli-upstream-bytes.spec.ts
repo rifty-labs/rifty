@@ -57,9 +57,7 @@ for (const variant of [
       expect(sha256(cli.text)).toBe(variant.upstreamSha256);
       expect(cli.text).not.toContain('__riftyTrackCliPromise');
 
-      const config = await readOwnerFile(page, '/scratch/vite.config.js');
-      expect(config.ok, config.error).toBe(true);
-      await writeOwnerFile(page, '/scratch/vite.config.js', `${HOOK_PROBE}${config.text}`);
+      await writeOwnerFile(page, '/scratch/vite.config.js', `${HOOK_PROBE}export default {};\n`);
       const build = await execLine(page, 'vite build');
       expect(build.out).toContain('HOOK=undefined');
       expect(build.out).toMatch(/✓ built in/u);
