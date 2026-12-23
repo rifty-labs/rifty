@@ -102,11 +102,6 @@ function splitInputType(args: readonly string[]): {
       if (arg === '--input-type') at++;
       if (!inputType || inputType.startsWith('-'))
         return { usage: `${arg} requires an argument`, rest, options: at };
-      if (!INPUT_TYPES.includes(inputType)) {
-        const usage =
-          '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"';
-        return { usage, rest, options: at };
-      }
       continue;
     }
     rest.push(arg);
@@ -120,9 +115,16 @@ function splitInputType(args: readonly string[]): {
       at++;
     }
   }
+  if (inputType !== undefined && !INPUT_TYPES.includes(inputType)) {
+    const usage =
+      '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"';
+    return { usage, rest, options: at };
+  }
+  // What follows the options is no option's operand, whatever `--input-type` stood between.
+  const program = args[at] === undefined || args[at] === '--' ? [] : ['--'];
   return {
     ...(inputType === undefined ? {} : { inputType }),
-    rest: [...rest, ...args.slice(at)],
+    rest: [...rest, ...program, ...args.slice(at)],
     options: at,
   };
 }

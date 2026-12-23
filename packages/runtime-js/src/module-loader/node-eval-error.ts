@@ -1,6 +1,7 @@
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
+import { stripLeadingHashbang } from './resolver-profile.ts';
 
 /** Node's file name of a program with no file: `-e`/`-p` source, or the one stdin delivers. */
 export type NodeEvalName = '[eval]' | '[stdin]';
@@ -39,7 +40,7 @@ const compile = Function;
  */
 export function isBrokenEsModule(source: string): boolean {
   try {
-    compile(source);
+    compile(stripLeadingHashbang(source));
     return false;
   } catch (error) {
     return /^(?:Cannot use (?:import statement|'import\.meta') outside a module|Unexpected token 'export')$/u.test(

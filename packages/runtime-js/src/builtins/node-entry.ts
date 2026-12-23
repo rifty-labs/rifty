@@ -270,8 +270,11 @@ function readStdinProgram(): Promise<string> {
     stdin.on('data', (chunk) => {
       source += chunk;
     });
-    stdin.on('end', () => resolve(source));
     stdin.once('error', reject);
+    stdin.on('end', () => {
+      stdin.removeListener('error', reject);
+      resolve(source);
+    });
   });
 }
 

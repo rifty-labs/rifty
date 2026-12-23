@@ -745,6 +745,7 @@ describe('classifyNodeInvocation', () => {
     [['--input-type=module', '-e', '1', '--input-type=commonjs'], 'never', []],
     [['-e', '', '--input-type=module'], 'always', []],
     [['-e', '1', '--', '--input-type=module'], 'detect', ['--input-type=module']],
+    [['--input-type=foo', '--input-type=commonjs', '-'], 'never', ['-']],
   ])('--input-type among the options: %j', (args, esModule, scriptArgs) => {
     const invocation = classifyNodeInvocation(args);
     if (invocation.kind !== 'eval') throw new Error(invocation.kind);
@@ -755,6 +756,7 @@ describe('classifyNodeInvocation', () => {
   it.each([
     [['--input-type'], '--input-type requires an argument'],
     [['-e', '--input-type=module'], '-e requires an argument'],
+    [['-e', '--input-type=module', '7'], '-e requires an argument'],
     [['--input-type='], '--input-type= requires an argument'],
     [['--input-type', '-e', '1'], '--input-type requires an argument'],
     [
@@ -766,6 +768,14 @@ describe('classifyNodeInvocation', () => {
       kind: 'usageError',
       message: `node: ${message}\n`,
     });
+  });
+
+  // Node takes the word for a file, not for the source of `-p`.
+  it.each([
+    [['-p', '--input-type=commonjs', '6*7']],
+    [['--print', '--input-type', 'commonjs', 'dep.cjs']],
+  ])('a print option and a file after --input-type: %j', (args) => {
+    expect(classifyNodeInvocation(args)).toEqual({ kind: 'printProgram' });
   });
 
   // A declared gap (compat process.md): Node runs the file and ignores the option.

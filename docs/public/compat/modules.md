@@ -56,7 +56,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM `export` named / default / re-export | ✅ | |
 | ESM `export * from` | ✅ | |
 | ESM `export * as ns from` | ✅ | |
-| ESM dynamic `import()` | ✅ | |
+| ESM dynamic `import()` | ⚠️ | A CommonJS target runs inside the `import()` call, before the caller's next statement, also when the caller then throws or exits (Node: after the caller's synchronous code). `backlog/runtime-js/import-of-commonjs-runs-before-caller` |
 | ESM top-level `await` | ✅ | A module reached by `import()` while an ancestor awaits waits only for its own dependencies, not for that ancestor (parity `modules/esm-tla-dynamic-import-cycle`). Importers of a shared awaiting module resume in the order they reached it. Concurrent roots over a shared awaiting module where one root's TS/JSX preparation is slower evaluate in preparation order (Node: import order): `backlog/runtime-js/esm-module-job-graph-parity` residual 5 |
 | ESM live bindings (named import + re-export) | ✅ | Via member access into source-module namespace |
 | ESM import binding writes | ❌ | A write to an imported name renders as a read: no throw, the import unchanged (Node: `TypeError: Assignment to constant variable.`); in class code `TypeError: Cannot set property x of [object Module] which has only a getter`; to a namespace import `ReferenceError: Invalid left-hand side …`, or the module fails to compile as a destructuring or logical target. A `{ x = d }` target (also in `for (… of)`, nested) loads and is ignored like any write (before 2026-12-09: the module failed to load). Declared in the import-binding corpus (`esm-import-binding-corpus-main-writes.ts`). Tracked in `backlog/runtime-js/esm-import-binding-write-no-throw` |
