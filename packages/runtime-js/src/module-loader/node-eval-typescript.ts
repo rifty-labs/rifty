@@ -43,12 +43,11 @@ export function nodeEvalProgram(
     stripped = strip(source);
   } catch (error) {
     const { code, message } = error as { readonly code?: unknown; readonly message: string };
-    if (
-      code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' ||
-      code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX' ||
-      error instanceof NotImplementedError
-    )
+    if (code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' || code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX')
       return { source, module, refusal: message };
+    // A host without the stripper cannot tell TypeScript from broken JavaScript.
+    if (error instanceof NotImplementedError)
+      return { source, module, refusal: `If this is TypeScript: ${message}` };
     throw error;
   }
   return {

@@ -80,6 +80,9 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
   await run(['--no-experimental-strip-types', 'required.cjs'], { show: words });
   await run(['--no-strip-types', 'imported.mjs'], { show });
   await run(['--no-strip-types', '--strip-types', 'plain.ts'], { show });
+  // --check strips nothing: a stdin program is a module by \`--input-type=module\` alone, a file has no format.
+  await run(['--check', '--input-type=module-typescript'], { input: 'return 1' });
+  await run(['--check', '--no-strip-types', 'plain.ts'], { show: (err) => clean(err).match(/Unknown file.*$/m) });
   // Transformed.
   await run(['--experimental-transform-types', 'enum.ts'], { show });
   await run(['--experimental-transform-types', 'uses.mts'], { show });
@@ -92,5 +95,5 @@ console.log("lowered", E.A, N.v, new P(4).x, process.execArgv.join());`,
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 47,
+  expectedPhysicalWorkers: 49,
 } satisfies ParityCase;
