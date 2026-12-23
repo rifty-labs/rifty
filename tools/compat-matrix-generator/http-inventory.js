@@ -134,7 +134,7 @@ export const httpMatrix = {
     [
       '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply (not de-chunked); once it started `write` throws, after its end they are dropped. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply, sent when the socket ends or is destroyed (not by its `Content-Length`, not de-chunked); once it started `write` throws, after its end they are dropped. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
     ],
     [
       'Response header introspection',

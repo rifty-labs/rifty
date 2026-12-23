@@ -17,6 +17,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { holdLease } from '../cross-realm/client-lease.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 
@@ -56,6 +57,8 @@ interface BridgeFrame {
   url?: string;
   protocols?: readonly string[];
   protocol?: string;
+  /** On `open`: the client holds a lease under `cid` (`cross-realm/client-lease.ts`). */
+  leased?: boolean;
 }
 
 function parseWsUrl(url: string): { host: string; port: number; path: string } {
@@ -372,6 +375,7 @@ export class WebSocket extends EventTarget {
   private readonly bridgeChannels: BroadcastChannel[] = [];
   private activeBridgeChannel: BroadcastChannel | null = null;
   private bridgeCid = '';
+  private releaseBridge: (() => void) | null = null;
   private bridgeConnectTimeout: ReturnType<typeof setTimeout> | null = null;
   private bridgeCloseTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -504,9 +508,10 @@ export class WebSocket extends EventTarget {
       channel.addEventListener('message', this.onBridgeMessage);
       this.bridgeChannels.push(channel);
     }
-    for (const channel of this.bridgeChannels) {
-      channel.postMessage({ type: 'open', cid: this.bridgeCid, url, protocols });
-    }
+    this.releaseBridge = holdLease(this.bridgeCid, () => {
+      for (const channel of this.bridgeChannels)
+        channel.postMessage({ type: 'open', cid: this.bridgeCid, url, protocols, leased: true });
+    });
     this.bridgeConnectTimeout = setTimeout(() => {
       if (this.readyState !== State.CONNECTING) return;
       this.failBridgeConnection();
@@ -585,6 +590,7 @@ export class WebSocket extends EventTarget {
     }
     this.bridgeChannels.length = 0;
     this.activeBridgeChannel = null;
+    this.releaseBridge?.();
   }
 
   private bridgeChannelFromEvent(e: MessageEvent): BroadcastChannel | null {

@@ -15,6 +15,7 @@ import {
   openHostBroadcastChannel,
   unpooledFromString,
 } from '@riftydev/io';
+import { holdLease, onLeaseEnd } from '../cross-realm/client-lease.ts';
 import {
   Server as NetServer,
   type ServerOptions,
@@ -266,6 +267,14 @@ function defineHttpServer(): HttpServerConstructor {
 
 export const HttpServer: HttpServerConstructor = /* @__PURE__ */ defineHttpServer();
 
+interface Upgraded {
+  readonly socket: WebSocketUpgradeSocket;
+  readonly gone: () => void;
+}
+
+/** Between a WebSocket client's lease and its last frames, which no order ties together. */
+const LAST_FRAMES_MS = 100;
+
 /**
  * WebSocket opens for the server's port, over the per-port BroadcastChannel (ADR-0189). The
  * returned stop refuses new ones; an upgraded socket is the program's and outlives `close()`.
@@ -274,7 +283,7 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const channel = openHostBroadcastChannel(portChannelNameForPort(port));
   // Until the peer is gone.
-  const sockets = new Map<string, { socket: WebSocketUpgradeSocket; gone: () => void }>();
+  const sockets = new Map<string, Upgraded>();
   let stopped = false;
   const closeIfDrained = (): void => {
     if (stopped && sockets.size === 0) channel.close();
@@ -288,12 +297,15 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
       WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
-    else if (frame.type === 'close' && frame.from === 'client') {
-      WebSocketUpgradeSocket.receiveClose(open.socket, frame.code ?? 1000, frame.reason ?? '');
-      // The program may keep its half open: it counts for `close()`, not for the process.
-      if (open.socket._readableState.ended) open.gone();
-    }
+    else if (frame.type === 'close' && frame.from === 'client')
+      peerClosed(open, frame.code ?? 1000, frame.reason ?? '');
   });
+
+  const peerClosed = (open: Upgraded, code: number, reason: string): void => {
+    WebSocketUpgradeSocket.receiveClose(open.socket, code, reason);
+    // The program may keep its half open: it counts for `close()`, not for the process.
+    if (open.socket._readableState.ended) open.gone();
+  };
 
   const accept = (frame: WebSocketBridgeFrame): void => {
     if (server.listenerCount('upgrade') === 0) return;
@@ -338,11 +350,17 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       },
     });
     const gone = (): void => {
+      stopWatch?.();
       sockets.delete(cid);
       connection.release();
       closeIfDrained();
     };
-    sockets.set(cid, { socket, gone });
+    const upgraded = { socket, gone };
+    sockets.set(cid, upgraded);
+    // Frames posted just before may still be under way: they come first.
+    const stopWatch = frame.leased
+      ? onLeaseEnd(cid, () => setTimeout(peerClosed, LAST_FRAMES_MS, upgraded, 1006, ''))
+      : undefined;
     socket.once('close', () => {
       gone();
       connection.close();
@@ -464,6 +482,7 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       channel.removeEventListener('message', onMessage);
       channel.close();
     }
+    release();
   };
 
   const closeInactiveChannels = (): void => {
@@ -520,14 +539,17 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
   };
 
   for (const channel of channels) channel.addEventListener('message', onMessage);
-  post({
-    type: 'open',
-    cid,
-    url: wsUrl,
-    ...(origin === undefined ? {} : { origin }),
-    key,
-    protocols,
-  });
+  const release = holdLease(cid, () =>
+    post({
+      type: 'open',
+      cid,
+      url: wsUrl,
+      ...(origin === undefined ? {} : { origin }),
+      key,
+      protocols,
+      leased: true,
+    }),
+  );
   socket.once('close', cleanup);
   return { socket, cleanup };
 }

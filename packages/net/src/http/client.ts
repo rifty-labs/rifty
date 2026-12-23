@@ -166,7 +166,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     const crossRealm = await dispatchCrossRealmLoopback(
       route.port,
       { url: out.url, method: out.method, headers, body },
-      { probeTimeoutMs: CROSS_REALM_PROBE_MS },
+      { probeTimeoutMs: CROSS_REALM_PROBE_MS, signal: out.signal },
     );
     if (crossRealm === null) throw connRefusedError(route.address, route.port);
     return { response: crossRealm };

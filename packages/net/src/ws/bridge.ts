@@ -22,6 +22,7 @@
  */
 
 import { EventEmitter, openHostBroadcastChannel } from '@riftydev/io';
+import { holdLease } from '../cross-realm/client-lease.ts';
 import { channelNameFor, portChannelNameFor } from './channel.ts';
 import { CloseEventCtor } from './close-event.ts';
 import {
@@ -43,6 +44,8 @@ interface BridgeFrame {
   url?: string;
   protocols?: readonly string[];
   protocol?: string;
+  /** On `open`: the client holds a lease under `cid` (`cross-realm/client-lease.ts`). */
+  leased?: boolean;
 }
 
 interface BridgedWebSocketOptions {
@@ -205,6 +208,7 @@ export class BridgedWebSocket extends EventTarget {
   private readonly channels: BroadcastChannel[] = [];
   private activeChannel: BroadcastChannel | null = null;
   private readonly cid: string;
+  private readonly release: () => void;
   private readonly timeoutMs: number;
   private readonly connectTimeout: ReturnType<typeof setTimeout>;
   private closeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -225,9 +229,10 @@ export class BridgedWebSocket extends EventTarget {
       channel.addEventListener('message', this.onMessage);
       this.channels.push(channel);
     }
-    for (const channel of this.channels) {
-      channel.postMessage({ type: 'open', cid: this.cid, url, protocols });
-    }
+    this.release = holdLease(this.cid, () => {
+      for (const channel of this.channels)
+        channel.postMessage({ type: 'open', cid: this.cid, url, protocols, leased: true });
+    });
     this.connectTimeout = setTimeout(() => {
       if (this.readyState !== State.CONNECTING) return;
       this.readyState = State.CLOSED;
@@ -356,6 +361,7 @@ export class BridgedWebSocket extends EventTarget {
     }
     this.channels.length = 0;
     this.activeChannel = null;
+    this.release();
   }
 }
 

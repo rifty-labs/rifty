@@ -65,6 +65,14 @@ const c: ParityCase = {
       await new Promise((ok) => http.get({ port: framed.address().port, agent: false }, (r) => { console.log(r.statusCode); r.resume(); ok(); }).on('error', (e) => ok(console.log(e.code))));
       await new Promise((ok) => framed.close(ok));
 
+      const throwing = net.createServer((socket) => {
+        socket.on('data', () => socket.end('HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\n\\r\\nok'));
+        throw new Error('net boom');
+      });
+      await new Promise((ok) => throwing.listen(0, ok));
+      await new Promise((ok) => http.get({ port: throwing.address().port, agent: false }, (r) => { console.log('net', r.statusCode); r.resume(); ok(); }).on('error', (e) => ok(console.log(e.code))));
+      await new Promise((ok) => throwing.close(ok));
+
       const make = (name) => http.createServer((req, res) => res.end(name)).on('error', (e) => console.log(name, e.code));
       const get = () => new Promise((ok) => http.get({ port: 44517, agent: false }, (r) => r.on('data', (d) => ok(String(d)))).on('error', (e) => ok(e.code)));
       make('closed at once').listen(44517).close();

@@ -16,6 +16,8 @@ export interface WebSocketBridgeFrame {
   key?: string;
   protocols?: readonly string[];
   protocol?: string;
+  /** `open`: `cid` has a lease (`client-lease.ts`). */
+  leased?: boolean;
 }
 export interface WebSocketUpgradeSocketOptions {
   readonly cid: string;

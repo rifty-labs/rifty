@@ -461,7 +461,14 @@ function defineServer(): ServerConstructor {
       socket.once('close', settle);
     });
     try {
-      this.emit('connection', socket);
+      try {
+        this.emit('connection', socket);
+      } catch (err) {
+        // Node's `onconnection`: the program's `uncaughtException`, the connection stays open.
+        deferTick(() => {
+          throw err;
+        });
+      }
       // Feed raw request bytes through the socket for the HTTP server to parse.
       const headers: string[] = [];
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
@@ -470,6 +477,9 @@ function defineServer(): ServerConstructor {
       const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
       socket.push(UTF8_ENCODER.encode(head));
       if (body.byteLength > 0) socket.push(body);
+      const left = (): void => peerEOF(socket);
+      if (request.signal.aborted) left();
+      else request.signal.addEventListener('abort', left, { once: true });
       const result = await response;
       peerEOF(socket);
       return Array.isArray(result) ? framedReply(result) : result;

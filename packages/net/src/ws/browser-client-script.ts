@@ -1,4 +1,5 @@
 import { DEFAULT_PREVIEW_PREFIX, previewPrefixPattern } from '@riftydev/io';
+import { CLIENT_LEASE_PREFIX } from '../cross-realm/client-lease.ts';
 
 export interface WebSocketBridgeInstrumentation {
   readonly eventPrefix?: string;
@@ -46,6 +47,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   window.__riftyWebSocketBridgeInstalled = true;
   var NativeWebSocket = window.WebSocket;
   var CHANNEL_PREFIX = 'rifty:ws:';
+  var leasePrefix = ${JSON.stringify(CLIENT_LEASE_PREFIX)};
   var bridgeHosts = ${JSON.stringify(bridgeHosts)};
   var previewPortFromPath = ${JSON.stringify(previewPortFromPath)};
   var previewPathPattern = ${previewPathPattern};
@@ -309,6 +311,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__channels = [];
       this.__activeChannel = null;
       this.__closeTimer = null;
+      this.__release = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
       this.__onMessage = (e) => this.__handleMessage(e);
@@ -327,15 +330,21 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
         channel.addEventListener('message', this.__onMessage);
         this.__channels.push(channel);
       }
-      for (var j = 0; j < this.__channels.length; j++) {
-        this.__channels[j].postMessage({
-          type: 'open',
-          cid: this.__cid,
-          url: this.__frameUrl,
-          origin: this.__frameOrigin,
-          protocols: this.__protocols
-        });
-      }
+      // The page's lease on the socket: holdLease of cross-realm/client-lease.ts.
+      navigator.locks.request(leasePrefix + this.__cid, () => {
+        if (this.readyState !== RiftyBridgeWebSocket.CONNECTING) return;
+        for (var j = 0; j < this.__channels.length; j++) {
+          this.__channels[j].postMessage({
+            type: 'open',
+            cid: this.__cid,
+            url: this.__frameUrl,
+            origin: this.__frameOrigin,
+            protocols: this.__protocols,
+            leased: true
+          });
+        }
+        return new Promise((resolve) => { this.__release = resolve; });
+      });
       this.__connectTimer = setTimeout(() => {
         if (this.readyState !== RiftyBridgeWebSocket.CONNECTING) return;
         this.readyState = RiftyBridgeWebSocket.CLOSED;
@@ -448,6 +457,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__activeChannel = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
+      if (this.__release) this.__release();
     }
   }
   RiftyBridgeWebSocket.CONNECTING = NativeWebSocket ? NativeWebSocket.CONNECTING : 0;

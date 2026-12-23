@@ -26,6 +26,7 @@ import {
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import { answerUntilDrained } from './answer-until-drained.ts';
+import { type ClientExchange, answerClient, holdLease } from './client-lease.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 
 /**
@@ -94,6 +95,8 @@ export type PreviewPortFrame =
       // all non-null bodies including SSE — no SSE refusal, no buffered-drain
       // deadline (those protect the page consumer, which buffers until end).
       readonly live?: boolean;
+      /** The client holds a lease under `requestId` (`client-lease.ts`). */
+      readonly leased?: boolean;
       // Run-scoped discriminator (origin/main): a page bridge only talks to
       // worker responders carrying the same scope — stale same-port dev-server
       // workers can't race replies on the shared channel.
@@ -261,6 +264,12 @@ function plainResponse(text: string, status: number): Response {
   return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }
 
+/** The answer of a `reply` frame; its bytes are this realm's own copy already. */
+function bufferedResponse(frame: PreviewPortFrame & { type: 'reply' }): Response {
+  const { status, statusText, headers } = frame;
+  return new Response(frame.body as BodyInit | null, { status, statusText, headers });
+}
+
 /**
  * Worker side. Open the bridge channel and serve every `request` frame through
  * `dispatch`. Per ADR-0048 the reply mode is chosen PER REQUEST from the
@@ -281,7 +290,10 @@ export function serveCrossRealmPreview(
   const channel = openHostBroadcastChannel(channelName);
   const streamDrainTimeoutMs = opts.streamDrainTimeoutMs ?? DEFAULT_STREAM_DRAIN_TIMEOUT_MS;
 
-  const answer = async (frame: PreviewPortFrame & { type: 'request' }): Promise<void> => {
+  const answer = async (
+    frame: PreviewPortFrame & { type: 'request' },
+    exchange: ClientExchange,
+  ): Promise<void> => {
     const live = frame.live === true;
     if (
       !live &&
@@ -304,7 +316,7 @@ export function serveCrossRealmPreview(
     const headers = Object.fromEntries(
       Object.entries(frame.headers).filter(([key]) => key !== 'accept-encoding'),
     );
-    const requestInit: RequestInit = { method: frame.method, headers };
+    const requestInit: RequestInit = { method: frame.method, headers, signal: exchange.signal };
     if (frame.body !== null && frame.method !== 'GET' && frame.method !== 'HEAD') {
       requestInit.body = bodyStreamFromChunks(frame.body);
       (requestInit as RequestInit & { duplex?: 'half' }).duplex = 'half';
@@ -317,6 +329,7 @@ export function serveCrossRealmPreview(
         frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix,
       );
       response = await dispatch(new Request(frame.url, requestInit));
+      exchange.response = response;
     } catch (err) {
       // Report on the legacy (version-unvalidated) `error` frame so even a
       // pre-ADR-0048 page understands it.
@@ -550,7 +563,8 @@ export function serveCrossRealmPreview(
 
   return answerUntilDrained(channel, (data) => {
     const frame = data as PreviewPortFrame;
-    return frame.type === 'request' ? answer(frame) : undefined;
+    if (frame.type !== 'request') return undefined;
+    return answerClient(frame.requestId, frame.leased === true, (client) => answer(frame, client));
   });
 }
 
@@ -654,7 +668,8 @@ interface StreamAccumulator {
 
 interface Waiter {
   resolve(response: Response): void;
-  timer: ReturnType<typeof setTimeout>;
+  release(): void;
+  timer: ReturnType<typeof setTimeout> | undefined;
   accum?: StreamAccumulator;
 }
 
@@ -682,16 +697,17 @@ export function bridgeCrossRealmPreview(
     const w = pending.get(requestId);
     if (!w) return;
     clearTimeout(w.timer);
-    w.timer = setTimeout(() => {
-      pending.delete(requestId);
-      w.resolve(plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502));
-    }, timeoutMs);
+    w.timer = setTimeout(
+      () => settle(requestId, w, plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502)),
+      timeoutMs,
+    );
   };
 
   /** Resolve + remove a waiter (clears its timer and accumulator together). */
   const settle = (requestId: string, w: Waiter, response: Response): void => {
     pending.delete(requestId);
     clearTimeout(w.timer);
+    w.release();
     w.resolve(response);
   };
 
@@ -704,25 +720,9 @@ export function bridgeCrossRealmPreview(
     if (!waiter) return; // unknown/late frame, or another bridge instance's
 
     switch (frame.type) {
-      case 'reply': {
-        const body: BodyInit | null = frame.body
-          ? (() => {
-              const copy = new ArrayBuffer(frame.body.byteLength);
-              new Uint8Array(copy).set(frame.body);
-              return copy;
-            })()
-          : null;
-        settle(
-          frame.requestId,
-          waiter,
-          new Response(body, {
-            status: frame.status,
-            statusText: frame.statusText,
-            headers: frame.headers,
-          }),
-        );
+      case 'reply':
+        settle(frame.requestId, waiter, bufferedResponse(frame));
         return;
-      }
       case 'error':
         settle(frame.requestId, waiter, plain(frame.message, 502));
         return;
@@ -814,16 +814,13 @@ export function bridgeCrossRealmPreview(
       body: bodyBytes,
       ...(scope === undefined ? {} : { scope }),
       previewPrefix,
+      leased: true,
     };
-    const promise = new Promise<Response>((resolve) => {
-      const timer = setTimeout(() => {
-        pending.delete(requestId);
-        resolve(plain(`preview-port bridge timeout after ${timeoutMs}ms`, 502));
-      }, timeoutMs);
-      pending.set(requestId, { resolve, timer });
+    return new Promise<Response>((resolve) => {
+      const release = holdLease(requestId, () => channel.postMessage(frame));
+      pending.set(requestId, { resolve, release, timer: undefined });
+      arm(requestId);
     });
-    channel.postMessage(frame);
-    return promise;
   };
 
   const handler = (async (request: Request): Promise<Response> => {
@@ -848,11 +845,8 @@ export function bridgeCrossRealmPreview(
   handler.dispose = (): void => {
     if (torn) return;
     torn = true;
-    for (const [, waiter] of pending) {
-      clearTimeout(waiter.timer);
-      waiter.resolve(new Response('preview-port bridge disposed', { status: 502 }));
-    }
-    pending.clear();
+    for (const [requestId, waiter] of pending)
+      settle(requestId, waiter, new Response('preview-port bridge disposed', { status: 502 }));
     channel.removeEventListener('message', onMessage as unknown as EventListener);
     channel.close();
   };
@@ -879,14 +873,17 @@ export function bridgeCrossRealmPreview(
  * The caller MUST consult the local registry first (`{kind:'local'}`); this
  * fires only on a local miss (ADR-0180 D4). Same-origin only (BroadcastChannel).
  *
- * Note (M12, ADR-0017): no cross-realm backpressure/cancel yet — if the caller
- * cancels mid-stream the client stops listening, but the owning realm keeps
- * draining its body until it ends.
+ * A caller that gives up (`opts.signal`, a cancelled body) ends its lease, and with it the
+ * owner's connection. No cross-realm backpressure yet (M12, ADR-0017).
  */
 export function dispatchCrossRealmLoopback(
   port: number,
   req: PreviewDispatchStruct,
-  opts: { readonly probeTimeoutMs?: number; readonly idleTimeoutMs?: number } = {},
+  opts: {
+    readonly probeTimeoutMs?: number;
+    readonly idleTimeoutMs?: number;
+    readonly signal?: AbortSignal;
+  } = {},
 ): Promise<Response | null> {
   const probeTimeoutMs = opts.probeTimeoutMs ?? 1000;
   const idleTimeoutMs = opts.idleTimeoutMs ?? 30_000;
@@ -894,7 +891,7 @@ export function dispatchCrossRealmLoopback(
   const requestId = nextRequestId();
   const bodyBytes = req.method === 'GET' || req.method === 'HEAD' ? null : req.body;
 
-  return new Promise<Response | null>((resolve) => {
+  return new Promise<Response | null>((resolve, reject) => {
     let settled = false;
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
     let nextSeq = 0;
@@ -906,6 +903,13 @@ export function dispatchCrossRealmLoopback(
       if (timer) clearTimeout(timer);
       channel.removeEventListener('message', onMessage as unknown as EventListener);
       channel.close();
+      opts.signal?.removeEventListener('abort', giveUp);
+      release();
+    };
+    const giveUp = (): void => {
+      reject(opts.signal?.reason);
+      streamController?.error(opts.signal?.reason);
+      teardown();
     };
     const settleWith = (value: Response | null): void => {
       if (settled) return;
@@ -941,24 +945,10 @@ export function dispatchCrossRealmLoopback(
           // Owner confirmed — switch the probe timer to the no-progress idle timer.
           armIdle();
           return;
-        case 'reply': {
-          const body: BodyInit | null = frame.body
-            ? (() => {
-                const copy = new ArrayBuffer(frame.body.byteLength);
-                new Uint8Array(copy).set(frame.body);
-                return copy;
-              })()
-            : null;
-          settleWith(
-            new Response(body, {
-              status: frame.status,
-              statusText: frame.statusText,
-              headers: frame.headers,
-            }),
-          );
+        case 'reply':
+          settleWith(bufferedResponse(frame));
           teardown();
           return;
-        }
         case 'error':
           if (streamController) {
             streamController.error(new Error(frame.message));
@@ -980,7 +970,6 @@ export function dispatchCrossRealmLoopback(
               streamController = controller;
             },
             cancel() {
-              // Caller cancelled — stop listening (no cross-realm cancel; M12).
               streamController = null;
               teardown();
             },
@@ -1025,7 +1014,7 @@ export function dispatchCrossRealmLoopback(
       settleWith(null);
       teardown();
     }, probeTimeoutMs);
-    channel.postMessage({
+    const frame: PreviewPortFrame = {
       type: 'request',
       v: PREVIEW_PORT_FRAME_VERSION,
       requestId,
@@ -1034,7 +1023,11 @@ export function dispatchCrossRealmLoopback(
       headers: req.headers,
       body: bodyBytes,
       live: true,
-    } satisfies PreviewPortFrame);
+      leased: true,
+    };
+    const release = holdLease(requestId, () => channel.postMessage(frame));
+    if (opts.signal?.aborted) giveUp();
+    else opts.signal?.addEventListener('abort', giveUp, { once: true });
   });
 }
 
