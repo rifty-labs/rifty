@@ -4,7 +4,7 @@
  * every word is literal, else when reached. Outside the table: refused by name.
  * script-exec-dash.test.ts draws operands and forms through these same checks.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { DASH_SH_BUILTINS, SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { programDirName, reach } from './program-dirs.ts';

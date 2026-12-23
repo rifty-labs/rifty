@@ -3,7 +3,7 @@
  * redirects, as dash for a sh file and a `sh -c` line, as bash for a typed line. What a command
  * is and may be belongs to the host: script-execution.ts (a sh file), shell.ts (a line).
  */
-import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { expandBraces } from './brace-expand.ts';

@@ -2,7 +2,7 @@
  * bash brace expansion: `{a,b}`, `{1..5}`, before every other expansion. Syntactic: what is quoted
  * or expanded later is one opaque item. Follows bash's own scan (braces.c), malformed braces included.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Part, Word } from './script-syntax.ts';
 
 /** One unquoted character, or a quoted or expanded part. */

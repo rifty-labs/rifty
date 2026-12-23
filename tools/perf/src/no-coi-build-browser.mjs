@@ -2,9 +2,11 @@
  * One scenario run in a fresh Chromium profile on disk (an incognito context keeps OPFS in memory).
  * CDP reads what the page cannot: the heap of every realm and, on a traced run, what each realm loads.
  */
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 
 /** `packages/runtime-js/src/ipc/no-coi-child-transport.ts` NO_COI_CHILD_NAME. */
@@ -15,36 +17,50 @@ function realmOf({ type, title }) {
   return type === 'service_worker' ? 'sw' : 'page';
 }
 
-async function attachCdp(profileDir, trace) {
-  const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n');
-  const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+/** A browser-level CDP socket: `send(method, params, sessionId)`; each event to `onEvent`. */
+export async function connect(url, onEvent) {
+  const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error('CDP socket did not open'));
   });
   const pending = new Map();
+  let lastId = 0;
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id === undefined) return void onEvent(message);
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  };
+  // A closed socket answers nothing: what waits, and what is sent after, fails.
+  socket.onclose = () => {
+    for (const { reject } of pending.values()) reject(new Error('CDP socket closed'));
+    pending.clear();
+  };
+  return {
+    send: (method, params = {}, sessionId = undefined) =>
+      new Promise((resolve, reject) => {
+        if (socket.readyState !== WebSocket.OPEN) return reject(new Error('CDP socket closed'));
+        pending.set(++lastId, { resolve, reject });
+        socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
+      }),
+    close: () => socket.close(),
+  };
+}
+
+async function attachCdp(profileDir, trace) {
+  const [port, path] = readFileSync(join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n');
   const sessions = new Map();
   const loaded = { page: new Set(), worker: new Set(), child: new Set(), sw: new Set() };
-  let lastId = 0;
-  const send = (method, params = {}, sessionId = undefined) =>
-    new Promise((resolve, reject) => {
-      pending.set(++lastId, { resolve, reject });
-      socket.send(JSON.stringify({ id: lastId, method, params, sessionId }));
-    });
+  const { send, close } = await connect(`ws://127.0.0.1:${port}${path}`, onEvent);
   const autoAttach = { autoAttach: true, waitForDebuggerOnStart: trace, flatten: true };
   // A target may be gone, or not support the domain, by the time the command arrives.
   const tell = (method, params, sessionId) => send(method, params, sessionId).catch(() => {});
   const pathOf = (url) => new URL(url).pathname;
 
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id !== undefined) {
-      const { resolve, reject } = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) reject(new Error(message.error.message));
-      else resolve(message.result);
-      return;
-    }
+  function onEvent(message) {
     const { method, params } = message;
     if (method === 'Target.attachedToTarget') {
       const { sessionId, targetInfo } = params;
@@ -62,14 +78,14 @@ async function attachCdp(profileDir, trace) {
       if (/^https?:/u.test(params.request.url))
         loaded[sessions.get(message.sessionId)]?.add(pathOf(params.request.url));
     }
-  };
+  }
   await send('Target.setAutoAttach', {
     ...autoAttach,
     filter: [{ type: 'browser', exclude: true }, { type: 'tab', exclude: true }, {}],
   });
   return {
     loaded,
-    close: () => socket.close(),
+    close,
     version: async () => (await send('Browser.getVersion')).product,
     /** Live bytes after a full GC: JS objects; ArrayBuffers and strings V8 keeps outside the heap. */
     async heap(realm) {
@@ -155,5 +171,120 @@ export async function runScenario({ server, project, route, snapshot, persistenc
   } finally {
     await browser.close();
     rmSync(profileDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Chrome as a user runs it, no inspector on page or workers: Playwright enables `Runtime` on every
+ * target, and V8 then captures a 200-frame stack, source positions included (a whole-file re-parse
+ * for a module's frame), for each error made (v8-debugger.cc `setMaxCallStackSizeToCapture`).
+ * Browser-level CDP only (`Target.*`); `bootUninspected` drives it. `signal` aborted: Chrome is
+ * killed, so what waits on it (its launch line, a CDP answer, its exit) fails.
+ */
+export async function launchUninspected({ signal, executable = chromium.executablePath() } = {}) {
+  const profileDir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-build-'));
+  const chrome = spawn(
+    executable,
+    [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      // Chromium's test-only field trials, on by default in Chrome for Testing, not in Chrome.
+      '--disable-field-trial-config',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  const exited = new Promise((resolve) => chrome.once('exit', resolve));
+  const kill = () => chrome.kill('SIGKILL');
+  signal?.addEventListener('abort', kill, { once: true });
+  const ended = async () => {
+    await exited;
+    signal?.removeEventListener('abort', kill);
+    rmSync(profileDir, { recursive: true, force: true });
+  };
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let output = '';
+      chrome.stderr.on('data', (chunk) => {
+        output += chunk;
+        const found = /DevTools listening on (ws:\S+)/u.exec(output);
+        if (found !== null) resolve(found[1]);
+      });
+      exited.then((code) => reject(new Error(`Chrome exited ${code}:\n${output}`)));
+    });
+    const listeners = new Set();
+    const cdp = await connect(url, (message) => {
+      for (const listener of listeners) listener(message);
+    });
+    return {
+      send: cdp.send,
+      /** `listener(message)` for each event; returns its removal. */
+      on(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      async close() {
+        cdp.close();
+        chrome.kill();
+        await ended();
+      },
+    };
+  } catch (error) {
+    chrome.kill();
+    await ended();
+    throw error;
+  }
+}
+
+/**
+ * One boot run, launch to close, in `deadlineMs`: past it Chrome is killed and the run fails,
+ * whatever it waited on (its launch line, a CDP answer, its exit after a boot).
+ */
+export async function bootRun({ server, persistence, deadlineMs, executable }) {
+  const signal = AbortSignal.timeout(deadlineMs);
+  try {
+    const browser = await launchUninspected({ signal, executable });
+    try {
+      return await bootUninspected(browser, { server, persistence });
+    } finally {
+      await browser.close();
+      signal.throwIfAborted();
+    }
+  } catch (error) {
+    if (signal.aborted) throw new Error(`a run took over ${deadlineMs / 1000} s`, { cause: error });
+    throw error;
+  }
+}
+
+/**
+ * One boot in a fresh `launchUninspected` browser: the page's ready mark, from its title
+ * (`consumer/page.ts`), polled (a title change fires no CDP event). The page times itself.
+ */
+export async function bootUninspected(browser, { server, persistence }) {
+  let crashed = false;
+  const off = browser.on(({ method }) => {
+    if (method === 'Target.targetCrashed') crashed = true;
+  });
+  try {
+    await browser.send('Target.setDiscoverTargets', { discover: true });
+    const { targetId } = await browser.send('Target.createTarget', {
+      url: `${server.origin}/?storage=${persistence}`,
+    });
+    let title = '';
+    while (!title.startsWith('bench ')) {
+      if (crashed) throw new Error('the bench page crashed');
+      await sleep(25);
+      const { targetInfos } = await browser.send('Target.getTargets');
+      title = targetInfos.find((target) => target.targetId === targetId)?.title ?? '';
+    }
+    const { bootMs, error } = JSON.parse(title.slice('bench '.length));
+    if (error !== undefined) throw new Error(error);
+    if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
+    return { bootMs, browserVersion: (await browser.send('Browser.getVersion')).product };
+  } finally {
+    off();
   }
 }

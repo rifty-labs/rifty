@@ -3,7 +3,7 @@
  * substitutions and heredoc bodies included, without consulting shell state: what rifty lacks is
  * refused by name before anything runs.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES } from './command-names.ts';
 
 /** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */

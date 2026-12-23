@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawnRuntime, spawnToolchainRuntime } from './host.ts';
 import * as runtimeJs from './index.ts';
+import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
   type ToolchainHostMessage,
@@ -226,6 +227,22 @@ describe('spawnRuntime VM bootstrap + diagnostic', () => {
       runtime.dispose();
     },
   );
+
+  // ADR-0629: the cap reaches the generic Worker by name, before its first module runs.
+  it('names a maxCpus cap only when one is set; the toolchain refuses it', () => {
+    installFakeWorker();
+    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite' }).dispose();
+    expect(fakeWorker(0).options.name).toBe('rifty-vm-engine=rewrite');
+    spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite', maxCpus: 6 }).dispose();
+    const name = String(fakeWorker(1).options.name);
+    expect(runtimeWorkerOptionsFromName(name)).toMatchObject({ vmEngine: 'rewrite', maxCpus: 6 });
+    expect(() => spawnRuntime({ workerUrl: '/worker.js', maxCpus: 0 })).toThrow(
+      new TypeError('maxCpus must be a positive integer'),
+    );
+    expect(() => spawnToolchainRuntime({ workerUrl: '/t.js', maxCpus: 2 })).toThrow(
+      /maxCpus does not apply to the no-COI toolchain/,
+    );
+  });
 
   it('supplies the engine at Worker construction before ready', () => {
     installFakeWorker();
