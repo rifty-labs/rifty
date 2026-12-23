@@ -243,6 +243,8 @@ export interface RunNodeEvalEntryOptions {
   /** The program is what `process.stdin` delivers up to its end; `source` is ''. */
   readonly fromStdin?: true;
   readonly print: boolean;
+  /** `--input-type=commonjs` for an embedder whose process has no `execArgv` to say it. */
+  readonly explicitCommonJs?: boolean;
   /**
    * ES module source runs as one, by syntax or `--input-type`. Absent (the isolate host): the
    * source has no ES modules, `import()` included.
@@ -318,6 +320,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const terminalProcess = captureNodeEvalTerminalProcess();
     const name = opts.fromStdin ? '[stdin]' : '[eval]';
     const module = options.inputType === 'module';
+    const commonJs = opts.explicitCommonJs === true || options.inputType === 'commonjs';
     if (module && !opts.esModule) throw nodeOptionGap('--input-type=module');
     // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
     if (options.inputType?.endsWith('-typescript'))
@@ -325,7 +328,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const runner = createNodeEvalScriptRunner({
       vfs: opts.vfs,
       cwd: opts.cwd,
-      explicitCommonJs: options.inputType === 'commonjs',
+      explicitCommonJs: commonJs,
       name,
       imports: opts.esModule === true,
       ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
@@ -348,6 +351,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // `module` or `require` stays one.
     const detect =
       opts.esModule === true &&
+      !commonJs &&
       options.inputType === undefined &&
       !parsesAsJavaScriptScript(source);
     if (module || (detect && detectJavaScriptKind(undefined, source, true) === 'esm')) {

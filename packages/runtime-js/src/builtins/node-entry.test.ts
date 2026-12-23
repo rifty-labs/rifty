@@ -241,13 +241,17 @@ describe('runNodeEntry', () => {
     );
   });
 
-  it('projects an explicit CommonJS TypeScript syntax error onto the const binding', async () => {
+  // `explicitCommonJs`: an embedder's own (packed proof: `compiler-probe.ts`), no command line.
+  it.each([
+    ['--input-type=commonjs', {}],
+    ['explicitCommonJs', { explicitCommonJs: true, esModule: true }],
+  ] as const)('projects an explicit CommonJS TypeScript syntax error: %s', async (by, options) => {
     const vfs = new MemoryFsSync();
     const source = 'const n: number = 1';
     let thrown: unknown;
 
     const execArgv = process.execArgv;
-    process.execArgv = ['--input-type=commonjs', '-e', source];
+    if (by.startsWith('--')) process.execArgv = [by, '-e', source];
     try {
       await runNodeEntry({
         kind: 'eval',
@@ -255,6 +259,7 @@ describe('runNodeEntry', () => {
         cwd: '/work',
         source,
         print: false,
+        ...options,
       });
     } catch (error) {
       thrown = error;
