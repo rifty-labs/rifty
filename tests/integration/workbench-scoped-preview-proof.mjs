@@ -53,8 +53,7 @@ async function previewFacts(page) {
 async function closePreview(page, trail) {
   trail.enter('closing the project');
   await page.evaluate(async () => {
-    // One edit can update twice (backlog runtime-js/fs-watch-per-watcher-poll-phase): unload the
-    // page first, or the close cuts off the second update.
+    // Unload the page first: an update still loading when the project closes is a page error.
     const frame = document.querySelector('#preview');
     await new Promise((resolve) => {
       frame.addEventListener('load', resolve, { once: true });
