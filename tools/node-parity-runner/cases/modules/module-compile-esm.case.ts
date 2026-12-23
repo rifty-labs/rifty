@@ -153,6 +153,7 @@ const c: ParityCase = {
     row('cycle under another name', require('./plain/renamed.ts'));
 
     // By hand over a module that has loaded: no cycle, its exports are there.
+    Module._extensions['.js'] = js;
     require('./plain/again.js');
     const again = require.cache[at('plain/again.js')];
     again._compile("import back from './again-back.cjs'; export const seen = back.seen;", again.filename);
