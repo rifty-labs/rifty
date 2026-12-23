@@ -4,7 +4,7 @@ import { fork } from 'node:child_process';
 import http from 'node:http';
 
 if (process.argv[2] === 'server') {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((_req, res) => {
     process.send('asked');
     setTimeout(() => res.end('hello'), 600);
   });
@@ -25,7 +25,10 @@ if (process.argv[2] === 'server') {
       http
         .get({ port: message, host: '127.0.0.1' }, (res) => {
           let body = '';
-          res.on('data', (chunk) => (body += chunk)).on('end', () => resolve(`${res.statusCode} ${body}`));
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => resolve(`${res.statusCode} ${body}`));
         })
         .on('error', (error) => resolve(error.code));
     });
