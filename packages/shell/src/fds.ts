@@ -144,7 +144,13 @@ class FileSink implements Writer {
 export type { FileSink };
 
 /** `> target` / `>> target`: the file exists, truncated or not, before the command starts. */
-export async function openOutput(at: FileAccess, target: string, append: boolean): Promise<Fd> {
+export async function openOutput(
+  at: FileAccess,
+  target: string,
+  append: boolean,
+  /** All its command prints, when that is known: truncated and written in one mutation. */
+  whole: Uint8Array = new Uint8Array(0),
+): Promise<Fd> {
   const path = resolve(at.cwd, target);
   const existing = (): boolean => {
     const stat = append ? at.fs.statSyncOrNull(path) : null;
@@ -154,7 +160,7 @@ export async function openOutput(at: FileAccess, target: string, append: boolean
   // Opening a file to append changes nothing.
   if (!existing())
     await guardVfsMutations(at.guard, [{ kind: 'write', path }], () => {
-      if (!existing()) at.fs.writeFileSync(path, new Uint8Array(0));
+      if (!existing()) at.fs.writeFileSync(path, whole);
     });
   const sink = new FileSink(at, path, target, append ? null : 0);
   return { writer: sink, sink };

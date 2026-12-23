@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: "`> file` in the Workbench: a dev server can build the emptied file"
 created: 2026-12-23
-why: "an agent's `cat > src/App.jsx <<EOF` with webpack running sometimes builds the empty module and reloads the page; Linux leaves microseconds between the two changes, the Workbench tens of milliseconds"
+why: "`sed … src/a.js > src/b.js` or `node gen.js | cat > src/b.js` with webpack running sometimes builds the empty module and reloads the page; Linux leaves microseconds between the two changes, the Workbench tens of milliseconds"
 sources: [packages/runtime-js/src/builtins/fs-watch.ts, packages/workbench/src/workers/workbench-project-vfs.ts, tests/e2e/helpers/webpack-dev-server-scenario.ts]
 code: [packages/shell/src/fds.ts, packages/workbench/src/workers/workbench-project-vfs.ts]
 ---
@@ -16,6 +16,9 @@ poll between the two reads an empty file. `printf … > src/index.js`, 20 edits,
 held 150 ms longer: 11 empty builds, 11 full reloads. Without that: one confirmed in about 150 edits,
 and one browser probe red (`webpack-dev-server.spec.ts`, `previewNavigations`).
 
+`echo`, `printf` and `cat <<EOF` with one lone `> file` do not have it: they read no file, so the shell
+takes their text first and writes once (`runner.ts` `unread`). This item is every other command.
+
 ## Tried in #1014, dropped
 
 - **Hold the guard until the first write or the end of the turn**: writes of two opens of one file
@@ -27,4 +30,5 @@ and one browser probe red (`webpack-dev-server.spec.ts`, `previewNavigations`).
 
 ## Done when
 
-The slowed 20 edits give 0 empty builds and 0 reloads, and the lines above still end as in bash.
+The slowed 20 edits with `cat src/index.new.js > src/index.js` give 0 empty builds and 0 reloads, and
+the lines above still end as in bash.
