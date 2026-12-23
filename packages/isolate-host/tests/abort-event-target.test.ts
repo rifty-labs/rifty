@@ -37,7 +37,6 @@ import { burnedAfter, nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GAP = '(not available in the rifty isolate host, ADR-0557)';
-const NOT_ABORT = 'throw DOMException|AbortError [20]: This operation was aborted';
 
 type Declared = Readonly<Record<string, string>>;
 /** `abort-cases.cjs` lines where the guest is not Node: the guest's literal; owner in the comment. */

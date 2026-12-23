@@ -6,7 +6,13 @@ import type { ParityCase } from '../../src/types.ts';
  * cannot change it), a negative one EINVAL. Own `uid`/`gid` start the child.
  */
 export default {
-  setup: { files: { 'project/ok.js': "console.log('ran');\n", 'project/dir/.keep': '' } },
+  setup: {
+    files: {
+      'project/ok.js': "console.log('ran');\n",
+      'project/argv0.js': "console.log(process.argv0 === 'zz');\n",
+      'project/dir/.keep': '',
+    },
+  },
   cwd: '/project',
   code: `
 const cp = require('node:child_process');
@@ -44,8 +50,22 @@ const gid = process.getgid();
       throw cp.spawnSync('definitely-missing-cmd', options).error;
     }));
   }
+  // execFile checks argv0 and does not hand it on.
+  const argv0 = 'zz';
+  const named = (e, out) => console.log(e?.message ?? out.trim());
+  await attempt(() => cp.exec('node argv0.js', { argv0 }, named));
+  await attempt(() => cp.execFile('node', ['argv0.js'], { argv0 }, named));
+  for (const route of ['exec', 'execFile'])
+    for (const options of [{ argv0: 5, timeout: -1 }, { cwd: 5, signal: null }])
+      console.log(route, Object.keys(options).join(), await attempt(() => cp[route]('node', options)));
+  // A start error carries the arguments as given.
+  for (const options of [{ cwd: 'absent' }, {}]) {
+    const file = options.cwd ? 'node' : 'definitely-missing-cmd';
+    await attempt(() => cp.spawn(file, [42, null], options).on('error', (e) => console.log(e.spawnargs)));
+    console.log(cp.spawnSync(file, [42, null], options).error.spawnargs);
+  }
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 8,
 } satisfies ParityCase;

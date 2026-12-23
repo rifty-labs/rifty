@@ -1,9 +1,7 @@
 /** `execFile` argument normalization and validation, in Node's order and error shapes. */
 
-import { NotImplementedError } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
-import { type ChildIdentityOptions, validateChildArgv0 } from './child_process-options.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
@@ -94,18 +92,9 @@ export function validateExecFileOptions(value: unknown): asserts value is ExecFi
   }
 }
 
-/** `argv0` has no carrier here yet (backlog runtime-js/child-process-spawn-argv0): refused by name. */
-export function refuseArgv0(options: ChildIdentityOptions, form: string): void {
-  validateChildArgv0(options);
-  if (options.argv0 != null) throw new NotImplementedError(`child_process.${form}.argv0`);
-}
-
 export function validateExecFilePlatformOptions(options: ExecFileOptions): void {
   if (options.env !== undefined && options.env !== null && typeof options.env !== 'object') {
     throw nodeExecFileTypeError('options.env', 'object', options.env);
-  }
-  if (options.signal === null) {
-    throw nodeExecFileTypeError('options.signal', 'AbortSignal', options.signal);
   }
 }
 

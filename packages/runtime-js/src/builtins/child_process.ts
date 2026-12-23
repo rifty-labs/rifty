@@ -7,7 +7,7 @@
  */
 import { createChildOutput } from '@riftydev/kernel/internal';
 
-import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -43,11 +43,15 @@ import {
   type SpawnOptions,
   type StartOptions,
   normalizeExecFileArguments,
-  refuseArgv0,
   validateExecFilePlatformOptions,
 } from './child_process-exec-file-args.ts';
 import { SameRealmStdinPipe, execScript } from './child_process-exec.ts';
-import { accountStartFailure, childPath, validateChildLine } from './child_process-options.ts';
+import {
+  accountStartFailure,
+  childPath,
+  validateChildArgv0,
+  validateChildLine,
+} from './child_process-options.ts';
 import {
   type BufferedExecutionCallback,
   type BufferedExecutionOutput,
@@ -113,7 +117,7 @@ function spawnRefusal(code: 'ENOTDIR' | 'EPERM' | 'EINVAL'): Error {
 function spawnProcess(
   launch: Launch,
   executable: string,
-  args: string[],
+  given: string[],
   opts: StartOptions,
 ): ChildProcess {
   // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
@@ -133,12 +137,13 @@ function spawnProcess(
     // Only an explicitly requested directory is checked: an inherited cwd is
     // where the parent already runs, and Node does not re-validate it either.
     const requested = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
-    const rejected = rejectedChildCwd(requested, executable, args, stdio);
+    const rejected = rejectedChildCwd(requested, executable, given, stdio);
     if (rejected !== null) return rejected;
   }
   const refused = accountStartFailure(opts);
   if (refused !== null) throw spawnRefusal(refused);
-  if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
+  if (!node) return spawnCommand(launch, executable, given, opts, stdio, ipc);
+  const args = Array.from(given, String);
   if (opts.__fork === true) {
     return spawnNodeEntry(
       launch,
@@ -205,11 +210,13 @@ function spawnProcess(
 function spawnCommand(
   launch: Launch,
   file: string,
-  args: string[],
+  given: string[],
   opts: StartOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
+  // The child gets text; a start error keeps the arguments as given.
+  const args = Array.from(given, String);
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   const env = snapshotChildEnvironment(opts.env, parent.env);
@@ -226,7 +233,7 @@ function spawnCommand(
   }
   if (found.kind === 'error') {
     return failedSpawn(
-      commandStartError('spawn', file, args, found.code),
+      commandStartError('spawn', file, given, found.code),
       commandErrno(found.code),
       stdio,
     );
@@ -560,7 +567,7 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
       options: opts,
     } = normalizeSpawnCall(file, argsOrOptions, maybeOptions, false);
     const lifetime = spawnLifetime(opts);
-    const child = spawnProcess(launch, executable, args.map(String), opts);
+    const child = spawnProcess(launch, executable, args, opts);
     Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
     lifetime(child);
     return child;
@@ -574,8 +581,9 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     validateChildLine(cmd);
     const opts: ExecOptions = typeof optsOrCb === 'function' ? {} : (optsOrCb ?? {});
     const cbFinal = (typeof optsOrCb === 'function' ? optsOrCb : cb) ?? (() => {});
+    // As Node: checked here, never handed to spawn.
+    validateChildArgv0(opts);
     const buffered = normalizeBufferedExecutionOptions(opts);
-    refuseArgv0(opts, 'exec');
 
     // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
     const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
@@ -600,8 +608,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   ): ChildProcess {
     const normalized = normalizeExecFileArguments(argsOrOptions, optionsOrCallback, callback);
     validateExecFilePlatformOptions(normalized.options);
+    validateChildArgv0(normalized.options);
     const buffered = normalizeBufferedExecutionOptions(normalized.options);
-    refuseArgv0(normalized.options, 'execFile');
     const child = spawn(file, normalized.args, {
       cwd: normalized.options.cwd,
       env: normalized.options.env ?? undefined,
@@ -681,8 +689,7 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     argsOrOptions?: readonly string[] | SpawnOptions | null,
     maybeOptions?: SpawnOptions | null,
   ): ChildProcess {
-    const path = childPath(modulePath, 'modulePath');
-    const module = typeof path === 'string' ? path : bytesToString(path, 'utf8');
+    const module = String(childPath(modulePath, 'modulePath'));
     const { args, options } = forkArguments(argsOrOptions, maybeOptions);
     const execArgv = forkExecArgv(options.execArgv);
     return spawn('node', [module, ...args], {

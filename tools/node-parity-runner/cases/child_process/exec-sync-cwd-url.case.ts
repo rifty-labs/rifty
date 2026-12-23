@@ -24,6 +24,8 @@ for (const [label, call] of [
   ['empty', () => run('')],
   ['number', () => run(5)],
   ['nul', () => run('a\\0b')],
+  ['Uint8Array', () => run(new Uint8Array(Buffer.from('a b')))],
+  ['absent and input', () => execSync('node where.js', { cwd: 'absent', input: 5 })],
   ['command number', () => execSync(5)],
   ['command empty', () => execSync('')],
   ['command nul', () => execSync('ab\\0')],

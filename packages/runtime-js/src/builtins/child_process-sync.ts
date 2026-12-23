@@ -10,8 +10,12 @@ import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@rifty
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { bytesToBase64 } from '../ipc/fs-rpc-protocol.ts';
-import { refuseArgv0 } from './child_process-exec-file-args.ts';
-import { childCwd, validateChildAccount, validateChildLine } from './child_process-options.ts';
+import {
+  childCwd,
+  validateChildAccount,
+  validateChildArgv0,
+  validateChildLine,
+} from './child_process-options.ts';
 import { syncStartFailure } from './child_process-spawn-sync.ts';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
 
@@ -91,16 +95,19 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
   validateChildLine(cmd);
   const given = { ...opts, cwd: childCwd(opts?.cwd, true) };
   validateChildAccount(given);
-  refuseArgv0(given, 'execSync');
+  validateChildArgv0(given);
+  // Backlog runtime-js/child-process-spawn-argv0.
+  if (given.argv0 != null) throw new NotImplementedError('child_process.execSync.argv0');
   const api = readKernelSyncApi();
   if (api !== null && isSabIpcSupported() && getKernelWorkerUrl() !== null) {
     const parent = requireNodeProcessContext('execSync');
     const options = resolveExecSyncOptions(given, parent.env, parent.cwd);
+    const stdin = stdinOptions(options);
     const failure = syncStartFailure('/bin/sh', ['-c', cmd], options.cwd, given);
     if (failure !== null) throw Object.assign(failure.error, failure);
     const stdout = api.call('execSync', {
       cmd,
-      opts: { cwd: options.cwd, env: options.env, ...stdinOptions(options) },
+      opts: { cwd: options.cwd, env: options.env, ...stdin },
     });
     // ADR-0084 #23: the kernel returns the child's stdout as raw bytes over a
     // binary frame (Node returns a Buffer by default). No re-encode — the old

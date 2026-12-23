@@ -114,16 +114,18 @@ export function syncStartFailure(
   return code === null ? null : startFailure(file, args, code);
 }
 
-function resolveCommand(file: string, args: string[], opts: Normalized<SpawnSyncOptions>) {
+function resolveCommand(file: string, given: string[], opts: Normalized<SpawnSyncOptions>) {
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
-  const refused = syncStartFailure(file, args, cwd, opts);
+  const refused = syncStartFailure(file, given, cwd, opts);
   if (refused !== null) return refused;
+  // The child gets text; a start error keeps the arguments as given.
+  const args = Array.from(given, String);
   const env = snapshotChildEnvironment(opts.env, parent.env);
   let argv: readonly string[] | undefined;
   if (file === NODE_PROCESS_IDENTITY.execPath) return { cwd, env, argv: args };
   const found = lookupChildCommand(file, args, { cwd, env });
-  if (found.kind === 'error') return startFailure(file, args, found.code);
+  if (found.kind === 'error') return startFailure(file, given, found.code);
   if (found.kind === 'node') return { cwd: found.cwd, env, argv: found.argv };
   if (found.kind === 'machine' && found.name === 'node') argv = args;
   return { cwd, env, argv };
@@ -153,7 +155,7 @@ export function spawnSync(
     options as SpawnSyncOptions | undefined,
     true,
   );
-  const command = resolveCommand(call.file, call.args.map(String), call.options);
+  const command = resolveCommand(call.file, call.args, call.options);
   if ('error' in command) return command;
   const { cwd, env, argv } = command;
   if (argv && supportsInheritance(call.options)) {
@@ -193,7 +195,7 @@ export function execFileSync(file: string, argsOrOptions?: unknown, options?: un
     options as SpawnSyncOptions | undefined,
     true,
   );
-  const result = resolveCommand(call.file, call.args.map(String), call.options);
+  const result = resolveCommand(call.file, call.args, call.options);
   // Node: the start error carries the whole result (`checkExecSyncError`).
   if ('error' in result) throw Object.assign(result.error, result);
   throw new NotImplementedError('child_process.execFileSync', 'use async execFile');

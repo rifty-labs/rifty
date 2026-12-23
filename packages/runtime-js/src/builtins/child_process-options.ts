@@ -1,6 +1,5 @@
 /** The option and argument checks every `child_process` start shares (Node 24.16.0 `lib/child_process.js`). */
 
-import { bytesToString } from '@riftydev/io';
 import { invalidArgTypeMessage, invalidArgValue } from '../internal/node-received.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
@@ -49,12 +48,12 @@ export function childPath(value: unknown, name: string): string | Uint8Array {
   return path;
 }
 
-/** `options.cwd`; `bytes`: the synchronous forms start in a `Buffer`'s path, the others ignore it. */
+/** `options.cwd`; `bytes`: the synchronous forms start in a `Buffer`'s text, the others ignore it. */
 export function childCwd(cwd: unknown, bytes: boolean): string | undefined {
   if (cwd === undefined || cwd === null) return undefined;
   const path = childPath(cwd, 'options.cwd');
   if (typeof path === 'string') return path;
-  return bytes ? bytesToString(path, 'utf8') : undefined;
+  return bytes ? String(path) : undefined;
 }
 
 export interface ChildIdentityOptions {
