@@ -4,14 +4,14 @@ import { ShmMirrorClient } from '../client.ts';
 
 const { buffer, flags } = workerData as { buffer: SharedArrayBuffer; flags: SharedArrayBuffer };
 const client = new ShmMirrorClient(buffer);
-// [0] size of /r/c the owner finished writing, [1] stop.
+// [0] size of /r/c the owner last published (resync returned), [1] stop.
 const shared = new Int32Array(flags);
 const errors: string[] = [];
 let local = 0;
 let declined = 0;
 let listed = 0;
 let last = -1;
-// Ready once answering locally: the owner's writes (and a crossing to off) happen under a live reader.
+// Ready once answering locally: the owner's resyncs happen under a live reader.
 while (client.lstatSync('/r/c') === undefined);
 local++;
 parentPort?.postMessage('ready');

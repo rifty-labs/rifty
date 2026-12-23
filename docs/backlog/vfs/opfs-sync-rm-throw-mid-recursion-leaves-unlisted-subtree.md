@@ -10,8 +10,9 @@ code: [packages/vfs/src/opfs-sync.ts]
 
 ## Context
 
-Found in the cross-review of PR #1036 (ADR-0628 metadata mirror; the mirror then follows `lstat` and lists the
-name the store's `readdir` omits). Pre-existing on main. No match in `docs/backlog`, `docs/process/traps.md`, ADR
+Found in the cross-review of PR #1036 (ADR-0628 metadata mirror: a snapshot taken after the throw publishes the
+tree as `readdir` lists it, so it answers ENOENT where the store's `lstat`/`exists` find the name). Pre-existing on
+main, without any mirror: after the `RangeError` an ordinary program sees `readdir` and `lstat`/`exists` disagree. No match in `docs/backlog`, `docs/process/traps.md`, ADR
 §Declined concepts (`grep -rliE "removeSubtree|detachChild|RangeError|stack"`); related, different mechanism:
 `opfs-sync-rm-root-leaves-listed-orphans.md`.
 
@@ -27,6 +28,10 @@ then `rmSync('/d', { recursive: true })`:
 |---|---|---|---|---|---|
 | `--stack-size=144` | 1 000 | `RangeError` | `[]` | directory | directory, `['a']` |
 | default | 2 000 | ok | `[]` | ENOENT | not probed |
+| default | 6 500 | `RangeError` | `[]` | directory | not probed |
 
-No user-action path known: at the default Node stack 2 000 levels remove fine; deeper not measured (building the
-chain with `mkdirSync` is quadratic in path length); Chromium not measured.
+The 6 500 row (13 `mkdirSync(…, { recursive: true })` calls of 500 levels each, then `rmSync`) is reachable by a
+program at the default Node stack, no flags; Chromium not measured. Cross-review probe at 8000 levels
+(`initialImage` chain, default stack): `RangeError`, `readdirSync('/r')` = `[]`, `existsSync('/r/d')` = true.
+
+Fix direction: detach the name only after the subtree is removed, or walk it iteratively (no stack depth limit).

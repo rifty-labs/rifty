@@ -3,12 +3,12 @@
  * Every access to the buffer, on both sides, is an `Atomics` op on an `Int32Array` (seq-cst: the
  * version check is sound on weakly ordered CPUs too). Offsets and sizes are in Int32 words.
  *
- * Header: `VER` even = stable, odd = the writer is inside a call; `STATE` 1 = answer locally;
- * `ROOT` = the mirrored root's entry, its path a text at `ROOT_PATH`/`ROOT_PATH_LEN` (code units);
- * `TABLE`/`CAP` = hash table of `CAP` slots `[hash, entry]` (entry 0 = empty, `TOMB` = removed),
- * keyed by (parent entry, name as UTF-16 code units), linear probing.
+ * Header: `VER` counts the writer's turns on and off; `STATE` 1 = answer locally (the index is
+ * built only while it is 0, never changed while it is 1); `ROOT` = the mirrored root's entry, its
+ * path a text at `ROOT_PATH`/`ROOT_PATH_LEN` (code units); `TABLE`/`CAP` = hash table of `CAP` slots `[hash, entry]` (entry 0 = empty), keyed by
+ * (parent entry, name as UTF-16 code units), linear probing.
  *
- * Entry: kind, parent, first child / next / previous sibling (a directory's children, unordered),
+ * Entry: kind, parent, first child / next sibling (a directory's children, unordered),
  * name and link target (UTF-16 code units, two per word: no encoder on either side), `lstat` as a JSON template (numbers cut out, the RPC's own encoding)
  * plus its numbers as float64 word pairs.
  */
@@ -28,15 +28,13 @@ export const E_KIND = 0;
 export const E_PARENT = 1;
 export const E_FIRST = 2;
 export const E_NEXT = 3;
-export const E_PREV = 4;
-export const E_NAME = 5;
-export const E_NAME_LEN = 6;
-export const E_TARGET = 7;
-export const E_TARGET_LEN = 8;
-export const E_TMPL = 9;
-export const E_TMPL_LEN = 10;
-export const E_HASH = 11;
-export const E_NUMS = 12;
+export const E_NAME = 4;
+export const E_NAME_LEN = 5;
+export const E_TARGET = 6;
+export const E_TARGET_LEN = 7;
+export const E_TMPL = 8;
+export const E_TMPL_LEN = 9;
+export const E_NUMS = 10;
 /** Numbers one `lstat` carries at most (size, mode, nlink, three times, ino, birthtime: 8). */
 export const MAX_NUMS = 10;
 export const ENTRY_WORDS = E_NUMS + 2 * MAX_NUMS;
@@ -45,17 +43,15 @@ export const KIND_FILE = 1;
 export const KIND_DIR = 2;
 export const KIND_LINK = 3;
 
-export const TOMB = -1;
-
 /** What `JSON.stringify` writes for the placeholder string a template carries per number. */
 export const MARK = '"\\u0000"';
 
 /** Longest text a lookup copies (code units); longer → torn. */
 export const MAX_TEXT = 1 << 16;
 
-export const INITIAL_BYTES = 1 << 20;
+const INITIAL_BYTES = 1 << 20;
 /** Reserved address space; pages are committed by `grow` only. */
-export const MAX_BYTES = 1 << 26;
+const MAX_BYTES = 1 << 26;
 
 /** ES2024 growable shared memory (the repo's `lib` predates its types). */
 export interface GrowableSharedArrayBuffer extends SharedArrayBuffer {
@@ -70,7 +66,7 @@ type Growable = new (
 ) => GrowableSharedArrayBuffer;
 
 /** Looked up per call: a realm without shared memory (no-COI) loads this module too. */
-export function growableBuffer(bytes: number, max: number): GrowableSharedArrayBuffer {
+function growableBuffer(bytes: number, max: number): GrowableSharedArrayBuffer {
   const Ctor = (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer as Growable;
   const buffer = typeof Ctor === 'function' ? new Ctor(bytes, { maxByteLength: max }) : undefined;
   if (buffer?.growable !== true || typeof buffer.grow !== 'function')
@@ -82,12 +78,14 @@ export function growableBuffer(bytes: number, max: number): GrowableSharedArrayB
 
 /**
  * A mirror's buffer, made before any store exists (owner start): all zero, it reads as off, so
- * every reader call asks the owner until a publisher covers a root in it.
+ * every reader call asks the owner until a publisher covers a root in it. A reservation past 64 MiB
+ * throws (ADR-0628 §Limit); smaller ones exist for tests.
  */
 export function mirrorBuffer(
   initialBytes = INITIAL_BYTES,
   maxBytes = MAX_BYTES,
 ): GrowableSharedArrayBuffer {
+  if (!(maxBytes <= MAX_BYTES)) throw new RangeError(`mirror reservation over ${MAX_BYTES} bytes`);
   // The header at least: a section writes it before anything grows the buffer.
   return growableBuffer(Math.max(initialBytes, HEADER_WORDS * 4), maxBytes);
 }
@@ -171,9 +169,4 @@ export function loadNumber(view: Int32Array, at: number): number {
   f64Words[0] = Atomics.load(view, at);
   f64Words[1] = Atomics.load(view, at + 1);
   return f64[0] as number;
-}
-
-/** `path` is `root` or below it. */
-export function within(root: string, path: string): boolean {
-  return root === '/' ? path.startsWith('/') : path === root || path.startsWith(`${root}/`);
 }

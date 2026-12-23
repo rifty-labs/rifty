@@ -25,4 +25,4 @@ rejecting stub root (sync mirror only): `mkdir -p /a/b`, write `/g`, `rmSync('/'
 Same steps under `/p` (`rmSync('/p', { recursive: true })`): `readdirSync('/')` = `[]` on both backends.
 
 No user-action path known: Workbench guests address the store through `ProjectTerminalFsSync` mounts,
-never the store root. The ADR-0628 mirror turns itself off on such a tree (owner answers over RPC).
+never the store root. The ADR-0628 mirror stays off on such a tree (owner answers over RPC).
