@@ -18,7 +18,7 @@ Worker):
   So any deploy, not one version.
 - In all 10 the request reached neither service worker nor server, `Worker`
   fired no `error`, a second `new Worker` and `fetch` on the same page worked,
-  the new worker took control 9–63 ms later. A page reload helped 10/10.
+  the new worker took control 8–63 ms later. A page reload helped 10/10.
 - Of a stream of module Workers, classic Workers, fetches and images across
   replacements only a module Worker was lost (1 in 1756 requests).
 
@@ -37,10 +37,9 @@ with a request every 400 ms. That is inside or after an open.
   after the claim.
 - No controller = first install: nothing to replace, no wait.
 - `update()` rejects (offline, script gone): the open goes on.
-- 5 s for the whole wait, then the open goes on as before this ADR. Chromium
-  may hold activation while the earlier service worker still serves a request,
-  for example another tab's preview stream (not measured); that must not refuse
-  an open.
+- 5 s for the whole wait, then the open goes on as before this ADR, the hazard
+  included. Chromium holds activation while the earlier service worker still
+  serves requests, of this page or another; that must not refuse an open.
 - Rejected: retry of a silent Worker (a slow start looks the same, and two
   owners must not run); `skipWaiting` only on the page's word (moves the update
   policy of every host, SDK and playground); reload on `controllerchange`
@@ -48,12 +47,21 @@ with a request every 400 ms. That is inside or after an open.
 
 ## Consequences
 
-- One request for the service worker script per open on a controlled page:
-  4–20 ms on localhost, a round trip on a real host. The first open after a
-  deploy also waits for the new version to install and claim (12–48 ms there).
+- One extra request for the service worker script per open on a controlled page:
+  4–20 ms on a quiet page on localhost, a round trip on a real host. The first
+  open after a deploy also waits for the new version to install and claim:
+  0.04–0.25 s on a quiet page, about 1 s while the page still loads through the
+  earlier one.
+- The bound is met in ordinary life, not only behind another tab. Measured at a
+  load average of 100–170: an open stream through the earlier service worker, 2 of
+  2; 4 page requests every 100 ms, 3 of 94; every 20 ms for the first 0.4 s, 3 of
+  21, and there the replacement had not come 4 s later either.
+- A server that never answers the check: this open goes on after 5 s, the next
+  `register()` of the page waits for that answer. Chromium's own check after load
+  does the same without this ADR (measured: blocked for over 8 s).
 - Not covered: a deploy taken over by another tab while this one starts Workers,
-  a replacement held longer than 5 s, and the no-COI SDK, which starts its Worker
-  beside `registerServiceWorker`:
+  a replacement held longer than 5 s (above), and the no-COI SDK, which starts its
+  Worker beside `registerServiceWorker`:
   `docs/backlog/service-worker/deploy-update-controller-handoff-navigation.md`.
 - Proof: `tests/browser-unit/service-worker-replaced-at-open.fault.spec.ts`,
   `service-worker-control.test.ts`.

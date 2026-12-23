@@ -68,11 +68,14 @@ update need to wait for clients instead of claiming? No carrier chosen.
   `ERR_FAILED` is untested.
 - 2026-12-23, module Workers on an update (same registration, new bytes or new
   URL): the script request is lost with no response and no error, 10 in 3507
-  replacements, 9–63 ms before `controllerchange`; it reaches neither service
+  replacements, 8–63 ms before `controllerchange`; it reaches neither service
   worker nor server. A Workbench open now takes the update first (ADR-0642).
   Still open, by construction, not measured: the no-COI SDK (starts its Worker
   beside `registerServiceWorker`), a page already running when another tab brings
-  the update, a replacement held for more than 5 s.
+  the update. Measured, still open: requests under way through the earlier
+  service worker, the loading page's own included, can hold the replacement for
+  more than 5 s (3 of 94, 3 of 21; a stream 2 of 2, ADR-0642); the open then goes
+  on under the earlier one and the hazard is back.
 - INFERRED, not observed: the subresource is dispatched to a redundant
   controller; browser-side `EnsureControllerServiceWorker` drops it when the
   client has no controller → reconnect fails twice → `net::ERR_FAILED`

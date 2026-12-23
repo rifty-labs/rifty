@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from '@riftydev/service-worker';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -340,6 +341,7 @@ describe('replacement before the first Worker', () => {
       expect(p.settled()).toBe(true);
       expect(p.timers.pending).toBe(0);
       expect(p.container.listenerCount('controllerchange')).toBe(0);
+      expect(getEventListeners(next, 'statechange')).toEqual([]);
     },
   );
 
@@ -359,6 +361,36 @@ describe('replacement before the first Worker', () => {
     await p.start();
     expect(p.settled()).toBe(true);
     expect(p.registration.update).not.toHaveBeenCalled();
+  });
+
+  it('no deploy, the usual open: the active service worker controls the page, goes on at once', async () => {
+    const p = page();
+    const active = new Replacement();
+    active.state = 'activated';
+    p.registration.active = active;
+    p.container.controller = active as unknown as Worker;
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(p.timers.pending).toBe(0);
+    expect(getEventListeners(active, 'statechange')).toEqual([]);
+  });
+
+  it('[fault: unbounded-read] a check that ends after the bound leaves no listener', async () => {
+    let answer = (): void => {};
+    const p = page({
+      update: () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const late = new Replacement();
+    await p.start();
+    p.timers.fireAll();
+    await tick();
+    p.registration.installing = late;
+    answer();
+    await tick();
+    expect(getEventListeners(late, 'statechange')).toEqual([]);
   });
 
   it.each([

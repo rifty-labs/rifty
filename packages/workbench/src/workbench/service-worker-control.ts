@@ -42,7 +42,8 @@ export interface ReplaceableServiceWorker extends ServiceWorkerControlWorker, Ev
  * Lets a deploy's service worker take the page over before any Worker is asked for. Chromium may
  * lose a module Worker's script request made meanwhile: no response, no error. Chromium's own check
  * for a deploy at the same URL runs after the page has loaded, so it is asked for here.
- * Offline, or with a replacement another tab holds up, the open goes on under the earlier one.
+ * Offline, or with a replacement that requests still under way hold up, the open goes on under the
+ * earlier one.
  */
 export async function awaitServiceWorkerReplacement(
   container: ServiceWorkerControlContainer,
@@ -56,6 +57,7 @@ export async function awaitServiceWorkerReplacement(
 ): Promise<void> {
   if (container.controller === null) return;
   let timerId: number | undefined;
+  const ended = new AbortController();
   let check = (): void => {};
   const onChange = (): void => check();
   const bound = new Promise<void>((resolve) => {
@@ -73,13 +75,14 @@ export async function awaitServiceWorkerReplacement(
         if (container.controller === next || ['activated', 'redundant'].includes(next.state))
           resolve();
       };
-      next.addEventListener('statechange', onChange);
+      next.addEventListener('statechange', onChange, { signal: ended.signal });
       check();
     });
   };
   container.addEventListener('controllerchange', onChange);
   await Promise.race([replaced(), bound]);
   container.removeEventListener('controllerchange', onChange);
+  ended.abort();
   if (timerId !== undefined) timers.clearTimeout(timerId);
 }
 
