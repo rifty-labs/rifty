@@ -1,2 +1,3 @@
 - `require.resolve(request, { paths })` searches the given directories (they were ignored) and `require.resolve.paths(request)` answers, so ts-node and `nest new` find TypeScript and the schematics of the project.
 - `Module.prototype._compile` loads ES module text, found by its syntax or named by `'module'`, as `require` of an ES module does: Next.js reads `next.config.ts`.
+- `Module._preloadModules` runs the modules of a `--require` list from the working directory (ts-node calls it).

@@ -7,7 +7,6 @@ const ABSENT = [
   'globalPaths',
   '_resolveLookupPaths',
   '_initPaths',
-  '_preloadModules',
   'findSourceMap',
   'getSourceMapsSupport',
   '_pathCache',

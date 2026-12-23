@@ -5,6 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
 const c: ParityCase = {
   setup: {
     files: {
+      'package.json': '{}',
       'dep.mjs': "export const dep = 'dep'; export default 'default';",
       'dep.cjs': "exports.named = 'cjs';",
       'typed/package.json': '{"type":"commonjs"}',

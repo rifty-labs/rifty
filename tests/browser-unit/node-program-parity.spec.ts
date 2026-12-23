@@ -5,7 +5,9 @@ import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import relaunch from '../../tools/node-parity-runner/cases/child_process/relaunch-argv0.case.ts';
 import minified from '../../tools/node-parity-runner/cases/modules/minified-esm-forms.case.ts';
+import compileEsm from '../../tools/node-parity-runner/cases/modules/module-compile-esm.case.ts';
 import requireResolve from '../../tools/node-parity-runner/cases/modules/require-resolve-builtin.case.ts';
+import resolvePaths from '../../tools/node-parity-runner/cases/modules/require-resolve-paths.case.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
 /** Parity programs typed in the COI Workbench terminal (piped: no colours), against the same files under live Node. */
@@ -13,6 +15,8 @@ const PROGRAMS = {
   relaunch: { entry: 'relaunch.cjs', case: relaunch, root: 'project/' },
   minified: { entry: 'minified.mjs', case: minified, root: '' },
   'require-resolve': { entry: 'resolve.cjs', case: requireResolve, root: '' },
+  'resolve-paths': { entry: 'paths.cjs', case: resolvePaths, root: '' },
+  'compile-esm': { entry: 'compile.cjs', case: compileEsm, root: '' },
 } as const;
 
 const filesOf = ({ entry, case: parity, root }: (typeof PROGRAMS)[keyof typeof PROGRAMS]) => {

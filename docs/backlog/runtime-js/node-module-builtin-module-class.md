@@ -38,7 +38,7 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
    `fs.readFileSync`, give `path.join` a throwing getter, sync → `fs`'s binding already updated
    (`'mine'`); rifty visits in import order and leaves it stale.
-7. Members absent in rifty: `_preloadModules` and `isPreloading` (true during `-r` preloads,
+7. Members absent in rifty: `isPreloading` (true during `-r` preloads,
    still true after a throwing `_preloadModules`), `globalPaths`/`_initPaths`,
    `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `getSourceMapsSupport`
    (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),

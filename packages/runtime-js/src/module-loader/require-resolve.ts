@@ -65,10 +65,15 @@ export function resolveFromOptions(
       return resolvedId(resolver, request, joinPath(pathModule.resolve(base), '[module]'));
     } catch (error) {
       // A package that exists but does not export the request ends the search, as Node's.
-      if (!(error instanceof ModuleLoadError) || error.requireStack === undefined) throw error;
+      if (!isMiss(error)) throw error;
     }
   }
   throw moduleNotFound(request, from, false);
+}
+
+/** No file found where the search looked: not a package that refuses the request. */
+export function isMiss(error: unknown): boolean {
+  return error instanceof ModuleLoadError && error.requireStack !== undefined;
 }
 
 /** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */

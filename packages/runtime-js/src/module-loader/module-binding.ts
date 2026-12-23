@@ -20,9 +20,9 @@ import {
 import type { EsmLoaderDeps } from './esm-job-types.ts';
 import { requireEsm } from './esm-job.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
-import { isRelativeLookup, resolveFromOptions, resolvedId } from './require-resolve.ts';
+import { isMiss, isRelativeLookup, resolveFromOptions, resolvedId } from './require-resolve.ts';
 import type { ResolvedModule } from './resolved-module-read.ts';
-import type { Resolver } from './resolver.ts';
+import { type Resolver, moduleNotFound } from './resolver.ts';
 
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
@@ -114,8 +114,8 @@ function ownFile(own: unknown): string | undefined {
  * Node `_resolveFilename` past builtins, through rifty's resolver from one file. A relative
  * request resolves from the parent's file (Node: its directory when the parent has an `id` and
  * a `filename`, else the cwd), an absolute one as is, a `#` import from the parent's file. A
- * bare request needs a parent whose `paths` search the same existing directories as its file's
- * own node_modules chain (the loader's records, promzard): any other list is a named gap.
+ * bare request needs a parent whose `paths` search the same existing directories as its file's (the
+ * cwd's without a filename) own node_modules chain (the loader's records, promzard): any other list is a named gap.
  */
 function resolveModuleFilename(
   { resolver, vfs }: LoaderModuleSeams,
@@ -138,20 +138,31 @@ function resolveModuleFilename(
     file !== undefined && vfs.statSyncOrNull(file)?.isDirectory === true
       ? joinPath(dirname(file), '[module]')
       : file;
+  const resolve = (spelled: string, from: string): string => {
+    try {
+      return resolvedId(resolver, spelled, from);
+    } catch (error) {
+      if (file === undefined && parent?.id && isMiss(error))
+        throw moduleNotFound(request, parent.id, false);
+      throw error;
+    }
+  };
   const relative = isRelativeLookup(request); // `..x` is bare to the resolver
   if (relative || request[0] === '/' || request.startsWith('node:')) {
     const from =
       anchor !== undefined && parent?.id ? anchor : joinPath(getProcessCwd(), '[module]');
     const spelled = relative && !/^\.\.?(\/|$)/.test(request) ? `./${request}` : request;
-    return resolvedId(resolver, spelled, from);
+    return resolve(spelled, from);
   }
-  if (anchor === undefined || (request[0] !== '#' && !sameLookup(vfs, parent?.paths, anchor))) {
+  // Node's `internal/preload` parent: no filename, the cwd's chain.
+  const searched = anchor ?? joinPath(getProcessCwd(), '[module]');
+  if (request[0] === '#' ? anchor === undefined : !sameLookup(vfs, parent?.paths, searched)) {
     throw new NotImplementedError(
       'module._resolveFilename',
-      `${request}: rifty resolves a bare request only from a parent with a filename whose paths are its own node_modules chain`,
+      `${request}: rifty resolves a bare request only from a parent whose paths are the node_modules chain of its filename (the cwd without one)`,
     );
   }
-  return resolvedId(resolver, request, anchor);
+  return resolve(request, searched);
 }
 
 const GETTER = Symbol('getter');

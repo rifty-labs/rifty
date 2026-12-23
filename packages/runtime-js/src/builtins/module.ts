@@ -290,6 +290,14 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       return binding.createRequire(createRequirePath(from));
     },
     // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
+    _preloadModules: function (requests: unknown): void {
+      if (!Array.isArray(requests)) return;
+      const Module = M as unknown as new (id: string, parent: null) => ModuleInstance;
+      const parent = new Module('internal/preload', null);
+      parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)('.');
+      for (const request of requests) parent.require(request);
+    },
+    // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
     syncBuiltinESMExports: function (): void {
       binding.syncBuiltinESMExports();
     },
