@@ -44,5 +44,6 @@ Rejected:
 - A process with no listener whose descendant caught the signal ends after that descendant. In Node it
   dies at once and leaves an orphan; here an orphan would lose its host. Meanwhile it is dead to its
   guest: the same signal passed on by a parent does nothing, and it sees no `'exit'` of its children.
+- A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.

@@ -43,7 +43,7 @@ const UNSEEN = /\x1b\[[0-9;]*m|[⠀-⣿]\x1b\[1G\x1b\[0K/g;
 const lines = (text: string) =>
   text
     .replace(UNSEEN, '')
-    .replace('^C', '^C\n')
+    .replace(/\^[C\\]/, '$&\n')
     .replaceAll('\r', '')
     .split('\n')
     .filter((line) => line !== '')
@@ -129,6 +129,105 @@ test('real programs shut down their own way on Ctrl-C', async ({ page }) => {
       expect.soft(run.exit, line).toEqual(exit);
     }
     expect(await readOwnerFile(page, '/scratch/flushed.txt')).toMatchObject({ text: 'saved' });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+/**
+ * `levels.cjs <how a child starts> <listener of each level>`: `x` exits 3 a moment after the
+ * signal, `n` ends when its child has, `q` listens for SIGQUIT, `-` has none.
+ */
+test('every level of a tree of programs gets the key and sees its child end as Node', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-levels');
+  const rows: readonly (readonly [line: string, key: string, node: string[], status: number])[] = [
+    [
+      'node levels.cjs direct -,x,-',
+      CTRL_C,
+      ['L3 RD', 'L2 exit 3', 'L2 got SIGINT', 'L2 sees null SIGINT'],
+      130,
+    ],
+    [
+      'node levels.cjs direct x,-,-',
+      CTRL_C,
+      ['L3 RD', 'L1 exit 3', 'L1 got SIGINT', 'L1 sees null SIGINT'],
+      3,
+    ],
+    [
+      'node levels.cjs shell x,-',
+      CTRL_C,
+      ['L2 RD', 'L1 exit 3', 'L1 got SIGINT', 'L1 sees null SIGINT'],
+      3,
+    ],
+    [
+      'node levels.cjs shell n,n,n',
+      CTRL_C,
+      [
+        'L3 RD',
+        'L1 exit 0',
+        'L1 got SIGINT',
+        'L1 sees null SIGINT',
+        'L2 exit 0',
+        'L2 got SIGINT',
+        'L2 sees null SIGINT',
+        'L3 exit 0',
+        'L3 got SIGINT',
+      ],
+      0,
+    ],
+    ['node levels.cjs sync -,x', CTRL_C, ['L2 RD', 'L2 exit 3', 'L2 got SIGINT'], 130],
+    ['node levels.cjs npm -,-', CTRL_C, ['L2 RD'], 130],
+    [
+      'node levels.cjs npm n,n',
+      CTRL_C,
+      ['L2 RD', 'L1 exit 0', 'L1 got SIGINT', 'L1 sees null SIGINT', 'L2 exit 0', 'L2 got SIGINT'],
+      0,
+    ],
+    [
+      'npm run -s m -- direct n,n,n',
+      CTRL_C,
+      [
+        'L3 RD',
+        'L1 exit 0',
+        'L1 got SIGINT',
+        'L1 sees 0 null',
+        'L2 exit 0',
+        'L2 got SIGINT',
+        'L2 sees 0 null',
+        'L3 exit 0',
+        'L3 got SIGINT',
+      ],
+      130,
+    ],
+    [
+      'node levels.cjs direct q,-',
+      CTRL_BACKSLASH,
+      ['L2 RD', 'L1 exit 4', 'L1 got SIGQUIT', 'L1 sees null SIGQUIT'],
+      4,
+    ],
+  ];
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/levels.cjs',
+      readFileSync(new URL('./fixtures/terminal-signals/levels.cjs', import.meta.url), 'utf8'),
+    );
+    await writeOwnerFile(
+      page,
+      '/scratch/package.json',
+      JSON.stringify({ name: 'm', scripts: { m: 'node levels.cjs' } }),
+    );
+    for (const [line, key, node, status] of rows) {
+      const run = await execLineKeys(page, line, [{ after: ' RD', key }]);
+      const caret = key === CTRL_C ? '^C' : '^\\';
+      expect.soft(lines(run.out), line).toEqual([...node, caret].sort());
+      expect
+        .soft(run.exit, line)
+        .toEqual(status === 130 ? INTERRUPTED : { code: status, signal: null });
+    }
   } finally {
     await closeOwner(page);
   }

@@ -142,6 +142,8 @@ export class ProcessManager {
   private readonly physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
   /** One-way: an ancestor kill ends this realm, so its Workers are released (ADR-0548). */
   private realmEnding = false;
+  /** This process ends of a signal once its last descendant that caught it is gone. */
+  private dying = false;
   private readonly signals = new SignalDelivery({
     processes: () => this.table.values(),
     isLive: (record) => this.isLive(record),
@@ -152,7 +154,9 @@ export class ProcessManager {
     admit: (record) => this.admit(record),
     isLive: (record) => this.isLive(record),
     callerRecord: (caller) => this.physicalRoutes.get(caller),
-    realmEnding: () => this.realmEnding,
+    realmEnding: () =>
+      this.realmEnding ||
+      (this.dying && [...this.table.values()].filter((of) => of.physicalRoute).length <= 1),
     killRecordTree: (record, signal) => this.killRecordTree(record, signal),
     signals: this.signals,
     failRecord: (record, code) => this.failRecord(record, code),
@@ -587,7 +591,7 @@ export class ProcessManager {
     } else if (route !== undefined) {
       const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
       owner?.controlSignal?.(pid, signal, dying);
-    } else if (dying && pid === readKernelProcessSpec()?.pid) this.realmEnding = true;
+    } else if (dying && pid === readKernelProcessSpec()?.pid) this.dying = true;
     else {
       // A no-COI realm's children report to the root past it: the process, if it lives, is below.
       for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
@@ -596,7 +600,7 @@ export class ProcessManager {
 
   /** An ancestor's kill, or a signal this process did not catch, ends this realm: its guest is gone. */
   get ending(): boolean {
-    return this.realmEnding;
+    return this.realmEnding || this.dying;
   }
 
   /** What a process of a nested realm listens for, told to every ledger above it. */

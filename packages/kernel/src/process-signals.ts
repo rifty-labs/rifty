@@ -84,10 +84,12 @@ export class SignalDelivery {
       for (const record of members) {
         if (caught.has(record) || record.terminationRequested || !this.#table.isLive(record))
           continue;
-        if (signal !== 'SIGQUIT' && this.#descendants(record).some((child) => caught.has(child))) {
+        const below = this.#descendants(record).slice(0, -1);
+        // Also when it ends at once: it must not outlive a child by a moment and answer its end.
+        if (below.length > 0) this.dying(record, signal);
+        if (signal !== 'SIGQUIT' && below.some((child) => caught.has(child)))
           this.#waiting.set(record, signal);
-          this.dying(record, signal);
-        } else this.#table.end(record, signal);
+        else this.#table.end(record, signal);
       }
     }
     // After the word that a parent is dying: a listener may pass the signal on to it.
