@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
-import { inheritVfsMirrors } from '@riftydev/kernel/internal';
+import { inheritVfsMirrors, markSyncRequestRoot } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -51,6 +51,7 @@ import {
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { createProjectNpm } from './owner-npm-image.ts';
@@ -301,6 +302,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   if (config === null) return;
   // Before any child: each Worker this owner spawns inherits it (ADR-0629).
   inheritGuestMaxCpus(config.maxCpus);
+  // Before any child: this realm answers its children's sync requests itself (ADR-0631).
+  markSyncRequestRoot();
 
   const storageAuthority = await installWorkbenchOwnerStorageAuthority(config.storage.persistence, {
     namespace: config.storage.namespace,
@@ -659,6 +662,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         authority,
         acquisition,
       );
+      const closeEsmTransformStore = installProjectEsmTransformStore(getKernelDispatcher());
       return Object.freeze({
         playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
@@ -669,6 +673,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         async close() {
           const failures: unknown[] = [];
           npm?.close();
+          closeEsmTransformStore();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {
