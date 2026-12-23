@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: A worker_threads thread's fd 1/2 writes go through its stdio streams; Node writes the host fd past a Worker's capture
+title: A worker_threads thread's fd 1/2 writes go through its parent's event loop and are lost when the parent is ending; Node writes the process's fd
 created: 2026-12-07
-why: in a thread, `fs.writeSync(2, …)` and node:wasi guest fd 2 land in `worker.stderr` of a `new Worker(file, { stderr: true })`; in Node they reach the process's fd 2 and the captured stream stays empty
-sources: [docs/public/compat/wasi.md]
-code: [packages/runtime-js/src/builtins/fs-stdio.ts, packages/runtime-js/src/builtins/wasi.ts]
+why: a line `fs.write(1, …)` wrote is silently missing (pino-pretty as a transport, whenever the program just ends); and in a thread, `fs.writeSync(2, …)` and node:wasi guest fd 2 land in `worker.stderr` of a `new Worker(file, { stderr: true })`; in Node they reach the process's fd 2 and the captured stream stays empty
+sources: [docs/public/compat/wasi.md, docs/public/compat/process.md, tests/e2e/fixtures/callsites.ts]
+code: [packages/runtime-js/src/builtins/fs-stdio.ts, packages/runtime-js/src/builtins/wasi.ts, packages/kernel/src/inherited-worker.ts]
 ---
 
 ## Context
@@ -26,6 +26,26 @@ Fault: observable-order / stdio routing at the thread → process boundary.
 Dedup: git grep docs/backlog, traps.md, ADR §Declined for writeSync(2/fd-direct/
 stderr: true/bypass: no match; `worker-threads-stdio-streams-empty-exec-argv-evidence.md`
 covers the streams' own capture, not fd writes.
+
+Lost output (2026-12-23, Workbench terminal, Chromium). The parent waits in its `'exit'` listener
+(`Atomics.wait`) for the thread to write, then ends:
+
+| thread writes with | Node v24.16.0 | rifty |
+|---|---|---|
+| `fs.writeSync(1)`, `fs.write(1)` | shown 20/20 | shown 0/16 |
+| `console.log`, `process.stdout.write` | shown 0/20 | `console.log` shown 0/8 |
+
+pino does exactly that: its `'exit'` listener blocks until the transport's thread has closed its
+destination. `pino.transport({ target: 'pino-pretty' })` in a program that just ends: the line is
+missing in 8 of 50 runs on a loaded machine; Node 0 of 40. `transport.end()` while the loop still
+turns loses nothing (a thread's output precedes its Worker's `'exit'`, ADR-0449).
+
+## Next
+
+The thread's fd write as a synchronous call to the realm that holds the process's output, which
+waits for the process's own earlier writes (`committedPrefix`) and projects the bytes, as an
+inherited child's. It needs that realm to serve the thread's ring: today the parent does, and it
+is blocked.
 
 ## Question
 

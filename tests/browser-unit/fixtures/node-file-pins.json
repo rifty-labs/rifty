@@ -1412,11 +1412,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-realms": {
-      "stdout": "worker-desc\t[\"undefined\",null,null,false,true]\nworker-late\t\"Error: late\"\nworker-posted\t\"Error: late\"\nworker-uncaught\t\"Error: late\"\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "stack-realms": "node",
     "stack-vm-contexts": {
       "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
       "stderr": "",

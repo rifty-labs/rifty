@@ -41,10 +41,16 @@ console.log('jiti', JSON.stringify(require('jiti').createJiti(__filename)('./cfg
 `,
   'log.js': `const pino = require('pino');
 const quiet = { base: null, timestamp: false };
-const byPath = pino(quiet, pino.transport({ target: './lib/transport.js', options: { tag: 'own' } }));
-byPath.info('by path');
-const byName = pino(quiet, pino.transport({ target: 'pino-pretty', options: { colorize: false } }));
-byName.info('by name');
+const log = (message, target) => {
+  const transport = pino.transport(target);
+  pino(quiet, transport).info(message);
+  transport.on('ready', () => {
+    transport.ref();
+    transport.end();
+  });
+};
+log('by path', { target: './lib/transport.js', options: { tag: 'own' } });
+log('by name', { target: 'pino-pretty', options: { colorize: false } });
 `,
 };
 
@@ -57,5 +63,9 @@ jiti {"port":3000,"out":"a/b"}
 /** `npx jiti app.ts x`. */
 export const JITI_LINE = 'jiti app 3000 x';
 
-/** `log.js`: two pino transports, each in its own worker thread, so in no order (COI: they share memory). */
+/**
+ * `log.js`: two pino transports, each in its own worker thread, so in no order (COI: they share
+ * memory). It ends them itself: a line a thread writes to fd 1 while its process is ending can be
+ * lost (backlog `worker-thread-fd-writes-bypass-capture`).
+ */
 export const LOG_LINES = ['own {"level":30,"msg":"by path"}', 'INFO: by name'];
