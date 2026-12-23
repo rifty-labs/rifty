@@ -1,0 +1,3 @@
+- A Vite 8.4.1 dev server starts again after a stop, and after a page reload of a stored project; before, the second start ended with "Found another Vite dev process for this project".
+- A pid a stored project kept names no process of a later session: the owner counts pids from the clock (limits on start rate and clock: ADR-0634).
+- A program ended by a signal other than SIGINT or SIGTERM ends its run with status `128+n`; before, the run failed.

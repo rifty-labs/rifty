@@ -32,5 +32,8 @@ export default defineConfig({
   target: 'es2022',
   noExternal: [/^@riftydev\//],
   external: [/^node:/],
+  footer: {
+    js: '/*! For third-party licenses see dist/THIRD_PARTY_NOTICES.md of this npm package */',
+  },
   define: { __EDDY_NPM_CLIENT_VERSION__: JSON.stringify(npmClientVersion) },
 });

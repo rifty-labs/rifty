@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { isLooseSemverRange } from '../../../../packages/npm-client/src/semver-loose-range.ts';
+import { isLooseSemverRange } from '../../../../packages/npm-client/src/semver.ts';
 
 const npmRoot = join(spawnSync('npm', ['root', '-g'], { encoding: 'utf8' }).stdout.trim(), 'npm');
 const requireNpm = createRequire(join(npmRoot, 'package.json'));

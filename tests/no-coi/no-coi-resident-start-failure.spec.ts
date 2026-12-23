@@ -305,7 +305,7 @@ test('startBin of real Vite rejects when its config does not load, with what Vit
 
 for (const [feature, source] of [
   ['cluster.fork', "require('node:cluster').fork();"],
-  ['process.kill', "process.kill(process.pid, 'SIGTERM');"],
+  ['process.kill.group', "process.kill(0, 'SIGTERM');"],
 ] as const) {
   test(`startBin names a rifty gap that ended the bin: ${feature}`, async ({ page }) => {
     const outcome = await startBin(page, asBin('cli.cjs', source));
@@ -315,6 +315,19 @@ for (const [feature, source] of [
     });
   });
 }
+
+test('startBin rejects with 128+n when the bin ends itself by a signal', async ({ page }) => {
+  const outcome = await startBin(
+    page,
+    asBin('cli.cjs', "console.log('bye'); process.kill(process.pid, 'SIGTERM');"),
+  );
+  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+    name: 'SandboxResidentExitError',
+    exitCode: 143,
+    stdout: 'bye\n',
+    stderr: '',
+  });
+});
 
 test('the error carries the output of the bin alone', async ({ page }) => {
   const outcome = await startBin(page, {
