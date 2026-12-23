@@ -694,6 +694,23 @@ describe("the panel and a program's git, one repository [fault: concurrent-same-
     'durability:flush': 'no',
     close: 'no',
   };
+  it('a `.git` behind a link is one repository for the panel and a program', async () => {
+    const s = await session();
+    s.links.renameSync(`${ROOT}/.git`, `${ROOT}/store`);
+    s.links.symlinkSync('store', `${ROOT}/.git`);
+    s.write(`${ROOT}/src/main.ts`, 'export const value = 2;\n');
+    const turn = 'rifty:git::/home/project/store';
+    let staged: Promise<unknown> | undefined;
+    await navigator.locks.request(turn, async () => {
+      staged = s.call({ type: 'scm:stage', path: '/src/main.ts' });
+      await vi.waitFor(async () =>
+        expect((await navigator.locks.query()).pending?.map(({ name }) => name)).toContain(turn),
+      );
+    });
+    await staged;
+    await s.close();
+  });
+
   it.each(Object.values(OPERATIONS).filter((operation) => operation !== 'no'))(
     '$type waits for the program that writes',
     async (operation) => {

@@ -2,7 +2,6 @@ import type { GitIdentity, makeGit } from '@riftydev/git';
 import type { SpawnWorkerSpec } from '@riftydev/kernel';
 import { queuedRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { Vfs, VfsMutationIntent } from '@riftydev/vfs';
-import { normalizePath } from '@riftydev/vfs/internal';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import {
@@ -35,6 +34,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
+import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { createScmRevisionReach, gitDirIndirect } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
@@ -133,15 +133,19 @@ export async function createOwnerPlaygroundSessionTools(
     }
   };
 
+  const layout = createGuestLayout(
+    options.publicRoot,
+    options.projectRoot,
+    !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE,
+  );
+  // As the terminal's git and a program name it.
+  const repository = {
+    fileSystem: new ProjectTerminalFsSync(options.owner.authority, layout),
+    root: layout.publicRoot,
+  };
   const ts = createTsLspOwnerRelay({
     projectRoot: options.projectRoot,
-    guestMounts: linkMounts(
-      createGuestLayout(
-        options.publicRoot,
-        options.projectRoot,
-        !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE,
-      ),
-    ),
+    guestMounts: linkMounts(layout),
     workerUrl: options.tsWorkerUrl,
     nodeWorkerRuntimeEnv: options.nodeWorkerRuntimeEnv,
     packages: options.packages,
@@ -346,10 +350,8 @@ export async function createOwnerPlaygroundSessionTools(
   ): Promise<T> => {
     let priorTreeRevision = options.owner.authority.treeRevision;
     let finalTreeRevision = priorTreeRevision;
-    // The path the terminal's git and a program's name the repository by.
-    const gitDir = normalizePath(`${options.publicRoot}/.git`);
     let recorded: Promise<void> | undefined;
-    const result = await queuedRepositoryTurn<T>(gitDir, async (admit) => {
+    const result = await queuedRepositoryTurn<T>(repository, async (admit) => {
       const value = await options.packages.mutations.guardedMutation(intents, () =>
         admit(async () => {
           priorTreeRevision = options.owner.authority.treeRevision;

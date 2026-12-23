@@ -2945,8 +2945,10 @@ async function runGit(
         return doNetwork(g, sub, args, ctx);
       case 'push': {
         const status = await doNetwork(g, sub, args, ctx);
-        const to = args.slice(1).find((arg) => !arg.startsWith('-')) ?? '';
-        if (status === 0) await warnSkippedHooks(isUrlLike(to) ? 'pushUrl' : 'push', g, root, ctx);
+        const [to = '', ref] = args.slice(1).filter((arg) => !arg.startsWith('-'));
+        const untracked = isUrlLike(to) || (ref === undefined && args.includes('--tags'));
+        if (status === 0)
+          await warnSkippedHooks(untracked ? 'pushUntracked' : 'push', g, root, ctx);
         return status;
       }
     }
@@ -2985,8 +2987,12 @@ export const git: ShellCommand = async (args, outer) => {
   try {
     if (ctx.mutationGuard) return await guardedGit(args, ctx, vfs, ctx.mutationGuard);
     const root = writesAlone(args) ? await findRepoRoot(vfs, ctx.cwd) : null;
-    const verb = () => runGit(args, ctx);
-    return await (root === null ? verb() : repositoryTurn(gitDir(ctx, root), verb, ctx.signal));
+    if (root === null) return await runGit(args, ctx);
+    const verb = async () => {
+      const found = await findRepoRoot(vfs, ctx.cwd);
+      return found === root ? runGit(args, ctx) : anotherRepository(ctx, root, found);
+    };
+    return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
     if (ctx.signal?.aborted) return 130;
     if (!(error instanceof RepositoryBusyError)) throw error;
@@ -2995,8 +3001,14 @@ export const git: ShellCommand = async (args, outer) => {
   }
 };
 
-const gitDir = (ctx: CommandContext, root: string): string =>
-  commandFileSystem(ctx).realpathSync(joinPath(root, '.git'));
+const at = (ctx: CommandContext, root: string) => ({ fileSystem: commandFileSystem(ctx), root });
+/** A nested `git init` during the wait: the turn held is not that repository's. */
+function anotherRepository(ctx: CommandContext, root: string, found: string | null): number {
+  ctx.stderr.write(
+    `fatal: repository root changed while another git process was writing (expected ${root}, found ${found ?? '<none>'})\n`,
+  );
+  return 128;
+}
 
 async function guardedGit(
   args: string[],
@@ -3011,13 +3023,15 @@ async function guardedGit(
   ): Promise<number | R> => {
     const plan = first ?? (await gitMutationPlan(args, ctx, vfs));
     first = null; // entered again after a wait: planned anew
+    const found = plan?.expectedRepoRoot ?? null;
+    if (root !== null && found !== root) return anotherRepository(ctx, root, found);
     if (plan === null || plan.intents.length === 0) return runGit(args, ctx, plan?.prepared);
     return await guardVfsMutations(guard, plan.intents, (preflight) =>
       admit(() => plannedGit(args, ctx, vfs, plan, preflight)),
     );
   };
   if (root === null) return enter((verb) => verb());
-  return queuedRepositoryTurn(gitDir(ctx, root), enter, ctx.signal);
+  return queuedRepositoryTurn(at(ctx, root), enter, ctx.signal);
 }
 
 async function plannedGit(

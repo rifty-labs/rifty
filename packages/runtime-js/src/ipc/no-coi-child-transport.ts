@@ -73,9 +73,15 @@ export function noCoiChildTransport(): NoCoiChildTransport {
   return transport;
 }
 
-/** One value in the owner and its children, another in the next sandbox: the bridge's path. */
+let unbridged: string | undefined;
+/**
+ * One value in the owner and its children, another in the next sandbox: the bridge's path. Without
+ * a bridge (`skipServiceWorker`) there are no children: this realm's own.
+ */
 export function noCoiSandboxId(): string {
-  return transport === null ? '' : new globalThis.URL(transport.endpoint).pathname;
+  if (transport !== null) return new globalThis.URL(transport.endpoint).pathname;
+  unbridged ??= crypto.randomUUID();
+  return unbridged;
 }
 
 /** The owner serves its current policy-wrapped FS, never a snapshot. */

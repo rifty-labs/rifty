@@ -30,7 +30,6 @@ export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
   freeRepositoryTurn,
   queuedRepositoryTurn,
-  repositoryTurn,
   setRepositoryLockScope,
 } from './repository-lock.ts';
 export type { CommandContext } from './types.ts';
