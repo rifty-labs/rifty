@@ -15,16 +15,28 @@ export interface FileTarget {
   readonly path: string;
   /** Query and hash as the module's URL has them, `''` for none. */
   readonly suffix: string;
+  /** It ends with `/`, `.` or `..`: it names a directory only (Node `_findPath`, `finalizeResolution`). */
+  readonly directory: boolean;
 }
 
 const URL_MARKS = /[?#%]/;
+const DIRECTORY_END = /\/$|(?:^|\/)\.\.?$/;
+
+/** A path as `require` and an entry name it. */
+export function writtenTarget(dir: string, path: string): FileTarget {
+  return {
+    path: isAbsolute(path) ? normalizePath(path) : joinPath(dir, path),
+    suffix: '',
+    directory: DIRECTORY_END.test(path),
+  };
+}
 
 /** A relative or absolute path of an import, or the target of a package map, against `dir`. */
 export function pathTarget(dir: string, path: string, fromFile: string): FileTarget {
   if (URL_MARKS.test(path)) {
     return urlTarget(path, fromFile, fileURLFromResolvedPath(dir === '/' ? dir : `${dir}/`));
   }
-  return { path: isAbsolute(path) ? normalizePath(path) : joinPath(dir, path), suffix: '' };
+  return writtenTarget(dir, path);
 }
 
 export function urlTarget(specifier: string, fromFile: string, base?: URL): FileTarget {
@@ -47,5 +59,10 @@ export function urlTarget(specifier: string, fromFile: string, base?: URL): File
     error.code = 'ERR_INVALID_MODULE_SPECIFIER';
     throw error;
   }
-  return { path: normalizePath(fileURLToPathPosix(url)), suffix: url.search + url.hash };
+  const path = fileURLToPathPosix(url);
+  return {
+    path: normalizePath(path),
+    suffix: url.search + url.hash,
+    directory: DIRECTORY_END.test(path),
+  };
 }

@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftyde
 import { linkView } from '@riftydev/vfs/internal';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
-import { type FileTarget, pathTarget, urlTarget } from './import-url.ts';
+import { type FileTarget, pathTarget, urlTarget, writtenTarget } from './import-url.ts';
 import {
   ERR_MODULE_NOT_FOUND,
   ERR_PACKAGE_NOT_FOUND,
@@ -183,11 +183,9 @@ export function createResolver(
     }
     if (opts.esm && hasURLScheme(specifier, 'file')) {
       const target = urlTarget(specifier, opts.fromFile);
-      const resolved = resolveAsFileOrDir(vfs, pkgCache, target.path, IMPORT_RESOLUTION);
-      if (resolved === null) {
-        throw importNotFound(vfs, pkgCache, target.path, opts.fromFile, fromDir, target.suffix);
-      }
-      return fileTarget(resolved, opts.esm, target.suffix);
+      const resolved = findTarget(vfs, pkgCache, target, IMPORT_RESOLUTION);
+      if (resolved === null) throw missingTarget(vfs, target, opts.fromFile);
+      return fileTarget(resolved.path, opts.esm, resolved.suffix);
     }
 
     if (specifier.startsWith('#')) {
@@ -317,35 +315,49 @@ function importNotFound(
   specifier: string,
   fromFile: string,
   fromDir: string,
-  urlSuffix?: string,
 ): Error {
-  let path: string;
-  let suffix = urlSuffix ?? '';
-  if (urlSuffix !== undefined) path = specifier;
-  else if (isRelativeSpecifier(specifier) || isAbsolute(specifier))
-    ({ path, suffix } = pathTarget(fromDir, specifier, fromFile));
-  else {
-    const [head = '', scoped = '', ...rest] = specifier.split('/');
-    const name = head[0] === '@' ? `${head}/${scoped}` : head;
-    const subpath = (head[0] === '@' ? rest : [scoped, ...rest]).join('/');
-    const packageDir = nodeModulesPaths(fromDir)
-      .map((dir) => joinPath(dir, name))
-      .find((dir) => vfs.statSyncOrNull(dir)?.isDirectory);
-    if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile);
-    if (subpath === '') {
-      const manifest = joinPath(packageDir, 'package.json');
-      const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
-        ? readPackageJson(vfs, pkgCache, manifest)
-        : {};
-      return new ERR_PACKAGE_NOT_FOUND(joinPath(packageDir, main), fromFile);
-    }
-    ({ path, suffix } = pathTarget(packageDir, `./${subpath}`, fromFile));
+  if (isRelativeSpecifier(specifier) || isAbsolute(specifier))
+    return missingTarget(vfs, pathTarget(fromDir, specifier, fromFile), fromFile);
+  const [head = '', scoped = '', ...rest] = specifier.split('/');
+  const name = head[0] === '@' ? `${head}/${scoped}` : head;
+  const subpath = (head[0] === '@' ? rest : [scoped, ...rest]).join('/');
+  const packageDir = nodeModulesPaths(fromDir)
+    .map((dir) => joinPath(dir, name))
+    .find((dir) => vfs.statSyncOrNull(dir)?.isDirectory);
+  if (packageDir === undefined) return new ERR_PACKAGE_NOT_FOUND(name, fromFile);
+  if (subpath === '') {
+    const manifest = joinPath(packageDir, 'package.json');
+    const { main = 'index.js' } = vfs.statSyncOrNull(manifest)?.isFile
+      ? readPackageJson(vfs, pkgCache, manifest)
+      : {};
+    return new ERR_PACKAGE_NOT_FOUND(joinPath(packageDir, main), fromFile);
   }
-  const directory = hasTrailingDirectorySegment(specifier);
-  if (directory && path !== '/') path += '/';
+  return missingTarget(vfs, pathTarget(packageDir, `./${subpath}`, fromFile), fromFile);
+}
+
+function missingTarget(
+  vfs: FsSync,
+  { path, suffix, directory }: FileTarget,
+  fromFile: string,
+): Error {
+  const named = directory && path !== '/' ? `${path}/` : path;
   return directory || vfs.statSyncOrNull(path)?.isDirectory
-    ? new ERR_UNSUPPORTED_DIR_IMPORT(path, fromFile, suffix)
-    : new ERR_MODULE_NOT_FOUND(path, fromFile, suffix);
+    ? new ERR_UNSUPPORTED_DIR_IMPORT(named, fromFile, suffix)
+    : new ERR_MODULE_NOT_FOUND(named, fromFile, suffix);
+}
+
+/** The file `target` leads to, by extension, `main` or index. */
+function findTarget(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  target: FileTarget,
+  order: FileDirResolutionOrder,
+): FileTarget | null {
+  let path: string | null = null;
+  if (!target.directory) path = resolveAsFileOrDir(vfs, pkgCache, target.path, order);
+  else if (vfs.statSyncOrNull(target.path)?.isDirectory)
+    path = resolveAsDirectory(vfs, pkgCache, target.path, order);
+  return path === null ? null : { ...target, path };
 }
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
@@ -367,20 +379,9 @@ function resolveSpecifierToFile(
   order: FileDirResolutionOrder,
   asUrl: boolean,
 ): FileTarget | null {
-  // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (dir: string): FileTarget | null => {
-    const { path: base, suffix } = asUrl
-      ? pathTarget(dir, specifier, fromFile)
-      : {
-          path: isAbsolute(specifier) ? normalizePath(specifier) : joinPath(dir, specifier),
-          suffix: '',
-        };
-    const path = !hasTrailingDirectorySegment(specifier)
-      ? resolveAsFileOrDir(vfs, pkgCache, base, order)
-      : vfs.statSyncOrNull(base)?.isDirectory
-        ? resolveAsDirectory(vfs, pkgCache, base, order)
-        : null;
-    return path === null ? null : { path, suffix };
+    const target = asUrl ? pathTarget(dir, specifier, fromFile) : writtenTarget(dir, specifier);
+    return findTarget(vfs, pkgCache, target, order);
   };
   if (isRelativeSpecifier(specifier)) {
     for (const dir of lookup ?? [fromDir]) {
@@ -562,7 +563,6 @@ function resolveBareSpecifier(
   esm: boolean,
   order: FileDirResolutionOrder,
 ): FileTarget | null {
-  const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   const parsed = parsePackageRequest(specifier);
   for (const nodeModulesDir of nodeModulesDirs) {
     if (parsed !== null) {
@@ -579,19 +579,12 @@ function resolveBareSpecifier(
     }
 
     // `require` names the file as written.
-    const { path: candidate, suffix } =
-      esm && parsed !== null
+    const target =
+      esm && parsed !== null && parsed.subpath !== '.'
         ? pathTarget(joinPath(nodeModulesDir, parsed.name), parsed.subpath, fromFile)
-        : { path: joinPath(nodeModulesDir, specifier), suffix: '' };
-    const candidateStat = vfs.statSyncOrNull(candidate);
-    if (!trailingDirectorySegment) {
-      const file = resolveAsFile(vfs, candidate, candidateStat?.isFile === true, order);
-      if (file !== null) return { path: file, suffix };
-    }
-    if (candidateStat?.isDirectory) {
-      const directory = resolveAsDirectory(vfs, pkgCache, candidate, order);
-      if (directory !== null) return { path: directory, suffix };
-    }
+        : writtenTarget(nodeModulesDir, specifier);
+    const found = findTarget(vfs, pkgCache, target, order);
+    if (found !== null) return found;
   }
   return null;
 }
@@ -606,16 +599,6 @@ function nodeModulesPaths(fromDir: string): readonly string[] {
     if (parent === dir) return paths;
     dir = parent;
   }
-}
-
-function hasTrailingDirectorySegment(specifier: string): boolean {
-  return (
-    safeEndsWith(specifier, '/') ||
-    specifier === '.' ||
-    specifier === '..' ||
-    safeEndsWith(specifier, '/.') ||
-    safeEndsWith(specifier, '/..')
-  );
 }
 
 interface ParsedPackageRequest {

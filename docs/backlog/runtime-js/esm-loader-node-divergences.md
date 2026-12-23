@@ -42,6 +42,15 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
   linked (PR #1208 review).
 - `process.on('uncaughtException', (e, origin) => …)` for an ES module `.ts` main whose types are refused: origin
   `uncaughtException`; Node `unhandledRejection` (PR #1208 review).
+- a CommonJS file that threw under a static `import` runs again on the next `import()` of the same URL; Node keeps the
+  URL's failure (a query or none alike; PR #1232 review).
+- `import()` of a loaded URL reads the file again: one rewritten from CommonJS to an ES module gives the new module, a
+  deleted one `ERR_MODULE_NOT_FOUND`; Node gives the first instance (PR #1232 review).
+- an entry named `x%23y.mjs` whose graph imports it by its path, `import('/dir/x%23y.mjs')`: the entry itself; Node reads
+  a URL, the file `x#y.mjs` (PR #1232 review).
+- `exports` target `./%2e%2e/other/m.mjs` loads that file; Node `ERR_INVALID_PACKAGE_TARGET` (PR #1232 review).
+- `import('./a.mts?x=/node_modules/y')` after `import('./a.mts')`: stripped; Node refuses the URL (PR #1232 review).
+- `import.meta.resolve('./%6eone.mjs?')` of a missing file: `…/none.mjs`; Node keeps the spelling (PR #1232 review).
 - `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
 
@@ -86,6 +95,8 @@ Loud (throws where Node loads, or Node's error under another text):
   Node loads.
 - `import` of a package whose `exports` target names no file, and of a `#name` the map lacks:
   `MODULE_NOT_FOUND`; Node `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_IMPORT_NOT_DEFINED`.
+  `import.meta.resolve` of the first throws the same; Node gives the URL (PR #1232 review).
+- `require('#x')` with `"#x": "pkg/m.mjs?q"`: `MODULE_NOT_FOUND`; Node loads `m.mjs` (PR #1232 review).
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export

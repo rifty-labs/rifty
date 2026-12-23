@@ -92,11 +92,13 @@ await show('json', async () => {
 
 for (const s of ['./q?x.mjs', './q%3Fx.mjs', './none.mjs?x', './sub?x', './%2fm.mjs', './m%zz.mjs', './m.mjs%3Fa',
   'plain', 'plain?a', 'plain/lib/x.js?a', 'plain/lib/x.js#h', 'plain/lib/%78.js?b', 'plain/none.js?a',
-  'exp', 'exp?a', 'exp/s?a', 'exp/p/x.js?a', 'exp/p/x.js#h'])
+  'exp', 'exp?a', 'exp/s?a', 'exp/p/x.js?a', 'exp/p/x.js#h',
+  './m.mjs?p=a/', './m.mjs#/x/..', 'plain/lib/x.js?p=a/', './m.mjs/?a', './sub/?a', './none.mjs?p=a/'])
   await show(s, async () => (await import(s)).default);
-await import('./none.mjs?x#y').catch((e) => console.log(e.url.replace(here, ''), e.message.includes('?')));
+for (const s of ['./none.mjs?x#y', './none.mjs?p=a/', './sub/?x', './m.mjs/?x'])
+  await import(s).catch((e) => console.log(e.url.replace(here, ''), e.message.includes('?')));
 
-for (const s of ['./m.mjs?x#y', './m.mjs?', './none.mjs?z', './none.mjs', './sub?z', './shared.cjs?q', 'plain/lib/x.js?a', '#pat/m.mjs?a', 'plain/none.js?a'])
+for (const s of ['./m.mjs?p=a/', './none.mjs?p=a/', './sub/?z', './m.mjs?x#y', './m.mjs?', './none.mjs?z', './none.mjs', './sub?z', './shared.cjs?q', 'plain/lib/x.js?a', '#pat/m.mjs?a', 'plain/none.js?a'])
   await show('resolve ' + s, () => import.meta.resolve(s).replace(here, ''));
 
 const require = createRequire(import.meta.url);
