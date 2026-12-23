@@ -110,6 +110,16 @@ export function selectRootDependencyEdges(maps: RootLockfileDependencyMaps): {
   return { dependencies, optionalDependencies };
 }
 
+/** npm: a name in both maps is optional. */
+export function requiredDependencyEdges(
+  dependencies: Record<string, string> | undefined,
+  optionalDependencies: Record<string, string> | undefined,
+): Record<string, string> {
+  const required = { ...dependencies };
+  for (const name of Object.keys(optionalDependencies ?? {})) delete required[name];
+  return required;
+}
+
 function isInstallOptions(value: unknown): value is InstallOptions {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<InstallOptions>;

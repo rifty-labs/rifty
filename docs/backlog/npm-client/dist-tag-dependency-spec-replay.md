@@ -33,8 +33,7 @@ through `dist-tags`; warm replay (lock present, online and offline, tag moved)
 keeps the retained pin like npm; `updateNames` named install re-resolves the
 tag (ADR-0504/0527 intent); aliases `npm:<name>@<tag>` ride the same rule.
 Replay must recognise a tag spec without a second resolver or cache layer
-(ADR-0527 candidates); rifty's semver subset must not misread a valid range as
-a tag. The ceiling test flips to the parity rows when this lands.
+(ADR-0527 candidates); a valid range must not read as a tag. The ceiling test flips to the parity rows when this lands.
 
 Carrier gap (independent Final 2026-10-19, `reference/pr-375-dist-tag-final-green.json`
 C1, weak row): the committed regression exercises the plain spec; `npm:tagged@next`

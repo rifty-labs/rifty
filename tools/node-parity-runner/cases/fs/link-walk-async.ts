@@ -10,6 +10,9 @@ import type { ParityCase } from '../../src/types.ts';
  *
  * Skipped cells:
  * - no Node oracle: `loop * cpTo`, `loop * cpFileTo`, as in the sync case;
+ * - no Node oracle: recursive delete of `L/..` (`dir`/`chain` × `rmdirRec`, `rmRf`). Node deletes `f` and
+ *   `sub` beside each other, both named through `L`: with `sub` gone first, `L/../f` is ENOENT and `f`
+ *   stays. The sync case, in order, holds these cells;
  * - declared: `openAsBlob` of a directory (`dir`/`chain` × `L`, `L/`, `L/..`, `L/.`): Node opens it,
  *   rifty refuses the open — `open-as-blob-directory-declared.test.ts`.
  */
@@ -93,7 +96,7 @@ const OPS={
  streamA:(c,p,d,form)=>form==='cb'?written(p,{flags:'a'}):null,
 };
 // See the header.
-const SKIP=new Set(['loop * cpTo','loop * cpFileTo',...['dir','chain'].flatMap((k)=>['L','L/','L/..','L/.'].map((s)=>k+' '+s+' openAsBlob'))]);
+const SKIP=new Set(['loop * cpTo','loop * cpFileTo',...['dir','chain'].flatMap((k)=>['L','L/','L/..','L/.'].map((s)=>k+' '+s+' openAsBlob')),...['dir','chain'].flatMap((k)=>['rmdirRec','rmRf'].map((o)=>k+' L/.. '+o))]);
 (async()=>{const lines=[];let n=0;
 for(const form of Object.keys(FORMS))for(const kind of SAMPLE)for(const shape of SHAPES)for(const op of Object.keys(OPS)){
  if(SKIP.has(kind+' * '+op)||SKIP.has(kind+' '+shape+' '+op))continue;
