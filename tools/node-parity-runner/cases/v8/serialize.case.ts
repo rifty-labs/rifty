@@ -70,7 +70,9 @@ for (const [label, value] of Object.entries({
   fn: function f() {}, arrow: () => 1, symbol: Symbol('no'), boxedSymbol: Object(Symbol('b')), nested: { deep: [() => 2] },
   promise: Promise.resolve(1), weakmap: new WeakMap(), weakset: new WeakSet(), weakref: new WeakRef({}), proxy: new Proxy({}, {}),
   args: (function () { return arguments; })(1), gen: (function* g() {})(), iterator: new Map().entries(), arrayIterator: [][Symbol.iterator](),
-  detached, sab: new SharedArrayBuffer(1), klass: class K {},
+  detached, klass: class K {},
+  // The isolate host's corpus also runs without the global.
+  ...(typeof SharedArrayBuffer === 'function' && { sab: new SharedArrayBuffer(1) }),
 })) hex(label, value);
 hex('throwing getter', { get g() { throw new RangeError('from guest'); } });
 `,
