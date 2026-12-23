@@ -408,7 +408,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
     // 206 → 207: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
     // 207 → 208: glue/npm-uninstall.ts, what `npm uninstall` takes out of package.json and the lock.
-    expect(packageProductionFiles).toHaveLength(208);
+    // 208 → 214 (ADR-0643): glue/npm-route.ts and npm-names.ts, who answers an npm command;
+    // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
+    // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
+    expect(packageProductionFiles).toHaveLength(214);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

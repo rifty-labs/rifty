@@ -1,10 +1,21 @@
 /** rifty's own npm inside the npm process of a guest: its scripts start as npm starts them. */
-import type { ChildProcess, spawn as Spawn } from 'node:child_process';
 import { NotImplementedError, loadBuiltin } from '@riftydev/io';
 import type { ProcessExit } from '@riftydev/shell';
 import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+
+/** What is used of the guest's own `child_process`. */
+interface ScriptChild {
+  kill(signal: string): boolean;
+  once(event: 'error', listener: (error: Error) => void): this;
+  once(event: 'exit', listener: (code: number | null, signal: string | null) => void): this;
+}
+type Spawn = (
+  file: string,
+  args: readonly string[],
+  options: { cwd: string; env: Record<string, string>; stdio: 'inherit' },
+) => ScriptChild;
 
 const FORWARDED = ['SIGINT', 'SIGTERM'] as const;
 
@@ -15,9 +26,9 @@ function runLine(
   env: Record<string, string>,
   proc: NodeJS.Process,
 ): Promise<ProcessExit> {
-  const { spawn } = loadBuiltin('child_process') as { spawn: typeof Spawn };
+  const { spawn } = loadBuiltin('child_process') as { spawn: Spawn };
   return new Promise((resolve, reject) => {
-    const child: ChildProcess = spawn('sh', ['-c', line], { cwd, env, stdio: 'inherit' });
+    const child = spawn('sh', ['-c', line], { cwd, env, stdio: 'inherit' });
     const forward = (signal: NodeJS.Signals) => void child.kill(signal);
     for (const signal of FORWARDED) proc.on(signal, forward);
     const settled = () => {
