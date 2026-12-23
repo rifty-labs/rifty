@@ -88,7 +88,7 @@ while (queue.length > 0 && seen.size < 400000) {
 console.log(JSON.stringify({ found: found.slice(0, 5), walked: seen.size > 1000 }));
 process.exit(0);`;
 
-/** Every realm serving fs requests (the owner; a Node realm relaying its worker_threads): zero is zero in each. */
+/** The owner's fs handlers: every guest's metadata request ends there (a worker_threads child's through its parent's relay). */
 type Counts = { under: number; bin: number; all: number };
 
 async function countOwnerRequests(page: Page): Promise<() => Promise<Counts>> {

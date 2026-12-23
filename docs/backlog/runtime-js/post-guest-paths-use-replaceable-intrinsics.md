@@ -364,6 +364,8 @@ Its own answers (covered root: the npm image): the reader runs in the guest real
 `new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a replacement changes or
 throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call through the view runs
 `Function.prototype.apply` live (replaced: its writes throw). Node reads none; the owner's answers are unaffected.
+Polluted `Object.prototype`: with `Object.prototype.found` set, the reader takes a miss under the covered root for a hit
+(`client.ts` tests `'found' in` its walk result): `existsSync('<root>/missing')` `true`, the owner's and Node's `false`.
 
 ## Challenge
 

@@ -1,4 +1,4 @@
-// The active project's npm image overlay, mounted on first use; with a mirror buffer, the image's
+// The active project's npm image overlay, mounted on its first shell line; with a mirror buffer, the image's
 // metadata published for guest Workers at its owned root (ADR-0628).
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
 import { guestPrivateRoot } from './guest-layout.ts';

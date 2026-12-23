@@ -14,7 +14,7 @@ import {
   mirrorReads,
   resetSyncMirror,
 } from '@riftydev/vfs/internal';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
 import { createGuestLayout, guestPrivateRoot } from './guest-layout.ts';
 import { adoptGuestVfsMirrors, guestMirrorReads } from './guest-vfs-mirror.ts';
@@ -146,7 +146,7 @@ function outcome(call: () => unknown): unknown {
   }
 }
 
-/** Every guest path of the image under the root; beside each a miss, and under a file ENOTDIR. */
+/** Every guest path of the image under the root; beside each a miss, under a file ENOTDIR, under a link through it. */
 function probes(o: ReturnType<typeof owner>, root: string): string[] {
   const reader = o.guest(root, false);
   const out: string[] = [];
@@ -157,7 +157,8 @@ function probes(o: ReturnType<typeof owner>, root: string): string[] {
     if (stat.isDirectory) {
       out.push(`${path}/missing`);
       for (const entry of reader.readdirSync(path)) visit(`${path}/${entry.name}`);
-    } else if (!stat.isSymbolicLink) out.push(`${path}/x`);
+    } else if (stat.isSymbolicLink) out.push(`${path}/x`);
+    else out.push(`${path}/x`, `${path}/x/y`);
   };
   visit(ROOT);
   return out;
@@ -279,7 +280,7 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     expect(asked()).toBeGreaterThan(before);
   }, 120_000);
 
-  it('a fetch that fails or aborts in flight, or a close during it, leaves no mirror; the next prepare covers', async () => {
+  it('a closed project fetches nothing; a fetch that fails, or aborts or closes after it started, leaves no mirror; the next prepare covers', async () => {
     const o = owner();
     const guest = o.guest(PROJECT, true);
     const ownerAnswers = (label: string) => {
@@ -287,32 +288,53 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
       guest.existsSync(`${ROOT}/package.json`);
       expect(o.metadataRpcs(guest), label).toBeGreaterThan(before);
     };
-    const project = o.open(PROJECT);
-    const early = new AbortController();
-    early.abort();
-    await expect(project.npm.prepare(early.signal)).rejects.toThrow();
-    ownerAnswers('aborted before the fetch');
-    // Past prepare's own check: the fetch is running when the signal aborts.
-    const inFlight = new AbortController();
-    const aborting = project.npm.prepare(inFlight.signal);
-    inFlight.abort();
-    await expect(aborting).rejects.toThrow();
-    ownerAnswers('aborted in flight');
-    await project.npm.prepare(new AbortController().signal);
-    const before = o.metadataRpcs(guest);
-    expect(guest.statSync(`${ROOT}/package.json`).isFile).toBe(true);
-    expect(o.metadataRpcs(guest), 'the next prepare covers').toBe(before);
-    project.close();
-    // A corrupt image: the fetch rejects after its bytes arrive.
-    const broken = o.open(PROJECT, true, 'data:application/octet-stream;base64,AAAA');
-    await expect(broken.npm.prepare(new AbortController().signal)).rejects.toThrow();
-    ownerAnswers('a failed fetch');
-    broken.close();
-    const late = o.open(PROJECT);
-    const pending = late.npm.prepare(new AbortController().signal);
-    late.close();
-    await pending;
-    ownerAnswers('closed before the mount finished');
+    // The network boundary, passed through: `onFetch` runs once the request is on its way.
+    const realFetch = globalThis.fetch;
+    let fetches = 0;
+    let onFetch = () => {};
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((...args) => {
+      fetches++;
+      const response = realFetch(...args);
+      onFetch();
+      return response;
+    });
+    try {
+      const shut = o.open(PROJECT);
+      shut.close();
+      await expect(shut.npm.prepare(new AbortController().signal)).rejects.toThrow(
+        'npm image: project closed',
+      );
+      expect(fetches, 'a closed project fetches nothing').toBe(0);
+      const project = o.open(PROJECT);
+      const early = new AbortController();
+      early.abort();
+      await expect(project.npm.prepare(early.signal)).rejects.toThrow();
+      ownerAnswers('aborted before the fetch');
+      const inFlight = new AbortController();
+      onFetch = () => inFlight.abort();
+      await expect(project.npm.prepare(inFlight.signal)).rejects.toThrow();
+      expect(fetches, 'aborted after the request started').toBe(1);
+      ownerAnswers('aborted in flight');
+      onFetch = () => {};
+      await project.npm.prepare(new AbortController().signal);
+      const before = o.metadataRpcs(guest);
+      expect(guest.statSync(`${ROOT}/package.json`).isFile).toBe(true);
+      expect(o.metadataRpcs(guest), 'the next prepare covers').toBe(before);
+      project.close();
+      // A corrupt image: the fetch rejects after its bytes arrive.
+      const broken = o.open(PROJECT, true, 'data:application/octet-stream;base64,AAAA');
+      await expect(broken.npm.prepare(new AbortController().signal)).rejects.toThrow();
+      ownerAnswers('a failed fetch');
+      broken.close();
+      const late = o.open(PROJECT);
+      onFetch = () => late.close();
+      const fetched = fetches;
+      await late.npm.prepare(new AbortController().signal);
+      expect(fetches, 'closed after the request started').toBe(fetched + 1);
+      ownerAnswers('closed before the mount finished');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a host without mirror support publishes nothing: guests ask the owner, answers unchanged', async () => {
