@@ -617,39 +617,40 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   }
 
   const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
-  type ExecFilePromiseResult = {
+  type ExecPromiseResult = {
     readonly stdout: BufferedExecutionOutput;
     readonly stderr: BufferedExecutionOutput;
   };
-  type ExecFilePromise = Promise<ExecFilePromiseResult> & { child: ChildProcess };
+  type ExecPromise = Promise<ExecPromiseResult> & { child: ChildProcess };
 
-  const promisifiedExecFile = (...args: unknown[]): ExecFilePromise => {
-    let resolvePromise!: (value: ExecFilePromiseResult) => void;
-    let rejectPromise!: (reason: unknown) => void;
-    const promise = new Promise<ExecFilePromiseResult>((resolve, reject) => {
-      resolvePromise = resolve;
-      rejectPromise = reject;
-    }) as ExecFilePromise;
-    const invoke = execFile as unknown as (...invokeArgs: unknown[]) => ChildProcess;
-    promise.child = invoke(
-      ...args,
-      (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
-        if (error !== null) {
-          Object.assign(error, { stdout, stderr });
-          rejectPromise(error);
-          return;
-        }
-        resolvePromise({ stdout, stderr });
-      },
-    );
-    return promise;
-  };
-
-  Object.defineProperty(promisifiedExecFile, 'name', { value: 'execFile' });
-  Object.defineProperty(execFile, PROMISIFY_CUSTOM, {
-    enumerable: false,
-    value: promisifiedExecFile,
-  });
+  /** Node's `customPromiseExecFunction`: what `util.promisify(exec)` and `(execFile)` return. */
+  function definePromisified(name: string, original: unknown): void {
+    const invoke = original as (...args: unknown[]) => ChildProcess;
+    const promisified = (...args: unknown[]): ExecPromise => {
+      let resolvePromise!: (value: ExecPromiseResult) => void;
+      let rejectPromise!: (reason: unknown) => void;
+      const promise = new Promise<ExecPromiseResult>((resolve, reject) => {
+        resolvePromise = resolve;
+        rejectPromise = reject;
+      }) as ExecPromise;
+      promise.child = invoke(
+        ...args,
+        (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
+          if (error !== null) {
+            Object.assign(error, { stdout, stderr });
+            rejectPromise(error);
+            return;
+          }
+          resolvePromise({ stdout, stderr });
+        },
+      );
+      return promise;
+    };
+    Object.defineProperty(promisified, 'name', { value: name });
+    Object.defineProperty(invoke, PROMISIFY_CUSTOM, { enumerable: false, value: promisified });
+  }
+  definePromisified('exec', exec);
+  definePromisified('execFile', execFile);
 
   // TODO(backlog: runtime-js/child-process-fork-options-without-args): an options object or `null`
   // as the 2nd argument throws; Node reads `fork(modulePath[, args][, options])`.

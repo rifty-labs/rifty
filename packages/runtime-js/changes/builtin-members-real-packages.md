@@ -1,0 +1,3 @@
+- `util.promisify(child_process.exec)` resolves `{ stdout, stderr }` with the child on the promise, as `execFile`'s (it resolved the bare stdout string, so `const { stdout } = await run(…)` was `undefined`). Parity `child_process/promisify-exec`.
+- `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' functions (the `sleep` idiom threw `ERR_INVALID_ARG_TYPE`). Parity `timers/promisify`.
+- `fs.readSync` and `fs.read` fill any TypedArray or DataView, offsets in bytes (PGlite on a directory reads into an `Int8Array`); another value is Node's `ERR_INVALID_ARG_TYPE`. Parity `fs/read-into-any-view`.
