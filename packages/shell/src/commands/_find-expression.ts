@@ -60,7 +60,7 @@ const refuse = (word: string, more = ''): never => {
   throw new NotImplementedError(`shell.find.${word}`, `find ${word} is not implemented${more}`);
 };
 export const CHANGE_BY_HAND =
-  'to change files, print the paths with -print and give them to the program';
+  'to change files, give the paths to the program: find … -print0 | xargs -0 rm';
 
 /** GNU's own words that rifty's find lacks. */
 const LEFT_OUT = new Set(

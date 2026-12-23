@@ -14,6 +14,7 @@ import { findCmd } from './commands/find.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
+import { xargsCmd } from './commands/xargs.ts';
 import { exitStatus } from './exit-status.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -260,7 +261,10 @@ export class Shell {
       execSh: this.execSh,
       assertCommand: this.assertCommand,
     };
-    this.commands.set('env', envCmd(programs)).set('find', findCmd(programs));
+    this.commands
+      .set('env', envCmd(programs))
+      .set('find', findCmd(programs))
+      .set('xargs', xargsCmd(programs));
     if (this.execSh) {
       const execSh = this.execSh;
       this.commands.set(
