@@ -115,6 +115,51 @@ describe('ProcessManager.signal', () => {
     expect(child.signalCode).toBe('SIGKILL');
   });
 
+  it('the terminal signal: a parent with no listener outlives the child that caught it', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const npm = manager.spawn('npm', untilKilled);
+    let finish!: () => void;
+    const server = manager.spawn(
+      'node',
+      (io) => {
+        io.onSignal((signal) => got.push(signal) > 0);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+      npm.pid,
+    );
+    const plain = manager.spawn('node', untilKilled, npm.pid);
+    const outside = manager.spawn('node', untilKilled);
+    await Promise.resolve();
+
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    expect(plain.signalCode).toBe('SIGINT');
+    expect([npm.signalCode, server.signalCode]).toEqual([null, null]);
+    // A second Ctrl-C reaches the listener again.
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    expect(got).toEqual(['SIGINT', 'SIGINT']);
+
+    finish();
+    await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+    expect([server.exitCode, server.signalCode]).toEqual([0, null]);
+    expect(outside.signalCode).toBeNull();
+    expect(npm.signalTree('SIGINT')).toBe(false);
+  });
+
+  it('SIGQUIT ends at once a tree that catches only SIGINT', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const parent = manager.spawn('sh', untilKilled);
+    const child = manager.spawn('node', catching(['SIGINT'], got), parent.pid);
+    await Promise.resolve();
+    parent.signalTree('SIGINT');
+    expect(parent.signalCode).toBeNull();
+    parent.signalTree('SIGQUIT');
+    expect([parent.signalCode, child.signalCode]).toEqual(['SIGQUIT', 'SIGQUIT']);
+  });
+
   it('hands a Worker only the signals it says it catches', async () => {
     const manager = new ProcessManager();
     const { worker, handle, port, controls } = spawnWorker(manager);

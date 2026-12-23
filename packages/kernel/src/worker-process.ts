@@ -366,7 +366,10 @@ export function startWorkerProcess(
       return manager.killRecordTree(record, signal);
     }
     signal(signal: SignalName): boolean {
-      return manager.signalRecord(record, signal);
+      return manager.signals.one(record, signal);
+    }
+    signalTree(signal: SignalName): boolean {
+      return manager.signals.tree(record, signal);
     }
     _terminate(signal: string, afterDescendants?: Promise<void>): boolean {
       const outcome = { kind: 'signal', signal } satisfies WorkerTerminalOutcome;

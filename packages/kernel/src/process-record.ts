@@ -8,6 +8,7 @@ import type {
   ProcessListeningControl,
   WorkerProcessHandle,
 } from './process-handle.ts';
+import type { SignalDelivery } from './process-signals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 import type { WorkerStdioOutputReceiver } from './worker-stdio-drain.ts';
 
@@ -82,7 +83,7 @@ export interface WorkerProcessTable {
   callerRecord(caller: SyncRpcCallerContext): ProcessRecord | undefined;
   realmEnding(): boolean;
   killRecordTree(record: ProcessRecord, signal: string): boolean;
-  signalRecord(record: ProcessRecord, signal: SignalName): boolean;
+  readonly signals: SignalDelivery;
   failRecord(record: ProcessRecord, code: number): boolean;
   terminateDescendants(pid: number, signal: string): void;
   retireOwnerDescendants(record: ProcessRecord, error: Error): void;

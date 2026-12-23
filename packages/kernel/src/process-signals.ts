@@ -29,14 +29,78 @@ export function signalBit(signal: SignalName): number {
   return 1 << (SIGNALS[signal] - 1);
 }
 
-/** The guest's listener runs, or the default action does: ignore, or `end`. */
-export function deliverSignal(
-  record: ProcessRecord,
-  signal: SignalName,
-  end: (signal: SignalName) => void,
-): void {
-  if (signal !== 'SIGKILL' && record.catchSignal?.(signal)) return;
-  if (!IGNORED.has(signal)) end(signal);
+export interface SignalTable {
+  /** Live processes, a worker_threads thread not among them. */
+  processes(): Iterable<ProcessRecord>;
+  isLive(record: ProcessRecord): boolean;
+  end(record: ProcessRecord, signal: SignalName): void;
+}
+
+/** What a signal does to the processes of one table. */
+export class SignalDelivery {
+  readonly #table: SignalTable;
+  /** They die of the signal once the descendants that caught it are gone. */
+  readonly #waiting = new Map<ProcessRecord, SignalName>();
+
+  constructor(table: SignalTable) {
+    this.#table = table;
+  }
+
+  /** The guest's listener runs, or the default action does: ignore, or end. */
+  one(record: ProcessRecord, signal: SignalName): boolean {
+    if (!this.#table.isLive(record)) return false;
+    // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
+    if (record.terminationRequested && signal !== 'SIGKILL') return true;
+    if (!catches(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
+    return true;
+  }
+
+  /**
+   * The terminal's signal: `root` and its descendants each get it. Ending a process ends its
+   * descendants, so one with no listener waits for those that have one, as npm and sh wait for
+   * their child. SIGQUIT waits for none: it is the key for what no longer answers.
+   */
+  tree(root: ProcessRecord, signal: SignalName): boolean {
+    if (!this.#table.isLive(root)) return false;
+    const members = this.#descendants(root).filter((record) => !record.terminationRequested);
+    const caught = new Set(members.filter((record) => catches(record, signal)));
+    if (IGNORED.has(signal)) return true;
+    for (const record of members) {
+      if (caught.has(record) || !this.#table.isLive(record)) continue;
+      if (signal !== 'SIGQUIT' && this.#descendants(record).some((child) => caught.has(child)))
+        this.#waiting.set(record, signal);
+      else this.#table.end(record, signal);
+    }
+    return true;
+  }
+
+  /** A process left the table: the last one a parent waited for may be gone. */
+  retired(record: ProcessRecord): void {
+    this.#waiting.delete(record);
+    if (this.#waiting.size === 0) return;
+    // After the exit's own listeners.
+    queueMicrotask(() => {
+      for (const [parent, signal] of [...this.#waiting]) {
+        if (this.#descendants(parent).length > 1) continue;
+        this.#waiting.delete(parent);
+        this.#table.end(parent, signal);
+      }
+    });
+  }
+
+  /** `root` last, each process after its descendants. */
+  #descendants(root: ProcessRecord): ProcessRecord[] {
+    const all = [...this.#table.processes()];
+    const visit = (parent: ProcessRecord): ProcessRecord[] => [
+      ...all.filter((record) => record.treeParentPid === parent.pid).flatMap(visit),
+      parent,
+    ];
+    return visit(root);
+  }
+}
+
+function catches(record: ProcessRecord, signal: SignalName): boolean {
+  return signal !== 'SIGKILL' && record.catchSignal?.(signal) === true;
 }
 
 export function decodeSignal(value: unknown, owner: string): SignalName {
