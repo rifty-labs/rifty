@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../src/builtins/index.ts'; // transformed here: too long for the first hook on a busy machine
 
 const DIRECTORY_GLOBAL = '__RIFTY_ASSETS_URL';
 const FILE = fileURLToPath(new URL('../../src/typescript/generated/amaro.wasm', import.meta.url));
@@ -17,6 +18,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 type Loader = ReturnType<typeof import('../../src/module-loader/loader.ts')['createModuleLoader']>;
 let loader: Loader;
+let newProgram: () => Loader;
 let vfs: MemoryFsSync;
 let directory: string;
 const put = (bytes: Uint8Array) => writeFileSync(join(directory, 'amaro.wasm'), bytes);
@@ -34,7 +36,8 @@ beforeEach(async () => {
     '/app/b.mts': 'export const b: number = 3;',
     '/app/c.mjs': "import { b } from './b.mts'; export const c = b;",
   });
-  loader = createModuleLoader(vfs, { cwd: '/app' });
+  newProgram = () => createModuleLoader(vfs, { cwd: '/app' });
+  loader = newProgram();
 });
 afterEach(() => {
   delete (globalThis as Record<string, unknown>)[DIRECTORY_GLOBAL];
@@ -84,4 +87,33 @@ describe('amaro.wasm', () => {
       expect(strip('let a: number;')).toBe(native.stripTypeScriptTypes('let a: number;'));
     },
   );
+
+  // Node's process ends with its broken module; without cross-origin isolation programs share a realm.
+  it('a text the module breaks down on fails alone: the next program strips again', async () => {
+    put(readFileSync(FILE));
+    const deep = `let a: ${'['.repeat(20_000)}1${']'.repeat(20_000)};`;
+    vfs.writeFileSync('/app/deep.ts', deep);
+    expect(() => load('./deep.ts')).toThrow();
+    expect(load('./a.ts').a).toBe(2);
+  });
+
+  // Without cross-origin isolation programs share a realm and its `process`, not a loader.
+  it('every program gets the ExperimentalWarning of `stripTypeScriptTypes` once', async () => {
+    put(readFileSync(FILE));
+    const { publicNodeProcess } = await import('../../src/builtins/process-public.ts');
+    const warnings = vi.spyOn(publicNodeProcess() as typeof process, 'emitWarning');
+    warnings.mockImplementation(() => {});
+    for (const program of [loader, newProgram()]) {
+      const { stripTypeScriptTypes: strip } = program.require(
+        'node:module',
+        '/app/plain.js',
+      ) as typeof native;
+      warnings.mockClear();
+      strip('let a: 1');
+      strip('let a: 1');
+      expect(warnings).toHaveBeenCalledTimes(1);
+      expect(warnings).toHaveBeenCalledWith(expect.any(String), 'ExperimentalWarning');
+    }
+    warnings.mockRestore();
+  });
 });

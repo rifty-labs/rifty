@@ -19,6 +19,12 @@ export const typeScriptFiles: Readonly<Record<string, string>> = {
   'm/main.ts': "import { flag } from './cfg.ts'; const n: number = 1; console.log('m', flag, n);\n",
   'm/main.js': "import { flag } from './cfg.ts'; console.log('mjs', flag);\n",
   'lowered.ts': "enum Color { Red = 4 }\nconsole.log('lowered', Color.Red as number);\n",
+  'worker.ts': `import { Worker } from 'node:worker_threads';
+const worker: Worker = new Worker(new URL('./thread.ts', import.meta.url));
+worker.on('message', (value: unknown) => console.log('from the thread', value));
+`,
+  'thread.ts':
+    "import { parentPort } from 'node:worker_threads';\nconst n: number = 5;\nparentPort!.postMessage(n);\n",
   'next.config.ts': `import type { NextConfig } from 'next';
 import { flag } from './cfg.ts';
 const config: NextConfig = { reactStrictMode: flag };
@@ -42,6 +48,8 @@ export const typeScriptPrograms = [
   'm/main.js',
   'next.cjs',
 ] as const;
+/** Its thread is TypeScript too. No-COI refuses every `Worker` (ADR-0470). */
+export const typeScriptThread = 'worker.ts';
 
 /** Types in `-e`, `-p` and a stdin program, and Node's flags. */
 export const typeScriptLines = [
@@ -96,7 +104,11 @@ export function native(dir: string, [command, ...args]: readonly string[]): Nati
 export function nativeTypeScriptRuns(): ReadonlyMap<string, NativeRun> {
   const runs = new Map<string, NativeRun>();
   inNodeProject({ ...typeScriptFiles, ...typeScriptFailures }, (dir) => {
-    for (const name of [...typeScriptPrograms, ...Object.keys(typeScriptFailures)])
+    for (const name of [
+      ...typeScriptPrograms,
+      typeScriptThread,
+      ...Object.keys(typeScriptFailures),
+    ])
       runs.set(name, native(dir, [process.execPath, name]));
     for (const line of typeScriptLines) runs.set(line, native(dir, ['sh', '-c', line]));
   });

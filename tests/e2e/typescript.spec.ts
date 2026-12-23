@@ -13,6 +13,7 @@ import {
   typeScriptFiles,
   typeScriptLines,
   typeScriptPrograms,
+  typeScriptThread,
 } from '../fixtures/typescript-programs.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import {
@@ -62,14 +63,15 @@ test('node runs .ts files, an import and a require of one as Node 24; a refusal 
   await seed(page, testInfo, { ...typeScriptFiles, ...typeScriptFailures });
   expect(requests).toEqual([]);
   const expected = nativeTypeScriptRuns();
-  for (const name of typeScriptPrograms) {
+  for (const name of [...typeScriptPrograms, typeScriptThread]) {
     const node = expected.get(name);
     expect(node, name).toMatchObject({ status: 0 });
     const before = requests.length;
     const { text, code } = await shown(page, `node ${name}`);
     expect(dense(text), name).toContain(dense(node?.stdout as string));
     expect(code, name).toBe(0);
-    expect(requests.length, name).toBe(before + 1);
+    // A thread has a realm of its own.
+    expect(requests.length, name).toBe(before + (name === typeScriptThread ? 2 : 1));
   }
   for (const line of typeScriptLines) {
     const node = expected.get(line);

@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /** `node file.ts`: programs, workers and forks written in TypeScript, and what a refused one prints. */
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 19,
+  expectedPhysicalWorkers: 25,
   cwd: '/project',
   setup: {
     files: {
@@ -35,6 +35,22 @@ const c: ParityCase = {
         "import { Worker, isMainThread, parentPort } from 'node:worker_threads';\nif (isMainThread) {\n  const w: Worker = new Worker(new URL('./thread.ts', import.meta.url));\n  w.on('message', (m: unknown) => console.log('from worker', m));\n}\n",
       'project/thread.ts':
         "import { parentPort } from 'node:worker_threads';\nconst n: number = 5;\nparentPort!.postMessage(n);\n",
+      'project/worker.cts':
+        "const { Worker } = require('node:worker_threads') as any;\nnew Worker(__dirname + '/thread.ts').on('message', (m: number) => console.log('from cts worker', m));\n",
+      'project/hook.cjs':
+        "require.extensions['.ts'] = (m, f) => m._compile(require('node:fs').readFileSync(f, 'utf8').replace(/enum Color .*/, 'const Color = { Red: 7 };').replace(/: \\w+ =/g, ' ='), f);\n",
+      'project/m/cli.ts':
+        "#!/usr/bin/env node\nconst n: number = 3;\nexport {};\nconsole.log('cli', n);\n",
+      'project/linked.cts': 'exports.n = 1 as number;\n',
+      'project/leaf.js': 'exports.before = 1;\n',
+      'project/of-leaf.cjs': "module.exports = require('./leaf.js');\n",
+      // The names of a CommonJS file go with its `require.cache` entry.
+      'project/evict.cjs':
+        "import('./of-leaf.cjs').then(() => {\n  delete require.cache[require.resolve('./leaf.js')];\n  require('node:fs').writeFileSync(__dirname + '/leaf.js', 'exports.after = 2;');\n  return import('./leaf.js');\n}).then((m) => console.log('evicted', m.after, m.default.after));\n",
+      'project/rewrite.cjs':
+        "require('node:fs').writeFileSync(__dirname + '/linked.cts', 'exports.n = 2 as number;');\n",
+      'project/linked.mjs':
+        "import './rewrite.cjs';\nimport { n } from './linked.cts';\nconsole.log('linked', n);\n",
       'project/fork.cts':
         "const { fork } = require('node:child_process');\nif (process.send) process.send(7 as number);\nelse fork(__filename).on('message', (m: number) => console.log('from fork', m));\n",
     },
@@ -51,7 +67,9 @@ const run = (args) => new Promise((resolve) => {
 (async () => {
   const programs = [['plain.ts'], ['entry.ts'], ['req.cjs'], ['imp.mjs'], ['m/main.ts'], ['m/main.js'], ['a.mts'], ['a.cts'],
     ['args.ts', 'x', '--y'], ['api.ts'], ['enum.ts'], ['m/enum.ts'], ['bad.ts'], ['noext.mts'], ['throws.ts'], ['m/view.tsx'],
-    ['node_modules/p/index.ts'], ['worker.ts'], ['fork.cts']];
+    ['node_modules/p/index.ts'], ['worker.ts'], ['worker.cts'], ['fork.cts'],
+    ['-r', './hook.cjs', 'enum.ts'], ['-r', './hook.cjs', 'entry.ts'], ['m/cli.ts'], ['linked.mjs'],
+    ['evict.cjs']];
   for (const args of programs) {
     const [code, out, err] = await run(args);
     console.log(args.join(' '), code);

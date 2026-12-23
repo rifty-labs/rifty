@@ -4,8 +4,7 @@
  * partial overlap) × wrap/replacement × every pair of producer ranks — and every triple over a
  * shorter one, against an independent oracle: a sweep over offsets emitting, at each, the closers
  * ending there (innermost first), then the openers starting there (outermost first), then a
- * replacement's text or the source character. Where the oracle finds a conflict, a throw. Sources
- * and odd-numbered edits' texts hold newlines: the line map is checked with the body.
+ * replacement's text or the source character. Where the oracle finds a conflict, a throw.
  */
 import { describe, expect, it } from 'vitest';
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
@@ -27,26 +26,8 @@ function holds(a: Placed, b: Placed): boolean {
   return a.rank < b.rank || (a.rank === b.rank && a.seq < b.seq);
 }
 
-interface Rendered {
-  readonly body: string;
-  readonly lineMap: readonly number[];
-}
-
-/**
- * An output line's source line: after a source newline, the next source line; else its first
- * source character's (its own newline included); else `0`.
- */
-function lineMapOf(chars: readonly { readonly ch: string; readonly line: number }[]): number[] {
-  const map = [0];
-  for (const { ch, line } of chars) {
-    if (map[map.length - 1] === 0 && line > 0) map[map.length - 1] = line;
-    if (ch === '\n') map.push(line > 0 ? line + 1 : 0);
-  }
-  return map;
-}
-
 /** The oracle's rendering, or `undefined` where the edits conflict. */
-function oracle(source: string, placed: readonly Placed[]): Rendered | undefined {
+function oracle(source: string, placed: readonly Placed[]): string | undefined {
   for (const a of placed)
     for (const b of placed) {
       if (a === b) continue;
@@ -56,27 +37,23 @@ function oracle(source: string, placed: readonly Placed[]): Rendered | undefined
       if (!isWrap(x) && !isWrap(y) && x.start === y.start && x.end === y.end) return undefined;
     }
   const inner = (a: Placed, b: Placed) => (holds(a, b) ? 1 : holds(b, a) ? -1 : 0);
-  const chars: { ch: string; line: number }[] = [];
-  const generated = (text: string) => {
-    for (const ch of text) chars.push({ ch, line: 0 });
-  };
+  let body = '';
   for (let p = 0; p <= source.length; ) {
     const wraps = placed.filter((e) => isWrap(e.edit));
     for (const e of wraps.filter((e) => e.edit.end === p).sort(inner))
-      generated((e.edit as { close: string }).close);
+      body += (e.edit as { close: string }).close;
     for (const e of wraps.filter((e) => e.edit.start === p).sort((a, b) => inner(b, a)))
-      generated((e.edit as { open: string }).open);
+      body += (e.edit as { open: string }).open;
     const replacement = placed.find((e) => !isWrap(e.edit) && e.edit.start === p);
     if (replacement) {
-      generated((replacement.edit as { text: string }).text);
+      body += (replacement.edit as { text: string }).text;
       p = replacement.edit.end;
     } else {
-      if (p < source.length)
-        chars.push({ ch: source[p] as string, line: source.slice(0, p).split('\n').length });
+      body += source[p] ?? '';
       p++;
     }
   }
-  return { body: chars.map((c) => c.ch).join(''), lineMap: lineMapOf(chars) };
+  return body;
 }
 
 const RELATIONS = [
@@ -120,12 +97,11 @@ function edit(
 }
 
 /** applyEdits over `placed`: its rendering, or `undefined` when it throws its internal error. */
-function apply(source: string, placed: readonly Placed[]): Rendered | undefined {
+function apply(source: string, placed: readonly Placed[]): string | undefined {
   const producers: EsmEdit[][] = [[], [], []];
   for (const p of placed) producers[p.rank]?.push(p.edit);
   try {
-    const { body, lineMap } = applyEdits(source, producers);
-    return { body, lineMap };
+    return applyEdits(source, producers);
   } catch (error) {
     expect(String(error)).toMatch(/^Error: internal: ESM edit .* (overlaps|has an empty)/);
     return undefined;

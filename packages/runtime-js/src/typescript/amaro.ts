@@ -44,7 +44,18 @@ export function amaro(): TransformSync {
       () => ({ TextDecoder: HostTextDecoder, TextEncoder: HostTextEncoder }),
       wasmModule,
     );
-    return module.exports.transformSync;
+    const { transformSync: transform } = module.exports;
+    return (source, options) => {
+      try {
+        return transform(source, options);
+      } catch (thrown) {
+        // No refusal: the wasm broke down and stays broken. Node's process ends with it, a realm
+        // may run the next program.
+        if ((thrown as { code?: unknown } | undefined)?.code === undefined)
+          transformSync = undefined;
+        throw thrown;
+      }
+    };
   });
   return transformSync;
 }

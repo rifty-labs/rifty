@@ -18,6 +18,12 @@ const c: ParityCase = {
       'mixed.mjs': "import d, { n } from './mixed.ts'; export { d, n };\n",
       'no-default.ts': "export const q: number = 4;\nthrow new Error('body');\n",
       'no-default.mjs': "import d from './no-default.ts'; console.log('ran', d);\n",
+      'twice.ts': 'exports.t = 1 as number;\n',
+      'late.ts': 'export const l: number = 1;\n',
+      'com.ts': 'exports.c = 1 as number;\n',
+      'typed.ts': 'export type T = number;\nexports.n = 4 as T;\n',
+      'of-mixed.cjs': "module.exports = require('./mixed.ts');\n",
+      'of-typed.cjs': "module.exports = require('./typed.ts');\n",
       'm/package.json': '{ "type": "module" }',
       'm/a.ts': 'enum Color { Red = 7 }\nmodule.exports = Color.Red as number;\n',
       'm/b.ts': 'export const b: number = 2;\n',
@@ -72,8 +78,25 @@ for (const [text, format] of [
   console.log('mixed', JSON.stringify({ ...(await import('./mixed.mjs')) }));
   await import('./no-default.mjs').catch((e) => console.log('no default', e.name));
   delete require.extensions['.ts'];
+  // The names of a CommonJS file are read once: from its raw text by \`require\` in another's
+  // re-export, where \`export type\` hides them, or from the stripped one by its own \`import\`.
+  for (const id of ['./of-mixed.cjs', './of-typed.cjs', './typed.ts'])
+    console.log('names', id, Object.keys(await import(id)).join());
   delete require.cache[require.resolve('./b.ts')];
   show('hook gone', () => require('./b.ts'));
+  // A hook registered after the file was loaded: \`import\` takes the module \`require.cache\` has now.
+  show('before the hook', () => require('./twice.ts').t + require('./late.ts').l);
+  delete require.cache[require.resolve('./twice.ts')];
+  require.extensions['.ts'] = (module) => { module.exports = { t: 2 }; };
+  show('after it', () => require('./twice.ts').t);
+  await import('./twice.ts').then((m) => console.log('import after it', m.t, m.default === require('./twice.ts')));
+  // An ES module that \`require\` loaded before the hook stays the module both have.
+  show('late', () => require('./late.ts').l);
+  await import('./late.ts').then((m) => console.log('import late', m.l, m === require('./late.ts')));
+  // \`import\` compiles CommonJS TypeScript itself: neither the hook nor a replaced \`_compile\` sees it.
+  M.prototype._compile = function (code, name) { return real.call(this, 'exports.c = 3', name); };
+  await import('./com.ts').then((m) => console.log('import past hooks', m.c, require('./com.ts').c));
+  M.prototype._compile = real;
   console.log(JSON.stringify(seen));
 })();
 `,

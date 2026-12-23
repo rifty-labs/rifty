@@ -25,7 +25,6 @@ interface StackHookOwner {
   readonly install: () => void;
   readonly format: (error: object, trace: readonly unknown[]) => string;
   readonly read: () => unknown;
-  readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
 }
 
@@ -57,11 +56,6 @@ export function installRealmStackHook(): void {
 /** The hook as assigned (projection wrappers unwrapped). */
 export function readPrepareStackTrace(): unknown {
   return owner.read();
-}
-
-/** Assign the hook (`undefined` clears it) without removing the accessor. */
-export function writePrepareStackTrace(value: unknown): void {
-  owner.write(value);
 }
 
 /**
@@ -164,14 +158,6 @@ function createOwner(): StackHookOwner {
       for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
-    write(value) {
-      if (isAccessorInstalled()) {
-        assigned = value;
-        return;
-      }
-      if (value === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
-      else ErrorCtor.prepareStackTrace = value;
-    },
     installProjection() {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);
