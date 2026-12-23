@@ -432,6 +432,11 @@ describe('fs.watch watchers of one process share a poll', () => {
       expect(activeRefs()).toBe(1);
       b.close();
       expect(activeRefs()).toBe(0);
+      const late = new FSWatcher();
+      late._start({ take: () => [] }, 1000);
+      expect(activeRefs()).toBe(1);
+      late.close();
+      expect(activeRefs()).toBe(0);
       a.ref();
       expect(activeRefs()).toBe(1);
       a.close();

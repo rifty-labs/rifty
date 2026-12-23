@@ -20,7 +20,7 @@ import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { onTimerScopeDispose } from './timers.ts';
+import { onTimerScopeDispose, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -124,31 +124,31 @@ type ProcessTimers = Pick<
  * the watched files alone are read; one changed = everything reports then.
  */
 class WatchPoll {
-  private static readonly byProcess = new WeakMap<ProcessTimers, Map<number, WatchPoll>>();
+  private static readonly byProcess = new WeakMap<object, Map<number, WatchPoll>>();
 
   static join(watcher: FSWatcher, interval: number): WatchPoll {
-    // A same-realm child's own timers hold it alive and run its callbacks as its own.
-    const timers: ProcessTimers = sameRealmCallbacks()?.timers ?? (globalThis as never);
-    const polls = WatchPoll.byProcess.get(timers) ?? new Map<number, WatchPoll>();
-    WatchPoll.byProcess.set(timers, polls);
-    const poll = polls.get(interval) ?? new WatchPoll(timers, polls, interval);
+    const owner = timerOwner();
+    const polls = WatchPoll.byProcess.get(owner) ?? new Map<number, WatchPoll>();
+    WatchPoll.byProcess.set(owner, polls);
+    const poll = polls.get(interval) ?? new WatchPoll(polls, interval);
     polls.set(interval, poll);
     poll.watchers.add(watcher);
     poll.updateRef();
     return poll;
   }
 
+  /** A same-realm child's own hold it alive and run its callbacks as its own. */
+  private readonly timers: ProcessTimers = sameRealmCallbacks()?.timers ?? (globalThis as never);
   readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
   private readonly undelivered: { watcher: FSWatcher; report: WatchReport }[] = [];
   private halfway = false;
 
   private constructor(
-    private readonly timers: ProcessTimers,
     private readonly polls: Map<number, WatchPoll>,
     private readonly interval: number,
   ) {
-    this.timer = timers.setInterval(() => this.run(), interval / 2);
+    this.timer = this.timers.setInterval(() => this.run(), interval / 2);
   }
 
   private run(): void {
