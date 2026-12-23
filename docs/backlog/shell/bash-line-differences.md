@@ -50,6 +50,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   with `$*` joined; bash splits it as `$@`.
 - **`sh -c`: an empty quoted part beside split text** (`"$@"$x""`): dash may give one empty field more
   or less.
+- **`sh -c`: `${y-~${u:-1}b}c`** with `y` set: dash loses its place after `~$` and prints `b` for `c`.
 - **`${x:1?2:0}`**: the first `:` ends the offset, an error; bash counts `?`. `${x:(1?2:0)}` works.
 - **`for ((…)) { …; }`**, braces for `do … done`: a syntax error.
 - **`x=0; x=1 y=$((x += 1)) cmd`** leaves `x=0`; bash does for a program, for its own command `2`.
