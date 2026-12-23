@@ -245,8 +245,18 @@ function bind(server: Server, requested: number): void {
   const refuse = (): void =>
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
   if (requested !== 0 && isPortBound(requested)) return void deferTick(refuse);
-  // In Node the earlier `listen` has bound: its outcome comes first.
-  if (isPortClaimed(requested)) return void claimWon(requested).then(() => deferTick(refuse));
+  // In Node the earlier `listen` has bound: its outcome comes first, and whoever waits for the port
+  // hears it before an unheard refusal ends the process.
+  if (isPortClaimed(requested)) {
+    void claimWon(requested)
+      .then(refuse)
+      .catch((err) =>
+        loopTask(() => {
+          throw err;
+        }),
+      );
+    return;
+  }
   const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
   const open = (): void => {

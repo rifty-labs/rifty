@@ -58,10 +58,12 @@ export async function answerClient(
   const exchange: Client = {
     signal: client.signal,
     async run(dispatch, asked) {
-      const reply = dispatch(asked);
-      closed = connectionClosed.get(asked);
-      response = await reply;
-      return response;
+      try {
+        response = await dispatch(asked);
+        return response;
+      } finally {
+        closed = connectionClosed.get(asked);
+      }
     },
   };
   const left = (): void => client.abort();
