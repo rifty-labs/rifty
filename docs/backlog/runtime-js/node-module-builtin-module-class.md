@@ -63,7 +63,9 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    native assert); a `filename` behind a getter → Node reads it a path-dependent number of times
    (relative: the second read; `#` import: the third, `''` there → `MODULE_NOT_FOUND`); a patched
    `_resolveFilename` answering `42`/an object/a URL/`'node:fs'` → read as a path (`ENOENT`),
-   `undefined`/`null` → `TypeError` (`toString`); `M._cache.fs = {exports:'fake', loaded:true}` →
+   `undefined`/`null` → `TypeError` (`toString`); answering `/x/a.ts?namespace=1` under a replaced
+   `Module._extensions['.js']` → the hook gets that name, rifty reads the file first: `ENOENT`
+   (`require('tsx/cjs/api').require('./a.ts', __filename)`, tsx 4.23.16); `M._cache.fs = {exports:'fake', loaded:true}` →
    `module.require('fs')` is `'fake'` (a file `require` too); `options.conditions: new
    Set(['custom'])` → the `custom` export; `_compile` on a plain object, or on a module made before
    `Module.prototype` was replaced → `ERR_INVALID_ARG_TYPE` (`mod` must be a Module). Already loud

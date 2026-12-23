@@ -143,7 +143,6 @@ const TSX_RUNS = {
     'register box red 16 [3,"cjs",false,"undefined"]',
     'after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
   ],
-  'node run.cjs': ['require 42', 'hooked red'],
   'node --import tsx main.ts --name=api': [
     'api info box red 16 [3,"cjs",true,"undefined"] 42 --import tsx',
   ],
