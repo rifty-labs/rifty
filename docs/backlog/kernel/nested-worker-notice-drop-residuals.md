@@ -76,7 +76,7 @@ the realm's end (browser-unit `worker-end-at-process-exit.fault`, e2e-prod `work
 `exl.cjs`). Left: a Worker ended, or exiting by itself, shortly BEFORE the end begins (the shapes
 above: `terminate(); exit()`, an async child's `'close'` then `exit()`); compat process.md row «A
 nested Worker ended shortly before its process's end begins». Class kill: the topology option below
-(also `runtime-js/worker-threads-prompt-start-atomics-wait`), the user's decision.
+(done for `worker_threads`, below), the user's decision.
 
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.
@@ -104,6 +104,11 @@ parked on either tree in those runs. The live-child kill window remains.
 Ordinary async siblings, one finishes and the other kills a blocked child
 and exits while their parent stays alive: 0/12 retained on both trees,
 despite the first sibling parking in all 12 direct-child runs.
+
+2026-12-23 (ADR-0647): a `worker_threads` Worker is created and ended by the realm that serves its
+creator, so a terminal program and its threads hold none and the `terminate(); exit()` shape leaves
+0 Workers (`worker-thread-host.fault`). Left: async `spawn` children, nested in their guest parent, and
+the threads of such a child, nested there too.
 
 2026-12-16 (#825), rejected ring wake. Chromium 148, five runs each, real
 `SabRing.waitReply` blocked when the owner called `terminate()`. A following

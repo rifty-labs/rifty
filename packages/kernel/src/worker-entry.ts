@@ -157,6 +157,8 @@ export interface WorkerSpawnSpec {
    * guest realm whose loop relays every request (ADR-0631). Stamped where the ring is attached.
    */
   readonly relayed: boolean;
+  /** Set by the host of a thread (`hosted-worker.ts`): its control frames for this realm's children. */
+  readonly hostControl?: MessagePort;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -248,6 +250,7 @@ function publishProcessSpec(
     pid: spec.pid,
     ppid: spec.ppid,
     relayed: spec.relayed,
+    ...(spec.hostControl === undefined ? {} : { hostControl: spec.hostControl }),
     argv: spec.argv,
     env: spec.env,
     cwd: spec.cwd,

@@ -1,0 +1,50 @@
+# ADR 0647: A worker_threads Worker is created and served by the realm that serves its creator's ring
+
+Status: Accepted
+Date: 2026-12-23
+
+> TL;DR: `new Worker()` hands the thread's whole init up in the same call; the realm that answers the
+> creator's sync requests constructs the Web Worker, answers its sync requests and ends it.
+
+## Context
+
+The thread was a Web Worker nested in its creator. Chromium 148 neither starts a nested Worker nor
+delivers its first messages while the creator's thread is blocked, and the creator answered the
+thread's sync `fs`. So a creator in `Atomics.wait` (JS or wasm) was never woken: rows
+`worker-threads-wait-*`, `@tailwindcss/oxide` (emnapi thread pool) hung on any tree it scans in
+parallel. `execSync` children never had this: the realm that serves the ring starts them.
+
+Creating the nested Worker inside the constructor is not enough: it still starts only when the
+creator yields, and its `fs` still needs the creator.
+
+## Decision
+
+1. Host = the realm that serves the creator's ring: the Workbench owner for a terminal program, its
+   threads and theirs; the parent for a `spawn` child. A realm nobody serves keeps its own threads.
+2. The creator builds everything (ring, ports, bootstrap) and posts it as one frame with the
+   kernel's attestation on its own Worker channel, inside `new Worker()`. The host constructs the
+   Worker, serves its ring, relays its exit and error frames. Messages and stdio stay direct ports
+   between creator and thread; the `ProcessHandle` stays the creator's.
+3. The host settles what it is asked to trust: `pid`/`ppid` are the creator's (a thread is its
+   process), `relayed` (ADR-0631) is the host's.
+4. End: `terminate()` and a finished thread are one message creator → host. The creator's own end,
+   whatever its cause, ends its threads at the host with it, theirs included; a request that arrives
+   after that starts nothing. No termination notice crosses a guest realm (ADR-0548): a thread ended
+   in an `'exit'` listener is ended at once, not released to the realm's end.
+5. The host keeps an unpublished process record of the thread with a second control port into its
+   realm: the root signals, ends and hears the ports of processes the thread spawned.
+6. A host that cannot construct the Worker answers with its error: the thread ends with exit code 1
+   and the reason on its stderr, as when the Worker script fails to load.
+
+## Consequences
+
+- Cost, 30 alternated pairs against main (Chromium 148, dev server, load 80–90): constructor
+  0.3 → 1.0 ms; time to the first message not separable (median pair −28 ms, quartiles ±500 ms).
+- A thread's `fs` is answered by the owner directly, not relayed by a busy creator.
+- `spawn` children are still nested in their guest parent; a child whose parent is blocked starts its
+  threads when the parent yields, like the child itself. ADR-0548 still covers those children.
+- Chromium runs a busy realm up to ~2 s past `terminate()`, wherever it is nested
+  (`backlog/kernel/busy-thread-runs-after-terminate`).
+- no-COI: no `worker_threads` Workers, unchanged.
+- Kill condition: Chromium starts a nested Worker, and serves its messages, while its creator blocks.
+  Standalone repro: `docs/backlog/kernel/reference/nested-worker-start-blocked-parent.mjs`.

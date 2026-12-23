@@ -1582,6 +1582,11 @@
     "worker-threads-wait-on-starting-worker": "node",
     "worker-threads-wait-while-worker-reads": "node",
     "worker-threads-wait-while-worker-computes": "node",
+    "worker-threads-wait-through-nested-workers": "node",
+    "worker-threads-terminate-ends-nested-worker": "node",
+    "worker-threads-exit-while-workers-start": "node",
+    "worker-threads-exit-beside-spinning-worker": "node",
+    "worker-threads-child-of-a-thread": "node",
     "worker-threads-terminate-in-exit-listener-exit": "node",
     "worker-threads-terminate-in-exit-listener-natural": "node",
     "worker-threads-terminate-in-exit-listener-uncaught": {
@@ -1675,7 +1680,7 @@
     },
     "worker-data-transfer-list": "node",
     "worker-data-transfer-list-port": {
-      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (a creator blocked in Atomics.wait cannot start its Worker, and receiveMessageOnPort is absent; move the port with worker.postMessage(port, [port]))\"\n",
+      "stdout": "port listed NotImplementedError NotImplementedError  \"Not implemented: worker_threads.Worker.transferList.MessagePort (receiveMessageOnPort, which reads the answer on such a port after Atomics.wait, is absent; move the port with worker.postMessage(port, [port]))\"\n",
       "stderr": "",
       "exitCode": 0
     },

@@ -13,7 +13,7 @@
  */
 
 import { inheritedGuestMaxCpus, pageHeapSizeLimitForWorker } from '@riftydev/io';
-import { hostWorker, requestHostedWorker } from './hosted-worker.ts';
+import { type AdmitHostedThread, hostWorker, requestHostedWorker } from './hosted-worker.ts';
 import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
@@ -195,6 +195,7 @@ export function spawnWithWorkerInput(
     readonly directGuestChild?: boolean;
     /** A `worker_threads` thread: hosted by the realm that serves this one, where there is one. */
     readonly thread?: boolean;
+    readonly admitThread?: AdmitHostedThread;
   },
   from?: SyncRpcCallerContext,
   canResume?: () => boolean,
@@ -322,8 +323,8 @@ export function spawnWithWorkerInput(
   const onMessage = (ev: MessageEvent): void => {
     const asked = ev.data as { host?: HostWorkerRequest; attestation?: unknown } | null;
     if (asked?.host !== undefined && asked.attestation === expectedExitAttestation()) {
-      const thread = hostWorker(asked.host, () => hostedThreads.delete(thread));
-      hostedThreads.add(thread);
+      const admit = identity.admitThread;
+      hostWorker(asked.host, hostedThreads, { pid, ppid, relayed: !syncRequestRoot, admit });
       return;
     }
     const outputSeal = inspectOutputSeal();

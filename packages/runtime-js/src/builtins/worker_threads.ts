@@ -149,9 +149,7 @@ export class Worker extends EventEmitter {
     }
     // ADR-0446: held from here (after every synchronous validation) to the end.
     this.references = attachWorkerReferences(this);
-    // TODO(backlog: runtime-js/worker-threads-prompt-start-atomics-wait):
-    // synchronous allocation cannot close prompt-start while entry loading
-    // still needs parent-serviced remote FS.
+    // In this call: the creator may wait for the thread in `Atomics.wait` next (ADR-0647).
     if (this.kernelThread !== null && this.entry.kind === 'path') this.start();
     else deferTask(() => this.start(), this.ownerProcess);
   }

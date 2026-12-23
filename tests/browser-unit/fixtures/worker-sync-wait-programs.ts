@@ -1,13 +1,9 @@
 import type { NodeFileProgram } from './node-file-programs.ts';
 
-// A thread that synchronously waits on its own `worker_threads` Worker (sync-over-Worker pattern).
-// Node: the Worker runs on its own thread and wakes the waiter. rifty COI: the Worker realm is nested
-// in the waiting realm, which must run to start it and serves its sync fs — the waiter is never woken
-// (backlog runtime-js/worker-threads-prompt-start-atomics-wait). Both rifty pins are fixed by order,
-// not by the bound: row 1 waits in the task that constructs the Worker (its start is deferred to a
-// later task); rows 2–3 start their work only after the creator has entered the task that waits.
-// The guest's own bound keeps the rows finite. It binds Node's lines (Worker notifies ≈ 75 ms after
-// `new Worker`, Node 24, 2026-12-07) and a future `node` pin for rifty.
+// A thread that synchronously waits on its own `worker_threads` Worker (sync-over-Worker pattern):
+// the Worker runs on its own thread and wakes the waiter. Its realm must not need the waiting one
+// (ADR-0647): row 1 waits in the task that constructs the Worker; rows 2–3 start their work only after
+// the creator has entered the task that waits. The bound keeps a waiter nobody wakes finite.
 const WAIT_MS = 5_000;
 
 const WAKE = `const { parentPort } = require('node:worker_threads');

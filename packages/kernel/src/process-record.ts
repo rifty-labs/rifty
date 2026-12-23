@@ -6,6 +6,7 @@ import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type {
   ProcessHandle,
   ProcessListeningControl,
+  ProcessRoute,
   WorkerProcessHandle,
 } from './process-handle.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
@@ -43,6 +44,8 @@ export interface ProcessRecord {
   readonly parentToChild: EventEmitter;
   /** Handle for the parent side. Late-bound in {@link ProcessManager.spawn}. */
   handle: ProcessHandle | null;
+  /** A thread hosted for another realm, which has its handle (`hosted-worker.ts`). */
+  readonly route?: ProcessRoute;
   readonly abortController: AbortController;
   terminationRequested: boolean;
   terminate(signal: string, afterDescendants?: Promise<void>): boolean;

@@ -7,6 +7,7 @@
 import type { Readable, SignalName, Writable } from '@riftydev/io';
 import { retireEventEmitterListeners } from '@riftydev/io';
 import { createChildOutput } from './child-output.ts';
+import { admitHostedThread } from './hosted-worker.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
 import type {
@@ -76,6 +77,7 @@ export function startWorkerProcess(
         // drop the notice. A sync caller's creator hosts its child (ADR-0548).
         directGuestChild: published && federation !== null && !inherited,
         thread: !published,
+        admitThread: (...thread) => admitHostedThread(manager, record, ...thread),
       },
       inherited?.context,
       () => !record.terminationRequested,

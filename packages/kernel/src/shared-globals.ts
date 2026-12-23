@@ -102,6 +102,8 @@ export interface KernelProcessSpec {
    * it, work an unwinding realm still runs raced the parent's cut of its output.
    */
   readonly sealOutput?: () => void;
+  /** A hosted thread's second control lane: frames of the realm that serves its ring. */
+  readonly hostControl?: MessagePort;
   /** The realm that serves this one's ring constructs a Worker for it (`hosted-worker.ts`). */
   readonly hostWorker?: (request: HostWorkerRequest) => void;
 }

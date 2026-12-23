@@ -500,6 +500,7 @@ export class NodeProcess extends EventEmitter {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
+        if (spec.hostControl) this.#wireControl(spec.hostControl, true);
       } else {
         this.#publicIpc = true;
         const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
@@ -623,13 +624,11 @@ export class NodeProcess extends EventEmitter {
     };
   }
 
-  /** Control-only lane for a plain spawn: no public process.send/disconnect. */
-  #wireControl(port: MessagePort): void {
-    this.#ipcPort = port;
-    port.onmessage = (event: MessageEvent): void => {
-      const frame = this.#receiveControlFrame(event.data);
-      if (frame !== null) this.#receiveProcessControl(frame);
-    };
+  /** Control-only lane (a plain spawn's, or a thread's `host`): no public process.send/disconnect. */
+  #wireControl(port: MessagePort, host = false): void {
+    if (!host) this.#ipcPort = port;
+    port.onmessage = (event: MessageEvent): void =>
+      this.#receiveProcessControl(this.#receiveControlFrame(event.data));
     port.start();
   }
 
@@ -660,7 +659,8 @@ export class NodeProcess extends EventEmitter {
     return true;
   }
 
-  #receiveProcessControl(frame: IpcFrame): void {
+  #receiveProcessControl(frame: IpcFrame | null): void {
+    if (frame === null) return;
     if (frame.kind === 'ipc:tty-resize') this.#resizeTty(frame.cols, frame.rows);
     else if (frame.kind === 'control:kill-tree')
       this.#killDescendant(frame.pid, frame.signal, frame.cascade);

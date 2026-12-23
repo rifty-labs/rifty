@@ -51,6 +51,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
+| 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 
 ### runtime-js
 

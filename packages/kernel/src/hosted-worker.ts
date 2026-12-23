@@ -1,29 +1,42 @@
 /**
- * A `worker_threads` Worker hosted by the realm that serves its creator's ring: a nested Worker
- * neither starts nor gets a message while the realm that created it waits in `Atomics.wait`.
- * The creator builds the whole init (ring, ports, bootstrap) and hands it up over its own Worker
- * channel; the host constructs the Worker and serves the ring. Stdio and IPC stay direct.
+ * A `worker_threads` Worker constructed and served by the realm that serves its creator's ring
+ * (ADR-0647): one nested in its creator neither starts nor reads a file while the creator waits in
+ * `Atomics.wait`. The creator builds the whole init and hands it up in the constructing call; stdio
+ * and messages stay direct between the two.
  */
 
+import type { SignalName } from '@riftydev/io';
+import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
+import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import { kernelWorker } from './kernel-worker.ts';
+import type { IpcFrame } from './process-control-frame.ts';
+import type { ProcessRecord, WorkerProcessTable } from './process-record.ts';
 import { type HostWorkerRequest, readKernelProcessSpec } from './shared-globals.ts';
 import type { WorkerInitMessage } from './worker-entry.ts';
 import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
 import { workerOutputAttestation } from './worker-stdio-drain.ts';
 
+/** Host to creator: the Worker's own events. */
 type Relayed =
   | { readonly type: 'message'; readonly data: unknown }
   | {
       readonly type: 'error';
       readonly message: string;
-      readonly filename: string;
-      readonly lineno: number;
+      readonly filename?: string;
+      readonly lineno?: number;
     }
   | { readonly type: 'messageerror' };
 
-/** The creator's side: a Worker-shaped handle; `null` where no host serves this realm. */
+/** The host's process table takes the thread in; returns its removal. */
+export type AdmitHostedThread = (
+  context: SyncRpcCallerContext,
+  control: MessagePort,
+  end: () => void,
+) => () => void;
+
+/** The creator's side: a Worker-shaped handle; `null` where no realm above serves this one. */
 export function requestHostedWorker(): WorkerLike | null {
   const host = readKernelProcessSpec()?.hostWorker;
   if (host === undefined) return null;
@@ -40,6 +53,7 @@ export function requestHostedWorker(): WorkerLike | null {
     },
     terminate() {
       port1.postMessage('terminate');
+      port1.close();
     },
     addEventListener(type, listener) {
       const set = listeners.get(type) ?? new Set();
@@ -51,42 +65,123 @@ export function requestHostedWorker(): WorkerLike | null {
   };
 }
 
-/** The host's side, once per attested request. Returns the end of the Worker with its creator. */
-export function hostWorker(request: HostWorkerRequest, ended: () => void): () => void {
+/** What the host settles for a thread, whatever its creator's request says. */
+export interface HostedThreadPlace {
+  /** The creator's process: a thread is that process to the host's handlers. */
+  readonly pid: number;
+  readonly ppid: number;
+  readonly relayed: boolean;
+  readonly admit: AdmitHostedThread | undefined;
+}
+
+/**
+ * The host's side of one attested request. `siblings`: the ends of the threads that end with the
+ * creator; this one joins until its own.
+ */
+export function hostWorker(
+  request: HostWorkerRequest,
+  siblings: Set<() => void>,
+  place: HostedThreadPlace,
+): void {
   const { events } = request;
-  const { spec } = request.init as WorkerInitMessage;
-  const dispatcher = getKernelDispatcher();
-  const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
+  const relay = (frame: Relayed): void => events.postMessage(frame);
   const threads = new Set<() => void>();
-  const worker = makeKernelWorker(kernelWorker.url as string | URL);
-  let live = true;
+  const cleanups: (() => void)[] = [];
   const end = (): void => {
-    if (!live) return;
-    live = false;
+    if (!siblings.delete(end)) return;
     for (const thread of [...threads]) thread();
-    dispatcher.detach(ring);
-    worker.terminate();
-    ended();
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    events.close();
   };
-  dispatcher.attach(ring, { callerPid: spec.pid, canResume: () => live });
-  const attestation = workerOutputAttestation(spec.outputState);
-  worker.addEventListener('message', (ev) => {
-    const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest } | null;
-    if (frame?.attestation !== attestation) return;
-    if (frame.host !== undefined) {
-      const thread = hostWorker(frame.host, () => threads.delete(thread));
-      threads.add(thread);
-    } else events.postMessage({ type: 'message', data: frame } satisfies Relayed);
-  });
-  worker.addEventListener('error', (ev) => {
-    ev.preventDefault();
-    const { message, filename, lineno } = ev as unknown as ErrorEvent;
-    events.postMessage({ type: 'error', message, filename, lineno } satisfies Relayed);
-  });
-  worker.addEventListener('messageerror', () => {
-    events.postMessage({ type: 'messageerror' } satisfies Relayed);
-  });
+  siblings.add(end);
   events.onmessage = end;
-  worker.postMessage(request.init, request.transfer);
-  return end;
+  try {
+    const init = request.init as WorkerInitMessage;
+    const { pid, ppid, relayed, admit } = place;
+    const spec = { ...init.spec, pid, ppid, relayed };
+    const control = new MessageChannel();
+    const ring = SabRing.attach(spec.syncRing, spec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY);
+    const worker = makeKernelWorker(kernelWorker.url as string | URL);
+    cleanups.push(() => worker.terminate());
+    const dispatcher = getKernelDispatcher();
+    const context = dispatcher.attach(ring, {
+      callerPid: pid,
+      canResume: () => siblings.has(end),
+    });
+    cleanups.unshift(() => dispatcher.detach(ring));
+    if (admit !== undefined) cleanups.unshift(admit(context, control.port1, end));
+    cleanups.push(() => control.port1.close());
+    const attestation = workerOutputAttestation(spec.outputState);
+    worker.addEventListener('message', (ev) => {
+      const frame = ev.data as { attestation?: unknown; host?: HostWorkerRequest } | null;
+      // Guests share this channel: an unattested frame is theirs.
+      if (frame?.attestation !== attestation || !siblings.has(end)) return;
+      if (frame.host === undefined) relay({ type: 'message', data: frame });
+      else hostWorker(frame.host, threads, place);
+    });
+    worker.addEventListener('error', (ev) => {
+      ev.preventDefault();
+      const { message, filename, lineno } = ev as unknown as ErrorEvent;
+      relay({ type: 'error', message, filename, lineno });
+    });
+    worker.addEventListener('messageerror', () => relay({ type: 'messageerror' }));
+    worker.postMessage(
+      {
+        ...init,
+        spec: { ...spec, hostControl: control.port2 },
+      } satisfies WorkerInitMessage,
+      [...request.transfer, control.port2],
+    );
+  } catch (error) {
+    relay({ type: 'error', message: `worker_threads host: ${String(error)}` });
+  }
+}
+
+/** The thread in its host's table: how the root reaches the processes the thread's realm hosts. */
+export function admitHostedThread(
+  table: WorkerProcessTable,
+  creator: ProcessRecord,
+  ...[context, control, end]: Parameters<AdmitHostedThread>
+): () => void {
+  const post = (frame: IpcFrame): boolean => {
+    control.postMessage(frame);
+    return true;
+  };
+  const { pid, ppid, upstreamAuthority, command, cwd } = creator;
+  const record: ProcessRecord = {
+    pid,
+    ppid,
+    treeParentPid: pid,
+    published: false,
+    upstreamAuthority,
+    physicalRoute: context,
+    remoteListening: false,
+    command,
+    hostOwned: false,
+    cwd,
+    exitCode: null,
+    signalCode: null,
+    parentToChild: new EventEmitter(),
+    handle: null,
+    route: {
+      emit: (event, ...args) => creator.handle?.emit(event, ...args) ?? false,
+      controlKill: (target, signal, cascade) =>
+        post({ kind: 'control:kill-tree', pid: target, signal, cascade }),
+      controlSignal: (target, signal: SignalName) =>
+        post({ kind: 'control:signal', signal, pid: target }),
+    },
+    abortController: new AbortController(),
+    terminationRequested: false,
+    terminate() {
+      end();
+      return true;
+    },
+    fail: () => false,
+    peerFail: () => false,
+  };
+  table.admit(record);
+  return () => {
+    record.terminationRequested = true;
+    table.retire(record, [record.parentToChild]);
+  };
 }

@@ -233,6 +233,7 @@ describe('worker-entry setup transaction', () => {
       'awaitTermination',
       'cwd',
       'env',
+      'hostWorker',
       'pid',
       'ppid',
       'relayed',

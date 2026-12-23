@@ -1,0 +1,2 @@
+- `Atomics.wait` on a `worker_threads` Worker returns as in Node: the Worker starts, gets its first messages, reads files and starts Workers of its own while its creator waits. Before, the creator was never woken; `@tailwindcss/oxide` hung on any real source tree.
+- A Worker that an `'exit'` listener terminates stops at once.
