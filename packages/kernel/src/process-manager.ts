@@ -42,6 +42,7 @@ import {
   type ProcessFederationLease,
   type ProcessRecord,
   type WorkerProcessTable,
+  runsUnderWorker,
   throwCollectedErrors,
 } from './process-record.ts';
 import {
@@ -449,20 +450,16 @@ export class ProcessManager {
     return this.startWorker(command, spec, ppid, options);
   }
 
-  /**
-   * The terminal's size as `caller` has it, now and at each change, for the child it waits for:
-   * blocked on its ring, it cannot pass one on.
-   */
+  /** The size of the terminal `caller` has, now and at each change: blocked, it cannot pass it on. */
   watchCallerSize(
     caller: SyncRpcCallerContext,
     listener: (cols: number, rows: number) => void,
   ): () => void {
     const record = this.physicalRoutes.get(caller);
-    if (record === undefined) return () => {};
-    record.onResize = listener;
-    if (record.terminalSize) listener(...record.terminalSize);
+    if (record) record.onResize = listener;
+    if (record?.terminalSize) listener(...record.terminalSize);
     return () => {
-      record.onResize = undefined;
+      if (record) record.onResize = undefined;
     };
   }
 
@@ -490,6 +487,7 @@ export class ProcessManager {
       published: thread === undefined,
       hostOwned: options.hostOwned === true,
       federation,
+      ownChild: !runsUnderWorker(this.table, ppid),
     });
   }
 

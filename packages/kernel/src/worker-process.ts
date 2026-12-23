@@ -71,8 +71,9 @@ export function startWorkerProcess(
       {
         pid,
         ppid,
-        // Only a guest that created its own child can exit on its close and drop the notice (ADR-0548).
-        directGuestChild: published && federation !== null,
+        // Only a guest that created its own child can exit on its close and drop the notice. A sync
+        // caller's child is hosted by the realm that answers the caller (ADR-0548).
+        directGuestChild: published && federation !== null && launch.ownChild,
       },
       () => !record.terminationRequested,
     );
