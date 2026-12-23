@@ -152,6 +152,19 @@ export class ShmMirrorPublisher implements FsSync {
     this.#writer.update(entry, stat, kindOf(stat) === KIND_LINK ? view.readlinkSync(path) : '');
   }
 
+  /**
+   * Directory `entry` (at `dir`: a parent the store restamps on any write to a child) as the view
+   * now answers it; with `up` every published directory above it too, up to the root (a call that
+   * creates each missing ancestor: an entry the index held as a view's may now be the store's).
+   */
+  #refreshDirs(entry: number, dir: string, up: boolean): void {
+    const writer = this.#writer;
+    for (let at = entry, path = dir; ; at = writer.parent(at), path = dirnameNormalized(path)) {
+      this.#refresh(at, path);
+      if (!up || at === writer.root) return;
+    }
+  }
+
   /** Names of `path` below the root (`path` inside it). */
   #names(path: string): string[] {
     const root = this.#root as string;
@@ -189,8 +202,11 @@ export class ShmMirrorPublisher implements FsSync {
     return { entry, depth, prefix };
   }
 
-  /** Publish what the view now shows at `path` (`fresh`: its subtree too). */
-  #sync(path: string, fresh = false): void {
+  /**
+   * Publish what the view now shows at `path` (`fresh`: its subtree too; `up`: the call may have
+   * created any ancestor, so every published one is read again).
+   */
+  #sync(path: string, fresh = false, up = false): void {
     const root = this.#root as string;
     if (!within(root, path)) return;
     const writer = this.#writer;
@@ -201,20 +217,20 @@ export class ShmMirrorPublisher implements FsSync {
     if (depth === names.length) {
       if (stat !== null && !fresh && kindOf(stat) === writer.kind(entry)) {
         this.#refresh(entry, path, stat);
-        // A store may restamp the parent on any write to a child (MemoryFsSync does).
-        if (entry !== writer.root) this.#refresh(writer.parent(entry), dirnameNormalized(path));
+        if (entry !== writer.root)
+          this.#refreshDirs(writer.parent(entry), dirnameNormalized(path), up);
         return;
       }
       const parent = writer.parent(entry);
       writer.remove(entry);
       if (stat !== null) this.#insertTree(parent, path, stat);
-      this.#refresh(parent, dirnameNormalized(path));
+      this.#refreshDirs(parent, dirnameNormalized(path), up);
       return;
     }
     if (stat === null) return;
     if (writer.kind(entry) !== KIND_DIR) {
       // Published as a file or link on the way: what changed is that entry.
-      this.#sync(prefix, true);
+      this.#sync(prefix, true, up);
       return;
     }
     const top = join(prefix, names[depth] as string);
@@ -223,7 +239,7 @@ export class ShmMirrorPublisher implements FsSync {
     if (entry === writer.root && !view.readdirSync(root).some((e) => e.name === nameOf(top)))
       return;
     this.#insertTree(entry, top, top === path ? stat : undefined);
-    this.#refresh(entry, prefix);
+    this.#refreshDirs(entry, prefix, up);
   }
 
   /** One store call, then `publish` in one section; a call on the root or above starts over. */
@@ -260,10 +276,10 @@ export class ShmMirrorPublisher implements FsSync {
     }
   }
 
-  #touch<T>(apply: () => T, raw: string, fresh = false): T {
+  #touch<T>(apply: () => T, raw: string, fresh = false, up = false): T {
     const path = normalized(raw);
     if (path === null) return this.#after(apply, [], () => {});
-    return this.#after(apply, [path], () => this.#sync(path, fresh));
+    return this.#after(apply, [path], () => this.#sync(path, fresh, up));
   }
 
   existsSync(path: string): boolean {
@@ -304,7 +320,13 @@ export class ShmMirrorPublisher implements FsSync {
     return this.#touch(() => this.#inner.writeFileRangeSync(path, data, position), path);
   }
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
-    this.#touch(() => this.#inner.mkdirSync(path, options), path);
+    // Recursive: creates each missing ancestor.
+    this.#touch(
+      () => this.#inner.mkdirSync(path, options),
+      path,
+      false,
+      options.recursive === true,
+    );
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#touch(() => this.#inner.rmSync(path, options), path);
@@ -322,7 +344,13 @@ export class ShmMirrorPublisher implements FsSync {
     this.#touch(() => this.#inner.copyFileSync(src, dst), dst);
   }
   cpSync(src: string, dst: string, options?: { recursive?: boolean }): void {
-    this.#touch(() => this.#inner.cpSync(src, dst, options), dst, true);
+    // A directory copy creates `dst` as `mkdir -p` does (every store), each missing ancestor too.
+    this.#touch(
+      () => this.#inner.cpSync(src, dst, options),
+      dst,
+      true,
+      options?.recursive === true,
+    );
   }
   symlinkSync(target: string, path: string): void {
     this.#touch(() => this.#inner.symlinkSync(target, path), path);
@@ -335,7 +363,15 @@ export class ShmMirrorPublisher implements FsSync {
   renameSync(src: string, dst: string): void {
     const from = normalized(src);
     const to = normalized(dst);
-    const before = this.#on && from !== null ? lstatOrNull(this.#view as FsSync, from) : null;
+    // Only for the O(1) move: a view that refuses the path must not stop the rename itself.
+    let before: FsStat | null = null;
+    if (this.#on && from !== null && within(this.#root as string, from)) {
+      try {
+        before = lstatOrNull(this.#view as FsSync, from);
+      } catch {
+        before = null;
+      }
+    }
     this.#after(
       () => this.#inner.renameSync(src, dst),
       [from, to].filter((path): path is string => path !== null),
@@ -378,8 +414,8 @@ export class ShmMirrorPublisher implements FsSync {
     const oldParent = writer.parent(source.entry);
     writer.move(source.entry, target.entry, nameOf(to));
     this.#refresh(source.entry, to);
-    this.#refresh(oldParent, dirnameNormalized(from));
-    this.#refresh(target.entry, dirnameNormalized(to));
+    this.#refreshDirs(oldParent, dirnameNormalized(from), false);
+    this.#refreshDirs(target.entry, dirnameNormalized(to), false);
     return true;
   }
 }

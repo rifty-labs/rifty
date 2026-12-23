@@ -1,8 +1,8 @@
 /**
  * Owner side of the shared index (ADR-0628, layout in `layout.ts`): the only writer. Changes a
- * reader can reach happen inside a section (`VER` odd); building a table no reader holds yet and
- * retiring entries no reader can reach (a removed subtree below its unlinked top) happen outside.
- * Blocks are power-of-two words, reused per size; the buffer grows, never shrinks.
+ * reader can reach happen inside a section (`VER` odd); retiring entries no reader can reach (a
+ * removed subtree below its unlinked top) happens outside. Blocks are power-of-two words, reused
+ * per size; the buffer grows, never shrinks.
  */
 import type { FsStat } from '../stat-metadata.ts';
 import {
@@ -86,8 +86,9 @@ export class MirrorWriter {
     return Atomics.load(this.#view, ROOT);
   }
 
-  /** Open a section: readers that overlap it retry or ask the owner. */
+  /** Open a section: readers that overlap it retry or ask the owner. Never nested (`VER` would read even). */
   begin(): void {
+    if (this.#inSection) throw new Error('mirror section opened inside a section');
     Atomics.store(this.#view, VER, ++this.#ver);
     this.#inSection = true;
   }
@@ -209,20 +210,17 @@ export class MirrorWriter {
   }
 
   /**
-   * After a commit: a table past half full (tombs count) is rebuilt; removed subtrees are retired
-   * in slices off the call path (`schedule`), or now when an allocation would grow the buffer.
+   * After a commit: removed subtrees are retired in slices off the call path (`schedule`), or one
+   * slice now when an allocation would grow the buffer.
    */
   settle(schedule: (task: () => void) => void): void {
-    if (this.#pending.length > 0 && !this.#reclaimQueued) {
-      this.#reclaimQueued = true;
-      schedule(() => {
-        this.#reclaimQueued = false;
-        this.reclaim(RECLAIM_SLICE);
-        this.settle(schedule);
-      });
-    }
-    const cap = Atomics.load(this.#view, CAP);
-    if ((this.#live + this.#tombs) * 2 > cap) this.#rehash();
+    if (this.#pending.length === 0 || this.#reclaimQueued) return;
+    this.#reclaimQueued = true;
+    schedule(() => {
+      this.#reclaimQueued = false;
+      this.reclaim(RECLAIM_SLICE);
+      this.settle(schedule);
+    });
   }
 
   /** Retire up to `budget` removed entries (all with `Infinity`); returns how many remain queued. */
@@ -386,8 +384,9 @@ export class MirrorWriter {
   }
 
   /**
-   * A new table at 4 × live, built where no reader looks, switched to in one short section; the
-   * old one is free at once (a reader still probing it fails its version check).
+   * A new table at 4 × live, built by the insert that would pass ½ load, inside its section (or
+   * one of its own while the mirror is off); the old one is free at once (a reader still probing
+   * it fails its version check).
    */
   #rehash(): void {
     const view = this.#view;
@@ -445,6 +444,8 @@ export class MirrorWriter {
   #ensure(words: number): void {
     const need = words * 4;
     if (need <= this.buffer.byteLength) return;
+    // Checked before growing: a grow the call cannot use would leave the view behind the buffer.
+    if (need > this.buffer.maxByteLength) throw new MirrorFull('mirror reservation spent');
     let next = this.buffer.byteLength;
     while (next < need) next *= 2;
     try {
@@ -452,7 +453,6 @@ export class MirrorWriter {
     } catch (error) {
       throw new MirrorFull(String(error));
     }
-    if (need > this.buffer.byteLength) throw new MirrorFull('mirror reservation spent');
     // A fixed-length view: length-tracking ones are several times slower per access.
     this.#view = new Int32Array(this.buffer, 0, this.buffer.byteLength >> 2);
   }

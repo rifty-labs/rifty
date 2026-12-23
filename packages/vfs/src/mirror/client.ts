@@ -198,9 +198,21 @@ export class ShmMirrorClient {
     return JSON.parse(text) as FsStat;
   }
 
-  /** `path` is a `\0`-free string; `#walk` hands back what is not normalized. */
+  /**
+   * `path` is a well-formed, `\0`-free string; `#walk` hands back what is not normalized. A lone
+   * surrogate is the owner's: a binary request carries the path as UTF-8 (it arrives as U+FFFD).
+   */
   #plain(path: string): boolean {
-    return typeof path === 'string' && !path.includes('\0');
+    if (typeof path !== 'string') return false;
+    for (let i = 0; i < path.length; i++) {
+      const unit = path.charCodeAt(i);
+      if (unit === 0) return false;
+      if (unit < 0xd800 || unit > 0xdfff) continue;
+      const next = path.charCodeAt(i + 1);
+      if (unit > 0xdbff || !(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
+    }
+    return true;
   }
 
   #lookup<T>(
@@ -343,18 +355,38 @@ export const MIRRORED_CALLS = [
 
 /**
  * `inner` (the RPC view of the owner's store) with its metadata calls answered from the
- * owner's mirror in `buffer` when it can (ADR-0628). The client lives only in this closure.
+ * owner's mirror in `buffer` when it can (ADR-0628). Every other method and accessor of `inner`
+ * runs on `inner` itself (its `#private` state stays its own). The client lives only here.
  */
 export function mirrorReads<T extends FsSync>(inner: T, buffer: SharedArrayBuffer): T {
   const client = new ShmMirrorClient(buffer);
-  const view = Object.create(inner) as Record<string, unknown>;
+  const owner = inner as unknown as Record<PropertyKey, unknown>;
+  const view = Object.create(inner) as Record<PropertyKey, unknown>;
   for (const call of MIRRORED_CALLS) {
-    const local = client[call].bind(client) as (path: string) => unknown;
-    const owner = inner[call].bind(inner) as (path: string) => unknown;
-    view[call] = (path: string) => {
-      const answer = local(path);
-      return answer === undefined ? owner(path) : answer;
+    const answer = (path: string) => {
+      const local = client[call](path);
+      return local === undefined ? inner[call](path) : local;
     };
+    Object.defineProperty(view, call, { value: answer });
+  }
+  for (let at: object | null = inner; at !== null && at !== Object.prototype; ) {
+    for (const key of Reflect.ownKeys(at)) {
+      if (key === 'constructor' || Object.hasOwn(view, key)) continue;
+      const member = Object.getOwnPropertyDescriptor(at, key) as PropertyDescriptor;
+      if (typeof member.value === 'function') {
+        const call = (...args: unknown[]) =>
+          (owner[key] as (...args: unknown[]) => unknown).apply(inner, args);
+        Object.defineProperty(view, key, { value: call });
+      } else if (member.get !== undefined || member.set !== undefined) {
+        Object.defineProperty(view, key, {
+          get: () => owner[key],
+          set: (value: unknown) => {
+            owner[key] = value;
+          },
+        });
+      }
+    }
+    at = Object.getPrototypeOf(at) as object | null;
   }
   return view as T;
 }

@@ -6,7 +6,7 @@
  * Header: `VER` even = stable, odd = the writer is inside a call; `STATE` 1 = answer locally;
  * `ROOT` = the mirrored root's entry, its path a text at `ROOT_PATH`/`ROOT_PATH_LEN` (code units);
  * `TABLE`/`CAP` = hash table of `CAP` slots `[hash, entry]` (entry 0 = empty, `TOMB` = removed),
- * keyed by (parent entry, UTF-8 name), linear probing.
+ * keyed by (parent entry, name as UTF-16 code units), linear probing.
  *
  * Entry: kind, parent, first child / next / previous sibling (a directory's children, unordered),
  * name and link target (UTF-16 code units, two per word: no encoder on either side), `lstat` as a JSON template (numbers cut out, the RPC's own encoding)
@@ -64,17 +64,24 @@ export interface GrowableSharedArrayBuffer extends SharedArrayBuffer {
   grow(byteLength: number): void;
 }
 
-const Growable = SharedArrayBuffer as unknown as new (
+type Growable = new (
   byteLength: number,
   options: { maxByteLength: number },
 ) => GrowableSharedArrayBuffer;
 
+/** Looked up per call: a realm without shared memory (no-COI) loads this module too. */
 export function growableBuffer(bytes: number, max: number): GrowableSharedArrayBuffer {
-  return new Growable(bytes, { maxByteLength: max });
+  const Ctor = (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer as Growable;
+  return new Ctor(bytes, { maxByteLength: max });
 }
 
-/** Growable shared memory, as the mirror needs it (feature detection, no throw). */
+/**
+ * The host has growable shared memory (feature detection, no throw): no `SharedArrayBuffer`, or a
+ * fixed-length one (a constructor that ignores `maxByteLength`) → false, no mirror.
+ */
 export function mirrorSupported(): boolean {
+  if (typeof (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer !== 'function')
+    return false;
   try {
     const probe = growableBuffer(4, 8);
     return typeof probe.grow === 'function' && probe.growable === true;

@@ -12,9 +12,10 @@ import { OpfsFsSync } from '../opfs-sync.ts';
 import { normalizePath } from '../path.ts';
 import { MemoryFsSync } from '../sync-mirror.ts';
 import type { VfsDirent } from '../types.ts';
-import { ShmMirrorClient } from './client.ts';
+import { ShmMirrorClient, mirrorReads } from './client.ts';
 import { METADATA, mirrored } from './fixtures/mirrored.ts';
-import { VER } from './layout.ts';
+import { overlay } from './fixtures/overlay.ts';
+import { CAP, STATE, VER } from './layout.ts';
 import { ShmMirrorPublisher } from './publisher.ts';
 
 function stubRoot(): FileSystemDirectoryHandle {
@@ -67,6 +68,55 @@ const PROBES = [
 ];
 const TARGETS = ['a', '/r/a', 'l', '../f', 'ghost', '/r/a/b', '.', '/'];
 
+/** An image beneath the store at `G` (the npm image's shape): `u`, `u/b`, `u/m` are its until written. */
+const G = `${ROOT}/g`;
+const IMAGE_PARENTS = [G, `${G}/u`, `${G}/u/b`, `${G}/u/m`];
+const IMAGE_ROOTS = [`${G}/u/b/npm`, `${G}/u/m/npm`];
+const OVER = [
+  `${G}/t`,
+  `${G}/u/t`,
+  `${G}/u/b/t`,
+  `${G}/u/b/t/f`,
+  `${G}/u/m/x`,
+  `${G}/u/m/x/f`,
+  `${G}/u/b/npm`,
+  `${ROOT}/a`,
+  `${ROOT}/a/f`,
+];
+const OVER_PROBES = [
+  ROOT,
+  ...IMAGE_PARENTS,
+  `${G}/u/m/npm/p`,
+  ...OVER,
+  ...[...IMAGE_PARENTS, ...OVER].flatMap((dir) => ['f', 't', 'x', 'npm'].map((n) => `${dir}/${n}`)),
+];
+
+/** Every path the view lists under `dir`, `dir` first. */
+function tree(fs: FsSync, dir: string, out: string[] = []): string[] {
+  out.push(dir);
+  let entries: readonly VfsDirent[] = [];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory) tree(fs, path, out);
+    else out.push(path);
+  }
+  return out;
+}
+
+function image(): FsSync {
+  const fs = new MemoryFsSync();
+  fs.mkdirSync(`${G}/u/b`, { recursive: true });
+  fs.mkdirSync(`${G}/u/m/npm`, { recursive: true });
+  fs.writeFileSync(`${G}/u/b/npm`, new Uint8Array(3));
+  fs.writeFileSync(`${G}/u/m/npm/p`, new Uint8Array(2));
+  return fs;
+}
+
 /** The client hands a call back only off its normalized root (non-normalized paths, outside). */
 function strayDeclines(declined: readonly string[]): string[] {
   return declined.filter((call) => {
@@ -83,8 +133,8 @@ function random(seed: number): (n: number) => number {
   };
 }
 
-function step(fs: FsSync, pick: (n: number) => number): void {
-  const path = () => DEEP[pick(DEEP.length)] as string;
+function step(fs: FsSync, pick: (n: number) => number, paths: readonly string[] = DEEP): void {
+  const path = () => paths[pick(paths.length)] as string;
   const bytes = new TextEncoder().encode('x'.repeat(pick(5)));
   const ops: Array<() => void> = [
     () => fs.mkdirSync(path(), { recursive: pick(2) === 0 }),
@@ -106,9 +156,9 @@ function step(fs: FsSync, pick: (n: number) => number): void {
   }
 }
 
-function compare(guest: FsSync, owner: FsSync): void {
+function compare(guest: FsSync, owner: FsSync, probes: readonly string[] = PROBES): void {
   for (const call of METADATA) {
-    for (const path of PROBES) {
+    for (const path of probes) {
       const read = (fs: FsSync) => () => (fs[call] as (path: string) => unknown)(path);
       expect(outcome(read(guest)), `${call} ${JSON.stringify(path)}`).toEqual(outcome(read(owner)));
     }
@@ -146,7 +196,51 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
     60_000,
   );
 
-  it('answers inside its root only; a buffer that cannot hold the tree hands every call back', () => {
+  it.each([1, 2, 3, 4, 5])(
+    'answers as a view that shows an image beneath the store, seed %i',
+    (seed) => {
+      const store = make();
+      store.mkdirSync(G, { recursive: true });
+      const schedule = seed % 2 ? (task: () => void) => task() : () => {};
+      const { fs, view, declined } = mirrored(
+        store,
+        ROOT,
+        { initialBytes: 4096, schedule },
+        (publisher) => overlay(publisher, image(), IMAGE_PARENTS, IMAGE_ROOTS),
+      );
+      const pick = random(seed);
+      const guestView = new LinkResolvingFsSync(fs);
+      const ownerView = new LinkResolvingFsSync(view);
+      for (let i = 0; i < 120; i++) {
+        step(pick(3) === 0 ? fs : guestView, pick, OVER);
+        // The whole tree after each call, and the probes around it.
+        const probes = [...new Set([...tree(view, ROOT), ...OVER_PROBES])];
+        compare(fs, view, probes);
+        compare(guestView, ownerView, probes);
+      }
+      if (_name === 'MemoryFsSync') expect(strayDeclines(declined)).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('a write that turns image directories into store ones republishes every ancestor', () => {
+    const store = make();
+    store.mkdirSync(G, { recursive: true });
+    const { fs, view, client } = mirrored(store, ROOT, {}, (publisher) =>
+      overlay(publisher, image(), IMAGE_PARENTS, IMAGE_ROOTS),
+    );
+    const before = client.lstatSync(`${G}/u`)?.metadata?.ino;
+    expect(before).toBe(view.lstatSync(`${G}/u`).metadata?.ino);
+    fs.writeFileSync(`${G}/u/b/tool`, new Uint8Array(1));
+    expect(view.lstatSync(`${G}/u`).metadata?.ino).not.toBe(before);
+    for (const path of [ROOT, G, `${G}/u`, `${G}/u/b`, `${G}/u/b/tool`, `${G}/u/m`]) {
+      expect(client.lstatSync(path), path).toEqual(
+        JSON.parse(JSON.stringify(view.lstatSync(path))),
+      );
+    }
+  });
+
+  it('answers inside its root only', () => {
     const store = make();
     store.mkdirSync('/p/q', { recursive: true });
     store.writeFileSync('/p/q/f', new Uint8Array(3));
@@ -155,13 +249,31 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
     expect(inside.client.lstatSync('/p/q/f')?.size).toBe(3);
     expect(inside.client.lstatSync('/other')).toBeUndefined();
     expect(inside.client.readdirSync('/')).toBeUndefined();
-    const small = mirrored(store, '/', { initialBytes: 4096, maxBytes: 4096 });
-    for (let i = 0; i < 40; i++)
-      store.writeFileSync(`/p/q/${'n'.repeat(60)}${i}`, new Uint8Array(1));
-    small.publisher.resync();
-    expect(small.client.existsSync('/p')).toBeUndefined();
-    small.fs.mkdirSync('/p/r', {});
-    expect(small.fs.existsSync('/p/r')).toBe(true);
+  });
+
+  it('a tree that outgrows the buffer hands every call back, and comes back once it fits', () => {
+    const store = make();
+    store.mkdirSync('/p/q', { recursive: true });
+    const { fs, publisher, client } = mirrored(store, '/', {
+      initialBytes: 16384,
+      maxBytes: 32768,
+    });
+    const state = () => Atomics.load(new Int32Array(publisher.buffer, 0, 8), STATE);
+    const name = (i: number) => `${'n'.repeat(60)}${i}`;
+    expect(client.existsSync('/p/q')).toBe(true);
+    let n = 0;
+    while (state() === 1) fs.writeFileSync(`/p/q/${name(n++)}`, new Uint8Array(1));
+    expect(publisher.buffer.byteLength).toBe(32768);
+    expect(client.existsSync('/p/q')).toBeUndefined();
+    fs.mkdirSync('/p/r', {});
+    expect(fs.existsSync('/p/r')).toBe(true);
+    // Back on at the next resync of a tree that fits, in the buffer it grew to.
+    fs.rmSync('/p/q', { recursive: true });
+    publisher.resync();
+    expect(state()).toBe(1);
+    for (let i = 0; i < n - 1; i++) fs.writeFileSync(`/p/r/${name(i)}`, new Uint8Array(1));
+    expect(state()).toBe(1);
+    expect(client.lstatSync(`/p/r/${name(n - 2)}`)?.size).toBe(1);
   });
 
   it('grows the buffer, rebuilds the table and reuses removed blocks, answering as the store', () => {
@@ -169,22 +281,51 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
       const store = make();
       store.mkdirSync(`${ROOT}/a`, { recursive: true });
       const { fs, publisher, declined } = mirrored(store, ROOT, { initialBytes: 4096, schedule });
+      const cap = () => Atomics.load(new Int32Array(publisher.buffer, 0, 8), CAP);
+      const first = cap();
       const pick = random(7);
-      for (let i = 0; i < 600; i++) {
+      const dirs = [0, 1, 2, 3, 4, 5].map((d) => `${ROOT}/a/d${d}`);
+      const probes = [
+        ...PROBES,
+        ...dirs,
+        ...dirs.flatMap((dir) => [0, 1, 199].map((f) => `${dir}/f${f}`)),
+      ];
+      for (let i = 0; i < 1500; i++) {
         fs.mkdirSync(`${ROOT}/a/d${pick(6)}`, { recursive: true });
         try {
-          fs.writeFileSync(`${ROOT}/a/d${pick(6)}/f${pick(40)}`, new Uint8Array(pick(9)));
+          fs.writeFileSync(`${ROOT}/a/d${pick(6)}/f${pick(200)}`, new Uint8Array(pick(9)));
         } catch {
           // Its directory was removed: a failed call publishes too.
         }
-        if (pick(20) === 0) fs.rmSync(`${ROOT}/a/d${pick(6)}`, { recursive: true, force: true });
-        if (i % 50 === 0) compare(fs, publisher);
+        if (pick(60) === 0) fs.rmSync(`${ROOT}/a/d${pick(6)}`, { recursive: true, force: true });
+        if (i % 100 === 0) compare(fs, publisher, probes);
       }
-      compare(fs, publisher);
+      compare(fs, publisher, probes);
       expect(publisher.buffer.byteLength).toBeGreaterThan(4096);
+      expect(cap()).toBeGreaterThan(first);
       expect(strayDeclines(declined)).toEqual([]);
     }
   }, 60_000);
+
+  it('a removed subtree gives its blocks to the next one: install, rm -rf, reinstall, no growth', () => {
+    const store = make();
+    store.mkdirSync(ROOT, { recursive: true });
+    // Retirement on the macrotask, run before the next call.
+    const { fs, publisher } = mirrored(store, ROOT, { initialBytes: 4096, schedule: (t) => t() });
+    const sizes: number[] = [];
+    for (let round = 0; round < 8; round++) {
+      for (let d = 0; d < 8; d++) {
+        fs.mkdirSync(`${ROOT}/m/p${d}`, { recursive: true });
+        for (let f = 0; f < 40; f++)
+          fs.writeFileSync(`${ROOT}/m/p${d}/file-${f}.js`, new Uint8Array(1));
+      }
+      sizes.push(publisher.usage.bytes);
+      fs.rmSync(`${ROOT}/m`, { recursive: true });
+    }
+    // The first reinstall rebuilds the table once (tombs count); every later one fits in the
+    // blocks the last one left (without reuse each round adds its ~330 entries' blocks).
+    expect(sizes.slice(1)).toEqual(sizes.slice(1).map(() => sizes[1]));
+  });
 
   it("lists a directory in the store's order, whatever the names", () => {
     const store = make();
@@ -346,4 +487,127 @@ describe('one reader racing the owner inside a single call', () => {
     interleave(publisher.buffer, VER, () => publisher.rmSync(`${ROOT}/d/f`, {}));
     expect(outcome(() => client.statSyncOrNull(`${ROOT}/d/f`))).not.toHaveProperty('code');
   });
+});
+
+describe('hosts without growable shared memory', () => {
+  const saved = globalThis.SharedArrayBuffer;
+  afterEach(() => {
+    (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer = saved;
+    vi.resetModules();
+  });
+
+  it('no SharedArrayBuffer (no-COI): the internal entry loads, no mirror, no throw', async () => {
+    // biome-ignore lint/performance/noDelete: absent, not undefined: a bare read must throw as on such a host.
+    delete (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer;
+    vi.resetModules();
+    const internal = await import('../internal/index.ts');
+    expect(internal.mirrorSupported()).toBe(false);
+  });
+
+  it('a fixed-length SharedArrayBuffer (maxByteLength ignored): no mirror, no throw', async () => {
+    (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer = function Fixed(
+      bytes: number,
+    ) {
+      return new saved(bytes);
+    };
+    vi.resetModules();
+    const internal = await import('../internal/index.ts');
+    expect(internal.mirrorSupported()).toBe(false);
+  });
+
+  it('this host has it', async () => {
+    const internal = await import('../internal/index.ts');
+    expect(internal.mirrorSupported()).toBe(true);
+  });
+});
+
+it('every call the mirror does not answer runs on the inner store itself (its #private state)', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(ROOT, {});
+  const publisher = new ShmMirrorPublisher(store);
+  publisher.cover(ROOT, publisher);
+  for (const inner of [publisher, store]) {
+    const fs = mirrorReads<FsSync>(inner, publisher.buffer);
+    fs.writeFileSync(`${ROOT}/f`, new Uint8Array([7]));
+    expect([...fs.readFileBytesSync(`${ROOT}/f`)]).toEqual([7]);
+    expect(fs.lstatSync(`${ROOT}/f`).size).toBe(1);
+    expect(fs).toBeInstanceOf(inner.constructor);
+  }
+});
+
+it('a path that is not well-formed UTF-16 is the owner’s, for every call; a pair stays local', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  // What a binary request makes of a lone surrogate (UTF-8): U+FFFD.
+  store.writeFileSync(`${ROOT}/d/\uFFFD`, new Uint8Array(1));
+  store.writeFileSync(`${ROOT}/d/\u{1F600}`, new Uint8Array(2));
+  const { client } = mirrored(store, ROOT);
+  for (const path of [`${ROOT}/d/\uD800`, `${ROOT}/d/\uDC00x`, `${ROOT}/d/a\uD83D`]) {
+    for (const call of METADATA) expect(client[call](path), `${call} ${path}`).toBeUndefined();
+  }
+  expect(client.lstatSync(`${ROOT}/d/\u{1F600}`)?.size).toBe(2);
+});
+
+it('a view that refuses the source path does not stop the rename', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  store.writeFileSync('/out\0a', new Uint8Array(1));
+  const publisher = new ShmMirrorPublisher(store);
+  // As the Workbench project view: a path with NUL is a TypeError there, the store takes it.
+  const refuse = (path: string) => {
+    if (path.includes('\0')) throw new TypeError('VFS path must be an absolute POSIX path');
+  };
+  const view = {
+    lstatSync(path: string) {
+      refuse(path);
+      return publisher.lstatSync(path);
+    },
+    readdirSync: (path: string) => publisher.readdirSync(path),
+    readlinkSync(path: string) {
+      refuse(path);
+      return publisher.readlinkSync(path);
+    },
+  } as unknown as FsSync;
+  publisher.cover(ROOT, view);
+  const client = new ShmMirrorClient(publisher.buffer);
+  // From outside the root: the view is not asked; the mirror stays on.
+  publisher.renameSync('/out\0a', `${ROOT}/d/a`);
+  expect(store.existsSync(`${ROOT}/d/a`)).toBe(true);
+  expect(client.existsSync(`${ROOT}/d/a`)).toBe(true);
+  // Inside it: a name the view cannot follow turns the mirror off; the rename still happens.
+  publisher.writeFileSync(`${ROOT}/d/in\0b`, new Uint8Array(1));
+  publisher.renameSync(`${ROOT}/d/in\0b`, `${ROOT}/d/b`);
+  expect(store.existsSync(`${ROOT}/d/b`)).toBe(true);
+  expect(client.existsSync(`${ROOT}/d/b`)).toBeUndefined();
+});
+
+it('a view that writes while it is read back turns the mirror off, never shows a half section', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  const publisher = new ShmMirrorPublisher(store);
+  const header = () => new Int32Array(publisher.buffer, 0, 8);
+  const seen: number[] = [];
+  let armed = false;
+  const view = {
+    lstatSync(path: string) {
+      if (armed && path === `${ROOT}/d/x`) {
+        armed = false;
+        try {
+          publisher.mkdirSync(`${ROOT}/d/private`, { recursive: true });
+        } finally {
+          seen.push(Atomics.load(header(), VER));
+        }
+      }
+      return publisher.lstatSync(path);
+    },
+    readdirSync: (path: string) => publisher.readdirSync(path),
+    readlinkSync: (path: string) => publisher.readlinkSync(path),
+  } as unknown as FsSync;
+  publisher.cover(ROOT, view);
+  armed = true;
+  publisher.writeFileSync(`${ROOT}/d/x`, new Uint8Array(1));
+  expect(seen).toHaveLength(1);
+  expect((seen[0] as number) % 2).toBe(1);
+  expect(Atomics.load(header(), STATE)).toBe(0);
+  expect(store.existsSync(`${ROOT}/d/x`)).toBe(true);
 });
