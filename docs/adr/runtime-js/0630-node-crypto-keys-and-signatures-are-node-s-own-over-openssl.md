@@ -90,5 +90,5 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
 
 ## Corrections
 
-- 2026-12-23 — §5 `__RIFTY_NODE_CRYPTO_WASM_URL`: replaced before any release by `__RIFTY_ASSETS_URL`, the
+- 2026-12-23 — §5 `__RIFTY_NODE_CRYPTO_WASM_URL`: replaced by `__RIFTY_ASSETS_URL`, the
   directory of every file read on first use; the reader and its failure text are shared (ADR-0640).

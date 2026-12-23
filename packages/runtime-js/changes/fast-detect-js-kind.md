@@ -1,1 +1,0 @@
-- Speed up ambiguous `.js` detection by compiling the CommonJS wrapper without executing it. Keep the Acorn fallback for hosts that disable string compilation (Fixes #886).

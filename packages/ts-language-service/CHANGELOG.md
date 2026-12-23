@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Workspace TypeScript resolution tests load the module graph during collection. The first test still resolves the installed compiler in a fresh memory filesystem.
+- Symbolic links (ADR-0596): the TS host follows links — `realpath` returns the real path (a pnpm `node_modules` layout resolves a package's sibling dependencies, as tsc), `getDirectories` and tsconfig `include` walks list a directory link (a broken one skipped, a loop walked once), `fileExists`/`directoryExists` follow; `createTsLanguageService` and `createRpcFsSync` view a raw store through its links.
+- `createRpcFsSync(call, callBinary, guestMounts?)`: a link under the given guest mounts is read in the guest namespace and mapped back (ADR-0596 §2); the worker takes them from `RIFTY_GUEST_MOUNTS`.
+- `RIFTY_GUEST_MOUNTS` entries take `reserved` names (a project's `.rifty`): a link into one is absent.
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
 - `dist/THIRD_PARTY_NOTICES.md` carries TypeScript 5.9.3's `LICENSE.txt` and `ThirdPartyNoticeText.txt` for the vendored lib files; was the short per-file header only.
 - Browser lib.d.ts resources use host fetch, preserving configured relative asset URLs after Node Fetch installs (ADR-0541).
 

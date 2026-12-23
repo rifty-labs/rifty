@@ -1,1 +1,1 @@
-- The no-COI SDK starts with 35 KB (gzipped) less: `zlib.wasm` is read by a program's first compression. Serve it with `node-crypto.wasm`; README names the one step for the Vite 5 and 7 dev servers.
+- The no-COI SDK starts with 35 KB (gzipped) less: `zlib.wasm` is read by a program's first compression. Serve it with `node-crypto.wasm`; README names the one step for the Vite 5 and 7 dev servers. Behaviour change: `globalThis.__RIFTY_ASSETS_URL`, the directory of both files, replaces `__RIFTY_NODE_CRYPTO_WASM_URL`.

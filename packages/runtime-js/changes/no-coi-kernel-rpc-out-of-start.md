@@ -1,1 +1,0 @@
-- The no-COI child transport takes the handler table and codecs from `@riftydev/kernel/internal/rpc`, not the kernel root and `./internal`: what boots a no-COI owner no longer imports `ProcessManager` or Worker stdio (ADR-0620). Child processes, stdio and sync RPC unchanged.

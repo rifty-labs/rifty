@@ -1,1 +1,0 @@
-- Use Node Duplex streams for HTTP, WebSocket and framed sockets. Preserve paused frames and synchronous replies, report closed writes and support piping into client requests.

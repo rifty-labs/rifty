@@ -1,1 +1,0 @@
-- A tarball download failure names the tarball: `Failed to fetch tarball <url>: <status>` (was `Failed to fetch tarball: <status>`), as npm's E404 names the URL; the packument error already named its package.

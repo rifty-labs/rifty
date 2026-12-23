@@ -1,1 +1,0 @@
-- Add `nodeBuiltinExports`: per builtin, the names Node v24.16.0 exports (ADR-0623). The generated names now cover every Node builtin bar Node's `_`-internal ones; each module's are read in a fresh process (loading `node:crypto` adds `defaultCipherList` to `node:constants`), `process`'s from one fixed launch (an `-e` ESM program, empty env, no IPC).
