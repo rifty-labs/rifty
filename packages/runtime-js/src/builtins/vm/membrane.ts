@@ -179,7 +179,7 @@ const WELL_KNOWN_SYMBOL_NAMES = [
   'unscopables',
 ] as const;
 
-/** Links a copied object may be away from its root. No program's data; Node has no limit. */
+/** Links from the context to a copied object. Beyond ordinary data; Node has no limit. */
 const MAX_SEED_DEPTH = 50_000;
 
 const DISPOSAL_KEYS = [
@@ -489,6 +489,8 @@ export class Membrane {
     this.#refreshDisposers(entry, value);
     if (cached && !cached.partial) return seed.dup();
     entry.partial = false;
+    // What the host deleted since the copy that failed must not come back.
+    if (cached) for (const key of this.#ownEnumerableKeys(seed)) this.#reflectDelete(seed, key);
     if (!cached) {
       // Known before its properties are: one of them may lead back here.
       this.#hostOrigins.set(this.#idOf(seed), value);
@@ -510,23 +512,26 @@ export class Membrane {
     const open: InboundSeed[] = [];
     const frame = ({ entry, value }: UnfilledSeed) => {
       open.push(entry);
-      const keys = Array.isArray(value) ? value.keys() : Object.keys(value).values();
       return {
         seed: entry.handle,
         from: value as Record<string | number, unknown>,
-        keys: keys as Iterator<string | number>,
+        // An array goes by index: its own `keys` may be anything.
+        keys: Array.isArray(value) ? undefined : Object.keys(value),
+        next: 0,
       };
     };
     try {
       const stack = [frame(root)];
       for (let top = stack.at(-1); top; top = stack.at(-1)) {
-        const { done, value: key } = top.keys.next();
-        if (done) {
+        const { keys, from, next } = top;
+        top.next++;
+        const key = keys ? keys[next] : next < (from.length as number) ? next : undefined;
+        if (key === undefined) {
           stack.pop();
           open.pop();
           continue;
         }
-        const held = top.from[key];
+        const held = from[key];
         const met: { seed?: UnfilledSeed } = {};
         this.#met = met;
         let elem: QuickJSHandle;
@@ -576,10 +581,13 @@ export class Membrane {
     const keys = new Set([...Object.keys(host), ...this.#ownEnumerableKeys(guest)]);
     for (const key of keys) {
       const h = this.#host.primordials.ObjectGetOwnPropertyDescriptor(host, key);
-      if (h && (!h.enumerable || !('value' in h) || this.#isContext(h.value))) continue;
+      if (h && (!h.enumerable || !('value' in h))) continue;
       const g = this.#reflectDescriptor(guest, key);
       if (g && (!g.enumerable || !('value' in g))) continue;
       if (h && g && this.#host.primordials.ObjectIs(h.value, g.value)) continue;
+      // The context object crossed as the global (`#marshalSlot`) and still is.
+      if (this.#isContext(h?.value) && g?.value === this.wrapGuestToHost(this.#ctx.global))
+        continue;
       if (toGuest) {
         if (h) this.#reflectSet(guest, key, h.value);
         else this.#reflectDelete(guest, key);
@@ -661,7 +669,9 @@ export class Membrane {
     const seen = new Set<object>();
     for (const key of keys) {
       const value = context[key];
-      const host = value && typeof value === 'object' ? value : undefined;
+      // The context object may have a seed too, as an argument: under its own keys it is the global.
+      const host =
+        value && typeof value === 'object' && !this.#isContext(value) ? value : undefined;
       const cached = host && this.#inboundGuest.get(host);
       if (host && cached && seen.has(host)) {
         ctx.setProp(ctx.global, key, cached.handle);

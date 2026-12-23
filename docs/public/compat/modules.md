@@ -191,6 +191,13 @@ happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
   assigned back after it: without a setter the run ends in `TypeError`
   (`backlog/runtime-js/vm-context-accessors-read-once`). A getter that returns a new object with such a
   getter on every read is a `RangeError`, as is data more than 50,000 links deep.
+- A key the host deletes from the context object between runs comes back with the next run
+  (`backlog/runtime-js/vm-quickjs-stale-host-fields`).
+- An object handed to a context function as an argument, or returned to the context by a host function, is
+  a copy there: what the function writes to it does not reach the host, the context object included
+  (`(function (window) { window.x = 1 })` called with it; same backlog entry).
+- While the context object is copied in, a getter that calls into the context sees the object being copied
+  with the keys before that getter only. An object under two keys is written back once.
 - ❌ Only own enumerable string keys cross. A context object's inherited, non-enumerable or
   symbol-keyed members are no globals, and `this.Array = globalThis.Array` in a context does not reach
   the object, so a happy-dom `Window` has no `window.Array` or `window.eval`. The same holds for objects

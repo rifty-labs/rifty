@@ -42,6 +42,10 @@ show('setter order', () => { const log = []; const o = { k: {} }; for (const [on
 show('setter reads the change', () => { const cur = { x: 0 }; const p = { x: 0 }; const s = { len: 0, get pos() { return cur; }, set pos(v) { this.len = v.x; } }; run(ctx({ s, p }), 'p.x = 3; s.pos = p'); return s.len; });
 show('built-in replaced', () => { const w = windowed({ JSON, Math: 1 }); run(w, 'JSON = { parse: () => 3 }; Math = 5'); return run(w, '[JSON.parse(), Math].join()'); });
 show('disposer', () => { const w = {}; const o = { w, n: 0, [Symbol.dispose]() { this.n++; } }; w.o = o; ctx(w); run(w, 'o.n = 4; o[Symbol.dispose]()'); return [o.w === w, o.n]; });
+show('two names, then an argument', () => { const w = { k: 1 }; w.window = w; w.self = w; w.getWindow = () => w; ctx(w); run(w, '(function (window) { return window.k; })')(w); run(w, 'getWindow(); 1'); run(w, 'k = 2; 1'); return [run(w, '[self === window, window === globalThis, k].join()'), w.k, w.self === w]; });
+show('disposer, slot replaced', () => { const w = {}; w.o = { w, [Symbol.dispose]() { this.n = this.w; } }; ctx(w); run(w, 'o.w = 42; o[Symbol.dispose]()'); return w.o.n; });
+show('array with keys', () => { class L extends Array { *keys() { yield 'a'; } } const l = new L(); l.push({ id: 5 }); const rows = Object.assign([{ id: 1 }, { id: 2 }], { keys: ['id'] }); const w = windowed({ rows, l }); return [run(w, 'rows.map((r) => r.id).join() + l[0].id'), l.length]; });
+show('failed copy, then a delete', () => { const t = { x: 42, l: [1, 2], get bad() { throw new Error('read'); } }; const w = windowed({ t }); try { run(w, '1'); } catch {} delete t.x; delete t.bad; return [run(w, '"x" in t'), 'x' in t]; });
 show('script', () => { const w = windowed(); return [new vm.Script('window.s = 1; s').runInContext(w), w.s]; });
 `,
 } satisfies ParityCase;

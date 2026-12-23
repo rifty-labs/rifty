@@ -438,6 +438,23 @@ it('a getter that makes a new object on each read ends the copy, and the context
   }
 });
 
+it('copies data 50,000 links deep and refuses one more', () => {
+  const chain = (links: number) => {
+    let head: object = { end: 1 };
+    for (let i = 1; i < links; i++) head = { next: head };
+    return { head };
+  };
+  const read = 'let n = 0; for (let o = head; o; o = o.next) n++; n';
+  const [at, over] = [chain(50_000), chain(50_001)];
+  try {
+    expect(quickjsEngine.runInContext(read, at)).toBe(50_000);
+    expect(() => quickjsEngine.runInContext(read, over)).toThrow(RangeError);
+  } finally {
+    quickjsEngine.disposeContext(at);
+    quickjsEngine.disposeContext(over);
+  }
+});
+
 it('a copy that fails on every run keeps its seeds for the next, not a new set each time', () => {
   const tree: Record<string, unknown> = { item: { v: 1 }, after: { v: 2 } };
   tree.self = tree;
@@ -455,10 +472,11 @@ it('a copy that fails on every run keeps its seeds for the next, not a new set e
   const membrane = new Membrane(ctx, membraneHost);
   const tracked = vi.spyOn(membrane.lifetime, 'trackInfra');
   try {
-    expect(() => membrane.reseedContext(context)).toThrow('read');
-    tracked.mockClear();
+    // The second run also installs the reflect closure, once.
+    for (let i = 0; i < 2; i++) expect(() => membrane.reseedContext(context)).toThrow('read');
+    const before = tracked.mock.calls.length;
     for (let i = 0; i < 5; i++) expect(() => membrane.reseedContext(context)).toThrow('read');
-    expect(tracked).not.toHaveBeenCalled();
+    expect(tracked.mock.calls.length).toBe(before);
     fail = false;
     membrane.reseedContext(context);
     const read = ctx.unwrapResult(
