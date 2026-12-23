@@ -16,6 +16,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import packageSelfImport from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
 
 /** What a row compares (`project`). */
 export type Compare =
@@ -140,6 +141,12 @@ console.log('main' in import.meta, import.meta.main, Object.keys(import.meta).so
         'const m = require("./m.js"); console.log(m.a, Object.keys(m), require("./package.json").type);',
       'm.js': 'export const a = 2;',
     },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'a package asked for by its own name from inside it, by require and import',
+    files: { ...packageSelfImport.setup.files, 'main.cjs': packageSelfImport.code },
     entry: 'main.cjs',
     compare: 'all',
   },

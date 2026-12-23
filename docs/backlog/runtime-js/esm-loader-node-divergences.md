@@ -53,8 +53,6 @@ Loud (throws where Node loads, or Node's error under another text):
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).
   `runtime-js/esm-per-url-module-identity`.
-- self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
-  Node loads.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export
   (absolute path, `(imported by …)`), named import the CJS lexer does not see (rifty's generic
   missing-export text instead of Node's CommonJS hint), `ERR_REQUIRE_ASYNC_MODULE` (path instead of

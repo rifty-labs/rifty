@@ -1,0 +1,2 @@
+- A package asked for by its own name from inside it (`require('app')`, `import 'app/feature'` within `app`) resolves through its own `exports`, before `node_modules`, as in Node; without `exports` it stays an installed package or nothing. Was `MODULE_NOT_FOUND`, or an installed copy.
+- An `exports` or `imports` key set to `null` blocks that exact path (`ERR_PACKAGE_PATH_NOT_EXPORTED`); it fell through to a matching wildcard.

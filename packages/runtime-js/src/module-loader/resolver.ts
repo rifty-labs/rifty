@@ -548,6 +548,8 @@ function resolveBareSpecifier(
   fromDir: string,
   esm: boolean,
 ): string | null {
+  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, esm);
+  if (self !== null) return self;
   const order = resolutionOrder(esm);
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   for (const nodeModulesDir of nodeModulesPaths(fromDir)) {
@@ -605,6 +607,24 @@ function parsePackageRequest(specifier: string): ParsedPackageRequest | null {
   return { name, subpath: `.${match[2] ?? ''}` };
 }
 
+/** A package asked for by its own name from inside it: its `exports`, before any `node_modules` (Node `trySelf`). */
+function resolveOwnName(
+  vfs: FsSync,
+  pkgCache: PkgCache,
+  specifier: string,
+  fromDir: string,
+  esm: boolean,
+): string | null {
+  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  const { name, exports } = scope?.pkg ?? {};
+  if (!scope || typeof name !== 'string' || exports === undefined || exports === null) return null;
+  // `require` compares the text; `import` reads a package name (`a/b` is none) first.
+  if (specifier !== name && !specifier.startsWith(`${name}/`)) return null;
+  if (esm && parsePackageRequest(specifier)?.name !== name) return null;
+  const subpath = `.${specifier.slice(name.length)}`;
+  return resolveExported(vfs, scope.dir, exports, specifier, subpath, esm);
+}
+
 function resolvePackageExports(
   vfs: FsSync,
   pkgCache: PkgCache,
@@ -620,12 +640,24 @@ function resolvePackageExports(
   const pkg = readPackageJson(vfs, pkgCache, pkgJsonPath);
   if (pkg.exports === undefined || pkg.exports === null) return null;
 
-  const target = resolveExports(pkg.exports, parsed.subpath, esm);
+  return resolveExported(vfs, pkgDir, pkg.exports, specifier, parsed.subpath, esm);
+}
+
+function resolveExported(
+  vfs: FsSync,
+  pkgDir: string,
+  exports: ExportsField,
+  specifier: string,
+  subpath: string,
+  esm: boolean,
+): string {
+  const pkgJsonPath = joinPath(pkgDir, 'package.json');
+  const target = resolveExports(exports, subpath, esm);
   if (target === null) {
     throw new ModuleLoadError(
       'ERR_PACKAGE_PATH_NOT_EXPORTED',
-      parsed.subpath,
-      `Package subpath '${parsed.subpath}' is not defined by 'exports' in ${pkgJsonPath}`,
+      subpath,
+      `Package subpath '${subpath}' is not defined by 'exports' in ${pkgJsonPath}`,
     );
   }
 
@@ -708,9 +740,7 @@ function resolveImports(field: ExportsField, specifier: string, esm: boolean): s
   if (field === null || typeof field !== 'object' || Array.isArray(field)) return null;
   const obj = field as { [key: string]: ExportsField | null };
   const direct = obj[specifier];
-  if (direct !== undefined && direct !== null) {
-    return resolveConditionTree(direct, esm);
-  }
+  if (direct !== undefined) return resolveConditionTree(direct, esm);
   const wildcard = findWildcard(obj, specifier);
   // `undefined` = no pattern matched; `null` = most-specific pattern is a block.
   // Both mean no resolution; only a real target resolves.
@@ -738,9 +768,7 @@ function resolveExports(field: ExportsField, subpath: string, esm: boolean): str
 
   if (hasSubpaths) {
     const direct = obj[subpath];
-    if (direct !== undefined && direct !== null) {
-      return resolveConditionTree(direct, esm);
-    }
+    if (direct !== undefined) return resolveConditionTree(direct, esm);
     const wildcard = findWildcard(obj, subpath);
     // `undefined` = no pattern matched; `null` = most-specific pattern is a block
     // (e.g. effect's `"./internal/*": null`) → caller throws
