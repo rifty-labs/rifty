@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * Regression: `defaultLocateFile` ran INSIDE the async WASM bring-up, so an
  * embedder that swapped `globalThis.process` for the rifty shim FIRST (the
  * worker bootstrap, integration harnesses calling `installProcessGlobals()`)
- * broke detection — the shim advertises `process.versions.node` but has no
+ * broke detection — the shim advertised `process.versions.node` and had no
  * `getBuiltinModule`, so init threw "cannot resolve node:module" deep inside
  * sql.js and the memoised engine promise never settled (callers hung forever).
  *
@@ -41,5 +41,21 @@ describe('sqlite engine under a swapped process shim', () => {
 
     const sql = await engine.initSqliteEngine();
     expect(typeof sql.Database).toBe('function');
+  });
+
+  it("a rifty process present at load is no Node: its getBuiltinModule is the guest's", async () => {
+    vi.resetModules();
+    const { NodeProcess } = await import('../../../runtime-js/src/builtins/process.ts');
+    const guest = new NodeProcess();
+    let asked = 0;
+    guest.getBuiltinModule = () => {
+      asked++;
+      throw new Error('guest loader');
+    };
+    globalThis.process = guest as unknown as NodeJS.Process;
+    const engine = await import('./engine.ts');
+    globalThis.process = savedProcess;
+    await engine.initSqliteEngine().catch(() => {});
+    expect(asked).toBe(0);
   });
 });

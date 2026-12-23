@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { childProgramEntries, childProgramFiles } from '../browser-unit/fixtures/child-programs.ts';
 import { childProcessFiles } from './fixtures/child-process-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -45,7 +46,10 @@ const cases: {
     'snapshot.cjs',
     'unref-pipes.cjs',
   ].map((entry) => ({ entry, persistence: 'preferred' as const })),
-  ...['parent.cjs', 'esbuild.cjs'].map((entry) => ({ entry, persistence: 'ephemeral' as const })),
+  ...['parent.cjs', 'esbuild.cjs', ...childProgramEntries].map((entry) => ({
+    entry,
+    persistence: 'ephemeral' as const,
+  })),
   { entry: 'parent.cjs', persistence: 'ephemeral', relative: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', coi: true },
   { entry: 'parent.cjs', persistence: 'ephemeral', wrapper: true },
@@ -72,7 +76,7 @@ for (const {
     const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-child-'));
     try {
       const files: Record<string, string> = {};
-      for (const [path, source] of Object.entries(childProcessFiles)) {
+      for (const [path, source] of Object.entries({ ...childProcessFiles, ...childProgramFiles })) {
         await mkdir(dirname(join(directory, path)), { recursive: true });
         await writeFile(join(directory, path), source);
         files[path] = Buffer.from(source).toString('base64');

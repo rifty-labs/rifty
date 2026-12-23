@@ -697,8 +697,6 @@ console.log(JSON.stringify(errnos));`,
     // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
     label: 'process-getBuiltinModule-createRequire',
     code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
-    evalError: true,
-    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
   },
   {
     // Node's own comparison (ADR-0593); before it rifty compared own keys (`true true true false`).

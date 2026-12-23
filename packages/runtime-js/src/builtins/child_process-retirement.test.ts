@@ -158,6 +158,7 @@ it('an unreferenced fork still cleans up after the root begins natural exit', as
   );
   const c = fork('/later.js', [], { silent: true, execArgv: [] });
   c.unref();
+  c.channel?.unref();
   for (const pipe of [c.stdout, c.stderr]) (pipe as typeof pipe & { unref(): void }).unref();
   const events: string[] = [];
   root.on('exit', () => events.push('root'));

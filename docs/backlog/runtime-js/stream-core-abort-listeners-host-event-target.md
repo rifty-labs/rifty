@@ -98,7 +98,7 @@ Facts that collapse the matrix:
 - The Workbench owner and the SDK sandbox were not booted for the variants. Their `today` pins
   (`tests/browser-unit/streams-scenario-*.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`) equal the
   probe's `today` on m9's first five rows and, by error class (`TypeError`), on `m10` row 1. The
-  pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node), and the uncaught
+  pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node; since 2026-12-23 rifty's own, `threw TypeError`: remainder 1), and the uncaught
   `cb is not a function` ends their run (Workbench exit 1; SDK worker replaced), while the probe
   records it and goes on: the `map` without a signal, mirror, after-GC and `finished` rows have no
   host pin.

@@ -25,7 +25,7 @@ import {
   v8,
 } from '../misc-stubs.ts';
 import { ambientModule } from '../module.ts';
-import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
+import { dgram, dns, createTls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -101,7 +101,7 @@ export const baseBuiltins: BuiltinGroup = {
     string_decoder: () => stringDecoderModule,
     dns: () => dns,
     'dns/promises': () => dns.promises,
-    tls: () => tls,
+    tls: createTls,
     dgram: () => dgram,
     http2: () => http2,
     readline: undefined,

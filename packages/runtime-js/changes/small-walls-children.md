@@ -1,0 +1,5 @@
+- A forked child's channel is Node's: `process.send` and `child.send` take `(message[, sendHandle[, options]][, callback])`, call back, and report a closed channel by `ERR_IPC_CHANNEL_CLOSED`; `channel.ref()`/`unref()` work on both ends. A fork's open channel now holds its parent, as in Node: a parent that wants to end first calls `child.channel.unref()` or `child.disconnect()`. Sending a socket or server still throws, by name.
+- `fork(modulePath, options)`, a `URL` module path, and numbers in a child's arguments (`spawn('node', ['server.js', 3000])`) work.
+- `process.getBuiltinModule(id)`, and `process.constructor` callable as a function (jest builds its `process` through it).
+- `vm` takes `displayErrors`; the stack decoration itself is still absent.
+- `new tls.TLSSocket(stream)` constructs, so got's http2-wrapper loads; reading, writing or handshaking throws by name.

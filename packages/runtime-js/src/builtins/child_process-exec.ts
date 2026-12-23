@@ -22,11 +22,10 @@ import {
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
+import { type NodeIpcChannel, childIpcChannel, sendNodeIpc } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { sameRealmChild } from './child_process-child.ts';
@@ -302,10 +301,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
-      send?: (msg: unknown, ...unsupported: unknown[]) => boolean;
+      send?: (msg: unknown, ...rest: unknown[]) => boolean;
       disconnect?: () => void;
       connected?: boolean;
-      channel?: ReturnType<typeof nodeIpcChannel> | null;
+      channel?: NodeIpcChannel | null;
       kill(pid: number, signal?: string): boolean;
       exit(code?: number): undefined;
     };
@@ -449,20 +448,37 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     });
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
+    let ipcHeld = false;
     if (a.opts.__fork) {
-      childProcess.connected = true;
-      childProcess.channel = nodeIpcChannel('process');
-      childProcess.send = (msg, ...unsupported) => {
-        if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
-        const serialization = a.opts.serialization ?? 'json';
-        const payload = encodeNodeIpcMessage(msg, serialization);
-        queueMicrotask(() =>
-          a.parent.deliverQueued(() =>
-            a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
-          ),
-        );
-        return true;
+      const holdIpc = (held: boolean) => () => {
+        ipcHeld = held;
+        lifecycleWake();
       };
+      childProcess.connected = true;
+      childProcess.channel = childIpcChannel(childProcess, {
+        ref: holdIpc(true),
+        unref: holdIpc(false),
+      });
+      const serialization = a.opts.serialization ?? 'json';
+      childProcess.send = (...args) =>
+        sendNodeIpc(
+          {
+            owner: 'process',
+            connected: childProcess.connected === true,
+            serialization,
+            post: (payload) => {
+              queueMicrotask(() =>
+                a.parent.deliverQueued(() =>
+                  a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
+                ),
+              );
+              return true;
+            },
+            tick: deferStdio,
+            emitError: (error) => childProcess.emit('error', error),
+          },
+          args,
+        );
       childProcess.disconnect = () => {
         if (!childProcess.connected) return;
         childProcess.connected = false;
@@ -700,7 +716,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
         submitted.size > 0 ||
-        (childProcess.connected && childProcess.listenerCount('message') > 0))
+        (childProcess.connected && ipcHeld))
     ) {
       await new Promise<void>((resolve) => {
         wakeLifecycle = resolve;

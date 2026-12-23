@@ -1,0 +1,30 @@
+import forkOverloads from '../../../tools/node-parity-runner/cases/child_process/fork-overloads.case.ts';
+import channelRef from '../../../tools/node-parity-runner/cases/child_process/ipc-channel-ref.case.ts';
+import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
+import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
+import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
+import builtinModule from '../../../tools/node-parity-runner/cases/process/get-builtin-module.case.ts';
+import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts';
+
+const CASES: Record<string, ParityCase> = {
+  'send-forms.cjs': sendForms,
+  'channel-ref.cjs': channelRef,
+  'fork-overloads.cjs': forkOverloads,
+  'builtin-module.cjs': builtinModule,
+  'auto-select-family.cjs': autoSelectFamily,
+  'tls-classes.cjs': tlsClasses,
+};
+
+/** Parity programs a browser host runs as `node <entry>`. */
+export const childProgramEntries = Object.keys(CASES);
+
+/** The programs and what they load, in one flat directory. */
+export const childProgramFiles: Record<string, string> = Object.fromEntries(
+  Object.entries(CASES).flatMap(([entry, { code, setup }]) => [
+    [entry, code],
+    ...Object.entries(setup?.files ?? {}).map(([path, body]) => [
+      path.slice('project/'.length),
+      String(body),
+    ]),
+  ]),
+);

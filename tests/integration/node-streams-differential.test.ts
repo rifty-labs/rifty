@@ -87,9 +87,9 @@ const IO_TURN = 'runtime-js/src/builtins/fs-io-turn.ts';
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
-// m10 reads the listener count through `process.getBuiltinModule('events')`, which rifty's process lacks.
-// TODO(backlog: runtime-js/process-get-builtin-module)
-const BUILTIN_MODULE = 'runtime-js/process-get-builtin-module';
+// m10 counts a host signal's listeners: rifty's `getEventListeners` reads only its own targets.
+// TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
+const HOST_TARGET = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
 const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
@@ -127,14 +127,14 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
   },
   'm10-abort-order-leak': {
     'listeners left on the signal after 10000 completed reduce({signal})': pin(
-      BUILTIN_MODULE,
+      HOST_TARGET,
       'listeners=10000',
-      'listeners=n/a',
+      'threw TypeError',
     ),
     'listeners left on the signal after 40000 completed finished(r, {signal})': pin(
-      BUILTIN_MODULE,
+      HOST_TARGET,
       'listeners=0',
-      'listeners=n/a',
+      'threw TypeError',
     ),
   },
   // The `Emitted 'error'` line is Node's; what is left is the fatal report's form (no blank line and

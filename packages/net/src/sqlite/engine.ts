@@ -66,13 +66,15 @@ type GetBuiltinModule = (id: string) => {
  * Real-Node `process.getBuiltinModule` (Node ≥22.3), captured at MODULE-EVAL
  * time. The capture (not a lazy `process` read) is load-bearing: embedders swap
  * `globalThis.process` for the rifty shim (worker bootstrap, harnesses calling
- * `installProcessGlobals()`) BEFORE the engine's first init, and the shim
- * advertises `versions.node` without `getBuiltinModule` — a lazy Node-detection
- * here used to throw deep inside sql.js and hang the memoised init forever.
+ * `installProcessGlobals()`) BEFORE the engine's first init — a lazy
+ * Node-detection here used to throw deep inside sql.js and hang the memoised
+ * init forever. A rifty process (its bootstrap identity symbol) has a
+ * `getBuiltinModule` over the guest's files, which hold no engine.
  * `undefined` ⇔ not a real Node realm ⇒ browser path below.
  */
+const RIFTY_PROCESS = Symbol.for('rifty.runtime-js.process-bootstrap-identity.v1');
 const nodeGetBuiltinModule: GetBuiltinModule | undefined = (() => {
-  if (typeof process === 'undefined') return undefined;
+  if (typeof process === 'undefined' || RIFTY_PROCESS in process) return undefined;
   const getBuiltin = (process as unknown as { getBuiltinModule?: GetBuiltinModule })
     .getBuiltinModule;
   return typeof getBuiltin === 'function' ? getBuiltin.bind(process) : undefined;

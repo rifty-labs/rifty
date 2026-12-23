@@ -22,18 +22,14 @@ import {
   markRealmExiting,
 } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
-import {
-  beginNodeEvalExplicitExit,
-  ref as refEventLoop,
-  unref as unrefEventLoop,
-} from '../internal/event-loop-keepalive.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
+import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
+import { type NodeIpcChannel, childIpcChannel, sendNodeIpc } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { invalidCallback } from '../internal/node-received.ts';
+import { WorkerReference } from '../internal/worker-reference.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
@@ -52,8 +48,10 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { chdirTarget } from './process-chdir.ts';
+import { publicProcessConstructor } from './process-constructor.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
+import { getBuiltinModule } from './process-get-builtin-module.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import {
   NodeProcessExit,
@@ -375,12 +373,13 @@ export class NodeProcess extends EventEmitter {
   getgid = getgid;
   getegid = getegid;
   getgroups = getgroups;
+  getBuiltinModule = getBuiltinModule;
 
   /** Fork-IPC (ADR-0045) — present only when seeded with a spec ipc port. */
-  send?: (message: unknown, ...unsupported: unknown[]) => boolean;
+  send?: (message: unknown, ...rest: unknown[]) => boolean;
   disconnect?: () => void;
   connected?: boolean;
-  channel?: ReturnType<typeof nodeIpcChannel> | null;
+  channel?: NodeIpcChannel | null;
 
   readonly #stdinPush: (data: string | Uint8Array) => void;
   #ipcPort: MessagePort | null = null;
@@ -392,12 +391,7 @@ export class NodeProcess extends EventEmitter {
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
-  #ipcKeepaliveHeld = false;
-  // Node's `control.refCounted()`: +1 per `'message'` newListener, -1 per removeListener.
-  #ipcMessageRefs = 0;
-  readonly #ipcReleaseHook = (event: unknown): void => {
-    if (event === 'message') this.#syncIpcKeepalive(this.#ipcMessageRefs - 1);
-  };
+  readonly #ipcReference = new WorkerReference();
   readonly #workerMessageListeners = new Set<(message: unknown) => void>();
   readonly #workerIpcBacklog: unknown[] = [];
   #workerThread = false;
@@ -500,13 +494,10 @@ export class NodeProcess extends EventEmitter {
         const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
         this.#ipcSerialization = ipc === 'json' || ipc === 'advanced' ? ipc : null;
         this.connected = true;
-        this.channel = nodeIpcChannel('process');
+        // A raw port never holds its Worker.
+        if (this.#ipcSerialization === null) WorkerReference.dispose(this.#ipcReference);
         this.#wireIpc(spec.stdio.ipc);
-        // Node's setupChannel: the hold follows meta-listeners, so every add path counts.
-        this.on('newListener', (event: unknown) => {
-          if (event === 'message') this.#syncIpcKeepalive(this.#ipcMessageRefs + 1);
-        });
-        this.on('removeListener', this.#ipcReleaseHook);
+        this.channel = childIpcChannel(this, this.#ipcReference);
       }
       markTty(this, terminal, (frame) => this.#postControl(frame));
     } else {
@@ -597,17 +588,23 @@ export class NodeProcess extends EventEmitter {
       }, 0);
     });
 
-    this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
-      if (unsupported.length > 0) throw new NotImplementedError('process.send.arguments');
-      if (this.#ipcDisconnected) return false;
-      const serialization = this.#ipcSerialization;
-      const payload =
-        serialization === null ? message : encodeNodeIpcMessage(message, serialization);
-      // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
-      // a closed port drops the message — so the throw is the guest's, as Node's, port open.
-      port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
-      return true;
-    };
+    this.send = (...args: unknown[]): boolean =>
+      sendNodeIpc(
+        {
+          owner: 'process',
+          connected: !this.#ipcDisconnected,
+          serialization: this.#ipcSerialization,
+          // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
+          // a closed port drops the message — so the throw is the guest's, as Node's, port open.
+          post: (payload) => {
+            port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
+            return true;
+          },
+          tick: (run) => enqueueTick(run, [], this),
+          emitError: (error) => this.emit('error', error),
+        },
+        args,
+      );
 
     this.disconnect = (): void => {
       if (this.#ipcDisconnected) return;
@@ -816,21 +813,12 @@ export class NodeProcess extends EventEmitter {
     if (this.#ipcDisconnected) return;
     this.#ipcDisconnected = true;
     this.#ipcBacklog.length = 0;
-    this.#syncIpcKeepalive();
+    WorkerReference.dispose(this.#ipcReference);
     if (this.#publicIpc) {
       this.connected = false;
       this.channel = null;
       this.emit('disconnect');
     }
-  }
-
-  #syncIpcKeepalive(refs = this.#ipcMessageRefs): void {
-    this.#ipcMessageRefs = refs;
-    const shouldHold = this.#ipcSerialization !== null && !this.#ipcDisconnected && refs > 0;
-    if (shouldHold === this.#ipcKeepaliveHeld) return;
-    this.#ipcKeepaliveHeld = shouldHold;
-    if (shouldHold) refEventLoop();
-    else unrefEventLoop();
   }
 
   #closeControl(): void {
@@ -846,8 +834,7 @@ export class NodeProcess extends EventEmitter {
     this.#disconnectIpc();
   }
 }
-// Node's constructor name (`[process]` in a MaxListeners warning, `process {` in inspect).
-Object.defineProperty(NodeProcess, 'name', { value: 'process', configurable: true });
+publicProcessConstructor(NodeProcess);
 
 /** Apply an exact entry envelope's PTY metadata before that entry runs user code. */
 export function applyNodeProcessTerminalBootstrap(

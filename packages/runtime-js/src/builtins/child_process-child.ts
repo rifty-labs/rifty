@@ -13,11 +13,14 @@ import {
 } from '@riftydev/io';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
-import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
+import {
+  type NodeIpcChannel,
+  parentIpcChannel,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
-  encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import { inspect } from '../repl/inspect.ts';
@@ -58,8 +61,8 @@ export class ChildProcess extends EventEmitter {
   declare readonly stdio: readonly (Readable | Writable | null)[];
   killed = false;
   connected = false;
-  declare channel?: ReturnType<typeof nodeIpcChannel> | null;
-  declare send?: (message: unknown, ...unsupported: unknown[]) => boolean;
+  declare channel?: NodeIpcChannel | null;
+  declare send?: (message: unknown, ...rest: unknown[]) => boolean;
   declare disconnect?: () => void;
   private readonly handle?: ProcessHandle;
   readonly #receiver?: SameRealmParent;
@@ -67,6 +70,7 @@ export class ChildProcess extends EventEmitter {
   private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
+  readonly #ipcReference = new WorkerReference();
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
@@ -248,19 +252,25 @@ export class ChildProcess extends EventEmitter {
     });
     if (ipc !== null) {
       this.connected = true;
-      this.channel = nodeIpcChannel('child_process');
-      this.send = (message: unknown, ...unsupported: unknown[]): boolean => {
-        if (unsupported.length > 0) {
-          throw new NotImplementedError('child_process.send.arguments');
-        }
-        if (!this.connected) return false;
-        const payload = encodeNodeIpcMessage(message, ipc);
-        if (handle.kind === 'worker') return handle.send(payload);
-        queueMicrotask(() =>
-          this.inboundIpc.emit('childMessage', decodeNodeIpcMessage(payload, ipc)),
+      this.channel = parentIpcChannel(this.#ipcReference);
+      this.send = (...args: unknown[]): boolean =>
+        sendNodeIpc(
+          {
+            owner: 'child_process',
+            connected: this.connected,
+            serialization: ipc,
+            post: (payload) => {
+              if (handle.kind === 'worker') return handle.send(payload);
+              queueMicrotask(() =>
+                this.inboundIpc.emit('childMessage', decodeNodeIpcMessage(payload, ipc)),
+              );
+              return true;
+            },
+            tick: (run) => deferTick(() => queued(run)),
+            emitError: (error) => this.emitToOwner('error', error),
+          },
+          args,
         );
-        return true;
-      };
       this.disconnect = (): void => {
         if (!this.connected) return;
         this.#ipcClosedByParent = true;
@@ -284,6 +294,7 @@ export class ChildProcess extends EventEmitter {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
+    WorkerReference.dispose(this.#ipcReference);
     const receiver = this.#receiver;
     if (byParent && receiver) {
       // Preserve the synchronous listener until each owner has its own tick queue.

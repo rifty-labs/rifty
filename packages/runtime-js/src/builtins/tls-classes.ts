@@ -1,0 +1,101 @@
+import { Duplex, NotImplementedError } from '@riftydev/io';
+
+/** Node's internal class of a stream under TLS; http2-wrapper (got) takes it off a socket's handle as it loads. */
+class JSStreamSocket {
+  constructor(readonly stream: unknown) {}
+}
+
+class TLSWrap {
+  readonly _parentWrap: JSStreamSocket;
+  constructor(stream: unknown) {
+    this._parentWrap = new JSStreamSocket(stream);
+  }
+}
+
+const HANDSHAKE = ['secure', 'secureConnect', 'session', 'keylog', 'OCSPResponse'];
+const ceiling = (member: string) =>
+  new NotImplementedError(`tls.TLSSocket.${member}`, 'the browser gives no raw socket to encrypt');
+
+const REFUSED = [
+  'disableRenegotiation',
+  'renegotiate',
+  'exportKeyingMaterial',
+  'setMaxSendFragment',
+  'setServername',
+  'setSession',
+  'getPeerCertificate',
+  'getCertificate',
+  'getPeerX509Certificate',
+  'getX509Certificate',
+  'setKeyCert',
+  'getCipher',
+  'getSharedSigalgs',
+  'getEphemeralKeyInfo',
+  'getFinished',
+  'getPeerFinished',
+  'getProtocol',
+  'getSession',
+  'getTLSTicket',
+  'isSessionReused',
+  'enableTrace',
+];
+
+/**
+ * `tls.TLSSocket` constructs over a stream, as code reading its handle at load needs. A browser
+ * realm has no TLS of its own: reading, writing or waiting for the handshake refuses by name.
+ * Built when the module is first asked for: a host may bind its stream classes after this file.
+ */
+export function createTlsClasses() {
+  class TLSSocket extends Duplex {
+    readonly encrypted = true;
+    readonly authorized = false;
+    readonly connecting = false;
+    _handle: TLSWrap | null;
+
+    constructor(socket?: unknown) {
+      super({ allowHalfOpen: false });
+      this._handle = new TLSWrap(socket);
+      this.on('newListener', (event: unknown) => {
+        if (HANDSHAKE.includes(String(event))) throw ceiling(String(event));
+      });
+    }
+
+    override _read(): void {
+      throw ceiling('read');
+    }
+
+    override _write(_chunk: unknown, _encoding: string, callback: (error: Error) => void): void {
+      callback(ceiling('write'));
+    }
+
+    _destroy(error: Error | null, callback: (error: Error | null) => void): void {
+      this._handle = null;
+      callback(error);
+    }
+  }
+
+  for (const name of REFUSED) {
+    Object.defineProperty(TLSSocket.prototype, name, {
+      value() {
+        throw ceiling(name);
+      },
+      writable: true,
+      configurable: true,
+    });
+  }
+
+  class Server {
+    constructor() {
+      throw new NotImplementedError('tls.Server');
+    }
+  }
+  for (const [constructor, name] of [
+    [TLSSocket, 'TLSSocket'],
+    [Server, 'Server'],
+    [TLSWrap, 'TLSWrap'],
+    [JSStreamSocket, 'JSStreamSocket'],
+  ] as const) {
+    Object.defineProperty(constructor, 'name', { value: name, configurable: true });
+  }
+  return { TLSSocket, Server };
+}
