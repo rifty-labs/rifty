@@ -160,11 +160,16 @@ export function updateSourceLockfile(
     packages[path] = withNpmFacts(
       entry,
       manifest ??
-        // A package that only moved keeps what npm recorded of it.
-        (Object.values(source.packages).find(
+        // A package that only moved keeps what was recorded of it.
+        (Object.values(recorded).find(
           ({ resolved }) => resolved && resolved === entry.resolved,
         ) as Partial<VersionManifest> | undefined),
     );
+    // A substitute the project now asks for itself brings the bundled packages rifty recorded.
+    for (const name of source.packages[path] ? [] : (packages[path].bundleDependencies ?? [])) {
+      const nested = `${path}/node_modules/${name}`;
+      if (recorded[nested]?.inBundle) packages[nested] = recorded[nested];
+    }
   }
   const lockfile = { ...source, packages };
   // An old version of an optional package skipped here is no record of the one its upgraded parent

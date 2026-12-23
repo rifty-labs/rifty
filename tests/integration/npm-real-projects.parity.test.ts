@@ -130,6 +130,13 @@ const PUBLISHED: readonly Published[] = [
     peerDependenciesMeta: { native: { optional: true } },
   } as Published,
   { name: 'a-tries-x-peer', version: '1.0.0', optionalDependencies: { 'x-peer': '1.0.0' } },
+  // Vite's optional peers, as @vitejs/plugin-react reaches them before the project's own sass-embedded.
+  {
+    name: 'a-sass-peers',
+    version: '1.0.0',
+    peerDependencies: { sass: '^1.70.0', 'sass-embedded': '^1.70.0' },
+    peerDependenciesMeta: { sass: { optional: true }, 'sass-embedded': { optional: true } },
+  } as Published,
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
@@ -156,6 +163,7 @@ const PUBLISHED: readonly Published[] = [
         exports: { '.': { node: { import: './wasm-node.mjs', require: './wasm-node.cjs' } } },
       }) as Published,
   ),
+  { name: 'napi-wasm', version: '1.1.3' },
   { name: '@rollup/wasm-node', version: '4.71.1', bin: { rollup: 'dist/bin/rollup' } },
 ];
 
@@ -1448,3 +1456,85 @@ it('npm install bcrypt@<no such version> names the version, as npm does', async 
   expect(ours.manifest).toEqual(node.manifest);
   expect(ours.installed).toEqual([]);
 });
+
+it.each([
+  ['esbuild', 'esbuild-wasm', '0.28.0'],
+  ['lightningcss', 'lightningcss-wasm', '1.32.0'],
+  ['sass-embedded', 'sass', '1.100.0'],
+])(
+  '%s and its substitute %s install both, whichever package.json names first',
+  async (name, twin, version) => {
+    const trees = [];
+    for (const [field, names] of [
+      ['dependencies', [name, twin]],
+      ['dependencies', [twin, name]],
+      ['optionalDependencies', [name, twin]],
+      ['optionalDependencies', [twin, name]],
+    ] as const) {
+      let files: Files = {
+        'package.json': manifest({
+          [field]: Object.fromEntries(names.map((n) => [n, version])),
+        }),
+      };
+      for (const _ of ['first', 'again']) {
+        const ours = await rifty(files, 'npm install --ignore-scripts', {}, undefined, 'coi');
+        expect(ours.ok, ours.output).toBe(true);
+        expect(ours.installed, `${field} ${names}`).toEqual(
+          expect.arrayContaining([`node_modules/${name}`, `node_modules/${twin}`]),
+        );
+        const { packages, rifty: own } = JSON.parse(ours.lock as string);
+        const versions = Object.entries<{ version?: string }>(packages).map(([p, e]) => [
+          p,
+          e.version,
+        ]);
+        trees.push({ installed: ours.installed, versions, own });
+        files = { ...files, 'package-lock.json': ours.lock as string };
+      }
+    }
+    for (const tree of trees) expect(tree).toEqual(trees[0]);
+  },
+);
+
+it("a substituted package an optional peer's substitute precedes installs from npm's lock", async () => {
+  const devDependencies = { 'a-sass-peers': '1.0.0', 'sass-embedded': '1.100.0' };
+  const packageJson = manifest({ devDependencies });
+  const theirs = await npm({ 'package.json': packageJson }, 'npm install --package-lock-only');
+  let files: Files = { 'package.json': packageJson, 'package-lock.json': theirs.lock as string };
+  for (const line of ['npm install', 'npm install', 'npm ci']) {
+    const ours = await rifty(files, line, {}, undefined, 'coi');
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.installed, line).toContain('node_modules/sass-embedded');
+    files = { ...files, 'package-lock.json': ours.lock as string };
+    const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
+    expect(npms).toEqual(JSON.parse(theirs.lock as string));
+  }
+});
+
+it.each([
+  ['lightningcss-wasm alone', { 'lightningcss-wasm': '1.32.0' }],
+  ['both', { lightningcss: '1.32.0', 'lightningcss-wasm': '1.32.0' }],
+])(
+  'the substitute installed for lightningcss becomes a package of the project: %s',
+  async (_, dependencies) => {
+    const before = manifest({ dependencies: { lightningcss: '1.32.0' } });
+    const after = manifest({ dependencies });
+    const theirs = await npm({ 'package.json': before }, 'npm install --package-lock-only');
+    const first = await rifty(
+      { 'package.json': before, 'package-lock.json': theirs.lock as string },
+      'npm install',
+    );
+    expect(first.ok, first.output).toBe(true);
+    const wanted = await npm(
+      { 'package.json': after, 'package-lock.json': theirs.lock as string },
+      'npm install --package-lock-only',
+    );
+    let files: Files = { 'package.json': after, 'package-lock.json': first.lock as string };
+    for (const line of ['npm install', 'npm install', 'npm ci']) {
+      const ours = await rifty(files, line);
+      expect(ours.ok, `${line}: ${ours.output}`).toBe(true);
+      files = { ...files, 'package-lock.json': ours.lock as string };
+      const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
+      expect(npms).toEqual(JSON.parse(wanted.lock as string));
+    }
+  },
+);

@@ -12,5 +12,6 @@ code: [packages/npm-client/src/installer-walk.ts, packages/npm-client/src/twin-b
 
 A companion's entry keeps `bin` and only its claim is left out (ADR-0343); a twin's entry loses the field.
 Written like a companion's, the entry would be npm's own and `twinBin` could go, once older locks no longer
-matter. In a trial 28 contract rows that pin the lock's shape went red. PR #1016 changes where these entries
-live, so this waits for it.
+matter. In a trial 28 contract rows that pin the lock's shape went red. Since ADR-0639 the entry is in
+`rifty.packages`, or in `packages` of a lock rifty wrote from scratch; there `updateSourceLockfile`
+adds `bin` once package.json asks for the twin by name.

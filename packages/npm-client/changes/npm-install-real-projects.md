@@ -3,7 +3,8 @@
 - `install({ frozenLockfile: true })` is `npm ci`: the lock as it is, `node_modules` replaced, `EUSAGE` on a missing or out-of-sync lock.
 - `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save. A project's own alias for `bcrypt` is kept.
 - Optional packages for another `os` (`fsevents`) are skipped.
-- A locked package that `node_modules` does not have owns no launcher (`npm-client.bin-collision-reify`).
+- A project that asks for a substituted package and for its substitute (`esbuild` + `esbuild-wasm`, `sass-embedded` + `sass`, `lightningcss` + `lightningcss-wasm`) gets both in any order; with the substitute first, the other was left out and the install reported success. The same for `sass-embedded` behind an optional peer on `sass` (`@vitejs/plugin-react`).
+- `lightningcss-wasm` asked for by name over a lock where it was the substitute of `lightningcss` installs, and the lock takes npm's form.
 - **Lock format:** an install over an existing lock keeps `packages` as npm writes it; the substitutes rifty installs (`esbuild-wasm`, `@rollup/wasm-node`, …) are in the new `rifty.packages`. Locks with them inside `packages` still install and move over with their first change. An older rifty refuses the new form with `EBROKENLOCK`. ADR-0639.
 - A lock that matches `package.json` outranks Eddy also when it lacks only a substitute or companion of rifty's.
 - An upgraded package no longer leaves its old version nested under the packages that depend on it when they accept the new one (`webpack` under `webpack-cli`); npm keeps one copy.

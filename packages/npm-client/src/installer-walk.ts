@@ -279,7 +279,12 @@ export async function walkAndPin(
   rootName: string,
   fetchCtx: FetchAndUnpackCtx,
   onPackage?: (event: InstallProgressEvent) => void,
+  /** Packages an ordinary edge reached before the edge they are the substitute for. */
+  substitutes: Map<string, ResolvedPin> = new Map(),
+  /** Collapse concurrent same-package acquisitions to one network call. */
+  inFlight: Map<string, Promise<PinAcquisitionResult>> = new Map(),
 ): Promise<WalkAndPinResult> {
+  const knownSubstitutes = substitutes.size;
   // Direct roots resolve first and reserve flat slots before descendant DFS.
   // Tarball fetches parallelize (bounded semaphore, `inFlight` dedup); bytes
   // never feed the dep walk, so fetch order cannot perturb layout. ONE
@@ -302,13 +307,12 @@ export async function walkAndPin(
       readonly identity: string;
       ordinaryBinDemand: boolean;
       required: boolean;
+      readonly substitutes: boolean;
       readonly requireChildren: () => Promise<void>;
     }
   >();
   /** Paths reached by at least one non-optional edge; demand only strengthens. */
   const requiredDemandPaths = new Set<string>();
-  /** Collapse concurrent same-package acquisitions to one network call. */
-  const inFlight = new Map<string, Promise<PinAcquisitionResult>>();
   /** Optional direct roots materialized before they may reserve a flat slot. */
   const preparedOptionalPackages = new Map<string, PinnedPackage>();
   /** Deferred fetch tasks; `optional` carries the warn descriptor (or null). */
@@ -407,7 +411,7 @@ export async function walkAndPin(
     ordinaryBinDemand = true,
     preparedPin?: ResolvedPin,
   ): Promise<void> {
-    const pin = preparedPin ?? (await source.resolve(name, range, ctx));
+    let pin = preparedPin ?? (await source.resolve(name, range, ctx));
     // ADR-0188: a shimmed package outside its shim's proven range must fail
     // loudly BEFORE anything installs — never a stale shim silently applied.
     assertShimSupported(pin);
@@ -458,10 +462,12 @@ export async function walkAndPin(
         scheduledPackage.required = true;
         await scheduledPackage.requireChildren();
       }
-      // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
+      if (pin.shadow && !scheduledPackage.substitutes)
+        substitutes.set(`${key}\0${installPath}`, pin);
       return;
     }
     if (answered) return;
+    pin = substitutes.get(`${key}\0${installPath}`) ?? pin;
     const childContext: ResolveContext = {
       parentName: pin.name,
       parentInstallPath: installPath,
@@ -478,11 +484,13 @@ export async function walkAndPin(
             ]
           : ctx.lockfilePathTranslations,
     };
+    const placed = pin;
     scheduled.set(installPath, {
       identity: key,
       ordinaryBinDemand,
       required: optional === null,
-      requireChildren: () => visitChildren(pin, childContext, null),
+      substitutes: pin.shadow !== undefined,
+      requireChildren: () => visitChildren(placed, childContext, null),
     });
     const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
 
@@ -495,7 +503,7 @@ export async function walkAndPin(
       try {
         const result = await p;
         if (!pinned.has(installPath)) {
-          const preparedKey = `${key}\0${installPath}`;
+          const preparedKey = `${key}\0${installPath}\0${pin.shadow !== undefined}`;
           const pkg =
             preparedOptionalPackages.get(preparedKey) ??
             (await pinToPackage(pin, result, installPath));
@@ -609,7 +617,7 @@ export async function walkAndPin(
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
-          `${resolvedPinIdentity(pin)}\0${installPath}`,
+          `${resolvedPinIdentity(pin)}\0${installPath}\0${pin.shadow !== undefined}`,
           await pinToPackage(pin, result, installPath),
         );
         optionalRoots.push({ name, range, pin });
@@ -651,6 +659,19 @@ export async function walkAndPin(
   if (traversalFailure !== undefined) {
     await Promise.allSettled([...inFlight.values()]);
     throw traversalFailure.error;
+  }
+  // The substitute's dependencies differ from the ordinary package's: walk again knowing it.
+  if (substitutes.size > knownSubstitutes) {
+    return walkAndPin(
+      source,
+      topLevelDependencies,
+      topLevelOptionalDependencies,
+      rootName,
+      fetchCtx,
+      onPackage,
+      substitutes,
+      inFlight,
+    );
   }
 
   // The ordered walk has assigned every installPath; now await the parallelized
