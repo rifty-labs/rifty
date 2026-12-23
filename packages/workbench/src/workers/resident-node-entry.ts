@@ -12,12 +12,12 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
+  awaitsStdin,
   createModuleLoaderWithBuiltinOverrides,
   drainProgramEntry,
   exitNodeProcessNaturally,
   forgetSharedRealm,
   isNodeProcessExiting,
-  readNodeProcessTerminal,
   runNodeEntry,
   terminateFatal,
 } from '@riftydev/runtime-js/internal';
@@ -79,16 +79,6 @@ function residentEnd(end: unknown, port: number): unknown {
   return Object.assign(error, { exitCode: signal.exitCode });
 }
 
-/** The stream waits for input, which the loop's count leaves out: the host may still write it. */
-function readsStdin(): boolean {
-  const stdin = riftyProcess.stdin as unknown as Pick<
-    NodeJS.ReadStream,
-    'readableEnded' | 'destroyed' | 'readableFlowing' | 'listenerCount'
-  >;
-  if (stdin.readableEnded || stdin.destroyed) return false;
-  return stdin.readableFlowing === true || stdin.listenerCount('readable') > 0;
-}
-
 /** Rejects once the launched process ended: its exit, a fatal error, or a loop with nothing left. */
 async function rejectAtProcessEnd(
   completion: Promise<void>,
@@ -105,7 +95,6 @@ async function rejectAtProcessEnd(
   // A callback's throw, once rifty's own listener found no process listener for it.
   const onUncaught = (event: ErrorEvent) => {
     if (event.defaultPrevented || !isNodeProcessExiting(riftyProcess)) return;
-    if (readNodeProcessTerminal(riftyProcess) !== null) return;
     event.preventDefault();
     fatal(event.error);
   };
@@ -114,7 +103,11 @@ async function rejectAtProcessEnd(
     await drainProgramEntry(
       completion,
       // The caller's limit ends the wait.
-      { capMs: Number.POSITIVE_INFINITY, hasRef: () => portOpen() || readsStdin(), released },
+      {
+        capMs: Number.POSITIVE_INFINITY,
+        hasRef: () => portOpen() || awaitsStdin(riftyProcess),
+        released,
+      },
     );
     if (!released()) exitNodeProcessNaturally(riftyProcess);
   } catch (error) {
@@ -158,7 +151,9 @@ async function waitForLivePort(
       ).catch(async (end: unknown) => {
         if (settled) return;
         hostClearTimeout(timer);
-        await saveWrites();
+        // Storage that never answers must not hide the end.
+        const limit = new Promise((late) => hostSetTimeout(late, timeoutMs));
+        await Promise.race([saveWrites(), limit]);
         reject(residentEnd(end, port));
       });
       if (isPortRegisteredBy(port, owner)) resolve();

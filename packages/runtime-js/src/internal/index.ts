@@ -20,6 +20,7 @@ export { inspect } from '../repl/inspect.ts';
 export { format } from '../builtins/util.ts';
 export { openCommandHttp } from './command-http.ts';
 export { openCommandStdio } from './command-stdio.ts';
+export { awaitsStdin } from '../builtins/stdio-fd-source.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).

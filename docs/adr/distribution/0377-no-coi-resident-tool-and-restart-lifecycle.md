@@ -91,7 +91,8 @@ Candidates:
   alive to the limit: the host may still write it. The realm's last program, it drains as a realm of
   its own (ADR-0594 §7 does not bind it): an unsettled top-level await ends 13. The limit runs on the host's timer: the guest's stops with its process,
   which left `startBin` pending for good once dying processes ran no timers (after 0.12.0). The
-  failed launch still closes the realm, after a flush. Fd 1/2 reach `runtime.on` as written.
+  failed launch still closes the realm; once the bin ended, after a flush of at most the same limit
+  (storage that never answers must not hide the end). Fd 1/2 reach `runtime.on` as written.
 
 ## Consequences
 

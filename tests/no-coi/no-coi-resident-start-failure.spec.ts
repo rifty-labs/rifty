@@ -4,6 +4,7 @@ import {
   runLifecycleOracle,
 } from '../browser-unit/fixtures/process-lifecycle-cases.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
+import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // `toolchain.startBin` of a bin that ends before it listens: the call rejects as soon as the
@@ -209,6 +210,18 @@ const rows: readonly Row[] = [
       "async function main() { await null; process.exit(2); }\nmain().catch((e) => { console.error('fatal', e.message); process.stdout.write('late'); process.exit(1); });",
   },
   {
+    name: 'a throw while exit(4) unwinds in a timer',
+    file: 'cli.cjs',
+    source:
+      "setTimeout(() => { try { process.exit(4); } finally { console.error('lost'); throw new Error('noise'); } }, 5);",
+  },
+  {
+    name: 'console.log between the bytes of a character',
+    file: 'cli.cjs',
+    source:
+      "process.stdout.write(Buffer.from([226])); console.log('hello'); process.stdout.write(Buffer.from([130, 172]));",
+  },
+  {
     name: "throw after the bin replaced 'process.stderr.write'",
     file: 'cli.cjs',
     source:
@@ -378,15 +391,45 @@ test("an earlier eval's failure does not end the bin", async ({ page }) => {
   expect(outcome.started, JSON.stringify(outcome)).toBe('ready');
 });
 
-test('startBin still waits for a bin that asks on stdin before it listens', async ({ page }) => {
+for (const [name, source] of [
+  [
+    'readline',
+    "const rl = require('node:readline').createInterface({ input: process.stdin }); rl.once('line', (line) => { rl.close(); serve(line); });",
+  ],
+  [
+    'fs.read',
+    "require('node:fs').read(0, Buffer.alloc(3), 0, 3, null, (e, n, b) => serve(e ? String(e) : b.toString()));",
+  ],
+] as const) {
+  test(`startBin still waits for a bin that asks on stdin before it listens: ${name}`, async ({
+    page,
+  }) => {
+    const outcome = await startBin(page, {
+      ...asBin(
+        'cli.cjs',
+        `const serve = (text) => require('node:http').createServer((q, r) => r.end(text)).listen(${PORT});
+${source}
+console.log('ready for input');`,
+      ),
+      stdin: 'yes\n',
+    });
+    expect(outcome.started, JSON.stringify(outcome)).toBe('yes');
+  });
+}
+
+test('storage that never answers does not hide the exit', async ({ page }) => {
   const outcome = await startBin(page, {
     ...asBin(
       'cli.cjs',
-      `const rl = require('node:readline').createInterface({ input: process.stdin });
-rl.once('line', (line) => { rl.close(); require('node:http').createServer((q, r) => r.end(line)).listen(${PORT}); });
-console.log('ready for input');`,
+      "require('node:fs').writeFileSync('debug.log', 'why'); console.log('wrote'); process.exit(8);",
     ),
-    stdin: 'yes\n',
+    evalBefore: `${nativeReplicaProbeSource}
+      observeNativeReplicaWrites((records) =>
+        records.some((record) => record.path.endsWith('/debug.log')) ? new Promise(() => {}) : undefined); void 0`,
   });
-  expect(outcome.started, JSON.stringify(outcome)).toBe('yes');
+  expect(outcome.error, JSON.stringify(outcome)).toMatchObject({
+    name: 'SandboxResidentExitError',
+    exitCode: 8,
+    stdout: 'wrote\n',
+  });
 });

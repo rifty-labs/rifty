@@ -44,14 +44,14 @@ async function startBin(
   // The exact bytes, as a project command's: the console fallback ends each write with a line.
   const decoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
   const decoders = { stdout: decoder(), stderr: decoder() };
-  setDefaultProcessOutputSink((fd, bytes) => {
-    if (gone()) return;
-    const stream = fd === 1 ? 'stdout' : 'stderr';
-    show(decoders[stream].decode(bytes, { stream: true }), stream);
-  });
+  const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
+    if (!gone()) show(decoders[stream].decode(bytes, { stream: true }), stream);
+  };
+  setDefaultProcessOutputSink((fd, bytes) => write(fd === 1 ? 'stdout' : 'stderr', bytes));
+  const encoder = new TextEncoder();
   installConsole({
-    stdout: (chunk) => gone() || show(chunk, 'stdout'),
-    stderr: (chunk) => gone() || show(chunk, 'stderr'),
+    stdout: (chunk) => write('stdout', encoder.encode(chunk)),
+    stderr: (chunk) => write('stderr', encoder.encode(chunk)),
   });
   let started: Awaited<ReturnType<typeof startResidentNodeEntry>>;
   try {
