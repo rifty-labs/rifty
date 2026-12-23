@@ -8,6 +8,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
+import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
 import { LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
@@ -19,7 +20,7 @@ import { shCmd } from './commands/sh.ts';
 import { Display, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type BuiltinHost, lineBuiltin, missingOption } from './line-builtins.ts';
+import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
 import {

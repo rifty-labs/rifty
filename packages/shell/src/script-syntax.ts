@@ -4,8 +4,8 @@
  * refused by name before anything runs.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { missingOption } from './builtin-options.ts';
 import { DASH_SH_BUILTINS, LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
-import { missingOption } from './line-builtins.ts';
 
 /** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
 export type Dialect = 'file' | 'sh' | 'bash';
