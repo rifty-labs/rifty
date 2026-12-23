@@ -31,6 +31,7 @@ export function createProjectNpm(options: ProjectNpmOptions) {
       if (mounted.imageMounted) return;
       await options.serialize(signal, async () => {
         signal.throwIfAborted();
+        if (closed) throw new Error('npm image: project closed');
         if (mounted.imageMounted) return;
         const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
         const image = await fetchNpmImage(url, signal, base);

@@ -357,8 +357,9 @@ then `createHash('sha512').update(200 B)` throws `x`, Node the digest. Main read
 **VFS metadata mirror** (ADR-0628, PR speed-vfs-mirror-meta): a COI guest that replaces `Worker.prototype.postMessage`
 before spawning reads the spawn spec, the mirror's `SharedArrayBuffer` included (as `syncRing`), and can write fake
 metadata its project's other Workers read; contents and mutations stay owner-checked.
-In-realm, without a spawn: a guest that replaces `Atomics.load` or `%TypedArray%.prototype.slice` receives the
-mirror client's views over that buffer on its next metadata read (`vfs/src/mirror/client.ts` `#sync`); same reach.
+In-realm, without a spawn: a guest that replaces `Atomics.load` receives the mirror client's view over that buffer on
+its next metadata read, a replaced `Int32Array` the buffer itself once it has grown (`vfs/src/mirror/client.ts`
+`#section`); same reach.
 Its own answers (covered root: the npm image): the reader runs in the guest realm at call time — `Atomics.load`,
 `new Int32Array`/`Uint16Array`, `String.prototype.split`, `Array.prototype.push` read live, so a replacement changes or
 throws that guest's `stat`/`readdir`/`exists` there; every other `fs` call through the view runs

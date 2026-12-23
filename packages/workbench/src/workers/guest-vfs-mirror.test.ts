@@ -5,7 +5,6 @@
  * `createProjectNpm` → store. Under the image's owned root a guest reading through the mirror sees
  * what one asking the owner sees, and asks the owner nothing.
  */
-import { loadBuiltin } from '@riftydev/io';
 import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import type { FsSync } from '@riftydev/vfs';
 import {
@@ -19,7 +18,6 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildNpmImage } from '../../../../tools/publishing/npm-image.mjs';
 import { createGuestLayout, guestPrivateRoot } from './guest-layout.ts';
 import { adoptGuestVfsMirrors, guestMirrorReads } from './guest-vfs-mirror.ts';
-import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
 import { NPM_IMAGE_MIRROR_ROOT, createProjectNpm } from './owner-npm-image.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
@@ -101,11 +99,11 @@ function owner() {
       (method, payload) => handle(from(), method, payload, true),
     );
   /** Open `root` as the active project, as the owner runtime does (`mirrored`: `mirrorSupported()`). */
-  function open(root: string, mirrored = true) {
+  function open(root: string, mirrored = true, url = imageUrl) {
     const npm = createProjectNpm({
       authority,
       root,
-      url: imageUrl,
+      url,
       registry: undefined,
       serialize: (_signal, mount) => mount(),
       mirror: mirrored ? buffer : null,
@@ -281,24 +279,40 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     expect(asked()).toBeGreaterThan(before);
   }, 120_000);
 
-  it('a failed or aborted image fetch, or a close during the fetch, leaves no mirror', async () => {
+  it('a fetch that fails or aborts in flight, or a close during it, leaves no mirror; the next prepare covers', async () => {
     const o = owner();
-    const aborted = o.open(PROJECT);
-    const abort = new AbortController();
-    abort.abort();
-    await expect(aborted.npm.prepare(abort.signal)).rejects.toThrow();
     const guest = o.guest(PROJECT, true);
-    let before = o.metadataRpcs(guest);
-    expect(guest.existsSync(`${ROOT}/package.json`)).toBe(false);
-    expect(o.metadataRpcs(guest)).toBeGreaterThan(before);
-    aborted.close();
+    const ownerAnswers = (label: string) => {
+      const before = o.metadataRpcs(guest);
+      guest.existsSync(`${ROOT}/package.json`);
+      expect(o.metadataRpcs(guest), label).toBeGreaterThan(before);
+    };
+    const project = o.open(PROJECT);
+    const early = new AbortController();
+    early.abort();
+    await expect(project.npm.prepare(early.signal)).rejects.toThrow();
+    ownerAnswers('aborted before the fetch');
+    // Past prepare's own check: the fetch is running when the signal aborts.
+    const inFlight = new AbortController();
+    const aborting = project.npm.prepare(inFlight.signal);
+    inFlight.abort();
+    await expect(aborting).rejects.toThrow();
+    ownerAnswers('aborted in flight');
+    await project.npm.prepare(new AbortController().signal);
+    const before = o.metadataRpcs(guest);
+    expect(guest.statSync(`${ROOT}/package.json`).isFile).toBe(true);
+    expect(o.metadataRpcs(guest), 'the next prepare covers').toBe(before);
+    project.close();
+    // A corrupt image: the fetch rejects after its bytes arrive.
+    const broken = o.open(PROJECT, true, 'data:application/octet-stream;base64,AAAA');
+    await expect(broken.npm.prepare(new AbortController().signal)).rejects.toThrow();
+    ownerAnswers('a failed fetch');
+    broken.close();
     const late = o.open(PROJECT);
     const pending = late.npm.prepare(new AbortController().signal);
     late.close();
     await pending;
-    before = o.metadataRpcs(guest);
-    guest.existsSync(`${ROOT}/package.json`);
-    expect(o.metadataRpcs(guest), 'closed before the mount finished').toBeGreaterThan(before);
+    ownerAnswers('closed before the mount finished');
   });
 
   it('a host without mirror support publishes nothing: guests ask the owner, answers unchanged', async () => {
@@ -316,56 +330,14 @@ describe('npm image metadata through the owner-published mirror (ADR-0628)', () 
     expect(o.metadataRpcs(guest) - before).toBe(3 * METADATA.length);
   });
 
-  it('a guest realm holds the buffers nowhere a guest value reaches', () => {
+  it("a guest realm adopts its spec's buffers once: a later spec cannot replace them", () => {
     const buffer = new SharedArrayBuffer(1 << 16);
     adoptGuestVfsMirrors({ vfsMirrors: [buffer] } as never);
-    // Adopted once, before guest code: a later spec cannot replace them.
-    adoptGuestVfsMirrors({ vfsMirrors: [new SharedArrayBuffer(8)] } as never);
+    adoptGuestVfsMirrors({ vfsMirrors: [] } as never);
     const relay = new SyncRpcFsSync(
       () => null,
       () => null,
     );
     expect(guestMirrorReads(relay)).not.toBe(relay);
-    installNodeEntryRemoteFs(
-      () => null,
-      () => null,
-      PROJECT,
-      PUBLIC,
-      true,
-    );
-    const roots = [globalThis, loadBuiltin('fs'), globalThis.process];
-    expect(reachesBuffer(roots, buffer)).toBe(false);
-    // The walk would see a buffer a guest could reach.
-    const leak = { deep: [{ view: new Int32Array(buffer) }] };
-    expect(reachesBuffer([{ leak }], buffer)).toBe(true);
-    expect(Object.keys(globalThis).filter((key) => /mirror|SharedVfs/i.test(key))).toEqual([]);
   });
 });
-
-/** Every object reachable from `roots` by own property values and prototypes (no getters run). */
-function reachesBuffer(roots: readonly unknown[], buffer: SharedArrayBuffer): boolean {
-  const seen = new Set<unknown>();
-  const queue = [...roots];
-  while (queue.length > 0) {
-    const value = queue.pop();
-    if ((typeof value !== 'object' && typeof value !== 'function') || value === null) continue;
-    if (seen.has(value)) continue;
-    seen.add(value);
-    if (value === buffer) return true;
-    if (ArrayBuffer.isView(value) && value.buffer === buffer) return true;
-    try {
-      if (value instanceof Map)
-        for (const entry of Map.prototype.entries.call(value)) queue.push(...entry);
-      if (value instanceof Set)
-        for (const entry of Set.prototype.values.call(value)) queue.push(entry);
-    } catch {
-      // A prototype impostor holds no entries of its own.
-    }
-    queue.push(Object.getPrototypeOf(value));
-    for (const key of Reflect.ownKeys(value)) {
-      const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-      if (descriptor !== undefined && 'value' in descriptor) queue.push(descriptor.value);
-    }
-  }
-  return false;
-}

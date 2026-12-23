@@ -309,7 +309,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   });
   const storage = storageAuthority.snapshot;
   // ADR-0628: the npm image's metadata mirror; made once, before any guest, every Worker inherits it.
-  const npmImageMirror = mirrorSupported() ? mirrorBuffer() : null;
+  const npmImageMirror = config.npmImageUrl && mirrorSupported() ? mirrorBuffer() : null;
   inheritVfsMirrors(npmImageMirror === null ? [] : [npmImageMirror]);
   // Over the store (ADR-0596): guest-facing views get links unresolved; this realm's view follows.
   const ownerComposition: OwnerVfsAuthorityComposition = createOwnerVfsAuthorityComposition(
@@ -534,10 +534,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       if (activeProjectRoot !== null) {
         throw new Error('Workbench owner already has an active project runtime');
       }
+      const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       activeProjectRoot = projectRoot;
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
-      const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
       try {
         terminalFs = npm?.fs ?? authority;
         const composition = await createWorkbenchProjectComposition({
