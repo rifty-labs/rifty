@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { connect, launchUninspected } from './no-coi-build-browser.mjs';
+import { bootRun, connect, launchUninspected } from './no-coi-build-browser.mjs';
+import { startBenchServer } from './no-coi-build-server.mjs';
 
 let server: WebSocketServer | undefined;
 afterEach(() => server?.close());
@@ -51,5 +52,45 @@ const server = new WebSocketServer({ port: 0 }, () =>
     const browser = await launchUninspected({ signal: AbortSignal.timeout(500), executable });
     await expect(browser.send('Target.getTargets')).rejects.toThrow('CDP socket closed');
     await browser.close();
+  });
+});
+
+describe('bootRun', () => {
+  it('fails a run whose Chrome is still there at the deadline after a boot', async () => {
+    const ws = createRequire(import.meta.url).resolve('ws');
+    // Boots (the page's ready mark in its title), then ignores SIGTERM.
+    const executable = hungChrome(
+      'stays.cjs',
+      `process.on('SIGTERM', () => {});
+const { WebSocketServer } = require(${JSON.stringify(ws)});
+const results = {
+  'Target.createTarget': { targetId: 't' },
+  'Target.getTargets': { targetInfos: [{ targetId: 't', title: 'bench {"bootMs":123}' }] },
+  'Browser.getVersion': { product: 'stand-in' },
+};
+const server = new WebSocketServer({ port: 0 }, () =>
+  console.error(\`DevTools listening on ws://127.0.0.1:\${server.address().port}/devtools/browser/x\`));
+server.on('connection', (socket) => socket.on('message', (data) => {
+  const { id, method } = JSON.parse(data);
+  socket.send(JSON.stringify({ id, result: results[method] ?? {} }));
+}));`,
+    );
+    const bench = await startBenchServer({
+      files: new Map(),
+      upstream: 'http://127.0.0.1:9/',
+      cacheDir: join(dir, 'cache'),
+      network: 'localhost',
+    });
+    try {
+      const run = bootRun({
+        server: bench,
+        persistence: 'ephemeral',
+        deadlineMs: 1000,
+        executable,
+      });
+      await expect(run).rejects.toThrow('a run took over 1 s');
+    } finally {
+      await bench.close();
+    }
   });
 });

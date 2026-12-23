@@ -240,6 +240,26 @@ export async function launchUninspected({ signal, executable = chromium.executab
 }
 
 /**
+ * One boot run, launch to close, in `deadlineMs`: past it Chrome is killed and the run fails,
+ * whatever it waited on (its launch line, a CDP answer, its exit after a boot).
+ */
+export async function bootRun({ server, persistence, deadlineMs, executable }) {
+  const signal = AbortSignal.timeout(deadlineMs);
+  try {
+    const browser = await launchUninspected({ signal, executable });
+    try {
+      return await bootUninspected(browser, { server, persistence });
+    } finally {
+      await browser.close();
+      signal.throwIfAborted();
+    }
+  } catch (error) {
+    if (signal.aborted) throw new Error(`a run took over ${deadlineMs / 1000} s`, { cause: error });
+    throw error;
+  }
+}
+
+/**
  * One boot in a fresh `launchUninspected` browser: the page's ready mark, from its title
  * (`consumer/page.ts`), polled (a title change fires no CDP event). The page times itself.
  */

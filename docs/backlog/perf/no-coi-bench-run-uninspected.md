@@ -36,10 +36,6 @@ apply/install/build pair would compare base under Playwright with head uninspect
 quiet, load 3–19; record outside the repo): base medians 137.6 ms with minimal switches, 110.1 with
 `--disable-field-trial-config` (`pairs`' launch), 81.5 under Playwright (full binary).
 
-Also open for both commands: ordinary pairs have no command for the `dist` hash (`distHash` is
-internal to `pairs`); no in-repo row proves "uninspected" (the trace gate that counts re-parses is
-PR #1008's probe, outside the repo).
-
 ## Question
 
 Should `run`'s apply, install and build times be taken with no inspector attached, as boot pairs

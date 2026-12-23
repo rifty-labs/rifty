@@ -49,9 +49,9 @@ Nothing is dropped for its ratio, the threshold is never raised. Each tree's `di
 the first pair and after the last: a series whose hashes differ is void. Keep the record where a
 reboot does not delete it (not `/tmp`).
 
-**Boot** takes ~130 ms on memory in `pairs` (PR #1008's smoke, quiet pairs; under Playwright ~90 memory,
-~149 OPFS: PR #997's series), and a run strays from its side's median of 5 by −9 to +11 ms (10th–90th
-percentile): a single run cannot resolve 5%. It is decided by boot pairs:
+**Boot** takes ~110 ms on memory in `pairs` (unquiet: PR #1008's A/B; under Playwright ~90 memory,
+~149 OPFS: PR #997's series); a single-run boot row has twice read against a 5-run series on the same
+trees (PRs #979, #998). It is decided by boot pairs:
 
 ```sh
 flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage memory --out <file>
@@ -70,7 +70,8 @@ flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <
   boot runs start Playwright's full Chrome for Testing binary themselves (`chromium.executablePath()`,
   `--headless=new`, minimal switches; `run` gets Playwright's headless shell), speak only
   browser-level CDP (`Target.*`), and the page reports ready in its title: no load re-parses for a
-  stack (PR #1008's probe, same binary: 0 of 8 loads per storage, 8 of 8 under Playwright).
+  stack (PR #1008's probe, same binary, before `--disable-field-trial-config`: 0 of 8 loads per
+  storage, 8 of 8 under Playwright).
 - The launch. Both sides of a pair launch the same way; the absolute times are this launch's, not
   Playwright's and not a user's. `--disable-field-trial-config`: Chrome for Testing applies
   Chromium's test-only field-trial config by default and branded Chrome does not (Chromium

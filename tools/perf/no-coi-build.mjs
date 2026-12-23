@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { registryUpstream } from '../registry/src/registry-mode.ts';
-import { bootUninspected, launchUninspected, runScenario } from './src/no-coi-build-browser.mjs';
+import { bootRun, runScenario } from './src/no-coi-build-browser.mjs';
 import { bundleSandbox } from './src/no-coi-build-bundle.mjs';
 import {
   PLAN,
@@ -241,8 +241,8 @@ function distHash(root) {
 }
 
 /**
- * One boot run, launch to close: past it Chrome is killed and the series ends. Slowest run in the
- * records: 0.5 s wall (PR #1008's smoke, pair time / 15, load ~3.5), bootMs 540 ms.
+ * One boot run, launch to close; past it the run fails. Records (PR #1008's smoke, load ~3.5):
+ * slowest pair 7.5 s for its 15 runs, slowest bootMs 540 ms.
  */
 const RUN_DEADLINE_MS = 30_000;
 
@@ -289,20 +289,14 @@ async function takePairs({ base, head, storage, out }) {
       cacheDir,
       network: 'localhost',
     });
-    const signal = AbortSignal.timeout(RUN_DEADLINE_MS);
     try {
-      const browser = await launchUninspected({ signal });
-      try {
-        const run = await bootUninspected(browser, { server, persistence: STORAGES[storage] });
-        record.environment.browser = run.browserVersion;
-        return run.bootMs;
-      } finally {
-        await browser.close();
-      }
-    } catch (error) {
-      if (signal.aborted)
-        throw new Error(`a run took over ${RUN_DEADLINE_MS / 1000} s`, { cause: error });
-      throw error;
+      const run = await bootRun({
+        server,
+        persistence: STORAGES[storage],
+        deadlineMs: RUN_DEADLINE_MS,
+      });
+      record.environment.browser = run.browserVersion;
+      return run.bootMs;
     } finally {
       await server.close();
     }
