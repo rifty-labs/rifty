@@ -14,3 +14,4 @@
 - An upgrade of a package that bundles others (Tailwind 4) over its old lock installs; it was refused with `EBROKENLOCK … missing resolved`.
 - A `version` added to or removed from `package.json` reaches the lock as npm writes it.
 - A package reached first through an optional dependency and then through a required one fails the install when one of its own dependencies cannot be installed, as npm does; it was installed without that dependency and reported as success.
+- An optional peer a lock records (`peerDependenciesMeta`) stays optional on replay: one for another platform is skipped; it failed the install with `ENATIVEUNSUPPORTED`.

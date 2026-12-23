@@ -28,6 +28,10 @@ and changes package.json. A lock that matches package.json stays as npm wrote it
 | `tsconfck@3.1.6`, `typescript` 5.9.3 → 6.0.3 | 5.9.3 goes under `tsconfck`, npm keeps none | passes |
 | no lock, `lightningcss@1.32.0` | no `lightningcss-*` | passes; `require('lightningcss')` throws `MODULE_NOT_FOUND` |
 
+The same cause without a lock: `x` needs `y@^1.0.0`, the project pins `y@1.0.0`, and `y@1.1.0`
+cannot be installed here (native, install script, 404). npm gives `x` the project's `y`; the walk
+resolves the newest one and the install fails, naming `y@1.1.0`. Loud, nothing is written.
+
 A package that bundles others (`@tailwindcss/oxide-wasm32-wasi`) also gets them installed from the
 registry: extra copies, in `rifty.packages`.
 
@@ -38,6 +42,7 @@ as input; that replaces the walk's placement, so no row is patched there. See
 ## Acceptance
 
 - Each row: the lock's `packages` equals npm's, and real `npm ci` takes it.
+- The project that pins `y@1.0.0` installs, with one `y`.
 - rifty's `npm ci` over that lock installs a working tree; a second `npm install` changes nothing.
 - A lock npm wrote for an unchanged package.json stays as it is, a peer out of its range included
   (`npm-real-projects.parity.test.ts`).

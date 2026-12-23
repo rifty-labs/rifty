@@ -140,9 +140,7 @@ function createIncrementalSource(
 
   return {
     source: {
-      lockedVersion(name, ctx): string | undefined {
-        return locked.lockedVersion?.(name, ctx);
-      },
+      lockedPeer: (name, ctx) => locked.lockedPeer?.(name, ctx),
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
         // (an optional edge's admission throw here would escape the optional
@@ -248,8 +246,10 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    lockedVersion(name, ctx): string | undefined {
-      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry.version;
+    lockedPeer(name, { parentLockfilePath }) {
+      const version = pinnedEntryForParent(lockfile, name, parentLockfilePath)?.entry.version;
+      const meta = lockfile.packages[parentLockfilePath]?.peerDependenciesMeta?.[name];
+      return version === undefined ? undefined : { version, optional: meta?.optional === true };
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution

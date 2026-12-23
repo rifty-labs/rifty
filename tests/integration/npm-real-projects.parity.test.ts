@@ -116,6 +116,20 @@ const PUBLISHED: readonly Published[] = [
     { name: `a-tries-${name}`, version: '1.0.0', optionalDependencies: { [name]: '1.0.0' } },
     { name: `b-${name}`, version: '1.0.0', dependencies: { [name]: '1.0.0' } },
   ]),
+  { name: 'grows', version: '1.0.0' },
+  { name: 'grows', version: '1.1.0', dependencies: { absent: '1.0.0' } },
+  { name: 'b-grows', version: '1.0.0', dependencies: { grows: '^1.0.0' } },
+  { name: 'c-tries-grows', version: '1.0.0', optionalDependencies: { grows: '1.1.0' } },
+  { name: 'd-grows', version: '1.0.0', dependencies: { grows: '1.1.0' } },
+  // fsevents as chokidar's users name it: an optional package that is also an optional peer.
+  {
+    name: 'x-peer',
+    version: '1.0.0',
+    optionalDependencies: { native: '1.0.0' },
+    peerDependencies: { native: '1.0.0' },
+    peerDependenciesMeta: { native: { optional: true } },
+  } as Published,
+  { name: 'a-tries-x-peer', version: '1.0.0', optionalDependencies: { 'x-peer': '1.0.0' } },
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
@@ -495,6 +509,42 @@ it.each([
       expect(both.ok, both.output).toBe(false);
       expect(both.output).toContain(dep);
       expect(both.installed).toEqual([]);
+    }
+  },
+);
+
+it.each([
+  ['alone', ['b-grows']],
+  ['before an optional edge', ['b-grows', 'c-tries-grows', 'd-grows']],
+  ['after an optional edge', ['c-tries-grows', 'b-grows', 'd-grows']],
+])(
+  'a required edge to an optional root the lock had older, %s, fails without its dependency',
+  async (_order, names) => {
+    const base = await locked({ dependencies: { grows: '1.0.0' } });
+    const dependencies = Object.fromEntries(names.map((name) => [name, '1.0.0']));
+    const files = {
+      ...base,
+      'package.json': manifest({ dependencies, optionalDependencies: { grows: '1.1.0' } }),
+    };
+    for (const run of [npm, rifty]) {
+      const outcome = await run(files, 'npm install');
+      expect(outcome.ok, outcome.output).toBe(false);
+      expect(outcome.output).toContain('absent');
+    }
+  },
+);
+
+it.each([[['x-peer']], [['a-tries-x-peer', 'x-peer']]])(
+  'an optional peer for another platform is skipped from the lock: %j',
+  async (names) => {
+    const dependencies = Object.fromEntries(names.map((name) => [name, '1.0.0']));
+    const { 'node_modules/stale/index.js': _, ...files } = await locked({ dependencies });
+    for (const line of ['npm install', 'npm ci']) {
+      const [real, ours] = [await npm(files, line), await rifty(files, line)];
+      expect(real.ok, real.output).toBe(true);
+      expect(ours.ok, ours.output).toBe(true);
+      expect(ours.installed).toEqual(real.installed);
+      expect(ours.lock).toBe(real.lock);
     }
   },
 );

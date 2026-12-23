@@ -1,8 +1,7 @@
 /**
  * Resolution walk + placement (extracted from installer.ts, move-only): the
  * single traversal driver shared by lockfile replay and live resolution, the
- * shared resolution-source types, per-edge lockfile reuse decisions, and the
- * `pinToPackage` materialization seam.
+ * shared resolution-source types and per-edge lockfile reuse decisions.
  */
 
 import type {
@@ -10,11 +9,7 @@ import type {
   ShadowRegistryDependencyProjection,
   ShadowRuntimeTier,
 } from '@riftydev/shadow-registry/internal';
-import {
-  type FetchAndUnpackCtx,
-  type FetchAndUnpackResult,
-  fetchAndUnpackToCache,
-} from './fetch-and-unpack.ts';
+import { type FetchAndUnpackCtx, fetchAndUnpackToCache } from './fetch-and-unpack.ts';
 import { pinnedEntryForParent } from './installer-lockfile-reader.ts';
 import {
   type LockfilePathTranslation,
@@ -22,17 +17,15 @@ import {
   translateRecordedInstallPath,
   warnOptional,
 } from './installer-lockfile-replay.ts';
+import { type PinAcquisitionResult, pinToPackage } from './installer-pin-package.ts';
 import type { InstallProgressEvent } from './installer.ts';
 import {
   builtinRecipeForRequest,
   registryRecipeForResolution,
 } from './internal/shadow/admission.ts';
 import type { RegistryShadowEmbeddedDependency } from './internal/shadow/planner.ts';
-import { attestBuiltinShadowSubstitution } from './internal/shadow/planner.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import {
-  assertRegistryShadowEmbeddedManifests,
-  pinnedShadowSubstitutions,
   readRegistryShadowReplayCache,
   replayedShadowFact,
   shadowMaterializationInstallPath,
@@ -40,10 +33,9 @@ import {
 import type { Lockfile, NormalizedResolvedPackage } from './linker.ts';
 import { assertOptionalOsAdmitted } from './native-gate.ts';
 import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
-import { type PackageBin, normalizePackageBin } from './package-bin.ts';
+import type { PackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
-import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
@@ -155,7 +147,10 @@ export interface ResolutionSource {
     onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
-  lockedVersion?(name: string, ctx: ResolveContext): string | undefined;
+  lockedPeer?(
+    name: string,
+    ctx: ResolveContext,
+  ): Readonly<{ version: string; optional: boolean }> | undefined;
 }
 
 export type LockfileReuseDecision =
@@ -263,10 +258,6 @@ function resolvedPinIdentity(pin: ResolvedPin): string {
   return `${pin.name}\0${pin.version}\0${pin.resolved}\0${pin.integrity ?? ''}`;
 }
 
-type PinAcquisitionResult =
-  | Readonly<{ kind: 'synthetic' }>
-  | Readonly<{ kind: 'tarball'; result: FetchAndUnpackResult }>;
-
 /**
  * Single traversal driver: resolve pin → place → fetch → recurse into
  * `dependencies`, `optionalDependencies`, and lock-pinned `peerDependencies`.
@@ -310,6 +301,7 @@ export async function walkAndPin(
     {
       readonly identity: string;
       ordinaryBinDemand: boolean;
+      required: boolean;
       readonly requireChildren: () => Promise<void>;
     }
   >();
@@ -449,8 +441,7 @@ export async function walkAndPin(
     if (installPath === `node_modules/${pin.name}` && !flatByName.has(pin.name)) {
       flatByName.set(pin.name, { version: pin.version, identity: key });
     }
-    const newlyRequired = optional === null && !requiredDemandPaths.has(installPath);
-    if (newlyRequired) requiredDemandPaths.add(installPath);
+    if (optional === null) requiredDemandPaths.add(installPath);
     const scheduledPackage = scheduled.get(installPath);
     if (scheduledPackage !== undefined) {
       if (!answered && scheduledPackage.identity !== key) {
@@ -463,7 +454,10 @@ export async function walkAndPin(
       }
       if (ordinaryBinDemand) scheduledPackage.ordinaryBinDemand = true;
       // An optional edge came first: what its subtree could skip is required now.
-      if (newlyRequired) await scheduledPackage.requireChildren();
+      if (optional === null && !scheduledPackage.required) {
+        scheduledPackage.required = true;
+        await scheduledPackage.requireChildren();
+      }
       // TODO(backlog: npm-client/registry-twin-codemand-order-loss)
       return;
     }
@@ -487,6 +481,7 @@ export async function walkAndPin(
     scheduled.set(installPath, {
       identity: key,
       ordinaryBinDemand,
+      required: optional === null,
       requireChildren: () => visitChildren(pin, childContext, null),
     });
     const claimedFlat = flatSlotFreeBefore && installPath === `node_modules/${pin.name}`;
@@ -521,6 +516,21 @@ export async function walkAndPin(
     await visitChildren(pin, childContext, optional);
   }
 
+  async function visitOptional(
+    depName: string,
+    depRange: string | null,
+    ctx: ResolveContext,
+    preparedPin?: ResolvedPin,
+  ): Promise<void> {
+    const desc = { depName, depRange: depRange ?? '*', parentName: ctx.parentName ?? rootName };
+    try {
+      await visit(depName, depRange, ctx, desc, true, preparedPin);
+    } catch (err) {
+      throwIfAborted(fetchCtx.signal);
+      warnOptional(desc, err);
+    }
+  }
+
   async function visitChildren(
     pin: ResolvedPin,
     childContext: ResolveContext,
@@ -540,21 +550,16 @@ export async function walkAndPin(
     const optionalDependencies = traversedDependencyEntries(pin, pin.optionalDependencies);
     prefetchDependencyEntries(optionalDependencies, childContext);
     for (const [depName, depRange] of optionalDependencies) {
-      const desc = { depName, depRange, parentName: pin.name };
-      try {
-        await visit(depName, depRange, childContext, desc);
-      } catch (err) {
-        throwIfAborted(fetchCtx.signal);
-        warnOptional(desc, err);
-      }
+      await visitOptional(depName, depRange, childContext);
     }
-    if (pin.origin === 'lockfile' && source.lockedVersion) {
+    if (pin.origin === 'lockfile' && source.lockedPeer) {
       for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-        const version = source.lockedVersion(peerName, childContext);
-        if (version === undefined) continue;
+        const locked = source.lockedPeer(peerName, childContext);
+        if (locked === undefined) continue;
         // npm settled this peer when it wrote the lock: out of range there, it takes what is there.
-        const range = matchesRange(version, peerRange) ? peerRange : null;
-        await visit(peerName, range, childContext, optional);
+        const range = matchesRange(locked.version, peerRange) ? peerRange : null;
+        if (locked.optional) await visitOptional(peerName, range, childContext);
+        else await visit(peerName, range, childContext, optional);
       }
     }
     // ADR-0399: the injected policy edge can acquire a missing companion;
@@ -583,13 +588,12 @@ export async function walkAndPin(
       readonly name: string;
       readonly range: string;
       readonly pin: ResolvedPin;
-      readonly optional: OptionalEdge | null;
     }
     const requiredRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelDependencies)) {
       const pin = await source.resolve(name, range, rootContext);
       assertShimSupported(pin.name, pin.version);
-      requiredRoots.push({ name, range, pin, optional: null });
+      requiredRoots.push({ name, range, pin });
     }
     const optionalRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelOptionalDependencies)) {
@@ -608,7 +612,7 @@ export async function walkAndPin(
           `${resolvedPinIdentity(pin)}\0${installPath}`,
           await pinToPackage(pin, result, installPath),
         );
-        optionalRoots.push({ name, range, pin, optional: desc });
+        optionalRoots.push({ name, range, pin });
       } catch (error) {
         throwIfAborted(fetchCtx.signal);
         skippedOptionalDependencies[name] = selected
@@ -635,12 +639,11 @@ export async function walkAndPin(
     for (const root of requiredRoots) {
       await visit(root.name, root.range, rootContext, null, true, root.pin);
     }
-    for (const root of optionalRoots) {
-      try {
-        await visit(root.name, root.range, rootContext, root.optional, true, root.pin);
-      } catch (error) {
-        warnOptional(root.optional!, error);
-      }
+    for (const { name, range, pin } of optionalRoots) {
+      // A required edge was answered by this root before anything placed it.
+      if (requiredDemandPaths.has(`node_modules/${pin.name}`))
+        await visit(name, range, rootContext, null, true, pin);
+      else await visitOptional(name, range, rootContext, pin);
     }
   } catch (error) {
     traversalFailure = { error };
@@ -704,95 +707,4 @@ function choosePlacement(
     return `node_modules/${pin.name}`;
   }
   return `${parentInstallPath}/node_modules/${pin.name}`;
-}
-
-/**
- * Adapter: `ResolvedPin × tarballBytes × actualIntegrity → PinnedPackage`. The
- * single assembly point for both sources — before D-F this was copy-pasted and
- * had drifted on peer-deps hydration.
- */
-async function pinToPackage(
-  pin: ResolvedPin,
-  acquisition: PinAcquisitionResult,
-  installPath: string,
-): Promise<PinnedPackage> {
-  const { files, modes } =
-    acquisition.kind === 'synthetic'
-      ? syntheticTree(pin.shadow!.recipe.materialization.files)
-      : await extractPackageTarGz(acquisition.result.bytes);
-  const embeddedDependencies = assertRegistryShadowEmbeddedManifests(pin, files, installPath);
-  const bin = normalizePackageBin(
-    pin.registryName ?? pin.name,
-    pin.shadow
-      ? pin.shadow.acquisition.kind === 'registry'
-        ? undefined
-        : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
-  );
-  const pkg: PinnedPackage = {
-    name: pin.name,
-    ...(pin.registryName === undefined ? {} : { registryName: pin.registryName }),
-    version: pin.version,
-    files,
-    ...(Object.keys(modes).length === 0 ? {} : { modes }),
-    dependencies: pin.dependencies,
-    ...(bin === undefined ? {} : { bin }),
-    resolved: pin.resolved,
-    installPath,
-    ...(acquisition.kind === 'tarball' ? { integrity: acquisition.result.integrity } : {}),
-    ...(Object.keys(pin.optionalDependencies).length > 0
-      ? { optionalDependencies: pin.optionalDependencies }
-      : {}),
-    ...(pin.hasInstallScript ? { hasInstallScript: true as const } : {}),
-    ...(pin.cpu !== undefined ? { cpu: pin.cpu } : {}),
-    ...(pin.os !== undefined ? { os: pin.os } : {}),
-  };
-  if (pin.peerDependencies && Object.keys(pin.peerDependencies).length > 0) {
-    pkg.peerDependencies = pin.peerDependencies;
-  }
-  if (pin.shadow) {
-    const materializationInstallPath = shadowMaterializationInstallPath(
-      installPath,
-      pin.name,
-      pin.shadow.recipe.materialization.name,
-    );
-    const fact = attestBuiltinShadowSubstitution({
-      substitutionId: pin.shadow.recipe.id,
-      trigger: pin.shadow.trigger,
-      installPath: materializationInstallPath,
-      acquisition:
-        pin.shadow.acquisition.kind === 'synthetic'
-          ? { kind: 'synthetic' }
-          : {
-              kind: 'registry',
-              name: pin.shadow.acquisition.name,
-              version: pin.shadow.acquisition.version,
-              resolved: pin.shadow.acquisition.resolved,
-              integrity:
-                acquisition.kind === 'tarball'
-                  ? acquisition.result.integrity
-                  : pin.shadow.acquisition.integrity!,
-            },
-    });
-    pinnedShadowSubstitutions.set(pkg, {
-      substitution: fact,
-      ...(embeddedDependencies.length === 0 &&
-      !(
-        pin.shadow.recipe.acquisition.kind === 'registry' &&
-        pin.shadow.recipe.acquisition.dependencyProjection === null
-      )
-        ? {}
-        : {
-            embeddedSource: {
-              acquisitionInstallPath: installPath,
-              dependencies: embeddedDependencies,
-              ...(pin.shadow.recipe.acquisition.kind === 'registry' &&
-              pin.shadow.recipe.acquisition.dependencyProjection === null
-                ? { projection: pin.shadow.projection }
-                : {}),
-            },
-          }),
-    });
-  }
-  return pkg;
 }
