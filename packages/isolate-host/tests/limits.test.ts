@@ -86,9 +86,9 @@ describe('runCode limits (I4)', () => {
     expect(Date.now() - started).toBeLessThan(61_000);
   });
 
-  it('memoryLimitMb is the heap limit: 2e6 small objects die at 128 MiB and complete at 512 MiB', async () => {
+  it('memoryLimitMb is the heap limit: 4e6 small objects die at 128 MiB and complete at 512 MiB', async () => {
     const code =
-      "const a = []; for (let i = 0; i < 2e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
+      "const a = []; for (let i = 0; i < 4e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
     // 128 MiB is also isolated-vm's own default: the 512 MiB run proves the option reaches the isolate.
     await expect(runCode(code, { memoryLimitMb: 128, timeoutMs: 60_000 })).resolves.toEqual({
       stdout: '',
@@ -97,21 +97,19 @@ describe('runCode limits (I4)', () => {
       termination: 'memory',
     });
     await expect(runCode(code, { memoryLimitMb: 512, timeoutMs: 60_000 })).resolves.toEqual({
-      stdout: '2000000\n',
+      stdout: '4000000\n',
       stderr: '',
       exitCode: 0,
     });
   }, 120_000);
 
-  // README §API's floor (about 10 for runCode, about 13 for exec) is a measured edge that moves with
-  // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
-  // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
-  it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
+  // The isolate pays for the guest bundle's text (README §API): this reds when that outgrows the
+  // least limit the option takes (exec: sandbox-faults).
+  it('at memoryLimitMb 8, the least it takes, the rifty runtime fits', async () => {
     expect(await runCode('console.log(1)', { memoryLimitMb: 8 })).toEqual({
-      stdout: '',
+      stdout: '1\n',
       stderr: '',
-      exitCode: null,
-      termination: 'memory',
+      exitCode: 0,
     });
   });
 

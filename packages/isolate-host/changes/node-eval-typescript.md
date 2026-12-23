@@ -1,0 +1,1 @@
+- The runtime takes less of the heap limit: `guest.js` is 3.2 MB (was 8.6), and `memoryLimitMb: 8`, the least, now holds the runtime for `runCode` and `exec` (needed about 10 and 13).
