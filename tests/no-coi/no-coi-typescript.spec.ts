@@ -97,8 +97,8 @@ test('every way a program runs a .ts prints what Node prints; JavaScript reads n
     exitCode: 0,
     stdout: 'entry true 1\nchild-close 0\n',
   });
-  // Every command of this host runs in one realm: one read.
-  if (browserName === 'chromium') expect(requests.length).toBe(1);
+  // The commands of this host share a realm, the child has its own: a read each.
+  if (browserName === 'chromium') expect(requests.length).toBe(2);
   for (const name of Object.keys(typeScriptFailures)) {
     const node = expected.get(name);
     expect(node, name).toMatchObject({ status: 1, stdout: '' });
