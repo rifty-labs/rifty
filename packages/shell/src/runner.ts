@@ -523,7 +523,7 @@ export class Runner {
       const report = (message: string): void => this.report(on, at, message);
       const text = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
       const evaluate = this.bash
-        ? (source: Source): Promise<void> => state.with(assignments, () => text(source))
+        ? (source: Source): Promise<void> => state.assigning(assignments, () => text(source))
         : text;
       return { name: name!, args, state, fds: on, assigned, env, search, report, evaluate };
     };

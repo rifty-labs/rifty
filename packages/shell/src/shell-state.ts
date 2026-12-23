@@ -137,7 +137,10 @@ export class State {
   }
 
   /** bash's `X=1 eval …`, `X=1 . file`. */
-  with(assigned: Iterable<readonly [string, string]>, run: () => Promise<void>): Promise<void> {
+  assigning(
+    assigned: Iterable<readonly [string, string]>,
+    run: () => Promise<void>,
+  ): Promise<void> {
     return this.scoped(assigned, run, new Map());
   }
 
