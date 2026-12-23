@@ -1,0 +1,285 @@
+/** Install scripts of a project and its packages, for real npm and for rifty's. */
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { expect } from '@playwright/test';
+import { withNpm } from './scenario.ts';
+
+/** Tells `scripts.log` which script runs where; with `env`, what npm tells it. */
+const LOG = `const fs = require('node:fs');
+const env = process.env;
+const root = env.npm_config_local_prefix;
+const places = [
+  [env.npm_execpath.replace('/bin/npm-cli.js', ''), '<npm>'], [root, '<app>'], [process.execPath, '<node>'],
+  [env.npm_config_global_prefix, '<prefix>'], [env.HOME, '<home>'],
+];
+const plain = (text) => places.reduce((so, [path, name]) => so.replaceAll(path, name), text);
+const lines = [plain(process.cwd()) + ' ' + env.npm_lifecycle_event];
+if (process.argv[2] === 'env')
+  for (const name of Object.keys(env).sort()) {
+    if (!/^(?:npm_|INIT_CWD|PATH$|NODE|COLOR$|EDITOR$|HOME$)/.test(name)) continue;
+    let value = plain(env[name]);
+    if (name === 'PATH') {
+      const path = value.split(':');
+      value = path.slice(0, path.findIndex((dir) => dir.endsWith('/node-gyp-bin')) + 1).filter((dir) => /^<(?:app|npm)>/.test(dir)).join(':');
+    }
+    if (name === 'npm_config_registry') continue;
+    if (name === 'npm_package_resolved') value = value.replace(/^https?:\\/\\/[^/]+/, '');
+    if (name === 'npm_config_user_agent') value = value.replace(/node\\/v[\\d.]+ \\S+ \\S+/, '<node>');
+    lines.push('  ' + name + '=' + value);
+  }
+fs.appendFileSync(root + '/scripts.log', lines.join('\\n') + '\\n');
+`;
+
+const BIN = `#!/usr/bin/env node
+require('node:fs').appendFileSync(process.env.npm_config_local_prefix + '/scripts.log', 'ran ' + require('./package.json').name + "'s command\\n");
+`;
+
+/** As esbuild's: installs what it needs in a directory of its own, and takes a file of it. */
+const FETCH = `const cp = require('node:child_process');
+const fs = require('node:fs');
+fs.mkdirSync('npm-install');
+fs.writeFileSync('npm-install/package.json', '{}');
+const line = 'npm install --loglevel=error --prefer-offline --no-audit --progress=false second@1.0.0';
+cp.exec(line, { cwd: 'npm-install', env: { ...process.env, npm_config_global: undefined } }, (error) => {
+  if (error) throw error;
+  if (process.argv[2]) process.exit(4);
+  fs.renameSync('npm-install/node_modules/second/package.json', 'fetched.json');
+  fs.rmSync('npm-install', { recursive: true });
+});
+`;
+
+interface Package {
+  readonly manifest: Readonly<Record<string, unknown>>;
+  readonly files?: Readonly<Record<string, string>>;
+}
+
+const PACKAGES: Readonly<Record<string, Package>> = {
+  first: {
+    manifest: {
+      dependencies: { second: '1.0.0' },
+      engines: { node: '>=1' },
+      bin: { first_tool: './bin.js' },
+      scripts: {
+        preinstall: 'node log.cjs env',
+        install: 'first_tool && second',
+        prepare: 'exit 1',
+      },
+    },
+  },
+  second: { manifest: { bin: './bin.js', scripts: { postinstall: 'node log.cjs env' } } },
+  fails: {
+    manifest: {
+      bin: './bin.js',
+      dependencies: { second: '1.0.0' },
+      scripts: { install: 'echo says; node fails.cjs', postinstall: 'node log.cjs' },
+    },
+    files: { 'fails.cjs': "console.error('complains'); process.exit(5);" },
+  },
+  missing: { manifest: { scripts: { postinstall: 'no-such-command --x' } } },
+  maybe: {
+    manifest: {
+      bin: './bin.js',
+      dependencies: { needed: '1.0.0' },
+      scripts: { install: 'exit 1' },
+    },
+  },
+  needed: { manifest: { bin: './bin.js' } },
+  fetches: {
+    manifest: { scripts: { postinstall: 'node fetch.cjs' } },
+    files: { 'fetch.cjs': FETCH },
+  },
+  leaves: {
+    manifest: { scripts: { postinstall: 'node fetch.cjs and-fail' } },
+    files: { 'fetch.cjs': FETCH },
+  },
+};
+
+const BLOCK = 512;
+/** One ustar entry. */
+function entry(name: string, text: string): Buffer {
+  const data = Buffer.from(text);
+  const head = Buffer.alloc(BLOCK);
+  const field = (value: string, at: number) => head.write(value, at, 'latin1');
+  field(`package/${name}`, 0);
+  field('0000755\0', 100);
+  field('0000000\0', 108);
+  field('0000000\0', 116);
+  field(`${data.length.toString(8).padStart(11, '0')}\0`, 124);
+  field('00000000000\0', 136);
+  field('0', 156);
+  field('ustar\x0000', 257);
+  head.fill(' ', 148, 156);
+  const sum = head.reduce((total, byte) => total + byte, 0);
+  field(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
+  return Buffer.concat([head, data, Buffer.alloc((BLOCK - (data.length % BLOCK)) % BLOCK)]);
+}
+
+const published = Object.entries(PACKAGES).map(([name, { manifest, files }]) => {
+  const full = { name, version: '1.0.0', ...manifest };
+  const all = { 'package.json': JSON.stringify(full), 'log.cjs': LOG, 'bin.js': BIN, ...files };
+  const entries = Object.entries(all).map(([path, text]) => entry(path, text));
+  const tarball = gzipSync(Buffer.concat([...entries, Buffer.alloc(2 * BLOCK)]));
+  const path = `/${name}/-/${name}-1.0.0.tgz`;
+  const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+  const version = { ...full, dist: { tarball: `https://registry.npmjs.org${path}`, integrity } };
+  return {
+    path,
+    tarball,
+    packument: { name, 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': version } },
+  };
+});
+
+export function answer(path: string): { status: number; json?: unknown; body?: Buffer } {
+  for (const { packument, path: at, tarball } of published) {
+    if (path === `/${packument.name}`) return { status: 200, json: packument };
+    if (path === at) return { status: 200, body: tarball };
+  }
+  return { status: 404, json: { error: 'Not found' } };
+}
+
+const own = 'node log.cjs';
+/** `npmrc`, `manifest`: the project's; `lines`: npm's commands in it, one after another. */
+const CASES = {
+  order: {
+    manifest: {
+      config: { port: 80, nested: { deep: true } },
+      dependencies: { first: '1.0.0' },
+      scripts: {
+        preinstall: own,
+        install: own,
+        postinstall: `${own} env`,
+        prepublish: own,
+        preprepare: own,
+        prepare: 'second &&\necho "prepared $npm_package_name"',
+        postprepare: own,
+      },
+    },
+    lines: ['install', 'install', 'install needed', 'ci', 'ci --ignore-scripts'],
+  },
+  bad: {
+    manifest: { dependencies: { needed: '1.0.0' }, scripts: { prepare: own } },
+    lines: ['install', 'install fails', 'install missing', 'install leaves', 'install'],
+  },
+  first: {
+    manifest: { dependencies: { fails: '1.0.0' }, scripts: { prepare: own } },
+    lines: ['install'],
+  },
+  optional: {
+    manifest: {
+      dependencies: { second: '1.0.0' },
+      optionalDependencies: { maybe: '1.0.0', leaves: '1.0.0' },
+    },
+    lines: ['install', 'install'],
+  },
+  own: {
+    manifest: {
+      dependencies: { needed: '1.0.0' },
+      scripts: { prepare: 'echo says; exit 7', postprepare: own },
+    },
+    lines: ['install'],
+  },
+  setting: {
+    npmrc: 'ignore-scripts=true\n',
+    manifest: { dependencies: { first: '1.0.0' }, scripts: { prepare: own } },
+    lines: ['install', 'install', 'ci --ignore-scripts=false'],
+  },
+  policy: {
+    manifest: {
+      dependencies: { first: '1.0.0', fetches: '1.0.0' },
+      allowScripts: { second: false, 'first@1.0.0 || 2.0.0': true, 'fetches@^1.0.0': true },
+    },
+    lines: ['install'],
+  },
+} as const;
+export type Case = keyof typeof CASES;
+
+/**
+ * `node case.cjs run <case>`: its commands, each with what its caller got and what it left;
+ * `make <dir> <case>` and `state <dir>` for the commands of a terminal between them.
+ */
+const CASE = `const cp = require('node:child_process');
+const fs = require('node:fs');
+const cases = require('./cases.json');
+const [step, dir, name = dir] = process.argv.slice(2);
+const make = () => {
+  fs.mkdirSync(dir);
+  const { npmrc, manifest } = cases[name];
+  fs.writeFileSync(dir + '/package.json', JSON.stringify({ name: 'app', version: '2.0.0', ...manifest }));
+  fs.writeFileSync(dir + '/log.cjs', fs.readFileSync('log.cjs'));
+  if (npmrc) fs.writeFileSync(dir + '/.npmrc', npmrc);
+};
+const list = (path) => { try { return fs.readdirSync(path).sort(); } catch { return null; } };
+// npm leaves the commands of a package it has put back out: they lead nowhere.
+const commands = (dir) => list(dir)?.filter((name) => fs.existsSync(dir + '/' + name));
+const json = (path) => { try { return JSON.parse(fs.readFileSync(path, 'utf8')); } catch { return null; } };
+const state = () => {
+  let log = '';
+  try { log = fs.readFileSync(dir + '/scripts.log', 'utf8'); fs.rmSync(dir + '/scripts.log'); } catch {}
+  return {
+    log: log.split('\\n').filter(Boolean),
+    tree: list(dir + '/node_modules')?.filter((name) => name !== '.rifty-install-stamp.json'),
+    commands: commands(dir + '/node_modules/.bin'),
+    fetched: list(dir + '/node_modules/fetches'),
+    manifest: json(dir + '/package.json')?.dependencies,
+    lock: Object.entries(json(dir + '/package-lock.json')?.packages ?? {}).map(
+      ([at, { hasInstallScript, optional }]) => [at, !!hasInstallScript, !!optional]),
+  };
+};
+const here = fs.realpathSync('.');
+/** Without the two npms' own words on an install and on their logs, a missing command as rifty's sh has it. */
+const said = (text) => text.replaceAll(here, '<here>').replace(/sh: 1: (.*): not found/, '$1: command not found')
+  .split('\\n').filter((line) =>
+  line.trim() && !/^(?:npm: (?:installing|installed|\\+|no dep)|added |up to date|changed |removed |npm error A complete log|npm error .*_logs)/.test(line));
+(async () => {
+  if (step === 'make') return make();
+  if (step === 'state') return console.log('state ' + JSON.stringify(state()));
+  make();
+  const steps = [];
+  for (const line of cases[name].lines) {
+    const got = await new Promise((resolve) => cp.exec('npm ' + line, { cwd: dir }, (error, stdout, stderr) =>
+      resolve({ code: error ? (error.code ?? error.signal) : 0, stdout: said(stdout), stderr: said(stderr) })));
+    steps.push({ line, ...got, ...state() });
+  }
+  console.log('state ' + JSON.stringify(steps));
+})();
+`;
+
+export const FILES = {
+  'package.json': '{"name":"around","version":"1.0.0"}',
+  'cases.json': JSON.stringify(CASES),
+  'case.cjs': CASE,
+  'log.cjs': LOG,
+};
+
+export const linesOf = (name: Case): readonly string[] => CASES[name].lines;
+
+/** One npm command of a case. */
+interface Step {
+  readonly line: string;
+  readonly code: number;
+  readonly stdout: readonly string[];
+  readonly stderr: readonly string[];
+}
+
+/** What a `case.cjs` printed. */
+export const stateIn = (out: string) =>
+  JSON.parse(/^state (.*)$/m.exec(out)?.[1] ?? JSON.stringify(`no state: ${out}`));
+
+/** A step typed in the terminal of the project at `root` leaves and prints what `native` did. */
+export function expectTyped(
+  typed: { readonly exit?: number; readonly out: string; readonly state: unknown },
+  native: Step,
+  root: string,
+): void {
+  const { line, code, stdout, stderr, ...state } = native;
+  expect(typed.exit, typed.out).toBe(code);
+  for (const text of [...stdout, ...stderr])
+    expect(typed.out, line).toContain(text.replaceAll('<here>', root));
+  expect(typed.state, line).toEqual(state);
+}
+
+/** `case.cjs run` of each on Node 24.16.0 with npm 11.21.3. */
+export const onNode = (names: readonly Case[]): Promise<Step[][]> =>
+  withNpm(FILES, answer, (node) =>
+    Promise.all(names.map(async (name) => stateIn((await node(['case.cjs', 'run', name])).stdout))),
+  );

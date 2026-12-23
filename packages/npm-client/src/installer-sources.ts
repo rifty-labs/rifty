@@ -10,6 +10,8 @@ import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-rep
 import {
   assertNoPackageInstallScripts,
   hasInstallScript,
+  installScriptRefusal,
+  refusesScripts,
   requiredDependencyEdges,
 } from './installer-request.ts';
 import {
@@ -230,6 +232,10 @@ function createLockfileSource(
       const cpu = lockfileStringArray(entry.cpu, 'cpu', effectiveName, installPath);
       const os = lockfileStringArray(entry.os, 'os', effectiveName, installPath);
       if (!override) assertNativeSupported(registryName, entry.version, { cpu, os }, installPath);
+      if (refusesScripts(opts) && entry.hasInstallScript && !recipe)
+        throw Object.assign(installScriptRefusal(`${registryName}@${entry.version}`), {
+          installPath,
+        });
       // Override redirected to a target NAME the lockfile pins, but a moved
       // override RANGE (e.g. the baked table bumps, or a user edits `overrides`)
       // can leave the locked version stale. The live-resolve source would pick a
@@ -558,7 +564,7 @@ function createRegistrySource(
       if (!override) assertNativeSupported(effectiveName, pick, manifest);
       // npm does not run dependency `prepare` for registry tarball installs;
       // it is a prepack/git/local-root lifecycle, not a registry install hook.
-      if (opts.ignoreScripts !== true)
+      if (refusesScripts(opts))
         assertNoPackageInstallScripts(manifest.scripts, `${effectiveName}@${pick}`);
 
       // Prefer the manifest's integrity; fall back to the lockfile entry's so a

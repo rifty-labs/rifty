@@ -1,8 +1,10 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
+import { type NoCoiInstallTurns, createNoCoiInstallTurns } from './no-coi-install-turns.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { NPM_INSTALL, createNpmInstalls } from './npm-install-route.ts';
 import { NPM_MOUNT } from './npm-process.ts';
@@ -220,7 +222,12 @@ function activationSnapshot(
 
 async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
-  npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
+  npm?: {
+    readonly request: ParsedNpmInstallRequest;
+    readonly context: CommandContext;
+    readonly turns: NoCoiInstallTurns;
+    readonly runPackageScript: PackageScriptStarter['run'];
+  },
 ) {
   const loaders = composition.install;
   if (loaders === undefined) throw refusal('install');
@@ -251,6 +258,8 @@ async function installManifest(
     projectContext.assertWritable(`${input.cwd}/package.json`);
   // ADR-0307: nested installation is an installer event in each ancestor tree.
   for (const root of ancestors) {
+    // Demoted already by the install whose script started this one.
+    if (npm?.turns.runsScripts(root)) continue;
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
     const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
@@ -258,7 +267,18 @@ async function installManifest(
   }
   const claim = await stamps.demote(identity, { flush });
   await stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installerVfs, npm);
+  const packageScripts: PackageScriptStarter | undefined = npm && {
+    run: npm.runPackageScript,
+    rename: async (from, to) => syncMirror().renameSync(from, to),
+    remove: (path) => installerVfs.rm(path, { recursive: true, force: true }),
+    toGuestPath: (path) => path,
+    during: (_plan, work) => npm.turns.during(input.cwd, work),
+  };
+  const result = await installToolchainPackages(
+    input,
+    installerVfs,
+    npm && { ...npm, ...(packageScripts && { packageScripts }) },
+  );
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
   const promotion = await stamps.promote(identity, {
@@ -471,14 +491,19 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
     const fallback = noCoiNpmFallback();
-    let lastInstall: Promise<unknown> = Promise.resolve();
+    // Programs start them side by side.
+    const turns = createNoCoiInstallTurns();
     const install = async (
       args: readonly string[],
       context: CommandContext,
       command: NpmInstallCommand,
+      runPackageScript: PackageScriptStarter['run'],
     ): Promise<number> => {
       if (composition.install === undefined) throw refusal('install');
-      const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
+      const [{ parseNpmInstallRequest }, { reportFailedScript }] = await Promise.all([
+        import('../glue/npm-shell-command.ts'),
+        import('../glue/npm-install-scripts.ts'),
+      ]);
       const parsed = parseNpmInstallRequest(args, command);
       if (parsed.status === 'rejected') {
         context.stderr.write(parsed.message);
@@ -492,24 +517,32 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           { name: 'SandboxRegistryMissingError' },
         );
       const { registryUrl } = input;
-      // Programs start them side by side: one at a time, a stopped one until it has unwound.
-      const turn = lastInstall.then(() => {
-        context.signal?.throwIfAborted();
-        return installManifest(
-          { cwd: context.cwd, registryUrl },
-          { request: parsed.request, context },
-        );
-      });
-      lastInstall = turn.catch(() => {});
-      await turn;
-      return 0;
+      // A stopped one holds its turn until it has unwound.
+      try {
+        await turns.take(context, () => {
+          context.signal?.throwIfAborted();
+          return installManifest(
+            { cwd: context.cwd, registryUrl },
+            { request: parsed.request, context, turns, runPackageScript },
+          );
+        });
+        return 0;
+      } catch (error) {
+        const exit = reportFailedScript(error, context);
+        if (exit === undefined) throw error;
+        return exit;
+      }
     };
     // `npm install` a program started (npm-install-route.ts).
     const installs = createNpmInstalls(({ args, cwd, env }, write, signal) => {
       const [command, ...specs] = args as [NpmInstallCommand, ...string[]];
       const stdout = { write: (text: string) => write(1, text) };
       const stderr = { write: (text: string) => write(2, text) };
-      return install(specs, { cwd, env: { ...env }, stdout, stderr, signal }, command);
+      const context = { cwd, env: { ...env }, stdout, stderr, signal };
+      return install(specs, context, command, async (line, at) => {
+        const { runScriptChild } = await import('./npm-script-child.ts');
+        return runScriptChild(line, at);
+      });
     });
     activeCommand = {
       id: request.id,

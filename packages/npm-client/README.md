@@ -19,11 +19,14 @@ containing `node_modules/.bin` scope; the playground shell now resolves those
 shims through its PATH-style `.bin` lookup and runs them in supervised Node
 workers. Non-registry specs such as `file:`/local paths, `workspace:`,
 git/GitHub shorthand, URL tarballs, and npm aliases throw named
-`NotImplementedError`s instead of pretending to work. Registry packages declaring install lifecycle scripts (`preinstall`,
-`install`, `postinstall`) throw named `NotImplementedError`s; registry tarball
-`prepare` metadata is ignored because npm does not run it for registry
-dependency installs. Script execution is tracked separately from registry
-resolution/linking.
+`NotImplementedError`s instead of pretending to work.
+
+Packages with install scripts (`preinstall`, `install`, `postinstall`) need
+`InstallOptions.scripts`: an `InstallScriptHost` that runs one shell line with a
+cwd and environment and renames a directory. `install()` calls it in npm's order
+and undoes the install when a required package's script fails
+(`InstallScriptError`). Without a host, and without `ignoreScripts`, such a
+package throws a named `NotImplementedError` (ADR-0649).
 
 `InstallOptions.registry` is optional. All install forms retain local lockfile,
 packument-cache and integrity-checked tarball replay. A required network miss

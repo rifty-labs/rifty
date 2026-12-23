@@ -416,7 +416,11 @@ describe('@riftydev/workbench extraction boundary', () => {
     // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
     // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
     // 218 → 219 (ADR-0650): workers/npm-install-route.ts, an install a program starts, both ends.
-    expect(packageProductionFiles).toHaveLength(219);
+    // 219 → 223 (ADR-0649): glue/npm-install-scripts.ts, how packages' scripts start and npm's
+    // `allowScripts`; workers/no-coi-install-turns.ts and npm-script-child.ts, the no-COI owner's;
+    // glue/install-in-script.ts, what the owner's start graph needs of them; glue/npm-script-env.ts
+    // became npm-lifecycle.ts.
+    expect(packageProductionFiles).toHaveLength(223);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

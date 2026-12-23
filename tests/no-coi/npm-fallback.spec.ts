@@ -7,6 +7,7 @@ import {
   ORIGINAL,
   onNode,
 } from '../browser-unit/fixtures/npm-fallback/scenario.ts';
+import * as scripts from '../browser-unit/fixtures/npm-fallback/scripts.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 test.beforeEach(({ browserName }) => {
@@ -185,4 +186,54 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
     else expect(stdout, what).toBe(native[i]);
   }
   expect(requests).toBe(0);
+});
+
+for (const names of [['order'], ['bad', 'first', 'optional', 'own', 'setting', 'policy']] as const)
+  test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const node = scripts.onNode(names);
+    await install.routeRegistry(page, scripts.answer);
+    const { results } = await runLines(
+      page,
+      names.map((name) => `node case.cjs run ${name}`),
+      () => undefined,
+      scripts.FILES,
+    );
+    const native = await node;
+    for (const [i, name] of names.entries())
+      expect(scripts.stateIn(results[i]!.stdout + results[i]!.stderr), name).toEqual(native[i]);
+  });
+
+test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
+  test.setTimeout(240_000);
+  const names = ['order', 'bad'] as const;
+  const node = scripts.onNode(names);
+  await install.routeRegistry(page, scripts.answer);
+  const { results } = await runLines(
+    page,
+    names.flatMap((name) => [
+      `node case.cjs make ${name}`,
+      ...scripts
+        .linesOf(name)
+        .flatMap((words) => [`cd ${name} && npm ${words}`, `node case.cjs state ${name}`]),
+    ]),
+    () => undefined,
+    scripts.FILES,
+  );
+  let at = 0;
+  for (const [i] of names.entries()) {
+    at++;
+    for (const native of (await node)[i]!) {
+      const [typed, state] = [results[at++]!, results[at++]!];
+      scripts.expectTyped(
+        {
+          exit: typed.exitCode,
+          out: typed.stdout + typed.stderr,
+          state: scripts.stateIn(state.stdout),
+        },
+        native,
+        '/app',
+      );
+    }
+  }
 });

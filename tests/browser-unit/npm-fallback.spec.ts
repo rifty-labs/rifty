@@ -10,6 +10,7 @@ import {
 } from './fixtures.ts';
 import * as install from './fixtures/npm-fallback/install.ts';
 import { type Call, FILES, ORIGINAL, onNode } from './fixtures/npm-fallback/scenario.ts';
+import * as scripts from './fixtures/npm-fallback/scripts.ts';
 
 const registryOrigin = new URL(registryUpstream({})).origin;
 
@@ -126,6 +127,43 @@ test('a program installs, reinstalls and uninstalls as with npm', async ({ page 
       expect(out, program).toBe(native[forms.length + i]);
     }
     expect(requests()).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+for (const names of [['order'], ['bad', 'first', 'optional', 'own', 'setting', 'policy']] as const)
+  test(`install scripts run as with npm: ${names.join(', ')}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const node = scripts.onNode(names);
+    await install.routeRegistry(page, scripts.answer);
+    const { line } = await open(page, () => undefined, scripts.FILES);
+    try {
+      const native = await node;
+      for (const [i, name] of names.entries()) {
+        const { out } = await line(`node case.cjs run ${name}`);
+        expect(scripts.stateIn(out), name).toEqual(native[i]);
+      }
+    } finally {
+      await closeOwner(page);
+    }
+  });
+
+test('install scripts of a typed npm run as those of a program’s', async ({ page }) => {
+  test.setTimeout(240_000);
+  const names = ['order', 'bad'] as const;
+  const node = scripts.onNode(names);
+  await install.routeRegistry(page, scripts.answer);
+  const { line } = await open(page, () => undefined, scripts.FILES);
+  try {
+    for (const [i, name] of names.entries()) {
+      await line(`node case.cjs make ${name}`);
+      for (const native of (await node)[i]!) {
+        const { exit, out } = await line(`cd /home/project/${name} && npm ${native.line}`);
+        const { out: state } = await line(`cd /home/project && node case.cjs state ${name}`);
+        scripts.expectTyped({ exit, out, state: scripts.stateIn(state) }, native, '/home/project');
+      }
+    }
   } finally {
     await closeOwner(page);
   }

@@ -1,3 +1,4 @@
+import type { InstallScriptExit } from '@riftydev/npm-client';
 import type { CommandContext, ProcessExit, Shell } from '@riftydev/shell';
 
 /** Execute one npm lifecycle body in its real nested Shell and preserve exact exit. */
@@ -25,4 +26,35 @@ export async function runNestedShellCommand(
   } finally {
     await shell.dispose();
   }
+}
+
+/** The same without a terminal: its output kept, its input at its end. */
+export async function runCapturedShellCommand(
+  shell: Shell,
+  command: string,
+  at: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly signal?: AbortSignal;
+  },
+): Promise<InstallScriptExit> {
+  const output = { stdout: '', stderr: '' };
+  const keep = (stream: 'stdout' | 'stderr'): CommandContext['stdout'] => {
+    const decoder = new TextDecoder();
+    return {
+      write(chunk) {
+        output[stream] +=
+          typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+      },
+    };
+  };
+  const exit = await runNestedShellCommand(shell, command, {
+    cwd: at.cwd,
+    env: { ...at.env },
+    stdout: keep('stdout'),
+    stderr: keep('stderr'),
+    stdin: { read: async () => null },
+    ...(at.signal === undefined ? {} : { signal: at.signal }),
+  });
+  return { ...exit, ...output };
 }

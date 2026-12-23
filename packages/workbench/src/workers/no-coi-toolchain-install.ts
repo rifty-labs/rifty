@@ -5,6 +5,7 @@ import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev
 import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
@@ -13,7 +14,11 @@ import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
 export async function installToolchainPackages(
   input: ToolchainInstallRequest,
   vfs: Vfs,
-  npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
+  npm?: {
+    readonly request: ParsedNpmInstallRequest;
+    readonly context: CommandContext;
+    readonly packageScripts?: PackageScriptStarter;
+  },
 ): Promise<{
   readonly bindings: readonly WorkbenchRuntimeBinding[];
   readonly packages: number;
@@ -32,6 +37,7 @@ export async function installToolchainPackages(
       vfs,
       registry,
       runtimeTier: 'no-coi',
+      ...(npm.packageScripts === undefined ? {} : { packageScripts: npm.packageScripts }),
     });
     if ('status' in installed || installed.packageJsonText === null)
       throw new Error('Toolchain installation requires a project package.json');

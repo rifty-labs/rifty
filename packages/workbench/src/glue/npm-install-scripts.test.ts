@@ -1,0 +1,100 @@
+import { InstallScriptError, type InstallScriptPackage } from '@riftydev/npm-client';
+import { describe, expect, it } from 'vitest';
+import {
+  type PackageScriptStarter,
+  installScriptHost,
+  reportFailedScript,
+  unreviewedScripts,
+} from './npm-install-scripts.ts';
+
+const pkg = (name: string, version = '1.2.3', bundled = false): InstallScriptPackage => ({
+  ...{ name, version, bundled },
+  scripts: { install: 'node a.js', postinstall: 'node b.js' },
+});
+
+const starter: PackageScriptStarter = {
+  run: async () => ({ code: 0, signal: null, stdout: '', stderr: '' }),
+  rename: async () => {},
+  remove: async () => {},
+  toGuestPath: (path) => path,
+};
+const denies = (one: InstallScriptPackage, allowScripts: unknown) =>
+  installScriptHost(starter, {
+    context: { cwd: '/app', env: {}, stdout: { write() {} }, stderr: { write() {} } },
+    allowScripts,
+  }).denies!(one);
+
+// npm 11.21.3's `script-allowed.js` over the same table (its own tests: test/arborist/script-allowed.js).
+describe('`allowScripts`', () => {
+  it.each([
+    ['a name', { esbuild: false }, true],
+    ['every version', { 'esbuild@*': false }, true],
+    ['the version', { 'esbuild@1.2.3': false }, true],
+    ['one of the versions', { 'esbuild@1.0.0 || 1.2.3': false }, true],
+    ['another version', { 'esbuild@1.0.0': false }, false],
+    ['a range', { 'esbuild@^1.0.0': false }, false],
+    ['a tag', { 'esbuild@latest': false }, false],
+    ['another package', { 'esbuild-wasm': false }, false],
+    ['allowed', { esbuild: true }, false],
+    ['both', { esbuild: true, 'esbuild@1.2.3': false }, true],
+    ['nothing', undefined, false],
+    ['not an object', 'esbuild', false],
+  ])('%s', (_name, allowScripts, denied) => {
+    expect(denies(pkg('esbuild'), allowScripts)).toBe(denied);
+  });
+
+  it('names a scoped package; a bundled one it does not', () => {
+    expect(denies(pkg('@scope/one'), { '@scope/one@1.2.3': false })).toBe(true);
+    expect(denies(pkg('esbuild', '1.2.3', true), { esbuild: false })).toBe(false);
+  });
+
+  it('is asked for in the warning of what it does not name', () => {
+    const all = [pkg('one'), pkg('two'), pkg('carried', '1.0.0', true)];
+    expect(unreviewedScripts(all, { one: true, two: false })).toBe('');
+    expect(
+      unreviewedScripts(all, { 'one@1.2.3': true, 'two@latest': true, 'two@>1': true }),
+    ).toBe(`npm warn install-scripts package.json: ignoring "two@latest" — dist-tag specs (@latest, @next, ...) are not allowed; use exact versions joined by "||", or the bare package name, instead
+npm warn install-scripts package.json: ignoring "two@>1" — semver ranges (^, ~, >=, <) are not allowed; use exact versions joined by "||" instead
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   two@1.2.3 (install: node a.js; postinstall: node b.js)
+npm warn install-scripts
+npm warn install-scripts Run \`npm install-scripts ls\` to review, or \`npm install-scripts approve <pkg>\` to allow.
+`);
+  });
+});
+
+describe('the report of a failed package script', () => {
+  const failed = (command: string, exit: { code: number | null; signal: string | null }) => {
+    let said = '';
+    const stderr = {
+      write(text: string | Uint8Array) {
+        said += text;
+      },
+    };
+    const error = new InstallScriptError(
+      { command, path: '/app/node_modules/@s/native' },
+      { ...exit, stdout: 'said\n', stderr: 'one\ntwo\n' },
+    );
+    const code = reportFailedScript(error, { cwd: '/app', env: {}, stdout: stderr, stderr });
+    expect(code).toBe(exit.code ?? 1);
+    return said;
+  };
+
+  it('is npm’s', () => {
+    expect(failed('node a.js', { code: 5, signal: null })).toBe(
+      'npm error code 5\nnpm error path /app/node_modules/@s/native\nnpm error command failed\nnpm error command sh -c node a.js\nnpm error said\nnpm error one\nnpm error two\n',
+    );
+    expect(failed('node a.js', { code: null, signal: 'SIGKILL' })).toMatch(
+      /^npm error path .*\nnpm error command failed\nnpm error signal SIGKILL\nnpm error command sh -c node a\.js\n/,
+    );
+  });
+
+  it.each(['node-gyp rebuild', 'prebuild-install || node-gyp rebuild', 'node-gyp-build'])(
+    'names the package a native build belongs to: %s',
+    (command) => {
+      expect(failed(command, { code: 127, signal: null })).toContain(
+        '\nnpm: @s/native builds a native addon: there is no compiler here',
+      );
+    },
+  );
+});

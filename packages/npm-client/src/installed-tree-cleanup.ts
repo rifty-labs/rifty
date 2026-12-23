@@ -26,6 +26,8 @@ export async function removeReplacedPackages(
   installing: readonly PreparedInstallPackage[],
   shadowPlan: ShadowSubstitutionPlan,
   checkpoint: () => void,
+  discard: (path: string) => Promise<void> = (path) =>
+    vfs.rm(joinPath(cwd, path), { recursive: true, force: true }),
 ): Promise<void> {
   const after = next.packages;
   const { incoming, bundled } = incomingPackages(installing, shadowPlan);
@@ -65,7 +67,7 @@ export async function removeReplacedPackages(
   };
   const remove = async (path: string) => {
     checkpoint();
-    await vfs.rm(joinPath(cwd, path), { recursive: true, force: true });
+    await discard(path);
     const slash = path.lastIndexOf('/');
     listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
   };
@@ -108,6 +110,24 @@ export async function removeReplacedPackages(
       for (const nested of await packagesIn(modules, list))
         if (!tree.has(nested)) await remove(nested);
     }
+  }
+}
+
+/** Whether `dir` is a copy of the package `files` make up, by name and version. */
+export async function holds(
+  vfs: Vfs,
+  dir: string,
+  files: Readonly<Record<string, Uint8Array>>,
+): Promise<boolean> {
+  const manifest = files['package.json'];
+  const at = joinPath(dir, 'package.json');
+  if (manifest === undefined || !(await vfs.exists(at))) return false;
+  try {
+    const there = JSON.parse(await vfs.readFileText(at));
+    const incoming = JSON.parse(new TextDecoder().decode(manifest));
+    return there.name === incoming.name && there.version === incoming.version;
+  } catch {
+    return false;
   }
 }
 

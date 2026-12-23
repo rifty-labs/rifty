@@ -234,6 +234,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
 | 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
+| 0649 | Install scripts run inside the install, as npm runs them |
 
 ### playground
 

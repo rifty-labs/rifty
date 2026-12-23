@@ -32,10 +32,13 @@ import {
   ShellCommandLifecycleError,
 } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { NPM_CLI, NPX_CLI, routeNpm } from '../glue/npm-route.ts';
-import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { type NpmInstallCommand, createNpmScriptShellCommand } from '../glue/npm-scripts.ts';
-import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
+import {
+  runCapturedShellCommand,
+  runNestedShellCommand,
+} from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
@@ -57,6 +60,7 @@ interface CommandHooks {
     args: readonly string[],
     context: CommandContext,
     command: NpmInstallCommand,
+    runPackageScript: PackageScriptStarter['run'],
   ): Promise<number>;
   /** The realm's listening ports; absent without net, where none can listen. */
   readonly listPorts?: () => readonly number[];
@@ -314,13 +318,15 @@ export async function runNoCoiProjectCommand(
         vfs: new SyncMirrorVfs(),
         runScript: (_name, command, ctx) =>
           // A script line is npm's `sh -c` line.
-          runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
+          runNestedShellCommand(makeShell(ctx.cwd, { ...ctx.env }, 'sh'), command, ctx),
       },
       install === undefined
         ? undefined
         : async (args, context, command) => {
             try {
-              return await install(args, context, command);
+              return await install(args, context, command, (line, at) =>
+                runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, 'sh'), line, at),
+              );
             } catch (error) {
               if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                 registryFailure = error;

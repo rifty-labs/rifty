@@ -11,6 +11,7 @@ import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
+import { installStampPath } from '../glue/install-stamp.ts';
 import { type NpmShellCommandDeps, createNpmShellCommand } from '../glue/npm-shell-command.ts';
 import {
   type EnsureProjectDepsOptions,
@@ -25,6 +26,7 @@ import {
   type PackageAcquisitionProject,
   createPackageAcquisitionAuthority,
 } from './package-acquisition-authority.ts';
+import type { PackageInstallExecution } from './package-acquisition-types.ts';
 
 const ROOT = '/projects/app';
 const PACKAGE_JSON = `${JSON.stringify({
@@ -2494,6 +2496,145 @@ describe('package-acquisition authority', () => {
     secondInstallGate.resolve();
     await expect(second).resolves.toMatchObject({ outcome: 'installed' });
     await authority.quiesce();
+  });
+
+  describe('while an install runs its packages’ scripts', () => {
+    const at = (root: string): PackageAcquisitionProject => ({ ...PROJECT, projectId: root, root });
+    /** npm's variable of a package's place in the tree: its script, or what that started. */
+    const inScript = {
+      cwd: ROOT,
+      env: { npm_package_optional: '' },
+      stdout: { write() {} },
+      stderr: { write() {} },
+    };
+
+    async function scripted(
+      scripts: (authority: Authority, execution: PackageInstallExecution) => Promise<unknown>,
+    ) {
+      const vfs = await seededVfs();
+      const order: string[] = [];
+      const stamps = createInstallStampAuthority({ vfs });
+      const authority: Authority = createPackageAcquisitionAuthority({
+        stamps,
+        adapter: adapterWith({
+          install: async ({ project }, execution) => {
+            const { root } = project;
+            order.push(`${root} starts`);
+            await vfs.mkdir(`${root}/node_modules/vite`, { recursive: true });
+            await vfs.writeFile(`${root}/package.json`, PACKAGE_JSON);
+            await vfs.writeFile(`${root}/node_modules/vite/package.json`, '{}\n');
+            if (root === ROOT)
+              await execution.duringScripts(esbuildShadowPlan(), () =>
+                scripts(authority, execution),
+              );
+            order.push(`${root} ends`);
+            return packageInstall(installResult('registry'), PACKAGE_JSON);
+          },
+        }),
+      });
+      const install = (root: string, context?: typeof inScript) =>
+        authority.dispatch({
+          type: 'terminal-install',
+          project: at(root),
+          argv: [],
+          ...(context ? { context } : {}),
+        });
+      return { authority, stamps, order, install, vfs };
+    }
+    type Authority = ReturnType<typeof createPackageAcquisitionAuthority>;
+
+    it('it can drop the claims of what they installed in its tree, and only those', async () => {
+      const nested = `${ROOT}/node_modules/vite/npm-install`;
+      const nestedStatus = async () =>
+        (await run.stamps.check({ root: nested, slug: PROJECT.slug })).status;
+      const seen: string[] = [];
+      const run = await scripted(async (_authority, execution) => {
+        await run.install(nested, inScript);
+        // Its promotion comes after its result.
+        await run.authority.dispatch({
+          type: 'guarded-mutation',
+          resolveTransitions: () => [],
+          mutate: async () => {},
+        });
+        seen.push(await nestedStatus());
+        await execution.revokeClaims([nested]);
+        seen.push(await nestedStatus());
+        expect(await run.vfs.exists(installStampPath(nested))).toBe(false);
+      });
+      await run.install(ROOT);
+      await run.authority.quiesce();
+      expect(seen).toEqual(['trusted', 'absent']);
+      await expect(run.stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
+        status: 'trusted',
+      });
+    });
+
+    it('their processes start, over the tree and its substitutes, and write', async () => {
+      const written: string[] = [];
+      const bound: string[] = [];
+      const { install, stamps, authority } = await scripted(async (authority) => {
+        const child = await authority.reserveChildAdmission(`${ROOT}/node_modules/vite`);
+        bound.push(...child.snapshot.runtimeBindings.map(({ packagePath }) => packagePath));
+        child.commit();
+        await authority.dispatch({
+          type: 'guarded-mutation',
+          resolveTransitions: () => [],
+          mutate: async () => void written.push('package.json'),
+        });
+      });
+      await install(ROOT);
+      await authority.quiesce();
+      expect(written).toEqual(['package.json']);
+      expect(bound).toEqual([`${ROOT}/node_modules/esbuild-wasm`]);
+      await expect(stamps.check({ root: ROOT, slug: PROJECT.slug })).resolves.toMatchObject({
+        status: 'trusted',
+      });
+    });
+
+    it('an install one of them started elsewhere runs at once; anybody else’s waits', async () => {
+      let waits: Promise<unknown> | undefined;
+      const { install, order, authority } = await scripted(async () => {
+        waits = install('/projects/other');
+        await install(`${ROOT}/node_modules/x/tmp`, inScript);
+      });
+      await install(ROOT);
+      await waits;
+      await authority.quiesce();
+      expect(order).toEqual([
+        `${ROOT} starts`,
+        `${ROOT}/node_modules/x/tmp starts`,
+        `${ROOT}/node_modules/x/tmp ends`,
+        `${ROOT} ends`,
+        '/projects/other starts',
+        '/projects/other ends',
+      ]);
+    });
+
+    it('an install of the same project from one of them is refused, never awaited', async () => {
+      const { install } = await scripted(async () => {
+        await expect(install(ROOT, inScript)).rejects.toMatchObject({
+          cause: { feature: 'npm.install-in-script' },
+        });
+      });
+      await install(ROOT);
+    });
+
+    it('saving the project waits for the finished tree', async () => {
+      let saved: Promise<unknown> | undefined;
+      const { install, order } = await scripted(async (authority) => {
+        saved = authority.projectSave(
+          { source: at(ROOT), target: at('/projects/saved') },
+          async () => {
+            order.push('saved');
+            return undefined as never;
+          },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+      await install(ROOT);
+      await saved?.catch(() => {});
+      expect(order).toEqual([`${ROOT} starts`, `${ROOT} ends`, 'saved']);
+    });
   });
 
   it('captures a warm trusted same-project tree before terminal demotion', async () => {

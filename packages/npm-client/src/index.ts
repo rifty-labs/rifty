@@ -60,6 +60,14 @@ export { serializePackageJson } from './package-json.ts';
 export { bundleCompletenessGap } from './installer-lockfile-reader.ts';
 export { resolveOverride, type OverrideMap, type ResolvedOverrideTarget } from './overrides.ts';
 export {
+  InstallScriptError,
+  type InstallScript,
+  type InstallScriptEvent,
+  type InstallScriptExit,
+  type InstallScriptHost,
+  type InstallScriptPackage,
+} from './install-scripts.ts';
+export {
   install,
   type InstallAcquisitionProvenance,
   type InstallOptions,

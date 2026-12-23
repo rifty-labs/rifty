@@ -1,8 +1,10 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
-import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { contains } from './guest-layout.ts';
+import type { PackageInstallExecution } from './package-acquisition-types.ts';
 
 /** One `cp -r` step; a link is copied as a link, never walked (ADR-0596). */
 export type InstallClaimCopyEntry =
@@ -104,13 +106,14 @@ export class InstallClaimGuard {
   }
 
   firstInSubtree(root: string): string | null {
-    if (isInstallStampPath(root)) return root;
-    if (!lstatOrNull(this.fs, root)?.isDirectory) return null;
-    for (const child of this.children(root)) {
-      const found = this.firstInSubtree(joinPath(root, child.name));
-      if (found) return found;
-    }
+    for (const claim of this.claimsIn(root)) return claim;
     return null;
+  }
+
+  *claimsIn(root: string): Generator<string> {
+    if (isInstallStampPath(root)) yield root;
+    else if (lstatOrNull(this.fs, root)?.isDirectory)
+      for (const child of this.children(root)) yield* this.claimsIn(joinPath(root, child.name));
   }
 
   firstInTransfer(source: string, target: string): string | null {
@@ -132,6 +135,23 @@ export class InstallClaimGuard {
       left.name.localeCompare(right.name),
     );
   }
+}
+
+/** A script may have installed a project in a directory the install then removes: its claim first. */
+export function scriptsOfInstall(
+  scripts: PackageScriptStarter,
+  execution: Pick<PackageInstallExecution, 'duringScripts' | 'revokeClaims'>,
+  fs: FsSync,
+): PackageScriptStarter {
+  return {
+    ...scripts,
+    during: execution.duringScripts,
+    remove: async (path) => {
+      const claims = [...new InstallClaimGuard(fs).claimsIn(path)];
+      await execution.revokeClaims(claims.map((claim) => dirname(dirname(claim))));
+      await scripts.remove(path);
+    },
+  };
 }
 
 // Every project can reach the entire sandbox through absolute paths, --prefix or a script.

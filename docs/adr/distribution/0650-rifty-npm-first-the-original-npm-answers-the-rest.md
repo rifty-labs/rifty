@@ -58,7 +58,8 @@ knows no substitutes for native packages. rifty's own npm installs, but `ls`,
   | jest 30 | 4.5 / 0.5 / 1.6 | 48 / 2.0 / 32 | not measured |
   | Nest 12 template | 8.2 / 0.7 / 4.0 | 128 / 2.0 / 96 | 6.0 / 3.3 / 2.8 |
 
-  The measured base refused jest (its command is claimed twice; fixed since, #1045).
+  The measured base refused jest (its command is claimed twice, fixed in #1045; its install scripts,
+  ADR-0649). Not for the table: with both, 285 packages in 16.3 s on a developer's machine, scripts run.
   80-90% of the original's time is its synchronous file calls to the owner. Without all of them its own
   work is still 2.1-2.75x Node's whole install, so no faster file path reaches the bar. Nor does it know
   the substitutes. Peak browser memory on Nest: 3.1 GB, rifty's 2.2 GB. So rifty's npm gets what it lacks,

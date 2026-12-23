@@ -59,7 +59,7 @@ export async function normalizeInstallArgs(
     const manifest = await readRootPackageJson(
       opts.vfs,
       opts.cwd,
-      opts.ignoreScripts === true || opts.uninstall !== undefined,
+      !refusesScripts(opts) || opts.uninstall !== undefined,
     );
     rootName = rootName ?? manifest.name ?? 'root';
     normalizedRootVersion = normalizedRootVersion ?? manifest.version ?? '0.0.0';
@@ -279,6 +279,11 @@ function assertNoLifecycleScripts(
     if (scripts[name] === undefined) continue;
     throw installScriptRefusal(owner, name);
   }
+}
+
+/** Nobody runs the scripts, and the caller did not say to leave them. */
+export function refusesScripts({ ignoreScripts, scripts }: InstallOptions): boolean {
+  return ignoreScripts !== true && scripts === undefined;
 }
 
 /** A lock entry says only that the package has one of the three: npm names the group `install`. */

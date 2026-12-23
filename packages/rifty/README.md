@@ -538,7 +538,8 @@ Omitting the connection is valid: shell install fails before install writes/fetc
 with `sandboxErrorKind(outcome.error) === 'registry-missing'`. Existing dependencies
 remain usable. Per-call host `install({ registryUrl })` does not connect later shell
 calls. Install shares command busy/Stop and project readonly policy; no queue.
-Unsupported specs, flags and lifecycle scripts retain their existing loud errors.
+`npm install` runs install scripts as npm does; `toolchain.install` refuses a package
+that has some. Unsupported specs and flags retain their existing loud errors.
 
 ### Agent files and commands without COI
 

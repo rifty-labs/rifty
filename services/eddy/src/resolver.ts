@@ -95,6 +95,8 @@ export async function resolveBundle(
       cwd: ROOT,
       registry,
       tarballCache,
+      // The client runs or refuses them: the lock says which packages have some.
+      ignoreScripts: true,
       ...(packumentCache ? { packumentCache } : {}),
       ...(deps.signal === undefined ? {} : { signal: deps.signal }),
     });
@@ -149,6 +151,7 @@ export async function resolveBundle(
   const manifest: EddyBundleManifestV1 = {
     format: EDDY_BUNDLE_FORMAT,
     npmClientVersion: readNpmClientVersion(),
+    installScripts: 'kept',
     asOf: {
       resolvedAt: deps.now ? deps.now() : new Date().toISOString(),
       registry: deps.registryBaseUrl,
@@ -175,7 +178,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 /** Map a resolution failure to a typed decline (client falls back to standard,
  * which re-throws the same loud error). NEVER synthesize a result. eddy treats
  * `install()` as a black box throwing coded errors — `NotImplementedError`
- * (non-registry specs / lifecycle, detected by its stable `.name`/`.feature`
+ * (non-registry specs, detected by its stable `.name`/`.feature`
  * contract) and `ENATIVEUNSUPPORTED` (ADR-0051 required native). */
 function declineFor(err: unknown): { kind: 'unsupported'; feature: string; message: string } {
   const message = err instanceof Error ? err.message : String(err);

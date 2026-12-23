@@ -1,4 +1,10 @@
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { joinFlagValues, npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import {
+  type PackageScriptStarter,
+  installScriptHost,
+  reportFailedScript,
+  unreviewedScripts,
+} from './npm-install-scripts.ts';
 import { isNpmFailure, npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
@@ -101,12 +107,18 @@ export interface NpmShellCommandDeps {
   /** Mark a prior tree for replacement under an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
-  /** Executes an `npm run <script>` command in the host shell/session. */
+  /** Runs a script of the project in the host shell/session; its environment is `ctx.env`. */
   readonly runScript?: (
     name: string,
     command: string,
     ctx: CommandContext,
   ) => Promise<ShellCommandResult>;
+  /** Starts the packages' install scripts. Absent: a package that has some is refused by name. */
+  readonly packageScripts?: PackageScriptStarter;
+  /** A directory as the project's programs name it. */
+  readonly toGuestPath?: (path: string) => string;
+  /** From npm's own process, which set npm's environment and runs the project's scripts. */
+  readonly relayed?: true;
   /** Drains the VFS write-through during authority-owned background settlement
    *  (npm parity: real `npm install` exit does not fsync node_modules; a
    *  reload before the drain settles only costs a re-install, never a torn
@@ -249,12 +261,7 @@ export function parseNpmInstallRequest(
   let saveExact = false;
   const pkgSpecs: string[] = [];
   const { ignoreScripts, rest } = takeIgnoreScripts(specs);
-  // npm takes the value after `=` or as the next word.
-  const words = rest.flatMap((word, index) => {
-    if (rest[index - 1] === '--cpu') return [];
-    return word === '--cpu' ? [`--cpu=${rest[index + 1] ?? ''}`] : [word];
-  });
-  for (const spec of words) {
+  for (const spec of joinFlagValues(rest)) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
@@ -323,6 +330,7 @@ async function runInstall(
       argv: specs,
       command,
       context: ctx,
+      ...(deps.packageScripts === undefined ? {} : { scripts: deps.packageScripts }),
       ...(onInitialInstall === undefined ? {} : { onInitialInstall }),
       onPromotion: (result) => {
         const reason = installNotKeptReason(result, ctx.cwd);
@@ -432,8 +440,7 @@ export async function executeNpmInstallOperation(
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
-    Object.keys(pkg.optionalDependencies).length === 0 &&
-    (ignoreScripts || !hasRootLifecycleScript(pkg.scripts));
+    Object.keys(pkg.optionalDependencies).length === 0;
   if (nothingToInstall) {
     const packageJsonText = hadPackageJson ? await deps.vfs.readFileText(packageJsonPath) : null;
     if (packageJsonText === null) {
@@ -502,6 +509,14 @@ export async function executeNpmInstallOperation(
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
+      ...(deps.packageScripts === undefined
+        ? {}
+        : {
+            scripts: installScriptHost(deps.packageScripts, {
+              context: ctx,
+              allowScripts: pkg.raw.allowScripts,
+            }),
+          }),
       ...(request.uninstall ? { uninstall: pkgSpecs } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
@@ -635,6 +650,8 @@ export async function executeNpmInstallOperation(
     log.output(
       `${done} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
+    const unreviewed = unreviewedScripts(result.installScripts ?? [], pkg.raw.allowScripts);
+    if (unreviewed && !ignoreScripts) log.warn(unreviewed);
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
     const currentManifest = await deps.vfs.readFileText(packageJsonPath).catch(() => null);
@@ -650,15 +667,6 @@ export async function executeNpmInstallOperation(
     }
     throw err;
   }
-}
-
-function hasRootLifecycleScript(scripts: Record<string, string>): boolean {
-  return (
-    scripts.preinstall !== undefined ||
-    scripts.install !== undefined ||
-    scripts.postinstall !== undefined ||
-    scripts.prepare !== undefined
-  );
 }
 
 /**
@@ -730,6 +738,8 @@ export function installNotKeptReason(
  * fall through with the raw message so the operator still sees what happened.
  */
 function reportInstallError(err: unknown, ctx: CommandContext): number {
+  const failedScript = reportFailedScript(err, ctx);
+  if (failedScript !== undefined) return failedScript;
   const e = err as Error & {
     code?: string;
     packageName?: string;
