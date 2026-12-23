@@ -34,12 +34,12 @@
  * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141); main 00da53665
  * (#1002, #1001 in; merge queue) 1563459/500625 (375 B left), #1005 merged with it @26ee258bb
  * 1563910/500724 (+451/+99). Toolchain, boot caps unchanged.
- * 2026-12-23, down (ADR-0640): `zlib.wasm` left the bundle for a file. Packed run, main 02946fa3d +
- * this change: generic 1487948/468530 (was 1563459/500625 at main 00da53665, before #1015),
- * toolchain start set + runner 1637252/530237. The ×1.5 rule stops for these two: it would let the
- * 35 KB be spent unseen. Caps = measured + what is in review now, estimated +14 KB gzip in sum (#1065
- * +14.3, #1024 and #1042 about +12, #1026 about −12.5), + about 4 KB: 1545000/486000 and
- * 1695000/548000. The start set's own cap is unchanged.
+ * 2026-12-23, down (ADR-0640): `zlib.wasm` left the bundle for a file. Packed run, main f9aae8cad +
+ * this change: generic 1430382/457492 (was 1563459/500625 at main 00da53665, before #1015, #1026 and
+ * #1052), toolchain start set + runner 1580037/518949. The ×1.5 rule stops for these two: it would let
+ * the 35 KB be spent unseen. Caps = measured + what is in review now, estimated +26 KB gzip in sum
+ * (#1065 +14.3, #1024 and #1042 about +12), + 2–3 KB: 1545000/486000 and 1695000/548000. The start
+ * set's own cap is unchanged.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
