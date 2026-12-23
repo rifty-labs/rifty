@@ -90,7 +90,7 @@ function memory() {
 const TIMERS = `node -e "const fs=require('fs'),d=process.env.HOME+'/.npm/_logs/';const f=fs.readdirSync(d).filter(f=>f.includes('timing')).sort().pop();const t=JSON.parse(fs.readFileSync(d+f,'utf8')).timers;console.log('TIMERS '+Object.entries(t).filter(([k])=>!/node_modules|command:|config:|npm:/.test(k)).map(([k,v])=>k+'='+Math.round(v)).join(' ')+' SNER')"`;
 async function guest(side, name) {
   const p = projects[name];
-  const port = side === 'ours' ? 5863 : 5864;
+  const port = process.env.VARIANT === 'after' ? 5864 : 5863;
   let page;
   const b = await chromium.launch({
     headless: true,

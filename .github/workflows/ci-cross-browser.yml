@@ -8,13 +8,9 @@ permissions:
 
 jobs:
   measure:
-    name: npm install times, ${{ matrix.project }}
+    name: npm install times
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        project: [before, after]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -26,16 +22,15 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: pnpm exec playwright install --with-deps chromium
-      - if: matrix.project == 'after'
-        run: git fetch --depth=1 origin t3/opfs-replica-rewrites && git checkout FETCH_HEAD -- packages/vfs/src && git log -1 --format=%H FETCH_HEAD
-      - run: python3 npm-measure/instrument.py && git diff
-      - run: pnpm build:libs && pnpm build:playground
+      # Both builds in one job, so both run on one machine.
+      - run: python3 npm-measure/instrument.py && pnpm build:libs && pnpm build:playground && cp -r apps/playground/dist "$RUNNER_TEMP/dist-before" && git checkout -- packages/vfs/src
+      - run: git fetch --depth=1 origin t3/opfs-replica-rewrites && git checkout FETCH_HEAD -- packages/vfs/src && git log -1 --format=%H FETCH_HEAD
+      - run: python3 npm-measure/instrument.py && git diff && pnpm build:libs && pnpm build:playground
       - run: bash npm-measure/run.sh
         env:
           NAMES: nest
-          VARIANT: ${{ matrix.project }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: npm-measure-${{ matrix.project }}
+          name: npm-measure-pair
           path: profile
