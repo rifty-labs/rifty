@@ -41,6 +41,7 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
   'localStorage and sessionStorage are not implemented': 'experimental-webstorage',
   'ShadowRealm is not implemented': 'experimental-shadow-realm harmony-shadow-realm',
   'EventSource is there only where the browser has it': 'experimental-eventsource',
+  '.ts modules are still imported': 'strip-types',
   'CommonJS .ts files are not loaded yet': 'experimental-transform-types',
   'native addons are not loaded': 'experimental-addon-modules',
   'http.maxHeaderSize stays 16384 and is not enforced': 'max-http-header-size',
@@ -60,8 +61,8 @@ const RUNS_WITHOUT: Readonly<Record<string, string>> = {
     perf-basic-prof-only-functions`,
   'no heap snapshot is written yet': 'heapsnapshot-near-heap-limit',
   'no report is written yet': 'report-uncaught-exception report-on-fatalerror',
-  'the signal writes nothing and keeps its default effect':
-    'heapsnapshot-signal report-signal report-on-signal',
+  'the signal writes no heap snapshot and keeps its default effect': 'heapsnapshot-signal',
+  'the signal writes no report and keeps its default effect': 'report-signal report-on-signal',
   'no trace file is written yet': 'trace-event-categories',
   'no TLS keys are logged yet': 'tls-keylog',
   'warnings still go to stderr': 'redirect-warnings',
@@ -105,7 +106,7 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-test-module-mocks! experimental-test-coverage! prof-process!
     test-update-snapshots! experimental-default-config-file! check!*
     experimental-worker-inspection! experimental-storage-inspection! version!^* debug-brk!`,
-  'bool+': `experimental-detect-module force-async-hooks-checks. strip-types.
+  'bool+': `experimental-detect-module force-async-hooks-checks. strip-types
     experimental-sqlite require-module network-family-autoselection. deprecation*
     async-context-frame addons global-search-paths experimental-repl-await.
     experimental-websocket experimental-global-navigator warnings* experimental-require-module

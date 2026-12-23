@@ -7,6 +7,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
 import {
   nodeOptionGap,
+  parseNodeCommandLine,
   parseWorkerExecArgv,
   parseWorkerNodeOptions,
 } from '../internal/node-command-line.ts';
@@ -51,24 +52,18 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     readonly env: Record<string, string | undefined>;
     readonly stderr: { write(text: string): unknown };
   };
-  const tell = (text: string): unknown => parent.stderr.write(text);
   let execArgv = readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? [];
   if (explicit) {
     const parsed = parseWorkerExecArgv((explicit as readonly unknown[]).map(String));
     if (parsed.error !== null) throw invalidOptions(`execArgv flags: ${parsed.error}`);
     if (parsed.gap !== null) throw nodeOptionGap(parsed.gap);
     execArgv = parsed.execArgv;
-    tellUndelivered(parsed.undelivered, tell);
   }
   const nodeOptions = (options.env ?? parent.env).NODE_OPTIONS;
-  if (nodeOptions) {
-    const { error, gap, undelivered } = parseWorkerNodeOptions(`${nodeOptions}`);
-    // The parent's own text may carry what only a whole process takes.
-    if (nodeOptions !== parent.env.NODE_OPTIONS) {
-      if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
-      if (gap !== null) throw nodeOptionGap(gap);
-    }
-    tellUndelivered(undelivered, tell);
+  if (nodeOptions && nodeOptions !== parent.env.NODE_OPTIONS) {
+    const { error, gap } = parseWorkerNodeOptions(`${nodeOptions}`);
+    if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
+    if (gap !== null) throw nodeOptionGap(gap);
   }
   if (options.stdin) {
     throw new NotImplementedError(
@@ -87,6 +82,9 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     );
   }
   if (!kernelBacked && (options.stdout || options.stderr)) throw sameRealmStdio();
+  // Read as the Worker will read it at its start, where it tells nothing itself.
+  const { undelivered } = parseNodeCommandLine(execArgv, nodeOptions && `${nodeOptions}`);
+  tellUndelivered(undelivered, (text) => parent.stderr.write(text));
   return {
     kernelBacked,
     execArgv,

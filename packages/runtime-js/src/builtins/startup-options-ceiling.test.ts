@@ -190,12 +190,23 @@ describe('worker_threads.Worker startup-option and stdio ceilings (ADR-0449)', (
     kernelCapableRealm();
     await withParentProcess(async (parent) => {
       const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
-      parent.env.NODE_OPTIONS = '--experimental-vm-modules';
+      // What only a whole process takes hides nothing after it.
+      parent.env.NODE_OPTIONS = '--use-system-ca --experimental-vm-modules';
+      const line = ['rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented\n'];
       await workerError(() => new Worker('/worker.cjs', { env: { ...parent.env } }));
+      expect(told.mock.calls.map(([text]) => text)).toEqual(line);
       await workerError(() => new Worker('/worker.cjs'));
-      expect(told.mock.calls.map(([text]) => text)).toEqual([
-        'rifty: --experimental-vm-modules: vm.SourceTextModule is not implemented\n',
-      ]);
+      expect(told.mock.calls.map(([text]) => text)).toEqual(line);
+    });
+  });
+
+  it('tells nothing of an option the Worker starts without: its command line cancels it', async () => {
+    kernelCapableRealm();
+    await withParentProcess(async (parent) => {
+      const told = vi.spyOn(parent.stderr, 'write').mockReturnValue(true);
+      parent.env.NODE_OPTIONS = '--trace-exit';
+      await workerError(() => new Worker('/worker.cjs', { execArgv: ['--no-trace-exit'] }));
+      expect(told).not.toHaveBeenCalled();
     });
   });
 

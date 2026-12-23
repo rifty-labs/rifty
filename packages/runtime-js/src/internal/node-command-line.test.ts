@@ -135,10 +135,18 @@ it('runs without what no program loses silently, and says which option asked for
     '--tls-min-v1.0: the browser decides TLS versions and ciphers',
   ]);
   expect(undelivered(['--allow-worker'])).toEqual([]);
-  expect(undelivered(['--heapsnapshot-signal=SIGUSR2'])).toEqual([
-    '--heapsnapshot-signal: the signal writes nothing and keeps its default effect',
+  // Two texts: each is told once, and either signal ends the process.
+  expect(undelivered(['--heapsnapshot-signal=SIGUSR2', '--report-signal=SIGTERM'])).toEqual([
+    '--heapsnapshot-signal: the signal writes no heap snapshot and keeps its default effect',
+    '--report-signal: the signal writes no report and keeps its default effect',
   ]);
-  expect(undelivered(['--report-signal=SIGUSR2'])).toHaveLength(1);
+  expect(undelivered(['--report-on-signal'])).toEqual([
+    '--report-on-signal: the signal writes no report and keeps its default effect',
+  ]);
+  expect(undelivered(['--no-experimental-strip-types'])).toEqual([
+    '--no-strip-types: .ts modules are still imported',
+  ]);
+  expect(undelivered(['--experimental-strip-types'])).toEqual([]);
   expect(undelivered(['--no-enable-source-maps'], '--enable-source-maps')).toEqual([]);
   // NODE_OPTIONS may give the flag this belongs to; a launcher does not read it.
   expect(undelivered(['--cpu-prof-dir=x'])).toEqual([]);
@@ -150,6 +158,6 @@ it('runs without what no program loses silently, and says which option asked for
   expect(undelivered(['--no-enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
   // Every listed name is an option of the table.
   const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
-  expect(missing).toHaveLength(76);
+  expect(missing).toHaveLength(77);
   for (const option of missing) expect(option.support).toBe('gap');
 });
