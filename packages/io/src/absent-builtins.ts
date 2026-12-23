@@ -48,11 +48,9 @@ const defineProperty = Object.defineProperty;
 const apply = Reflect.apply;
 // Read by the first group made, at load too: a top-level read of it a bundler keeps in every entry.
 let bind: typeof Function.prototype.bind;
-// The same, by `fetchAbsent`: the realm's own rejection, whatever a guest makes `Promise` later.
-let reject: (reason: unknown) => Promise<never>;
 
 /** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
- * member, 4 read-only `prototype`, 8 async, 16 returns a promise (a global); a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+ * member, 4 read-only `prototype`, 8 async, 16 returns a promise; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
 type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
 
 /** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
@@ -74,7 +72,7 @@ interface Fn {
   readonly name: string;
   readonly construct: boolean;
   readonly async: boolean;
-  /** Node's call and `new` give a promise, a failure as its rejection (`fetch`). */
+  /** Node's call gives a promise, a failure as its rejection (`fetch`, `vm.measureMemory`). */
   readonly promise: boolean;
   readonly statics: readonly Member[];
 }
@@ -158,23 +156,26 @@ function thrower(feature: string, why: string): () => never {
  * order; call and `new` throw. Bound, so no own `prototype` comes with it: Node's is an object,
  * and its read throws as any non-function member's. Node's async function: an async arrow (no
  * `prototype` either), its call a promise rejected by name, as an async function throws. Node's
- * promise-returning global (`fetch`, a plain function): its call and `new` a promise rejected by
- * name, as Node's never throws.
+ * plain function whose call gives a promise (`fetch`, `vm.measureMemory`): its call and `new` a
+ * promise rejected by name, never a throw (goal I5); the realm's own, an async arrow's, whatever a
+ * guest makes `Promise`.
  */
 function standIn(fn: Fn, feature: string, why: string): object {
   const use = thrower(feature, why);
-  const fail = fn.promise ? () => reject(new NotImplementedError(feature, why)) : use;
+  const rejects = async () => use();
   const made = fn.async
-    ? async () => use()
+    ? rejects
     : (apply(
         bind,
         fn.construct
           ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
             function () {
               // An object: `new` gives it, as `new fetch()` gives Node's promise.
-              return fail();
+              return fn.promise ? rejects() : use();
             }
-          : fail,
+          : fn.promise
+            ? () => rejects()
+            : use,
         [undefined],
       ) as object);
   defineProperty(made, 'length', { __proto__: null, value: fn.length } as PropertyDescriptor);
@@ -330,7 +331,6 @@ function installReadlineAbsent(): void {
  */
 export function fetchAbsent(target: object): void {
   bind ??= Function.prototype.bind;
-  reject ??= apply(bind, Promise.reject, [Promise]) as typeof reject;
   const names = fetchGlobals.split(' ');
   const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
   const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";

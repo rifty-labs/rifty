@@ -84,7 +84,8 @@ localhost apply took longer than install
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
-  process, a preview), throws an error naming the capability to add. Importing an uncomposed Node
+  process, a preview), throws an error naming the capability to add. Where Node's own function
+  returns a promise, the error is that promise's rejection. Importing an uncomposed Node
   module still works; a member that is a function in Node can be read, and calling or constructing
   it throws naming the module, the member and the capability; any other member throws on read. No
   read of it yields a value Node would not give, bar (ADR-0621 §2) a function's source text and

@@ -24,6 +24,31 @@ Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads
 > unhandled rejection (unit `absent-builtins-node.test.ts`, every global against Node's;
 > `no-coi-uncomposed-module.spec.ts`).
 
+> Amended 2026-12-23 (goal I5's async clause, user's decision 2026-12-23): where Node's call gives a
+> promise, the refusal is that promise's rejection, never a throw at the call (§2 table "call", "new").
+> Flag 16 is no longer globals only: the generator's `PROMISE_FUNCTIONS` (was `PROMISE_GLOBALS`) lists
+> by path Node's plain functions whose call gives a promise past its argument checks, read from Node
+> 24.16's docs and `lib/`: `child_process.exec` and `execFile` `[util.promisify.custom]`,
+> `vm.measureMemory`, `sqlite.backup`, global `fetch` (async ones by shape, flag 8:
+> `worker_threads.postMessageToThread`). None in today's groups gives a promise for some arguments
+> only. Kept by hand, checked at each run: a function native or whose source names a promise, listed
+> neither there nor in `NO_PROMISE_FUNCTIONS` (sqlite's and worker_threads' natives: constructors
+> whose call throws, `moveMessagePortToContext`), fails the generator, as does a listed path it no
+> longer meets; blind spot: a JS function returning a helper's promise without the word (Node's
+> `fetch`) is caught only by reading. Stand-in: an async arrow's promise at call and `new` (the
+> realm's, whatever a guest makes `Promise`; `fetchAbsent`'s captured `Promise.reject` gone).
+> `util.promisify` (rifty's, as Node's): a custom slot is returned, so `promisify(exec)` with
+> `child_process` absent rejects; the generic wrapper calls inside its promise, so a throwing stand-in
+> rejects (`promisify(gzip)`), while a rejecting one's rejection goes unhandled and the wrapper never
+> settles (`promisify(vm.measureMemory)`; Node: TypeError, `measureMemory`'s options check). Composed
+> `child_process` on a set without the shell: rifty's `execFile[util.promisify.custom]` takes a
+> launch's `NotImplementedError` as its rejection (argument errors still throw, as Node's);
+> `promisify(exec)` rejects through the generic wrapper (rifty's `exec` has no custom slot: backlog
+> `runtime-js/child-process-exec-promisify-custom`). Rows: unit `absent-builtins-node.test.ts` (each
+> listed function's promise checked on live Node), `absent-builtins.test.ts`,
+> `absent-function-import.test.ts`, conformance `child_process.test.ts`; no-COI
+> `no-coi-uncomposed-module.spec.ts` (`vm.measureMemory()` on the frontend-build set).
+
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are
 > in Node's builtin lists; a member that is a function in Node reads as a stand-in with Node's shape,

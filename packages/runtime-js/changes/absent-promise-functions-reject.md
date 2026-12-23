@@ -1,0 +1,1 @@
+- `util.promisify(execFile)` (its `[util.promisify.custom]`) gives a promise rejected with a launch's `NotImplementedError` (a sandbox without the shell: `sh`) instead of throwing at the call; argument errors still throw, as Node's.
