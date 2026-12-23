@@ -195,9 +195,8 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
         compare(fs, store, probes);
         compare(guestView, ownerView, probes);
       }
-      // Every normalized path inside the root was answered locally. OPFS can hold an entry under a
-      // file (a failed cp into itself): the snapshot then stays off.
-      if (_name === 'MemoryFsSync') expect(strayDeclines(declined)).toEqual([]);
+      // Every normalized path inside the root was answered locally.
+      expect(strayDeclines(declined)).toEqual([]);
     },
     60_000,
   );
