@@ -2,6 +2,7 @@ import forkOverloads from '../../../tools/node-parity-runner/cases/child_process
 import channelRef from '../../../tools/node-parity-runner/cases/child_process/ipc-channel-ref.case.ts';
 import delivery from '../../../tools/node-parity-runner/cases/child_process/ipc-delivery.case.ts';
 import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
+import ends from '../../../tools/node-parity-runner/cases/child_process/ipc-ends.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
 import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
 import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
@@ -13,6 +14,7 @@ const CASES: Record<string, ParityCase> = {
   'channel-ref.cjs': channelRef,
   'ipc-disconnect.cjs': disconnect,
   'ipc-delivery.cjs': delivery,
+  'ipc-ends.cjs': ends,
   'fork-overloads.cjs': forkOverloads,
   'builtin-module.cjs': builtinModule,
   'auto-select-family.cjs': autoSelectFamily,
@@ -33,6 +35,8 @@ const files = Object.entries(CASES).flatMap(([entry, { code, setup }]) => [
 /** The programs and what they load, in one flat directory. */
 export const childProgramFiles: Record<string, string> = Object.fromEntries(files);
 // One case's file over another's would run a program its case never wrote.
-if (Object.keys(childProgramFiles).length !== files.length) {
-  throw new Error(`two child programs share a file name: ${files.map(([path]) => path).join(' ')}`);
+for (const [path, body] of files) {
+  if (childProgramFiles[path as string] !== body) {
+    throw new Error(`two child programs share a file name: ${path}`);
+  }
 }

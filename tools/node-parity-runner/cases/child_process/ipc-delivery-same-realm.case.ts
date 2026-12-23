@@ -1,5 +1,5 @@
 import type { ParityCase } from '../../src/types.ts';
-import { DELIVERY_FILES, PIPE_ENDS, deliveryProgram } from './ipc-delivery-program.ts';
+import { DELIVERY_FILES, deliveryProgram } from './ipc-delivery-program.ts';
 
 export default {
   patchesSharedRealm: true,
@@ -7,5 +7,5 @@ export default {
   drainCapMs: 10_000,
   setup: { files: DELIVERY_FILES },
   cwd: '/project',
-  code: deliveryProgram(['reader.cjs'], PIPE_ENDS),
+  code: deliveryProgram(['reader.cjs']),
 } satisfies ParityCase;
