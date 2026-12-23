@@ -1,0 +1,1 @@
+- A range no longer takes a deprecated version when another one satisfies it, as in npm: `memfs@^3.4.3` (webpack-dev-middleware) installs 3.5.3, not the withdrawn 3.6.0. `*` leaves prereleases out when the package has no `latest`.
