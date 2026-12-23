@@ -3,7 +3,6 @@
  * to wasm, reads and builds JS values through the handle table here. Part of the on-demand asset
  * (`asset.ts`), never of a base bundle.
  */
-import { viewBytes } from './bytes.ts';
 import type { NodeCryptoDeps } from './load.ts';
 
 type Fn = (this: unknown, ...args: unknown[]) => unknown;
@@ -69,7 +68,7 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     const start = pointer >>> 0;
     return Buffer.from(memory().slice(start, memory().indexOf(0, start))).toString('latin1');
   };
-  const viewed = (value: unknown): Uint8Array => viewBytes(value as ArrayBuffer);
+  const viewed = (value: unknown): Uint8Array => deps.viewBytes(value as ArrayBuffer);
   /** JS called from the module: a throw waits for the outermost bound function to return. */
   const guarded = (run: () => unknown): number => {
     try {
@@ -139,6 +138,9 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     if (dead === undefined) enter(() => wasm.release(native));
   });
 
+  // A throw out of an import ends the module (`enter`). So none reads what a program can replace: the
+  // clock, random numbers and bytes come from `deps`, captured before it, and what does run its code
+  // is `guarded`.
   const node = {
     argument: (handle: number) => fixed(table[handle]) || handle,
     kind(handle: number): number {
@@ -210,8 +212,8 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     new_error(type: number, message: number): number {
       const constructors = [Error, TypeError, RangeError, SyntaxError];
       const error = new (constructors[type] as ErrorConstructor)(at(message) as string);
-      if (current !== undefined) Error.captureStackTrace?.(error, current);
       try {
+        if (current !== undefined) Error.captureStackTrace?.(error, current);
         const { stack } = error;
         // V8 keeps the wasm frames above `current`.
         if (typeof stack === 'string') error.stack = stack.replace(/\n.*wasm:\/\/.*/g, '');
@@ -306,7 +308,7 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     },
     clock_time_get(_id, _precision, pointer = 0) {
       memory();
-      view.setBigUint64(pointer, BigInt(Date.now()) * 1000000n, true);
+      view.setBigUint64(pointer, BigInt(deps.now()) * 1000000n, true);
       return 0;
     },
     environ_sizes_get(count = 0, size = 0) {

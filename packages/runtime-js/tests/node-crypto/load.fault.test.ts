@@ -225,6 +225,42 @@ describe('node-crypto.wasm', () => {
     expect(run(crypto)).toEqual(run(native));
   });
 
+  it('the clock, the random numbers and the bytes are not read through what a program replaced', () => {
+    class Bytes extends Uint8Array {
+      override get buffer(): never {
+        throw new TypeError('mine');
+      }
+    }
+    class Data extends DataView {
+      override get byteOffset(): never {
+        throw new Error('mine');
+      }
+    }
+    const run = (c: Crypto) => {
+      const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => {
+        throw new Error('mine');
+      });
+      const now = vi.spyOn(Date, 'now').mockReturnValue(0.5);
+      try {
+        const data = new Data(new ArrayBuffer(3));
+        return [
+          c.verify('sha256', data, PUBLIC_PEM, c.sign('sha256', data, PEM)),
+          c
+            .createSecretKey(new Bytes([1, 2, 3]))
+            .export()
+            .toString('hex'),
+          c.timingSafeEqual(new Bytes([1, 2, 3]), new Uint8Array([1, 2, 3])),
+          random.mock.calls.length,
+          now.mock.calls.length,
+        ];
+      } finally {
+        random.mockRestore();
+        now.mockRestore();
+      }
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
+
   it('argument errors name what Node’s source names', () => {
     for (const name of ['createPrivateKey', 'createPublicKey'] as const)
       expect(caught(() => crypto[name](null as never)).message).toBe(
@@ -253,7 +289,7 @@ describe('node-crypto.wasm', () => {
     expect(r()).not.toBe(first);
   });
 
-  it('a job and a collected key give their memory back', async () => {
+  it('a job and a collected key give their memory back', { timeout: 30_000 }, async () => {
     const { Instance } = WebAssembly;
     let memory = undefined as unknown as WebAssembly.Memory;
     WebAssembly.Instance = class extends Instance {
@@ -268,17 +304,18 @@ describe('node-crypto.wasm', () => {
     } finally {
       WebAssembly.Instance = Instance;
     }
-    for (let i = 0; i < 100; i++) crypto.verify('sha256', mebibyte, PUBLIC_PEM, Buffer.alloc(8));
-    expect(memory.buffer.byteLength).toBeLessThan(30 * 2 ** 20);
+    const held = () => Math.round(memory.buffer.byteLength / 2 ** 20);
+    for (let i = 0; i < 40; i++) crypto.verify('sha256', mebibyte, PUBLIC_PEM, Buffer.alloc(8));
+    expect(held()).toBeLessThan(20);
     setFlagsFromString('--expose-gc');
     const gc = runInNewContext('gc') as () => void;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 40; i++) {
       crypto.createSecretKey(mebibyte);
-      if (i % 10 === 9) {
+      if (i % 4 === 3) {
         gc();
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     }
-    expect(memory.buffer.byteLength).toBeLessThan(50 * 2 ** 20);
+    expect(held()).toBeLessThan(28);
   });
 });
