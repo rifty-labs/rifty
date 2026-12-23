@@ -70,6 +70,12 @@ export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>>
   'differs-redirect-word-status': { stdout: '0\n', exit: 0 },
   'differs-delimiter-dollar': { stdout: 'hello\n$E\n', exit: 0 },
   'differs-spaced-subscript': { stdout: '127\n', exit: 0 },
+  'differs-bang-compound-redirect': { stdout: '0\n', exit: 0 },
+  'differs-glob-after-substitution': { stdout: '*.js\n', exit: 0 },
+  'differs-dev-stdout-reopens': { stdout: 'x\ny\n', exit: 0 },
+  'differs-legacy-arithmetic': { stdout: '$[1+2]\n', exit: 0 },
+  'differs-empty-substitution': { stdout: '1\n', exit: 0 },
+  'differs-exported-pwd': { stdout: '0\n', exit: 1 },
   'differs-cd-dash': { stdout: '1\n', exit: 0 },
 };
 

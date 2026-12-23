@@ -21,7 +21,17 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   names it. `differs-delimiter-dollar`.
 - **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
   `differs-spaced-subscript`.
-- **`cd -`**: a directory named `-`; `PWD` and `OLDPWD` are not set. `differs-cd-dash`.
+- **`cd -`**: a directory named `-`. `differs-cd-dash`. `cd ""` stays put, 0, as bash 5.2; 5.3: `null directory`.
+- **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
+- **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
+  `differs-dev-stdout-reopens`.
+- **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
+  `differs-glob-after-substitution`.
+- **`$[1+2]`**, bash's old arithmetic, stays text. `differs-legacy-arithmetic`.
+- **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
+- **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.
+  `differs-bang-compound-redirect`.
+- **`((a); b)` and `$((a) | b)`** are read as arithmetic and refused (`shell.arithmetic`).
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`

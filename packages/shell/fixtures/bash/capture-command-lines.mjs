@@ -215,6 +215,11 @@ const CASES = [
   ['heredoc-strip-continuation', 'cat <<-EOF\n\tdocker run \\\n\t\t-p 80\n\tEOF'],
   ['heredoc-before-substitution-lines', 'cat <<EOF | grep "$(\necho a\n)"\na\nb\nEOF'],
   ['heredoc-closed-by-substitution', 'echo "$(cat <<\'EOF\'\nmsg\nEOF)"; echo after'],
+  [
+    'fd-merge-then-redirect',
+    'cat nope 2>&1>o; X=$(cat nope 2>&1>>o); echo "[$X]"; cat <&0<o >&2>o; echo c >&$(echo 1 2>o)>o; cat o',
+  ],
+  ['cd-two-operands', 'cd a b || echo stayed; cd */ || echo stayed', { 'a/x': '', 'b/x': '' }],
   ['heredoc-in-substitution', 'X=$(cat <<EOF\nin\nEOF\n); echo "[$X]"'],
   ['heredoc-in-if', 'if true; then cat <<EOF\nx\nEOF\nfi; echo after'],
   ['heredoc-empty', 'cat <<EOF\nEOF\necho after'],
@@ -506,6 +511,12 @@ const CASES = [
   ['differs-redirect-word-status', '> $(echo f; false); echo $?'],
   ['differs-delimiter-dollar', 'cat <<"$E"\nhello\n$E'],
   ['differs-spaced-subscript', 'a[1 + 2]=x; echo $?'],
+  ['differs-bang-compound-redirect', '! { :; } > nodir/x; echo $?'],
+  ['differs-glob-after-substitution', 'echo *.js $(echo x > out.js)'],
+  ['differs-dev-stdout-reopens', '{ echo x; echo y > /dev/stdout; } > f; cat f'],
+  ['differs-legacy-arithmetic', 'echo $[1+2]'],
+  ['differs-empty-substitution', 'false; a=$( ); echo $?'],
+  ['differs-exported-pwd', 'cd sub; env | grep -c PWD', { 'sub/in': '' }],
   ['differs-cd-dash', 'cd sub; cd - > /dev/null; echo $?', { 'sub/in': '' }],
 ];
 
@@ -545,6 +556,7 @@ const cases = CASES.map(([id, command, setup = {}]) => {
             PATH: `${dirname(process.execPath)}:${ENV.PATH}`,
             HOME: cwd,
             npm_config_cache: npmCache,
+            // A new npm's notice would land in a row's stderr.
             npm_config_update_notifier: 'false',
           }
         : ENV,

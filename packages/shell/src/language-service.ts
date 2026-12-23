@@ -47,7 +47,7 @@ function isOperatorAt(line: string, index: number): 1 | 2 | 0 {
   if (ch === '&' && line[index + 1] === '&') return 2;
   if (ch === '|' && line[index + 1] === '|') return 2;
   if (ch === '>' && line[index + 1] === '>') return 2;
-  return ch === '>' || ch === '<' || ch === '|' || ch === '&' || ch === ';' ? 1 : 0;
+  return ch !== undefined && '<>|&;()'.includes(ch) ? 1 : 0;
 }
 
 function stringEnd(line: string, start: number, quote: '"' | "'"): number {
@@ -159,7 +159,7 @@ export function shellLineHighlightSpans(line: string): readonly ShellHighlightSp
     const opLen = isOperatorAt(line, i);
     if (opLen > 0) {
       spans.push({ start: i, end: i + opLen, foreground: OPERATOR });
-      expectCommand = ch === ';' || ch === '&' || ch === '|';
+      expectCommand = ch === ';' || ch === '&' || ch === '|' || ch === '(';
       i += opLen;
       continue;
     }

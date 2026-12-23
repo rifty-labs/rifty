@@ -184,6 +184,13 @@ describe('declared differences from dash in a sh -c line', () => {
     ]);
   });
 
+  it("globs are bash's: `[^a]` negates, `?` takes a character", async () => {
+    const fs = new MemoryFsSync();
+    for (const name of ['a.js', 'b.js', 'café.js']) fs.writeFileSync(`/${name}`, new Uint8Array());
+    const shell = new Shell({ cwd: '/', env: ENV, fileSystem: fs, shName: 'sh' });
+    expect((await shell.run('echo [^a].js caf?.js')).stdout).toBe('b.js café.js\n'); // dash: a.js caf?.js
+  });
+
   it('an fd above 2 stays in the shell that opened it', async () => {
     const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
     const r = await shell.run("sh -c 'echo x >&3' 3>&1");

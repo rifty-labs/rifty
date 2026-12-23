@@ -1948,6 +1948,38 @@
       }
     },
     {
+      "id": "fd-merge-then-redirect",
+      "command": "cat nope 2>&1>o; X=$(cat nope 2>&1>>o); echo \"[$X]\"; cat <&0<o >&2>o; echo c >&$(echo 1 2>o)>o; cat o",
+      "setup": {},
+      "bash": {
+        "stdout": "cat: nope: No such file or directory\n[cat: nope: No such file or directory]\nc\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "o": "c\n"
+        }
+      }
+    },
+    {
+      "id": "cd-two-operands",
+      "command": "cd a b || echo stayed; cd */ || echo stayed",
+      "setup": {
+        "a/x": "",
+        "b/x": ""
+      },
+      "bash": {
+        "stdout": "stayed\nstayed\n",
+        "stderr": "bash: cd: too many arguments\nbash: cd: too many arguments\n",
+        "exit": 0,
+        "files": {
+          "a/": "",
+          "a/x": "",
+          "b/": "",
+          "b/x": ""
+        }
+      }
+    },
+    {
       "id": "heredoc-in-substitution",
       "command": "X=$(cat <<EOF\nin\nEOF\n); echo \"[$X]\"",
       "setup": {},
@@ -4250,6 +4282,81 @@
         "stderr": "",
         "exit": 0,
         "files": {}
+      }
+    },
+    {
+      "id": "differs-bang-compound-redirect",
+      "command": "! { :; } > nodir/x; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "bash: nodir/x: No such file or directory\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-glob-after-substitution",
+      "command": "echo *.js $(echo x > out.js)",
+      "setup": {},
+      "bash": {
+        "stdout": "out.js\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out.js": "x\n"
+        }
+      }
+    },
+    {
+      "id": "differs-dev-stdout-reopens",
+      "command": "{ echo x; echo y > /dev/stdout; } > f; cat f",
+      "setup": {},
+      "bash": {
+        "stdout": "y\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "y\n"
+        }
+      }
+    },
+    {
+      "id": "differs-legacy-arithmetic",
+      "command": "echo $[1+2]",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-empty-substitution",
+      "command": "false; a=$( ); echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-exported-pwd",
+      "command": "cd sub; env | grep -c PWD",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
       }
     },
     {

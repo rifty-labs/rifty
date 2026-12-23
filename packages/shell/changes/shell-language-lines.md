@@ -7,3 +7,4 @@
 - `CommandContext.stderrIsTTY` and `RunOptions.stderrIsTTY`: a command sees whether fd 2 is the terminal.
 - Loops, `case`, functions, `[[ … ]]`, arithmetic, `${X:-y}`, arrays and `$'…'` refuse the line by name before anything runs.
 - `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
+- `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.

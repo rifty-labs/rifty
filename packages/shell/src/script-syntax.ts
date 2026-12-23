@@ -150,7 +150,8 @@ export function scanLine(source: string): {
     parser.parse();
     return { unfinished: parser.unfinished, commands };
   } catch (error) {
-    if (error instanceof UnfinishedInput) return { unfinished: true, commands };
+    if (parser.unfinished || error instanceof UnfinishedInput)
+      return { unfinished: true, commands };
     return { unfinished: false, commands, error };
   }
 }
@@ -182,6 +183,8 @@ class Parser {
   /** Open `$(`s. */
   private substituting = 0;
   private pending?: Token;
+  /** The next token is the target of `>&` / `<&`: its digits are no fd (`2>&1>f`). */
+  private duplicating = false;
   /** Heredocs whose bodies start at the next newline. */
   private heredocs: Heredoc[] = [];
   constructor(
@@ -240,7 +243,9 @@ class Parser {
     if (!this.char) return { at, raw: '' };
     // dash only consumes a single digit as an fd. 01>out retains the word 01.
     let fd: number | undefined;
-    if (/[0-9]/u.test(this.char)) {
+    const target = this.duplicating;
+    this.duplicating = false;
+    if (/[0-9]/u.test(this.char) && !target) {
       let digits = '';
       do {
         digits += this.char;
@@ -281,7 +286,8 @@ class Parser {
       this.i = end < 0 ? this.source.length : end + 1;
       return strip ? text.replace(/^\t+/u, '') : text;
     };
-    for (const { at, redirect, delimiter, literal, strip } of this.heredocs.splice(0)) {
+    // Expansions are read once every body is there: Enter in one asks for its rest first.
+    const bodies = this.heredocs.splice(0).map(({ at, redirect, delimiter, literal, strip }) => {
       let body = '';
       let closed = false;
       while (this.i < this.source.length) {
@@ -306,9 +312,20 @@ class Parser {
             `warning: here-document at line ${this.line(at)} delimited by end-of-file (wanted \`${delimiter}')`,
           );
       }
+      return { redirect, literal, body };
+    });
+    for (const { redirect, literal, body } of bodies)
       redirect.target = literal
         ? { at: 0, raw: body, parts: [{ kind: 'literal', text: body, quoted: true }] }
-        : this.nested(body, 0).word(true);
+        : this.expansions(body);
+  }
+
+  /** A whole here-document body: more input cannot end what it leaves open. */
+  private expansions(body: string): Word {
+    try {
+      return this.nested(body, 0).word(true);
+    } catch (error) {
+      throw error instanceof UnfinishedInput ? new ScriptSyntaxError(error.message) : error;
     }
   }
 
@@ -733,6 +750,7 @@ class Parser {
     if ('parts' in t || !/^(?:[<>]|&>)/u.test(t.raw)) return false;
     const op = t.raw;
     this.take();
+    this.duplicating = this.dialect === 'bash' && (op === '>&' || op === '<&');
     if (this.dialect !== 'file' && this.peek().raw === '')
       this.unexpected('expected word', { at: t.at, raw: '\n' });
     const target = this.readWord();

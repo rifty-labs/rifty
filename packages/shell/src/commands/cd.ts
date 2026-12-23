@@ -2,7 +2,8 @@
  * `cd [DIR]` — change the shell's cwd. No arg ⇒ `$HOME` (falls back to `/`).
  *
  * Factory closure: takes the shell's `setCwd` sink so the builtin can move
- * the (sub)shell `ctx` belongs to without a reverse import. Errors (missing / not-a-dir) exit 1.
+ * the (sub)shell `ctx` belongs to without a reverse import. dash ignores operands after the first;
+ * `bash` refuses them. Errors (missing / not-a-dir) exit 1.
  *
  * The PWD is logical, as bash's `cd` without `-P`: `..` drops the previous name lexically (`cd
  * link/..` stays put), but only after the path up to it stats as a directory (bash's
@@ -14,8 +15,12 @@ import type { CommandContext, ShellCommand } from '../types.ts';
 import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
 export const cd =
-  (setCwd: (path: string, ctx: CommandContext) => void): ShellCommand =>
+  (setCwd: (path: string, ctx: CommandContext) => void, bash: boolean): ShellCommand =>
   async (args, ctx) => {
+    if (bash && args.length > 1 && !args[0]!.startsWith('-')) {
+      ctx.stderr.write('cd: too many arguments\n');
+      return 2;
+    }
     const target = args[0] ?? ctx.env.HOME ?? '/';
     const fs = commandFileSystem(ctx);
     const names: string[] = [];
