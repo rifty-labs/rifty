@@ -22,7 +22,7 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const LEDGER = join(work, 'calls.ledger');
 const FORGER_PID = join(work, 'forger.pid');
-const HOLDER_PID = join(work, 'holder.pid');
+const RELEASE = join(work, 'release');
 
 /**
  * A package copy whose worker runs each request's `code` with `call`,
@@ -145,19 +145,24 @@ describe('call-addressed frames from a hostile worker (ADR-0563 §3)', () => {
     async () => {
       writeFileSync(LEDGER, '');
       // The first call ends and leaves, then its worker, idle, exits while a grandchild keeps
-      // fd 3 open until the consumer ends it: 'exit' has fired, 'close' has not.
+      // fd 3 open: 'exit' has fired, 'close' has not. The grandchild lets go, and removes the
+      // file as its answer, once the consumer writes RELEASE; or when the consumer is gone.
+      const hold =
+        'until [ -e "$1" ] || ! kill -0 "$2" 2>/dev/null; do sleep 0.05; done; rm -f "$1"';
       const { value } = await consumer(
-        `const first = await settle(runCode(${JSON.stringify(
-          `leave(); import("node:child_process").then(({ spawn }) => { const holder = spawn("sleep", ["30"], { stdio: ["ignore", "ignore", "ignore", 3], detached: true }); holder.unref(); writeFileSync(${JSON.stringify(HOLDER_PID)}, String(holder.pid)); setTimeout(() => process.exit(0), 50) })`,
-        )}, { timeoutMs: 10000 }));
+        `const { existsSync, writeFileSync } = await import('node:fs');
+       const first = await settle(runCode(${JSON.stringify(
+         `leave(); import("node:child_process").then(({ spawn }) => { spawn("sh", ["-c", ${JSON.stringify(hold)}, "sh", ${JSON.stringify(RELEASE)}, String(process.ppid)], { stdio: ["ignore", "ignore", "ignore", 3] }); setTimeout(() => process.exit(0), 50); })`,
+       )}, { timeoutMs: 10000 }));
        // The consumer reaps the worker and hears its 'exit' in one step: from then on its pid is free.
        const pid = Number(readFileSync(${JSON.stringify(LEDGER)}, 'utf8').split(' ')[0]);
        await until(() => { try { process.kill(pid, 0); return undefined; } catch { return true; } });
        const t0 = now();
        const next = await settle(runCode(${JSON.stringify('setTimeout(() => f(2, call, [0]), 100)')}, { timeoutMs: 10000 }));
        const ms = now() - t0;
-       // Throws if the holder is gone: the channel was open all through the second call.
-       kill(Number(readFileSync(${JSON.stringify(HOLDER_PID)}, 'utf8')));
+       // Only a live holder answers: the channel was open all through the second call.
+       writeFileSync(${JSON.stringify(RELEASE)}, '');
+       await until(() => (existsSync(${JSON.stringify(RELEASE)}) ? undefined : true));
        out({ first, next, ms, reruns: poolReruns() });`,
         { entry },
       );
