@@ -1570,7 +1570,7 @@ describe('ProcessManager owner-root process tree (ADR-0326)', () => {
       const sibling = await reserve(owner.pid);
       expect(manager.signal(starting, null)).toBe('ok');
 
-      // The parent's realm is gone: nobody is left to commit or abort.
+      // Nobody aborts the reservation: a parent that ended can no longer have a child committed.
       const end =
         method === 'process.settle'
           ? { pid: parent, code: null, signal: 'SIGKILL' }
