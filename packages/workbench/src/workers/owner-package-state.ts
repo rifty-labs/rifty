@@ -22,6 +22,7 @@ import {
   type NpmShellCommandDeps,
   createNpmShellCommand,
   executeNpmInstallOperation,
+  installNotKeptReason,
   parseNpmInstallRequest,
 } from '../glue/npm-shell-command.ts';
 import {
@@ -39,6 +40,7 @@ import {
   type ProjectAcquisitionPlan,
   type ProjectSnapshotAdmission,
   normalizeProjectSnapshotApplication,
+  packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
 import { guestPrivateRoot } from './guest-layout.ts';
 import { assertFreshSandbox } from './install-claim-guard.ts';
@@ -113,6 +115,29 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
   }
 }
 
+/** What an install would do to the file a link names is not judged: the open installs nothing. */
+function assertInputsNotLinks(authority: OwnerVfsAuthority, root: string): void {
+  for (const name of ['package.json', 'package-lock.json'])
+    if (lstatOrNull(authority, `${root}/${name}`)?.isSymbolicLink)
+      throw new Error(
+        `${name} is a symbolic link; an open installs nothing then, npm install does`,
+      );
+}
+
+/** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
+function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
+  if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
+  try {
+    packageLockValue(authority, root);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw Object.assign(
+      new Error(`package-lock.json cannot be used and was left as it is: ${reason}`, { cause }),
+      { code: 'EBROKENLOCK' },
+    );
+  }
+}
+
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
   const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
@@ -129,6 +154,10 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
+  /** Projects that opened without their packages; an install that storage kept takes them out. */
+  const unrestored = new Set<string>();
+  /** Trees the next install replaces, not merges into: cleared at `beforeLink`, kept if it fails. */
+  const staleTrees = new Set<string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -297,6 +326,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           );
           return;
         }
+        if (command.fallback === 'install') {
+          // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
+          assertInputsNotLinks(options.fsSync, command.project.root);
+          staleTrees.add(command.project.root);
+          assertRestorableInputs(options.fsSync, command.project.root);
+          return;
+        }
         prepareProjectInstallTree(options.fsSync, command.project.root, {
           packageJsonText: command.packageJsonText,
           currentSlug: command.project.slug,
@@ -352,17 +388,24 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.argv : [],
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const config = configs.get(configKey(request.project.root, request.project.slug));
+        const { root } = request.project;
+        const config = configs.get(configKey(root, request.project.slug));
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
-          prepareEmptyInstall: async (ctx) => clearProjectTree(options.fsSync, ctx.cwd),
+          prepareEmptyInstall: async () => void staleTrees.add(root),
+          replacesTree: () => staleTrees.has(root),
+          beforeLink: () => {
+            if (staleTrees.delete(root))
+              options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
+          },
           packageAcquisitionAuthority: packages,
         };
         const operationDeps: NpmShellCommandDeps = config
           ? {
               ...operationBase,
               prepareInstall: async (ctx, info) => {
-                if (!config.fromScratch || !info.fullInstall) return;
+                // At an open `prepareEnsure` has done this, without the user's files.
+                if (request.type === 'ensure' || !config.fromScratch || !info.fullInstall) return;
                 if (normalizePath(ctx.cwd) !== normalizePath(request.project.root)) return;
                 if (info.priorTrustedTree) return;
                 if (info.priorSessionSlug === request.project.slug) return;
@@ -370,7 +413,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                   (info.priorSessionSlug !== undefined &&
                     info.priorSessionSlug !== request.project.slug) ||
                   (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
+                staleTrees.add(root);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
+                  keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),
                   currentSlug: request.project.slug,
                   ...(info.priorSlug ? { priorSlug: info.priorSlug } : {}),
@@ -447,6 +492,12 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             operationDeps,
             execution,
           );
+          if (request.type === 'terminal-install' && unrestored.has(root)) {
+            // Storage may have refused this very lock; the installer does not rewrite an equal one.
+            const lockPath = `${root}/package-lock.json`;
+            const lock = optionalFile(options.fsSync, lockPath);
+            if (lock !== null) options.fsSync.writeFileSync(lockPath, lock);
+          }
           if (!('status' in installed) || installed.packageJsonText !== null) {
             await finalizePackageInstallFiles({
               root: request.project.root,
@@ -581,20 +632,41 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: FirstMaterializationOwnerPackageConfig,
     snapshotAdmission?: ProjectSnapshotAdmission,
   ): Promise<ProjectAcquisitionPlan>;
-  function activateAndEnsure(config: OwnerPackageConfig): Promise<AcquisitionProvenance>;
+  function activateAndEnsure(
+    config: OwnerPackageConfig,
+  ): Promise<AcquisitionProvenance | ProjectAcquisitionPlan>;
   function activateAndEnsure(
     config: OwnerPackageConfig,
     snapshotAdmission?: ProjectSnapshotAdmission,
   ): Promise<ProjectAcquisitionPlan | AcquisitionProvenance> {
     if (!hasFirstMaterialization(config)) {
-      return packages.dispatch({
-        type: 'activate-and-ensure',
-        register: () => registerActivation(config),
-        from: () => activeProject,
-        to: packageProject(config),
-        packageJsonText: config.cfg.packageJson,
-        replaceTreeOnMiss: true,
-      });
+      const { root } = config.cfg;
+      let notKept: string | undefined;
+      return packages
+        .dispatch({
+          type: 'activate-and-ensure',
+          register: () => registerActivation(config),
+          from: () => activeProject,
+          to: packageProject(config),
+          packageJsonText: config.cfg.packageJson,
+          replaceTreeOnMiss: true,
+          onPromotion: (result) => {
+            notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
+          },
+        })
+        .then((acquired) => {
+          const outcome =
+            notKept === undefined
+              ? acquired
+              : Object.freeze({
+                  kind: 'install' as const,
+                  snapshotFailures: Object.freeze([]),
+                  failure: `Packages were not saved: ${notKept}. In the terminal: npm install, once that is fixed.`,
+                });
+          if (packageRestoreFailure(outcome) === undefined) unrestored.delete(root);
+          else unrestored.add(root);
+          return outcome;
+        });
     }
 
     const materialization = config.firstMaterialization;
@@ -689,6 +761,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           ...baseNpmDeps,
           packageAcquisitionAuthority: packages,
           runScript,
+          onInstallKept: (root) => {
+            if (unrestored.delete(root)) options.onPackagesRestored?.();
+          },
           ...(commandOptions.mapInvocationContext === undefined
             ? {}
             : { mapInvocationContext: commandOptions.mapInvocationContext }),

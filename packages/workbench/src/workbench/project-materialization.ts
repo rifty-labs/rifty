@@ -63,7 +63,17 @@ export interface ProjectSnapshotFailure {
 export type ProjectAcquisitionPlan =
   | { readonly kind: 'saved' }
   | { readonly kind: 'ready'; readonly provenance: ProjectAcquisitionProvenance }
-  | { readonly kind: 'install'; readonly snapshotFailures: readonly ProjectSnapshotFailure[] };
+  | {
+      readonly kind: 'install';
+      readonly snapshotFailures: readonly ProjectSnapshotFailure[];
+      /** Why a core open could not restore the packages itself (ADR-0635). */
+      readonly failure?: string;
+    };
+
+/** The one field of an acquisition result a core open reports; provenance stays with the owner. */
+export function packageRestoreFailure(acquisition: unknown): string | undefined {
+  return (acquisition as { readonly failure?: string } | undefined)?.failure;
+}
 
 export type ProjectSnapshotAdmission =
   | { readonly mode: 'saved' }

@@ -134,6 +134,13 @@ export type WorkbenchOwnerToPageMessage =
       readonly projectToken: OwnerProjectToken;
       /** Owner-born cwd; page must not reproduce the private project layout. */
       readonly projectRoot: string;
+      /** The project opened without its packages; why, for the user (ADR-0635). */
+      readonly packageFailure?: string;
+    }
+  /** An install completed in a project opened with a `packageFailure`. */
+  | {
+      readonly type: 'workbench:project-packages-restored';
+      readonly projectToken: OwnerProjectToken;
     }
   | {
       readonly type: 'workbench:project-pty';
@@ -383,12 +390,26 @@ export function inspectWorkbenchOwnerToPageMessage(value: unknown): WorkbenchOwn
       });
     }
     case 'workbench:project-opened': {
-      exact(message, ['type', 'opId', 'projectToken', 'projectRoot'], 'project-opened message');
+      exact(
+        message,
+        optionalKeys(message, ['type', 'opId', 'projectToken', 'projectRoot'], ['packageFailure']),
+        'project-opened message',
+      );
       return Object.freeze({
         type: message.type,
         opId: nonEmptyString(message.opId, 'project-opened opId'),
         projectToken: ownerProjectToken(message.projectToken),
         projectRoot: absoluteProjectRoot(message.projectRoot),
+        ...(own(message, 'packageFailure')
+          ? { packageFailure: nonEmptyString(message.packageFailure, 'project package failure') }
+          : {}),
+      });
+    }
+    case 'workbench:project-packages-restored': {
+      exact(message, ['type', 'projectToken'], 'project-packages-restored message');
+      return Object.freeze({
+        type: message.type,
+        projectToken: ownerProjectToken(message.projectToken),
       });
     }
     case 'workbench:project-pty': {

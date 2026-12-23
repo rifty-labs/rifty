@@ -34,6 +34,10 @@ close it; about +0.6 µs a sync call by descriptor.
 Other hosts' streams: today's hand-written classes keep their own image (no descriptor), so the silent rows there are the calls by
 descriptor alone until 9r/9w.
 
+Met 2026-12-23: `@pnpm/wasm` 12.30.1 `add express` (Chromium Workbench). It writes `express.jsonl.<pid>.0.tmp`, renames it to
+`express.jsonl` and reads the tail by the same descriptor: `readSync` `ENOENT`, so `Metadata mirror for express@latest is still
+unreadable after a bypassing refetch`, exit 1. Node v24.16.0 reads it.
+
 Fork: a handle in `FsSync` (memory: the node; OPFS, the RPC relays and the owner: a handle id and its lifetime) or an inode-keyed store. Every
 implementation decides (ADR-0576's rule); fault rows for a handle whose owner dies.
 
