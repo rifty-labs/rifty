@@ -153,7 +153,6 @@ export function shellLineHighlightSpans(line: string): readonly ShellHighlightSp
   while (i < line.length) {
     const ch = line[i];
     if (isWhitespace(ch)) {
-      expectCommand ||= ch === '\n';
       i++;
       continue;
     }

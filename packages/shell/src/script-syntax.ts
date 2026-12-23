@@ -97,6 +97,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
     'this shell builtin (exit, export, set, unset, test/[, source, read, …) is not implemented yet — use NAME=value cmd, or a node script',
   ],
   arithmetic: ['arithmetic', 'arithmetic is not supported yet — compute it with node -p'],
+  disown: ['builtin', 'leave it out — a job started with & already outlives its line'],
   parameter: ['parameter-expansion', 'only $NAME and ${NAME} are supported'],
   special: ['special-parameter', '$$, $! and $- have no value here'],
   array: ['array', 'arrays are not supported yet'],
@@ -668,7 +669,7 @@ class Parser {
       const name = literalText(words[0]!);
       const runs = name === 'exit' && this.dialect === 'sh';
       if (name && isMissingBuiltin(name, this.dialect === 'bash') && !runs)
-        this.gap('builtin', name, words[0]!.at);
+        this.gap(name === 'disown' ? name : 'builtin', name, words[0]!.at);
       return;
     }
     const literal = (word: Word | undefined) =>
