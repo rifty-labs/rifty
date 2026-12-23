@@ -63,8 +63,8 @@ function cost(value: unknown, options?: { customInspect?: boolean }) {
   const scripts = post<Coverage>('Profiler.takePreciseCoverage').result.filter((r) =>
     r.url.includes('/packages/'),
   );
-  if (!scripts.some((r) => r.url.endsWith('/generated/node-internals.js')))
-    throw new Error('no node-internals.js');
+  if (!scripts.some((r) => r.url.endsWith('/generated/node-inspect.js')))
+    throw new Error('no node-inspect.js');
   const runs = Math.max(
     ...scripts.flatMap((s) => s.functions.flatMap((f) => f.ranges.map((r) => r.count))),
   );

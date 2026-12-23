@@ -12,6 +12,8 @@ import { CODE_POINT_WIDTH_RUNS } from './generated/string-width.js';
 
 type Predicate = (value: unknown) => boolean;
 const {
+  MapPrototypeGet,
+  MapPrototypeSet,
   NumberParseInt,
   ObjectGetOwnPropertyDescriptor,
   ObjectGetOwnPropertyNames,
@@ -31,7 +33,11 @@ const {
   SymbolToStringTag,
   TypedArrayPrototypeGetLength,
   TypedArrayPrototypeGetSymbolToStringTag,
+  WeakMapPrototypeGet,
+  WeakMapPrototypeSet,
 } = primordials as unknown as {
+  MapPrototypeGet<K, V>(map: Map<K, V>, key: K): V | undefined;
+  MapPrototypeSet<K, V>(map: Map<K, V>, key: K, value: V): void;
   NumberParseInt(s: string, radix: number): number;
   ObjectGetOwnPropertyDescriptor(o: object, key: PropertyKey): PropertyDescriptor | undefined;
   ObjectGetOwnPropertyNames(o: object): string[];
@@ -51,6 +57,8 @@ const {
   SymbolToStringTag: symbol;
   TypedArrayPrototypeGetLength(o: unknown): number;
   TypedArrayPrototypeGetSymbolToStringTag(o: unknown): string | undefined;
+  WeakMapPrototypeGet<K extends object, V>(map: WeakMap<K, V>, key: K): V | undefined;
+  WeakMapPrototypeSet<K extends object, V>(map: WeakMap<K, V>, key: K, value: V): void;
 };
 
 /** V8's `[[Class]]`; exact where the value has no `Symbol.toStringTag`. */
@@ -79,21 +87,26 @@ const SLOTS: Readonly<Record<string, Predicate>> = {
   Symbol: types.isSymbolObject,
 };
 const slotNames = ObjectKeys(SLOTS);
-const slotOfPrototype = new SafeMap<object, string>();
-for (let i = 0; i < slotNames.length; i++) {
-  const name = slotNames[i] as string;
-  const ctor = (globalThis as unknown as Record<string, { prototype: object } | undefined>)[name];
-  if (ctor !== undefined) slotOfPrototype.set(ctor.prototype, name);
-}
+/** The realm's own prototypes, captured at load. */
+const slotOfPrototype = (() => {
+  const out = new SafeMap<object, string>();
+  const realm = globalThis as unknown as Record<string, { prototype: object } | undefined>;
+  for (let i = 0; i < slotNames.length; i++) {
+    const name = slotNames[i] as string;
+    const ctor = realm[name];
+    if (ctor !== undefined) MapPrototypeSet(out, ctor.prototype, name);
+  }
+  return out;
+})();
 const probed = new SafeWeakMap<object, string>();
 /** Which slot an object has, every one tried; it never changes. */
 function probe(value: object): string {
-  let name = probed.get(value);
+  let name = WeakMapPrototypeGet(probed, value);
   if (name !== undefined) return name;
   name = '';
   for (let i = 0; i < slotNames.length && name === ''; i++)
     if ((SLOTS[slotNames[i] as string] as Predicate)(value)) name = slotNames[i] as string;
-  probed.set(value, name);
+  WeakMapPrototypeSet(probed, value, name);
   return name;
 }
 /** A guest `getPrototypeOf` trap inside the chain can answer for ever. */
@@ -106,7 +119,7 @@ function slotOf(value: object): string {
   let proto = ObjectGetPrototypeOf(value);
   for (let i = 0; proto !== null && i < MAX_CHAIN; i++) {
     if (proto === ObjectPrototype) return '';
-    const name = slotOfPrototype.get(proto);
+    const name = MapPrototypeGet(slotOfPrototype, proto);
     if (name !== undefined) return (SLOTS[name] as Predicate)(value) ? name : probe(value);
     proto = ObjectGetPrototypeOf(proto);
   }
@@ -214,7 +227,8 @@ export function notePromise(
   state: 'pending' | 'fulfilled' | 'rejected',
   result?: unknown,
 ): void {
-  promiseDetails.set(
+  WeakMapPrototypeSet(
+    promiseDetails,
     promise,
     state === 'pending' ? [kPending] : [state === 'fulfilled' ? kFulfilled : kRejected, result],
   );
@@ -268,7 +282,7 @@ export const inspectInternalBindings: Readonly<Record<string, unknown>> = {
   util: {
     constants: { ALL_PROPERTIES: 0, ONLY_ENUMERABLE, kPending, kFulfilled, kRejected },
     getOwnNonIndexProperties,
-    getPromiseDetails: (promise: object) => promiseDetails.get(promise),
+    getPromiseDetails: (promise: object) => WeakMapPrototypeGet(promiseDetails, promise),
     getProxyDetails(value: unknown, showProxy: boolean) {
       const details = installedProxyIdentity()?.detailsOf(value);
       return showProxy || !details ? details : details[0];

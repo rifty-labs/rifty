@@ -33,11 +33,21 @@ const modules = Object.entries(built.sets).flatMap(([label, set]) =>
 const RENAMED = [
   'Error2',
   'HideStackFramesError2',
+  'Object2',
   'Promise2',
   'Symbol2',
   'TypeError2',
+  'Uint8Array2',
+  'WeakSet2',
+  'err2',
   'fn2',
   'genericNodeError2',
+  'getStringWidth2',
+  'i2',
+  'indentation2',
+  'index2',
+  'join2',
+  'point2',
   'require2',
 ];
 

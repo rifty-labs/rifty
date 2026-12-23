@@ -125,7 +125,7 @@
  * leaked-handle abort. Normal runs NEVER dispose it: in Node the realm lives until GC.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/errors';
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { Scope } from 'quickjs-emscripten-core';
 import { ContextLifetime } from './context-lifetime.ts';

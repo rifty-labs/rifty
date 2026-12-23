@@ -139,7 +139,9 @@ export const hostSideInspect: Partial<InspectModule> = {
   identicalSequenceRange: () => [0, 0],
 };
 /** `internal/util/inspect` for a set that may load before it: each member asks the realm's at the call. */
+let lateInspect: InspectModule | undefined;
 const inspectBinding = (): InspectModule => {
+  if (lateInspect !== undefined) return lateInspect;
   const out: Record<string, Fn> = {};
   for (let i = 0; i < INSPECT_MEMBERS.length; i++) {
     const name = INSPECT_MEMBERS[i] as (typeof INSPECT_MEMBERS)[number];
@@ -150,7 +152,8 @@ const inspectBinding = (): InspectModule => {
         args,
       );
   }
-  return out as InspectModule;
+  lateInspect = out as InspectModule;
+  return lateInspect;
 };
 
 type Kind = 'captured' | 'registry' | 'rifty';

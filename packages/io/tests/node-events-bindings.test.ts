@@ -48,13 +48,15 @@ describe('node:events bindings', () => {
     const own = (ids: readonly string[]) => ids.filter((id) => !isInternalsId(id)).sort();
     expect(boundIds()).toEqual(own(BINDINGS));
     expect(Object.keys(INTERNALS_TABLE).sort()).toEqual(
-      own([...ERRORS_BINDINGS, ...UTIL_BINDINGS]),
+      // `internal/util/inspect`: bound here for the sets that load before it (`inspect.ts`).
+      [...own([...ERRORS_BINDINGS, ...UTIL_BINDINGS]), 'internal/util/inspect'].sort(),
     );
   });
 
   it("internal/{errors,util,validators}: the realm's one copy", () => {
     const { load } = createNodeEventsSet();
-    for (const id of BINDINGS.filter(isInternalsId)) expect(load(id), id).toBe(nodeInternals(id));
+    const carried = BINDINGS.filter(isInternalsId).filter((id) => id !== 'internal/util/inspect');
+    for (const id of carried) expect(load(id), id).toBe(nodeInternals(id));
   });
 
   it("the set reads io's one primordials object", () => {
@@ -110,9 +112,9 @@ describe('node:events bindings', () => {
     let fail = true;
     const set = createNodeEventsSet();
     const bind = (id: string): unknown => {
-      if (id === 'util' && fail) {
+      if (id === 'internal/util/inspect' && fail) {
         fail = false;
-        throw new Error('first util read fails');
+        throw new Error('first inspect read fails');
       }
       if (isInternalsId(id)) return nodeInternals(id);
       return (BINDING_TABLE[id] as { make: (h: unknown) => unknown }).make(set.inputs.host);
@@ -125,10 +127,12 @@ describe('node:events bindings', () => {
       bind,
       set.inputs.process,
     );
-    expect(() => load('events')).toThrow('first util read fails');
+    expect(() => load('events')).toThrow('first inspect read fails');
     const EE = load('events') as Fn & { prototype: { on: Fn } };
     expect(typeof EE).toBe('function');
-    expect(typeof (load('util') as { inspect?: unknown }).inspect).toBe('function');
+    expect(typeof (load('internal/util/inspect') as { inspect?: unknown }).inspect).toBe(
+      'function',
+    );
   });
 
   describe('a host-side realm (no process registered, no guest): the fallback', () => {

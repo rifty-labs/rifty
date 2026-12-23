@@ -68,8 +68,9 @@ export const FILES = {
     'getPrototypeOf',
     'RangeErrorPrototype',
   ],
-  // `util.inspect`'s colour tables and stack-frame marks (inspect `colors`); tables built at load.
-  'packages/io/src/repl/inspect-colors.ts': ['colorTables'],
+  // What Node's `internal/util/inspect` asks of V8 and ICU, and `Buffer.prototype[inspect.custom]`.
+  'packages/io/src/internals/inspect-bindings.ts': ['slotOfPrototype', 'URLConstructor'],
+  'packages/io/src/internals/buffer-inspect.ts': [],
   'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
     'apply',
     'charCodeAt',

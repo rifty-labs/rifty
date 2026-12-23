@@ -21,7 +21,7 @@ import {
   PROCESS_METHODS,
   activeProcess,
   createNodeInternals,
-  hostSideUtil,
+  hostSideInspect,
 } from '../../io/src/internals/bindings.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
 import {
@@ -614,9 +614,7 @@ function tableMutants(): Record<string, Overrides> {
       }));
     } else if (id === 'internal/util/inspect') {
       add('read live', live);
-      add("a host-side realm's stand-in", () => hostSideUtil);
-      const { inspect, format } = util();
-      add('rifty’s public inspect, `depth: -1` included', () => ({ inspect, format }));
+      add("a host-side realm's stand-in", () => hostSideInspect);
     } else if (id === 'internal/util/types') {
       add('a view is a Uint8Array', () => ({
         isArrayBufferView: (value: unknown) => value instanceof Uint8Array,
@@ -644,74 +642,6 @@ function tableMutants(): Record<string, Overrides> {
         queueMicrotask: (cb: () => void) => host.queueMicrotask(() => host.queueMicrotask(cb)),
       }));
       add('dropped', () => ({ queueMicrotask: () => {} }));
-    } else if (id === 'util') {
-      add('read live', live);
-      add("a host-side realm's stand-in", () => hostSideUtil);
-      // The namer's mutants: each changes one clause of the rule.
-      const name = (change: {
-        empty?: boolean;
-        instance?: 'none' | 'ordinary';
-        read?: (o: object) => unknown;
-        up?: (o: object) => object | null;
-        str?: (v: unknown) => string;
-        nullName?: string;
-        complex?: string;
-        throws?: boolean;
-        keys?: boolean;
-      }): Fn => {
-        const read = change.read ?? ((o: object) => Gopd(o, 'constructor')?.value as unknown);
-        const rule = (value: object): string => {
-          if (change.keys) Reflect.ownKeys(value);
-          let first: object | null | undefined;
-          try {
-            for (let o: object | null = value; o !== null; ) {
-              const c = read(o) as (Fn & { [Symbol.hasInstance](v: unknown): boolean }) | undefined;
-              const is = (): boolean =>
-                change.instance === 'none' ||
-                (change.instance === 'ordinary'
-                  ? HasInstance.call(c as Fn, value)
-                  : value instanceof (c as Fn));
-              if (typeof c === 'function' && (change.empty || c.name !== '') && is())
-                return `[${(change.str ?? Str)(c.name)}]`;
-              o = (change.up ?? Gpo)(o) as object | null;
-              if (first === undefined) first = o;
-            }
-          } catch (error) {
-            if (change.throws) throw error;
-            return '[Object]';
-          }
-          return first === null
-            ? (change.nullName ?? '[Object: null prototype]')
-            : (change.complex ?? '[Object <Complex prototype>]');
-        };
-        return (v, o) =>
-          (o as { depth?: unknown } | undefined)?.depth === -1
-            ? rule(v as object)
-            : ReflectApply((real({} as Host) as Record<string, Fn>).inspect as Fn, undefined, [
-                v,
-                o,
-              ]);
-      };
-      const namer = (op: string, inspect: Fn) =>
-        add(`namer ${op}`, (host) => ({ ...(real(host) as Mod), inspect }));
-      namer('takes an empty name', name({ empty: true }));
-      namer('checks no instance', name({ instance: 'none' }));
-      namer('ignores Symbol.hasInstance', name({ instance: 'ordinary' }));
-      namer('runs a constructor accessor', name({ read: (o) => (o as Mod).constructor }));
-      namer('prints a null prototype as [Object]', name({ nullName: '[Object]' }));
-      namer(
-        'prints a complex prototype as a null one',
-        name({ complex: '[Object: null prototype]' }),
-      );
-      namer('lets a trap throw', name({ throws: true }));
-      namer('reads the keys', name({ keys: true }));
-      namer('reads Object.getPrototypeOf live', name({ up: (o) => Object.getPrototypeOf(o) }));
-      namer(
-        'reads Object.getOwnPropertyDescriptor live',
-        name({ read: (o) => Object.getOwnPropertyDescriptor(o, 'constructor')?.value }),
-      );
-      namer('reads String live', name({ str: (v) => String(v) }));
-      namer('is rifty’s public inspect', (v, o) => (util().inspect as Fn)(v, o));
     } else if (id === 'internal/event_target') {
       const symbols = (host: Host) => {
         const r = real(host) as Mod;

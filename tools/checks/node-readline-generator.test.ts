@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { icuStringWidth } from '../../packages/runtime-js/src/builtins/readline.ts';
+import { icuStringWidth } from '../../packages/io/src/internals/inspect-bindings.ts';
 import { VENDOR as EVENTS_VENDOR } from '../publishing/generate-node-events.mjs';
 import { PINS, VENDOR, WHOLE, generate } from '../publishing/generate-node-readline.mjs';
 
