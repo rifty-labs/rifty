@@ -1,1 +1,0 @@
-- `Timeout.refresh()` restarts timeouts and intervals, including npm’s terminal progress spinner. Timer handles follow Node v24.16.0 for callback state, numeric and string IDs, ref state, `close()` and `Symbol.dispose` on all four hosts.

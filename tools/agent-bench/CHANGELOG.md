@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The no-COI bench page passes the copied `/rifty/sw.js` to the reference host as `serviceWorkerUrl` (now a required connection); the registered URL is unchanged.
+- The rifty lane waits for the chat panel to leave `loading` before using it, because the panel now opens before its lazy chunk arrives. A chunk that failed to load (`load-failed`) stops the run instead of being waited out.
+- Native lane inside a gate lock lane (ADR-0586, `RIFTY_REGISTRY=lock`): keeps the lane's registry (the native guard) instead of pinning the live npmjs one, so a native install there cannot read live metadata unseen.
 - Corpus seeds pin registry.npmjs.org: the 14 core-v1/boundary-v1 seed locks moved off an internal npm mirror (canonical npmjs `resolved`, integrity unchanged; 1060/1060 tarballs verified), new `inputsSha256`/`lockSha256` — earlier reports cite the previous hashes and are no `compare` baseline for later runs. Native lanes install from registry.npmjs.org whatever registry the user `~/.npmrc` or env names, any spelling of `npm_config_registry` (scoped registries excepted), so a mirror can no longer reach recorded locks. Ten recorded archives redacted (mirror host → `redacted-mirror.test`, its URL query dropped, developer-machine listings → marker lines), hashes re-recorded (ADR-0583).
 - Pi CLI / pi-ai 1.6.0. `continuation-parity` runs the real CLI 1.6.0 `AgentSession` (15 scenarios, new `length-recovery`), equalizing system-section sizes and comparing system message positions; `prompt-recipe-parity` reads the forced prompt from system messages; `project-resources` compares the CLI 1.x `project_context` block.
 

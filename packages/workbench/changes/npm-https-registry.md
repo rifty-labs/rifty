@@ -1,1 +1,0 @@
-- Add optional `packageAcquisition.registryOrigin` for credential-free guest requests through the configured registry URL.

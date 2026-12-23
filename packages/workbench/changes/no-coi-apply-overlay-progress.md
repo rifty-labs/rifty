@@ -1,1 +1,0 @@
-- Snapshot apply no longer probes each entry below a directory it found absent or just made: an empty tree costs no `ENOENT` per entry. `entries` progress arrives at each 1% of the total and once all are written, not per entry.
