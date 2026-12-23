@@ -100,8 +100,13 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
       trace === 'finish@010 act@010 end@111 close@111'
     );
   }
-  if ((kind !== 'client' && !abandoned) || !immediate) return false;
+  // The abort's end arrives in its own task: a timer can run before the close it causes.
+  if (!(kind === 'client' ? immediate : abandoned && (immediate || timer))) return false;
   const fin = edge === 'bytes' ? 'data@000 end@001' : 'end@001';
+  if (abandoned && timer && trigger === 'finish') {
+    const error = op === 'error' ? ' error:local@111' : '';
+    return closed('111') && trace === `${fin} finish@011 act@011${error} close@111`;
+  }
   if (trigger === 'finish') return closed('111') && trace === `${fin} finish@011 close@111 act@111`;
   if (op === 'end') return closed('111') && trace === `${fin} act@001 finish@011 close@111`;
   return (

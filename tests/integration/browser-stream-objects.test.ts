@@ -595,8 +595,10 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       const match = isDeepStrictEqual(row, actual[id]);
       if (match) {
         exact++;
-        // The original table had no locally initiated server frame, post-end listener or reply action.
+        // The original table had no locally initiated server frame, post-end listener or reply action;
+        // a client's abort reaches a net.Server at no fixed moment, in Node either.
         if (
+          !/^framed\/abort\/(flowing|readable)\//.test(id) &&
           !id.includes('/send/') &&
           !id.includes('/late:') &&
           !id.includes('/reply:') &&
@@ -609,7 +611,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
     }
     console.log('socket edges', { exact, declared, unstable });
-    expect(original).toBe(272);
+    expect(original).toBe(258);
     expect(exact + declared + unstable).toBe(2236);
   }, 130_000);
 

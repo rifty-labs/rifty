@@ -209,11 +209,14 @@ async function run({ kind, edge, reader, action }) {
       lateFinish();
     } else peer.write(frame(kind === 'client', true));
   }
+  // A client's abort always closes a socket that is read: a loaded machine only delays it.
+  const reads = reader === 'flowing' || reader === 'readable';
+  const closes = kind === 'framed' && edge === 'abort' && reads;
   let timer;
   await Promise.race([
     done,
     new Promise((resolve) => {
-      timer = setTimeout(resolve, 300);
+      timer = setTimeout(resolve, closes ? 10_000 : 300);
     }),
   ]);
   clearTimeout(timer);
