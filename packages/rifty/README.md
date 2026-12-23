@@ -163,6 +163,13 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+If the bin ends before it listens on `port`, `startBin` rejects at once with
+`SandboxResidentExitError`: `exitCode` is the process's, `stdout` and `stderr` are what it
+printed, and the message ends with that stderr. A bin that lives on without the port rejects after
+10 s, with the same `stdout` and `stderr` and the ports it does listen on. Any failed start closes
+the Worker (files the bin wrote are kept as storage allows): fix the cause, then
+`sandbox.restart({ preview })` before the next call.
+
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
 without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an

@@ -84,6 +84,12 @@ Candidates:
   zero-live-timer gate. Loader-generation ownership plus live registration
   settlement excludes stale callbacks without rejecting harmless finite-bin
   cleanup; the existing-Worker lifecycle and all other decisions stand.
+- 2026-12-23 — Decision 1's ten seconds bind a bin that lives on without its port. One that ends
+  first (exit, fatal error, empty loop: `drainProgramEntry` from launch until the port is live)
+  rejects then, as `SandboxResidentExitError` with `exitCode`, `stdout`, `stderr`; a declared gap
+  stays its own named throw. The limit runs on the host's timer: the guest's stops with its process,
+  which left `startBin` pending for good once dying processes ran no timers (after 0.12.0). The
+  failed launch still closes the realm, after a flush. Fd 1/2 reach `runtime.on` as written.
 
 ## Consequences
 
