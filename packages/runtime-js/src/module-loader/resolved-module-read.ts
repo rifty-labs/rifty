@@ -71,6 +71,8 @@ export interface ResolvedModule {
   readonly packageType?: string | undefined;
   /** `source` is TypeScript as the file has it: `typescript-source.ts` strips it. */
   readonly typescript?: boolean;
+  /** A stripped TypeScript file's text as written. */
+  readonly written?: string;
 }
 
 export interface PackageScopeRecord {

@@ -56,16 +56,16 @@ export function createCjsInteropAuthority(options: {
   const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
-    { readonly resolved: ResolvedModule; readonly result: CjsStaticExports }
+    { readonly written: string; readonly result: CjsStaticExports }
   >();
 
   function cachedStaticExports(resolved: ResolvedModule): CjsStaticExports {
     const hit = lexCache.get(resolved.id);
-    // As Node: a `.ts` read as written and then stripped (or the reverse) keeps the names it has.
-    const other = hit?.resolved.typescript !== resolved.typescript;
-    if (hit && (other || hit.resolved.source === resolved.source)) return hit.result;
+    // As Node: a `.ts` lexed as written keeps those names once stripped, and the reverse.
+    const written = resolved.written ?? resolved.source;
+    if (hit?.written === written) return hit.result;
     const result = lexCjsStaticExports(resolved.source, resolved.id);
-    lexCache.set(resolved.id, { resolved, result });
+    lexCache.set(resolved.id, { written, result });
     return result;
   }
 

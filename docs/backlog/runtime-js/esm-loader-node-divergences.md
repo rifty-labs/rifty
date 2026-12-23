@@ -75,14 +75,16 @@ Loud (throws where Node loads, or Node's error under another text):
 - a replaced `Module.prototype._compile` is not called for an ES module that `require` loads (PR #1208 review).
 - `require`'s modules live in two registries, an ES module it loaded has no `require.cache` entry; Node has one
   `Module._cache` and asks it first. Paths that miss it (PR #1208 review, rounds 1–3), each a second or a stale module:
-  a typeless `.ts` main that a `-r` preload `require`d before it registered a `.ts` hook, or that
+  a typeless `.ts` main with ES module syntax that a `-r` preload `require`d before it registered a `.ts` hook, or that
   `Module.runMain`/`_load(…, true)` gets after a `require`, runs twice; after `delete require.cache[es]` a `.ts` hook
   registered since is not called and `require` gives the old module (`.mjs` alike). Fix the class, not a path:
   one record store.
 - a replaced `Module.prototype._compile` gets no text the stripper refuses (an `enum`) for a CommonJS `.ts`/`.cts` main or a
   typeless `.ts`: the refusal comes first; Node calls it with the file as written. A `require.extensions` hook does
   get it (PR #1208 review).
-- a `require.extensions` hook that delegates `.ts` to the default handler sees no BOM in `_compile`'s text (PR #1208 review).
+- `_compile` gets a CommonJS `.ts`/`.cts` text without its BOM; Node keeps it (PR #1208 review).
+- a CommonJS `.ts` with `export type` evicted from `require.cache` but not changed keeps the export names of its first
+  read; Node reads them anew (PR #1208 review).
 - `import` of a dotfile named exactly `.ts`/`.mts`: stripped; Node: no extension, JavaScript (PR #1208 review).
 - `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
   valid in async functions and the top level bodies of modules`; Node runs it.
