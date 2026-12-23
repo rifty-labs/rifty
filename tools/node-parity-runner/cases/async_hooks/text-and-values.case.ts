@@ -22,6 +22,9 @@ const c: ParityCase = {
       await T('resolve of a broken thenable', () => Promise.resolve(broken));
       console.log(reads);
       await T('eval of a sequence', () => eval((0, '2 + 2')));
+      console.log(String(function f(x) { return eval((0, x)) + eval(g(x)); }));
+      await (async function f(x) { function x() {} await 1; console.log(typeof x, typeof arguments[0]); })(1);
+      await T('the hidden name, spelled', () => (0, eval)('(async () => { const \\\\u00AA = 3; await 1; return \\\\u{aa}; })()'));
       await T('eval of a call', () => eval(((a) => a)('2 + 2')));
       await T('eval in eval', () => eval("eval('(async () => { await 1; await null; return g() })()')"));
       await T('eval in an async eval', () => eval("(async () => { await 1; return eval('(async () => { await 1; await null; return g() })()') })()"));

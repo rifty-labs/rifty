@@ -29,8 +29,7 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    the frame at its next suspension, on return and on throw; `run`/`enterWith` in a run nothing
    carries end with that run. So code rifty does not carry reads `undefined`, never the store of the
    request before it (parity `async_hooks/isolation`).
-   The body of an async generator runs in the frame of the `next()` that resumes it, as in V8, also
-   when several requests share one (`async_hooks/shared-generators`).
+   A frame kept for later is given by a call rifty sees, never "the last one known": table below.
    Node's stream, events and readline sources get the same rewrite when they are generated
    (`tools/publishing/async-context.mjs`): they await too, and call the program after it.
 3. **Text compiled at run time** is rewritten when it runs: `Function` constructors, `eval(…)` and
@@ -56,6 +55,20 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
    with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
    ends the moved columns of ADR-0594's site marker.
+
+## Who gives the frame
+
+| Kept in | Given by | Resumed or called in a way rifty does not see |
+|---|---|---|
+| a function suspended at an `await`, `for await`, `await using` | itself, at the suspension | none: only the engine resumes it |
+| an async generator suspended at a `yield` (requests may share it) | who resumes it: the caller of `next`/`throw`/`return`; the generator itself for a call queued behind another, as in V8, and when the yielded promise rejects | no store. Methods taken off the prototype before the first read of `AsyncLocalStorage` |
+| a promise callback, `queueMicrotask`, `nextTick`, `setImmediate`, an I/O completion | the call that registered it, in that call's own record | no store. A `then` before the first read of `AsyncLocalStorage` |
+| a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
+| an HTTP client request | its creator, also on a socket another request opened | none |
+| an HTTP server's request | `listen()`, as in Node | an upgraded socket's data: no store |
+| a child process, a `Worker` | the call that started it | none |
+| `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
+| `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
 
 ## Alternatives
 

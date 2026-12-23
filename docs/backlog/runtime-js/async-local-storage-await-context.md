@@ -29,12 +29,14 @@ Limits of the rewrite:
 - a thenable in the array of a `for await`; the disposer of an `await using` once the function has
   resumed, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
   an `await` or a call in a destructuring default of a `for await` head or `catch` parameter;
-- an async function whose top-level function shares its name with a `var` or another function (0 of
+- an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some);
+- an async function whose top-level function shares its name with a `var`, parameter or function (0 of
   15 754 in this repository's `node_modules`);
 - `eval` under another name (`const e = eval; e(text)`), and `Function` in the isolate: the text runs
   unrewritten;
 - code of `vm.runInContext`/`runInNewContext` after an `await`;
-- a promise callback registered before the program first reads `AsyncLocalStorage`.
+- a promise callback registered before the program first reads `AsyncLocalStorage`; an async
+  generator's `next`/`throw`/`return` taken off it before that; a yielded thenable that rejects.
 
 ## Next
 

@@ -35,7 +35,9 @@ const c: ParityCase = {
         const awaited = await S.run('p', async () => { await promisify(calls[name])(); return S.getStore(); });
         console.log(name, seen.join(' '), awaited, S.getStore());
       }
+      const alive = setInterval(() => {}, 5); // the engine's own digest does not hold the realm
       await S.run('subtle', async () => { await crypto.subtle.digest('SHA-256', data); console.log('subtle', S.getStore()); });
+      clearInterval(alive);
     })();
   `,
 };

@@ -187,16 +187,16 @@ function iterate(
     method = value[key];
   }
   if (typeof method !== 'function') throw invalid(message);
+  state.bare = !cell.active;
+  if (state.bare) {
+    park(state);
+    return value; // no frame of rifty's in the stack of a program without a store
+  }
   return {
     [key]() {
       const iterator = apply(method as Callback, value, []) as Record<string, unknown>;
       if (iterator === null || (typeof iterator !== 'object' && typeof iterator !== 'function'))
         return iterator;
-      state.bare = !cell.active;
-      if (state.bare) {
-        park(state);
-        return iterator;
-      }
       const { next } = iterator;
       if (typeof next !== 'function') return { next };
       let inCaller = state.f === undefined;

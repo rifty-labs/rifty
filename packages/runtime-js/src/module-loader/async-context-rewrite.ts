@@ -42,7 +42,7 @@ const { defineProperty, hasOwn } = Object;
  * A global, because a rewritten script (`eval`, `node:vm`) has no scope of the loader's.
  */
 export function markOf(source: string): string {
-  let mark = 'ª';
+  let mark = /\\u(?:00|\{0*)aa/i.test(source) ? 'ªª' : 'ª'; // it may spell the name so
   while (source.includes(mark)) mark += 'ª';
   if (!hasOwn(globalThis, mark))
     defineProperty(globalThis, mark, {
@@ -120,11 +120,11 @@ interface Scope {
 }
 
 /**
- * A body the engine takes no rewrite of. A top-level function shares its name with a `var` or another:
- * no block holds both. `for (await using a = x;;)`: V8 13.6 crashes on some programs with
+ * A body the engine takes no rewrite of. A top-level function shares its name with a `var`, another or a
+ * parameter: no block holds both, or sets the parameter. `for (await using a = x;;)`: V8 13.6 crashes on some programs with
  * one, on more with a rewritten one.
  */
-function unfit(body: readonly Node[], disposes: boolean): boolean {
+function unfit(body: readonly Node[], disposes: boolean, params: readonly Node[] = []): boolean {
   const names = new Set<string>();
   for (const node of body) {
     if (node.type !== 'FunctionDeclaration') continue;
@@ -161,7 +161,7 @@ function unfit(body: readonly Node[], disposes: boolean): boolean {
     }
     return Object.values(node).some(search);
   };
-  return search(body);
+  return params.some(binds) || search(body);
 }
 
 /** V8's text for an operand that is not iterable: its forms for names, members, calls, literals. */
@@ -282,7 +282,8 @@ export function collectAsyncContextWraps(
   function func(node: Node): void {
     const body = node.body as Node;
     const block = body.type === 'BlockStatement';
-    const skipped = node.async === true && block && unfit(body.body as Node[], disposes);
+    const skipped =
+      node.async === true && block && unfit(body.body as Node[], disposes, node.params as Node[]);
     const scope: Scope = {
       async: node.async === true && !skipped,
       generator: node.generator === true,

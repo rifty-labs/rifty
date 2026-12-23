@@ -29,6 +29,9 @@ const c: ParityCase = {
     await run('await', async () => { for await (const _ of await 1); });
     await run('function', async () => { for await (const _ of () => 1); });
     await run('bad method', async () => { for await (const _ of bad); });
+    const thrower = { [Symbol.asyncIterator]() { throw new Error('mine'); } };
+    const own = async (x) => { for await (const _ of x); };
+    await own(thrower).catch((e) => console.log(e.stack.split('\\n').slice(1, 3).map((l) => l.trim().split(' (')[0]).join()));
     await run('bad iterator', async () => { for await (const _ of badResult); });
     await run('no next', async () => { for await (const _ of noNext); });
     await run('yield* member', () => (async function* () { yield* a.b; })().next());
