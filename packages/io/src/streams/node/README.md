@@ -21,6 +21,8 @@ of the rifty modules it binds to (their units). The importers `check:arch`
 `node-stream-core-has-no-production-importer` allows: none before 8c-i, then the isolate guest's selection
 module.
 
+`internal/{assert,errors,util,validators}`: the realm's one copy (`../../internals/`, ADR-0661).
+
 ADR-0613: `web.ts` binds the sibling `node-webstreams.js` set for browser guests.
 Same generator command, pins in `generate-node-webstreams.mjs`. The host supplies
 the process and the transfer boundary. The isolate does not install it.

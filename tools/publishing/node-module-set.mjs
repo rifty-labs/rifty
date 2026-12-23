@@ -1,6 +1,6 @@
 // A set of Node's builtin modules, unedited, behind Node's builtin loader (ADR-0575 §1 pipeline,
 // first written for the stream core, PR #471; here shared). From the roots it takes:
-// - whole modules: the file unedited, as the body of Node's builtin wrapper `function (exports,
+// - whole modules: the file unedited but for the async context rewrite (`async-context.mjs`), as the body of Node's builtin wrapper `function (exports,
 //   require, module, process, internalBinding, primordials)`;
 // - selected modules: the top-level statements the others read (closure by name; `E()`
 //   registrations by error code), each unedited and in upstream order, under a narrowed
@@ -11,6 +11,8 @@
 // read against `expected` — a new upstream input is drift, not a silent gap.
 import { createRequire } from 'node:module';
 import { transform } from 'esbuild';
+import { carried } from './async-context.mjs';
+import { checkInternals } from './node-internals.mjs';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
@@ -167,7 +169,8 @@ function declaredOf(text) {
  * The module set from `roots`. `read(id)` returns a vendored, pinned text; `isWhole(id)` names the
  * whole modules; `prelude` maps each selected id to its prelude; `wants` seeds selected ids with
  * names read from outside the set (e.g. a binding re-exported to the host); `needCodes` seeds the
- * error codes; `expected` = { bindings, internalBindings, hostGlobals }.
+ * error codes; `expected` = { bindings, internalBindings, hostGlobals }; `ownInternals`: the
+ * modules of `node-internals.mjs` the set carries itself (any other refuses).
  */
 export async function buildModuleSet({
   label,
@@ -178,6 +181,7 @@ export async function buildModuleSet({
   wants: seed = {},
   needCodes: codes0 = [],
   expected,
+  ownInternals,
 }) {
   const whole = new Map();
   const wants = new Map(Object.entries(seed).map(([id, names]) => [id, new Set(names)]));
@@ -354,6 +358,12 @@ export async function buildModuleSet({
   for (const key of Object.keys(expected))
     if (JSON.stringify(found[key]) !== JSON.stringify(expected[key]))
       throw new Error(`${label} anchor drift: ${key} ${JSON.stringify(found[key])}`);
+  checkInternals(label, {
+    ids: [...whole.keys(), ...selected.keys()],
+    bindings: found.bindings,
+    codes: selected.has('internal/errors') ? [] : needCodes,
+    own: ownInternals,
+  });
   const modules = [
     ...[...whole].map(([id, text]) => ({ id, kind: 'whole', text })),
     ...[...selected].map(([id, text]) => ({ id, kind: 'selected', text })),
@@ -397,7 +407,7 @@ ${head}export default function ${factory}(${own ? '' : 'setPrimordials, '}setInt
     if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('${label}: no primordial ' + PRIMORDIALS[i]);
 ${guard}  const defs = {
     __proto__: null,
-${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
+${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${carried(text)}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
   };
   const cache = { __proto__: null };
   function load(id) {

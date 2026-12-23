@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isInternalsId } from '../src/internals/bindings.ts';
 import { boundIds } from '../src/streams/node/bindings.ts';
 import { BINDINGS, INTERNAL_BINDINGS } from '../src/streams/node/generated/node-streams.js';
 import { ZLIB_CONSTANTS } from '../src/streams/node/zlib-constants.ts';
@@ -52,7 +53,7 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       .filter((r) => !r.identical && JSON.stringify(r.rifty) !== JSON.stringify(r.node))
       .map((r) => `${r.name}: rifty ${JSON.stringify(r.rifty)}, Node ${JSON.stringify(r.node)}`);
     expect(off).toEqual([]);
-    expect(probe.rows.length).toBe(85);
+    expect(probe.rows.length).toBe(87);
     // Values Node keeps as the intrinsic itself are the same object here (one realm).
     expect(probe.rows.filter((r) => r.identical).length).toBe(49);
   });
@@ -92,7 +93,7 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
 
   it('the tables bind exactly the ids the generated core reads', () => {
     expect(boundIds()).toEqual({
-      modules: [...BINDINGS].sort(),
+      modules: BINDINGS.filter((id) => !isInternalsId(id)).sort(),
       internalBindings: [...INTERNAL_BINDINGS].sort(),
     });
   });

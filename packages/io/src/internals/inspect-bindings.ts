@@ -265,7 +265,6 @@ export const inspectInternalBindings: Readonly<Record<string, unknown>> = {
   __proto__: null,
   config: { hasIntl: true },
   icu: { getStringWidth: icuStringWidth },
-  types: types.types,
   util: {
     constants: { ALL_PROPERTIES: 0, ONLY_ENUMERABLE, kPending, kFulfilled, kRejected },
     getOwnNonIndexProperties,

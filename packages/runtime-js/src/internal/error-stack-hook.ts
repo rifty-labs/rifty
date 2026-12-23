@@ -18,7 +18,8 @@
  * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
-import { projectTrace } from '../builtins/vm/callsite-projection.ts';
+import { type ShiftedScripts, projectTrace } from '../builtins/vm/callsite-projection.ts';
+import { withoutNames } from './async-context-text.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 
@@ -28,6 +29,8 @@ interface StackHookOwner {
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
+  /** Scripts whose columns the loader's rewrite moved. */
+  readonly shifted: ShiftedScripts;
 }
 
 const owner: StackHookOwner =
@@ -55,6 +58,17 @@ export function installRealmStackHook(): void {
   owner.install();
 }
 
+/** The loader compiled `url` from a rewrite that moved these columns (none: the source's own). */
+export function setColumnShifts(url: string, shifts: readonly number[]): void {
+  if (shifts.length === 0) {
+    owner.shifted.delete(url);
+    return;
+  }
+  owner.shifted.set(url, Int32Array.from(shifts));
+  // A guest's own hook (source-map-support) reads the columns too.
+  owner.installProjection();
+}
+
 /** The hook as assigned (projection wrappers unwrapped). */
 export function readPrepareStackTrace(): unknown {
   return owner.read();
@@ -76,6 +90,7 @@ export function installStackProjection(): boolean {
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
+  const { hasOwn } = Object;
   const defineProperty = Reflect.defineProperty;
   const deleteProperty = Reflect.deleteProperty;
   const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
@@ -88,10 +103,28 @@ function createOwner(): StackHookOwner {
 
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
+  const shifted: ShiftedScripts = new Map();
+
+  /** The trace at the source's positions; the engine's message for a rewritten `await` read back. */
+  function project(error: unknown, trace: unknown): unknown {
+    if (shifted.size > 0 && typeof error === 'object' && error !== null) {
+      const message = getOwnPropertyDescriptor(error, 'message');
+      // An accessor's descriptor would read a guest's `Object.prototype.value`.
+      if (message !== undefined && hasOwn(message, 'value') && typeof message.value === 'string') {
+        const value = withoutNames(message.value);
+        if (value !== message.value)
+          defineProperty(error, 'message', {
+            __proto__: null,
+            value,
+          } as PropertyDescriptor);
+      }
+    }
+    return projectTrace(trace, shifted);
+  }
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    const trace = (projecting ? projectTrace(rawTrace) : rawTrace) as readonly unknown[];
+    const trace = (projecting ? project(error, rawTrace) : rawTrace) as readonly unknown[];
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -144,7 +177,7 @@ function createOwner(): StackHookOwner {
     let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        return apply(hook, this, [error, projecting ? projectTrace(trace) : trace]);
+        return apply(hook, this, [error, projecting ? project(error, trace) : trace]);
       };
       apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
       apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
@@ -153,6 +186,7 @@ function createOwner(): StackHookOwner {
   }
 
   return {
+    shifted,
     format: defaultPrepareStackTrace,
     install() {
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace') !== undefined) return;
@@ -177,11 +211,12 @@ function createOwner(): StackHookOwner {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);
       const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
+        __proto__: null,
         configurable: true,
         enumerable: false,
         get: getPrepareStackTrace,
         set: setPrepareStackTrace,
-      });
+      } as PropertyDescriptor);
       if (!installed) return false;
       assigned = current;
       projecting = true;

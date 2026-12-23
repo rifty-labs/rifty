@@ -1,0 +1,344 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "15ea2a79775abbdffe8c42ee181a03177729f5c5acfcc0be5a621e5da270a4c8",
+  "sources": {
+    "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
+    "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
+    "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "sets": {
+    "node-errors": {
+      "modules": {
+        "internal/assert": "whole",
+        "internal/errors": "selected",
+        "internal/validators": "selected"
+      },
+      "bindings": {
+        "buffer": [
+          "Buffer"
+        ],
+        "internal/util/inspect": [],
+        "internal/util/types": [
+          "isArrayBufferView",
+          "isAsyncFunction",
+          "isRegExp"
+        ],
+        "internal/v8/startup_snapshot": [
+          "namespace"
+        ],
+        "rifty/io-errors": [
+          "kIsNodeError"
+        ],
+        "util": [
+          "getSystemErrorName"
+        ]
+      },
+      "internalBindings": [
+        "uv"
+      ],
+      "hostGlobals": [
+        "Infinity",
+        "undefined"
+      ],
+      "primordials": [
+        "AggregateError",
+        "ArrayIsArray",
+        "ArrayPrototypeIncludes",
+        "ArrayPrototypeIndexOf",
+        "ArrayPrototypeJoin",
+        "ArrayPrototypeMap",
+        "ArrayPrototypePush",
+        "ArrayPrototypeSlice",
+        "ArrayPrototypeSplice",
+        "ArrayPrototypeUnshift",
+        "Error",
+        "ErrorCaptureStackTrace",
+        "JSONStringify",
+        "MapPrototypeGet",
+        "MathAbs",
+        "NumberIsFinite",
+        "NumberIsInteger",
+        "NumberIsNaN",
+        "NumberMAX_SAFE_INTEGER",
+        "NumberMIN_SAFE_INTEGER",
+        "ObjectAssign",
+        "ObjectDefineProperties",
+        "ObjectDefineProperty",
+        "ObjectGetOwnPropertyDescriptor",
+        "ObjectIsExtensible",
+        "ObjectKeys",
+        "ObjectPrototypeHasOwnProperty",
+        "RangeError",
+        "ReflectApply",
+        "RegExpPrototypeExec",
+        "SafeArrayIterator",
+        "SafeMap",
+        "SafeWeakMap",
+        "String",
+        "StringPrototypeEndsWith",
+        "StringPrototypeIncludes",
+        "StringPrototypeIndexOf",
+        "StringPrototypeSlice",
+        "StringPrototypeToLowerCase",
+        "Symbol",
+        "SymbolFor",
+        "TypeError"
+      ]
+    },
+    "node-util": {
+      "modules": {
+        "internal/util": "selected"
+      },
+      "bindings": {
+        "internal/assert": [],
+        "internal/errors": [
+          "codes",
+          "isErrorStackTraceLimitWritable",
+          "overrideStackTrace",
+          "uvErrmapGet"
+        ],
+        "internal/process/warning": [
+          "emitWarningSync"
+        ],
+        "internal/validators": [
+          "validateFunction",
+          "validateString"
+        ]
+      },
+      "internalBindings": [
+        "messaging",
+        "types"
+      ],
+      "hostGlobals": [
+        "undefined"
+      ],
+      "primordials": [
+        "ArrayPrototypePush",
+        "Error",
+        "ErrorCaptureStackTrace",
+        "FunctionPrototypeSymbolHasInstance",
+        "ObjectDefineProperties",
+        "ObjectDefineProperty",
+        "ObjectFreeze",
+        "ObjectGetOwnPropertyDescriptor",
+        "ObjectGetOwnPropertyDescriptors",
+        "ObjectGetPrototypeOf",
+        "ObjectSetPrototypeOf",
+        "ObjectValues",
+        "Promise",
+        "ReflectApply",
+        "ReflectConstruct",
+        "SafeSet",
+        "StringPrototypeReplace",
+        "StringPrototypeToLowerCase",
+        "Symbol",
+        "SymbolFor",
+        "SymbolPrototypeGetDescription"
+      ]
+    },
+    "node-inspect": {
+      "modules": {
+        "internal/util/inspect": "whole"
+      },
+      "bindings": {
+        "buffer": [
+          "Buffer"
+        ],
+        "internal/assert": [],
+        "internal/bootstrap/realm": [
+          "BuiltinModule"
+        ],
+        "internal/errors": [
+          "isStackOverflowError"
+        ],
+        "internal/url": [
+          "URL",
+          "pathToFileURL"
+        ],
+        "internal/util": [
+          "customInspectSymbol",
+          "isError",
+          "join",
+          "removeColors"
+        ],
+        "internal/util/types": [
+          "isAnyArrayBuffer",
+          "isArgumentsObject",
+          "isArrayBuffer",
+          "isAsyncFunction",
+          "isBigIntObject",
+          "isBooleanObject",
+          "isBoxedPrimitive",
+          "isDataView",
+          "isDate",
+          "isExternal",
+          "isGeneratorFunction",
+          "isMap",
+          "isMapIterator",
+          "isModuleNamespaceObject",
+          "isNativeError",
+          "isNumberObject",
+          "isPromise",
+          "isRegExp",
+          "isSet",
+          "isSetIterator",
+          "isStringObject",
+          "isTypedArray",
+          "isWeakMap",
+          "isWeakSet"
+        ],
+        "internal/validators": [
+          "kValidateObjectAllowArray",
+          "validateObject",
+          "validateString"
+        ]
+      },
+      "internalBindings": [
+        "config",
+        "icu",
+        "util"
+      ],
+      "hostGlobals": [
+        "Infinity",
+        "arguments",
+        "undefined"
+      ],
+      "primordials": [
+        "AggregateError",
+        "AggregateErrorPrototype",
+        "Array",
+        "ArrayBuffer",
+        "ArrayBufferPrototype",
+        "ArrayIsArray",
+        "ArrayPrototype",
+        "ArrayPrototypeFilter",
+        "ArrayPrototypeForEach",
+        "ArrayPrototypeIncludes",
+        "ArrayPrototypeIndexOf",
+        "ArrayPrototypeJoin",
+        "ArrayPrototypeMap",
+        "ArrayPrototypePop",
+        "ArrayPrototypePush",
+        "ArrayPrototypePushApply",
+        "ArrayPrototypeSlice",
+        "ArrayPrototypeSort",
+        "ArrayPrototypeSplice",
+        "ArrayPrototypeUnshift",
+        "BigIntPrototypeValueOf",
+        "Boolean",
+        "BooleanPrototype",
+        "BooleanPrototypeValueOf",
+        "DataView",
+        "DataViewPrototype",
+        "Date",
+        "DatePrototype",
+        "DatePrototypeGetTime",
+        "DatePrototypeToISOString",
+        "DatePrototypeToString",
+        "Error",
+        "ErrorPrototype",
+        "ErrorPrototypeToString",
+        "Function",
+        "FunctionPrototype",
+        "FunctionPrototypeBind",
+        "FunctionPrototypeCall",
+        "FunctionPrototypeSymbolHasInstance",
+        "FunctionPrototypeToString",
+        "JSONStringify",
+        "Map",
+        "MapPrototype",
+        "MapPrototypeEntries",
+        "MapPrototypeGetSize",
+        "MathFloor",
+        "MathMax",
+        "MathMin",
+        "MathRound",
+        "MathSqrt",
+        "MathTrunc",
+        "Number",
+        "NumberIsFinite",
+        "NumberIsNaN",
+        "NumberParseFloat",
+        "NumberParseInt",
+        "NumberPrototype",
+        "NumberPrototypeToString",
+        "NumberPrototypeValueOf",
+        "Object",
+        "ObjectAssign",
+        "ObjectDefineProperty",
+        "ObjectGetOwnPropertyDescriptor",
+        "ObjectGetOwnPropertyNames",
+        "ObjectGetOwnPropertySymbols",
+        "ObjectGetPrototypeOf",
+        "ObjectIs",
+        "ObjectKeys",
+        "ObjectPrototype",
+        "ObjectPrototypeHasOwnProperty",
+        "ObjectPrototypePropertyIsEnumerable",
+        "ObjectPrototypeToString",
+        "ObjectSeal",
+        "ObjectSetPrototypeOf",
+        "Promise",
+        "PromisePrototype",
+        "RangeError",
+        "RangeErrorPrototype",
+        "ReflectApply",
+        "ReflectOwnKeys",
+        "RegExp",
+        "RegExpPrototype",
+        "RegExpPrototypeExec",
+        "RegExpPrototypeSymbolReplace",
+        "RegExpPrototypeSymbolSplit",
+        "RegExpPrototypeToString",
+        "SafeMap",
+        "SafeSet",
+        "SafeStringIterator",
+        "Set",
+        "SetPrototype",
+        "SetPrototypeGetSize",
+        "SetPrototypeValues",
+        "String",
+        "StringPrototype",
+        "StringPrototypeCharCodeAt",
+        "StringPrototypeCodePointAt",
+        "StringPrototypeEndsWith",
+        "StringPrototypeIncludes",
+        "StringPrototypeIndexOf",
+        "StringPrototypeLastIndexOf",
+        "StringPrototypeNormalize",
+        "StringPrototypePadEnd",
+        "StringPrototypePadStart",
+        "StringPrototypeRepeat",
+        "StringPrototypeReplace",
+        "StringPrototypeReplaceAll",
+        "StringPrototypeSlice",
+        "StringPrototypeSplit",
+        "StringPrototypeStartsWith",
+        "StringPrototypeToLowerCase",
+        "StringPrototypeValueOf",
+        "SymbolIterator",
+        "SymbolPrototypeToString",
+        "SymbolPrototypeValueOf",
+        "SymbolToPrimitive",
+        "SymbolToStringTag",
+        "TypeError",
+        "TypeErrorPrototype",
+        "TypedArray",
+        "TypedArrayPrototype",
+        "TypedArrayPrototypeGetLength",
+        "TypedArrayPrototypeGetSymbolToStringTag",
+        "Uint8Array",
+        "WeakMap",
+        "WeakMapPrototype",
+        "WeakSet",
+        "WeakSetPrototype",
+        "globalThis",
+        "uncurryThis"
+      ]
+    }
+  }
+}

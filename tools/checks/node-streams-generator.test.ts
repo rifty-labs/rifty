@@ -55,7 +55,7 @@ describe('node-streams generator', () => {
   it('whole modules: the vendored file, unedited', async () => {
     const { modules } = await buildNodeStreams();
     const whole = modules.filter((m: { kind: string }) => m.kind === 'whole');
-    expect(whole).toHaveLength(24);
+    expect(whole).toHaveLength(23);
     for (const m of whole) expect(m.text, m.id).toBe(vendored(m.id));
   });
 
@@ -78,12 +78,7 @@ describe('node-streams generator', () => {
         const upstreamNames = [
           ...upstream.matchAll(new RegExp(`const \\{([^}]*)\\} = require\\('${from}'\\)`, 'g')),
         ].flatMap((m) => (m[1] as string).split(',').map((n) => n.trim()));
-        // The one id that is no upstream require: rifty's realm symbol (ADR-0581) in place of the
-        // module's own top-level declaration of the name.
-        if (from === 'rifty-io/errors')
-          for (const n of (names as string).split(', '))
-            expect(upstream, line).toMatch(new RegExp(`^const ${n} = `, 'm'));
-        else if (id !== 'internal/url')
+        if (id !== 'internal/url')
           for (const n of (names as string).split(', ')) expect(upstreamNames, line).toContain(n);
       }
       const exports = /\nmodule\.exports = \{ [\w, ]+ \};\n$/.exec(rest);
@@ -179,14 +174,14 @@ describe('node-streams generator', () => {
   });
 
   it('a top-level statement of another shape that touches a taken binding refuses, not drops', async () => {
-    // util.js:939-941: `encodingsMap` is filled by a top-level `for`.
+    // As util.js:939-941 fills `encodingsMap`.
     await expect(
       buildEdited(
-        'lib/internal/fs/streams.js',
-        (t) => `${t}\nrequire('internal/util').encodingsMap;\n`,
+        'lib/internal/fs/utils.js',
+        (t) => `${t}\nfor (let i = 0; i < 1; ++i) copyObject[i] = i;\n`,
       ),
     ).rejects.toThrow(
-      /node-streams: internal\/util: unhandled top-level ForStatement .*encodingsMap/,
+      /node-streams: internal\/fs\/utils: unhandled top-level ForStatement .*copyObject/,
     );
   });
 

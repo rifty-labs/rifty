@@ -14,6 +14,7 @@ import {
   retireEventEmitterListeners,
   signalName,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -67,6 +68,8 @@ export class ChildProcess extends EventEmitter {
   readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  /** Its events run in the async context it was started in. */
+  readonly #frame = asyncContext.c;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   #releaseLifetime?: () => void;
@@ -239,10 +242,13 @@ export class ChildProcess extends EventEmitter {
       if (ended) for (const pipe of pipes) pipe.destroy();
       maybeClose();
     };
-    handle.on('close', (code, signal) => {
-      this.#releaseKeepalive();
-      terminal(() => close(code, signal));
-    });
+    handle.on(
+      'close',
+      bindFrame((code, signal) => {
+        this.#releaseKeepalive();
+        terminal(() => close(code, signal));
+      }),
+    );
     handle.on('peererror', (error) => {
       inline(() =>
         this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
@@ -296,7 +302,7 @@ export class ChildProcess extends EventEmitter {
   private emitToOwner(event: string, ...args: unknown[]): boolean {
     if (this.#receiver) {
       if (this.#receiver.retired()) return false;
-      super.emit(event, ...args);
+      runInFrame(this.#frame, super.emit, this, [event, ...args]);
       return true;
     }
     if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
@@ -309,7 +315,7 @@ export class ChildProcess extends EventEmitter {
       this.ownerBootstrap?.federated ?? false,
     );
     try {
-      return super.emit(event, ...args);
+      return runInFrame(this.#frame, super.emit, this, [event, ...args]) as boolean;
     } catch (error) {
       if (
         typeof error === 'object' &&

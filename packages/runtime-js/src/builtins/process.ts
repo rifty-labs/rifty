@@ -9,11 +9,10 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Limitation: a `.then` captured before our patch bypasses the drain.
  */
 import type { SignalName } from '@riftydev/io';
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -93,10 +92,10 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
-  [];
-// Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
-// 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
+type Tick = { owner?: object; fn: Callback; args: unknown[]; frame: object | null };
+type Callback = (...args: unknown[]) => void;
+const nextTickQueue: Tick[] = [];
+// Head cursor, not shift() per item: O(n) drain. Reset to 0 only after a full one.
 let drainHead = 0;
 let promisePatched = false;
 
@@ -135,15 +134,13 @@ function installProcessExitErrorTrap(): void {
 const reflectApply = Reflect.apply;
 
 function drainNextTicks(): void {
-  // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
-  // inside nextTick) are processed — same as the old shift()-until-empty loop.
-  // Do NOT snapshot the array.
+  // `.length` read each time: a tick queued by a tick runs in this drain.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++];
     if (!item) continue;
     try {
       // Node calls a tick callback plainly: its frame has no receiver name.
-      reflectApply(item.fn, undefined, item.args);
+      runInFrame(item.frame, item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
       const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
@@ -183,10 +180,11 @@ export function enqueueTick(
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
   if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  const frame = asyncContext.c;
   nextTickQueue.push(
     invoke
-      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
-      : { owner, fn, args },
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [], frame }
+      : { owner, fn, args, frame },
   );
   ensureDrainScheduled();
 }
@@ -514,7 +512,6 @@ export class NodeProcess extends EventEmitter {
         this.on('removeListener', this.#ipcReleaseHook);
       }
       markTty(this, terminal, (frame) => this.#postControl(frame));
-      if (!this.#workerThread) this.#signals.watchListeners();
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -526,6 +523,7 @@ export class NodeProcess extends EventEmitter {
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
     }
+    if (!this.#workerThread) this.#signals.watchListeners();
     captureProcessStdio(this);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);

@@ -2,6 +2,7 @@
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { NotImplementedError } from '../errors.ts';
 import { captureHostStreams } from '../host-fetch.ts';
+import { nodeUtilOf } from '../internals/bindings.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
@@ -70,7 +71,13 @@ export function createHostStreams(
   invoke?: (run: () => void) => void,
 ) {
   const bindings = coreBindings();
+  // A child's own deprecations; the root core's go to the active process.
+  let util: object | undefined;
   const bind = (id: string) => {
+    if (process && id === 'internal/util') {
+      util ??= nodeUtilOf(process);
+      return util;
+    }
     if (web && id.startsWith('internal/webstreams/')) return web(id);
     if (id === 'url') return { fileURLToPath: files().fileURLToPath };
     if (id === 'fs') return files().fs;
@@ -122,9 +129,7 @@ interface HostProcess {
   platform: string;
   stdout: unknown;
   stderr: unknown;
-  noDeprecation?: boolean;
   nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void;
-  emitWarning(...args: unknown[]): void;
 }
 let activeProcess: HostProcess | undefined;
 let rootFiles: Files | undefined;
@@ -169,9 +174,6 @@ function streamProcess(child?: HostProcess) {
     get stderr() {
       return (child ?? readBuiltinUncached('process') ?? activeProcess)?.stderr;
     },
-    get noDeprecation() {
-      return (child ?? activeProcess)?.noDeprecation;
-    },
     nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
       // The generated readable schedules its work with (stream, state)
       // or (state, stream). The transport owns the callback's lifetime.
@@ -183,11 +185,6 @@ function streamProcess(child?: HostProcess) {
       if (pipe) return parentTick(pipe as Readable, () => fn(...args));
       if (child) return child.nextTick(fn, ...args);
       rootStreamTick(fn, ...args);
-    },
-    emitWarning(...args: unknown[]) {
-      const owner = child ?? activeProcess;
-      if (!owner) throw new NotImplementedError('process.emitWarning');
-      return owner.emitWarning(...args);
     },
   };
 }

@@ -15,6 +15,14 @@ import {
   nodeEventsSet,
 } from '../src/events/bindings.ts';
 import createNodeEvents, { BINDINGS, PRIMORDIALS } from '../src/events/generated/node-events.js';
+import {
+  INTERNALS_TABLE,
+  createNodeInternals,
+  isInternalsId,
+  nodeInternals,
+} from '../src/internals/bindings.ts';
+import { BINDINGS as ERRORS_BINDINGS } from '../src/internals/generated/node-errors.js';
+import { BINDINGS as UTIL_BINDINGS } from '../src/internals/generated/node-util.js';
 import { primordials } from '../src/primordials/node-primordials.ts';
 
 type Fn = (...args: unknown[]) => unknown;
@@ -37,7 +45,16 @@ const shape = (p: Bag): string[] =>
 
 describe('node:events bindings', () => {
   it("bind exactly the generator's ids", () => {
-    expect(boundIds()).toEqual([...BINDINGS].sort());
+    const own = (ids: readonly string[]) => ids.filter((id) => !isInternalsId(id)).sort();
+    expect(boundIds()).toEqual(own(BINDINGS));
+    expect(Object.keys(INTERNALS_TABLE).sort()).toEqual(
+      own([...ERRORS_BINDINGS, ...UTIL_BINDINGS]),
+    );
+  });
+
+  it("internal/{errors,util,validators}: the realm's one copy", () => {
+    const { load } = createNodeEventsSet();
+    for (const id of BINDINGS.filter(isInternalsId)) expect(load(id), id).toBe(nodeInternals(id));
   });
 
   it("the set reads io's one primordials object", () => {
@@ -81,9 +98,9 @@ describe('node:events bindings', () => {
     expect(set.inputs.host.console).toBe(globalThis.console);
     expect(set.inputs.host.warn).toBe(globalThis.console.warn);
     expect(set.inputs.host.EventTarget).toBe(globalThis.EventTarget);
-    expect(BINDING_TABLE['internal/v8/startup_snapshot']?.kind).toBe('captured');
+    expect(INTERNALS_TABLE['internal/v8/startup_snapshot']?.kind).toBe('captured');
     // rifty builds no startup snapshot; Node's reads its flag buffer (`0`).
-    const snap = set.load('internal/v8/startup_snapshot') as {
+    const snap = createNodeInternals()('internal/v8/startup_snapshot') as {
       namespace: { isBuildingSnapshot(): unknown };
     };
     expect(snap.namespace.isBuildingSnapshot()).toBe(0);
@@ -97,6 +114,7 @@ describe('node:events bindings', () => {
         fail = false;
         throw new Error('first util read fails');
       }
+      if (isInternalsId(id)) return nodeInternals(id);
       return (BINDING_TABLE[id] as { make: (h: unknown) => unknown }).make(set.inputs.host);
     };
     const load = createNodeEvents(
@@ -110,9 +128,7 @@ describe('node:events bindings', () => {
     expect(() => load('events')).toThrow('first util read fails');
     const EE = load('events') as Fn & { prototype: { on: Fn } };
     expect(typeof EE).toBe('function');
-    expect(typeof (load('internal/util/inspect') as { inspect?: unknown }).inspect).toBe(
-      'function',
-    );
+    expect(typeof (load('util') as { inspect?: unknown }).inspect).toBe('function');
   });
 
   describe('a host-side realm (no process registered, no guest): the fallback', () => {

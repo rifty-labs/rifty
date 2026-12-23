@@ -92,6 +92,7 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
       if (id === 'internal/util/types') return types;
       if (id === 'internal/encoding') return encoding;
       if (id === 'zlib') return zlib;
+      if (id === 'util') return loadBuiltin('util');
       return core(id);
     },
     process,

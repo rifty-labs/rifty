@@ -1,6 +1,5 @@
 import {
   type BuiltinGroup,
-  bindNodeEventsUtil,
   registerBuiltin,
   setEncodingNameFormat,
   setReceivedInspect,
@@ -126,9 +125,6 @@ export const baseBuiltins: BuiltinGroup = {
     zlib: undefined,
   },
   install() {
-    // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no
-    // `node:events` message (MaxListeners warning, `ERR_UNHANDLED_ERROR`, `ERR_INVALID_ARG_TYPE`).
-    bindNodeEventsUtil(utilModule);
     // Captured, not read live: a guest's `util.format = …` must not reach ERR_UNKNOWN_ENCODING.
     setEncodingNameFormat((enc) => utilFormat('%s', enc));
     // Node's internal `inspect(v, { depth: -1 })` of an `ERR_INVALID_ARG_TYPE` value without a constructor name.

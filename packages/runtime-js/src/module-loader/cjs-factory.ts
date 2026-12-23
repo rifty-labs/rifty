@@ -1,3 +1,4 @@
+import { setColumnShifts } from '../internal/error-stack-hook.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 
@@ -48,6 +49,7 @@ export function compileCjsFactory(
   source: string,
   filename: string,
   childGlobal?: object,
+  shifts: readonly number[] = [],
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
   // The source alone must be a function body (Node compileFunction): only
@@ -68,7 +70,15 @@ export function compileCjsFactory(
       ? new HostFunction(...helpers, `${definition}${sourceURL}`)
       : indirectEval(`${prefix}${definition}})${sourceURL}`)
   ) as (...helperValues: unknown[]) => Factory;
-  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
+  if (!multiline) {
+    const prefixed = prefix.length + wrapper.length;
+    lineOnePrefix.set(filename, prefixed);
+    // Line 1 alone starts behind the prefix.
+    setColumnShifts(
+      filename,
+      shifts.map((value, i) => (i % 3 === 1 && shifts[i - 1] === 1 ? value + prefixed : value)),
+    );
+  }
   return (...helperValues) => {
     const factory = childGlobal
       ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)

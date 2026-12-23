@@ -51,15 +51,22 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     id: 'io/node-events',
     source: 'packages/io/src/events/generated/node-events.js',
     kind: 'class+singleton',
-    why: 'EventEmitter class identity, defaultMaxListeners, kShapeMode, NodeError classes',
+    why: 'EventEmitter, AsyncResource and AsyncLocalStorage class identity, defaultMaxListeners, kShapeMode',
     markers: ['Possible EventEmitter memory leak detected'],
   },
   {
     id: 'io/events-bindings',
     source: 'packages/io/src/events/bindings.ts',
     kind: 'singleton',
-    why: 'node:events realm singleton, bindNodeEventsUtil, bindNodeEventTarget',
+    why: 'node:events realm singleton, bindNodeInspect, bindNodeEventTarget',
     markers: ['node-events: no binding '],
+  },
+  {
+    id: 'io/node-errors',
+    source: 'packages/io/src/internals/generated/node-errors.js',
+    kind: 'class',
+    why: 'AbortError and NodeError class identity (ADR-0661)',
+    markers: ['All expected entries have to be of type string'],
   },
   {
     id: 'io/primordials',
@@ -154,13 +161,6 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     why: 'Timeout/Immediate classes, handlesById/immediates/ioCompletions maps',
     markers: ['_onImmediate', 'unenroll'],
     presenceOnly: true,
-  },
-  {
-    id: 'runtime-js/async_hooks',
-    source: 'packages/runtime-js/src/builtins/misc-stubs.ts',
-    kind: 'class',
-    why: 'AsyncLocalStorage class identity',
-    markers: [],
   },
   {
     id: 'runtime-js/quickjs-loader',

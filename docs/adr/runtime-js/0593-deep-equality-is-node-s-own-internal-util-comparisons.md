@@ -82,3 +82,7 @@ Probe (2026-12-09): the file reads `primordials`, `internalBinding('buffer').com
   (main 29), Workbench 64 MiB 66–76 ms (main 54–61); watched nightly by `scripts/measure-edges.mjs`. Above the bound an extra own string key is
   not seen (`backlog/runtime-js/deep-equal-long-array-keys`, compat ⚠️).
 - Re-pin of Node: rerun the generator and the shapes table.
+
+## Corrections
+
+- 2026-12-24 — §Decision 1, 2: `internal/{assert,errors,util}` are the realm's one copy (ADR-0661).

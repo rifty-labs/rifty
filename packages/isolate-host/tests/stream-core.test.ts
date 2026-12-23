@@ -380,7 +380,7 @@ const held = (code: string): string =>
   code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
 describe('every parity cases/stream case', async () => {
   const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
-  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([74, 1]));
+  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([75, 1]));
   const cases = await Promise.all(
     names.map(
       async (name) =>
@@ -450,16 +450,8 @@ describe('the core in this realm', () => {
         ),
       ],
     }),
-    own('members', {
-      pins: [
-        row(
-          'runtime-js/stream-core-and-events-two-internal-errors',
-          'AbortError of events.once and of addAbortSignal',
-          'AbortError AbortError true true true',
-          'AbortError AbortError false false false',
-        ),
-      ],
-    }),
+    own('members'),
+    own('internal-errors'),
     own('collisions'),
     own('receivers'),
     ...['stdout', 'stderr'].flatMap((name) =>

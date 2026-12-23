@@ -23,6 +23,8 @@ export interface EsmWrap {
   readonly end: number;
   readonly open: string;
   readonly close: string;
+  /** `close` ends in a member read, which stands for the range: its name's column is `start`. */
+  readonly value?: true;
 }
 
 export interface AppliedEdits {
@@ -32,6 +34,8 @@ export interface AppliedEdits {
    * else its first source character's (its own newline included); else `0` (generated text only).
    */
   readonly lineMap: readonly number[];
+  /** Where the body's columns leave the source's: `[line, column, moved right by]…`, in order. */
+  readonly columnShifts: readonly number[];
 }
 
 interface Ranked {
@@ -75,7 +79,8 @@ export function applyEdits(
     const top = open.pop() as EsmEdit;
     if (isWrap(top)) {
       out.source(top.end);
-      out.generated(top.close);
+      if (top.value) out.value(top.close, top.start);
+      else out.generated(top.close);
     }
   };
   for (const { edit } of ranked) {
@@ -90,15 +95,20 @@ export function applyEdits(
   }
   while (open.length > 0) closeTop();
   out.source(source.length);
-  return { body: out.body, lineMap: out.lineMap };
+  return { body: out.body, lineMap: out.lineMap, columnShifts: out.columnShifts };
 }
 
 /** The rendered body and its line map, source copied up to an offset or generated text appended. */
 class Output {
   body = '';
   readonly lineMap: number[] = [0];
+  readonly columnShifts: number[] = [];
   private sourceLine = 1;
   private cursor = 0;
+  /** Offsets where the current line starts, in the body and in the source. */
+  private bodyLineStart = 0;
+  private sourceLineStart = 0;
+  private shift = 0;
 
   constructor(private readonly text: string) {}
 
@@ -110,7 +120,26 @@ class Output {
 
   generated(text: string): void {
     this.body += text;
-    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) this.lineMap.push(0);
+    const base = this.body.length - text.length;
+    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) {
+      this.lineMap.push(0);
+      this.bodyLineStart = base + i + 1;
+    }
+  }
+
+  /** `text`, whose last character is at the source's `start` when that is on this line. */
+  value(text: string, start: number): void {
+    const known = start >= this.sourceLineStart;
+    if (known) this.shiftTo(this.cursor, 0);
+    this.generated(text);
+    if (known) this.shiftTo(start, 1);
+  }
+
+  /** The body's character `back` from its end stands for the source's at `offset`. */
+  private shiftTo(offset: number, back: number): void {
+    const column = this.body.length - back - this.bodyLineStart;
+    this.shift = column - (offset - this.sourceLineStart);
+    this.columnShifts.push(this.lineMap.length, column + 1, this.shift);
   }
 
   /** `text` in place of the source up to `to`. */
@@ -125,11 +154,19 @@ class Output {
     if (copied) {
       const last = this.lineMap.length - 1;
       if (!this.lineMap[last]) this.lineMap[last] = this.sourceLine;
+      const column = this.body.length - this.bodyLineStart;
+      const shift = column - (this.cursor - this.sourceLineStart);
+      if (shift !== this.shift) this.columnShifts.push(this.lineMap.length, column + 1, shift);
+      this.shift = shift;
       this.body += span;
     }
     for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
       this.sourceLine++;
-      if (copied) this.lineMap.push(this.sourceLine);
+      this.sourceLineStart = this.cursor + i + 1;
+      if (!copied) continue;
+      this.lineMap.push(this.sourceLine);
+      this.bodyLineStart = this.body.length - span.length + i + 1;
+      this.shift = 0;
     }
     this.cursor = to;
   }

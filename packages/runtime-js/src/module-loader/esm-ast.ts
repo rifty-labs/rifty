@@ -10,7 +10,7 @@
  */
 
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
+import { collectAsyncContextWraps, parseNotingAsync } from './async-context-rewrite.ts';
 import { type SourceHelperNames, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -49,10 +49,14 @@ export interface TransformResult {
   readonly body: string;
   /** 1-based body-line -> 1-based pre-rewrite source line. `0` means generated code. */
   readonly lineMap: readonly number[];
+  /** `AppliedEdits.columnShifts` over the body's lines. */
+  readonly columnShifts: readonly number[];
   /** Every static import / re-export specifier — preloaded by the caller. */
   readonly staticImports: readonly string[];
   /** True when module evaluation itself can suspend (nested functions excluded). */
   readonly hasTopLevelAwait: boolean;
+  /** Goes around the whole body, instantiation included, when module evaluation suspends. */
+  readonly asyncContext: readonly [open: string, close: string] | undefined;
   /** Static export graph descriptors consumed by the loader's link phase. */
   readonly linkedExports: LinkedExports;
   /** Generator pre-yield declarations: exposes bindings after declaration instantiation. */
@@ -104,10 +108,11 @@ function planWithHelperNames(
  * same source makes the same body and line map.
  */
 export interface EsmTransformPlan {
-  /** `applyEdits` producers, outermost rank first: declarations, `onParsed`, references, TLA sites. */
+  /** `applyEdits` producers, outermost rank first: declarations, context, `onParsed`, references, TLA sites. */
   readonly producers: readonly (readonly EsmEdit[])[];
   readonly staticImports: readonly string[];
   readonly hasTopLevelAwait: boolean;
+  readonly asyncContext: TransformResult['asyncContext'];
   readonly linkedExports: LinkedExports;
   readonly instantiationBody: string;
   readonly needsGeneratorInstantiation: boolean;
@@ -120,8 +125,11 @@ export function renderEsmTransform(source: string, plan: EsmTransformPlan): Tran
   return {
     body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
     lineMap: [0, ...applied.lineMap],
+    // The generated first line moves every shifted line down by one.
+    columnShifts: applied.columnShifts.map((value, i) => (i % 3 === 0 ? value + 1 : value)),
     staticImports: plan.staticImports,
     hasTopLevelAwait: plan.hasTopLevelAwait,
+    asyncContext: plan.asyncContext,
     linkedExports: plan.linkedExports,
     instantiationBody: plan.instantiationBody,
     needsGeneratorInstantiation: plan.needsGeneratorInstantiation,
@@ -143,15 +151,16 @@ export function transformEsm(
   onPlanned?: (plan: EsmTransformPlan) => void,
 ): TransformResult {
   let program: Program;
+  let suspending: readonly object[];
   try {
-    program = acornParse(source, {
+    ({ program, suspending } = parseNotingAsync(source, {
       ecmaVersion: 'latest',
       sourceType: 'module',
       allowAwaitOutsideFunction: true,
       allowHashBang: true,
       allowImportExportEverywhere: false,
       locations: false,
-    });
+    }));
   } catch (err) {
     const msg = (err as Error).message ?? String(err);
     throw new ModuleLoadError(
@@ -175,11 +184,13 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
+  const context = collectAsyncContextWraps(suspending, source);
   const plan: EsmTransformPlan = {
-    // At an equal range the declaration plan's wrap is outermost, then guard wraps.
-    producers: [declarationPlan.edits, extraEdits, references, awaitSites],
+    // At an equal range the declaration plan's wrap is outermost, then context wraps, then guards.
+    producers: [declarationPlan.edits, context.wraps, extraEdits, references, awaitSites],
     staticImports: declarationPlan.staticImports,
     hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
+    asyncContext: context.topLevel,
     linkedExports: declarationPlan.linkedExports,
     instantiationBody: declarationPlan.instantiationBody,
     needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,

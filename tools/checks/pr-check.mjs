@@ -309,6 +309,7 @@ export const STAGES = {
     'check:ada-wasm-drift', // ADR-0590: no toolchain; `ada-wasm:rebuild` reproduces the bytes
     'check:node-streams-drift',
     'check:node-events-drift',
+    'check:node-internals-drift',
     'check:node-perf-drift',
     'check:node-primordials-drift',
     'check:node-comparisons-drift',
@@ -379,6 +380,7 @@ export const PROCESS_BLIND = new Set([
   'check:ada-wasm-drift',
   'check:node-streams-drift',
   'check:node-events-drift',
+  'check:node-internals-drift',
   'check:node-perf-drift',
   'check:node-primordials-drift',
   'check:node-comparisons-drift',

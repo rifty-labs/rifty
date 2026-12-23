@@ -16,7 +16,7 @@
 // destructuring (`const { slice } = s`), a computed member (`m['size']`), a method handed on
 // (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions by `+=`/`<`/`==`,
 // `yield*`, and every file not listed (what the four call: `process.nextTick`/`emitWarning`,
-// `AsyncResource`, rifty's `util.inspect` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
+// rifty's `util.inspect` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -28,6 +28,7 @@ export const FILES = {
   'packages/io/src/abort-signal-patch.ts': ['captureHost'],
   'packages/io/src/node-event-target-symbols.ts': [],
   'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/util/async-context.ts': ['holder', 'enqueue'],
   'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],

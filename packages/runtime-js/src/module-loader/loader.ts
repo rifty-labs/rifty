@@ -5,6 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
+import { setColumnShifts } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -12,6 +13,7 @@ import { NODE_EVAL_CJS_BINDINGS, NODE_EVAL_IMPORT } from '../internal/node-proce
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { markOf } from './async-context-rewrite.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
@@ -53,6 +55,7 @@ import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.t
 import { hasUnmappedExtension } from './resolved-module-read.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
+import { rewriteScript } from './script-rewrite.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
@@ -189,7 +192,7 @@ function installNodeEvalCjsBindings(
   }
 }
 
-const functionToken = /\bFunction\b/;
+const routingToken = /\b(?:Function|eval)\b/;
 
 function createModuleLoaderCore(
   store: FsSync,
@@ -356,6 +359,7 @@ function createModuleLoaderCore(
     if (stored !== undefined) {
       try {
         const transformed = renderEsmTransform(source, stored.plan);
+        markOf(source); // the global its text reads, in this realm
         prepared = { transformed, functionHelper: stored.functionHelper };
       } catch {
         // A stored plan that does not render over this source is a miss.
@@ -370,9 +374,10 @@ function createModuleLoaderCore(
         markTopLevelAwaits,
         (program, helperNames) => {
           functionHelper = helperNames.sameLength('Function'.length);
-          if (!functionToken.test(source)) return [];
+          if (!routingToken.test(source)) return [];
           return collectRoutingEdits(program, {
             functionConstructor: functionHelper,
+            evalIn: source,
             sloppy: false,
           });
         },
@@ -643,18 +648,19 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      let text = source;
       // Only a script has `import()` to run: the rest is V8's syntax error.
-      if (imports && compiler === undefined) {
-        text = rewriteCjsSource(source, filename, NODE_EVAL_IMPORT);
-        if (text !== source)
-          objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
-            value: createDynamicImport(filename, deps),
-            configurable: true,
-          });
-      }
+      const rewritten =
+        imports && compiler === undefined
+          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
+          : rewriteScript(source);
+      if (rewritten.source.includes(NODE_EVAL_IMPORT))
+        objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
+          value: createDynamicImport(filename, deps),
+          configurable: true,
+        });
+      setColumnShifts(name, rewritten.shifts);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${rewritten.source}\n//# sourceURL=${name}`,
       ]);
     },
     importNodeEvalModule(source) {

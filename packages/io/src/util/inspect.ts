@@ -5,9 +5,9 @@
  */
 import { Buffer } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
-import { kIsNodeError } from '../errors.ts';
+import { bindNodeInspect, isInternalsId, nodeInternals } from '../internals/bindings.ts';
 import { installBufferInspect } from '../internals/buffer-inspect.ts';
-import createNodeInternals from '../internals/generated/node-internals.js';
+import createNodeInspect from '../internals/generated/node-inspect.js';
 import { inspectInternalBindings, inspectModules } from '../internals/inspect-bindings.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 
@@ -39,6 +39,7 @@ export interface Inspect {
   replDefaults?: InspectOptions;
 }
 interface NodeInspectModule {
+  readonly identicalSequenceRange: (a: readonly unknown[], b: readonly unknown[]) => object;
   readonly inspect: Inspect;
   readonly format: (...args: unknown[]) => string;
   readonly formatWithOptions: (inspectOptions: InspectOptions, ...args: unknown[]) => string;
@@ -55,11 +56,6 @@ const modules: Readonly<Record<string, unknown>> = {
   __proto__: null,
   ...inspectModules,
   buffer: { Buffer },
-  'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
-  'rifty/io-errors': { kIsNodeError },
-  'rifty/util-symbols': {
-    customInspectSymbol: Symbol.for('nodejs.util.inspect.custom'),
-  },
 };
 /** The active process's `cwd()`, read per call (a coloured stack's frames). */
 const process = {
@@ -69,10 +65,10 @@ const process = {
     return active.cwd();
   },
 };
-const node = createNodeInternals(
+const node = createNodeInspect(
   primordials as unknown as Readonly<Record<string, unknown>>,
   (id) => inspectInternalBindings[id],
-  (id) => modules[id],
+  (id) => (isInternalsId(id) ? nodeInternals(id) : modules[id]),
   process,
 )('internal/util/inspect') as unknown as NodeInspectModule;
 
@@ -85,4 +81,6 @@ export const {
   inspectWithStacks,
 } = node;
 
+// Every message of the runtime that prints a value reads this module from here on.
+bindNodeInspect(node as unknown as Parameters<typeof bindNodeInspect>[0]);
 installBufferInspect(Buffer, inspect);

@@ -1,6 +1,12 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
-import { type InspectOptions, inspect, installedProxyIdentity } from '@riftydev/io/internal';
+import {
+  type InspectOptions,
+  asyncContext,
+  bindFrame,
+  inspect,
+  installedProxyIdentity,
+} from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
@@ -186,6 +192,7 @@ class Timeout {
     this.#id = scope.nextId++;
     this[asyncId] = this.#id;
     this[triggerId] = scope.currentId;
+    this[contextFrame] = asyncContext.c ?? undefined; // as Node's reads
     if (owner) this.#arm(trunc(after), undefined, requested < 1);
   }
 
@@ -228,6 +235,7 @@ class Timeout {
       this.#id = scope.nextId++;
       this[asyncId] = this.#id;
       this[triggerId] = scope.currentId;
+      this[contextFrame] = asyncContext.c ?? undefined;
       this._destroyed = false;
     }
     this._idlePrev = this._idleNext = new TimersList(ms);
@@ -295,12 +303,15 @@ class Timeout {
         const start = timer._repeat ? trunc(now()) : undefined;
         const previous = scope.currentId;
         scope.currentId = timer.#id;
+        const frame = asyncContext.c;
+        asyncContext.c = (timer[contextFrame] as object | undefined) ?? null;
         try {
           const args = timer._timerArgs;
           if (args === undefined && typeof callback !== 'function')
             throw new primordials.TypeError('timer._onTimeout is not a function');
           reflectApply(callback, timer, args === undefined ? [] : args);
         } finally {
+          asyncContext.c = frame;
           scope.currentId = previous;
           const repeat = timer._repeat;
           if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
@@ -400,15 +411,23 @@ export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
 // turn, where a Node MessagePort drains up to 1000 messages first; else a
 // MessageChannel (Chromium), which keeps setImmediate ahead of a setTimeout(0)
 // task; else setTimeout(0) (realm-specific, no check phase).
-const immediates = new Map<number, { handle: Immediate; args: unknown[] }>();
+interface ImmediateItem {
+  handle: Immediate;
+  args: unknown[];
+  frame: object | null;
+}
+const immediates = new Map<number, ImmediateItem>();
 
 /** Node's processImmediate: `immediate._onImmediate(...argv)`, then `_onImmediate = null`. */
-function runImmediate(item: { handle: Immediate; args: unknown[] }): void {
+function runImmediate(item: ImmediateItem): void {
   const callback = item.handle._onImmediate;
   if (callback === null) return;
+  const previous = asyncContext.c;
+  asyncContext.c = item.frame;
   try {
     reflectApply(callback, item.handle, item.args);
   } finally {
+    asyncContext.c = previous;
     item.handle._onImmediate = null;
   }
 }
@@ -450,7 +469,7 @@ export function setImmediate(
 ): ImmediateHandle {
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  immediates.set(id, { handle, args });
+  immediates.set(id, { handle, args, frame: asyncContext.c });
   if (immediates.size === 1) refImmediateHost?.();
   keepaliveRef();
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
@@ -488,7 +507,7 @@ export function queueIoCompletion(run: () => void): () => void {
     return () => clearImmediate(handle);
   }
   const id = nextIoCompletionId++;
-  ioCompletions.set(id, run);
+  ioCompletions.set(id, asyncContext.active ? bindFrame(run) : run);
   if (ioCompletions.size === 1) ioPort.ref?.();
   keepaliveRef();
   ioChannel.port2.postMessage(id);
