@@ -29,7 +29,7 @@ User-visible since `--ignore-scripts` (2026-12-23, review of PR #1016): `npm ins
 dependency's optional package that has an install script and names the flag; `npm install
 --ignore-scripts` over that lock still does not add it, because the lock does not record it.
 
-The entries rifty does not write for skipped platform packages: `lock-omits-skipped-platform-packages.md`.
+The entries rifty does not write for skipped platform packages: `lock-differs-from-npm-after-a-change.md`.
 
 ## Options or Next
 

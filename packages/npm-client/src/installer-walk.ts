@@ -154,7 +154,7 @@ export interface ResolutionSource {
     onSelection?: (selected: Pick<ResolvedPin, 'name' | 'version'>) => void,
   ): Promise<ResolvedPin>;
   prefetch?(name: string, range: string | null, ctx: ResolveContext): void;
-  hasLockEntry?(name: string, ctx: ResolveContext): boolean;
+  lockedVersion?(name: string, ctx: ResolveContext): string | undefined;
 }
 
 export type LockfileReuseDecision =
@@ -200,6 +200,8 @@ export function lockfileReuseDecision(
   const policyFrontier = override !== null || recipe !== null || companion;
   if (
     !hit ||
+    // A new version of the owner brings its own bundled copies.
+    hit.entry.inBundle ||
     (override !== null && installName !== effectiveName && hit.entry.name !== effectiveName)
   )
     return {
@@ -537,11 +539,13 @@ export async function walkAndPin(
           warnOptional(desc, err);
         }
       }
-      if (pin.origin === 'lockfile' && source.hasLockEntry) {
+      if (pin.origin === 'lockfile' && source.lockedVersion) {
         for (const [peerName, peerRange] of Object.entries(pin.peerDependencies ?? {})) {
-          if (source.hasLockEntry(peerName, childContext)) {
-            await visit(peerName, peerRange, childContext, optional);
-          }
+          const version = source.lockedVersion(peerName, childContext);
+          if (version === undefined) continue;
+          // npm settled this peer when it wrote the lock: out of range there, it takes what is there.
+          const range = matchesRange(version, peerRange) ? peerRange : null;
+          await visit(peerName, range, childContext, optional);
         }
       }
       // ADR-0399: the injected policy edge can acquire a missing companion;

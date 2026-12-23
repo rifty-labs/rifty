@@ -76,6 +76,22 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
     expect(unserved).toEqual([]);
   });
 
+  it('a substitute in `rifty.packages` (ADR-0639) is prefetched too', () => {
+    const upstream = registryUpstream({});
+    const entry = (name: string) => ({
+      resolved: `${upstream}${name}/-/${name}-1.0.0.tgz`,
+      integrity: 'sha512-a',
+    });
+    const file = join(mkdtempSync(join(tmpdir(), 'gate-lock-')), 'package-lock.json');
+    const packages = { '': {}, 'node_modules/esbuild': entry('esbuild') };
+    const rifty = { packages: { 'node_modules/esbuild-wasm': entry('esbuild-wasm') } };
+    writeFileSync(file, JSON.stringify({ lockfileVersion: 3, packages, rifty }));
+    expect([...collectLockTarballs([file], upstream).keys()]).toEqual([
+      '/esbuild/-/esbuild-1.0.0.tgz',
+      '/esbuild-wasm/-/esbuild-wasm-1.0.0.tgz',
+    ]);
+  });
+
   const registryLocks = locks.filter(
     ({ file, lock }) => file.startsWith('tests/registry-locks/') && lock.rifty !== undefined,
   );

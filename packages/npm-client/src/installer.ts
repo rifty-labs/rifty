@@ -47,7 +47,11 @@ import {
 } from './installer-lockfile-replay.ts';
 import { hasEffectiveTopLevelNameCollision, warnUnsatisfiedPeers } from './installer-peers.ts';
 import { normalizeInstallArgs } from './installer-request.ts';
-import { chooseSource, resolveSubstitutedVersions } from './installer-sources.ts';
+import {
+  chooseSource,
+  loadSubstitutedPackuments,
+  resolveSubstitutedVersions,
+} from './installer-sources.ts';
 import { type WalkAndPinResult, walkAndPin } from './installer-walk.ts';
 import { assertDirectShadowRecipeAdmissions } from './internal/shadow/admission.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
@@ -302,7 +306,7 @@ export async function install(
   );
   const {
     rootName,
-    rootVersion: normalizedRootVersion,
+    rootVersion: declaredVersion,
     dependencies,
     optionalDependencies,
     rootLockfileDependencyMaps,
@@ -527,6 +531,12 @@ export async function install(
       source === 'eddy' ? existingLockfile! : writtenLockfile!,
       new Set(preparedPackages.map(({ relativePath }) => relativePath)),
     );
+  // After every refusal, before the first write.
+  if (writtenLockfile !== null && opts.frozenLockfile !== true)
+    await loadSubstitutedPackuments(shadowPlan, writtenLockfile, plan.coveredPaths, {
+      ...opts,
+      packumentCache,
+    });
   throwIfAborted(opts.signal);
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
@@ -557,7 +567,7 @@ export async function install(
   throwIfAborted(opts.signal);
   const installed = buildPreparedInstallLockfile(
     rootName,
-    normalizedRootVersion,
+    declaredVersion ?? '0.0.0',
     preparedPackages,
     shadowPlan,
     embeddedSources,
@@ -570,7 +580,7 @@ export async function install(
           writtenLockfile,
           installed,
           plan.coveredPaths,
-          opts.frozenLockfile === true,
+          { frozen: opts.frozenLockfile === true, version: declaredVersion },
           (name, version) => packumentCache.get(name)?.versions[version],
         );
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).

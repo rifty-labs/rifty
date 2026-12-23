@@ -751,8 +751,9 @@ async function runNoCoiProduct(page: Page): Promise<{
       acquisition: recipe?.acquisition,
       binding: recipe?.binding,
       materialization: recipe?.materialization,
-      lockEntry: lock.packages?.['node_modules/esbuild'],
-      twinLockEntry: lock.packages?.['node_modules/esbuild-wasm'],
+      // The project comes with a lock: a recipe's entries are rifty's own (ADR-0639).
+      lockEntry: lock.rifty?.packages?.['node_modules/esbuild'],
+      twinLockEntry: lock.rifty?.packages?.['node_modules/esbuild-wasm'],
       twinMember: { bytes: wasm.byteLength, sha256: wasmSha256 },
     };
   });

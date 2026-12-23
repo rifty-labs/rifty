@@ -12,7 +12,7 @@
  * lightningcss-wasm 1.32.0 / 1.33.0 upstream tarballs; 1.31.1 manifest-only where named (never fetched).
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +30,23 @@ const tarballFiles: Record<string, string> = {
     '../../../tests/integration/fixtures/registry/rollup-companions/packages/esbuild-wasm-0.28.0.tgz',
   '0.28.2': '../../../tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz',
 };
+
+const NPM_LOCKS = new URL('./internal/shadow/fixtures/npm-11-trigger-pin/', import.meta.url);
+
+/** The trigger's own packument, of the versions npm's locks here record: its npm entry comes from it. */
+function triggerPackument(name: string): Response {
+  const entries = readdirSync(NPM_LOCKS, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name: fixture }) => JSON.parse(npmLock(fixture)).packages[`node_modules/${name}`])
+    .filter((entry) => entry !== undefined);
+  const versions = Object.fromEntries(
+    entries.map(({ resolved, integrity, ...facts }) => [
+      facts.version,
+      { ...facts, name, dist: { tarball: resolved, integrity } },
+    ]),
+  );
+  return Response.json({ name, versions });
+}
 
 async function upstream(unpublished: readonly string[] = []) {
   const entries = await Promise.all(
@@ -61,6 +78,7 @@ async function upstream(unpublished: readonly string[] = []) {
       requests.push(path);
       const entry = entries.find(({ version }) => path === `/esbuild-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
+      if (path === '/esbuild') return triggerPackument('esbuild');
       if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
       return Response.json({
         name: 'esbuild-wasm',
@@ -113,6 +131,7 @@ async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
       const path = new URL(input).pathname;
       const entry = entries.find(({ version }) => path === `/lightningcss-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
+      if (path === '/lightningcss') return triggerPackument('lightningcss');
       if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
       return Response.json({
         name: 'lightningcss-wasm',

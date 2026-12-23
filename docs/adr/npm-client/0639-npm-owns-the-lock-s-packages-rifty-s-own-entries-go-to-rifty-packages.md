@@ -21,6 +21,12 @@ Oracle: npm 11.21.3 leaves a lock untouched on `npm install` when package.json m
 - **Lock matches package.json → `packages` stays as written, every entry.** Only `rifty` changes.
 - **package.json moved on** → an entry changes only where the install resolved the package anew or
   removed its last parent along the lock's own edges.
+- **A replay trusts the lock's peers**: npm leaves a peer out of its range where it must (a Next.js
+  project with eslint 10); that neither changes `packages` nor fails `npm ci`. Another edge out of
+  its range is refused or resolved anew, as npm does.
+- **A recipe resolved anew** has npm's entry in `packages`, written from that package's own
+  packument (one request more), and its facade in `rifty.packages`: without the entry real `npm ci`
+  took the lock and installed esbuild with no platform package.
 - **`rifty.packages`** holds lock entries: the recipe's facade over npm's record, and every
   installed package that npm's edges do not reach (twin, its bundled copies, companion). Readers see
   `packages` with `rifty.packages` over it, `rifty.shadowSubstitutions` unchanged (ADR-0361).

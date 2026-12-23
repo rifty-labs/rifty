@@ -28,7 +28,7 @@ lock entry", "does not call an override-drifted lock zero-network").
 
 Direction under prototype (2026-12-23): the tree is calculated before any download, versions come only
 from that calculation with the lock as input, and Eddy stays a source of bytes. Same work:
-`lock-omits-skipped-platform-packages.md`.
+`lock-differs-from-npm-after-a-change.md`.
 
 ## Question
 

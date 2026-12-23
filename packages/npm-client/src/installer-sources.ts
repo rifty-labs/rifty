@@ -140,8 +140,8 @@ function createIncrementalSource(
 
   return {
     source: {
-      hasLockEntry(name, ctx): boolean {
-        return locked.hasLockEntry?.(name, ctx) ?? false;
+      lockedVersion(name, ctx): string | undefined {
+        return locked.lockedVersion?.(name, ctx);
       },
       prefetch(name, range, ctx): void {
         // Advisory warm-up only: resolve owns every error in its boundary
@@ -248,8 +248,8 @@ function createLockfileSource(
 ): ResolutionSource {
   const embeddedSources = registryShadowEmbeddedSourcesFromLockfile(lockfile, shadowPlan);
   return {
-    hasLockEntry(name, ctx): boolean {
-      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath) !== undefined;
+    lockedVersion(name, ctx): string | undefined {
+      return pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry.version;
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution
@@ -749,6 +749,25 @@ export async function resolveSubstitutedVersions(
     versions[name] = version;
   }
   return versions;
+}
+
+/** Packuments of the packages a recipe stands in for that `lockfile` does not record: npm's entry of
+ * each is written from its own manifest. */
+export async function loadSubstitutedPackuments(
+  plan: ShadowSubstitutionPlan,
+  lockfile: Lockfile,
+  coveredPaths: ReadonlySet<string>,
+  opts: InstallOptions & Required<Pick<InstallOptions, 'packumentCache'>>,
+): Promise<void> {
+  const signal = opts.signal === undefined ? {} : { signal: opts.signal };
+  for (const { trigger, materialization } of plan.substitutions) {
+    const { installPath, version } = materialization;
+    if (coveredPaths.has(installPath) || lockfile.packages[installPath]?.version === version)
+      continue;
+    if (opts.packumentCache.get(trigger.name)) continue;
+    const packument = await opts.registry?.getPackument(trigger.name, signal);
+    if (packument) opts.packumentCache.set(trigger.name, packument);
+  }
 }
 
 /**

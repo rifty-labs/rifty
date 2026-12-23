@@ -16,13 +16,15 @@ import { createNpmShellCommand } from './npm-shell-command.ts';
 const ROOT = '/project';
 const UPSTREAM = 'https://upstream-fixture.test';
 // npm 11.17.0 lock: lightningcss 1.31.1 under ^1.30.0.
-const LOCK = readFileSync(
-  new URL(
-    '../../../npm-client/src/internal/shadow/fixtures/npm-11-trigger-pin/lightningcss-1.31.1-under-caret/package-lock.json',
-    import.meta.url,
-  ),
-  'utf8',
-);
+const npmLock = (fixture: string) =>
+  readFileSync(
+    new URL(
+      `../../../npm-client/src/internal/shadow/fixtures/npm-11-trigger-pin/${fixture}/package-lock.json`,
+      import.meta.url,
+    ),
+    'utf8',
+  );
+const LOCK = npmLock('lightningcss-1.31.1-under-caret');
 
 /** Real 1.32.0/1.33.0 tarballs; 1.31.1 in the packument only (its tarball is never served). */
 async function upstream() {
@@ -54,6 +56,14 @@ async function upstream() {
       requests.push(path);
       const entry = entries.find(({ version }) => path === `/lightningcss-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
+      if (path === '/lightningcss') {
+        // npm's entry of the package a recipe replaces is written from its own manifest.
+        const { resolved, integrity, ...facts } = JSON.parse(
+          npmLock('lightningcss-1.33.0-under-caret'),
+        ).packages['node_modules/lightningcss'];
+        const manifest = { ...facts, name: 'lightningcss', dist: { tarball: resolved, integrity } };
+        return Response.json({ name: 'lightningcss', versions: { [facts.version]: manifest } });
+      }
       if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
       return Response.json({
         name: 'lightningcss-wasm',
