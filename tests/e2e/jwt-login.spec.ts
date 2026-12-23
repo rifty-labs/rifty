@@ -118,10 +118,9 @@ test('Ctrl+C and kill() end a program in the middle of a 4096-bit RSA key genera
     'busy.cjs': `const { generateKeyPairSync } = require("node:crypto");
 const make = (modulusLength) => generateKeyPairSync("rsa", { modulusLength });
 make(1024);
-console.log("busy");
-setTimeout(() => { for (;;) make(4096); }, 50);`,
+for (;;) { console.log("busy"); make(4096); }`,
     'parent.cjs': `const child = require("node:child_process").spawn("node", ["busy.cjs"]);
-child.stdout.on("data", () => setTimeout(() => child.kill(), 500));
+child.stdout.on("data", () => child.kill());
 child.on("close", (code, signal) => console.log("closed", code, signal));`,
   };
   await bootShell(page);
@@ -135,7 +134,6 @@ child.on("close", (code, signal) => console.log("closed", code, signal));`,
   const line = 'node busy.cjs';
   await runTerminalLine(page, line);
   await expect.poll(() => terminalBuffer(page), { timeout: 30_000 }).toMatch(/^busy$/mu);
-  await page.waitForTimeout(500); // past the 50 ms: in a generation
   await page.keyboard.press('Control+c');
   await expect(page.locator('.rf-terminal-tab[data-active="true"]')).toHaveAttribute(
     'data-running',
