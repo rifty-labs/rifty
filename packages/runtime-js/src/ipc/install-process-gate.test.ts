@@ -264,7 +264,7 @@ describe('pre-entry gate (ADR-0157)', () => {
     installNodeRuntime(publicSpec);
 
     const proc = (globalThis as { process?: unknown }).process as NodeProcess;
-    expect(proc.argv).toEqual(['rifty', '/src/server.js', '--port', '3000']);
+    expect(proc.argv).toEqual([proc.execPath, '/src/server.js', '--port', '3000']);
     expect(proc.cwd()).toBe('/');
     expect(proc.env).toEqual({ USER_VALUE: 'kept' });
     expect(JSON.stringify({ argv: proc.argv, cwd: proc.cwd(), env: proc.env })).not.toContain(
@@ -334,7 +334,7 @@ describe('seeded NodeProcess by construction (ADR-0157)', () => {
   it('carries spec argv/cwd; env is an isolated mutable copy (no leak into the spec)', () => {
     const s = spec({ FOO: 'bar' });
     const proc = installNodeProcessShim(s);
-    expect(proc.argv).toEqual(['rifty', '/srv.js', '--port', '4000']);
+    expect(proc.argv).toEqual([proc.execPath, '/srv.js', '--port', '4000']);
     expect(proc.cwd()).toBe('/workspace/app');
     // D1 (ADR-0157 review): the fs/path cwd SOURCE (getProcessCwd, read by
     // builtins/fs + path.resolve) is seeded from spec.cwd too — so the loader
