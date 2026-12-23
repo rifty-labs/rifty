@@ -1,0 +1,1 @@
+- `module.registerHooks()` runs `resolve` and `load` hooks as Node v24.16.0, for `import`, `require`, the main program and builtins: `tsx/esm/api` and `@tailwindcss/node` load. `@riftydev/runtime-js/builtins/module` no longer has the named export `registerHooks` (it threw); the default export has it.

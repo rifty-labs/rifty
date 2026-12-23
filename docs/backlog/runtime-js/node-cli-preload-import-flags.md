@@ -21,4 +21,4 @@ in `process.execArgv`; an empty specifier fails in ESM resolution (`ERR_MODULE_N
 
 ## Next
 
-With `module.register` / `registerHooks` on the real loader: proof is tsx and ts-node unmodified.
+`module.registerHooks` is on the real loader; proof is `node --import tsx app.ts`, tsx unmodified.

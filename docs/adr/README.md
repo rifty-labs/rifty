@@ -142,6 +142,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0641 | A guest realm has rifty's own Function |
 | 0643 | TypeScript runs as Node 24 runs it: types stripped by amaro |
 | 0648 | An ES module is one instance per URL; its path stays its file |
+| 0652 | module.registerHooks runs Node's loading steps beside the loader's own |
 
 ### runtime-wasi
 
