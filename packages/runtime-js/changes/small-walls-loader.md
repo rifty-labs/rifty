@@ -1,3 +1,4 @@
+- `require.resolve(request, { paths })` searches the given directories (they were ignored) and `require.resolve.paths(request)` answers, so ts-node and `nest new` find TypeScript and the schematics of the project.
 - `Module.prototype._compile` loads ES module text, found by its syntax or named by `'module'`, as `require` of an ES module does: Next.js reads `next.config.ts`.
-- `Module._preloadModules` runs the modules of a `--require` list from the working directory; `Module.runMain()` and `Module._load(file, null, true)` start a file as the process's main module, the way ts-node and pm2 start a script.
-- `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions`.
+- `Module._preloadModules` runs the modules of a `--require` list from the working directory; `Module.runMain()` and `Module._load(file, null, true)` start a file as the process's main module. `npx ts-node script.ts` uses both.
+- `require('./x')` finds `x.ts`, `x.coffee` and the like once a hook registers the suffix in `require.extensions` (`node -r ts-node/register script.ts`).

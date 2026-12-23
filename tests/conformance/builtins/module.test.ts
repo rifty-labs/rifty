@@ -288,7 +288,7 @@ describe('node:module', () => {
         'app',
         'Not implemented: module._resolveFilename (pkg',
         'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename.options (options.paths and options.conditions are not read',
+        '/other/node_modules/pkg/index.js',
       ]);
     } finally {
       setProcessCwd(cwd);
