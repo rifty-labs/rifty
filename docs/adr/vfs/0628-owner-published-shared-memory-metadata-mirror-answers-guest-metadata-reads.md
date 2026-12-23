@@ -32,6 +32,8 @@ Mechanism sweep (`fault-classes.md` §Class-kill): repo has SAB request/reply ri
 
 Declared limits, each a fall back to RPC, never a wrong answer: ≤ 64 stat shapes per generation (a shape with > 10 numbers is interned but opaque, and counts); a name, link target or template over 64k code units (`MAX_TEXT`); a torn `readdir` walks at most `buffer words / 30` siblings before its closing `VER` check discards it; OPFS's per-file layout has no links (`NotImplementedError`).
 
+A store whose `readdir` omits a name its `lstat` finds is published as listed (ENOENT where the store's `lstat` answers): OPFS after an `rmSync` that threw mid-recursion (`vfs/opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree`, a store bug on main).
+
 Cost: `cover`/`resync` is a full walk, readers on RPC meanwhile (Node 24, `MemoryFsSync`): 180 ms at 40k entries, 365 ms at 100k, 1.45 s at 400k.
 
 ### Parked: the write-following publisher
