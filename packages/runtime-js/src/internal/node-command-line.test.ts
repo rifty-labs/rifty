@@ -85,15 +85,38 @@ it("takes the options a Worker's execArgv takes, and names the others as Node do
 
 it('names what it cannot deliver, and only where it is asked for', () => {
   const gap = (...args: string[]) => parseNodeCommandLine([...args, 'main.js']).gap;
-  expect(gap('--inspect')).toBe('--inspect');
-  expect(gap('--no-inspect')).toBeNull();
+  expect(gap('--inspect-brk')).toBe('--inspect-brk');
+  expect(gap('--no-inspect-brk')).toBeNull();
   expect(gap('--require-module')).toBeNull();
   expect(gap('--no-experimental-require-module')).toBe('--no-experimental-require-module');
   expect(gap('--unhandled-rejections=throw')).toBeNull();
   expect(gap('--unhandled-rejections', 'warn')).toBe('--unhandled-rejections=warn');
   expect(gap('--dns-result-order=ipv4first')).toBeNull();
   expect(gap('--dns-result-order=ipv6first')).toBe('--dns-result-order=ipv6first');
+  expect(gap('--lite-mode')).toBe('--lite-mode');
   expect(gap('--random-seed=1')).toBe('--random-seed=1');
   expect(gap('--noexpose-gc')).toBeNull();
   expect(parseNodeCommandLine(['main.js'], '--import=./hook.mjs').gap).toBe('--import=./hook.mjs');
+});
+
+it('runs without a diagnostic it cannot give, and says which one option asked for', () => {
+  const undelivered = (args: string[], nodeOptions?: string) => {
+    const parsed = parseNodeCommandLine([...args, 'main.js'], nodeOptions);
+    expect([parsed.error, parsed.gap]).toEqual([null, null]);
+    return [...parsed.undelivered].map(([missing, option]) => `${option}: ${missing}`);
+  };
+  expect(undelivered(['--enable_source_maps'], '--enable-source-maps')).toEqual([
+    '--enable-source-maps: stack traces are not mapped yet',
+  ]);
+  expect(undelivered(['--inspect=9230', '--cpu-prof', '--cpu-prof-dir=x', '--trace-gc'])).toEqual([
+    '--inspect: no debugger can attach yet',
+    '--cpu-prof: no profile is written yet',
+    '--trace-gc: nothing is traced yet',
+  ]);
+  expect(undelivered(['--no-extra-info-on-fatal-exception'])).toHaveLength(1);
+  expect(undelivered(['--no-enable-source-maps', '--no-inspect', '--report-dir=x'])).toEqual([]);
+  // Every listed diagnostic is an option of the table.
+  const missing = [...NODE_OPTIONS.values()].filter((option) => option.missing !== undefined);
+  expect(missing).toHaveLength(38);
+  for (const option of missing) expect(option.support).toBe('gap');
 });

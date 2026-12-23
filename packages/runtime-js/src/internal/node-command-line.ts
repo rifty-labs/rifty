@@ -19,6 +19,8 @@ export interface NodeCommandLine {
   readonly error: string | null;
   /** The first given option whose effect rifty cannot deliver, as spelled. */
   readonly gap: string | null;
+  /** Diagnostics the program runs without: what is missing, and the first option that asked. */
+  readonly undelivered: ReadonlyMap<string, string>;
 }
 
 interface V8Argument {
@@ -39,6 +41,7 @@ interface Accumulator {
   readonly v8: V8Argument[];
   error: string | null;
   gap: string | null;
+  readonly undelivered: Map<string, string>;
 }
 
 const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
@@ -127,7 +130,11 @@ function read(
       fail(`${token} is an invalid negation because it is not a boolean option`);
       break;
     }
-    if (option.support === 'gap' && negated === (type === 'bool+')) into.gap ??= token;
+    if (option.support === 'gap' && negated === (type === 'bool+')) {
+      if (option.missing === undefined) into.gap ??= token;
+      else if (!into.undelivered.has(option.missing))
+        into.undelivered.set(option.missing, negated ? `--no-${name.slice(2)}` : name);
+    }
     if (v8) {
       if (!source.worker) into.v8.push({ token, name });
       if (equals !== -1) into.values.set(name, token.slice(equals + 1));
@@ -167,6 +174,15 @@ function check({ values, v8 }: Accumulator, worker: boolean): string | null {
     return '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"';
   if (rejections !== undefined && !REJECTION_MODES.includes(rejections))
     return 'invalid value for --unhandled-rejections';
+  const traced = values.get('--trace-require-module') as string | undefined;
+  if (traced !== undefined && traced !== 'all' && traced !== 'no-node-modules')
+    return 'invalid value for --trace-require-module';
+  for (const profile of ['--cpu-prof', '--heap-prof']) {
+    if (values.get(profile) === true) continue;
+    for (const setting of ['name', 'dir', 'interval'])
+      if (values.has(`${profile}-${setting}`))
+        return `${profile}-${setting} must be used with ${profile}`;
+  }
   if (worker) return v8.length === 0 ? null : v8.map(({ token }) => token).join(', ');
   if (values.get('--check') === true && values.has('--eval'))
     return 'either --check or --eval can be used, not both';
@@ -233,7 +249,7 @@ function readEnvironment(text: string, worker: boolean, into: Accumulator): void
 }
 
 function accumulator(): Accumulator {
-  return { values: new Map(), v8: [], error: null, gap: null };
+  return { values: new Map(), v8: [], error: null, gap: null, undelivered: new Map() };
 }
 
 /** `node <args>` under `NODE_OPTIONS=<nodeOptions>`: the environment's options first. */
@@ -251,6 +267,7 @@ export function parseNodeCommandLine(
     values: into.values,
     error: error === null ? checkV8(into.v8) : `node: ${error}\n`,
     gap: into.gap,
+    undelivered: into.undelivered,
   };
 }
 
@@ -262,10 +279,12 @@ export function parseWorkerExecArgv(args: readonly string[]): NodeCommandLine {
 }
 
 /** A Worker's own `env.NODE_OPTIONS`, where it is not its parent's. */
-export function parseWorkerNodeOptions(text: string): Pick<NodeCommandLine, 'error' | 'gap'> {
+export function parseWorkerNodeOptions(
+  text: string,
+): Pick<NodeCommandLine, 'error' | 'gap' | 'undelivered'> {
   const into = accumulator();
   readEnvironment(text, true, into);
-  return { gap: into.gap, error: into.error ?? check(into, true) };
+  return { ...into, error: into.error ?? check(into, true) };
 }
 
 /** Node would change something here that rifty cannot: said by the option's name, not dropped. */

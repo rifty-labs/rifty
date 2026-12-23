@@ -11,6 +11,7 @@ import {
   parseWorkerNodeOptions,
 } from '../internal/node-command-line.ts';
 import { invalidArgType } from '../internal/node-received.ts';
+import { tellUndelivered } from '../internal/node-startup-options.ts';
 import {
   getConfiguredNodeEntryWorkerUrl,
   readNodeEntryBootstrapIfPresent,
@@ -46,19 +47,25 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
   }
   // Falsy inherits the parent thread's launch tokens, never its public array; its own are
   // coerced and read as Node's, options of the whole process being faults.
+  const parent = publicNodeProcess() as {
+    readonly env: Record<string, string | undefined>;
+    readonly stderr: { write(text: string): unknown };
+  };
+  const tell = (text: string): unknown => parent.stderr.write(text);
   let execArgv = readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? [];
   if (explicit) {
     const parsed = parseWorkerExecArgv((explicit as readonly unknown[]).map(String));
     if (parsed.error !== null) throw invalidOptions(`execArgv flags: ${parsed.error}`);
     if (parsed.gap !== null) throw nodeOptionGap(parsed.gap);
     execArgv = parsed.execArgv;
+    tellUndelivered(parsed.undelivered, tell);
   }
   const nodeOptions = options.env?.NODE_OPTIONS;
-  const parent = publicNodeProcess() as { readonly env: Record<string, string | undefined> };
   if (nodeOptions && nodeOptions !== parent.env.NODE_OPTIONS) {
-    const { error, gap } = parseWorkerNodeOptions(`${nodeOptions}`);
+    const { error, gap, undelivered } = parseWorkerNodeOptions(`${nodeOptions}`);
     if (error !== null) throw invalidOptions(`NODE_OPTIONS env variable: ${error}`);
     if (gap !== null) throw nodeOptionGap(gap);
+    tellUndelivered(undelivered, tell);
   }
   if (options.stdin) {
     throw new NotImplementedError(

@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { COMMAND_LINES, COMMAND_LINE_FILES } from '../fixtures/node-command-line-acceptance.ts';
+import {
+  COMMAND_LINES,
+  COMMAND_LINE_FILES,
+  UNDELIVERED_LINES,
+  splitTold,
+} from '../fixtures/node-command-line-acceptance.ts';
 import {
   STDIN_PROGRAM_FILES,
   STDIN_PROGRAM_LINES,
@@ -56,7 +61,9 @@ for (const { title, files, lines } of [
     for (const [index, line] of lines.entries()) {
       const { code, out, status } = observed[index] as (typeof observed)[number];
       expect.soft(status, line).toBe('exited');
-      expect.soft(stdinProgramResult(line, code, out)).toEqual(expected[index]);
+      const { told, out: own } = splitTold(out);
+      expect.soft(stdinProgramResult(line, code, own)).toEqual(expected[index]);
+      expect.soft(told, line).toEqual(UNDELIVERED_LINES.get(line) ?? []);
     }
   });
 }

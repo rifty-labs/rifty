@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type WorkerSpawnSpec,
@@ -2913,4 +2917,49 @@ it('starts a typed node file with the node options of its #! line', async () => 
   workers[0]?.finish(0);
   await running;
   await h.runtime.close();
+});
+
+// K1 (#938): a node file named `-v` found on an empty PATH entry. Linux execs node with `-v` as
+// written, which node takes for its option; the Workbench starts the file. Declared: compat
+// shell.md ⚠️, backlog shell/sh-executor-dash-differences.
+describe('typed node file named -v', () => {
+  it('typed `-v` on PATH `:…`: the host starts the file (live: node prints its version)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-k1-'));
+    try {
+      writeFileSync(join(dir, '-v'), '#!/usr/bin/env node\nconsole.log("FILE -v")\n');
+      chmodSync(join(dir, '-v'), 0o755);
+      const live = spawnSync('/bin/sh', ['-c', '"-v"'], {
+        cwd: dir,
+        env: { PATH: `:${dirname(process.execPath)}:/usr/bin:/bin` },
+        encoding: 'utf8',
+      });
+      expect(live.stdout).toBe(`${process.version}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const worker = boundaryWorker();
+    const h = await harness(undefined, nodeCliPackageConfig);
+    h.authority.writeFileSync(
+      `${ROOT}/-v`,
+      new TextEncoder().encode('#!/usr/bin/env node\nconsole.log("FILE -v")\n'),
+      0o755,
+    );
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'k1', env: { PATH: ':/usr/bin:/bin' } });
+    const running = Promise.resolve(
+      h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'k1',
+        rid: 'k1',
+        line: '-v',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      }),
+    );
+    await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['/-v', ['rifty', '/-v']]);
+    worker.emitExit(0);
+    await running;
+    await h.runtime.close();
+  });
 });

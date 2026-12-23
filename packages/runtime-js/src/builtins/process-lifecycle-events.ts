@@ -524,6 +524,11 @@ export function isActiveProcessNodeExiting(): boolean {
   return process !== null && !!process._exiting;
 }
 
+/** rifty's own process object, not that of a Node program embedding it. */
+export function isRuntimeNodeProcess(process: unknown): boolean {
+  return exitStateOf(process) !== null;
+}
+
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
 export function resetNodeProcessExit(process: unknown): void {
   const exit = exitStateOf(process);

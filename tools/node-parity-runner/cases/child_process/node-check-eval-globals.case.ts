@@ -51,9 +51,10 @@ export default {
   await run(['-e', 'const fs = 1; var os = 2; path = 3; console.log(fs, os, path, Object.keys(globalThis).includes("url"))']);
   await run(['-e', 'console.log(JSON.stringify(Object.getOwnPropertyDescriptor(globalThis, "url")), url === require("url"))']);
   await run(['--input-type=module', '-e', 'console.log(typeof fs.readFileSync, typeof require)']);
+  await run(['--input-type=module', '-p', '1'], { show: (err) => clean(err).match(/^Error .*$/m) });
   await run([], { input: 'console.log(typeof path, typeof fs)' });
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 31,
+  expectedPhysicalWorkers: 32,
 } satisfies ParityCase;

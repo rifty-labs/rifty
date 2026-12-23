@@ -4,8 +4,9 @@
  *
  * A name's marks: `!` not allowed in NODE_OPTIONS; `^` per process, so a Worker's
  * `execArgv` may not carry it; `*` honoured; `.` accepted and without effect here
- * (engine tuning, caches, a browser's own TLS store). No mark: rifty cannot deliver what
- * the option changes, so using it is a named `NotImplementedError`.
+ * (engine tuning, caches, a browser's own TLS store, a setting of a diagnostic below). No mark:
+ * the program runs without a diagnostic listed in `UNDELIVERED_DIAGNOSTICS`, stderr naming it; any
+ * other option changes what rifty cannot deliver, so using it is a named `NotImplementedError`.
  */
 
 export type NodeOptionType =
@@ -26,7 +27,34 @@ export interface NodeOption {
   readonly inNodeOptions: boolean;
   readonly perProcess: boolean;
   readonly support: 'honoured' | 'inert' | 'gap';
+  /** A gap that costs only a diagnostic: what is missing. The program runs. */
+  readonly missing: string | undefined;
 }
+
+/** Options that change nothing the program does, by what rifty does not give for them. */
+const UNDELIVERED_DIAGNOSTICS: Readonly<Record<string, string>> = {
+  'stack traces are not mapped yet': 'enable-source-maps',
+  'no debugger can attach yet': `inspect experimental-network-inspection
+    experimental-worker-inspection experimental-storage-inspection
+    experimental-inspector-network-resource`,
+  'no profile is written yet': `cpu-prof heap-prof prof perf-prof perf-basic-prof
+    perf-basic-prof-only-functions`,
+  'no heap snapshot is written yet': 'heapsnapshot-near-heap-limit heapsnapshot-signal',
+  'no report is written yet': 'report-on-signal report-uncaught-exception report-on-fatalerror',
+  'no trace file is written yet': 'trace-event-categories',
+  'no TLS keys are logged yet': 'tls-keylog',
+  'warnings still go to stderr': 'redirect-warnings',
+  'pending deprecations are not reported yet': 'pending-deprecation',
+  'a fatal error still ends with the version of Node': 'extra-info-on-fatal-exception',
+  'nothing is traced yet': `trace-env trace-env-js-stack trace-env-native-stack trace-exit
+    trace-promises trace-require-module trace-sigint trace-sync-io trace-tls trace-uncaught
+    experimental-print-required-tla trace-gc trace-gc-verbose trace-opt trace-deopt print-bytecode`,
+};
+const MISSING = new Map(
+  Object.entries(UNDELIVERED_DIAGNOSTICS).flatMap(([missing, names]) =>
+    names.split(/\s+/u).map((name) => [name, missing] as const),
+  ),
+);
 
 const NAMES: Record<NodeOptionType, string> = {
   noop: `experimental-report. experimental-modules. experimental-abortcontroller. http-parser.
@@ -39,15 +67,15 @@ const NAMES: Record<NodeOptionType, string> = {
     allow-inspector preserve-symlinks-main allow-child-process allow-worker
     experimental-vm-modules inspect-brk report-on-signal inspect-wait experimental-transform-types
     track-heap-objects. enable-source-maps test-only tls-min-v1.0 test-randomize
-    trace-env-native-stack report-exclude-network throw-deprecation* trace-deprecation*
+    trace-env-native-stack report-exclude-network. throw-deprecation* trace-deprecation*
     disable-wasm-trap-handler^. watch entry-url openssl-shared-config^. trace-sigint^ cpu-prof
     zero-fill-buffers^. experimental-webstorage openssl-legacy-provider^. force-fips^
     experimental-shadow-realm preserve-symlinks trace-env-js-stack trace-sync-io
-    debug-arraybuffer-allocations^. report-compact^ tls-min-v1.3 enable-fips^
+    debug-arraybuffer-allocations^. report-compact^. tls-min-v1.3 enable-fips^
     report-on-fatalerror^ trace-uncaught experimental-import-meta-resolve*
     experimental-print-required-tla use-bundled-ca^. tls-min-v1.1 use-system-ca^.
     verify-base-objects. experimental-eventsource trace-warnings* inspect use-openssl-ca^.
-    heap-prof trace-exit node-snapshot^. frozen-intrinsics report-exclude-env
+    heap-prof trace-exit node-snapshot^. frozen-intrinsics report-exclude-env.
     force-node-api-uncaught-exceptions-policy watch-preserve-output insecure-http-parser
     tls-max-v1.2 tls-min-v1.2 pending-deprecation report-uncaught-exception
     test-udp-no-try-send! expose-internals! experimental-inspector-network-resource! debug!
@@ -62,24 +90,24 @@ const NAMES: Record<NodeOptionType, string> = {
     experimental-websocket experimental-global-navigator warnings* experimental-require-module
     extra-info-on-fatal-exception`,
   number: `v8-pool-size^. secure-heap-min^. secure-heap^. heapsnapshot-near-heap-limit
-    test-coverage-functions test-coverage-lines heap-prof-interval cpu-prof-interval
+    test-coverage-functions test-coverage-lines heap-prof-interval. cpu-prof-interval.
     network-family-autoselection-attempt-timeout. test-coverage-branches test-random-seed
     max-http-header-size test-concurrency! test-timeout!`,
-  string: `inspect-port heapsnapshot-signal test-rerun-failures diagnostic-dir.
-    inspect-publish-uid cpu-prof-dir input-type* max-old-space-size-percentage. dns-result-order*
-    report-signal heap-prof-dir snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
-    localstorage-file trace-event-file-pattern^ trace-event-categories^ report-dir^
-    test-global-setup openssl-config^ report-filename^ tls-cipher-list^ trace-require-module
-    test-shard use-largepages^. watch-kill-signal redirect-warnings icu-data-dir^ heap-prof-name
-    title^* tls-keylog cpu-prof-name run!^ experimental-sea-config!^ eval!*
+  string: `inspect-port. heapsnapshot-signal test-rerun-failures diagnostic-dir.
+    inspect-publish-uid. cpu-prof-dir. input-type* max-old-space-size-percentage. dns-result-order*
+    report-signal. heap-prof-dir. snapshot-blob^ unhandled-rejections* test-isolation disable-proto^
+    localstorage-file trace-event-file-pattern^. trace-event-categories^ report-dir^.
+    test-global-setup openssl-config^ report-filename^. tls-cipher-list^ trace-require-module
+    test-shard use-largepages^. watch-kill-signal redirect-warnings icu-data-dir^ heap-prof-name.
+    title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
   list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read allow-fs-write
     conditions* test-coverage-include import test-reporter-destination watch-path
     test-name-pattern test-reporter require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
-  v8: `perf-prof-unwinding-info^. expose-gc^ enable-etw-stack-walking^. perf-basic-prof^.
-    perf-prof^. jitless^ abort-on-uncaught-exception^ interpreted-frames-native-stack^.
-    perf-basic-prof-only-functions^. disallow-code-generation-from-strings^
+  v8: `perf-prof-unwinding-info^. expose-gc^ enable-etw-stack-walking^. perf-basic-prof^
+    perf-prof^ jitless^ abort-on-uncaught-exception^ interpreted-frames-native-stack^.
+    perf-basic-prof-only-functions^ disallow-code-generation-from-strings^
     harmony-shadow-realm!^ prof!^`,
   'v8:int': 'stack-trace-limit^*',
   'v8:size_t': 'max-semi-space-size^. max-old-space-size^. max-heap-size^.',
@@ -91,7 +119,7 @@ const NAMES: Record<NodeOptionType, string> = {
  */
 const V8_ONLY: Partial<Record<NodeOptionType, string>> = {
   v8: `harmony. opt. turbofan. maglev. sparkplug. always-sparkplug. lazy. optimize-for-size.
-    lite-mode. single-threaded. gc-global. max-lazy. flush-bytecode. compilation-cache.
+    lite-mode single-threaded. gc-global. max-lazy. flush-bytecode. compilation-cache.
     incremental-marking. concurrent-recompilation. wasm-tier-up. wasm-lazy-compilation.
     predictable trace-gc trace-gc-verbose trace-opt trace-deopt allow-natives-syntax use-strict
     print-bytecode expose-externalize-string harmony-temporal`,
@@ -107,10 +135,12 @@ function read(
   for (const [type, list] of Object.entries(names)) {
     for (const word of list.trim().split(/\s+/u)) {
       const marks = /[!^*.]*$/u.exec(word)?.[0] ?? '';
-      into.set(`--${word.slice(0, word.length - marks.length)}`, {
+      const name = word.slice(0, word.length - marks.length);
+      into.set(`--${name}`, {
         type: type as NodeOptionType,
         inNodeOptions: !v8Only && !marks.includes('!'),
         perProcess: v8Only || marks.includes('^'),
+        missing: MISSING.get(name),
         support: marks.includes('*') ? 'honoured' : marks.includes('.') ? 'inert' : 'gap',
       });
     }

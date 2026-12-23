@@ -19,6 +19,9 @@ console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' ')
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
 `,
+  'mapped.js': `require('child_process').fork('./app.js', ['forked'], { execArgv: [] })
+  .on('exit', (code) => console.log('fork', code));
+`,
   tool: "#!/usr/bin/env -S node --no-warnings -r ./instrument.js\nrequire('./app.js');\n",
   'parent.js': `const { fork, spawn } = require('child_process');
 const env = { ...process.env, NODE_OPTIONS: '--no-deprecation -r ./instrument.js' };
@@ -32,11 +35,35 @@ fork('./app.js', ['forked'], { execArgv: ['--env-file=.env'] }).on('exit', (code
 `,
 };
 
+const SOURCE_MAPS = 'rifty: --enable-source-maps: stack traces are not mapped yet';
+/** Lines that ask for a diagnostic rifty does not give: Node's result, and these lines told. */
+export const UNDELIVERED_LINES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['NODE_OPTIONS="--max-old-space-size=4096 --enable-source-maps" node app.js', [SOURCE_MAPS]],
+  [
+    'node --enable-source-maps --cpu-prof --cpu-prof-dir=prof app.js',
+    [SOURCE_MAPS, 'rifty: --cpu-prof: no profile is written yet'],
+  ],
+  // The parent and its child.
+  ['NODE_OPTIONS=--enable-source-maps node mapped.js', [SOURCE_MAPS, SOURCE_MAPS]],
+]);
+
+/** What rifty tells of itself, apart from the program's own output. */
+export function splitTold(out: string): { readonly told: readonly string[]; readonly out: string } {
+  const told: string[] = [];
+  const rest = out.replace(/^(rifty: .*?)\r?\n/gmu, (_, line: string) => {
+    told.push(line);
+    return '';
+  });
+  return { told, out: rest };
+}
+
 export const COMMAND_LINES: readonly string[] = [
   'node --env-file=.env app.js one --two',
   'node --env-file .env --env-file=.env.local app.js',
   'NAME=shell node --env-file=.env --env-file-if-exists=.env.local app.js',
   'node --env-file=.env.nope app.js',
+  // Before the first preload: on no-COI its global stays for the lines after it.
+  ...UNDELIVERED_LINES.keys(),
   'node --env-file=.env.preload app.js',
   'NODE_OPTIONS="--max-old-space-size=4096 --require ./instrument.js" node app.js',
   'NODE_OPTIONS=--bogus node app.js',

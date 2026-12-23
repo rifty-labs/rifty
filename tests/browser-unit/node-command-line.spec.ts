@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { COMMAND_LINES, COMMAND_LINE_FILES } from '../fixtures/node-command-line-acceptance.ts';
+import {
+  COMMAND_LINES,
+  COMMAND_LINE_FILES,
+  UNDELIVERED_LINES,
+  splitTold,
+} from '../fixtures/node-command-line-acceptance.ts';
 import {
   nodeStdinProgramResults,
   stdinProgramResult,
@@ -25,7 +30,9 @@ test('node takes its command line as Node does on a terminal line', async ({ pag
       await writeOwnerFile(page, `/scratch/${name}`, text);
     for (const [index, line] of COMMAND_LINES.entries()) {
       const { exit, out } = await execLine(page, line);
-      expect.soft(stdinProgramResult(line, exit, out)).toEqual(expected[index]);
+      const { told, out: own } = splitTold(out);
+      expect.soft(stdinProgramResult(line, exit, own)).toEqual(expected[index]);
+      expect.soft(told, line).toEqual(UNDELIVERED_LINES.get(line) ?? []);
     }
     const refused = await execLine(page, 'node --import ./instrument.js app.js');
     expect.soft(refused.out).toContain('Not implemented: node.option.--import');

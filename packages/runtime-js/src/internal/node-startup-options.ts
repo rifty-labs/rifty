@@ -18,6 +18,8 @@ export interface NodeStartupOptions {
   readonly inputType: string | undefined;
   /** `--disable-warning`: codes and names the default printer skips. */
   readonly disabledWarnings: readonly string[];
+  /** The missing diagnostics this program was told of. */
+  readonly toldUndelivered: Set<string>;
 }
 
 const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v2');
@@ -32,6 +34,7 @@ function compile(values: NodeCommandLine['values']): NodeStartupOptions {
     check: values.get('--check') === true,
     inputType: values.get('--input-type') as string | undefined,
     disabledWarnings: list('--disable-warning'),
+    toldUndelivered: new Set<string>(),
   });
 }
 
@@ -44,4 +47,17 @@ export function installNodeStartupOptions(values: NodeCommandLine['values']): vo
 /** This realm's startup options; none outside a started Node program. */
 export function nodeStartupOptions(): NodeStartupOptions {
   return (globalThis as { [RECORD]?: NodeStartupOptions })[RECORD] ?? NONE;
+}
+
+/** Names, once a program, each option it runs without: what the option would have shown. */
+export function tellUndelivered(
+  undelivered: NodeCommandLine['undelivered'],
+  write: (text: string) => unknown,
+): void {
+  const { toldUndelivered } = nodeStartupOptions();
+  for (const [missing, option] of undelivered) {
+    if (toldUndelivered.has(missing)) continue;
+    toldUndelivered.add(missing);
+    write(`rifty: ${option}: ${missing}\n`);
+  }
 }

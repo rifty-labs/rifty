@@ -5,9 +5,10 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { nodeOptionGap, parseNodeCommandLine } from '../internal/node-command-line.ts';
-import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
+import { installNodeStartupOptions, tellUndelivered } from '../internal/node-startup-options.ts';
 import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
+import { isRuntimeNodeProcess } from './process-lifecycle-events.ts';
 
 interface StartingProcess {
   readonly argv?: readonly string[];
@@ -28,7 +29,9 @@ const PROCESS_ALIASES = [
 ] as const;
 
 export function startNodeProcess(vfs: FsSync, cwd: string): void {
-  const process = (globalThis as { process?: StartingProcess }).process;
+  const current = (globalThis as { process?: StartingProcess }).process;
+  // An embedder's own process was not started for this program: none of its options apply.
+  const process = isRuntimeNodeProcess(current) ? current : undefined;
   const execArgv = process?.execArgv ?? [];
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
@@ -40,7 +43,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
       );
   const refused = typeof files === 'string' ? files : null;
   const found = typeof files === 'string' ? {} : files;
-  const { values, error, gap } = parseNodeCommandLine(
+  const { values, error, gap, undelivered } = parseNodeCommandLine(
     execArgv,
     env.NODE_OPTIONS ?? found.NODE_OPTIONS,
   );
@@ -53,6 +56,8 @@ export function startNodeProcess(vfs: FsSync, cwd: string): void {
   // Named after the program only, a file gives its NODE_OPTIONS and nothing else (Node).
   if (values.has('--env-file') || values.has('--env-file-if-exists')) assignMissing(env, found);
   installNodeStartupOptions(values);
+  // A Worker's own were told where it was made, its parent's by the parent.
+  tellUndelivered(undelivered, (text) => worker || process?.stderr?.write(text));
   if (process === undefined) return;
   for (const [option, given, name] of PROCESS_ALIASES) {
     if (values.get(option) !== given) continue;
