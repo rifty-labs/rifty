@@ -59,6 +59,8 @@ const generatedRuntimeIoPrimitives = {
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
   'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
+  // Beside every chunk: the module that reads it asks for its sibling (ADR-0630).
+  'node-crypto.wasm': requireRuntime.resolve('@riftydev/runtime-js/node-crypto.wasm'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */
