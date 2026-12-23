@@ -3,7 +3,8 @@
  * snapshot per committed batch, counting what the disk really holds. A failed or watchdog-released
  * batch never advances `persisted`, a late success included; the ops queued behind a batch start
  * once, in one next batch. The OPFS native side is the absent browser API: a sink keeping what
- * each commit wrote.
+ * each commit wrote. A batch waits out its gather (ADR-0630) unless a barrier is due: `start`
+ * fences without waiting, so the batch is in flight at once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlushProgressSnapshot, PersistOperation } from './opfs-drain-scheduler.ts';
@@ -66,6 +67,9 @@ async function turns(): Promise<void> {
   for (let turn = 0; turn < 50; turn++) await new Promise((r) => setTimeout(r, 0));
 }
 
+/** A barrier admits what was written at once (ADR-0630); the test keeps the batch in flight. */
+const start = (fs: OpfsFsSync) => void fs.fence();
+
 const write = (fs: OpfsFsSync, ...names: string[]) => {
   for (const name of names) fs.writeFileSync(`/${name}`, new Uint8Array([1]));
 };
@@ -77,6 +81,7 @@ describe('OpfsFsSync flush progress over replica batches', () => {
   it('one native snapshot per committed batch; the ops queued behind a batch start once, together', async () => {
     const { fs, disk, commits } = replicaStore();
     write(fs, 'a', 'b', 'c');
+    start(fs);
     await turns();
     write(fs, 'd', 'e');
     const snapshots: (FlushProgressSnapshot & { readonly onDisk: number })[] = [];
@@ -104,6 +109,7 @@ describe('OpfsFsSync flush progress over replica batches', () => {
   it('a failed batch advances nothing: no count past what was committed, no final count', async () => {
     const { fs, commits } = replicaStore();
     write(fs, 'a', 'b');
+    start(fs);
     await turns();
     write(fs, 'c', 'd', 'e');
     const snapshots: FlushProgressSnapshot[] = [];
@@ -125,6 +131,7 @@ describe('OpfsFsSync flush progress over replica batches', () => {
     const report = await fs.flush({ onProgress: (snapshot) => snapshots.push(snapshot) });
     expect(report.total).toBe(2);
     write(fs, 'c');
+    start(fs);
     await turns();
     expect(commits).toHaveLength(1);
     commits[0]?.open();

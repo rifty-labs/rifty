@@ -133,6 +133,7 @@ export class OpfsFsSync implements FsSync {
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
       {
+        bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
         onReportTimeout: (operation) => {
           this.ledger.recordOperation(
             operation,

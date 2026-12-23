@@ -582,7 +582,11 @@ preserves its void result. Failed operations carry error.effects for application
 and persistence uncertainty. Console runtime.eval prints expression values and
 resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
-and the next `restart().unflushedWrites` are the durability report.
+and the next `restart().unflushedWrites` are the durability report. On OPFS
+storage a write no barrier covered (a resident bin's, `runtime.writeFile`'s)
+reaches OPFS at most 100 ms after it is made, plus the commits running then
+(ADR-0630); `dispose()`, `restart()` or a closed page inside that window loses
+it, reopening at the last committed state.
 
 Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 (`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
