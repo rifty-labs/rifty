@@ -329,7 +329,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
     if (options.check) {
-      return checkNodeSyntax({ module }, given).catch((error: unknown) =>
+      return checkNodeSyntax({ module: inputType === 'module' }, given).catch((error: unknown) =>
         entryFailed(error, 'uncaughtException'),
       );
     }
