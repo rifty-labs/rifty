@@ -164,4 +164,36 @@ const timer = setInterval(() => {}, 1000);
 process.on('SIGUSR2', () => { clearInterval(timer); console.log('handled'); });
 console.log('ready');
 `,
+  'process-kill.cjs': `
+const { spawn } = require('node:child_process');
+const reading = (run) => { try { return run(); } catch (error) { return error.code; } };
+const start = (mode) => {
+  const child = spawn(process.execPath, ['node_modules/helper/signalled.cjs', mode]);
+  child.stderr.on('data', chunk => process.stderr.write(chunk));
+  return child;
+};
+const caught = start('caught');
+caught.stdout.on('data', chunk => {
+  process.stdout.write(chunk);
+  if (!String(chunk).includes('ready')) return;
+  console.log('alive', reading(() => process.kill(caught.pid, 0)));
+  console.log('unknown', reading(() => process.kill(caught.pid, 'SIGNOPE')));
+  console.log('ignored', reading(() => process.kill(caught.pid, 'SIGWINCH')));
+  console.log('sent', reading(() => process.kill(caught.pid, 'SIGTERM')));
+});
+caught.on('close', (code, signal) => {
+  console.log('caught closed', code, signal);
+  console.log('gone', reading(() => process.kill(caught.pid, 0)));
+  const plain = start('plain');
+  plain.stdout.on('data', () => process.kill(plain.pid, 'SIGINT'));
+  plain.on('close', (code, signal) => console.log('plain closed', code, signal));
+});
+`,
+  'node_modules/helper/signalled.cjs': `
+if (process.argv[2] === 'caught') {
+  process.on('SIGTERM', (name, number) => { console.log('handler', name, number); process.exit(7); });
+}
+setInterval(() => {}, 1000);
+console.log('ready');
+`,
 };
