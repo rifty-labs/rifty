@@ -1,5 +1,5 @@
 import { openHostBroadcastChannel } from '@riftydev/io';
-import { connectionClosed, holdLoop } from '../registry.ts';
+import { bridgeHold, connectionClosed, holdLoop } from '../registry.ts';
 import { onRealmDeath } from './realm-life.ts';
 
 /**
@@ -60,6 +60,7 @@ export async function answerClient(
   const exchange: Client = {
     signal: client.signal,
     async run(dispatch, asked) {
+      bridgeHold.set(asked, out);
       try {
         response = await dispatch(asked);
         return response;

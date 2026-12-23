@@ -50,6 +50,7 @@ import { localServer } from './port-registrations.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
+  bridgeHold,
   holdLoop,
   isPortBound,
   portRegistrationOwner,
@@ -161,6 +162,8 @@ export const portChanged = Symbol('portChanged');
 
 /** Connections `'close'` waits for: those whose answer is not given. */
 const kHolding = Symbol('holding');
+/** Of the raw exchanges in flight. Only its end tells a raw reply is whole: `close()` waits for none. */
+const kFramed = Symbol('framed');
 
 type ServerEmitter = InstanceType<typeof EventEmitter>;
 
@@ -169,6 +172,7 @@ export interface Server extends ServerEmitter {
   _handle: { readonly port: number; bound: boolean } | null;
   _connections: number;
   [kHolding]: number;
+  [kFramed]: Set<() => void>;
   _unref: boolean;
   allowHalfOpen: boolean;
   pauseOnConnect: boolean;
@@ -384,6 +388,7 @@ function defineServer(): ServerConstructor {
     this._handle = null;
     this._connections = 0;
     this[kHolding] = 0;
+    this[kFramed] = new Set();
     this._unref = false;
     this.allowHalfOpen = Boolean(opts.allowHalfOpen);
     this.pauseOnConnect = false;
@@ -460,6 +465,7 @@ function defineServer(): ServerConstructor {
         cb(nodeError(new Error('Server is not running.'), 'ERR_SERVER_NOT_RUNNING'));
       this.once('close', handle ? (cb as () => void) : stopped);
     }
+    for (const unhold of this[kFramed]) unhold();
     this._handle = null;
     if (handle && !handle.bound) abandonClaim(handle.port);
     if (handle?.bound) {
@@ -498,15 +504,16 @@ function defineServer(): ServerConstructor {
   proto[serveRequest] = async function serveFramed(this: Server, request) {
     const connection = openConnection(this, this._handle?.port ?? 0);
     const socket = new HttpFramedSocket(true, this);
+    const unhold = (): void => {
+      if (socket.writableEnded) return;
+      connection.answered();
+      bridgeHold.get(request)?.();
+    };
+    this[kFramed].add(unhold);
     // Resolve from a 'response' event, else synthesise a Response from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
-      const isWhole = wholeReply(request.method);
-      socket.on('write', (chunk) => {
-        writes.push(chunk as Uint8Array);
-        // One given by `end(data)` goes out with its 'finish'.
-        if (isWhole(chunk as Uint8Array)) deferTick(() => socket.writableEnded || resolve(writes));
-      });
+      socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
       const settle = () => resolve(socket.writableEnded ? writes : []);
@@ -526,7 +533,7 @@ function defineServer(): ServerConstructor {
         for (const event of ['finish', 'close']) socket.once(event, () => resolve(undefined));
       });
       let broke: unknown;
-      // To the end also after a reply that did not end the socket. One that is done hears no more.
+      // A socket that is done hears no more.
       const fed = (async () => {
         try {
           while (upload) {
@@ -548,6 +555,7 @@ function defineServer(): ServerConstructor {
       void fed.then(() => peerEOF(socket));
       return Array.isArray(reply) ? framedReply(reply) : reply;
     } finally {
+      this[kFramed].delete(unhold);
       connection.close();
     }
   };
@@ -557,53 +565,12 @@ function defineServer(): ServerConstructor {
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 
-/** `100`, `102`, `103`: heads before the one of the reply. */
-const INTERIM = /^(?:HTTP\/1\.\d 1(?!01)\d\d\b[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n)+/;
-
-/** Whether the bytes so far are the whole reply by its own framing: a client waits for no more. */
-function wholeReply(method: string): (bytes: Uint8Array) => boolean {
-  let text = '';
-  let chunked = false;
-  /** Bytes still due of the body, or of the chunk at hand with its CRLF. */
-  let due: number | undefined;
-  return (bytes) => {
-    text += unpooledCopy(bytes).toString('latin1');
-    if (due === undefined) {
-      text = text.replace(INTERIM, '');
-      const end = text.indexOf('\r\n\r\n') + 4;
-      if (end < 4) return false;
-      const head = text.slice(0, end);
-      text = text.slice(end);
-      if (method === 'HEAD' || /^HTTP\/1\.\d (204|304)\b/.test(head)) return true;
-      // Its last coding is the one that counts.
-      const coding = head.match(/\r\ntransfer-encoding:[^\r\n]*/gi)?.at(-1);
-      chunked = /[:,][ \t]*chunked *$/i.test(coding ?? '');
-      const length = /\r\ncontent-length:[ \t]*(\d+)[ \t]*\r\n/i.exec(head)?.[1];
-      due = chunked ? 0 : Number(length ?? Number.POSITIVE_INFINITY);
-    }
-    for (;;) {
-      const here = Math.min(due, text.length);
-      due -= here;
-      text = text.slice(here);
-      if (!chunked || due > 0) return due === 0;
-      const size = /^([0-9a-f]+)[^\r\n]*\r\n/i.exec(text);
-      if (!size) return false;
-      const length = Number.parseInt(size[1] as string, 16);
-      // The last one: kept with its trailers until they are whole.
-      if (length === 0) return /^[^\r\n]+\r\n(?:[^\r\n]+\r\n)*\r\n/.test(text);
-      due = length + 2;
-      text = text.slice(size[0].length);
-    }
-  };
-}
-
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
 export function framedReply(chunks: Uint8Array[]): Response {
-  const written = unpooledConcat(chunks);
+  const all = unpooledConcat(chunks);
+  if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
   // One character per byte: the body stays bytes.
-  const text = written.toString('latin1').replace(INTERIM, '');
-  if (!text) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
-  const all = written.subarray(written.byteLength - text.length);
+  const text = all.toString('latin1');
   const sep = text.indexOf('\r\n\r\n');
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
   const lines = text.slice(0, sep).split('\r\n');

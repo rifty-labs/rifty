@@ -32,15 +32,7 @@ export const DECLARED: readonly Declared[] = [
   {
     why: "a net.Server's raw reply is sent when its socket ends (backlog net/net-framed-reply-framing)",
     applies: (cell, _node, rifty) =>
-      cell.server === 'net' && cell.answer === 'part-open' && received(rifty) === '',
-  },
-  {
-    why: 'a chunked raw reply keeps its chunk framing (backlog net/net-framed-reply-framing)',
-    applies: (cell, node, rifty) =>
-      cell.server === 'net' &&
-      cell.answer === 'chunked-open' &&
-      node.startsWith('200 data end 5') &&
-      rifty.startsWith('200 data end 15'),
+      cell.server === 'net' && cell.answer.endsWith('-open') && received(rifty) === '',
   },
   {
     why: 'Node resets a client that still sends to a closed connection, before its answer or after',

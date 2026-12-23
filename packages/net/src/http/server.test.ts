@@ -907,64 +907,31 @@ describe('a Content-Length reached without end()', () => {
   });
 });
 
-describe('a raw reply of net.Server', () => {
-  const reply = async (head: string, writes: string[], end: boolean): Promise<string> => {
-    const server = net.createServer((socket) => {
-      socket.once('data', async () => {
-        for (const bytes of [`HTTP/1.1 ${head}\r\n\r\n${writes[0]}`, ...writes.slice(1)]) {
-          socket.write(bytes);
-          await new Promise((resolve) => setTimeout(resolve, 5));
-        }
-        if (end) socket.end();
-      });
+it.each([
+  ['Content-Length', '200 OK\r\nContent-Length: 13', ['abc\r\n0\r\n\r\n', 'xyz']],
+  ['no framing', '200 OK', ['abc\r\n0\r\n\r\n', 'xyz']],
+  [
+    'a chunk',
+    '200 OK\r\nTransfer-Encoding: chunked',
+    ['d\r\nabc\r\n0\r\n\r\n', 'xyz\r\n0\r\n\r\n'],
+  ],
+  ['another coding', '200 OK\r\nTransfer-Encoding: foo:chunked', ['0\r\n\r\n', 'tail']],
+])('a raw reply of net.Server is whole by its end alone: %s', async (_name, head, writes) => {
+  const server = net.createServer((socket) => {
+    socket.once('data', async () => {
+      socket.write(`HTTP/1.1 ${head}\r\n\r\n`);
+      for (const bytes of writes) {
+        socket.write(bytes);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      socket.end();
     });
-    server.listen(0);
-    const { port } = server.address() as { port: number };
-    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
-    await new Promise((resolve) => server.close(resolve));
-    return response.text();
-  };
-  const chunked = '200 OK\r\nTransfer-Encoding: chunked';
-
-  // It never ends its socket.
-  it.each([
-    ['Content-Length:\t5', '200 OK\r\nContent-Length:\t5', 'whole'],
-    ['Content-Length: 5 and spaces', '200 OK\r\nContent-Length: 5  ', 'whole'],
-    ['chunks', chunked, '5\r\nwhole\r\n0\r\n\r\n'],
-    ['chunks with an extension', chunked, '5;a=b\r\nwhole\r\n0;a=b\r\n\r\n'],
-    ['chunks with trailers', chunked, '5\r\nwhole\r\n0\r\nX-Info: hi\r\n\r\n'],
-    [
-      'the last of two codings',
-      '200 OK\r\nTransfer-Encoding: x, chunked',
-      '5\r\nwhole\r\n0\r\n\r\n',
-    ],
-    [
-      'after interim replies',
-      '100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5',
-      'whole',
-    ],
-    ['204', '204 No Content', ''],
-  ])('is whole by its head: %s', async (_name, head, body) => {
-    expect(await reply(head, [body], false)).toBe(body);
-    // In any parts.
-    if (body) expect(await reply(head, [...body], false)).toBe(body);
   });
-
-  // Its first write ends as chunks do.
-  it.each([
-    ['Content-Length', '200 OK\r\nContent-Length: 13', ['abc\r\n0\r\n\r\n', 'xyz']],
-    ['no framing', '200 OK', ['abc\r\n0\r\n\r\n', 'xyz']],
-    ['a chunk', chunked, ['d\r\nabc\r\n0\r\n\r\n', 'xyz\r\n0\r\n\r\n']],
-    ['another coding', '200 OK\r\nTransfer-Encoding: x-chunked', ['0\r\n\r\n', 'tail']],
-    [
-      'a coding after it',
-      '200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: x',
-      ['0\r\n\r\n', 'tail'],
-    ],
-    ['its parameter', '200 OK\r\nTransfer-Encoding: x; mode=chunked', ['0\r\n\r\n', 'tail']],
-  ])('is not cut inside its body: %s', async (_name, head, writes) => {
-    expect(await reply(head, writes, true)).toBe(writes.join(''));
-  });
+  server.listen(0);
+  const { port } = server.address() as { port: number };
+  const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+  expect(await response.text()).toBe(writes.join(''));
+  await new Promise((resolve) => server.close(resolve));
 });
 
 it.each(['Content-Length: 2', 'Transfer-Encoding: x'])(
@@ -984,29 +951,22 @@ it.each(['Content-Length: 2', 'Transfer-Encoding: x'])(
   },
 );
 
-it('a raw server that replied by write() still hears the rest of the upload', async () => {
-  let read = 0;
+it('a raw server hears an upload as it arrives', async () => {
+  let read = '';
   const server = net.createServer((socket) => {
-    socket.once('data', () => socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'));
     socket.on('data', (chunk) => {
-      read += (chunk as Uint8Array).byteLength;
+      read += String(chunk);
+      if (read.endsWith('last')) socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok');
     });
   });
   server.listen(0);
   const { port } = server.address() as { port: number };
   const req = httpDefault.request({ port, host: '127.0.0.1', method: 'POST', agent: false });
-  const answered = new Promise<number>((resolve) => {
-    req.on('response', (message) => {
-      const res = message as IncomingMessageFromFetch;
-      res.resume();
-      resolve(res.statusCode);
-    });
-  });
-  req.write('x'.repeat(1_000));
-  expect(await answered).toBe(200);
-  const before = read;
-  req.end('y'.repeat(4_000));
-  await vi.waitFor(() => expect(read - before).toBeGreaterThanOrEqual(4_000));
+  const answered = new Promise((resolve) => req.on('response', resolve));
+  req.write('first');
+  await vi.waitFor(() => expect(read).toMatch(/first$/));
+  req.end('last');
+  ((await answered) as IncomingMessageFromFetch).resume();
   await new Promise((resolve) => server.close(resolve));
 });
 
@@ -1036,6 +996,28 @@ it.each([
   await new Promise((resolve) => server.close(resolve));
   await vi.waitFor(() => expect(events).toEqual(heard));
 });
+
+it.each(['part', ''])(
+  'an upload whole by its Content-Length ends for the server before end(): "%s"',
+  async (body) => {
+    const ended = vi.fn();
+    const server = createServer((req, res) => {
+      req.on('end', () => ended(req.complete)).resume();
+      res.end('ok');
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    const headers = { 'Content-Length': body.length };
+    const options = { port, host: '127.0.0.1', method: 'POST', agent: false as const, headers };
+    const req = httpDefault.request(options);
+    req.on('response', (res) => {
+      (res as IncomingMessageFromFetch).on('end', () => req.end()).resume();
+    });
+    if (body) req.write(body);
+    else req.flushHeaders();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith(true));
+    await new Promise((resolve) => server.close(resolve));
+  },
+);
 
 it.each([200, 404])(
   'HEAD %i without a length: its client leaves a pooled connection',

@@ -5,7 +5,7 @@ title: "`process.exit()` right after `server.close()` loses a reply already give
 created: 2026-12-23
 why: the usual graceful shutdown, `process.on('SIGTERM', () => server.close(() => process.exit(0)))`, drops the request it was meant to finish
 user_story: As a developer stopping a server that still answers, I want its last reply to arrive as in Node, but today the client of another process never hears it
-sources: ["PR #1027 review, 2026-12-23: Chromium, COI Workbench"]
+sources: ["PR #1027 review, 2026-12-23: Chromium, COI Workbench", "PR #1046 review, 2026-12-23"]
 code: [packages/net/src/cross-realm/preview-port.ts, packages/net/src/cross-realm/answer-until-drained.ts]
 ---
 
@@ -25,6 +25,9 @@ BroadcastChannel, gets no answer and no error.
 
 Not traced which step the exit cuts (the bridge's posting of the frames is the guess). In Node the
 bytes are in the kernel by then and outlive the process.
+
+A raw server is the same: `socket.end(reply, () => process.exit())`, or on `'finish'` or `'close'`. Node's
+client in another process gets the reply, rifty's nothing, as on main before PR #1027.
 
 ## Next
 

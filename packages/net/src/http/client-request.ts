@@ -208,6 +208,7 @@ export class ClientRequest extends EventEmitter {
   #body: ReadableStream<Uint8Array> | null = null;
   #bodyController: ReadableStreamDefaultController<Uint8Array> | null = null;
   #bodyClosed = false;
+  #given = 0;
   #needDrain = false;
   #upgrade: Extract<TransportResult, { upgrade: unknown }>['upgrade'] | null = null;
 
@@ -289,7 +290,7 @@ export class ClientRequest extends EventEmitter {
       );
     }
     const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
-    socket.onWritableEnd(() => this.#failBody());
+    socket.onWritableEnd(() => (this.#whole() ? this.#closeBody() : this.#failBody()));
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     this.#minted = socket;
     this.#tls = tls;
@@ -678,6 +679,7 @@ export class ClientRequest extends EventEmitter {
     const ctrl = this.#bodyController;
     if (ctrl === null || this.#bodyClosed) return false;
     if (buf.byteLength > 0) {
+      this.#given += buf.byteLength;
       this.socket?.activity();
       ctrl.enqueue(buf);
     }
@@ -687,6 +689,11 @@ export class ClientRequest extends EventEmitter {
       return false;
     }
     return true;
+  }
+
+  /** The body has all its `Content-Length` says; without one only `end()` ends it. */
+  #whole(): boolean {
+    return this.#given >= Number(this.#wire?.find(([n]) => /^content-length$/i.test(n))?.[1]);
   }
 
   #closeBody(): void {

@@ -107,6 +107,9 @@ export function holdLoop(): () => void {
   };
 }
 
+/** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
+export const bridgeHold = new WeakMap<Request, () => void>();
+
 /** A listening server holds its process's event loop, unless the program called `unref()` on it. */
 export function portsHoldLoop(): boolean {
   if (holds > 0) return true;

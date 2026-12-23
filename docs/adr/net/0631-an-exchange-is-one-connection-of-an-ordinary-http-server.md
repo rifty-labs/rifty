@@ -28,7 +28,8 @@ any option. The port registry has requests, not TCP connections.
    Node's gets (`http/server-close-matrix`). Its error is
    `'clientError'`. Raw bytes written before a response starts are the reply (that handler's documented use); after
    it, a raw write throws, except in a `'clientError'` handler, where it breaks the reply and the connection closes.
-   `net.Server` and upgraded sockets go through the same `openConnection` and `emitConnection`.
+   `net.Server` and upgraded sockets go through the same `openConnection` and `emitConnection`. A raw reply is whole when
+   its socket ends, nothing else tells, so `close()` of a `net.Server` waits for none (as before this ADR).
 3. Options are validated as Node's. Delivered: message classes, `requestTimeout`, `highWaterMark`, `uniqueHeaders`,
    `rejectNonStandardBodyWrites`. Kept and readable, no effect, because the transport owns the matter: keep-alive,
    head parsing and TCP settings. Refused: `optimizeEmptyRequests`, `shouldUpgradeCallback`, `pauseOnConnect`,
