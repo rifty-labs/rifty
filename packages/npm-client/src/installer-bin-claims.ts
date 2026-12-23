@@ -1,18 +1,12 @@
-/**
- * Install bin-claim + link-target assembly (extracted from installer.ts,
- * move-only): the pre-mutation link-target set, current/prior bin-claim
- * sources, and the ADR-0343 companion demand upgrade. A dedicated module —
- * `linker.ts` names the family but is 604 gate-lines at the pin's base, so
- * absorbing this group would breach the 800-line threshold.
- */
+/** What an install will link, decided before it writes: package targets and launcher owners. */
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
+import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';
+import { lockfilePathBareName } from './installer-lockfile-reader.ts';
 import type { PinnedPackage } from './installer-walk.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
-import { registryAcquisitionInstallPath } from './internal/shadow/planner.ts';
 import { pinnedShadowSubstitutions } from './internal/shadow/substitution.ts';
 import type {
   Lockfile,
@@ -20,8 +14,12 @@ import type {
   PackageBinSource,
   PreparedInstallPackage,
 } from './linker.ts';
-import { normalizePackageBinSource, normalizePackageBinSources } from './linker.ts';
-import { companionRequestsFor } from './shadow-shims.ts';
+import {
+  groupPackageBinClaims,
+  normalizePackageBinSource,
+  packageBinPath,
+  packageBinShim,
+} from './linker.ts';
 
 /** Compute and contain the complete tarball target set before link mutates. */
 export function packageLinkTargets(
@@ -85,109 +83,89 @@ export function installPackageBinSources(
   return sources;
 }
 
-export function lockfilePackageBinSources(
-  lockfile: Lockfile | null,
-  shadowPlan: ShadowSubstitutionPlan | null,
-  companionOnlyInstallPaths: ReadonlySet<string>,
-  currentSources: readonly PackageBinSource[],
-  currentPackages: readonly PreparedInstallPackage<PinnedPackage>[],
-): readonly PackageBinSource[] {
-  if (!lockfile) return [];
-  const excluded = new Set(companionOnlyInstallPaths);
-  for (const substitution of shadowPlan?.substitutions ?? []) {
-    if (substitution.acquisition.kind === 'registry') {
-      excluded.add(registryAcquisitionInstallPath(substitution));
+/** The launchers an install writes, and the prior lock's launchers no installed package claims now. */
+export interface SettledPackageBins {
+  readonly links: readonly PackageBinClaim[];
+  readonly removed: readonly string[];
+}
+
+/**
+ * npm 11's owner of a command that several packages claim (ADR-0633): a package this install adds or
+ * changes takes the launcher, an unchanged tree keeps its holder, ties go by path order.
+ * Reads the tree, so it runs before the install writes to it.
+ */
+export async function settlePackageBins(
+  vfs: Vfs,
+  root: string,
+  sources: readonly PackageBinSource[],
+  prior: Lockfile | null,
+  next: Lockfile,
+): Promise<SettledPackageBins> {
+  const isUnchanged = async (claim: PackageBinClaim): Promise<boolean> => {
+    const path = `${claim.nodeModulesDir}/${claim.owner}`;
+    const before = prior?.packages[path];
+    const after = next.packages[path];
+    // The lock alone may describe another checkout; the directory alone may be a removed package's.
+    const isLocked =
+      prior === null ||
+      (before?.version === after?.version && before?.integrity === after?.integrity);
+    return isLocked && (await installedVersion(vfs, joinPath(root, path))) === after?.version;
+  };
+  const links: PackageBinClaim[] = [];
+  const claimed = new Set<string>();
+  for (const group of groupPackageBinClaims(sources)) {
+    const launcher = packageBinPath(group[0]);
+    claimed.add(launcher);
+    let owner = group[0];
+    if (group.length > 1) {
+      const unchanged = await Promise.all(group.map(isUnchanged));
+      const held = await textIfExists(vfs, joinPath(root, launcher));
+      const targets = await Promise.all(
+        group.map((claim) =>
+          textIfExists(vfs, joinPath(root, claim.nodeModulesDir, claim.owner, claim.target)),
+        ),
+      );
+      owner =
+        group.find((_, index) => !unchanged[index]) ??
+        // Real npm leaves a link, which reads as the holder's own file.
+        group.find((claim, i) => held === packageBinShim(claim) || held === targets[i]) ??
+        owner;
     }
+    links.push(owner);
   }
-  const upgradedCompanionClaims = companionDemandUpgradePriorClaims(
-    lockfile,
-    currentSources,
-    currentPackages,
-    companionOnlyInstallPaths,
-  );
-  const sources: PackageBinSource[] = [];
-  for (const [installPath, entry] of Object.entries(lockfile.packages)) {
-    if (installPath === '' || entry.bin === undefined || excluded.has(installPath)) continue;
+  const removed = lockfilePackageBins(prior)
+    .map(packageBinPath)
+    .filter((path) => !claimed.has(path));
+  return { links, removed: [...new Set(removed)] };
+}
+
+async function textIfExists(vfs: Vfs, path: string): Promise<string | null> {
+  return (await vfs.exists(path)) ? await vfs.readFileText(path) : null;
+}
+
+async function installedVersion(vfs: Vfs, packageRoot: string): Promise<unknown> {
+  const text = await textIfExists(vfs, joinPath(packageRoot, 'package.json'));
+  if (text === null) return null;
+  try {
+    return (JSON.parse(text) as { version?: unknown } | null)?.version;
+  } catch {
+    // Torn by an interrupted install: not the package this install leaves.
+    return null;
+  }
+}
+
+function lockfilePackageBins(lockfile: Lockfile | null): readonly PackageBinClaim[] {
+  return Object.entries(lockfile?.packages ?? {}).flatMap(([installPath, { bin }]) => {
+    // Workspace folders are not under node_modules; a path that escapes it is not npm's.
+    const isInstalled =
+      installPath.startsWith('node_modules/') && normalizePath(installPath) === installPath;
+    if (!isInstalled || bin === undefined) return [];
     const name = lockfilePathBareName(installPath);
-    const source: PackageBinSource = {
-      package: { name, bin: entry.bin },
+    return normalizePackageBinSource({
+      package: { name, bin },
       nodeModulesDir: packageNodeModulesDir(installPath, name),
-    };
-    for (const claim of normalizePackageBinSource(source)) {
-      if (upgradedCompanionClaims.has(packageBinClaimKey(claim))) continue;
-      sources.push({
-        package: { name: claim.owner, bin: { [claim.command]: claim.target } },
-        nodeModulesDir: claim.nodeModulesDir,
-      });
-    }
-  }
-  return sources;
-}
-
-/** ADR-0343: raw lock metadata retains inactive companion bins. A current
- * ordinary edge upgrades that exact companion claim, not a reify owner change. */
-function companionDemandUpgradePriorClaims(
-  lockfile: Lockfile,
-  currentSources: readonly PackageBinSource[],
-  currentPackages: readonly PreparedInstallPackage<PinnedPackage>[],
-  companionOnlyInstallPaths: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const currentClaims = new Set(normalizePackageBinSources(currentSources).map(packageBinClaimKey));
-  const currentByPath = new Map(
-    currentPackages.map((prepared) => [prepared.relativePath, prepared.package]),
-  );
-  const excluded = new Set<string>();
-  for (const [triggerPath, triggerEntry] of Object.entries(lockfile.packages)) {
-    if (triggerPath === '' || triggerEntry.bin === undefined || currentByPath.has(triggerPath)) {
-      continue;
-    }
-    const triggerName = lockfilePathBareName(triggerPath);
-    const triggerSource: PackageBinSource = {
-      package: { name: triggerName, bin: triggerEntry.bin },
-      nodeModulesDir: packageNodeModulesDir(triggerPath, triggerName),
-    };
-    const triggerClaims = normalizePackageBinSource(triggerSource);
-    for (const [companionName, companionVersion] of Object.entries(
-      companionRequestsFor(triggerName, triggerEntry.version),
-    )) {
-      const companion = pinnedEntryForParent(lockfile, companionName, triggerPath);
-      if (
-        !companion ||
-        companion.entry.version !== companionVersion ||
-        companion.entry.bin === undefined ||
-        companionOnlyInstallPaths.has(companion.installPath)
-      ) {
-        continue;
-      }
-      const currentCompanion = currentByPath.get(companion.installPath);
-      if (
-        currentCompanion?.name !== companionName ||
-        currentCompanion.version !== companionVersion
-      ) {
-        continue;
-      }
-      const companionSource: PackageBinSource = {
-        package: { name: companionName, bin: companion.entry.bin },
-        nodeModulesDir: packageNodeModulesDir(companion.installPath, companionName),
-      };
-      for (const companionClaim of normalizePackageBinSource(companionSource)) {
-        if (!currentClaims.has(packageBinClaimKey(companionClaim))) continue;
-        for (const triggerClaim of triggerClaims) {
-          if (
-            triggerClaim.nodeModulesDir === companionClaim.nodeModulesDir &&
-            triggerClaim.command === companionClaim.command
-          ) {
-            excluded.add(packageBinClaimKey(triggerClaim));
-          }
-        }
-      }
-    }
-  }
-  return excluded;
-}
-
-function packageBinClaimKey(claim: PackageBinClaim): string {
-  return `${claim.nodeModulesDir}\0${claim.command}\0${claim.owner}`;
+    });
+  });
 }
 
 function packageNodeModulesDir(installPath: string, packageName: string): string {

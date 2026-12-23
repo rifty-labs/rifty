@@ -1,3 +1,4 @@
+import { link } from '@riftydev/npm-client';
 import { syncMirror } from '@riftydev/vfs';
 import { resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
@@ -147,5 +148,30 @@ describe('SyncMirrorVfs.openReadable by range (ADR-0576)', () => {
     await expect(new SyncMirrorVfs().openReadable('/missing.bin')).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+});
+
+describe('npm-client over a tree real npm wrote', () => {
+  it('replaces the link in .bin and leaves the file it named', async () => {
+    resetSyncMirror();
+    const fs = syncMirror();
+    const text = (path: string) => new TextDecoder().decode(fs.readFileBytesSync(path));
+    fs.mkdirSync('/p/node_modules/.bin', { recursive: true });
+    fs.mkdirSync('/p/node_modules/old', { recursive: true });
+    fs.writeFileSync('/p/node_modules/old/cli.js', new TextEncoder().encode('old'));
+    fs.symlinkSync('../old/cli.js', '/p/node_modules/.bin/x');
+    const files = { 'cli.js': new TextEncoder().encode('new') };
+    await link(new SyncMirrorVfs(), '/p', [
+      {
+        name: 'new',
+        version: '1.0.0',
+        installPath: 'node_modules/new',
+        dependencies: {},
+        bin: { x: 'cli.js' },
+        files,
+      },
+    ]);
+    expect(text('/p/node_modules/old/cli.js')).toBe('old');
+    expect(text('/p/node_modules/.bin/x')).toContain('../new/cli.js');
   });
 });
