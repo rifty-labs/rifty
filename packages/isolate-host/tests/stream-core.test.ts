@@ -85,7 +85,8 @@ const row = (owner: string, name: string, node: string, rifty: string): Pin => (
 
 const at = (o: { exit: string; stderr: string; stdout: string }): Observation => ({
   exit: o.exit,
-  stderr: stderrWithoutFrames(o.stderr),
+  // The report's last line, whose version the pins leave out.
+  stderr: stderrWithoutFrames(o.stderr).replace(/^Node\.js v\d+\.\d+\.\d+$/m, 'Node.js <version>'),
   stdout: o.stdout.split('\n'),
   files: [],
 });
