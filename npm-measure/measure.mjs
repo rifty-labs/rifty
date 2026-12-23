@@ -91,12 +91,13 @@ const TIMERS = `node -e "const fs=require('fs'),d=process.env.HOME+'/.npm/_logs/
 async function guest(side, name) {
   const p = projects[name];
   const port = side === 'ours' ? 5863 : 5864;
+  let page;
   const b = await chromium.launch({
     headless: true,
     args: PROF ? ['--remote-debugging-port=9377'] : [],
   });
   try {
-    const page = await (await b.newContext()).newPage();
+    page = await (await b.newContext()).newPage();
     await page.goto(`http://localhost:${port}/?preset=cli-report`);
     await page.waitForFunction(
       () =>
@@ -107,10 +108,26 @@ async function guest(side, name) {
     );
     await page.getByRole('button', { name: 'New terminal' }).click();
     const slot = page.locator('.rf-terminal-slot[data-active="true"]');
+    const prompt = () =>
+      page.waitForFunction(
+        () =>
+          />\s*$/.test(
+            (
+              document
+                .querySelector(
+                  '.rf-terminal-slot[data-active="true"] [data-testid="terminal-buffer"]',
+                )
+                ?.getAttribute('data-terminal-buffer') ?? ''
+            ).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ''),
+          ),
+        undefined,
+        { timeout: 120_000 },
+      );
     await page.waitForTimeout(4000);
     let n = 0;
     const run = async (line, timeout = 600_000) => {
       const tag = `E${++n}x`;
+      await prompt();
       await slot.locator('[data-testid="terminal"]').click();
       await slot.locator('textarea').first().focus();
       await page.keyboard.insertText(`${line}; echo ${tag}$?E`);
@@ -132,7 +149,7 @@ async function guest(side, name) {
       );
       return { ms: performance.now() - t, ...(await h.jsonValue()) };
     };
-    await run(`mkdir w && cd w && echo '${JSON.stringify(p.pkg)}' > package.json`, 30_000);
+    await run(`mkdir w && cd w && echo '${JSON.stringify(p.pkg)}' > package.json`, 120_000);
     const v = await run(side === 'ours' ? 'node --version' : 'npm --version', 60_000);
     note({
       side,
@@ -164,7 +181,19 @@ async function guest(side, name) {
       });
     }
   } catch (e) {
-    note({ side, name, step: 'ERR', tail: String(e).slice(0, 600) });
+    const screen = await page
+      ?.evaluate(() =>
+        [...document.querySelectorAll('.rf-terminal-slot')].map((x) => [
+          x.dataset.active,
+          x
+            .querySelector('[data-testid="terminal-buffer"]')
+            ?.getAttribute('data-terminal-buffer')
+            ?.slice(-500),
+        ]),
+      )
+      .catch(String);
+    await page?.screenshot({ path: `${W}/profile/${side}-${name}-error.png` }).catch(() => {});
+    note({ side, name, step: 'ERR', tail: String(e).slice(0, 600), screen });
   } finally {
     await b.close();
   }

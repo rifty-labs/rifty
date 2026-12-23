@@ -1,4 +1,5 @@
 set -u
+mkdir -p profile
 W=$PWD; M=$W/npm-measure; T=$(mktemp -d); export W TMPDIR=$T OUT=$T/out.jsonl
 tar -xzf tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz -C $T; export NPM_JS=$T/package/bin/npm-cli.js
 cp -r apps/playground/dist $T/dist-original
