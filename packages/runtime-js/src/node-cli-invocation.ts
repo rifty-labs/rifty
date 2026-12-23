@@ -33,10 +33,10 @@ export type NodeInvocation =
       readonly execArgv?: readonly string[];
     };
 
-/** What Node writes to stdout for it. */
+/** What Node writes to stdout for it; V8's list without its first line, the processor's features. */
 export async function nodeInfoText(kind: 'version' | 'v8Options'): Promise<string> {
   if (kind === 'version') return `${NODE_PROCESS_IDENTITY.version}\n`;
-  return (await import('./node-cli-info/text.ts')).v8OptionsText;
+  return (await import('./node-cli-info/generated/v8-options.js')).default;
 }
 
 /** Why a launcher refuses a `fromStdin` program on a terminal. */
