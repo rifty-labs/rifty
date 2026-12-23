@@ -44,13 +44,14 @@ A publisher that wraps the store as an `FsSync` and publishes each mutation befo
 
 Contents (`readFile*`) and every mutation stay on RPC; no waiting on the writer; nothing persisted across reloads.
 
-### Trust model (wiring, 2a)
+### Wiring and trust model (#1004)
 
-- Owner: publisher held by the owner; buffer handed to `inheritVfsMirror` (kernel internal entry) at owner start, before any guest code.
-- Kernel: `inheritVfsMirror(buffer | null)` — first call per realm wins, no getter; the buffer leaves a realm only inside a spawn spec, like `syncRing`.
-- Guest realm: pre-entry hook takes it from the spec, locks the setter, keeps it module-local; Node entry, `worker_threads` and the dev-server child wrap the relay with `mirrorReads`; the reader keeps its views in `#private` fields. No property path from `globalThis`/`fs`/`process`.
+- Covered root: the npm image only — `<guestPrivateRoot>/usr/local/lib/node_modules/npm`, a guest's `/usr/local/lib/node_modules/npm`. One publisher over the image store (`owner-npm-image.ts`), `cover` once when the image mounts (a project's first shell line), after the fetch has built the image store completely; `uncover` at project close. Nothing writes the image store between `cover` and `uncover` (a snapshot, Decision 5): its only holder is the mount, which refuses writes (`EROFS`/`EXDEV`). Inventory: a writer added there is not seen by the publisher. Before the mount, after a close, after a failed/aborted fetch: off, the owner answers. The overlay's merged parents and `bin/npm[x]` stay the owner's. Project and home stores: next PR.
+- Owner: one `mirrorBuffer()` at start when an npm image is configured and `mirrorSupported()`, else none (main's path); handed to `inheritVfsMirrors` (kernel internal entry) before any guest code; the only object handed out.
+- Kernel: `inheritVfsMirrors(buffers)` — first call per realm wins, list copied and frozen, no getter; buffers leave a realm only inside a spawn spec (`vfsMirrors`), like `syncRing`.
+- Guest realm: pre-entry hook takes the list from the spec, passes it on to the realm's spawns (every child: `child_process`, `npm run` scripts, `worker_threads`), keeps it module-local; the Node entry — every realm whose guest view reaches the image root — wraps the relay with `mirrorReads` per buffer (the dev-server child's view has no `/usr/local` mount: no wrapper); the reader keeps its views in `#private` fields. No property path from `globalThis`/`fs`/`process`.
 - Guest **can** read through the mirror what it may read over RPC anyway; **cannot**, as an ordinary program, obtain the buffer, write metadata others read, or mutate without the owner.
-- Declared (guest-replaced intrinsics, same bar as `syncRing`): replacing `Worker.prototype.postMessage` before a spawn sees the spec, buffer included, and could write fake metadata other Workers of this project read. Contents and mutations stay owner-checked.
+- Declared (guest-replaced intrinsics, same bar as `syncRing`; `runtime-js/post-guest-paths-use-replaceable-intrinsics`): replacing `Worker.prototype.postMessage` before a spawn sees the spec, buffer included, and could write fake metadata other Workers of this project read; the reader's live `Atomics.load`/typed-array/`apply` reads change the guest's own answers. Contents and mutations stay owner-checked.
 
 ## Consequences
 
