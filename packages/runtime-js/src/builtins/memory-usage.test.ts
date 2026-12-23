@@ -22,12 +22,16 @@ afterEach(() => installEngineMemoryUsage(null));
 describe('process.memoryUsage without a reading', () => {
   it('names the call, the reason and the way out; bound and kernel-seeded forms too', () => {
     const memoryUsage = guest();
-    for (const call of [memoryUsage, memoryUsage.bind({}), new NodeProcess().memoryUsage]) {
+    for (const [call, feature] of [
+      [memoryUsage, 'process.memoryUsage'],
+      [memoryUsage.bind({}), 'process.memoryUsage'],
+      [new NodeProcess().memoryUsage, 'process.memoryUsage'],
+      [memoryUsage.rss, 'process.memoryUsage.rss'],
+    ] as const) {
       const error = gap(call);
-      expect(error.feature).toBe('process.memoryUsage');
+      expect(error.feature).toBe(feature);
       expect(error.message).toMatch(/cross-origin isolated page.*COOP and COEP/);
     }
-    expect(gap(() => memoryUsage.rss()).feature).toBe('process.memoryUsage.rss');
   });
 
   it('a host that reads none of its guest memory says so', () => {
