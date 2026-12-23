@@ -83,6 +83,12 @@ export const SW_PREVIEW_READY = 'rifty:preview:ready';
 export const SW_PREVIEW_GOODBYE = 'rifty:preview:goodbye';
 export const SW_PREVIEW_REQUEST = 'rifty:preview:request';
 
+/**
+ * An uncontrolled page asks the active worker to claim it: `activate` claimed before the page
+ * existed (hard reload; unregister then register while another client lives).
+ */
+export const SW_CLAIM = 'rifty:sw:claim';
+
 /** Discriminator constant for the SW→client request frame. */
 export type SwPreviewRequestType = typeof SW_PREVIEW_REQUEST;
 

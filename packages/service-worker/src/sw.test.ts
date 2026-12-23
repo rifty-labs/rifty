@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from './protocol.ts';
+import { SW_CLAIM, SW_FRAME_VERSION, SW_PING, SW_PONG, SW_ROUTING_VERSION } from './protocol.ts';
 
 type ScopeListener = (event: ExtendableMessageEvent) => void;
 
@@ -76,5 +76,23 @@ describe('service-worker control ping', () => {
       from: 'service-worker',
       previewPrefix: '/preview/',
     });
+  });
+});
+
+describe('service-worker claim', () => {
+  it('claims its clients when an uncontrolled page asks, and only then', async () => {
+    const messageListeners = await loadMessageListeners();
+    const { clients } = globalThis.self as unknown as { clients: { claim: () => Promise<void> } };
+    const waitUntil = vi.fn();
+    const send = (data: unknown): void => {
+      for (const listener of messageListeners)
+        listener({ data, ports: [], waitUntil } as unknown as ExtendableMessageEvent);
+    };
+    send(null);
+    send({ type: 'other' });
+    expect(clients.claim).not.toHaveBeenCalled();
+    send({ type: SW_CLAIM });
+    expect(clients.claim).toHaveBeenCalledTimes(1);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 });

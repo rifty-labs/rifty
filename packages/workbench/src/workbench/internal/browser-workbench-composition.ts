@@ -1,3 +1,4 @@
+import { SW_CLAIM } from '@riftydev/service-worker';
 import { type OpenWorkbenchDependencies, createOpenWorkbench } from '../open-workbench.ts';
 import { createBrowserWorkbenchOwnerPort } from '../workbench-browser-owner.ts';
 import type { WorkbenchOwnerPort } from '../workbench-owner-port.ts';
@@ -34,7 +35,9 @@ export function createBrowserOpenWorkbench(options: BrowserWorkbenchCompositionO
     },
     serviceWorker: {
       register: async (url, registrationOptions) => {
-        await globalThis.navigator.serviceWorker.register(url, registrationOptions);
+        const { serviceWorker } = globalThis.navigator;
+        const { active } = await serviceWorker.register(url, registrationOptions);
+        if (serviceWorker.controller === null) active?.postMessage({ type: SW_CLAIM });
       },
       get controller() {
         return globalThis.navigator.serviceWorker.controller;

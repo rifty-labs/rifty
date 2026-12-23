@@ -9,6 +9,7 @@
 import { createControlPingHandler } from './control-ping.ts';
 import { installPreviewInterceptor } from './preview-bridge.ts';
 import { previewPrefixFromServiceWorkerUrl } from './preview-configuration.ts';
+import { SW_CLAIM } from './protocol.ts';
 import { installSyncFsInterceptor } from './sync-fs-bridge.ts';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -23,6 +24,9 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
 });
 
 self.addEventListener('message', createControlPingHandler(undefined, previewPrefix));
+self.addEventListener('message', (event: ExtendableMessageEvent) => {
+  if (event.data?.type === SW_CLAIM) event.waitUntil(self.clients.claim());
+});
 
 installPreviewInterceptor(self, previewPrefix);
 installSyncFsInterceptor(self);
