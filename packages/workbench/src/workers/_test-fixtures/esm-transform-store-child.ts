@@ -6,7 +6,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { SabRing, SyncRpcClient } from '@riftydev/kernel';
 import { createEsmTransformStoreClient, createModuleLoader } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { createGuestLayout, guestCanWrite } from './guest-layout.ts';
+import { createGuestLayout, guestCanWrite } from '../guest-layout.ts';
 
 export interface StoreChildData {
   readonly sab?: SharedArrayBuffer;

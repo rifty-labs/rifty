@@ -43,10 +43,29 @@ export interface EsmTransformStoreClientOptions {
  */
 const CODE_ID = import.meta.url;
 const reflectApply = Reflect.apply;
-const stringIsWellFormed = (String.prototype as { isWellFormed?: () => boolean }).isWellFormed;
+const bytesIndexOf = Uint8Array.prototype.indexOf;
+const regExpTest = RegExp.prototype.test;
+/** A lone surrogate (ES2018 `u` mode reads a pair as one code point). */
+const LONE_SURROGATE = /\p{Cs}/u;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const Uint8ArrayCtor = Uint8Array;
+
+/**
+ * UTF-8 of `source` (`bytes`) is its alone: no lone surrogate, which encodes as U+FFFD (EF BF BD).
+ * The pattern runs only when the bytes hold a U+FFFD.
+ */
+function wellFormed(source: string, bytes: Uint8Array): boolean {
+  for (
+    let i = reflectApply(bytesIndexOf, bytes, [0xef]) as number;
+    i !== -1;
+    i = reflectApply(bytesIndexOf, bytes, [0xef, i + 1]) as number
+  ) {
+    if (bytes[i + 1] === 0xbf && bytes[i + 2] === 0xbd)
+      return !reflectApply(regExpTest, LONE_SURROGATE, [source]);
+  }
+  return true;
+}
 
 function hex(bytes: Uint8Array): string {
   let out = '';
@@ -86,7 +105,7 @@ export function createEsmTransformStoreClient(
 ): EsmTransformStore {
   const { call, callBinary, admits } = options;
   const codeId = options.codeId ?? CODE_ID;
-  let on = typeof stringIsWellFormed === 'function';
+  let on = true;
   // The key of the last source asked: a miss's put follows its get for the same string.
   let last: { readonly source: string; readonly key: string } | undefined;
 
@@ -94,9 +113,10 @@ export function createEsmTransformStoreClient(
     // `admits` first, every time: the last source's key is the bytes', never the path's.
     if (!on || source.length < ESM_STORE_MIN_SOURCE || !admits(id)) return undefined;
     if (last?.source === source) return `${tla ? 1 : 0}${last.key}`;
-    if (!reflectApply(stringIsWellFormed as () => boolean, source, [])) return undefined;
+    const bytes = encoder.encode(source);
+    if (!wellFormed(source, bytes)) return undefined;
     const hash = new Sha512(64);
-    hash.update(encoder.encode(source));
+    hash.update(bytes);
     const key = `\n${source.length}\n${hex(hash.digest())}\n${codeId}`;
     last = { source, key };
     return `${tla ? 1 : 0}${key}`;
