@@ -1851,6 +1851,8 @@ describe('Worker terminal drain fault matrix', () => {
       close: nativeClose,
     };
     installWorkerPeerCloseAttestation(target, subject.init.spec);
+    // The realm's programs run without it (ADR-0634).
+    Reflect.set(target, 'postMessage', undefined);
 
     expect(() => target.close()).not.toThrow();
 

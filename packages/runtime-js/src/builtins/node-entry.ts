@@ -252,9 +252,10 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
-  hideBrowserGlobals();
   refreshRuntimeJsProcessBuiltin();
   installPerformance();
+  // After them: the first `process` of a kernel Worker listens to the realm's errors.
+  hideBrowserGlobals();
   // A reused in-process process (no-COI) starts without a previous run's main.
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');

@@ -1,0 +1,1 @@
+- `git` keeps naming the missing CORS proxy (`git.cors`) in a realm whose programs no longer see `location`. ADR-0634.

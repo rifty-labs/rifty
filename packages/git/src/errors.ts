@@ -6,6 +6,7 @@
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { hostGlobals } from '@riftydev/io/internal/primitives';
 
 /**
  * Typed git USER errors (normal git failures, NOT NotImplementedError ceilings).
@@ -119,14 +120,14 @@ function isScpLike(url: string): boolean {
 }
 
 /**
- * Browser-only proactive CORS guard. In a browser (`globalThis.location.origin`
+ * Browser-only proactive CORS guard. In a browser (the host's `location.origin`
  * present), a cross-origin smart-HTTP target with NO corsProxy will be blocked
  * by the same-origin policy → throw a directed error pointing at the proxy
  * env-config. In Node (no `location`) this is INERT so real-server integration
  * tests can drive actual cross-origin requests.
  */
 export function assertCorsReachable(url: string, corsProxy: string): void {
-  const loc = (globalThis as { location?: { origin?: string } }).location;
+  const loc = hostGlobals().location;
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {
