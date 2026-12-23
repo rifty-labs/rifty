@@ -1,0 +1,62 @@
+/**
+ * The server close matrix (`server-close-matrix.ts`) on Node, twice, and on rifty. `close()` that
+ * finishes on Node finishes on rifty; an earlier one is declared (compat `http.md`, `server.close()`).
+ * What the client got is Node's or declared by a rule (`server-close-matrix.declared.ts`).
+ * `RIFTY_MATRIX_REPORT=<file>` writes every outcome as JSON.
+ */
+import { writeFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { DECLARED, clientText } from './server-close-matrix.declared.ts';
+import { REPO, runMatrix } from './server-close-matrix.run.ts';
+import { type Cell, type Outcome, matrixCells } from './server-close-matrix.ts';
+
+/** Node's own fault: a pooled parser a listener threw out of answers another cell. */
+const disturbed = ({ client }: Outcome): boolean => client.startsWith('400');
+
+it('server.close() finishes wherever Node 24 finishes it', async () => {
+  const cells = matrixCells();
+  const [first, second, rifty] = await Promise.all([
+    runMatrix(cells),
+    runMatrix(cells),
+    runMatrix(cells, REPO),
+  ]);
+  if (process.env.RIFTY_MATRIX_REPORT)
+    writeFileSync(
+      process.env.RIFTY_MATRIX_REPORT,
+      JSON.stringify([first, second, rifty].map((run) => Object.fromEntries(run.outcomes))),
+    );
+  const hangs: string[] = [];
+  const undeclared: string[] = [];
+  const unstable: string[] = [];
+  const count = { closed: 0, open: 0, earlier: 0 };
+  const compare = (cell: Cell, node: readonly Outcome[], own: Outcome): void => {
+    const finished = node.map((outcome) => outcome.closed !== null);
+    if (node.some(disturbed) || finished[0] !== finished[1]) return void unstable.push(cell.id);
+    if (finished[0]) count.closed++;
+    else count[own.closed === null ? 'open' : 'earlier']++;
+    if (finished[0] && own.closed === null) hangs.push(cell.id);
+    if (own.refused) undeclared.push(`${cell.id}: refused: ${own.refused}`);
+    // A killed client tells nothing more.
+    if (cell.leaver === 'killed-client') return;
+    const texts = node.map((outcome) => clientText(outcome.client));
+    const text = clientText(own.client);
+    if (texts.includes(text)) return;
+    if (texts.some((t) => DECLARED.some((rule) => rule.applies(cell, t, text)))) return;
+    undeclared.push(`${cell.id}: ${texts[0]} → ${text}`);
+  };
+  for (const cell of cells) {
+    const [a, b, own] = [first, second, rifty].map((run) => run.outcomes.get(cell.id));
+    if (!a || !b || !own) throw new Error(`no outcome of ${cell.id}`);
+    compare(cell, [a, b], own);
+  }
+  console.warn(
+    `server close matrix: ${cells.length} cells; ${JSON.stringify(count)}; Node-unstable, not compared: ${unstable.length}`,
+  );
+  expect(hangs).toEqual([]);
+  expect(undeclared).toEqual([]);
+  // Every server closed: nothing holds its process.
+  expect([first.held, second.held, rifty.held]).toEqual([false, false, false]);
+  expect(rifty.uncaught).toEqual([]);
+  // The comparison compares.
+  expect(unstable.length).toBeLessThan(cells.length / 20);
+}, 180_000);

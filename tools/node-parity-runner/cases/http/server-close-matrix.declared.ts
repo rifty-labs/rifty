@@ -1,0 +1,46 @@
+/**
+ * What a client got where rifty's answer is not Node's (compat `http.md`), by rule: each names why.
+ * `close()` has no list: it never hangs where Node's finishes.
+ */
+import type { Cell } from './server-close-matrix.ts';
+
+export interface Declared {
+  readonly why: string;
+  readonly applies: (cell: Cell, node: string, rifty: string) => boolean;
+}
+
+/** The connection ended: which code, and how often, is the transport's. */
+export const LOST = 'lost';
+
+export function clientText(log: string): string {
+  return log.replace(/(ECONNRESET|EPIPE)( (ECONNRESET|EPIPE))*/, LOST);
+}
+
+/** What came before the end. */
+const received = (text: string): string => text.replace(new RegExp(` ?${LOST}$`), '');
+
+export const DECLARED: readonly Declared[] = [
+  {
+    why: 'a request of another process reaches its server when its body is whole: no answer before',
+    applies: (cell, _node, rifty) => cell.two && cell.upload === 'half' && received(rifty) === '',
+  },
+  {
+    why: 'a connection another process ends without an answer is a 502 of the bridge',
+    applies: (cell, node, rifty) =>
+      cell.two && rifty === '502 data end' && (node === LOST || cell.server === 'net'),
+  },
+  {
+    why: "a net.Server's raw reply is sent when its socket ends (backlog net/net-framed-reply-framing)",
+    applies: (cell, _node, rifty) =>
+      cell.server === 'net' && cell.answer === 'part-open' && received(rifty) === '',
+  },
+  {
+    why: 'Node resets a client that still sends to a closed connection, before its answer or after',
+    applies: (cell, node, rifty) =>
+      cell.upload !== 'no-body' && [received(rifty), ''].includes(received(node)),
+  },
+  {
+    why: 'who leaves cuts the log: whether the loss is still in it is a race',
+    applies: (cell, node, rifty) => cell.leaver !== 'nobody' && received(node) === received(rifty),
+  },
+];
