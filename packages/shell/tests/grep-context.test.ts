@@ -34,9 +34,10 @@ async function marks(option: string, file: string): Promise<string> {
   });
   const lines = file.split('\n');
   const short = written.stdout.replace(/(.*)\n/g, (_, line: string) => {
+    if (line === '--') return line;
     const [, number, sign, text] = /^(\d)([:-])(.*)$/.exec(line) ?? [];
     const whole = option.includes('o') ? 'a' : lines[Number(number) - 1];
-    return number !== undefined && text === whole ? `${number}${sign}` : line;
+    return number !== undefined && text === whole ? `${number}${sign}` : JSON.stringify(line);
   });
   const binary = 'grep: (standard input): binary file matches\n';
   const said = written.stderr === binary ? '!' : written.stderr;

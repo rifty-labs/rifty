@@ -412,19 +412,25 @@ class Report {
     let next: number | null = null;
     /** Where context may begin. */
     let first = 0;
-    /** A line that is not UTF-8 is not printed; trailing context ends at it. */
-    const print = (at: number, selected: boolean): void => {
+    /** Whether the line was printed: one that is not UTF-8 is not. */
+    const print = (at: number, selected: boolean): boolean => {
       const text = this.#line(lines[at]!, at + 1, selected, prefix);
-      if (text === null) stray = true;
-      else {
-        out.push(text);
-        next = at + 1;
+      if (text === null) {
+        stray = true;
+        return false;
       }
+      out.push(text);
+      next = at + 1;
+      return true;
     };
-    // With nothing printed yet it begins at the first line, as grep's does.
+    /** Trailing context up to the line `end`: the lines still owed, or those before one not UTF-8. */
     const trail = (end: number): void => {
-      if (pending > 0) next ??= first;
-      for (; pending > 0 && next! < end; pending--) print(next!, false);
+      if (pending === 0) return;
+      const from = next ?? first;
+      next = from;
+      const owed = lines.slice(from, Math.min(from + pending, end));
+      const all = owed.every((_, i) => print(from + i, false));
+      pending = all ? pending - owed.length : 0;
     };
     /**
      * Before the open line: grep keeps the leading context of it, and forgets that anything was
