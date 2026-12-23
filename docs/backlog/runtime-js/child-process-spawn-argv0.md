@@ -4,7 +4,7 @@ status: draft
 title: "`spawn(file, args, { argv0 })` is ignored: the child sees `file` as its name"
 created: 2026-12-20
 why: "Node passes `argv0` as the program's argv[0]; rifty's `spawn` drops it silently, so `sh`'s `$0` in its diagnostics (and a node child's `process.argv0`) differ, while `execSync`/`spawnSync` refuse it by name"
-sources: [packages/runtime-js/src/builtins/child_process-exec-file-args.ts, packages/runtime-js/src/builtins/child_process-spawn-sync.ts, packages/shell/src/child-commands.ts]
+sources: [packages/runtime-js/src/builtins/child_process-sync.ts, packages/runtime-js/src/builtins/child_process-spawn-sync.ts, packages/shell/src/child-commands.ts]
 code: [packages/runtime-js/src/builtins/child_process.ts, packages/runtime-js/src/builtins/child_process-commands.ts]
 ---
 

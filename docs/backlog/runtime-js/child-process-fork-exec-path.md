@@ -18,8 +18,8 @@ Found by the review of PR #1074, reproduced 2026-12-23 on main `48a3b5462` in th
 | `'definitely-absent-exe'` | `'error'` ENOENT, close -2 | `ran`, close 0 |
 | `process.execPath` | `ran`, close 0 | `ran`, close 0 |
 
-`fork` calls `spawn('node', …)` and never reads the option. By code reading only: its `spawnfile` and start
-errors name `node`, Node's `process.execPath`.
+`fork` calls `spawn('node', …)` and never reads the option. Its `spawnfile` and start errors name `node`
+(`spawn node ENOENT` for an absent `cwd`), Node's `process.execPath`.
 
 Dedup: no `execPath` item for `fork` in `docs/backlog`; `child-process-spawn-argv0` is another option.
 Owner runtime-js. Trigger: a program forking through another executable (a wrapper such as `tsx` by path).

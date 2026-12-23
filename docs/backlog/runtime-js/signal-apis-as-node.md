@@ -50,7 +50,8 @@ Node's behavior source: v24.16.0 `lib/timers/promises.js` (`validateNumber`/`val
 
 - (open) On browser hosts `kResistStopPropagation` meets the host's `EventTarget`, which ignores it:
   an earlier listener's `stopImmediatePropagation()` hides the abort from `timers/promises` there
-  (isolate: Node's `EventTarget`, resolved by ADR-0579's seam). Same question as
+  (the isolate too, 2026-12-23: its `EventTarget` is Node's, but `timers.ts` listens without ADR-0579's
+  `resistingOnceOptions()`). Same question as
   `runtime-js/stream-core-abort-listeners-host-event-target` (AL); not decided here.
 
 ## Challenge

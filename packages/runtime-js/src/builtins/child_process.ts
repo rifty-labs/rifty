@@ -686,13 +686,13 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   /** `fork(modulePath[, args][, options])`; the module may be a `file:` URL. */
   function fork(
     modulePath: string | URL | Uint8Array,
-    argsOrOptions?: readonly string[] | SpawnOptions | null,
+    argsOrOptions: readonly string[] | SpawnOptions | null = [],
     maybeOptions?: SpawnOptions | null,
   ): ChildProcess {
-    const module = String(childPath(modulePath, 'modulePath'));
+    const module = childPath(modulePath, 'modulePath');
     const { args, options } = forkArguments(argsOrOptions, maybeOptions);
     const execArgv = forkExecArgv(options.execArgv);
-    return spawn('node', [module, ...args], {
+    return spawn('node', [module as string, ...args], {
       ...options,
       shell: false,
       __fork: true,

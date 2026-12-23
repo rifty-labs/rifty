@@ -51,6 +51,9 @@ const attempt = (label, call) => {
   console.log('fork module Buffer', await ended(cp.fork(Buffer.from('where.js'), { cwd, silent: true })));
   console.log('fork module Uint8Array', await ended(
     cp.fork(new Uint8Array(Buffer.from('1')), { cwd: base, silent: true })));
+  const module = Buffer.from('where.js');
+  const unstarted = cp.fork(module, [], { cwd: 'absent', silent: true, execArgv: [] });
+  console.log('fork as given', await ended(unstarted), unstarted.spawnargs[1] === module, cp.fork.length);
   console.log('null', await ended(cp.spawn('node', ['where.js'], { cwd: null })));
   console.log('empty', await ended(cp.spawn('node', ['where.js'], { cwd: '' })));
   console.log('Buffer', await ended(cp.spawn('node', ['where.js'], { cwd: Buffer.from('a b') })));
