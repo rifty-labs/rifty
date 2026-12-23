@@ -29,12 +29,15 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = 
   '@zz/provider': { '1.0.0': ['shared'] },
   single: { '1.0.0': ['single', 'second'], '2.0.0': ['single'] },
   plain: { '1.0.0': [] },
+  'dir-bin': { '1.0.0': [] },
   broken: { '1.0.0': ['broken'] },
   gone: { '1.0.0': [], '1.1.0': [] },
   tagged: { '1.0.0': [], '1.1.0': [], '1.2.0': [], '2.0.0': [] },
 };
 /** Its one command names a file the tarball lacks. */
 const NO_TARGET = 'broken';
+/** It names its commands by directory, which npm reads when publishing and not when installing. */
+const DIR_BIN = 'dir-bin';
 const LATEST: Readonly<Record<string, string>> = {
   tagged: '1.1.0',
   // Not among the published ones.
@@ -61,8 +64,11 @@ beforeAll(async () => {
     const versions: Record<string, object> = {};
     for (const [version, commands] of Object.entries(published)) {
       const bin = Object.fromEntries(commands.map((command) => [command, `${command}.js`]));
+      const manifest =
+        name === DIR_BIN ? { name, version, directories: { bin: 'bin' } } : { name, version, bin };
       const bytes = await makeTarball({
-        'package/package.json': JSON.stringify({ name, version, bin }),
+        'package/package.json': JSON.stringify(manifest),
+        ...(name === DIR_BIN ? { 'package/bin/tool': '' } : {}),
         ...Object.fromEntries(
           commands
             .filter(() => name !== NO_TARGET)
@@ -73,7 +79,7 @@ beforeAll(async () => {
       tarballs.set(path, bytes);
       const dist = { tarball: path, integrity: await computeIntegrity(bytes) };
       addresses.push(dist);
-      versions[version] = { name, version, bin, dist };
+      versions[version] = { ...manifest, dist };
     }
     const latest = LATEST[name] ?? Object.keys(published).at(-1);
     packuments.set(`/${name}`, { name, 'dist-tags': { latest }, versions });
@@ -245,6 +251,15 @@ const HISTORIES: readonly { readonly name: string; readonly steps: readonly Step
       [both, { jest: 'jest' }],
       { pull: { ...jest('1.0.0'), ...cli('1.1.0') } },
       [{ ...jest('1.0.0'), ...cli('1.1.0') }, { jest: 'jest-cli' }],
+    ],
+  },
+  {
+    name: 'a package with `directories.bin` and no `bin`',
+    steps: [
+      [{ [DIR_BIN]: '1.0.0' }, {}],
+      [{ [DIR_BIN]: '1.0.0' }, {}],
+      { rm: 'node_modules' },
+      [{ [DIR_BIN]: '1.0.0' }, {}],
     ],
   },
   {

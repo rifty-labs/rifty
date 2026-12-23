@@ -10,6 +10,8 @@ import type {
   ShadowRegistryDependencyProjection,
   ShadowRuntimeTier,
 } from '@riftydev/shadow-registry/internal';
+import { builtinShadowSubstitutionCatalog } from '@riftydev/shadow-registry/internal';
+import { basename, normalizePath } from '@riftydev/vfs/internal';
 import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
@@ -700,10 +702,24 @@ function choosePlacement(
   return `${parentInstallPath}/node_modules/${pin.name}`;
 }
 
-/** A lock entry written for a substitution's twin has no `bin`; asked for by name, it has one. */
-function manifestBin(files: Readonly<Record<string, Uint8Array>>): PackageBin | undefined {
-  const manifest = files['package.json'];
-  return manifest && (JSON.parse(new TextDecoder().decode(manifest)) as { bin?: PackageBin }).bin;
+/**
+ * The command of a substitution's twin asked for by its own name. rifty's lock entry for a twin has no
+ * `bin` (npm's always has), and `directories.bin` is what `npm publish` expands into the registry's `bin`.
+ */
+function twinBin(name: string, files: Readonly<Record<string, Uint8Array>>): unknown {
+  const isTwin = builtinShadowSubstitutionCatalog.recipes.some(
+    ({ acquisition }) => acquisition.kind === 'registry' && acquisition.name === name,
+  );
+  const text = isTwin ? files['package.json'] : undefined;
+  if (text === undefined) return undefined;
+  const { bin, directories } = JSON.parse(new TextDecoder().decode(text)) as {
+    bin?: unknown;
+    directories?: { bin?: string };
+  };
+  if (bin || !directories?.bin) return bin;
+  const prefix = `${normalizePath(`/${directories.bin}`).slice(1)}/`;
+  const paths = Object.keys(files).filter((path) => path.startsWith(prefix));
+  return Object.fromEntries(paths.map((path) => [basename(path), path]));
 }
 
 /**
@@ -727,7 +743,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : (pin.bin ?? (pin.origin === 'lockfile' ? manifestBin(files) : undefined)),
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,
