@@ -414,3 +414,22 @@ it('an object whose copy failed half way is copied whole by the next run', () =>
     quickjsEngine.disposeContext(context);
   }
 });
+
+it('a context made before the engine memory grew reads keys and lengths after it', () => {
+  const before: Record<string, unknown> = { a: 1 };
+  const read = (code: string) => quickjsEngine.runInContext(code, before);
+  try {
+    expect(read('b = 2')).toBe(2);
+    // Past the 16 MB the engine starts with: every earlier view of its memory is detached.
+    expect(quickjsEngine.runInContext('new Uint8Array(40 << 20).length', {})).toBe(40 << 20);
+    expect(read('c = [1, 2, 3]')).toEqual([1, 2, 3]);
+    expect(Object.keys(before)).toEqual(['a', 'b', 'c']);
+    expect(Object.keys(read('({ d: 4, [Symbol.iterator]: 1 })') as object)).toEqual(['d']);
+    expect([...(read('new Uint8Array([5, 6])') as Uint8Array)]).toEqual([5, 6]);
+    // The guest cannot change what the sweep reads.
+    read('Object.keys = Object.getOwnPropertyNames = () => { throw 1 }; e = 5');
+    expect(before.e).toBe(5);
+  } finally {
+    quickjsEngine.disposeContext(before);
+  }
+});

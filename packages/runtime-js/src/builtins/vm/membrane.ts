@@ -135,6 +135,7 @@ import {
   EXOTIC_REBRAND_BOOTSTRAP,
   GENERIC_REBRAND_BOOTSTRAP,
   ID_REGISTRY_BOOTSTRAP,
+  OWN_KEYS_BOOTSTRAP,
   REFLECT_BOOTSTRAP,
 } from './membrane-bootstraps.ts';
 import type { MembraneHost } from './membrane-host.ts';
@@ -309,6 +310,7 @@ export class Membrane {
   #genericRebrandHandle: QuickJSHandle | undefined;
   /** Lazily-installed guest reflection closure (`REFLECT_BOOTSTRAP`, T12), infra-tracked. */
   #reflectHandle: QuickJSHandle | undefined;
+  readonly #ownKeysHandle: QuickJSHandle;
   readonly #isProxy: (value: QuickJSHandle) => boolean;
   // A running script needs the seeded keys for delete reflection. Between calls
   // retain only its distinct disposable roots, never the context object.
@@ -330,6 +332,8 @@ export class Membrane {
       if (current === undefined || current === wrapper) this.#wrappers.delete(id);
     });
     this.#isProxy = guestProxyIdentity(ctx, this.#lifetime);
+    this.#ownKeysHandle = ctx.unwrapResult(ctx.evalCode(OWN_KEYS_BOOTSTRAP));
+    this.#lifetime.trackInfra(this.#ownKeysHandle);
     // QuickJS lacks both keys. Seed before the first run via the same symbol origins as objects.
     Scope.withScope((scope) => {
       const ctor = scope.manage(ctx.getProp(ctx.global, 'Symbol'));
@@ -866,24 +870,47 @@ export class Membrane {
   }
 
   /**
-   * Own ENUMERABLE keys of a guest object (mirrors `Object.keys`): string keys +
-   * numeric array indices rendered as strings (`numbersAsStrings` — so a host
-   * array seed's indices sweep back too). Symbol keys excluded (T10).
+   * A guest object's own keys: `Object.keys`, `.getOwnPropertyNames` or `.getOwnPropertySymbols`.
+   * Not `ctx.getOwnPropertyNames` or `ctx.getLength`: they read the answer through a view of the
+   * engine's memory taken before the call, which that memory's growth detaches.
    */
-  #ownEnumerableKeys(handle: QuickJSHandle): string[] {
+  #ownKeys<K>(
+    handle: QuickJSHandle,
+    kind: 'keys' | 'names' | 'symbols',
+    read: (key: QuickJSHandle) => K,
+  ): K[] {
     const ctx = this.#ctx;
     return Scope.withScope((scope) => {
-      const names = scope.manage(
-        ctx
-          .getOwnPropertyNames(handle, {
-            strings: true,
-            numbersAsStrings: true,
-            onlyEnumerable: true,
-          })
-          .unwrap(),
+      const kindH = scope.manage(ctx.newString(kind));
+      const list = scope.manage(
+        ctx.unwrapResult(ctx.callFunction(this.#ownKeysHandle, ctx.undefined, handle, kindH)),
       );
-      return names.map((k) => ctx.getString(k));
+      const keys: K[] = [];
+      for (let i = 0, length = this.#lengthOf(list); i < length; i++) {
+        const key = ctx.getProp(list, i);
+        try {
+          keys.push(read(key));
+        } finally {
+          key.dispose();
+        }
+      }
+      return keys;
     });
+  }
+
+  #lengthOf(handle: QuickJSHandle): number {
+    const ctx = this.#ctx;
+    const length = ctx.getProp(handle, 'length');
+    try {
+      return ctx.typeof(length) === 'number' ? ctx.getNumber(length) : 0;
+    } finally {
+      length.dispose();
+    }
+  }
+
+  /** `Object.keys`: an array seed's indices sweep back too. Symbol keys excluded (T10). */
+  #ownEnumerableKeys(handle: QuickJSHandle): string[] {
+    return this.#ownKeys(handle, 'keys', this.#ctx.getString);
   }
 
   /** Weak identity cache; record semantic Proxy kind before returning a wrapper. */
@@ -936,7 +963,7 @@ export class Membrane {
    */
   #wrapArray(handle: QuickJSHandle, id: number): unknown {
     const ctx = this.#ctx;
-    const length = ctx.getLength(handle) ?? 0;
+    const length = this.#lengthOf(handle);
     // TRACK the dup BEFORE the throwable element marshalling (loud T10): a throw leaves it counted
     // in `#live` (GC/`releaseWrapper`), never an untracked handle aborting `ctx.dispose()`.
     const target: unknown[] = [];
@@ -1007,21 +1034,11 @@ export class Membrane {
     // biome-ignore lint/style/useConst: late-bound across the trap closure — see above.
     let guest!: QuickJSHandle;
 
-    const ownStringKeys = (): string[] => {
-      return Scope.withScope((scope) => {
-        const names = scope.manage(ctx.getOwnPropertyNames(guest).unwrap());
-        return names.map((k) => ctx.getString(k));
-      });
-    };
+    const ownStringKeys = () => this.#ownKeys(guest, 'names', ctx.getString);
     // Own SYMBOL keys marshalled OUT to host symbols (for `ownKeys` /
     // `getOwnPropertySymbols`). Each guest symbol-key handle is wrapped via the
     // identity-cached symbol path so the same guest symbol → the same host symbol.
-    const ownSymbolKeys = (): symbol[] => {
-      return Scope.withScope((scope) => {
-        const names = scope.manage(ctx.getOwnPropertyNames(guest, { symbols: true }).unwrap());
-        return names.map((k) => this.#wrapSymbol(k));
-      });
-    };
+    const ownSymbolKeys = () => this.#ownKeys(guest, 'symbols', (key) => this.#wrapSymbol(key));
     // Read a guest prop by a host KEY (string or symbol) → host value. Symbol keys
     // convert back to a transient guest symbol handle.
     const readProp = (key: string | symbol): unknown => {
@@ -1281,14 +1298,9 @@ export class Membrane {
     protoFor: () => object | null,
     key?: string | symbol,
   ): void {
-    const ctx = this.#ctx;
+    const _ctx = this.#ctx;
     const keys: (string | symbol)[] =
-      key !== undefined
-        ? [key]
-        : Scope.withScope((scope) => {
-            const names = scope.manage(ctx.getOwnPropertyNames(guest).unwrap());
-            return names.map((k) => ctx.getString(k));
-          });
+      key !== undefined ? [key] : this.#ownKeys(guest, 'names', this.#ctx.getString);
     for (const k of keys) {
       if (Object.prototype.hasOwnProperty.call(target, k)) continue;
       const desc = this.#reflectDescriptor(guest, k);
@@ -1665,7 +1677,7 @@ export class Membrane {
    */
   #wrapTypedArray(handle: QuickJSHandle, id: number, kind: TypedArrayKind): unknown {
     const ctx = this.#ctx;
-    const length = ctx.getLength(handle) ?? 0;
+    const length = this.#lengthOf(handle);
     const Ctor = TYPED_ARRAY_CTORS[kind];
     const isBig = kind === 'BigInt64Array' || kind === 'BigUint64Array';
     const mirror = new Ctor(length) as TypedArrayInstance;

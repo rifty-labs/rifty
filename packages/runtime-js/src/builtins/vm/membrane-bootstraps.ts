@@ -152,3 +152,11 @@ export const REFLECT_BOOTSTRAP = `
   };
 })();
 `;
+
+/** Own keys of an object, by the intrinsics as they are before any guest code; retained like the rest. */
+export const OWN_KEYS_BOOTSTRAP = `
+(() => {
+  const { keys, getOwnPropertyNames: names, getOwnPropertySymbols: symbols } = Object;
+  return (target, kind) => (kind === 'keys' ? keys : kind === 'names' ? names : symbols)(target);
+})();
+`;
