@@ -232,6 +232,11 @@ it("a function whose call gives a promise in Node rejects by name at call and `n
     for (const promise of [called, made]) {
       expect(promise, feature).toBeInstanceOf(intrinsic);
       await expect(promise, feature).rejects.toThrow(`Not implemented: ${feature} (${why})`);
+      // Node's `exec` promise carries its `child`: a read of it throws by name too.
+      const child = () => (promise as { child?: unknown }).child;
+      if (capability === 'child-process')
+        expect(child, feature).toThrow(`Not implemented: ${feature}`);
+      else expect(child(), feature).toBeUndefined();
     }
   }
 });

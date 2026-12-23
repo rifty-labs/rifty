@@ -64,12 +64,15 @@ const PROMISE_CALLS: Record<string, (node: Fn) => unknown> = {
   'child_process.execFile[Symbol(nodejs.util.promisify.custom)]': (f) =>
     f('true', [], { cwd: MISSING }),
 };
+/** Listed features whose promise in Node has an own `child` (`exec`'s): its stand-in's throws on read. */
+const withChild = new Set<string>();
 /** Node's call gives a promise: async, or listed and its call checked against Node here. */
 function givesPromise(node: Fn, feature: string): boolean {
   const call = PROMISE_CALLS[feature];
   if (call === undefined) return types.isAsyncFunction(node);
   const made = call(node);
   expect(made, feature).toBeInstanceOf(Promise);
+  if (Object.hasOwn(made as object, 'child')) withChild.add(feature);
   // Settles on its own (`measureMemory` at a later GC): nothing waits on it.
   (made as Promise<unknown>).catch(() => {});
   return true;
@@ -106,7 +109,7 @@ async function called(run: () => unknown, promise: boolean): Promise<string> {
 
 /**
  * Node's function `node` against its stand-in `absent`, own keys recursively. `promise`: Node's
- * returns a promise from its call and `new` (a global such as `fetch`), so its stand-in rejects.
+ * returns a promise from its call and `new` (`fetch`, `PROMISE_CALLS`), so its stand-in rejects.
  */
 async function expectStandIn(
   node: Fn,
@@ -126,6 +129,15 @@ async function expectStandIn(
   // Call and `new`: by name. Node's class throws TypeError on a call: here the gap comes first.
   // Node's async or promise-returning function rejects: its stand-in's promise, by name.
   expect(await called(() => absent(), promise), feature).toBe(`gap ${feature}`);
+  if (promise) {
+    // Node's promise's own `child` (`exec`'s): a read of the stand-in's throws by name.
+    const made = absent() as Promise<unknown> & { child?: unknown };
+    made.catch(() => {});
+    expect(
+      outcome(() => made.child),
+      feature,
+    ).toBe(withChild.has(feature) ? `gap ${feature}` : 'value undefined');
+  }
   expect(types.isAsyncFunction(absent), feature).toBe(types.isAsyncFunction(node));
   if (isConstructor(node)) {
     expect(

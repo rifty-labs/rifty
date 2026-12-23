@@ -109,6 +109,16 @@ describe('util.promisify of exec / execFile without the shell (goal I5)', () => 
       );
     }
   });
+
+  it("execFile's: its `child`, which Node always sets, throws the refusal on read", async () => {
+    const made = promisify(execFile as never)('sh', ['-c', 'echo hi'], {
+      cwd: '/',
+    }) as Promise<unknown> & { child?: unknown };
+    made.catch(() => {});
+    expect(() => made.child).toThrow(
+      "Not implemented: sh (the shell is not in this sandbox: add the 'shell' capability",
+    );
+  });
 });
 
 describe('child_process.fork', () => {

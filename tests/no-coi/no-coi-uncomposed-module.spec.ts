@@ -713,6 +713,7 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
 const shellProbe = `
 import cp from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 const realm = process.argv[2];
 const cwd = process.cwd();
 const env = { ...process.env, PATH: \`\${cwd}/node_modules/.bin:\${process.env.PATH ?? '/usr/bin:/bin'}\` };
@@ -764,6 +765,28 @@ lines.push(\`execSync: \${sync(() => ({ status: (cp.execSync('echo hi', opts), 0
 lines.push(\`spawnSync sh: \${sync(() => cp.spawnSync('sh', ['-c', 'echo hi'], opts))}\`);
 lines.push(\`execFileSync sh: \${sync(() => ({ status: (cp.execFileSync('sh', ['-c', 'echo hi'], opts), 0) }))}\`);
 lines.push(\`spawnSync node file: \${sync(() => cp.spawnSync('./hello', [], opts))}\`);
+// Node's promisified forms give a promise: the refusal is its rejection (goal I5); \`child\`, which
+// Node's \`execFile\` form always sets, throws it on read.
+for (const [way, run] of Object.entries({
+  'promisify(execFile) sh': () => promisify(cp.execFile)('sh', ['-c', 'echo hi'], opts),
+  'promisify(exec)': () => promisify(cp.exec)('echo hi', opts),
+})) {
+  let made;
+  try {
+    made = run();
+  } catch (error) {
+    lines.push(\`\${way}: throw \${error.name} \${error.message}\`);
+    continue;
+  }
+  let child;
+  try {
+    child = typeof made.child;
+  } catch (error) {
+    child = \`throw \${error.name}\`;
+  }
+  const settled = await made.then(() => 'resolves', (error) => \`rejects \${error.name} \${error.message}\`);
+  lines.push(\`\${way}: \${settled}; child \${child}\`);
+}
 writeFileSync(\`\${cwd}/shell-\${realm}.txt\`, lines.join('\\n'));
 `;
 const shellOwner = `
@@ -822,6 +845,10 @@ const shellLines = [
   `spawnSync sh: ${noSh}`,
   `execFileSync sh: ${noSh}`,
   'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
+  `promisify(execFile) sh: rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
+  // rifty's \`exec\` has no custom form: the generic wrapper's promise, no \`child\`
+  // (backlog runtime-js/child-process-exec-promisify-custom).
+  `promisify(exec): rejects ${noSh.slice('throw '.length)}; child undefined`,
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =
