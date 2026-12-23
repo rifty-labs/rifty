@@ -180,11 +180,7 @@ export function installToStringMask(target: WebAssemblyHoldTarget): void {
   const prototype = target.Function?.prototype;
   if (prototype === undefined || originals.has(prototype.toString)) return;
   wrapMethod(prototype, 'toString', (original, self, args) => {
-    const text = reflectApply(
-      original,
-      (isObject(self) && originals.get(self)) || self,
-      args,
-    );
+    const text = reflectApply(original, (isObject(self) && originals.get(self)) || self, args);
     return withoutInsertions(text as string);
   });
 }
