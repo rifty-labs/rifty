@@ -98,11 +98,26 @@ describe('Shell — multi-line input', () => {
     ['echo ${x:a[0]:1}', 'shell.array'],
     ['echo ${x:0:a[0]}', 'shell.array'],
     ['echo ${ echo hi; }', 'shell.parameter-expansion'],
+    ['echo "${x:-$\'\\t\'}"', 'shell.ansi-c-quoting'],
   ])('refused before anything runs: %s', async (command, feature) => {
     const fileSystem = new MemoryFsSync();
     const shell = new Shell({ cwd: '/', fileSystem });
     await expect(shell.run(`echo a > ran; ${command}`)).rejects.toThrow(feature);
     expect(fileSystem.existsSync('/ran')).toBe(false);
+  });
+
+  it.each([
+    'echo $((RANDOM % 6 + 1))',
+    'echo $(( $RANDOM % 6 ))',
+    's=$SECONDS; echo $((SECONDS - s))',
+    'if (( EUID != 0 )); then echo no; fi',
+    'x=abc; echo ${x:RANDOM%2}',
+  ])('a number bash keeps is refused, not 0: %s', async (line) => {
+    const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync() });
+    await expect(shell.run(line)).rejects.toThrow('shell.special-parameter');
+    await expect(shell.run('RANDOM=7; echo $((RANDOM % 6))')).resolves.toMatchObject({
+      stdout: '1\n',
+    });
   });
 
   it.each(['echo "${x:-don\'t}"', 'echo "${x:-\'}"'])(

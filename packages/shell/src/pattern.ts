@@ -51,21 +51,16 @@ export function replace(
   where: '' | '/' | '#' | '%',
   by: (match: string) => string,
 ): string {
-  if (where === '%') {
-    const start = new RegExp(`^([^]*?)(?:${source(pattern, { dash: false })})$`, 'u').exec(text);
-    if (!start) return text;
-    const from = start[1]!.length;
-    return text.slice(0, from) + by(text.slice(from));
-  }
-  if (pattern === '' && where !== '#') return text;
-  const body = source(pattern, { dash: false }, { search: true });
+  const anchored = where === '#' || where === '%';
+  if (pattern === '' && !anchored) return text;
+  const body = source(pattern, { dash: false }, { search: where === '%' ? '$' : '' });
   let out = '';
   let from = 0;
   for (const found of text.matchAll(new RegExp(where === '#' ? `^${body}` : body, 'gu'))) {
     if (found.groups?.none !== undefined) break;
     const [match] = found;
     // An empty match counts in an empty text only.
-    if (match === '' && text !== '' && where !== '#') continue;
+    if (match === '' && text !== '' && !anchored) continue;
     out += text.slice(from, found.index) + by(match);
     from = found.index + match.length;
     if (where !== '/') break;

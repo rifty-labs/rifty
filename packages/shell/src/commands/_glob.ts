@@ -29,9 +29,9 @@ export interface PatternOptions {
   readonly bash?: boolean;
   /**
    * For a search from any start: where the text before the first `*` matches and the rest does not,
-   * the group `none` is set. No later start can match then.
+   * the group `none` is set. No later start can match then. `$`: up to the end.
    */
-  readonly search?: boolean;
+  readonly search?: '' | '$';
 }
 
 /**
@@ -48,13 +48,14 @@ export function patternSource(pattern: string, options: PatternOptions): string 
   /** What stands before each `*`. */
   const before: string[] = [];
   const whole = (last: string): string => {
-    if (before.length === 0) return last;
+    const { search } = options;
+    if (before.length === 0) return last + (search ?? '');
     const [first, ...middle] = before;
     const taken = middle
       .filter((text) => text !== '')
       .map((text, k) => `(?=(?<m${k}>${any}*?${text}))\\k<m${k}>`);
     const rest = `${taken.join('')}${any}*${options.lazy ? '?' : ''}${last}`;
-    return options.search ? `${first}(?:${rest}|(?<none>))` : `${first}${rest}`;
+    return search === undefined ? `${first}${rest}` : `${first}(?:${rest}${search}|(?<none>))`;
   };
   let i = 0;
   const n = pattern.length;

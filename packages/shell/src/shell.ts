@@ -470,6 +470,8 @@ export class Shell {
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     // As a pipeline's stage: `break` knows no loop outside it.
     if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
+    if (body.length === 1) own.inner = state.inner;
+    own.alone = lone !== undefined;
     // A job never reads the terminal: its stdin is /dev/null.
     const jobFds = new Map(fds).set(0, NULL_FD);
     const abort = abortRace(controller.signal);

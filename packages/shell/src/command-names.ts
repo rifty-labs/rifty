@@ -86,11 +86,12 @@ export function runsProgram(words: readonly string[]): boolean {
     at++;
     while (words[at] === '-p') at++;
     if (words[at] === '--') at++;
+    else if (words[at]?.startsWith('-')) return false;
   }
   const name = words[at];
-  if (name === undefined || (at > 0 && name.startsWith('-'))) return false;
+  if (name === undefined) return false;
   return !(
-    DASH_SH_BUILTINS.has(name) ||
+    (DASH_SH_BUILTINS.has(name) && name !== 'chdir') ||
     name === 'source' ||
     name === 'help' ||
     MISSING_BASH_BUILTIN_NAMES.has(name)

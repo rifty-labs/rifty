@@ -64,6 +64,8 @@ export class State {
   depth = 0;
   /** A subshell, not the shell itself. */
   inner = false;
+  /** Made for one command, a pipeline's stage or a job: its redirects are read before it is `inner`. */
+  alone = false;
   /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there too, but for the names in `own`. */
   outer?: { readonly state: State; readonly own: ReadonlySet<string> };
   constructor(

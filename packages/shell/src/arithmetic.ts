@@ -137,9 +137,7 @@ class Evaluation {
     const yes = this.bash ? this.comma(live && test !== 0n) : this.assignment(live && test !== 0n);
     if (!this.eat(':'))
       this.fail(this.bash ? "`:' expected for conditional expression" : "expecting ':'");
-    const no = this.bash
-      ? this.conditional(live && test === 0n)
-      : this.assignment(live && test === 0n);
+    const no = this.conditional(live && test === 0n);
     return test !== 0n ? yes : no;
   }
 

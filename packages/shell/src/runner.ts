@@ -8,6 +8,7 @@ import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { ArithmeticError } from './arithmetic.ts';
 import { expandBraces } from './brace-expand.ts';
 import { runsProgram } from './command-names.ts';
+import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
 import {
   type Fd,
@@ -42,11 +43,6 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 class RedirectFailed {
   /** `status`: a word of it failed, not the opening. */
   constructor(readonly status?: number) {}
-}
-
-export function exactExit(result: ShellCommandResult): ProcessExit {
-  const code = shellCommandExitCode(result); // refuses a malformed result
-  return typeof result === 'number' ? { code, signal: null } : result;
 }
 
 /** One command, expanded, its descriptors open. */
@@ -201,8 +197,9 @@ export class Runner {
       if (input) own.set(0, input);
       if (next) own.set(1, next.output);
       exit = await this.subshell((s) => {
-        if (stage.kind === 'simple') s.inner = state.inner;
-        else if (this.bash) s.loops = 0;
+        s.inner = state.inner;
+        if (this.bash && stage.kind !== 'simple') s.loops = 0;
+        s.alone = true;
         return this.command(stage, s, own, false);
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
@@ -263,6 +260,7 @@ export class Runner {
       state.status = error.status ?? (this.bash ? 1 : 2);
       return this.failed(state);
     }
+    if (state.alone) state.inner = true;
     try {
       await this.compound(command, forked ?? state, own, main);
       if (forked) state.exit = forked.exit;
@@ -496,10 +494,10 @@ export class Runner {
       });
     }
     // bash reads their words in the program's own process: what one assigns or fails at stays there.
-    // A lone `< file` has a process too.
+    // A redirect of stdin alone has a process too.
     const forks =
       name === undefined
-        ? command.redirects.some(({ op }) => op.startsWith('<'))
+        ? command.redirects.some(({ fd }) => fd === 0)
         : !called && runsProgram(fields);
     const open = async (whole?: Uint8Array): Promise<Fds | undefined> => {
       const forked = this.bash && forks ? state.clone() : undefined;
@@ -556,6 +554,8 @@ export class Runner {
       if (first) await this.settle(redirected, state, name);
       throw error;
     }
+    // bash: the `$?` of a substitution in them.
+    if (this.bash && scope !== state) state.exit = scope.exit;
     // A later one can have changed it: `x=1 y=$((x += 1))`.
     const assignments = [...names].map((key): [string, string] => [key, scope.vars.get(key)!]);
     if (state.xtrace) await this.xtrace.command(fields, assignments, from);
