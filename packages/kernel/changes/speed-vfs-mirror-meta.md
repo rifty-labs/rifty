@@ -1,0 +1,1 @@
+- `WorkerSpawnSpec.vfsMirrors`: a realm's spawns carry the VFS metadata mirrors set once by `inheritVfsMirrors` (internal entry, ADR-0628).
