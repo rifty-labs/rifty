@@ -194,6 +194,15 @@ describe('validateShellInput', () => {
     expect(validateShellInput('echo \\')).toBe('incomplete');
     for (const open of ['{ echo a', '(echo a', 'if true', 'echo $(date', 'echo a &&', 'echo a |'])
       expect(validateShellInput(open), open).toBe('incomplete');
+    for (const open of [
+      'for f',
+      'for f in a b',
+      'for f in a; do',
+      'while read x\ndo\necho $x',
+      'until true; do :;',
+    ])
+      expect(validateShellInput(open), open).toBe('incomplete');
+    expect(validateShellInput('for f in a\ndo\necho $f\ndone')).toBe('complete');
     expect(validateShellInput('echo {')).toBe('complete');
   });
 
@@ -221,7 +230,7 @@ describe('validateShellInput', () => {
   });
 
   it('submits a line the shell refuses, so the refusal is seen', () => {
-    for (const refused of ['echo a; ; b', 'fi', 'for i in a; do echo $i; done'])
+    for (const refused of ['echo a; ; b', 'fi', 'case a in a) echo b;; esac', 'for 1x in a'])
       expect(validateShellInput(refused), refused).toBe('complete');
   });
 });

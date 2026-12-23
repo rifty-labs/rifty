@@ -30,7 +30,7 @@ export interface EnvPrograms {
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
-/** Builtins the shell lacks that a POSIX machine also has as program files (coreutils). */
+/** Shell builtins that a POSIX machine also has as program files (coreutils) and rifty has not. */
 const PROGRAM_FILE_BUILTINS = new Set(['test', '[']);
 
 /** env's `execvp`: shell-only builtins (`cd` …) are no programs; a miss is 127. */
@@ -60,7 +60,7 @@ async function execvp(
     // `/usr/bin/test` exists on a POSIX machine: never a silent miss (shell.md).
     throw new NotImplementedError(
       'shell.builtin',
-      `env ${name}: '${name}' is not implemented by rifty's sh, as a builtin or a program`,
+      `env ${name}: '${name}' is only this shell's builtin, not a program file`,
     );
   }
   // In PATH order (a name with `/`: as is), each candidate walked as execve walks it.
