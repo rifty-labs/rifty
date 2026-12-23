@@ -1,7 +1,8 @@
 /**
  * `req.socket` of a served request. A registry exchange is one connection: it opens with the
- * request and closes once the reply is out and the upload read, so Node's per-connection parts
- * (`'connection'`, the idle timeout, `closeAllConnections`, `server.close()` waiting) act on it.
+ * request and closes once the reply is out and the upload here, so Node's per-connection parts
+ * (`'connection'`, the idle timeout, `closeAllConnections`) act on it. `server.close()` and the
+ * process wait for it only until the program gave the whole answer (ADR-0631).
  */
 import {
   Duplex,
@@ -30,6 +31,18 @@ export interface ServerExchange {
   answer(response: Response): void;
 }
 
+/**
+ * A reader that took nothing for so long is not coming. Node's kernel takes about 2.6 MB in its
+ * place, and the program goes on; here `'drain'` waits for the reader (ADR-0154).
+ */
+const UNREAD_MS = 2_000;
+
+/** What its server hears of it. */
+export interface ServerSocketHooks {
+  readonly answered: () => void;
+  readonly closed: () => void;
+}
+
 export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly remoteFamily = 'IPv4';
@@ -37,20 +50,21 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly localAddress = '127.0.0.1';
   readonly localPort: number;
   /** Set by the server right after, as in Node. */
-  server!: EventEmitter & { keepAliveTimeout: number; keepAliveTimeoutBuffer: number };
+  server!: EventEmitter;
   _httpMessage: ServerResponse | null = null;
   /** Unset until `setTimeout`, as in Node. */
   declare timeout?: number;
   readonly #openedAt = performance.now();
   #expired = false;
   readonly #raw: Uint8Array[] = [];
-  readonly #closed: (socket: ServerSocket) => void;
+  readonly #hooks: ServerSocketHooks;
   #exchange: ServerExchange | undefined;
   /** Outlives the exchange while its upload still arrives. */
   #req: IncomingMessage | undefined;
   /** The upload is here, read by the program or not. */
   #arrived = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #unread: ReturnType<typeof setTimeout> | undefined;
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
   /** In a `'clientError'` listener. */
@@ -58,11 +72,11 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   /** Its raw reply came in the middle of a response. */
   #broken = false;
 
-  constructor(localPort: number, highWaterMark: number, closed: (socket: ServerSocket) => void) {
+  constructor(localPort: number, highWaterMark: number, hooks: ServerSocketHooks) {
     const options = { allowHalfOpen: true, emitClose: false, highWaterMark };
     super(options);
     this.localPort = localPort;
-    this.#closed = closed;
+    this.#hooks = hooks;
   }
 
   override _read(): void {}
@@ -114,17 +128,25 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     else signal.addEventListener('abort', left, { once: true });
   }
 
-  /**
-   * The response is closed. An upload still arriving keeps the connection, as Node's keep-alive: not
-   * longer than `keepAliveTimeout` without a byte (`_http_server.js` `resOnFinish`).
-   */
+  /** The program gave the whole answer: neither its reader nor an upload holds the server. */
+  static answered(socket: ServerSocket): void {
+    socket.#hooks.answered();
+  }
+
+  /** The program waits for the reader (`'drain'`): a reader that stays away holds no server. */
+  static blocked(socket: ServerSocket, blocked: boolean): void {
+    clearTimeout(socket.#unread);
+    if (!blocked || socket.destroyed) return;
+    socket.#unread = setTimeout(() => ServerSocket.answered(socket), UNREAD_MS);
+    socket.#unread.unref?.();
+  }
+
+  /** The response is closed: so is the connection, but for the program that reads its upload on. */
   static release(socket: ServerSocket): void {
     socket.#exchange = undefined;
     socket._httpMessage = null;
-    if (socket.#arrived || socket.writableEnded) return void socket.destroy();
-    const { keepAliveTimeout, keepAliveTimeoutBuffer } = socket.server;
-    if (keepAliveTimeout && !socket.destroyed)
-      socket.setTimeout(keepAliveTimeout + keepAliveTimeoutBuffer);
+    if (socket.#arrived || socket.writableEnded) socket.destroy();
+    else ServerSocket.answered(socket);
   }
 
   /** The upload is here in full. */
@@ -135,6 +157,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     clearTimeout(this.#timer);
+    clearTimeout(this.#unread);
     this.#unwatch?.();
     const exchange = this.#exchange;
     this.#exchange = undefined;
@@ -147,7 +170,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     cb(err);
     const closed = (): void => {
       // First: a listener of the program may throw.
-      this.#closed(this);
+      this.#hooks.closed();
       this.emit('close', !!err);
     };
     // `_http_server.js` `socketOnClose`: the exchange hears it before the program's listeners.
@@ -198,7 +221,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   }
 
   /** `_http_server.js` `connectionListenerInternal`: the server hears its connection's errors. */
-  static serve(socket: ServerSocket, server: ServerSocket['server']): void {
+  static serve(socket: ServerSocket, server: EventEmitter): void {
     socket.server = server;
     socket.on('error', socket.#onError as never);
     socket.on('timeout', () => ServerSocket.onIdle(socket));

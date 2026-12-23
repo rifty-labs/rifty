@@ -35,12 +35,23 @@ export const DECLARED: readonly Declared[] = [
       cell.server === 'net' && cell.answer === 'part-open' && received(rifty) === '',
   },
   {
-    why: 'Node resets a client that still sends to a closed connection, before its answer or after',
+    why: 'a client hears the end of an answer by `end()`, not by its Content-Length (backlog net/http-content-length-ends-answer)',
     applies: (cell, node, rifty) =>
-      cell.upload !== 'no-body' && [received(rifty), ''].includes(received(node)),
+      cell.server === 'http' &&
+      cell.answer.startsWith('length') &&
+      received(node).replace(/ end$/, '') === received(rifty),
   },
   {
-    why: 'who leaves cuts the log: whether the loss is still in it is a race',
-    applies: (cell, node, rifty) => cell.leaver !== 'nobody' && received(node) === received(rifty),
+    why: 'Node resets a client that still sends to a closed connection, before its answer or after',
+    applies: (cell, node, rifty) =>
+      cell.upload !== 'no-body' &&
+      (received(node) === received(rifty) ||
+        (node.endsWith(LOST) && received(rifty).startsWith(received(node))) ||
+        received(node) === ''),
+  },
+  {
+    why: 'who leaves cuts the log: what is still in it, the loss or the end, is a race',
+    applies: (cell, node, rifty) =>
+      cell.leaver !== 'nobody' && received(rifty).startsWith(received(node)),
   },
 ];

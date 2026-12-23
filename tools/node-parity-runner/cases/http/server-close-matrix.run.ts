@@ -1,7 +1,7 @@
 /**
  * Runs the server close matrix in parts, each a process of its own (`server-close-matrix.part.ts`).
  * Kept apart: cells that throw (Node pools its parsers, and one a listener threw out of answers a
- * later cell with 400) and killed clients (Node 24.16's Web Locks spin when a thread dies beside
+ * later cell with 400), answers of 1 MiB (they keep a process busy) and killed clients (Node 24.16's Web Locks spin when a thread dies beside
  * waits that were aborted).
  */
 import { fork } from 'node:child_process';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import type { Part, PartRun } from './server-close-matrix.part.ts';
-import type { Cell, Outcome } from './server-close-matrix.ts';
+import { type Cell, type Outcome, isBig } from './server-close-matrix.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -56,7 +56,7 @@ export interface MatrixRun extends Omit<PartRun, 'outcomes'> {
 }
 
 /** Processes for each kind of cells: they mostly wait. */
-const PARTS = { quiet: 4, killed: 1, throws: 1 } as const;
+const PARTS = { quiet: 4, big: 2, killed: 1, throws: 1 } as const;
 
 function runPart(entry: string, part: Part): Promise<PartRun> {
   return new Promise((resolve, reject) => {
@@ -104,7 +104,13 @@ export async function runMatrix(cells: readonly Cell[], repo?: string): Promise<
     });
     const places = Object.fromEntries(cells.map((cell, place) => [cell.id, place]));
     const kind = (cell: Cell): keyof typeof PARTS =>
-      cell.throws ? 'throws' : cell.leaver === 'killed-client' ? 'killed' : 'quiet';
+      cell.throws
+        ? 'throws'
+        : cell.leaver === 'killed-client'
+          ? 'killed'
+          : isBig(cell)
+            ? 'big'
+            : 'quiet';
     const parts = Object.entries(PARTS).flatMap(([name, count]) => {
       const own = cells.filter((cell) => kind(cell) === name);
       return Array.from({ length: count }, (_, i) => own.filter((_cell, n) => n % count === i));

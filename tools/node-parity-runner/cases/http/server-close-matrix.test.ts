@@ -1,6 +1,6 @@
 /**
  * The server close matrix (`server-close-matrix.ts`) on Node, twice, and on rifty. `close()` that
- * finishes on Node finishes on rifty; an earlier one is declared (compat `http.md`, `server.close()`).
+ * finishes on Node finishes on rifty, and not {@link LATE_MS} later; an earlier one is declared (compat `http.md`, `server.close()`).
  * What the client got is Node's or declared by a rule (`server-close-matrix.declared.ts`).
  * `RIFTY_MATRIX_REPORT=<file>` writes every outcome as JSON.
  */
@@ -13,19 +13,21 @@ import { type Cell, type Outcome, matrixCells } from './server-close-matrix.ts';
 /** Node's own fault: a pooled parser a listener threw out of answers another cell. */
 const disturbed = ({ client }: Outcome): boolean => client.startsWith('400');
 
+/** Over both Node runs. An unread answer lasts 2 s (`UNREAD_MS`); Node's own ends are at 0 and 6 s. */
+const LATE_MS = 3_500;
+
 it('server.close() finishes wherever Node 24 finishes it', async () => {
   const cells = matrixCells();
-  const [first, second, rifty] = await Promise.all([
-    runMatrix(cells),
-    runMatrix(cells),
-    runMatrix(cells, REPO),
-  ]);
+  const [first, second] = await Promise.all([runMatrix(cells), runMatrix(cells)]);
+  // Not beside them: on a busy machine a client of another process gives its server up after 500 ms.
+  const rifty = await runMatrix(cells, REPO);
   if (process.env.RIFTY_MATRIX_REPORT)
     writeFileSync(
       process.env.RIFTY_MATRIX_REPORT,
       JSON.stringify([first, second, rifty].map((run) => Object.fromEntries(run.outcomes))),
     );
   const hangs: string[] = [];
+  const late: string[] = [];
   const undeclared: string[] = [];
   const unstable: string[] = [];
   const count = { closed: 0, open: 0, earlier: 0 };
@@ -35,6 +37,10 @@ it('server.close() finishes wherever Node 24 finishes it', async () => {
     if (finished[0]) count.closed++;
     else count[own.closed === null ? 'open' : 'earlier']++;
     if (finished[0] && own.closed === null) hangs.push(cell.id);
+    if (finished[0] && own.closed !== null) {
+      const slowest = Math.max(...node.map((outcome) => outcome.closed ?? 0));
+      if (own.closed > slowest + LATE_MS) late.push(`${cell.id}: ${slowest} → ${own.closed} ms`);
+    }
     if (own.refused) undeclared.push(`${cell.id}: refused: ${own.refused}`);
     // A killed client tells nothing more.
     if (cell.leaver === 'killed-client') return;
@@ -53,6 +59,7 @@ it('server.close() finishes wherever Node 24 finishes it', async () => {
     `server close matrix: ${cells.length} cells; ${JSON.stringify(count)}; Node-unstable, not compared: ${unstable.length}`,
   );
   expect(hangs).toEqual([]);
+  expect(late).toEqual([]);
   expect(undeclared).toEqual([]);
   // Every server closed: nothing holds its process.
   expect([first.held, second.held, rifty.held]).toEqual([false, false, false]);

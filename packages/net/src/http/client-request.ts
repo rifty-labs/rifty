@@ -780,9 +780,6 @@ export class ClientRequest extends EventEmitter {
     const close = (value: string | null | undefined): boolean =>
       value !== null && value !== undefined && /(?:^|,)\s*close\s*(?:,|$)/i.test(value);
     if (close(response.headers.get('connection'))) return false;
-    // Nothing says where the body it stands for would end.
-    const framed = ['content-length', 'transfer-encoding'].some((n) => response.headers.has(n));
-    if (this.method === 'HEAD' && response.status === 200 && !framed) return false;
     return !(this.#wire ?? []).some(
       ([name, value]) => name.toLowerCase() === 'connection' && close(value),
     );

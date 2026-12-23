@@ -16,12 +16,16 @@ any option. The port registry has requests, not TCP connections.
 1. `net.Server`, `http.Server`, `https.Server` are constructor functions as in Node (`http.Server(app)`,
    `Server.call(this)`, `class extends`). The handler is a `'request'` listener; `emit('request')` is the only dispatch.
 2. An exchange is one connection: `ServerSocket` opens with the request and closes once the reply is out and the
-   upload read. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
+   upload here. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
    `closeAllConnections`, `req.socket.destroy()`, `close()` waiting. No keep-alive: a connection is never idle.
    The socket alone ends it, and only it knows whether it lives: `req.destroy()`, `res.destroy()` before the response
    closed, and a client that leaves destroy it; response and request follow from its close. The upload's pump tells it
-   the end of the upload, read by the program or not; an answered upload that stalls ends by `keepAliveTimeout`, as in
-   Node. Acceptance: `server.close()` finishes wherever Node's does (`http/server-close-matrix`). Its error is
+   the end of the upload, read by the program or not. It holds `close()` and the process until the program gave the
+   whole answer: `end()`, or all its `Content-Length` says. Neither the rest of an upload nor the reader holds them:
+   Node has a kernel that takes the bytes and a client that closes, the registry neither, and each of them was a hang.
+   A reader that takes nothing for 2 s while the program waits for `'drain'` stops holding them too. So `close()` can
+   finish before Node's; the answer still goes out. Acceptance: it finishes wherever Node's does and a client gets all
+   Node's gets (`http/server-close-matrix`). Its error is
    `'clientError'`. Raw bytes written before a response starts are the reply (that handler's documented use); after
    it, a raw write throws, except in a `'clientError'` handler, where it breaks the reply and the connection closes.
    `net.Server` and upgraded sockets go through the same `openConnection` and `emitConnection`.
@@ -31,7 +35,7 @@ any option. The port registry has requests, not TCP connections.
    `blockList`. Unknown keys are ignored. The table is `docs/public/compat/http.md`.
 4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a pipe path, `fd` or
    `handle` throws by name — before, a path bound a port nobody asked for.
-5. A server holds the process while referenced; an open connection whose peer is there, or a reply on its way to
+5. A server holds the process while referenced; an open connection (2), or a reply on its way to
    another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
    the realm.
 6. A client in another realm leaves as a TCP peer does, and its connection ends. While its realm lives it says so

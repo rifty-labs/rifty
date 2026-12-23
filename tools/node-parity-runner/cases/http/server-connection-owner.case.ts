@@ -140,13 +140,14 @@ const c: ParityCase = {
 
       const rejected = (e) => console.log('rejected', e.code ?? e.message);
       process.on('unhandledRejection', rejected);
-      const first = http.createServer().listen(41837, '127.0.0.1', () => { throw new Error('listening'); });
+      // Below Linux's outgoing ports (32768…): one of those in TIME-WAIT is taken too.
+      const first = http.createServer().listen(23837, '127.0.0.1', () => { throw new Error('listening'); });
       await nextUncaught();
-      http.createServer().listen(41837, '127.0.0.1');
+      http.createServer().listen(23837, '127.0.0.1');
       await nextUncaught();
       const [a, b] = [http.createServer(), http.createServer()];
-      a.listen(41838, '127.0.0.1');
-      b.listen(41838, '127.0.0.1');
+      a.listen(23838, '127.0.0.1');
+      b.listen(23838, '127.0.0.1');
       await nextUncaught();
       first.close();
       a.close();

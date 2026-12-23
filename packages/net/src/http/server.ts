@@ -240,10 +240,13 @@ function defineHttpServer(): HttpServerConstructor {
         closed = resolve;
       }),
     );
-    const socket = new ServerSocket(port, this.highWaterMark, () => {
-      this[kConnections].delete(socket);
-      connection.close();
-      closed();
+    const socket = new ServerSocket(port, this.highWaterMark, {
+      answered: connection.answered,
+      closed: () => {
+        this[kConnections].delete(socket);
+        connection.close();
+        closed();
+      },
     });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);

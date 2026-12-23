@@ -165,6 +165,7 @@ type ServerEmitter = InstanceType<typeof EventEmitter>;
 export interface Server extends ServerEmitter {
   _handle: { readonly port: number; bound: boolean } | null;
   _connections: number;
+  [kHolding]: number;
   _unref: boolean;
   allowHalfOpen: boolean;
   pauseOnConnect: boolean;
@@ -305,15 +306,23 @@ export function emitConnection(server: ServerEmitter, socket: Duplex, next: () =
   next();
 }
 
+/** Connections `'close'` waits for: those whose answer is not given. */
+const kHolding = Symbol('holding');
+
+interface Connection {
+  /** Its peer is gone: it holds the process no longer. */
+  readonly release: () => void;
+  /** The program gave the whole answer: it holds neither `'close'` nor the process. */
+  readonly answered: () => void;
+  readonly close: () => void;
+}
+
 /**
  * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
  * server's, which it keeps from `'close'`, until `close`. It holds the process until `release`:
  * in Node a socket that has read EOF and writes nothing no longer does.
  */
-export function openConnection(
-  server: Server,
-  localPort: number,
-): { readonly release: () => void; readonly close: () => void } {
+export function openConnection(server: Server, localPort: number): Connection {
   if (server.maxConnections != null && server._connections >= server.maxConnections) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
@@ -321,13 +330,21 @@ export function openConnection(
     throw connResetException('socket hang up');
   }
   server._connections++;
+  server[kHolding]++;
   const release = holdLoop();
-  const close = (): void => {
+  let holds = true;
+  const answered = (): void => {
+    if (!holds) return;
+    holds = false;
     release();
-    server._connections--;
+    server[kHolding]--;
     server._emitCloseIfDrained();
   };
-  return { release, close };
+  const close = (): void => {
+    server._connections--;
+    answered();
+  };
+  return { release, answered, close };
 }
 
 /** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */
@@ -366,6 +383,7 @@ function defineServer(): ServerConstructor {
     const highWaterMark = opts.highWaterMark as number | undefined;
     this._handle = null;
     this._connections = 0;
+    this[kHolding] = 0;
     this._unref = false;
     this.allowHalfOpen = Boolean(opts.allowHalfOpen);
     this.pauseOnConnect = false;
@@ -454,7 +472,7 @@ function defineServer(): ServerConstructor {
   };
 
   proto._emitCloseIfDrained = function _emitCloseIfDrained() {
-    if (this._handle || this._connections > 0) return;
+    if (this._handle || this[kHolding] > 0) return;
     deferTick(() => this.emit('close'));
   };
 
@@ -483,7 +501,11 @@ function defineServer(): ServerConstructor {
     // Resolve from a 'response' event, else synthesise a Response from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
       const writes: Uint8Array[] = [];
-      socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
+      const isWhole = wholeReply(request.method);
+      socket.on('write', (chunk) => {
+        writes.push(chunk as Uint8Array);
+        if (isWhole(chunk as Uint8Array)) resolve(writes);
+      });
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.
       const settle = () => resolve(socket.writableEnded ? writes : []);
@@ -499,22 +521,24 @@ function defineServer(): ServerConstructor {
       // Feed raw request bytes through the socket for the HTTP server to parse.
       const headers: string[] = [];
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
-      let body: Uint8Array;
+      const u = new URL(request.url);
+      const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
+      socket.push(UTF8_ENCODER.encode(head));
+      const upload = request.body?.getReader();
       try {
-        // A socket that is done waits for no upload.
-        const upload = await Promise.race([request.arrayBuffer(), response]);
-        if (!(upload instanceof ArrayBuffer)) return answer(upload);
-        body = new Uint8Array(upload);
+        while (upload) {
+          // A socket that is done waits for no upload.
+          const next = await Promise.race([upload.read(), response]);
+          if (!('done' in next)) return answer(next);
+          if (next.done) break;
+          if (next.value.byteLength > 0) socket.push(next.value);
+        }
       } catch (err) {
         // The client left in the middle of its upload.
         peerEOF(socket);
         await response;
         throw err;
       }
-      const u = new URL(request.url);
-      const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
-      socket.push(UTF8_ENCODER.encode(head));
-      if (body.byteLength > 0) socket.push(body);
       const left = (): void => peerEOF(socket);
       if (request.signal.aborted) left();
       else request.signal.addEventListener('abort', left, { once: true });
@@ -528,6 +552,26 @@ function defineServer(): ServerConstructor {
 }
 
 export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
+
+/** Whether the bytes so far are the whole reply by its own head: a client waits for no more. */
+function wholeReply(method: string): (chunk: Uint8Array) => boolean {
+  let text = '';
+  let due: number | undefined;
+  return (chunk) => {
+    text += unpooledCopy(chunk).toString('latin1');
+    if (due === undefined) {
+      const end = text.indexOf('\r\n\r\n') + 4;
+      if (end < 4) return false;
+      const head = text.slice(0, end);
+      const length = /\r\ncontent-length: *(\d+)\r\n/i.exec(head)?.[1];
+      const bodyless = method === 'HEAD' || /^HTTP\/1\.\d (204|304) /.test(head);
+      due = (bodyless ? 0 : Number(length ?? Number.POSITIVE_INFINITY)) + end - text.length;
+    } else due -= chunk.byteLength;
+    text = text.slice(-LAST_CHUNK.length);
+    return due <= 0 || text === LAST_CHUNK;
+  };
+}
+const LAST_CHUNK = '\r\n0\r\n\r\n';
 
 /** Building a fetch response can throw. Keep it on the exchange's promise. */
 export function framedReply(chunks: Uint8Array[]): Response {

@@ -14,7 +14,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
@@ -273,7 +273,7 @@ describe('HttpServer — raw bytes in the middle of a response', () => {
 
   it("are refused by name again after a 'clientError' handler threw", () => {
     const server = createServer();
-    const socket = new ServerSocket(0, 1024, () => {});
+    const socket = new ServerSocket(0, 1024, { answered: () => {}, closed: () => {} });
     ServerSocket.serve(socket, server as never);
     server.on('clientError', () => {
       throw new Error('handler');
@@ -805,3 +805,52 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
   throw new Error('timed out waiting for condition');
 }
+
+describe('server.close() — waits for the answer, not for its reader', () => {
+  const PART = new Uint8Array(65_536);
+  const serve = async (
+    answer: (res: ServerResponse) => void,
+  ): Promise<{ response: Response; closed: () => boolean }> => {
+    const server = createServer((_req, res) => answer(res)).listen(0);
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    let closed = false;
+    server.close(() => {
+      closed = true;
+    });
+    return { response, closed: () => closed };
+  };
+  const parts = async (res: ServerResponse): Promise<void> => {
+    for (let i = 0; i < 16; i++)
+      if (!res.write(PART))
+        await new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    res.end();
+  };
+
+  it('a reader that takes parts in time holds it to the last one, and gets them all', async () => {
+    const { response, closed } = await serve((res) => void parts(res));
+    const reader = response.body!.getReader();
+    let bytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (bytes < PART.length * 8) expect(closed()).toBe(false);
+      bytes += value.byteLength;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(bytes).toBe(PART.length * 16);
+    await vi.waitFor(() => expect(closed()).toBe(true));
+  });
+
+  it('a reader that comes after close() finished gets all of it', async () => {
+    const { response, closed } = await serve((res) => res.end(new Uint8Array(PART.length * 16)));
+    await vi.waitFor(() => expect(closed()).toBe(true));
+    expect((await response.arrayBuffer()).byteLength).toBe(PART.length * 16);
+  });
+
+  it('a reader that stayed away holds it no longer, and still gets all of it', async () => {
+    const { response, closed } = await serve((res) => void parts(res));
+    await vi.waitFor(() => expect(closed()).toBe(true), 5_000);
+    expect((await response.arrayBuffer()).byteLength).toBe(PART.length * 16);
+  });
+});
