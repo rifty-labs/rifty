@@ -270,9 +270,10 @@ async function buildSet(
         };
         // Read whatever the exit code: Vite's reporter fails after the write.
         await walk(`${cwd}/dist`, '');
-        // The installer is not composed: refused before anything waits, none of it asked for.
+        // The installer is not composed: refused before anything waits, none of it asked for. A
+        // directory with no project: a composed installer fails there at once, never reaching out.
         const install = await sandbox.toolchain
-          .install({ cwd, registryUrl: 'http://127.0.0.1:1/npm-registry' })
+          .install({ cwd: '/no-project', registryUrl: 'http://127.0.0.1:1/npm-registry' })
           .then(
             () => 'installed',
             (error: Error) => ({ name: error.name, message: error.message }),
@@ -470,28 +471,30 @@ async function needsTwin(page: Page, worker: string) {
         const cwd = '/app';
         const files: Record<string, string> = {
           ...tree,
-          'native.cjs': "require('./node_modules/rollup/dist/native.js');\n",
-          'spawn.cjs': `const child = require('node:child_process').spawn(process.execPath, ['native.cjs'], { cwd: __dirname, stdio: ['ignore', 'ignore', 'pipe'] });
+          'node_modules/probe/native.cjs': "require('../rollup/dist/native.js');\n",
+          'node_modules/.bin/native': "#!/usr/bin/env node\nimport('../probe/native.cjs');\n",
+          'node_modules/.bin/spawn': "#!/usr/bin/env node\nimport('../probe/spawn.cjs');\n",
+          'node_modules/probe/spawn.cjs': `const child = require('node:child_process').spawn(process.execPath, [__dirname + '/native.cjs'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let stderr = '';
 child.stderr.on('data', (chunk) => { stderr += chunk; });
-child.on('close', (code) => require('node:fs').writeFileSync(__dirname + '/child.json', JSON.stringify({ code, stderr })));
+child.on('close', (code) => require('node:fs').writeFileSync('child.json', JSON.stringify({ code, stderr })));
 `,
         };
         for (const [path, text] of Object.entries(files))
           await sandbox.fs.writeFile(`${cwd}/${path}`, text);
         const owner = await sandbox.toolchain
-          .runBin({ cwd, binPath: `${cwd}/native.cjs`, args: [] })
+          .runBin({ cwd, binPath: `${cwd}/node_modules/.bin/native`, args: [] })
           .then(({ exitCode }: { exitCode: number }) => ({ exitCode }), failure);
         const spawned = await sandbox.toolchain.runBin({
           cwd,
-          binPath: `${cwd}/spawn.cjs`,
+          binPath: `${cwd}/node_modules/.bin/spawn`,
           args: [],
         });
         const child = JSON.parse(await sandbox.fs.readFile(`${cwd}/child.json`, 'utf8'));
         const command = worker.endsWith('?command')
           ? await sandbox
               .project({ root: cwd })
-              .run('node native.cjs')
+              .run('node node_modules/probe/native.cjs')
               .completion.then(
                 (run: {
                   status: string;
@@ -527,12 +530,13 @@ test('the frontend-build set without twin preparation: a native package that nee
   expect(result.spawned).toEqual({ exitCode: 0 });
   expect(result.child.code).toBe(1);
   expect(result.child.stderr).toContain(`NotImplementedError: ${NO_TWINS}`);
-  expect(result.command).toEqual({
+  // As every declared gap a program throws in a command (ADR-0622 §4): the named error, its stack on stderr.
+  expect(result.command).toMatchObject({
     status: 'failed',
     exitCode: null,
-    stderr: '',
     error: { name: 'NotImplementedError', message: NO_TWINS },
   });
+  expect(result.command?.stderr.split('\n', 1)[0]).toBe(`NotImplementedError: ${NO_TWINS}`);
 });
 
 test("an owner without twin preparation refuses a stock child's twin.prepare naming the capability", async ({
