@@ -63,10 +63,14 @@ export const charClass = (name: string): CharTest | undefined =>
 const ASCII_WORD = Array.from({ length: 128 }, (_, c) => c === 0x5f || alnum(c));
 export const isWord: CharTest = (c) => (c < 128 ? ASCII_WORD[c]! : alnum(c));
 
-/** `c` in upper case where that is one character. Under `-i` characters are alike when these are. */
+/** `c` in upper case, as one character. Under `-i` characters are alike when these are. */
 function upper(c: number): number {
-  const [first, more] = String.fromCodePoint(c).toUpperCase();
-  return more === undefined ? first!.codePointAt(0)! : c;
+  const char = String.fromCodePoint(c);
+  const [first, more] = char.toUpperCase();
+  if (more === undefined) return first!.codePointAt(0)!;
+  // JS spells `ᾳ` out as two letters; its one-letter upper case stands 8 or 9 on. `ß` has none.
+  const next = [c + 8, c + 9].find((at) => String.fromCodePoint(at).toLowerCase() === char);
+  return next ?? c;
 }
 
 function charNode(char: string, ignoreCase: boolean): RegexNode {

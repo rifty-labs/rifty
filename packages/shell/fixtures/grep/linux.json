@@ -6,6 +6,7 @@
     "nul": "x\u0000foo\nfoo\nbar\n",
     "bad": "foo\nfoo ÿ z\nfoo ok\nbar Ã\nend\n",
     "bom": "ï»¿foo\n",
+    "greek": "á¾³ á¾¼ Î±\n",
     "crlf": "foo\r\nbar\r\n",
     "e": "",
     "pats": "foo\nTODO\n",
@@ -1343,6 +1344,7 @@
       ""
     ],
     [["-c", "", "m"], 0, "14\n", ""],
+    [["-io", "ᾼ", "greek"], 0, "á¾³\ná¾¼\n", ""],
     [["-v", "", "m"], 1, "", ""],
     [["-o", "", "m"], 0, "", ""],
     [
