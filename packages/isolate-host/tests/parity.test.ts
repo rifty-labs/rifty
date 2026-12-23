@@ -76,6 +76,15 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
     );
   });
 
+  // Broken JavaScript is refused by the same error: the line must not call it TypeScript.
+  it('a mistake in JavaScript: its error, the missing stripper only as an if', async () => {
+    const result = await runCode('const x = 1; const x = 2');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(
+      /\nIf this is TypeScript: .*module-loader\.typescript.*\n\nSyntaxError: Identifier 'x' has already been declared\n/,
+    );
+  });
+
   // In Node the call is a pool or child request whose completion never comes; a gap is loud at
   // the call, and its rejection is an `'exit'` listener's own (PR #486; compat isolate-host.md).
   for (const [api, call] of [

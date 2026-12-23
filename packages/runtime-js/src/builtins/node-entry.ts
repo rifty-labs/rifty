@@ -336,7 +336,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       }
     }
     if (options.check) {
-      return checkNodeSyntax({ module }, given).catch((error: unknown) =>
+      return checkNodeSyntax({ module: inputType === 'module' }, given).catch((error: unknown) =>
         entryFailed(error, 'uncaughtException'),
       );
     }

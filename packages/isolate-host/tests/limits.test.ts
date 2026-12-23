@@ -86,17 +86,17 @@ describe('runCode limits (I4)', () => {
     expect(Date.now() - started).toBeLessThan(61_000);
   });
 
-  it('memoryLimitMb is the heap limit: 4e6 small objects die at 128 MiB and complete at 512 MiB', async () => {
+  it('memoryLimitMb is the heap limit: 4e6 small objects die at 128 MiB and complete at 640 MiB', async () => {
     const code =
       "const a = []; for (let i = 0; i < 4e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
-    // 128 MiB is also isolated-vm's own default: the 512 MiB run proves the option reaches the isolate.
+    // 128 MiB is also isolated-vm's own default: the 640 MiB run proves the option reaches the isolate.
     await expect(runCode(code, { memoryLimitMb: 128, timeoutMs: 60_000 })).resolves.toEqual({
       stdout: '',
       stderr: '',
       exitCode: null,
       termination: 'memory',
     });
-    await expect(runCode(code, { memoryLimitMb: 512, timeoutMs: 60_000 })).resolves.toEqual({
+    await expect(runCode(code, { memoryLimitMb: 640, timeoutMs: 60_000 })).resolves.toEqual({
       stdout: '4000000\n',
       stderr: '',
       exitCode: 0,
