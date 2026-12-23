@@ -752,7 +752,8 @@ export async function resolveSubstitutedVersions(
 }
 
 /** Packuments of the packages a recipe stands in for that `lockfile` does not record: npm's entry of
- * each is written from its own manifest. */
+ * each is written from its own manifest. Without it real `npm ci` would take a lock that lacks the
+ * package's platform binary, so there is no install without it. */
 export async function loadSubstitutedPackuments(
   plan: ShadowSubstitutionPlan,
   lockfile: Lockfile,
@@ -764,9 +765,19 @@ export async function loadSubstitutedPackuments(
     const { installPath, version } = materialization;
     if (coveredPaths.has(installPath) || lockfile.packages[installPath]?.version === version)
       continue;
-    if (opts.packumentCache.get(trigger.name)) continue;
-    const packument = await opts.registry?.getPackument(trigger.name, signal);
-    if (packument) opts.packumentCache.set(trigger.name, packument);
+    const packument =
+      opts.packumentCache.get(trigger.name) ??
+      (await opts.registry?.getPackument(trigger.name, signal));
+    if (packument === undefined)
+      throw new NotImplementedError(
+        'npm-client.registry.packument',
+        `registry unavailable for ${trigger.name}; required packument is not cached`,
+      );
+    const manifest = packument.versions[version];
+    if (!manifest) throw new Error(`No matching version for ${trigger.name}@${version}`);
+    if (!manifest.dist?.tarball)
+      throw new Error(`Invalid package manifest ${trigger.name}@${version}: no dist.tarball field`);
+    opts.packumentCache.set(trigger.name, packument);
   }
 }
 

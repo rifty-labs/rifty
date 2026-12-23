@@ -55,7 +55,8 @@ export async function untraceLockfile(
     if (entry?.riftyShadowRecipe === undefined) throw new Error(`${at}: no traced trigger entry`);
     if (acquisition.kind === 'registry') {
       const twin = `${at.slice(0, at.lastIndexOf('node_modules/'))}node_modules/${acquisition.name}`;
-      if (packages[twin] === undefined) throw new Error(`${twin}: traced twin not in the lock`);
+      if (packages[twin] === undefined && lock.rifty?.packages?.[twin] === undefined)
+        throw new Error(`${twin}: traced twin not in the lock`);
       for (const key of Object.keys(packages)) {
         if (key === twin || key.startsWith(`${twin}/`)) delete packages[key];
       }

@@ -131,12 +131,17 @@ export function updateSourceLockfile(
     const covered = coveredPaths.has(path);
     // A plain redirect (bcrypt) is planned anew each time; a recipe's trace needs its entry.
     if (path === '' || (covered && !entry.riftyShadowRecipe)) continue;
+    const same = before !== undefined && (covered || samePackage(before, entry));
+    const packageName = entry.name ?? lockfilePathBareName(path);
+    const manifest = manifestOf(packageName, entry.version);
     for (const name of Object.keys(covered ? {} : (entry.dependencies ?? {}))) {
       const nested = `${path}/node_modules/${name}`;
       const hit = pinnedEntryForParent(installed, name, path)?.installPath;
-      if (hit && hit !== nested && !packages[nested]?.inBundle) delete packages[nested];
+      const bundled =
+        packages[nested]?.inBundle && (same || manifest?.bundleDependencies?.includes(name));
+      if (hit && hit !== nested && !bundled) delete packages[nested];
     }
-    if (before && (covered || samePackage(before, entry))) {
+    if (same) {
       // A recipe installs the package without the optional ones npm records.
       if (
         before.riftyShadowRecipe !== entry.riftyShadowRecipe ||
@@ -145,8 +150,6 @@ export function updateSourceLockfile(
         own[path] = entry;
       continue;
     }
-    const packageName = entry.name ?? lockfilePathBareName(path);
-    const manifest = manifestOf(packageName, entry.version);
     if (manifest && entry.riftyShadowRecipe) {
       own[path] = entry;
       packages[path] = withNpmFacts(npmEntry(packageName, manifest), manifest);
