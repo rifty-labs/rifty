@@ -45,7 +45,6 @@ manually bumped version.
   Happened 2026-07-25 (PR #175): an identity-refresh rebake silently absorbed `postcss` 8.5.22 → 8.5.23 via vite's floating `^8.5.6` in all three presets; declared post-hoc in the playground CHANGELOG. Bake resolves against live npmjs (`bake-dep-snapshots.ts:38`) — pin bake inputs to the committed lockfile to kill the class.
 - Freshness identity — derive or bind it to the current canonical lock writer so
   linker-only serialization changes make committed snapshots loudly stale.
-- At the next full re-bake, first `distribution/coi-realms-io-one-file-at-rebake` (it changes install-artifact identity).
 - Git size: Git LFS, or move the asset out of the repo (deploy-time bake) if re-bakes become frequent.
 
 ## Reversibility

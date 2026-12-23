@@ -961,14 +961,16 @@ function decodeOutput(chunk: unknown): string {
 }
 
 describe('worker_threads Node parity (threadId / online / terminate)', () => {
-  it('keeps unsupported eval and data-URL success paths loud', async () => {
-    expect(() => new Worker('parentPort.postMessage("ok")', { eval: true })).toThrow(
+  it('refuses an eval source without a realm of its own by name', () => {
+    expect(() => new Worker('0', { eval: true })).toThrow(
       expect.objectContaining({
         name: 'NotImplementedError',
-        feature: 'worker_threads.Worker.eval',
+        feature: 'worker_threads.Worker.eval.same-realm',
       }),
     );
+  });
 
+  it('keeps the data-URL success path loud', async () => {
     const worker = new Worker(new URL('data:text/javascript,0'));
     const error = onceEvent<NotImplementedError>(worker, 'error');
     const exit = onceEvent<number>(worker, 'exit');
@@ -981,7 +983,7 @@ describe('worker_threads Node parity (threadId / online / terminate)', () => {
     expect(await exit).toBe(1);
   });
 
-  it('keeps the eval filename error ahead of the unsupported eval gap', () => {
+  it('refuses an eval entry that is not a string', () => {
     expect(() => new Worker(new URL('file:///w-eval.js'), { eval: true })).toThrow(
       expect.objectContaining({ code: 'ERR_INVALID_ARG_VALUE' }),
     );
