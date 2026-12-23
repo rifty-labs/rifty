@@ -187,6 +187,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0265 | Owner-correlated preview readiness by PTY run |
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
+| 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
 
 ### npm-client
 

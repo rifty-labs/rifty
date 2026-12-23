@@ -33,8 +33,7 @@ const files = {
 /**
  * Who calls the store, compared with live Node: a guest's `spawn`, `spawnSync` and `execSync`
  * children load big.mjs; a worker_thread loads wait-big.mjs (~5 MB, ~0.7 s to transform) while
- * its parent, past a pause that lets the Worker read it, blocks in `Atomics.wait` on it (the
- * round-4 review's hang).
+ * its parent blocks in `Atomics.wait` on it from before the read (the round-4 review's hang).
  */
 const relayed = {
   'big.mjs': `export const pad = '${'b'.repeat(70_000)}';\nconsole.log('big=' + pad.length);\n`,
@@ -62,8 +61,7 @@ const relayed = {
     "const exited = once(w, 'exit');",
     "await once(w, 'message');",
     "w.postMessage('go');",
-    'await new Promise((resolve) => setTimeout(resolve, 250));',
-    '// Node is done by now or wakes it; a Worker that cannot finish leaves 0 after the bound.',
+    '// The Worker reads, transforms and wakes it; one that cannot finish leaves 0 after the bound.',
     'Atomics.wait(flag, 0, 0, 10_000);',
     "console.log('loaded=' + Atomics.load(flag, 0));",
     'await exited;',
