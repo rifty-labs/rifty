@@ -133,6 +133,11 @@ export interface InstallOptions {
    */
   beforeLink?: () => void;
   /**
+   * The request is empty and the host clears `node_modules` in `beforeLink`: the old lock has
+   * nothing to pin and no bins to keep, so it is not read, only replaced.
+   */
+  ignoreLockfile?: boolean;
+  /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
    * this resolver, verifies the returned `EddyBundleV1` (bytes vs the bundle's
@@ -338,7 +343,7 @@ export async function install(
     opts.runtimeTier,
   );
 
-  const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  const priorLockfile = opts.ignoreLockfile ? null : await readExistingLockfile(opts.vfs, opts.cwd);
   // Decode once at lockfile ingress; frozen owner-internal consumers receive
   // this plan rather than reparsing the same clone at every dependency edge.
   const priorShadowPlan = priorLockfile ? planShadowSubstitutionsFromLockfile(priorLockfile) : null;
@@ -503,7 +508,7 @@ export async function install(
     );
   }
   const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
-  assertShimCompanions(shimTargets);
+  assertShimCompanions(shimTargets, plan.resolution() === 'lockfile');
   throwIfAborted(opts.signal);
   opts.beforeLink?.();
   try {

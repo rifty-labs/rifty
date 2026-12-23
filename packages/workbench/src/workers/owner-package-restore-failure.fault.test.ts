@@ -277,6 +277,17 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
 
+  it('an emptied manifest the installer refuses leaves the lock alone, mode included', async () => {
+    const project = await savedProject();
+    project.write('/package.json', '{"private":true,"overrides":{"kleur":{"ms":"2.0.0"}}}\n');
+    project.authority.chmodSync(`${ROOT}/package-lock.json`, 0o600);
+    const before = project.authority.statSync(`${ROOT}/package-lock.json`);
+
+    expect(packageRestoreFailure(await project.open())).toMatch(/package-json\.overrides/);
+
+    expect(project.authority.statSync(`${ROOT}/package-lock.json`)).toEqual(before);
+  });
+
   it('a failed npm install in the terminal keeps the old tree too', async () => {
     const project = await savedProject();
     const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });

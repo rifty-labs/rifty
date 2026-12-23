@@ -688,7 +688,12 @@ describe('install-time shadow shims — rollup internals patch + companion', () 
         beforeLink,
         registry: new RegistryClient({ baseUrl: registryUrl, fetch, maxRetries: 0 }),
       }),
-    ).rejects.toThrow(/companion @rollup\/wasm-node@4\.63\.1/);
+    ).rejects.toSatisfy(
+      // Not EBROKENLOCK: no lock is at fault, and that code tells the user to delete theirs.
+      (error: Error & { code?: string }) =>
+        /@rollup\/wasm-node@4\.63\.1.*could not be downloaded/.test(error.message) &&
+        error.code === undefined,
+    );
 
     expect(beforeLink).not.toHaveBeenCalled();
     expect(await vfs.exists('/proj/node_modules')).toBe(false);

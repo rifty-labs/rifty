@@ -70,13 +70,20 @@ function aliasInstallPath(installPath: string, name: string, into: string): stri
 const enc = new TextEncoder();
 
 /** Companion lockstep. Needs only the pinned set, so an install checks it before its first write. */
-export function assertShimCompanions(packages: readonly ShimTargetPackage[]): void {
+export function assertShimCompanions(
+  packages: readonly ShimTargetPackage[],
+  fromLockfile = true,
+): void {
   const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
   for (const pkg of packages) {
     for (const companion of internalsShims[pkg.name]?.companions ?? []) {
       // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
       // drift, and an optional companion can fail to download. Loud: "authoritative or error".
       if (installed.has(`${companion}@${pkg.version}`)) continue;
+      if (!fromLockfile)
+        throw new Error(
+          `${companion}@${pkg.version}, which ${pkg.name}@${pkg.version} needs here, could not be downloaded`,
+        );
       throw Object.assign(
         new Error(
           `EBROKENLOCK: shadow-registry companion ${companion}@${pkg.version} required by ${pkg.name}@${pkg.version} is not in the installed set (lockfile predates install-time shims or drifted). Delete package-lock.json and re-install.`,
