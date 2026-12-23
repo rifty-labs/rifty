@@ -110,6 +110,13 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    Worker and a kick there cannot be guaranteed to land; `restart()`/
    `dispose()` keep their behavior (no flush) — the deadline bounds that
    loss.
+7. **Guest streams read the live tree.** The replica's paired surface
+   streams (`openReadable`, a runtime Worker guest's `fs.createReadStream`)
+   from the owner's live tree, a snapshot at open; `readFile`/`stat` keep
+   reading the committed store (storage proof, installer equality,
+   ADR-0425 §5). Streaming the store showed a guest its own write only once
+   that write's commit landed — on main the commit then running, now its
+   gather window too. Files layout: backlog `runtime-js/fs-read-stream-node-source`.
 
 ## Consequences
 
@@ -131,12 +138,16 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   exactly 100 ms, both caps, a 48 MiB idle burst, a held commit past both
   caps, kill at every point → exact committed prefix; real clock: a 1 s
   stream across windows with 20 ms commits — commit count and per-write
-  lag —, admission behind a commit, both caps, the byte de-duplication,
-  every barrier, the realm's timers in either install order);
+  lag —, admission behind a commit, both caps, the byte de-duplication at
+  a path's last size, a barrier's watermark, the batch behind a commit
+  whole, every barrier, the realm's clock in either install order and
+  under a guest `performance`);
   `workbench-project-runtime.test.ts` (a writing command's `pty:exit` finds
   its write in a commit, which the command end does not wait for);
   `tests/browser-unit/replica-gather-reload.spec.ts` (real OPFS: reload mid
   burst after fsync, mid write stream after a flush, after a flushed install,
   mid `npm ci`; no browser row at the prompt — an immediate reload may
   legitimately lose the commit in flight, so only a timing threshold could
-  tell admission at the prompt from 100 ms later).
+  tell admission at the prompt from 100 ms later);
+  `tests/browser-unit/runtime-worker-opfs-flush.spec.ts` (a runtime Worker
+  guest streams the bytes it just wrote, §7).

@@ -51,3 +51,10 @@ an `'uncaughtException'` listener): Node v24.16.0 `next rejected ENOENT`, `still
 (this branch) `TypeError: stream[Symbol.asyncIterator] is not a function`, and in pnpm the stream's
 ENOENT `'error'` then escapes as an uncaught exception (exit 1 after "done"). This unit's Node class
 delivers both on browser hosts.
+
+Stale read, runtime Worker on OPFS files layout (no `storage`, `boot.ts`) — from code reading, not
+reproduced (2026-12-23, cross-review of PR #1083): today's stream reads `asyncVfs().openReadable`, there
+the native `OpfsVfs`, so a file the guest just wrote would stream from OPFS before its write-through lands
+(old bytes, or `ENOENT` for a new file); Node streams what `writeFileSync` left. The replica layout's paired surface streams the live tree since
+PR #1083 (ADR-0630 §7, `tests/browser-unit/runtime-worker-opfs-flush.spec.ts`); reading by fd here
+reads the live store on both layouts.
