@@ -1,1 +1,0 @@
-- Built-in npm (no npm image) runs a script line as npm's `sh -c` line: `exit` in it ends the script with its status (`npm test` in an `npm init -y` project prints its message and exits 1), where it was a `shell.builtin` refusal.

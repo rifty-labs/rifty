@@ -17,7 +17,6 @@ export type TransformSourceHook = (req: {
 
 export interface PreparedEsmTransform {
   readonly transformed: TransformResult;
-  readonly globalKeyCheck: string;
   readonly functionHelper: string;
 }
 
@@ -56,8 +55,6 @@ export type EsmFactory = (
   assetPath: (s: string) => string,
   metaResolve: (s: string, ...parent: unknown[]) => string,
   routedFunction: FunctionConstructor,
-  Function: FunctionConstructor,
-  globalKeyCheck: (key: unknown) => unknown,
   topLevelAwait: (site: number, value?: unknown) => unknown,
   childGlobal?: object,
 ) => EsmEvaluationIterator;

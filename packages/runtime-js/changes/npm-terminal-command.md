@@ -1,1 +1,0 @@
-- Carry the optional npm image configuration into no-COI workers and their children. Toolchain protocol v9 requires matching assets.

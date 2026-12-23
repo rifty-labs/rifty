@@ -1,1 +1,0 @@
-- A Node Worker (each `node`, npm lifecycle script, worker thread) no longer loads the `Shell` and git at start: its program graph is 1915580 → 1433196 B min, 615462 → 464414 B gzip; they load on a first `sh`. The worker asset build fails if they return.

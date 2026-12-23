@@ -1,1 +1,0 @@
-- Export `markTransferMode`, `transferModeOf`, `markAsUncloneable`, and Node's transfer-mode constants (`kCloneable`, `kTransferable`, `kDisallowCloneAndTransfer`) from `@riftydev/io` over a WeakMap (ADR-0598).

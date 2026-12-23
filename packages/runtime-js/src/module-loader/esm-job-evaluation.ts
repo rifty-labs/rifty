@@ -1,4 +1,5 @@
 import { dirname } from '@riftydev/vfs/internal';
+import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
@@ -26,10 +27,9 @@ import {
   type EsmLoaderDeps,
   type PreparedEsm,
 } from './esm-job-types.ts';
-import { sharedFunction } from './function-construct-sites.ts';
-import { createFunctionImportRouting } from './function-import-routing.ts';
-import { createGlobalWriteKeyCheck } from './global-write-key.ts';
+import { routeConstructor } from './function-import-routing.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
+import { guestFunction } from './realm-function.ts';
 import { withStackRemapping } from './source-maps.ts';
 
 /** One synchronous evaluation DFS: Tarjan indices that close cycles ([[CycleRoot]]). */
@@ -339,7 +339,6 @@ function factoryArguments(
       ? dependency.id
       : fileURLFromResolvedPath(dependency.id).href;
   };
-  const routedConstructors = createFunctionImportRouting(dynamicImport, resolved.id);
   return [
     dynamicImport,
     importStatic,
@@ -352,12 +351,7 @@ function factoryArguments(
     deps.isNodeMain?.(resolved.id) === true,
     assetPath,
     metaResolve,
-    routedConstructors.Function,
-    sharedFunction,
-    createGlobalWriteKeyCheck(
-      'module-loader.esm-global-function-assignment',
-      `ESM module ${resolved.id} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
-    ),
+    routeConstructor(HostFunction, 'function', dynamicImport, resolved.id, guestFunction),
     (site: number, value?: unknown): unknown => {
       job.awaitSite = site;
       return value;

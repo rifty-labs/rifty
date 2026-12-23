@@ -1,1 +1,0 @@
-- Browser zlib streams inherit the process’s Node Transform and use its backpressure and teardown.

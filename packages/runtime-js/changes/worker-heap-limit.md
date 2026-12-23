@@ -1,1 +1,0 @@
-- `v8.getHeapStatistics().heap_size_limit` in Workbench and SDK Workers inherits the browser page’s possibly rounded limit. Without a reading it still throws, as do unavailable usage fields.

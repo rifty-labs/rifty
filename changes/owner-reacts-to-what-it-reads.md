@@ -1,1 +1,0 @@
-- Compat git: "`.gitignore` honored" is ⚠️ — a `.gitignore` that is a symbolic link is read through it; Git ≥ 2.32 ignores it.
