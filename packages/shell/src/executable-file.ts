@@ -206,7 +206,7 @@ export function startFile(
         }
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name))
-          return { kind: 'shell-command', program: name, argv: [...words, spelled, ...args] };
+          return { kind: 'shell-command', program: name, argv };
         return null;
       };
       // execvp in PATH order (a name with `/`: run as is, never searched): a file, or this

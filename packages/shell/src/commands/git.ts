@@ -49,6 +49,7 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { withRepoLock } from './_git-lock.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -500,7 +501,12 @@ async function doAdd(
   return 0;
 }
 
-async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+async function doCommit(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  root: string,
+): Promise<number> {
   let plan: CommitPlan;
   try {
     plan = parseCommit(args);
@@ -554,6 +560,7 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
     committer,
     ...(plan.amend ? { amend: true } : {}),
   });
+  await warnSkippedHooks(plan.amend ? 'amend' : 'commit', g, root, ctx);
   const branch = (await g.currentBranch()) ?? 'HEAD';
   // git's one-line summary shows only the first line of the message.
   const subject = message.split('\n', 1)[0] ?? '';
@@ -2698,6 +2705,14 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     : null;
 }
 
+/** The file a verb rewrites whole, which git locks for it; objects and refs are written one by one. */
+function lockedFile(args: string[]): 'index' | 'config' | null {
+  const sub = args[0]!;
+  if (describeRepoMutation(args) === null) return null;
+  if (sub === 'config' || sub === 'remote') return 'config';
+  return ['fetch', 'push', 'tag', 'apply'].includes(sub) ? null : 'index';
+}
+
 async function gitMutationPlan(
   args: string[],
   ctx: CommandContext,
@@ -2921,8 +2936,7 @@ async function runGit(
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
-        await warnSkippedHooks('commit', g, root, ctx);
-        return doCommit(g, args, ctx);
+        return doCommit(g, args, ctx, root);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':
@@ -2982,9 +2996,12 @@ async function runGit(
         return doStash(g, args, portableCtx, vfs, root);
       case 'fetch':
       case 'pull':
-      case 'push':
-        if (sub === 'push') await warnSkippedHooks('push', g, root, ctx);
         return doNetwork(g, sub, args, ctx);
+      case 'push': {
+        const status = await doNetwork(g, sub, args, ctx);
+        if (status === 0) await warnSkippedHooks('push', g, root, ctx);
+        return status;
+      }
     }
   }
 
@@ -3009,10 +3026,15 @@ function sameGitMutationPlan(a: GitMutationPlan, b: GitMutationPlan | null): boo
 }
 
 export const git: ShellCommand = async (args, ctx) => {
-  if (ctx.signal?.aborted) return runGit(args, ctx);
-  if (!ctx.mutationGuard) return runGit(args, ctx);
   const vfs = commandVfs(ctx);
-  if (!vfs) return runGit(args, ctx);
+  if (ctx.signal?.aborted || !vfs) return runGit(args, ctx);
+  const run = async (ctx: CommandContext, prepared?: PreparedGitInvocation): Promise<number> => {
+    const file = lockedFile(args);
+    const root = file && (await findRepoRoot(vfs, ctx.cwd));
+    const verb = () => runGit(args, ctx, prepared);
+    return file && root ? withRepoLock(file, args[0]!, root, ctx, verb) : verb();
+  };
+  if (!ctx.mutationGuard) return run(ctx);
   const plan = await gitMutationPlan(args, ctx, vfs);
   if (plan === null) return runGit(args, ctx);
   if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
@@ -3029,12 +3051,12 @@ export const git: ShellCommand = async (args, ctx) => {
       );
       return 128;
     }
-    if (!preflight) return runGit(args, ctx, revalidated.prepared);
+    if (!preflight) return run(ctx, revalidated.prepared);
     const assertPortablePaths: PortablePathAssertion = async (paths) => {
       await ctx.assertPortablePaths?.(paths);
       ctx.signal?.throwIfAborted();
       await preflight(paths);
     };
-    return runGit(args, { ...ctx, assertPortablePaths }, revalidated.prepared);
+    return run({ ...ctx, assertPortablePaths }, revalidated.prepared);
   });
 };

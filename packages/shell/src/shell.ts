@@ -13,6 +13,7 @@ import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
+import { DEFAULT_PATH } from './executable-file.ts';
 import { exitStatus } from './exit-status.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -65,6 +66,11 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /**
+   * True: this Shell is one command started as a program (child_process `spawn('which', …)`): the
+   * command itself is given, not searched; `which` reports what `execvp` finds on `PATH`.
+   */
+  program?: boolean;
   /**
    * Set: this Shell runs one `sh -c` line, named so (`$0`) in its diagnostics: `exit` ends the
    * line, as dash's. Unset (the terminal): `exit` stays a refusal (backlog shell/terminal-exit).
@@ -245,7 +251,10 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
+      (n, ctx) =>
+        options.program
+          ? this.commandResolver.resolveProgram(n, ctx.cwd, { PATH: DEFAULT_PATH, ...ctx.env })
+          : this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),

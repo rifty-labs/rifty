@@ -92,25 +92,26 @@ function shellProgram(
 ) {
   const { fileSystem, externalNpx, assertCommand } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
+    const fs = fileSystem?.() ?? syncMirror();
     if (line === undefined) {
       io.stderr.write('sh: 0: -c requires an argument\n');
       return { code: 2, signal: null };
     }
     const { Shell } = await import('./shell.ts');
     const shell = new Shell({
-      cwd: io.cwd,
+      cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
       env: { ...io.env },
       // Always named: git has no filesystem in a child's realm otherwise.
-      fileSystem: fileSystem?.() ?? syncMirror(),
+      fileSystem: fs,
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
-      ...(argv0 === undefined ? {} : { binSh: true, shName: argv0 }),
+      ...(argv0 === undefined ? { program: true } : { binSh: true, shName: argv0 }),
       externalNpx: externalNpx?.(),
       assertCommand,
       execBin: async (path, argv, ctx) => {
         const args = [path, ...argv];
-        const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
+        const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
         const found = { kind: 'node', argv: args, cwd } as const;
         return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
       },
@@ -123,7 +124,6 @@ function shellProgram(
     for (const name of ['node', 'sh', ...io.programs]) {
       shell.registerCommand(name, async (argv, ctx) => {
         const at = { cwd: ctx.cwd, env: ctx.env, programs: io.programs };
-        const fs = fileSystem?.() ?? syncMirror();
         const found: ChildCommandLookup =
           name === 'sh'
             ? shellLookup(ctx.argv0 ?? name, fs, argv, at, options)
