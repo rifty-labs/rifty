@@ -34,4 +34,5 @@ Two shadow-registry mechanisms existed. (1) `bakedOverrides` package redirects (
 
 ## Corrections (active)
 
+- 2026-12-23 — Version gate, shims applied in place (no `into`): a version outside `range` that names no native build (`@rollup/rollup-*` in `optionalDependencies`) installs as published, without shim or companion: rollup before 4 has nothing to replace.
 - 2026-09-08 — ADR-0399 supersedes pre-shim-lock missing-companion rejection: declared policy companions may acquire at their required version; ordinary missing children, nested placement and shim/bin/provenance rules remain.

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Lockfile } from '../../../packages/npm-client/src/index.ts';
 import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
+import { companionRequestsFor } from '../../../packages/npm-client/src/shadow-shims.ts';
 import { lockTier, registryLock } from '../../../tests/registry-locks/locks.ts';
 import { writeLock } from '../../../tests/registry-locks/write-locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
@@ -34,10 +35,16 @@ const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
   file: relative(REPO_ROOT, file),
   lock: JSON.parse(lockText(file)) as Lockfile & { rifty?: unknown },
 }));
+/** A companion comes only with versions its shim covers: rollup 2 and 3 replay as published. */
 const triggersOf = (lock: Lockfile) =>
-  Object.keys(lock.packages).filter((key) =>
-    TRIGGERS.has(key.slice(key.lastIndexOf('node_modules/') + 13)),
-  );
+  Object.entries(lock.packages).filter(([key, { version }]) => {
+    const name = key.slice(key.lastIndexOf('node_modules/') + 13);
+    if (!TRIGGERS.has(name)) return false;
+    return (
+      internalsShims[name]?.companions === undefined ||
+      Object.keys(companionRequestsFor(name, version)).length > 0
+    );
+  });
 const declaredNpmLocks = new Set(
   [...readAllowlistEntries().values()].flatMap((entry) => entry.locks),
 );

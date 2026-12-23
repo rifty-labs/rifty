@@ -411,7 +411,7 @@ export async function walkAndPin(
       const pin = preparedPin ?? (await source.resolve(name, range, ctx));
       // ADR-0188: a shimmed package outside its shim's proven range must fail
       // loudly BEFORE anything installs — never a stale shim silently applied.
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
 
       // Did THIS visit newly claim the flat slot? An optional-boundary failure
       // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
@@ -578,7 +578,7 @@ export async function walkAndPin(
     const requiredRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelDependencies)) {
       const pin = await source.resolve(name, range, rootContext);
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
       requiredRoots.push({ name, range, pin, optional: null });
     }
     const optionalRoots: PreparedRoot[] = [];
@@ -590,7 +590,7 @@ export async function walkAndPin(
           selected = identity;
         });
         selected = pin;
-        assertShimSupported(pin.name, pin.version);
+        assertShimSupported(pin);
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
