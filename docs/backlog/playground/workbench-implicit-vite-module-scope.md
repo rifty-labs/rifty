@@ -16,7 +16,7 @@ Before the Workbench split, the Vite project package builder always wrote
 manifest and adds only the pinned Vite dependency; an absent manifest becomes a
 package with no `type`.
 
-Real Vite can still load the generated ESM-looking `vite.config.js` through
+Real Vite can still load an ESM-looking `vite.config.js` through
 its standard `require.extensions['.js']` + `module._compile` path (ADR-0269),
 so changing the config extension/text or injecting `type` merely to unblock
 Vite would hide the runtime bug. The remaining difference is separate and

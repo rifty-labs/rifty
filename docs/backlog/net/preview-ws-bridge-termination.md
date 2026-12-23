@@ -20,7 +20,7 @@ One fault test per row (RED first):
 - vite/user server closes the socket (`server.close`, `ws.close(code, reason)`) → guest CloseEvent with the faithful code/reason (happy-path parity exists — extend to close-under-load);
 - owner worker killed mid-session → guest socket `close`/`error` within a bound, never parked-open; e2e: vite client shows «server connection lost. polling for restart…»;
 - upgrade never completes (server died between HTTP accept and WS accept) → connection errors within a bound;
-- dev server restarts → vite client's own reconnect succeeds (banner clears), no stale channel leftovers.
+- dev server restarts → vite client's own reconnect succeeds (banner clears), no stale channel leftovers. Seen 2026-12-23 (PR #1023 review, Vite 8.4.1, Chromium): editing `.env` restarts the server, the open page keeps the old value for 15 s and 40 s (Node 24.16.0: about 0.5 s), a manual reload shows the new one. Likely cause, by reading only: Vite's client polls for the restart from a `SharedWorker`, where the injected bridge script does not run.
 
 ## Parity cases
 

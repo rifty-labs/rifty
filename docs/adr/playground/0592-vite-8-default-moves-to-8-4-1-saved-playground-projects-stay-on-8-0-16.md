@@ -55,7 +55,8 @@ user; no notice or migration here.
   npm does with the declared manifest.
 - (=) 8.0.16 stays declared (compat `vite-command.md`); the gate builds it only in the two e2e rows above.
 - (=) Keeping a durable implicit-default project: `viteVersion: '8.0.16'` plus the generated
-  `/vite.config.js` (see Corrections) give its earlier definition byte for byte.
+  `/vite.config.js` (only if the project brought no Vite config; see Corrections) give its earlier
+  definition byte for byte.
 
 ## Corrections (active)
 
@@ -67,5 +68,6 @@ user; no notice or migration here.
   the definition recovery above is unchanged. Playground starters keep their own visible configs.
 - 2026-12-23 — the recovery restores the definition only. A project saved by 0.12.0 carries a lock of
   an older substitution catalog, refused on open (`EBROKENLOCK`, ADR-0543: no migration), at any Vite
-  version: its `package-lock.json` must be deleted while still on 0.12.0. Going back after a failed
+  version: its `package-lock.json` must be deleted while still on 0.12.0
+  (packages then resolve again). Going back after a failed
   open does not work: 0.12.0 cannot read the storage this release wrote (`opfs.replica.mode`).
