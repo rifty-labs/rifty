@@ -349,6 +349,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
     }
+    if (options.help !== undefined) {
+      const { helpText } = await import('../node-cli-info/text.ts');
+      const { stdout } = globalThis.process as { stdout?: { columns?: number } };
+      return terminalProcess.printer()(helpText(options.help, stdout?.columns));
+    }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
     if (options.check) {
       return checkNodeSyntax({ module }, given).catch((error: unknown) =>

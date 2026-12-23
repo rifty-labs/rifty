@@ -71,8 +71,8 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
           ? end.argv
           : undefined;
     const invocation = argv && classifyNodeInvocation(argv);
-    if (invocation?.kind === 'info') {
-      stdout.write(await nodeInfoText(invocation, proc.stdout.columns));
+    if (invocation?.kind === 'version' || invocation?.kind === 'v8Options') {
+      stdout.write(await nodeInfoText(invocation.kind));
       return { kind: 'exit', code: 0 };
     }
     if (invocation?.kind === 'usageError') {

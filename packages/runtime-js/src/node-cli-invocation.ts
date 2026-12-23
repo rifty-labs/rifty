@@ -6,22 +6,11 @@
  */
 import { NODE_PROCESS_IDENTITY } from './builtins/machine-identity.ts';
 import type { RunNodeEvalEntryOptions } from './builtins/node-entry.ts';
-import {
-  type NodeOptionValue,
-  nodeOptionGap,
-  parseNodeCommandLine,
-} from './internal/node-command-line.ts';
-
-export interface NodeInfoInvocation {
-  readonly kind: 'info';
-  readonly what: 'version' | 'v8Options' | 'help';
-  /** The options given: `--help` marks the boolean ones. */
-  readonly values: ReadonlyMap<string, NodeOptionValue>;
-}
+import { nodeOptionGap, parseNodeCommandLine } from './internal/node-command-line.ts';
 
 export type NodeInvocation =
-  /** Node prints what it is and exits 0, no program run: `nodeInfoText`. */
-  | NodeInfoInvocation
+  /** Node prints it (`nodeInfoText`) and exits 0 before a program would start: no preload runs. */
+  | { readonly kind: 'version' | 'v8Options' }
   /** Node refuses the line: `message` on stderr, exit 9. */
   | { readonly kind: 'usageError'; readonly message: string }
   | {
@@ -44,16 +33,10 @@ export type NodeInvocation =
       readonly execArgv?: readonly string[];
     };
 
-const INFO_OPTIONS = { version: '--version', v8Options: '--v8-options', help: '--help' } as const;
-
-/** What Node writes to stdout for it; `columns`: a terminal stdout's width. */
-export async function nodeInfoText(
-  { what, values }: NodeInfoInvocation,
-  columns: number | undefined,
-): Promise<string> {
-  if (what === 'version') return `${NODE_PROCESS_IDENTITY.version}\n`;
-  const { helpText, v8OptionsText } = await import('./node-cli-info/text.ts');
-  return what === 'help' ? helpText(values, columns) : v8OptionsText;
+/** What Node writes to stdout for it. */
+export async function nodeInfoText(kind: 'version' | 'v8Options'): Promise<string> {
+  if (kind === 'version') return `${NODE_PROCESS_IDENTITY.version}\n`;
+  return (await import('./node-cli-info/text.ts')).v8OptionsText;
 }
 
 /** Why a launcher refuses a `fromStdin` program on a terminal. */
@@ -68,9 +51,14 @@ export function classifyNodeInvocation(args: readonly string[]): NodeInvocation 
   const { execArgv, positionals, values, error, gap } = parseNodeCommandLine(args);
   if (error !== null) return { kind: 'usageError', message: error };
   // Node's order, whatever the line's.
-  for (const what of ['version', 'v8Options', 'help'] as const)
-    if (values.get(INFO_OPTIONS[what]) === true) return { kind: 'info', what, values };
+  if (values.has('--run')) throw nodeOptionGap('--run');
+  if (values.get('--version') === true) return { kind: 'version' };
+  if (values.get('--completion-bash') === true) throw nodeOptionGap('--completion-bash');
+  if (values.get('--v8-options') === true) return { kind: 'v8Options' };
   if (gap !== null) throw nodeOptionGap(gap);
+  // Printed by a started process, after its preloads (`node-entry.ts`).
+  if (values.get('--help') === true)
+    return { kind: 'eval', source: '', print: false, execArgv, scriptArgs: positionals };
   const source = values.get('--eval') as string | undefined;
   const print = values.get('--print') === true;
   const [program, ...rest] = positionals;

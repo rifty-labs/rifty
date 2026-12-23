@@ -1,6 +1,6 @@
 /**
- * What `node --help` and `node --v8-options` print. Loaded on use only (`nodeInfoText`), never
- * with a program: half of it is V8's list.
+ * What `node --help` and `node --v8-options` print. Loaded on use only, never with a program:
+ * half of it is V8's list.
  */
 import { primordials } from '@riftydev/io/internal/primitives';
 import type { NodeOptionValue } from '../internal/node-command-line.ts';
@@ -22,6 +22,7 @@ export function helpText(
   };
   const modules: Readonly<Record<string, object>> = {
     path: { delimiter: ':' },
+    // Done by the entry that prints it: env files, `NODE_OPTIONS`, preloads.
     'internal/process/pre_execution': {
       prepareMainThreadExecution() {},
       markBootstrapComplete() {},
@@ -32,7 +33,7 @@ export function helpText(
     },
     'internal/console/global': {
       log(line: string) {
-        text += `${line}\n`;
+        text = line;
       },
     },
   };

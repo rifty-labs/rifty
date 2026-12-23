@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyNodeInvocation, nodeInfoText } from './node-cli-invocation.ts';
+import { classifyNodeInvocation } from './node-cli-invocation.ts';
 
 const TERMINATED_SEPARATED_EVAL_SPELLINGS = [
   {
@@ -114,25 +114,25 @@ const badOption = (flag: string) => ({
 
 describe('classifyNodeInvocation', () => {
   it('-v / --version → version (not a /workspace/--version path)', () => {
-    expect(classifyNodeInvocation(['-v'])).toMatchObject({ kind: 'info', what: 'version' });
-    expect(classifyNodeInvocation(['--version'])).toMatchObject({ kind: 'info', what: 'version' });
+    expect(classifyNodeInvocation(['-v'])).toEqual({ kind: 'version' });
+    expect(classifyNodeInvocation(['--version'])).toEqual({ kind: 'version' });
   });
 
-  it('--version, then --v8-options, then --help, whatever the order; a refused line before them', () => {
-    expect(classifyNodeInvocation(['-h', 'a.js'])).toMatchObject({ kind: 'info', what: 'help' });
-    expect(classifyNodeInvocation(['--help', '--v8-options'])).toMatchObject({ what: 'v8Options' });
-    expect(classifyNodeInvocation(['--v8-options', '-h', '-v'])).toMatchObject({ what: 'version' });
-    expect(classifyNodeInvocation(['--help', '--bogus'])).toEqual(badOption('--bogus'));
-    expect(classifyNodeInvocation(['a.js', '--help'])).toMatchObject({ kind: 'entry' });
-  });
-
-  it("--help fits Node's columns to the terminal's width", async () => {
-    const help = classifyNodeInvocation(['--help']);
-    if (help.kind !== 'info') throw new Error(help.kind);
-    const widest = async (columns: number | undefined) =>
-      Math.max(...(await nodeInfoText(help, columns)).split('\n').map((line) => line.length));
-    expect(await nodeInfoText(help, 80)).toBe(await nodeInfoText(help, undefined));
-    expect(await widest(200)).toBeGreaterThan(await widest(80));
+  it("Node's order, whatever the line's: a refusal, --run, --version, --completion-bash, --v8-options, --help", () => {
+    const line = (...args: string[]) => classifyNodeInvocation(args);
+    expect(line('--version', '--bogus')).toEqual(badOption('--bogus'));
+    expect(() => line('--version', '--run', 'x')).toThrow('node.option.--run');
+    expect(line('--v8-options', '--completion-bash', '-v')).toEqual({ kind: 'version' });
+    expect(() => line('--v8-options', '--completion-bash')).toThrow('--completion-bash');
+    expect(line('-h', '--v8-options', '--import', './a.mjs')).toEqual({ kind: 'v8Options' });
+    expect(() => line('--help', '--import', './a.mjs')).toThrow('node.option.--import');
+    expect(line('-r', './a.js', '-h', 'b.js')).toMatchObject({
+      kind: 'eval',
+      execArgv: ['-r', './a.js', '-h'],
+      scriptArgs: ['b.js'],
+    });
+    expect(line('--help', '--no-help', 'b.js')).toMatchObject({ kind: 'entry', arg: 'b.js' });
+    expect(line('b.js', '--help')).toMatchObject({ kind: 'entry', scriptArgs: ['--help'] });
   });
 
   it('-e/--eval carry exact source, execArgv, terminator, and entryless script args', () => {

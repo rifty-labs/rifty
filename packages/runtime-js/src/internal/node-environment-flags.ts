@@ -24,8 +24,14 @@ function allowedFlags(): readonly string[] {
 /** Read-only: `add`, `delete` and `clear` change nothing. */
 class NodeEnvironmentFlagsSet extends Set<string> {
   /** With its repeats (an alias under an option's own name): `size` and `forEach` count them. */
-  readonly #list = allowedFlags();
-  readonly #flags = new Set<string>(this.#list);
+  readonly #list: readonly string[];
+  readonly #flags: Set<string>;
+
+  constructor(list: readonly string[]) {
+    super();
+    this.#list = list;
+    this.#flags = new Set(list);
+  }
 
   override add(): this {
     return this;
@@ -46,7 +52,7 @@ class NodeEnvironmentFlagsSet extends Set<string> {
   }
   override forEach(
     callback: (value: string, key: string, set: Set<string>) => void,
-    self?: unknown,
+    self: unknown = undefined,
   ) {
     for (const flag of this.#list) Reflect.apply(callback, self, [flag, flag, this]);
   }
@@ -64,5 +70,5 @@ Object.freeze(NodeEnvironmentFlagsSet);
 Object.freeze(prototype);
 
 export const allowedNodeEnvironmentFlags: ReadonlySet<string> = Object.freeze(
-  new NodeEnvironmentFlagsSet(),
+  new NodeEnvironmentFlagsSet(allowedFlags()),
 );

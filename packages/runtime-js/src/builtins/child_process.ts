@@ -161,9 +161,10 @@ function spawnProcess(
       );
     case 'eval':
       return spawnNodeEval(invocation, opts, stdio, ipc);
-    case 'info':
+    case 'version':
+    case 'v8Options':
       return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
-        io.stdout.write(await nodeInfoText(invocation, io.terminal?.current().cols));
+        io.stdout.write(await nodeInfoText(invocation.kind));
         return { code: 0, signal: null };
       });
     case 'usageError':

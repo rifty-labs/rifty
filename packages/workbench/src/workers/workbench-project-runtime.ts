@@ -396,8 +396,9 @@ export function createWorkbenchProjectRuntime(
     shell.registerCommand('node', async (args, ctx): Promise<ShellCommandResult> => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {
-        case 'info':
-          ctx.stdout.write(await nodeInfoText(invocation, ctx.isTTY ? ctx.cols : undefined));
+        case 'version':
+        case 'v8Options':
+          ctx.stdout.write(await nodeInfoText(invocation.kind));
           return 0;
         case 'usageError':
           ctx.stderr.write(invocation.message);

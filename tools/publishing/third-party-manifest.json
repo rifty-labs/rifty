@@ -197,7 +197,7 @@
     },
     "packages/runtime-js/src/node-cli-info/generated": {
       "files": ["print-help.js", "option-info.js", "v8-options.js", "node.LICENSE", "v8.LICENSE"],
-      "name": "node",
+      "name": "node/print_help and deps/v8",
       "version": "v24.16.0",
       "license": "MIT AND BSD-3-Clause",
       "licenseFiles": [

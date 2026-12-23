@@ -1,2 +1,3 @@
-- `node --help` and `node --v8-options` print what Node 24.16.0 prints, from a chunk loaded on use (before: `NotImplementedError`); `--v8-options` without its first line, the processor's features. `classifyNodeInvocation` returns kind `info` with `what` (before: kind `version`), and `nodeInfoText()` gives the text.
+- `node --help` and `node --v8-options` print what Node 24.16.0 prints, from a chunk loaded on use (before: `NotImplementedError`); `--v8-options` without its first line, the processor's features. `--help` runs preloads and reads `NODE_OPTIONS` first, as in Node. `classifyNodeInvocation` has a new kind `v8Options`; `nodeInfoText(kind)` gives the text of it and of `version`.
+- `node --run <script> --version` is refused by name (before: the version; Node runs the script).
 - `process.allowedNodeEnvironmentFlags` (`v8flags`, under gulp and babel-node, reads it).

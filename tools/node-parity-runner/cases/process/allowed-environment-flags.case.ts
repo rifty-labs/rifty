@@ -5,6 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
 const c: ParityCase = {
   kind: 'cjs',
   code: `
+    const process = require('node:process');
     const flags = process.allowedNodeEnvironmentFlags;
     const { value, ...descriptor } = Object.getOwnPropertyDescriptor(process, 'allowedNodeEnvironmentFlags');
     console.log(JSON.stringify(descriptor), value === flags, flags instanceof Set, flags.constructor.name);
@@ -17,6 +18,7 @@ const c: ParityCase = {
       '', 'no-warnings', '--no_warnings=1', 'no-warnings=1', '--expose_gc', '--no-expose-gc', '--eval', '--help', '--bogus', 5, undefined])
       console.log(String(key), flags.has(key));
     console.log(flags.add('--x') === flags, flags.delete('--require'), flags.clear(), flags.has('--x'), flags.has('--require'));
+    console.log(flags.forEach.length, flags.constructor.length, new flags.constructor(['a', 'a']).size, [...flags.union(new Set(['--x']))].length);
     console.log(Object.isFrozen(flags), Object.isFrozen(flags.constructor), Object.isFrozen(flags.constructor.prototype));
   `,
 };
