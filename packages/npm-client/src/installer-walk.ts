@@ -46,6 +46,7 @@ import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts
 import { type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
+import { twinBin } from './twin-bin.ts';
 import { extractPackageTarGz, syntheticTree } from './unpacker.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -411,7 +412,7 @@ export async function walkAndPin(
       const pin = preparedPin ?? (await source.resolve(name, range, ctx));
       // ADR-0188: a shimmed package outside its shim's proven range must fail
       // loudly BEFORE anything installs — never a stale shim silently applied.
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
 
       // Did THIS visit newly claim the flat slot? An optional-boundary failure
       // rolls back ONLY a claim it owns. Pre-placement: `choosePlacement` mutates `flatByName`.
@@ -578,7 +579,7 @@ export async function walkAndPin(
     const requiredRoots: PreparedRoot[] = [];
     for (const [name, range] of Object.entries(topLevelDependencies)) {
       const pin = await source.resolve(name, range, rootContext);
-      assertShimSupported(pin.name, pin.version);
+      assertShimSupported(pin);
       requiredRoots.push({ name, range, pin, optional: null });
     }
     const optionalRoots: PreparedRoot[] = [];
@@ -590,7 +591,7 @@ export async function walkAndPin(
           selected = identity;
         });
         selected = pin;
-        assertShimSupported(pin.name, pin.version);
+        assertShimSupported(pin);
         const result = await acquirePin(pin);
         const installPath = `node_modules/${pin.name}`;
         preparedOptionalPackages.set(
@@ -721,7 +722,7 @@ async function pinToPackage(
       ? pin.shadow.acquisition.kind === 'registry'
         ? undefined
         : { ...pin.shadow.recipe.materialization.bin }
-      : pin.bin,
+      : (pin.bin ?? twinBin(pin.registryName ?? pin.name, files)),
   );
   const pkg: PinnedPackage = {
     name: pin.name,

@@ -35,8 +35,8 @@ companion's saved projects.
   neither tree, the claim stays pending. The open says so in the same `health` issue; the next open
   or `npm install` with space restores them. Keeping the old tree for a rollback would need room for
   both, on a full disk.
-- A readable manifest without packages is an ordinary install of an empty tree. The replaced tree's
-  bins, recorded in the old lock, claim nothing.
+- A readable manifest without packages is an ordinary install of an empty tree. A replaced
+  tree has no say in who owns a shared command (ADR-0633): it goes where a clean install puts it.
 - An open does not guess about files npm would read as absent: a `package-lock.json` that is not
   JSON, or a missing or empty `package.json`, is a restore failure. `npm install` typed by the user keeps
   npm's reading (ADR-0023).

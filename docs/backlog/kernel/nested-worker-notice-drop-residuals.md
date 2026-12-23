@@ -37,8 +37,8 @@ Other shapes of the same drop, not measured:
   its run Workers while live, then self-closes; 0 of 15 rounds retained in
   `nested-worker-retirement.spec.ts` after ADR-0548.
 - Direct kill of a nested intermediate process whose host survives: frames
-  carry `cascade: false` before the host fences it; no product caller
-  (`process.kill(pid)` and shell `kill -TERM` are loud gaps).
+  carry `cascade: false` before the host fences it; reached by
+  `process.kill(pid)` since ADR-0634 (shell `kill -TERM` is a loud gap).
 - `spawnKernelWorker` `rollbackFailedSpawn`, `no-coi-child-process.ts`
   cleanup `terminate()`, `support-worker.ts` child `terminate()` followed by
   `check-sandbox-support.ts` terminating the support Worker.

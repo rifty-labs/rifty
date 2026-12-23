@@ -19,6 +19,7 @@ import { matchesRange } from './semver.ts';
 export interface ShimTargetPackage {
   readonly name: string;
   readonly version: string;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
   readonly installPath?: string;
 }
@@ -31,11 +32,18 @@ function publicName(name: string, shim: InternalsShim): string {
 /**
  * Loud range gate: a version of a shimmed package outside the proven range
  * must never get a stale shim silently (backlog contract). No-op for
- * packages without a registered shim.
+ * packages without a registered shim, and for a version that ships no native
+ * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported(name: string, version: string): void {
+export function assertShimSupported({
+  name,
+  version,
+  optionalDependencies = {},
+}: ShimTargetPackage): void {
   const shim = internalsShims[name];
   if (!shim || matchesRange(version, shim.range)) return;
+  const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
+  if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
   throw new NotImplementedError(
     `shadow-registry.${publicName(name, shim)}@${version}`,
     `internals shim is proven for ${name}@${shim.range} only — see docs/public/compat/incompatible-packages.md`,
@@ -51,8 +59,7 @@ export function assertShimSupported(name: string, version: string): void {
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
   const shim = internalsShims[name];
-  if (!shim?.companions?.length) return {};
-  assertShimSupported(name, version);
+  if (!shim?.companions?.length || !matchesRange(version, shim.range)) return {};
   const out: Record<string, string> = {};
   for (const companion of shim.companions) out[companion] = version;
   return out;
@@ -79,7 +86,7 @@ export function assertShimCompanions(
 ): void {
   const installed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
   for (const pkg of packages) {
-    for (const companion of internalsShims[pkg.name]?.companions ?? []) {
+    for (const companion of Object.keys(companionRequestsFor(pkg.name, pkg.version))) {
       // Fresh installs pin this by construction (the walk injects it); a replayed lockfile can
       // drift, and an optional companion can fail to download. Loud: "authoritative or error".
       if (installed.has(`${companion}@${pkg.version}`)) continue;
@@ -115,7 +122,8 @@ export async function applyInternalsShims(
     checkpoint();
     const shim = internalsShims[pkg.name];
     if (!shim) continue;
-    assertShimSupported(pkg.name, pkg.version);
+    assertShimSupported(pkg);
+    if (!matchesRange(pkg.version, shim.range)) continue;
     const installPath = pkg.installPath ?? `node_modules/${pkg.name}`;
     const targetRel = shim.into ? aliasInstallPath(installPath, pkg.name, shim.into) : installPath;
     for (const [rel, content] of Object.entries(shim.files)) {
