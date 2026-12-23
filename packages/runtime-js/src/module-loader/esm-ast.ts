@@ -114,37 +114,6 @@ export interface EsmTransformPlan {
   readonly helpers: TransformHelperNames;
 }
 
-function planParsed(
-  program: Program,
-  source: string,
-  markTopLevelAwaits: boolean,
-  onParsed: TransformEsmOnParsed | undefined,
-): EsmTransformPlan {
-  const helperNames = createSourceHelperNames(source);
-  const extraEdits = onParsed?.(program, helperNames) ?? [];
-  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
-  const references = collectImportReferenceRewrites(
-    program,
-    source,
-    declarationPlan.importedBindings,
-    helpers,
-  );
-  const awaitSites =
-    declarationPlan.hasTopLevelAwait && markTopLevelAwaits
-      ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
-      : [];
-  return {
-    // At an equal range the declaration plan's wrap is outermost, then guard wraps.
-    producers: [declarationPlan.edits, extraEdits, references, awaitSites],
-    staticImports: declarationPlan.staticImports,
-    hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
-    linkedExports: declarationPlan.linkedExports,
-    instantiationBody: declarationPlan.instantiationBody,
-    needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
-    helpers,
-  };
-}
-
 /** The plan's body over `source` (the source it was planned from). */
 export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
   const applied = applyEdits(source, plan.producers);
@@ -192,7 +161,30 @@ export function transformEsm(
       id,
     );
   }
-  const plan = planParsed(program, source, markTopLevelAwaits, onParsed);
+  // Planned here, not in a helper: a guard or planning throw keeps main's frames.
+  const helperNames = createSourceHelperNames(source);
+  const extraEdits = onParsed?.(program, helperNames) ?? [];
+  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
+  const references = collectImportReferenceRewrites(
+    program,
+    source,
+    declarationPlan.importedBindings,
+    helpers,
+  );
+  const awaitSites =
+    declarationPlan.hasTopLevelAwait && markTopLevelAwaits
+      ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
+      : [];
+  const plan: EsmTransformPlan = {
+    // At an equal range the declaration plan's wrap is outermost, then guard wraps.
+    producers: [declarationPlan.edits, extraEdits, references, awaitSites],
+    staticImports: declarationPlan.staticImports,
+    hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
+    linkedExports: declarationPlan.linkedExports,
+    instantiationBody: declarationPlan.instantiationBody,
+    needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
+    helpers,
+  };
   onPlanned?.(plan);
   return renderEsmTransform(source, plan);
 }

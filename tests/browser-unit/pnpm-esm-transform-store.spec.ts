@@ -88,9 +88,15 @@ async function countStore(page: Page): Promise<() => Promise<Event[]>> {
     });
 }
 
+interface StoreRow {
+  hits: number;
+  misses: number;
+  puts: number;
+}
+
 /** Per module: gets answered with a plan, gets missed, puts. */
 function tally(events: readonly Event[]) {
-  const rows: Record<string, { hits: number; misses: number; puts: number }> = {};
+  const rows: Record<string, StoreRow> = {};
   for (const event of events) {
     const name = NAMES.get(Number(event[1])) ?? `other(${event[1]})`;
     const row = rows[name] ?? { hits: 0, misses: 0, puts: 0 };
@@ -197,12 +203,21 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
       for (const [line, { store }] of commands.slice(1))
         if (line.startsWith('pnpm '))
           expect(store['pnpm.mjs']).toEqual({ hits: 1, misses: 0, puts: 0 });
-      // pnpm's worker_threads load worker.js: transformed at most once per concurrent first wave.
-      const workers = commands.flatMap(([, { store }]) =>
-        store['worker.js'] ? [store['worker.js']] : [],
-      );
-      expect(workers.length).toBeGreaterThan(0);
-      expect(workers.slice(1).every((row) => row.misses === 0 && row.puts === 0)).toBe(true);
+      // pnpm's worker_threads load worker.js in every add/install: the first wave transforms (each
+      // miss offers its plan), every later wave runs as many threads, all from the store.
+      const waves = commands
+        .filter(([line]) => /^pnpm (add|install) /.test(line))
+        .map(([line, { store }]) => [line, store['worker.js']] as const);
+      expect(waves.filter(([, row]) => row === undefined)).toEqual([]);
+      const [[, wave], ...later] = waves as [
+        readonly [string, StoreRow],
+        ...(readonly [string, StoreRow])[],
+      ];
+      const threads = wave.hits + wave.misses;
+      expect(wave.misses).toBeGreaterThan(0);
+      expect(wave.puts).toBe(wave.misses);
+      for (const [line, row] of later)
+        expect([line, row]).toEqual([line, { hits: threads, misses: 0, puts: 0 }]);
       expect(external).toEqual([]);
     } finally {
       await closeOwner(page);

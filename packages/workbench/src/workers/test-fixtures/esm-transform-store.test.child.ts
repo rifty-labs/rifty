@@ -13,6 +13,8 @@ export interface StoreChildData {
   readonly files: Readonly<Record<string, string>>;
   readonly entries: readonly string[];
   readonly codeId?: string;
+  /** The project's guest mount point; default `/home/project`. */
+  readonly publicRoot?: string;
   /** Int32 counter: each child's first put waits until `parties` children reached theirs. */
   readonly putBarrier?: { readonly counter: SharedArrayBuffer; readonly parties: number };
 }
@@ -31,7 +33,7 @@ const vfs = new MemoryFsSync();
 vfs.loadFixture(data.files);
 // One mtime for every file of every child: the key never reads it.
 for (const path of Object.keys(data.files)) vfs.lutimesSync(path, 1e12, 1e12);
-const layout = createGuestLayout('/home/project', '/owner/project', true);
+const layout = createGuestLayout(data.publicRoot ?? '/home/project', '/owner/project', true);
 let esmTransformStore: ReturnType<typeof createEsmTransformStoreClient> | undefined;
 if (data.sab !== undefined) {
   const client = new SyncRpcClient(SabRing.attach(data.sab));

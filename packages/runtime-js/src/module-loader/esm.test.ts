@@ -437,4 +437,29 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       );
     expect(frames).toEqual(['at transformEsm', 'at cachedTransformEsm', 'at finishPreparation']);
   });
+
+  it('keeps the ESM routing-guard failure frames unchanged: the guard callback right under transformEsm', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/work/g.mjs': 'export const f = globalThis.Function;\n' });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    const caught = await loader.import('/work/g.mjs', '/work/__entry__.mjs').then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
+    const frames = (caught?.stack ?? '')
+      .split('\n')
+      .slice(1)
+      .map((line) =>
+        line
+          .trim()
+          .split(' (')[0]
+          ?.replace(/^at Module\./, 'at '),
+      );
+    const guard = frames.indexOf('at collectEsmFunctionRoutingEdits');
+    expect(guard).toBeGreaterThan(-1);
+    expect(frames.slice(guard + 2, guard + 4)).toEqual([
+      'at transformEsm',
+      'at cachedTransformEsm',
+    ]);
+  });
 });

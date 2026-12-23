@@ -170,26 +170,29 @@ describe('ESM transform store (ADR-0631)', () => {
     expect(new Set(o.counts.keys).size).toBe(2);
   }, 60_000);
 
-  it('twin and npm-image paths never ask the store, even for bytes it holds', async () => {
-    const twin = '/.rifty/twins/x@1.0.0/node_modules/x';
-    const image = '/usr/local/lib/node_modules/npm/lib';
-    const files = { ...at(P, program()), ...at(twin, program()), ...at(image, program()) };
-    const o = owner();
-    await o.child({ files, entries: [`${P}/m.mjs`] });
-    expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
-    const data = { files, entries: [`${twin}/m.mjs`, `${image}/m.mjs`] };
-    expect(await o.child(data)).toEqual(await child(data));
-    expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
-  }, 60_000);
+  // A project mounted at `/` covers `/.rifty`: its reserved `.rifty` (twins included) still never asks.
+  for (const publicRoot of [P, '/'])
+    it(`twin and npm-image paths never ask the store, even for bytes it holds (project at ${publicRoot})`, async () => {
+      const twin = '/.rifty/twins/x@1.0.0/node_modules/x';
+      const image = '/usr/local/lib/node_modules/npm/lib';
+      const files = { ...at(P, program()), ...at(twin, program()), ...at(image, program()) };
+      const o = owner();
+      await o.child({ files, entries: [`${P}/m.mjs`], publicRoot });
+      expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
+      const data = { files, entries: [`${twin}/m.mjs`, `${image}/m.mjs`], publicRoot };
+      expect(await o.child(data)).toEqual(await child(data));
+      expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
+    }, 60_000);
 
-  it('one process: the same bytes at a writable path, then at a twin path; the twin never asks', async () => {
-    const twin = '/.rifty/twins/x@1.0.0/node_modules/x';
-    const files = { ...at(P, program()), ...at(twin, program()) };
-    const data = { files, entries: [`${P}/m.mjs`, `${twin}/m.mjs`] };
-    const o = owner();
-    expect(await o.child(data)).toEqual(await child(data));
-    expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
-  }, 60_000);
+  for (const publicRoot of [P, '/'])
+    it(`one process: the same bytes at a writable path, then at a twin path; the twin never asks (project at ${publicRoot})`, async () => {
+      const twin = '/.rifty/twins/x@1.0.0/node_modules/x';
+      const files = { ...at(P, program()), ...at(twin, program()) };
+      const data = { files, entries: [`${P}/m.mjs`, `${twin}/m.mjs`], publicRoot };
+      const o = owner();
+      expect(await o.child(data)).toEqual(await child(data));
+      expect(o.counts).toMatchObject({ admits: 1, misses: 1, hits: 0 });
+    }, 60_000);
 
   it('pnpm’s place under /usr/local is a guest’s to write: it asks', async () => {
     const pnpm = '/usr/local/lib/node_modules/pnpm/dist';
@@ -227,8 +230,11 @@ describe('ESM transform store faults (ADR-0631; fault-classes.md)', () => {
     expect(store.read('b')).toBeUndefined();
     expect(store.read('a')?.length).toBe(quarter - 1);
     expect(store.bytes).toBe(ESM_STORE_MAX_BYTES - quarter + 1);
+    const held = store.bytes;
     store.admit('huge', new Uint8Array(ESM_STORE_MAX_BYTES));
     expect(store.read('huge')).toBeUndefined();
+    // Refused before eviction: nothing left for it.
+    expect(store.bytes).toBe(held);
   });
 
   it('concurrent-same-key: two processes transform at once, both run main’s code, one record', async () => {
@@ -240,10 +246,22 @@ describe('ESM transform store faults (ADR-0631; fault-classes.md)', () => {
     const both = [o.child({ ...data, putBarrier }), o.child({ ...data, putBarrier })];
     expect(await Promise.all(both)).toEqual([main, main]);
     expect(o.counts).toMatchObject({ admits: 2, misses: 2 });
-    const bytes = o.store.bytes;
+    // One record, counted once: both offered the same key.
+    const [key] = o.counts.keys as [string];
+    expect(o.counts.keys).toEqual([key, key]);
+    expect(o.store.bytes).toBe(key.length + (o.store.read(key)?.length ?? 0));
     expect(await o.child(data)).toEqual(main);
-    expect(o.store.bytes).toBe(bytes);
+    expect(o.counts).toMatchObject({ admits: 2, hits: 1 });
   }, 60_000);
+
+  it('first write wins: a later record for a held key changes nothing', () => {
+    const store = createOwnerEsmTransformStore();
+    const first = new Uint8Array([1, 2, 3]);
+    store.admit('k', first);
+    store.admit('k', new Uint8Array([9, 9, 9, 9]));
+    expect(store.read('k')).toBe(first);
+    expect(store.bytes).toBe('k'.length + first.length);
+  });
 
   it('corrupt-input: a record this code cannot use is a miss, the module transforms as main', async () => {
     const data = { files: at(P, program()), entries: [`${P}/m.mjs`] };

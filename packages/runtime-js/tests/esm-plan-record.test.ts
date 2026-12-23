@@ -1,6 +1,6 @@
 /**
  * ADR-0631: a plan that crossed a store as text renders what the transform returns, over every
- * module the transform golden covers, rows with guard edits, and pnpm 11.5.2's two large bundles
+ * module the transform golden covers (reference bodies included), rows with guard edits, and pnpm 11.5.2's two large bundles
  * (`tests/node_modules/pnpm`, the version the epic runs). Both top-level-await markings.
  */
 import { readFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import {
 import { decodeEsmPlanRecord, encodeEsmPlanRecord } from '../src/module-loader/esm-plan-record.ts';
 import { ROWS } from '../src/module-loader/esm-unsettled-report-rows.test-fixture.ts';
 import { collectEsmFunctionRoutingEdits } from '../src/module-loader/esm.ts';
+import { REFERENCE_BODIES, REFERENCE_IMPORTS } from './fixtures/esm-reference-bodies.ts';
 
 const PNPM_DIST = '../../../tests/node_modules/pnpm/dist/';
 
@@ -37,6 +38,9 @@ function modules(): Map<string, string> {
   add('asi', { ...(asiCase.setup?.files ?? {}), 'main.mjs': asiCase.code });
   for (const row of ROWS) add(`unsettled/${row.name}`, row.files);
   for (const program of unsettledTlaPrograms) add(`programs/${program.name}`, program.files);
+  REFERENCE_BODIES.forEach((body, i) =>
+    out.set(`/reference-bodies/body-${i}.mjs`, REFERENCE_IMPORTS + body),
+  );
   GUARDED.forEach((source, i) => out.set(`/guarded/${i}.mjs`, source));
   for (const file of ['pnpm.mjs', 'worker.js'])
     out.set(`/pnpm/${file}`, readFileSync(new URL(`${PNPM_DIST}${file}`, import.meta.url), 'utf8'));
@@ -47,24 +51,20 @@ function roundTrip(source: string, id: string, mark: boolean): void {
   let plan: EsmTransformPlan | undefined;
   let globalKeyCheck = '';
   let functionHelper = '';
-  let direct: ReturnType<typeof transformEsm>;
-  try {
-    direct = transformEsm(
-      source,
-      id,
-      mark,
-      (program, names) => {
-        globalKeyCheck = names.unique('__riftyGlobalKey');
-        functionHelper = names.sameLength('Function'.length);
-        return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
-      },
-      (planned) => {
-        plan = planned;
-      },
-    );
-  } catch {
-    return; // a failed transform is never stored
-  }
+  // Every module here transforms: a throw is a red, never a skipped row.
+  const direct = transformEsm(
+    source,
+    id,
+    mark,
+    (program, names) => {
+      globalKeyCheck = names.unique('__riftyGlobalKey');
+      functionHelper = names.sameLength('Function'.length);
+      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+    },
+    (planned) => {
+      plan = planned;
+    },
+  );
   if (plan === undefined) throw new Error(`${id}: no plan`);
   const record = { plan, globalKeyCheck, functionHelper };
   const back = decodeEsmPlanRecord(encodeEsmPlanRecord(record));
