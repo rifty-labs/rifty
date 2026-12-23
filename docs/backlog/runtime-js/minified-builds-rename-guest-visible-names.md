@@ -19,16 +19,17 @@ events-names row exists for that reason (`tests/integration/node-events-names-br
 
 The mechanism: esbuild's identifier minifier renames each class and function binding, and V8 takes
 the new name for `.name`, for `constructor.name` (and so for inspect output), and for the type name
-in a stack frame. `keepNames` gives `.name` back but not the frame type name: V8 takes that from the
-function's own name, not from its `name` property. Probe:
-`var a=class{static{__name(this,"Timeout")}m(){throw new Error("x")}}` gives `a.name` `Timeout`,
-but the frame reads `at a.m`.
+in a stack frame. `keepNames` gives `.name` back. Whether it gives frame type names back depends on
+the engine. Probe: `var a=class{static{__name(this,"Timeout")}m(){throw new Error("x")}}` throws
+`at Timeout.m` on Chromium 148, whose V8 reads the `name` property, and `at a.m` on Node v24.16.0
+(isolate host). PR #1216 ran its browser-unit row `published-assets-names` with `minify` + `keepNames`
+as a mutant: all names matched Node on Chromium.
 
 **Wrong values a program acts on:**
 - `fs-filehandle.ts:96` `fsCall` sets `err.syscall` to `fn.name`. The emitted code is
   `function Nn(e,t,...n){if(t.fd===-1)throw Object.assign(new Error("file closed"),{code:"EBADF",syscall:e.name})`.
-  `stat()` on a closed handle gives Node `EBADF fstat`. Reported (reviewer's probe, not kept): COI
-  `EBADF OD`, no-COI `EBADF dF`. The same holds for every `FileHandle` method routed through
+  `stat()` on a closed handle gives Node `EBADF fstat`. With `minify` it gives `EBADF OD` on
+  Chromium (PR #1216's `published-assets-names` mutant, COI graph; a reviewer saw `dF` on no-COI). The same holds for every `FileHandle` method routed through
   `fsCall` (writeFile/appendFile, chmod, chown, read, readv, readFile, stat, truncate, utimes, write,
   writev). `sync` and `datasync` are not affected: their names are set explicitly (`:457`, `:461`).
 - `node-eval-error.ts` `nodeEvalHasTimerWrapperFrame` keys on `/at Timeout\.(?:_onTimeout|…)/`, but
@@ -42,11 +43,11 @@ but the frame reads `at a.m`.
   `Stats`.
 - `dgram.Socket` is emitted as `ob=class{constructor(){throw new W("dgram.createSocket")`, so its
   name is `ob`. Node's is `Socket`, which the source names on purpose (`null-net-stubs.ts:107`).
-- Frames: `Immediate` is emitted as `_l=class{…_onImmediate`. Node prints
-  `at Immediate.<anonymous>` for a `setImmediate(() => { throw … })` callback. Reported on #1216's
-  head: `at _l.<anonymous>`.
-- Reported (reviewers): `util.inspect(fs.readFileSync)` → `[Function: bg]` (Node
-  `[Function: readFileSync]`), plus renamed `http.IncomingMessage`, `http.ServerResponse`,
+- Frames: `Immediate` is emitted as `_l=class{…_onImmediate`. The frame type name inside a
+  `setImmediate` and a `setTimeout` callback reads `_l` and `Su` (Node: `Immediate`, `Timeout`), and
+  `util.inspect(fs.readFileSync)` gives `[Function: bg]` (Node: `[Function: readFileSync]`). All of
+  these come from the same mutant, which also shows `In` and `tb` for the two classes above.
+- Reported by reviewers, not run: renamed `http.IncomingMessage`, `http.ServerResponse`,
   `worker_threads.Worker`, `assert.AssertionError`, `fs.Dirent`, `fs.Dir`, `http2.*`,
   `DatabaseSync` and `TimersList` in inspect output, and in MaxListeners warnings.
 
@@ -70,8 +71,9 @@ a production-build lane for the Workbench bundles.
 ## Question
 
 Where should the name come from? One option: the source carries it on every public builtin, as
-`Buffer`, `stream.*` and `fsyncOp` do, and `fsCall` takes the syscall as a string; frame type names
-then stay renamed. The other: the minified builds keep identifiers (`minifyWhitespace` only;
+`Buffer`, `stream.*` and `fsyncOp` do, and `fsCall` takes the syscall as a string. Frame type names then follow on Chromium, but not on Node
+24's V8. A second option: the builds rifty controls add `keepNames`, which keeps names (frames on
+Chromium only) but still renames parameters in `String(fn)`. A third: they keep identifiers (`minifyWhitespace` only;
 `minifySyntax` also drops names: `toolchain-build/node-source-generators-one-pipeline`). That changes
 what the playground and consumers ship.
 
