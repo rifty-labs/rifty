@@ -1110,7 +1110,7 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
     const literal = await literalV2Fixture();
     const contents = unpackEddyBundle(literal.bundle);
     const lockfile = JSON.parse(contents.lockfileText);
-    delete lockfile.packages[''].overrides;
+    lockfile.packages[''].overrides = undefined;
     contents.lockfileText = JSON.stringify(lockfile);
     contents.manifest.asOf.closureHash = await closureHashOf(lockfile);
     const raw = await startRaw((_req, res) => {
