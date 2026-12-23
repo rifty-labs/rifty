@@ -3,7 +3,14 @@
  * never run or linked. V8 judges and words a fault; acorn, reading the same source, places it.
  */
 import type { FsSync } from '@riftydev/vfs';
-import { type Node as AcornNode, type Options, Parser, parse, tokTypes, tokenizer } from 'acorn';
+import {
+  type Node as AcornNode,
+  type Options,
+  Parser,
+  getLineInfo,
+  tokTypes,
+  tokenizer,
+} from 'acorn';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { nodeExtname } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -19,7 +26,10 @@ const MODULE_SYNTAX = [
 ];
 const COMMONJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
-/** Node's `defaultGetFormat`; every other known extension compiles as CommonJS. */
+/**
+ * Node's `defaultGetFormat`; every other known extension compiles as CommonJS. TypeScript is not
+ * stripped here, and Node reads its ES module syntax as it does an untyped `.js` file's.
+ */
 function formatOf(vfs: FsSync, path: string): Format {
   const extension = nodeExtname(path);
   if (extension === '.mjs') return 'module';
@@ -27,7 +37,8 @@ function formatOf(vfs: FsSync, path: string): Format {
     const type = findPackageScope(vfs, new Map(), path)?.pkg.type;
     return type === 'module' || type === 'commonjs' ? type : undefined;
   }
-  if (!['.cjs', '.json', '.node', '.wasm', '.ts', '.mts', '.cts'].includes(extension))
+  if (['.ts', '.mts', '.cts'].includes(extension)) return undefined;
+  if (!['.cjs', '.json', '.node', '.wasm'].includes(extension))
     refuseImportFormat({ id: path, kind: 'unknown', source: '', packageRoot: null });
   return 'commonjs';
 }
@@ -49,14 +60,34 @@ function tokenAt(source: string, pos: number): string | null {
   }
 }
 
-function placeOf(name: string, source: string, module: boolean): Place | null {
-  try {
-    parse(source, {
+interface PlacingParser {
+  readonly lastTokStart: number;
+  readonly lastTokEnd: number;
+  parse(): unknown;
+  parseVarId(declaration: AcornNode, kind: string): void;
+}
+
+/** acorn's place of the fault V8 words as `words`; where V8 looks back from it, V8's underline. */
+function placeOf(name: string, source: string, module: boolean, words = ''): Place | null {
+  const Base = Parser as unknown as new (options: Options, input: string) => PlacingParser;
+  let declared = { start: 0, end: 0 };
+  class Placing extends Base {
+    override parseVarId(declaration: AcornNode, kind: string): void {
+      super.parseVarId(declaration, kind);
+      declared = { start: declaration.start, end: this.lastTokEnd };
+    }
+  }
+  const parser = new Placing(
+    {
       ecmaVersion: 'latest',
       sourceType: module ? 'module' : 'script',
       allowReturnOutsideFunction: !module,
       allowHashBang: true,
-    });
+    },
+    source,
+  );
+  try {
+    parser.parse();
     return null;
   } catch (fault) {
     const { message, loc, pos, raisedAt } = fault as {
@@ -66,13 +97,23 @@ function placeOf(name: string, source: string, module: boolean): Place | null {
       readonly raisedAt: number;
     };
     if (loc === undefined) throw fault;
-    const line = source.split('\n')[loc.line - 1] ?? '';
-    // V8 underlines the token it stopped at, but only the start of a repeated declaration.
-    const width = message.includes('has already been declared')
-      ? 1
-      : (tokenAt(source, pos)?.length ?? Math.max(1, raisedAt - pos));
+    const before = { start: parser.lastTokStart, end: parser.lastTokEnd };
+    let marked = {
+      start: pos,
+      end: pos + (tokenAt(source, pos)?.length ?? Math.max(1, raisedAt - pos)),
+    };
+    if (message.includes('has already been declared')) marked.end = pos + 1;
+    else if (words.startsWith('Missing initializer')) marked = declared;
+    else if (
+      words.startsWith('await is only') &&
+      source.slice(before.start, before.end) === 'await'
+    )
+      marked = before;
+    const { line: number, column } = getLineInfo(source, marked.start);
+    const line = source.split('\n')[number - 1] ?? '';
+    const underline = '^'.repeat(marked.end - marked.start);
     return {
-      head: `${name}:${loc.line}\n${line}\n${' '.repeat(loc.column)}${'^'.repeat(width)}\n\n`,
+      head: `${name}:${number}\n${line}\n${' '.repeat(column)}${underline}\n\n`,
       message: message.replace(/ \(\d+:\d+\)$/u, ''),
       pos,
     };
@@ -206,6 +247,6 @@ export async function checkNodeSyntax(
   const fault = faultOf(source, format);
   if (fault === undefined) return;
   if (fault instanceof SyntaxError)
-    fault.stack = `${placeOf(name, source, format === 'module')?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
+    fault.stack = `${placeOf(name, source, format === 'module', fault.message)?.head ?? `${name}\n\n`}SyntaxError: ${fault.message}`;
   throw fault;
 }
