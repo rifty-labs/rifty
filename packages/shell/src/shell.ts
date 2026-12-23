@@ -403,9 +403,12 @@ export class Shell {
       special: (name) => name === ':' || (name === 'exit' && this.shName !== undefined),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) => this.execute(call, scope),
-      runsOwn: ({ name, state, search }) =>
-        !this.customCommands.has(name) &&
-        this.commandResolver.resolve(name, state.cwd, searchOn(search)).kind === 'registered',
+      runsOwn: ({ name, state, search }) => {
+        const found = this.commandResolver.resolve(name, state.cwd, searchOn(search));
+        // A link can lead to another program.
+        const own = found.kind === 'registered' && found.command === this.commands.get(name);
+        return own && !this.customCommands.has(name);
+      },
       background: (job, state, fds, main) => this.startJob(job, state, fds, main, scope),
       wait: async (jobs) => {
         if ((await Promise.race([Promise.all(jobs), aborted])) === ABORTED) throw new Interrupted();

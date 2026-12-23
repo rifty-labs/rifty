@@ -104,7 +104,7 @@ export interface RunnerHost {
   check(name: string, args: readonly string[], use: Use): void;
   checkRedirect?(op: string, fd: number, target: string): void;
   run(call: Call): Promise<ShellCommandResult>;
-  /** The shell's own command of that name is what `call` runs. */
+  /** `call` runs the shell's own command of that name now. */
   runsOwn?(call: Call): boolean;
   /** Starts `body &`; the shell goes on. */
   background?(
@@ -322,7 +322,7 @@ export class Runner {
       const report = (message: string): void => this.report(on, at, message);
       return { name: name!, args, state, fds: on, env, search, report };
     };
-    const input = name === undefined ? undefined : this.unread(command.redirects, callOn(fds));
+    const input = name === undefined ? undefined : this.unread(command.redirects, name, args);
     const whole = input && (await this.whole(input, state, callOn, at));
     let redirected: Fds;
     try {
@@ -340,6 +340,7 @@ export class Runner {
       return;
     }
     try {
+      if (whole) this.host.checkpoint?.();
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
       await this.settle(redirected, state, name);
@@ -351,7 +352,11 @@ export class Runner {
    * dev server builds what it finds between two mutations, and nothing in the line can tell this
    * file's emptying from its text. A substitution can: it runs once, in its place.
    */
-  private unread(redirects: readonly Redirect[], call: Call): readonly Redirect[] | undefined {
+  private unread(
+    redirects: readonly Redirect[],
+    name: string,
+    args: readonly string[],
+  ): readonly Redirect[] | undefined {
     if (!this.host.guard) return undefined;
     const input = redirects.filter(({ op, fd }) => fd === 0 && (op === '<<' || op === '<<<'));
     const [output, ...others] = redirects.filter((redirect) => !input.includes(redirect));
@@ -359,9 +364,8 @@ export class Runner {
     if (others.length > 0 || input.length > 1) return undefined;
     const parts = redirects.flatMap(({ target }) => target.parts);
     if (parts.some(({ kind }) => kind === 'substitution')) return undefined;
-    const { name, args } = call;
     const reads = name === 'cat' ? args.length > 0 || input.length === 0 : !PRINTS.has(name);
-    return reads || !this.host.runsOwn?.(call) ? undefined : input;
+    return reads ? undefined : input;
   }
 
   /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */
@@ -375,7 +379,9 @@ export class Runner {
     await this.apply(input, own, state, own, at);
     const out = pipe();
     const err = pipe();
-    const result = await this.host.run(callOn(own.set(1, out.output).set(2, err.output)));
+    const call = callOn(own.set(1, out.output).set(2, err.output));
+    if (!this.host.runsOwn?.(call)) return undefined;
+    const result = await this.host.run(call);
     return shellCommandExitCode(result) === 0 && err.bytes().length === 0 ? out.bytes() : undefined;
   }
 
@@ -416,7 +422,7 @@ export class Runner {
       try {
         const device = deviceFd(target, own);
         if (device) {
-          if (whole) device.writer?.write(whole);
+          if (whole?.length) device.writer?.write(whole);
           return device;
         }
         return op === '<'
