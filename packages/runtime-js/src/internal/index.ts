@@ -20,6 +20,7 @@ export { inspect } from '../repl/inspect.ts';
 export { format } from '../builtins/util.ts';
 export { openCommandHttp } from './command-http.ts';
 export { openCommandStdio } from './command-stdio.ts';
+export { awaitsStdin } from '../builtins/stdio-fd-source.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
@@ -55,7 +56,7 @@ export {
 export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
-export { markSharedRealm } from './pending-imports.ts';
+export { forgetSharedRealm, markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
 export { captureNodeProcessGlobals, captureNodeProcessIdentity } from './node-process-globals.ts';
@@ -127,6 +128,7 @@ export {
 export { installEventLoopKeepalive } from './event-loop-keepalive.ts';
 export { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+export { installRealmFunction } from '../module-loader/realm-function.ts';
 export {
   installChildCommandExecutor,
   lookupChildCommand,
@@ -149,7 +151,11 @@ export {
   drainProgramEntry,
   releaseNodeEvalDrainOwnership,
 } from './event-loop-keepalive.ts';
-export { classifyNodeInvocation } from '../node-cli-invocation.ts';
+export {
+  NODE_REPL_GAP,
+  classifyNodeInvocation,
+  nodeEvalEntryOptions,
+} from '../node-cli-invocation.ts';
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';
 export type { SerializedRuntimeError } from '../protocol.ts';
 export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';

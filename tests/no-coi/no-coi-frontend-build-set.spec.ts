@@ -117,6 +117,16 @@ const STREAM_STACK = [
 ];
 
 /**
+ * Node's builtin export names (the module loader's) and the absence groups the set lists: read only
+ * by what runs a program, so they come with it (the start graph's `./internal/primitives` does not
+ * re-export them; ADR-0620).
+ */
+const NAMES_AND_ABSENCES = [
+  'packages/io/src/generated/node-builtin-exports.ts',
+  'packages/io/src/absent-builtins.ts',
+];
+
+/**
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
@@ -346,6 +356,13 @@ async function buildSet(
   ).toEqual([]);
   expect(owner, 'the owner requested it with its program').toEqual(
     expect.arrayContaining(STREAM_STACK),
+  );
+  expect(
+    startGraph.filter((path) => NAMES_AND_ABSENCES.includes(path)),
+    "Node's builtin export names or the absence groups in the owner's start graph",
+  ).toEqual([]);
+  expect(owner, 'the owner requested them with its program').toEqual(
+    expect.arrayContaining(NAMES_AND_ABSENCES),
   );
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {

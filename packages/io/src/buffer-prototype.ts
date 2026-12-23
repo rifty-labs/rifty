@@ -69,6 +69,25 @@ function bufferEquals(this: Uint8Array, other: Uint8Array): boolean {
   return true;
 }
 
+/** Writes what of `s` fits in `room` bytes at `offset`: whole characters only, as Node. */
+export function writeEncoded(
+  into: Uint8Array,
+  s: string,
+  encoding: CanonicalEncoding,
+  offset: number,
+  room: number,
+): number {
+  const bytes = encode(s, encoding);
+  let n = Math.min(bytes.length, room);
+  if (n < bytes.length) {
+    // No partial utf8 sequence or utf16 unit.
+    if (encoding === 'utf8') while (n > 0 && ((bytes[n] ?? 0) & 0xc0) === 0x80) n--;
+    else if (encoding === 'utf16le') n &= ~1;
+  }
+  into.set(bytes.subarray(0, n), offset);
+  return n;
+}
+
 function bufferWrite(
   this: Uint8Array,
   s: string,
@@ -110,15 +129,7 @@ function bufferWrite(
 
   // Node: a falsy encoding is utf8; any other goes through `getEncodingOps`.
   const canonical = encoding ? resolveEncoding(encoding) : 'utf8';
-  const bytes = encode(s, canonical);
-  let n = Math.min(bytes.length, length, this.length - offset);
-  if (n < bytes.length) {
-    // Node writes whole characters only: no partial utf8 sequence or utf16 unit.
-    if (canonical === 'utf8') while (n > 0 && ((bytes[n] ?? 0) & 0xc0) === 0x80) n--;
-    else if (canonical === 'utf16le') n &= ~1;
-  }
-  this.set(bytes.subarray(0, n), offset);
-  return n;
+  return writeEncoded(this, s, canonical, offset, Math.min(length, this.length - offset));
 }
 
 function bufferSwap16(this: Uint8Array): Uint8Array {
