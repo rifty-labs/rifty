@@ -116,6 +116,14 @@ Hazards found on the way:
   ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
   so no realm splits io. Both move at the next identity regeneration
   (`distribution/coi-realms-io-one-file-at-rebake`).
+- 2026-12-23 (cut S2, PR #1039): `internal/primitives` no longer re-exports `nodeBuiltinExports` and the
+  `*Absent` groups; the root exports them, same values. Their readers, the module loader and a host's
+  builtin list, run with a program. The re-export tied them to the start: in io's `dist` tsup put both
+  into the chunk the start set takes (`deferral`, preview protocol, …); from sources it gave them the
+  owner's entry. Stock start set −16.7 KB min / −6.4 gzip (the names table), the frontend-build set
+  −20.5 / −7.9 (names, absences), `?zlib=none` −23.6 / −8.7; same files per stage; until built
+  +4 B min (minifier names) / −66 gzip. They make no error while they evaluate (now in the runner's larger chunk: K1's hazard).
+  Rows: `check:no-coi-start-streams`, the set spec's owner start graph, the packed proof.
 
 ## Corrections
 
