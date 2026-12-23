@@ -5,7 +5,7 @@ registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`es
 interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `import.meta`, source maps, and the source rewrites module code runs through: `import()`
 routing, `Function`-constructor routing and the realm's `Function` (`function-*.ts`, `direct-eval-import.ts`,
-`realm-function.ts`; ADR-0171, ADR-0630).
+`realm-function.ts`; ADR-0171, ADR-0641).
 
 Belongs here: what decides which module a specifier names, how its source (a file or `node -e`
 text, `node-eval-typescript.ts`) is compiled and evaluated, and what its code sees as module

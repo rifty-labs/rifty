@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// ADR-0630: a module loads whatever it says about the global `Function`; what it does with it is
+// ADR-0641: a module loads whatever it says about the global `Function`; what it does with it is
 // decided when the code runs. Every form the retired load-time guard refused, each in a CommonJS
 // and an ES module of its own: reads give the one `Function`, writes replace it as in Node (the
 // `finally` restores it). `k` is `'Function'` at run time only.

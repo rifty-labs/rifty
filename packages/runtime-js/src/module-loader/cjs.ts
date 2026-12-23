@@ -130,7 +130,7 @@ function snippetForSource(source: string, stack: string): string {
 // `eval`: its literal text may spell `import` with an escape.
 const routingToken = /\b(?:Function|import|eval)\b/;
 
-/** Without `functionConstructor` (`node -e` text) a `Function` in place stays the realm's. */
+/** Without `functionConstructor`: a script (`node -e` text), whose `Function` is the realm's. */
 export function rewriteCjsSource(
   source: string,
   id: string,
@@ -143,7 +143,7 @@ export function rewriteCjsSource(
     program = acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
-      allowAwaitOutsideFunction: true,
+      allowAwaitOutsideFunction: functionConstructor !== undefined,
       allowReturnOutsideFunction: true,
       allowHashBang: true,
       locations: false,

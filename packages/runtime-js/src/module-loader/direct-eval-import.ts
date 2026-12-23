@@ -35,7 +35,7 @@ export function rewriteDirectEvalImportArgument(
     program = acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'script',
-      allowHashBang: false,
+      allowHashBang: true,
       locations: false,
     }) as Program;
   } catch {

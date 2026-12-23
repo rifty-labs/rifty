@@ -315,7 +315,7 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       'vitest run --environment=jsdom',
       /Not implemented: [^\n]*DONT_CONTEXTIFY/u,
     );
-    // happy-dom's window holds the global `Function`: refused at load until ADR-0630.
+    // happy-dom's window holds the global `Function`: refused at load until ADR-0641.
     const happyDom = await run(page, 'vitest run --environment=happy-dom', 180_000);
     expect(happyDom.exitCode, happyDom.output).toBe(0);
     expect(happyDom.output).toMatch(/Tests\s+2 passed/u);

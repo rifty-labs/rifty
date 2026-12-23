@@ -14,7 +14,7 @@ import {
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
-// ADR-0630, Workbench terminal (COI): packages that read the global `Function` at load. The
+// ADR-0641, Workbench terminal (COI): packages that read the global `Function` at load. The
 // expected output is native Node's, checked in `no-coi/no-coi-function-readers.spec.ts`.
 test.describe('packages that read the global Function', () => {
   test('node-fetch, zx, typebox, elysia and puppeteer-core run in the terminal', async ({

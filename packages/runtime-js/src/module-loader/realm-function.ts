@@ -18,7 +18,7 @@ async function refuseImport(): Promise<never> {
 }
 
 /**
- * Makes the realm's `Function` and every function's `.constructor` rifty's (ADR-0630), once: a
+ * Makes the realm's `Function` and every function's `.constructor` rifty's (ADR-0641), once: a
  * guest reaches one value however it spells it, and `import()` in source built through it rejects
  * by name when it runs, never reaching the engine's own `import()`. Everything else is the
  * engine's: reads, calls, and a guest's assignment to `globalThis.Function`.

@@ -22,7 +22,7 @@ console.log(vm.runInContext('1+1', w)); // Node 2; rifty RangeError: Maximum cal
 
 Workbench terminal, `happy-dom@21.0.4` (`BrowserWindow.js` calls `vm.createContext(this)`):
 `new Window()` throws the same `RangeError`, Node builds the window; `new GlobalWindow()`, which
-vitest's environment uses, works. happy-dom loads at all only since ADR-0630.
+vitest's environment uses, works. happy-dom loads at all only since ADR-0641.
 
 Dedup: no backlog, trap or declined row for cycles in a sandbox; `vm-context-arg-validation` and
 `vm-quickjs-stale-host-fields` own other faults of the same seeding.

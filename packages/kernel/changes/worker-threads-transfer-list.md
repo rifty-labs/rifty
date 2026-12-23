@@ -1,1 +1,0 @@
-- `ProcessHandle` worker IPC `send(message, transfer?)` and `SpawnWorkerSpec.transfer`: objects moved with the message / with the spawn's init message (a sender's buffer detached, a port into the child), for `worker_threads` `transferList`.

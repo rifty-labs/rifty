@@ -332,6 +332,14 @@ async function startInstalledBin(
     const started = await net.startBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
+      {
+        onOutput: (chunk, stream) => self.postMessage({ type: stream, chunk }),
+        // Its failure closes the Worker: what the bin wrote is saved first, as after a `runBin`.
+        saveWrites: () =>
+          flushMirror().catch((failure: Error) =>
+            self.postMessage({ type: 'stderr', chunk: `[rifty] ${failure.message}\n` }),
+          ),
+      },
     );
     residentPort = started.port;
     void started.completion.catch((error: unknown) => {

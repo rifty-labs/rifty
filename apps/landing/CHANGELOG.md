@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `public-snippets.test.ts`: the public SDK type check runs in a child process (`tests/integration/typescript-diagnostics.mjs`), so its 20 s bound can fire (EPYC 7763: ≤ 8.2 s in-process); before, the sync `ts.createProgram` blocked the 5 s timer.
 - Hero names exact Vite 7.3.6 and the explorer's Vite node reads ⚠ (partial): Vite runs only at its exact pinned versions, an exact-version ceiling (`AGENTS.md` §Fidelity).
 - Redesigned the page as the "Poster / Dark" handoff (`docs/landing/handoff/`): 2px rule grid,
   Archivo Black display type (self-hosted latin subset, OFL), one lime accent, zero radii, and

@@ -168,12 +168,11 @@ export function makeStdinReader(
     callback: (error: Error | null, bytes?: Uint8Array) => void;
   }> = [];
   const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
+  // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
+  const demanded = (): boolean =>
+    reads.some((read) => read.held) || (referenced && (pulling || handle.reading));
   const syncKeepalive = (): void => {
-    // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
-    const shouldHold =
-      !closed &&
-      (pulling || (port !== undefined && !eofReceived)) &&
-      (reads.some((read) => read.held) || (referenced && (pulling || handle.reading)));
+    const shouldHold = !closed && (pulling || (port !== undefined && !eofReceived)) && demanded();
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -384,6 +383,9 @@ export function makeStdinReader(
   const fd: StdinFdSource = {
     get closed() {
       return closed;
+    },
+    get awaited() {
+      return !closed && !eofReceived && demanded();
     },
     readSync(length) {
       if (closed) throw badFd();
