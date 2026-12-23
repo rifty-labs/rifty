@@ -66,6 +66,18 @@ async function registry() {
           [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
         },
       });
+    // npm's entry of the package a recipe replaces is written from its own packument.
+    if (url === `${registryUrl}/lightningcss`)
+      return Response.json({
+        name: 'lightningcss',
+        versions: {
+          '1.32.0': {
+            name: 'lightningcss',
+            version: '1.32.0',
+            dist: { tarball: `${registryUrl}/lightningcss/-/lightningcss-1.32.0.tgz` },
+          },
+        },
+      });
     if (url === tarballUrl) return new Response(tarball.slice());
     if (url === `${registryUrl}/ms`)
       return Response.json({

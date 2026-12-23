@@ -7,7 +7,8 @@
  *
  * Drops the trace (`rifty`), each registry twin with everything under it, and each trigger's
  * materialization marker; the trigger entry becomes `trigger@version` (the traced version) with its
- * registry `resolved`/`integrity`. Every other entry stays byte-identical. Prints each restored
+ * registry `resolved`/`integrity`, unless `packages` still has npm's record of it. Every other entry
+ * stays byte-identical. Prints each restored
  * trigger, for the comparison with the lock history.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,11 @@ import { registryUpstream } from '../../registry/src/registry-mode.ts';
 type Entry = Record<string, unknown>;
 export interface TracedLock {
   readonly packages: Record<string, Entry>;
-  readonly rifty?: { readonly shadowSubstitutions: { readonly applied: readonly unknown[] } };
+  readonly rifty?: {
+    readonly shadowSubstitutions?: { readonly applied: readonly unknown[] };
+    /** The recipes' own entries over npm's `packages` (ADR-0639). */
+    readonly packages?: Record<string, Entry>;
+  };
   readonly [field: string]: unknown;
 }
 export interface RegistryDist {
@@ -39,12 +44,14 @@ export async function untraceLockfile(
   lock: TracedLock,
   dist: (name: string, version: string) => Promise<RegistryDist>,
 ): Promise<{ readonly lockfile: TracedLock; readonly triggers: readonly UntracedTrigger[] }> {
-  const applied = (lock.rifty?.shadowSubstitutions.applied ?? []) as readonly AppliedFact[];
+  const applied = (lock.rifty?.shadowSubstitutions?.applied ?? []) as readonly AppliedFact[];
   const packages = { ...lock.packages };
   const triggers: UntracedTrigger[] = [];
   for (const { trigger, acquisition, materialization } of applied) {
     const at = materialization.installPath;
     const entry = packages[at];
+    // `packages` has npm's own record of the trigger, and none of its twin.
+    if (lock.rifty?.packages?.[at] && entry?.riftyShadowRecipe === undefined) continue;
     if (entry?.riftyShadowRecipe === undefined) throw new Error(`${at}: no traced trigger entry`);
     if (acquisition.kind === 'registry') {
       const twin = `${at.slice(0, at.lastIndexOf('node_modules/'))}node_modules/${acquisition.name}`;
@@ -80,8 +87,8 @@ export const registryDist =
 
 /** A lock's tree without its shadow trace, key order ignored: what an untraced replay must keep. */
 export function lockTree(lockfile: string): string {
-  const { rifty: _trace, packages, ...rest } = JSON.parse(lockfile) as TracedLock;
-  const entries = Object.entries(packages).map(([path, entry]) => {
+  const { rifty, packages, ...rest } = JSON.parse(lockfile) as TracedLock;
+  const entries = Object.entries({ ...packages, ...rifty?.packages }).map(([path, entry]) => {
     const { riftyShadowRecipe: _marker, ...pin } = entry;
     return [path, pin] as const;
   });

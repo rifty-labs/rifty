@@ -1,0 +1,43 @@
+---
+area: npm-client
+status: draft
+title: When package.json changes, npm install writes a lock that differs from npm's, and real npm ci refuses some of them
+created: 2026-12-23
+why: rifty places packages as its walk meets them and records only what it installs, npm calculates the whole tree first; a lock changed in rifty can stop npm ci on the developer's machine and in CI
+user_story: As a developer who runs npm install rollup@4.40.0 in rifty and commits package-lock.json, I want npm ci on Node to take it, but today it fails with EUSAGE Missing @rollup/rollup-…
+sources: [PR #1016 review rounds 3 and 4, docs/adr/npm-client/0639-npm-owns-the-lock-s-packages-rifty-s-own-entries-go-to-rifty-packages.md]
+code:
+  - packages/npm-client/src/installer-lockfile-replay.ts
+  - packages/npm-client/src/installer-walk.ts
+---
+
+## Context
+
+Live registry, 2026-12-23, npm 11.21.3, Node 24.16.0, COI tier. Each row starts from npm's own lock
+and changes package.json. A lock that matches package.json stays as npm wrote it.
+
+| Before → change | rifty's `packages` against npm's | real `npm ci` |
+|---|---|---|
+| `rollup` 4.30.0 → 4.40.0 | no `@rollup/rollup-*` | `Missing: @rollup/rollup-android-arm-eabi@4.40.0` |
+| `@biomejs/biome` 2.0.0 → 2.1.0 | no `@biomejs/cli-*` | `Missing: @biomejs/cli-darwin-arm64@2.1.0` |
+| `ms` → + `sass-embedded@1.100.0` | 49 entries less: its dependencies, platform packages, `@parcel/watcher-*` | `Missing: @bufbuild/protobuf@2.17.0` |
+| `ms` → + `vite@7.3.6`; `vite` 7.1.12 → 7.3.6 | no new `@esbuild/*`, `@rollup/rollup-*` | `Missing: @esbuild/aix-ppc64@0.28.2` |
+| `vite@7.3.6` → + `esbuild@0.25.12` or `0.28.0` | root `esbuild` stays 0.28.2, npm moves it under `vite` | `Invalid: lock file's esbuild@0.28.2 does not satisfy esbuild@0.25.12` |
+| `@tailwindcss/postcss` 4.3.3 → 4.3.5 | no new `oxide-*`; bundled `@emnapi/*` keep the old versions | `Missing: @tailwindcss/oxide-android-arm64@4.3.5` |
+| `jsonwebtoken@9.0.2`, `semver` 6.3.1 → latest | the nested `semver@7.8.6` stays, npm drops it | passes |
+| `tsconfck@3.1.6`, `typescript` 5.9.3 → 6.0.3 | 5.9.3 goes under `tsconfck`, npm keeps none | passes |
+| no lock, `lightningcss@1.32.0` | no `lightningcss-*` | passes; `require('lightningcss')` throws `MODULE_NOT_FOUND` |
+
+A package that bundles others (`@tailwindcss/oxide-wasm32-wasi`) also gets them installed from the
+registry: extra copies, in `rifty.packages`.
+
+Direction, decided 2026-12-23: npm's Arborist calculates the tree before any download, with the lock
+as input; that replaces the walk's placement, so no row is patched there. See
+`eddy-drops-existing-lock-pins.md`, `npm-11-peer-placement-authority.md`.
+
+## Acceptance
+
+- Each row: the lock's `packages` equals npm's, and real `npm ci` takes it.
+- rifty's `npm ci` over that lock installs a working tree; a second `npm install` changes nothing.
+- A lock npm wrote for an unchanged package.json stays as it is, a peer out of its range included
+  (`npm-real-projects.parity.test.ts`).

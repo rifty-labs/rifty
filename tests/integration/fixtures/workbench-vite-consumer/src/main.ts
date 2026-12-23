@@ -4,7 +4,7 @@ import { openPlaygroundWorkbench } from '@riftydev/workbench/playground';
 import type { archiveProjectLifecycle, archiveProof } from './archive-proof';
 import { type SnapshotProof, runSnapshotProof as proveSnapshot } from './snapshot-proof';
 
-import { proveCopiedToolchain } from './copied-worker-proof';
+import { SIGNED, packedSignature, proveCopiedToolchain } from './copied-worker-proof';
 import { proveSnapshotApplication } from './snapshot-application-proof';
 import { type SnapshotOnlyAcceptance, openSnapshotOnlyAcceptance } from './snapshot-only-proof';
 
@@ -93,6 +93,7 @@ db.exec('CREATE TABLE proof (answer INTEGER); INSERT INTO proof VALUES (42)')
 const row = db.prepare('SELECT answer FROM proof').get()
 console.log('packed-sqlite-' + row.answer)
 db.close()
+${packedSignature}
 `;
 
 function workbenchOptions() {
@@ -171,7 +172,8 @@ async function openAcceptance(): Promise<PackedWorkbenchAcceptance> {
       exited.signal !== null ||
       closed.code !== exited.code ||
       closed.signal !== exited.signal ||
-      !sqliteOutput.includes('packed-sqlite-42')
+      !sqliteOutput.includes('packed-sqlite-42') ||
+      !sqliteOutput.includes(SIGNED)
     ) {
       throw new Error(
         `Packed Workbench sqlite proof failed: ${JSON.stringify({ exited, closed, sqliteOutput })}`,

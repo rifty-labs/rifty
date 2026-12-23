@@ -112,13 +112,18 @@ export function collectLockTarballs(
 ): Map<string, LockTarball> {
   const tarballs = new Map<string, LockTarball>();
   for (const lock of roots.flatMap(locksUnder)) {
-    const parsed = JSON.parse(lockText(lock)) as {
-      packages?: Record<
-        string,
-        { resolved?: string; integrity?: string; link?: boolean } & Platform
-      >;
+    type Entries = Record<
+      string,
+      { resolved?: string; integrity?: string; link?: boolean } & Platform
+    >;
+    const { packages, rifty } = JSON.parse(lockText(lock)) as {
+      packages?: Entries;
+      /** What a recipe installs beside npm's packages (ADR-0639). */
+      rifty?: { packages?: Entries };
     };
-    for (const [key, entry] of Object.entries(parsed.packages ?? {})) {
+    for (const [key, entry] of [packages, rifty?.packages].flatMap((own) =>
+      Object.entries(own ?? {}),
+    )) {
       if (key === '' || entry.link === true || entry.resolved === undefined) continue;
       if (entry.resolved.startsWith('file:')) continue;
       const path = registryPath(entry.resolved, upstream);
