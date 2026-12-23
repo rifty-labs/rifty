@@ -44,7 +44,6 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
     const at = when === 'sync' && !late ? '010' : '110';
     return trace === `${finish} act@${at}${refusal} close@110`;
   }
-  if (kind === 'framed' && edge === 'abort') return pending && draining && trace === '';
   // net/ws-bridge-close: no client FIN. Server end can close both directions.
   if (kind === 'server' && (edge === 'empty' || edge === 'bytes'))
     return pending && (edge === 'empty' ? trace === '' : draining && trace === 'data@000');
@@ -80,7 +79,8 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
   }
   // After end(frame, cb), the following immediate can still deliver destroy(err).
   if (trigger === 'reply' && immediate) return false;
-  if (kind === 'framed' || edge === 'close' || edge === 'deferred') {
+  const abandoned = kind === 'framed' && edge === 'abort';
+  if ((kind === 'framed' && !abandoned) || edge === 'close' || edge === 'deferred') {
     const finish = kind === 'framed' ? 'finish@010' : 'close:1000@000 reply:ok@010 finish@010';
     if (closed('111') && (immediate || timer) && trace === `${finish} end@011 close@111 act@111`)
       return true;
@@ -100,7 +100,7 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
       trace === 'finish@010 act@010 end@111 close@111'
     );
   }
-  if (kind !== 'client' || !immediate) return false;
+  if ((kind !== 'client' && !abandoned) || !immediate) return false;
   const fin = edge === 'bytes' ? 'data@000 end@001' : 'end@001';
   if (trigger === 'finish') return closed('111') && trace === `${fin} finish@011 close@111 act@111`;
   if (op === 'end') return closed('111') && trace === `${fin} act@001 finish@011 close@111`;

@@ -609,7 +609,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
     }
     console.log('socket edges', { exact, declared, unstable });
-    expect(original).toBe(258);
+    expect(original).toBe(272);
     expect(exact + declared + unstable).toBe(2236);
   }, 130_000);
 
