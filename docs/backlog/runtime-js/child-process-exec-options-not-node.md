@@ -24,6 +24,11 @@ Found in the review of PR #1012 (`promisify(exec)`), 2026-12-23, at `39f53197a`;
 | `exec('')` | throws `ERR_INVALID_ARG_VALUE` | exit 0 |
 | `exec('ab\0')` | throws `ERR_INVALID_ARG_VALUE` | exit 127 |
 
+2026-12-23, PR #1046 review, in-process against Node 24.16.0: at a `timeout`, an abort or `maxBuffer` Node
+closes its ends of the child's pipes, rifty only stops collecting. So a child that catches `SIGTERM` and
+then writes with `process.stdout.write` gets `EPIPE` in Node (unhandled: exit 1, the callback an error);
+in rifty the write succeeds and `exit(0)` gives the callback no error. With `console.log` both agree.
+
 `execFile` refuses `uid`/`gid`/`argv0` by name (`validateExecFilePlatformOptions`); `exec` hands `spawn` only
 `cwd`, `env` and `signal`. Compat: `process.md`, row «`execFile()` buffered adapter». No match in
 `docs/backlog/` for a `URL` cwd (search 2026-12-23); `argv0` of `spawn`: `child-process-spawn-argv0`.
