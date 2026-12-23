@@ -450,7 +450,7 @@ test('other forms on inherited descriptors return what Node returns', async ({ p
   const run = await execLine(page, 'node main.cjs forms');
   expect(run.exit, run.out).toBe(0);
   const sorted = (text: string) => text.split('\n').sort();
-  expect(sorted(run.out)).toEqual(sorted(expected.stdout + expected.stderr.trimEnd()));
+  expect(sorted(run.out)).toEqual(sorted(expected.stdout + expected.stderr));
 });
 
 test('a request larger than the ring leaves no child or output', async ({ page }) => {

@@ -63,8 +63,8 @@ const startHere: StartSyncNode = (command, args, options, ppid) => {
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
-/** A pipe's worth: input the child left unread past it is a write that failed (EPIPE). */
-const PIPE_CAPACITY = 64 * 1024;
+/** What Node 24 on Linux writes to an fd 0 (a socket) nobody reads; more left unread is EPIPE. */
+const STDIN_CAPACITY = 146_176;
 
 interface RunningChild {
   readonly handle: ProcessHandle;
@@ -127,7 +127,13 @@ async function start(
     const handle = startHostProcess(
       file,
       run,
-      { cwd: stdio.cwd, env: stdio.env, ppid, federated: activeChildProcessContext().federated },
+      {
+        cwd: stdio.cwd,
+        env: stdio.env,
+        ppid,
+        // A host with its own Worker start keeps the ledger of the programs it answers.
+        federated: startNode === startHere && activeChildProcessContext().federated,
+      },
       (pid, name, argv, child, childStdio, childTerminal) =>
         startUnder(startNode, pid, name, argv, child, childStdio, childTerminal),
       stdio.stdin ?? { read: async () => null },
@@ -302,7 +308,7 @@ class SyncChild {
       if (this.#error !== undefined) child.handle.signal(killSignal as SignalName);
       if (timeout > 0) timer = hostSetTimeout(() => this.#fail('ETIMEDOUT'), timeout);
       const { code, signal } = await child.ended;
-      const unwritten = input.unread > PIPE_CAPACITY ? 'EPIPE' : undefined;
+      const unwritten = input.unread > STDIN_CAPACITY ? 'EPIPE' : undefined;
       const error = this.#error ?? unwritten;
       return {
         pid: child.handle.pid,
