@@ -50,6 +50,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0542 | Share worker stdin between synchronous descriptors and streams |
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
+| 0634 | A pid names a live process of the project, and is not used again in a stored one |
 
 ### runtime-js
 

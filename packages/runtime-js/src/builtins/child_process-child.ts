@@ -4,11 +4,14 @@ import {
   EventEmitter,
   NotImplementedError,
   type Readable,
+  SIGNALS,
   type Writable,
   bindChildPipeCallback,
   deferTask,
   deferTick,
+  isSignalName,
   retireEventEmitterListeners,
+  signalName,
 } from '@riftydev/io';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
@@ -24,15 +27,14 @@ import {
   decodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
-import { inspect } from '../repl/inspect.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
-import { constants } from './os.ts';
 import {
   readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
@@ -82,7 +84,6 @@ export class ChildProcess extends EventEmitter {
   #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
-  #killing = false;
   /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
   #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
@@ -240,7 +241,8 @@ export class ChildProcess extends EventEmitter {
       else hostSetTimeout(end, 0);
     };
     handle.on('exit', (code, signal) => {
-      behindChannel(() => exit(code, signal), this.#killing);
+      // A signal can end it inside the sender's own call, whose code goes on first.
+      behindChannel(() => exit(code, signal), signal !== null);
     });
     const close = (code: unknown, signal: unknown) => {
       const ended = parentEnded();
@@ -319,11 +321,8 @@ export class ChildProcess extends EventEmitter {
       };
       handle.on('message', receive);
       this.inboundIpc.on('parentMessage', receive);
-      handle.on('disconnect', () => {
-        // A kill's end is read after `kill()` returned, before the pipes close.
-        if (this.#killing) enqueueTick(() => this.finishIpc(), []);
-        else inline(() => this.finishIpc());
-      });
+      // A kill ends it inside the call: read once that returned, before the pipes close.
+      handle.on('disconnect', () => tick(() => this.finishIpc()));
     }
   }
 
@@ -440,42 +439,30 @@ export class ChildProcess extends EventEmitter {
     throw new NotImplementedError('child_process.ChildProcess.spawn', 'use child_process.spawn');
   }
 
-  kill(signal = 'SIGTERM'): boolean {
+  kill(sig: string | number = 'SIGTERM'): boolean {
+    const signal = childSignal(sig);
     const handle = this.handle;
-    if (!handle) {
-      validateUnstartedSignal(signal);
-      return false;
-    }
-    if (this.#status !== null) return false;
+    if (!handle || this.#status !== null) return false;
+    const name = signal === 0 ? null : deliverableSignal(signal, 'child_process.ChildProcess.kill');
     this.killed = true;
     // Ended but its exit not yet reported: kill(2) on an unreaped process succeeds.
-    if (handle.exitCode !== null || handle.signalCode !== null) return true;
+    if (name === null || handle.exitCode !== null || handle.signalCode !== null) return true;
     if (handle.kind === 'same-realm') {
-      queueMicrotask(() => {
-        if (signal === 'SIGUSR2' && this.inboundIpc.emit('signal', signal)) return;
-        handle.kill(signal);
-      });
+      queueMicrotask(() => handle.signal(name));
       return true;
     }
-    this.#killing = true;
-    try {
-      return handle.kill(signal);
-    } finally {
-      this.#killing = false;
-    }
+    return handle.signal(name);
   }
 }
 
-// Linux Node also accepts the signal aliases missing from the guest os table.
-function validateUnstartedSignal(signal: unknown): void {
-  if (typeof signal === 'number' && Number.isInteger(signal) && signal >= 0 && signal <= 31) return;
-  if (typeof signal === 'string') {
-    const name = signal.toUpperCase();
-    if (Object.hasOwn(constants.signals, name) || ['SIGIOT', 'SIGPOLL', 'SIGSTKFLT'].includes(name))
-      return;
+/** Node's `convertToValidSignal`: a name in any case, or a number some name has. */
+function childSignal(signal: unknown): number {
+  if (signal === 0 || (typeof signal === 'number' && signalName(signal) !== undefined)) {
+    return signal as number;
   }
-  const value = typeof signal === 'string' ? signal : inspect(signal);
-  throw Object.assign(new TypeError(`Unknown signal: ${value}`), { code: 'ERR_UNKNOWN_SIGNAL' });
+  const name = typeof signal === 'string' ? signal.toUpperCase() : undefined;
+  if (!isSignalName(name)) throw unknownSignal(signal);
+  return SIGNALS[name];
 }
 
 /**

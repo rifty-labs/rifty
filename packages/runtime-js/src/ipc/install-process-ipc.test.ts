@@ -430,6 +430,8 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     const authority = {
       kill: vi.fn(() => true),
       snapshot: vi.fn(() => [{ pid: 41 }]),
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     };
     bindNodeProcessDescendantAuthority(process, authority);
 
@@ -456,6 +458,8 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     bindNodeProcessDescendantAuthority(process, {
       kill: () => false,
       snapshot: () => [{ pid: 41 }],
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     });
     const receive = ipc.port1.onmessage;
     if (receive === null) throw new Error('process control receiver was not installed');

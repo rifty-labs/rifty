@@ -32,6 +32,7 @@ const cases: {
   coi?: boolean;
   wrapper?: boolean;
   narrow?: boolean;
+  deep?: boolean;
 }[] = [
   ...[
     'parent.cjs',
@@ -44,10 +45,16 @@ const cases: {
     'disconnect.cjs',
     'send-disconnect.cjs',
     'signal.cjs',
+    'process-kill.cjs',
     'close-authority.cjs',
     'snapshot.cjs',
     'unref-pipes.cjs',
   ].map((entry) => ({ entry, persistence: 'preferred' as const })),
+  ...['deep-signal.cjs', 'ended-parent.cjs'].map((entry) => ({
+    entry,
+    persistence: 'preferred' as const,
+    deep: true,
+  })),
   ...['parent.cjs', 'esbuild.cjs', ...childProgramEntries].map((entry) => ({
     entry,
     persistence: 'ephemeral' as const,
@@ -70,6 +77,7 @@ for (const {
   coi = false,
   wrapper = false,
   narrow = false,
+  deep = false,
 } of cases) {
   test(`no-COI child processes match Node: ${entry} (${persistence}${relative ? ', relative URL' : ''}${coi ? ', COI host' : ''}${wrapper ? ', dynamic wrapper' : ''}${narrow ? ', narrow SW scope' : ''})`, async ({
     page,
@@ -159,6 +167,8 @@ for (const {
         stdout: oracle.stdout,
         stderr: oracle.stderr,
       });
+      // Chromium can keep a Worker of a three-level tree (compat process.md, «A nested Worker ended…»).
+      if (deep) return;
       await expect
         .poll(() => page.workers().length, {
           message: 'only the SDK owner remains after process completion',

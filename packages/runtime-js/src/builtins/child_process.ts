@@ -351,7 +351,6 @@ function wrapNoCoiChild(
   child.inboundIpc.on('childMessage', (payload) =>
     remote.inbound.emit('send', encodeNodeIpcMessage(payload, ipc ?? 'json')),
   );
-  child.inboundIpc.on('signal', (signal) => remote.inbound.emit('signal', signal));
   if (ipc !== null) {
     child.inboundIpc.on('childDisconnect', () => remote.inbound.emit('disconnect-request'));
   }
@@ -516,10 +515,10 @@ function runKill(args: readonly string[]): void {
       `unsupported kill form: kill ${args.join(' ')}`,
     );
   }
-  if (!globalProcessManager.kill(Number(args[1]), 'SIGUSR2')) {
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - No such process`), {
-      code: 'ESRCH',
-    });
+  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
+  if (code !== 'ok') {
+    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
+    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
   }
 }
 

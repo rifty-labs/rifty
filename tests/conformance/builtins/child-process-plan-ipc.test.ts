@@ -164,6 +164,16 @@ describe('child_process finite ps/kill gap siblings', () => {
     },
   );
 
+  it.each([
+    ['kill -USR2 1', /\(1\) - Operation not permitted/],
+    ['kill -USR2 2147483646', /\(2147483646\) - No such process/],
+  ])('%s fails as the signal does: status 1 and its reason', async (command, reason) => {
+    const result = await readExec(command);
+
+    expect(result.error?.code).toBe(1);
+    expect(result.stderr).toMatch(reason);
+  });
+
   it("a missing command under exec is the shell's 127, as Node", async () => {
     const result = await readExec('definitely-not-a-command');
 
