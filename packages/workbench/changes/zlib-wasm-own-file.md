@@ -1,1 +1,2 @@
-- New asset `zlib.wasm` beside the worker chunks: serve it with them, as `node-crypto.wasm`. A program's first compression reads it. `globalThis.__RIFTY_ASSETS_URL` names another directory for both.
+- New asset `zlib.wasm` beside the worker chunks: serve it with them, as `node-crypto.wasm`. A program's first compression reads it.
+- **Breaking:** `globalThis.__RIFTY_ASSETS_URL`, the URL of another directory for both files, replaces `__RIFTY_NODE_CRYPTO_WASM_URL`, which is no longer read.

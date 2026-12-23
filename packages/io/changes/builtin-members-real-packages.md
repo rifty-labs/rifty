@@ -1,1 +1,0 @@
-- `Buffer.prototype` has Node's codec members `latin1Slice`, `utf8Slice`, `asciiSlice`, `ucs2Slice`, `hexSlice`, `base64Slice`, `base64urlSlice` and their `*Write` forms (Node's ranges, errors and anonymous names). Every busboy upload died on them: `chunk.latin1Slice is not a function` in Express with multer and in Nest. Parity `buffer/raw-codec-members`.

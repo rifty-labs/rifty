@@ -22,7 +22,7 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
    sibling URL (`new URL('./<name>', import.meta.url)`, literal so bundlers emit the file) and what to
    make of the bytes.
 2. One override for all: `__RIFTY_ASSETS_URL`, the directory. It replaces ADR-0630's
-   `__RIFTY_NODE_CRYPTO_WASM_URL`, which no release had: a global per file grows an embedder's setup
+   `__RIFTY_NODE_CRYPTO_WASM_URL`, no longer read: a global per file grows an embedder's setup
    with each.
 3. A file that does not come, is another (an HTML fallback) or is cut fails the call that needs it:
    `rifty: node:zlib could not load zlib.wasm (<url>): <reason>. Serve … there, or set …`. It is not

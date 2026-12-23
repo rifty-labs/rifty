@@ -1,1 +1,0 @@
-- `installNoCoiChildWorker`'s registry installer is a required argument, `undefined` from an entry that leaves net out: that child starts though its host configured a registry, as nothing in its realm routes to it. Before, the argument was optional and a child without it threw "no-COI child requires a registry installer".

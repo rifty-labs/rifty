@@ -1,1 +1,0 @@
-- Workbench cancels queued guest launches when their caller exits, their terminal run stops, or their project closes. A refused close leaves the project usable.
