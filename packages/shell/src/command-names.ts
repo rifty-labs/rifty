@@ -79,6 +79,23 @@ const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
     ' ',
   ),
 );
+/** bash starts a program for these words, `command` before its name or not. */
+export function runsProgram(words: readonly string[]): boolean {
+  let at = 0;
+  while (words[at] === 'command') {
+    at++;
+    while (words[at] === '-p') at++;
+    if (words[at] === '--') at++;
+  }
+  const name = words[at];
+  if (name === undefined || (at > 0 && name.startsWith('-'))) return false;
+  return !(
+    DASH_SH_BUILTINS.has(name) ||
+    name === 'source' ||
+    name === 'help' ||
+    MISSING_BASH_BUILTIN_NAMES.has(name)
+  );
+}
 export const isMissingBuiltin = (name: string, bash: boolean): boolean =>
   MISSING_BUILTIN_NAMES.has(name) || (bash && MISSING_BASH_BUILTIN_NAMES.has(name));
 

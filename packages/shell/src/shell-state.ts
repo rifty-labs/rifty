@@ -64,7 +64,7 @@ export class State {
   depth = 0;
   /** A subshell, not the shell itself. */
   inner = false;
-  /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there, but for the names assigned (`own`). */
+  /** The shell whose command's assignments are being read: `${x:=…}` and `$((x = …))` set it there too, but for the names in `own`. */
   outer?: { readonly state: State; readonly own: ReadonlySet<string> };
   constructor(
     readonly vars: Map<string, string>,
@@ -94,6 +94,10 @@ export class State {
 
   assign(name: string, value: string): void {
     if (!this.outer?.own.has(name)) this.outer?.state.assign(name, value);
+    this.set(name, value);
+  }
+  /** Here only: a command's own assignment. */
+  set(name: string, value: string): void {
     this.vars.set(name, value);
     if (this.allexport) this.exported.add(name);
   }

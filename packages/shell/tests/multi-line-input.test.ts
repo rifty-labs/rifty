@@ -88,13 +88,27 @@ describe('Shell — multi-line input', () => {
     },
   );
 
-  it.each(['${#a[@]}', '${#a[0]}', '$((a[1] + 1))', '$((a[1]=2))'])(
-    'an array is refused before anything runs: %s',
-    async (word) => {
-      const fileSystem = new MemoryFsSync();
-      const shell = new Shell({ cwd: '/', fileSystem });
-      await expect(shell.run(`echo a > ran; echo ${word}`)).rejects.toThrow('shell.array');
-      expect(fileSystem.existsSync('/ran')).toBe(false);
+  it.each([
+    ['echo ${#a[@]}', 'shell.array'],
+    ['echo ${#a[0]}', 'shell.array'],
+    ['echo $((a[1] + 1))', 'shell.array'],
+    ['echo $((a[1]=2))', 'shell.array'],
+    ['for ((i=a[0]; i<1; i++)); do :; done', 'shell.array'],
+    ['for ((i=0; i<0; a[0]++)); do :; done', 'shell.array'],
+    ['echo ${x:a[0]:1}', 'shell.array'],
+    ['echo ${x:0:a[0]}', 'shell.array'],
+    ['echo ${ echo hi; }', 'shell.parameter-expansion'],
+  ])('refused before anything runs: %s', async (command, feature) => {
+    const fileSystem = new MemoryFsSync();
+    const shell = new Shell({ cwd: '/', fileSystem });
+    await expect(shell.run(`echo a > ran; ${command}`)).rejects.toThrow(feature);
+    expect(fileSystem.existsSync('/ran')).toBe(false);
+  });
+
+  it.each(['echo "${x:-don\'t}"', 'echo "${x:-\'}"'])(
+    'a `\'` in `"${x-…}"` stays open: %s',
+    (line) => {
+      expect(validateShellInput(line)).toBe('incomplete');
     },
   );
 });

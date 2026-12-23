@@ -62,7 +62,7 @@ export const SET_LETTERS: Readonly<Record<string, Flag>> = {
   x: 'xtrace',
 };
 export const SET_NAMES = new Set<string>([...Object.values(SET_LETTERS), 'pipefail']);
-export const SET_LACKS = { bash: 'bhkmnptvBCEHPT', dash: 'bmnvCEIV' };
+export const SET_LACKS = { bash: 'bhkmnptvBCEHPT', dash: 'bimnpsvCEIV' };
 export const SET_LACKS_NAMES = new Set(
   'braceexpand emacs errtrace functrace hashall histexpand history ignoreeof interactive interactive-comments keyword monitor noclobber noexec nolog notify onecmd physical posix privileged stdin verbose vi debug'.split(
     ' ',
@@ -137,6 +137,9 @@ export function missingOption(
   const { runs, lacks } = spec(name, bash);
   const found = options.find(({ letter }) => letter !== ':' && lacks.includes(letter));
   if (found) return `${name} -${found.letter}`;
+  // No arrays (`shell.array`): an element is no variable's name.
+  const element = args.slice(rest).find((word) => word && /^[a-zA-Z_]\w*\[/u.test(word));
+  if (bash && element && ['read', 'unset', 'local'].includes(name)) return `${name} ${element}`;
   // Lists the exported variables, the function's own in bash.
   const lists = (name === 'export' || (name === 'local' && bash)) && rest >= args.length;
   return lists && options.every(({ letter }) => runs.includes(letter)) ? name : undefined;

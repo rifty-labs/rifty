@@ -1,5 +1,5 @@
 /** Shell patterns over whole texts: `case` arms and `${x#…}`, `${x%…}`, `${x/…}`, `${x^…}`. */
-import { patternSource } from './commands/_glob.ts';
+import { type PatternOptions, patternSource } from './commands/_glob.ts';
 
 export interface Matching {
   /** dash's: `?` is one byte of a UTF-8 character. */
@@ -17,8 +17,8 @@ const fromBytes = (length: number, text: string): [string, string] => {
   return [decoder.decode(bytes.subarray(0, length)), decoder.decode(bytes.subarray(length))];
 };
 
-const source = (pattern: string, { dash }: Matching, lazy = false): string =>
-  patternSource(dash ? toBytes(pattern) : pattern, { path: false, lazy, dash });
+const source = (pattern: string, { dash }: Matching, how: Partial<PatternOptions> = {}): string =>
+  patternSource(dash ? toBytes(pattern) : pattern, { path: false, dash, bash: !dash, ...how });
 
 export function matches(text: string, pattern: string, how: Matching): boolean {
   return new RegExp(`^${source(pattern, how)}$`, 'u').test(how.dash ? toBytes(text) : text);
@@ -32,7 +32,7 @@ export function trim(
   longest: boolean,
   how: Matching,
 ): string {
-  const body = source(pattern, how, !longest);
+  const body = source(pattern, how, { lazy: !longest });
   const scanned = how.dash ? toBytes(text) : text;
   const found =
     side === '#'
@@ -58,10 +58,17 @@ export function replace(
     return text.slice(0, from) + by(text.slice(from));
   }
   if (pattern === '' && where !== '#') return text;
-  const body = source(pattern, { dash: false });
-  const expression = new RegExp(where === '#' ? `^${body}` : body, where === '/' ? 'gu' : 'u');
-  // An empty match counts in an empty text only.
-  return text.replace(expression, (match) =>
-    match === '' && text !== '' && where !== '#' ? '' : by(match),
-  );
+  const body = source(pattern, { dash: false }, { search: true });
+  let out = '';
+  let from = 0;
+  for (const found of text.matchAll(new RegExp(where === '#' ? `^${body}` : body, 'gu'))) {
+    if (found.groups?.none !== undefined) break;
+    const [match] = found;
+    // An empty match counts in an empty text only.
+    if (match === '' && text !== '' && where !== '#') continue;
+    out += text.slice(from, found.index) + by(match);
+    from = found.index + match.length;
+    if (where !== '/') break;
+  }
+  return out + text.slice(from);
 }
