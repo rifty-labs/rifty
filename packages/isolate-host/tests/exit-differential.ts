@@ -31,7 +31,7 @@ const QUEUED_AT_FATAL =
 const FS_IN_LISTENER =
   'an fs call started inside an \'exit\' listener completes (the pool is joined after the listeners); Node leaves it undone (compat isolate-host.md "An fs operation in flight at the process end")';
 const CLASS_NAME =
-  "the TypeError of a read-only process._exiting names '#<NodeProcess>', Node '#<process>' (rifty's process class name); status and output are Node's";
+  "the TypeError of a read-only process._exiting names '[object process]', Node '#<process>' (backlog/runtime-js/process-constructor-name-identity); status and output are Node's";
 
 const POISONED_REPORT =
   "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";

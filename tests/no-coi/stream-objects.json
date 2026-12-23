@@ -96,7 +96,7 @@
   "stream/web TextEncoderStream": "other TextEncoderStream",
   "stream/web TransformStream": "other TransformStream",
   "stream/web WritableStream": "other WritableStream",
-  "tls TLSSocket": "ceiling NotImplementedError tls.createServer",
+  "tls TLSSocket": "core",
   "tls.connect()": "ceiling NotImplementedError tls.connect",
   "tty ReadStream": "ceiling NotImplementedError tty.ReadStream",
   "tty WriteStream": "ceiling NotImplementedError tty.WriteStream",

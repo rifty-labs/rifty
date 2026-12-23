@@ -415,7 +415,7 @@
   "readOnly/exit [e]": {
     "observed": {
       "stdout": "exit#1 0\n",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 8
     },
     "main": "differs"
@@ -423,7 +423,7 @@
   "readOnly/exit [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 8,
       "files": {}
     },
@@ -432,7 +432,7 @@
   "readOnlyExit/write [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -440,7 +440,7 @@
   "readOnlyExit/write [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -449,7 +449,7 @@
   "readOnlyExit/end [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -457,7 +457,7 @@
   "readOnlyExit/end [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -466,7 +466,7 @@
   "readOnlyExit/push [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -474,7 +474,7 @@
   "readOnlyExit/push [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -483,7 +483,7 @@
   "readOnlyExit/pipe [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -491,7 +491,7 @@
   "readOnlyExit/pipe [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -500,7 +500,7 @@
   "readOnlyExit/iterate [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -508,7 +508,7 @@
   "readOnlyExit/iterate [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -517,7 +517,7 @@
   "readOnlyExit/fromData [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -525,7 +525,7 @@
   "readOnlyExit/fromData [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -534,7 +534,7 @@
   "readOnlyExit/tick [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -542,7 +542,7 @@
   "readOnlyExit/tick [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -551,7 +551,7 @@
   "readOnlyExit/microtask [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -559,7 +559,7 @@
   "readOnlyExit/microtask [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -568,7 +568,7 @@
   "readOnlyExit/immediate [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -576,7 +576,7 @@
   "readOnlyExit/immediate [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -585,7 +585,7 @@
   "readOnlyExit/fsCallback [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -593,7 +593,7 @@
   "readOnlyExit/fsCallback [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -602,7 +602,7 @@
   "readOnlyExit/fsDirect [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -610,7 +610,7 @@
   "readOnlyExit/fsDirect [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {
         "f": ""
@@ -621,7 +621,7 @@
   "readOnlyExit/fsQueued [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -629,7 +629,7 @@
   "readOnlyExit/fsQueued [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {
         "f": ""
@@ -640,7 +640,7 @@
   "readOnlyExit/fsAwait [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -648,7 +648,7 @@
   "readOnlyExit/fsAwait [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {
         "f": ""
@@ -659,7 +659,7 @@
   "readOnlyExit/fsPromises [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -667,7 +667,7 @@
   "readOnlyExit/fsPromises [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {
         "f": ""
@@ -678,7 +678,7 @@
   "readOnlyExit/fsAppend [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -686,7 +686,7 @@
   "readOnlyExit/fsAppend [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {
         "f": ""
@@ -697,7 +697,7 @@
   "readOnlyExit/reject [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -705,7 +705,7 @@
   "readOnlyExit/reject [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -714,7 +714,7 @@
   "readOnlyExit/exitCode [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -722,7 +722,7 @@
   "readOnlyExit/exitCode [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -731,7 +731,7 @@
   "readOnlyExit/exit [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -739,7 +739,7 @@
   "readOnlyExit/exit [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -748,7 +748,7 @@
   "readOnlyExit/clearFlag [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -756,7 +756,7 @@
   "readOnlyExit/clearFlag [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -765,7 +765,7 @@
   "readOnlyExit/codeClearThenSet [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -773,7 +773,7 @@
   "readOnlyExit/codeClearThenSet [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -782,7 +782,7 @@
   "readOnlyExit/codeSetThenSet [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -790,7 +790,7 @@
   "readOnlyExit/codeSetThenSet [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -843,7 +843,7 @@
   "readOnlyInListener/exit [e]": {
     "observed": {
       "stdout": "exit#1 0\n",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 8
     },
     "main": "differs"
@@ -851,7 +851,7 @@
   "readOnlyInListener/exit [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 8,
       "files": {}
     },
@@ -1472,7 +1472,7 @@
   "readOnlyExit/task:randomBytes:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1480,7 +1480,7 @@
   "readOnlyExit/task:randomBytes:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1489,7 +1489,7 @@
   "readOnlyExit/task:randomBytes:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1497,7 +1497,7 @@
   "readOnlyExit/task:randomBytes:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1506,7 +1506,7 @@
   "readOnlyExit/task:randomFill:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1514,7 +1514,7 @@
   "readOnlyExit/task:randomFill:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1523,7 +1523,7 @@
   "readOnlyExit/task:randomFill:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1531,7 +1531,7 @@
   "readOnlyExit/task:randomFill:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1540,7 +1540,7 @@
   "readOnlyExit/task:randomInt:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1548,7 +1548,7 @@
   "readOnlyExit/task:zlibGzip:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1556,7 +1556,7 @@
   "readOnlyExit/task:zlibStreamWrite:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1564,7 +1564,7 @@
   "readOnlyExit/task:randomInt:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1573,7 +1573,7 @@
   "readOnlyExit/task:zlibGzip:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1582,7 +1582,7 @@
   "readOnlyExit/task:zlibStreamWrite:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1591,7 +1591,7 @@
   "readOnlyExit/task:randomInt:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1599,7 +1599,7 @@
   "readOnlyExit/task:zlibGzip:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1607,7 +1607,7 @@
   "readOnlyExit/task:zlibStreamWrite:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1615,7 +1615,7 @@
   "readOnlyExit/task:randomInt:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1624,7 +1624,7 @@
   "readOnlyExit/task:zlibGzip:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1633,7 +1633,7 @@
   "readOnlyExit/task:zlibStreamWrite:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1642,7 +1642,7 @@
   "readOnlyExit/task:callbackify:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1650,7 +1650,7 @@
   "readOnlyExit/task:callbackify:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1659,7 +1659,7 @@
   "readOnlyExit/task:callbackify:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1667,7 +1667,7 @@
   "readOnlyExit/task:callbackify:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1676,7 +1676,7 @@
   "readOnlyExit/task:callbackifyRejects:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1684,7 +1684,7 @@
   "readOnlyExit/task:callbackifyRejects:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1693,7 +1693,7 @@
   "readOnlyExit/task:callbackifyRejects:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1701,7 +1701,7 @@
   "readOnlyExit/task:callbackifyRejects:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1710,7 +1710,7 @@
   "readOnlyExit/task:readableData:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1718,7 +1718,7 @@
   "readOnlyExit/task:readableData:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1727,7 +1727,7 @@
   "readOnlyExit/task:readableData:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1735,7 +1735,7 @@
   "readOnlyExit/task:readableData:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1744,7 +1744,7 @@
   "readOnlyExit/task:readableOnceData:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1752,7 +1752,7 @@
   "readOnlyExit/task:readableOnceData:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1761,7 +1761,7 @@
   "readOnlyExit/task:readableOnceData:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1769,7 +1769,7 @@
   "readOnlyExit/task:readableOnceData:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1778,7 +1778,7 @@
   "readOnlyExit/task:readableAsyncPush:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1786,7 +1786,7 @@
   "readOnlyExit/task:readableAsyncPush:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1795,7 +1795,7 @@
   "readOnlyExit/task:readableAsyncPush:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1803,7 +1803,7 @@
   "readOnlyExit/task:readableAsyncPush:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1812,7 +1812,7 @@
   "readOnlyExit/task:readableEnd:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1820,7 +1820,7 @@
   "readOnlyExit/task:readableEnd:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1829,7 +1829,7 @@
   "readOnlyExit/task:readableEnd:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1837,7 +1837,7 @@
   "readOnlyExit/task:readableEnd:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1846,7 +1846,7 @@
   "readOnlyExit/task:duplexData:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1854,7 +1854,7 @@
   "readOnlyExit/task:duplexData:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1863,7 +1863,7 @@
   "readOnlyExit/task:duplexData:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1871,7 +1871,7 @@
   "readOnlyExit/task:duplexData:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1880,7 +1880,7 @@
   "readOnlyExit/task:readablePipe:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1888,7 +1888,7 @@
   "readOnlyExit/task:readablePipe:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1897,7 +1897,7 @@
   "readOnlyExit/task:readablePipe:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1905,7 +1905,7 @@
   "readOnlyExit/task:readablePipe:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1914,7 +1914,7 @@
   "readOnlyExit/task:passThroughPipe:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1922,7 +1922,7 @@
   "readOnlyExit/task:passThroughPipe:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1931,7 +1931,7 @@
   "readOnlyExit/task:passThroughPipe:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1939,7 +1939,7 @@
   "readOnlyExit/task:passThroughPipe:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1948,7 +1948,7 @@
   "readOnlyExit/task:asyncGenerator:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1956,7 +1956,7 @@
   "readOnlyExit/task:asyncGenerator:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1965,7 +1965,7 @@
   "readOnlyExit/task:asyncGenerator:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1973,7 +1973,7 @@
   "readOnlyExit/task:asyncGenerator:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1982,7 +1982,7 @@
   "readOnlyExit/task:readStreamError:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -1990,7 +1990,7 @@
   "readOnlyExit/task:readStreamError:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -1999,7 +1999,7 @@
   "readOnlyExit/task:readStreamError:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2007,7 +2007,7 @@
   "readOnlyExit/task:readStreamError:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2016,7 +2016,7 @@
   "readOnlyExit/task:writeStreamFinish:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2024,7 +2024,7 @@
   "readOnlyExit/task:writeStreamFinish:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2033,7 +2033,7 @@
   "readOnlyExit/task:writeStreamFinish:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2041,7 +2041,7 @@
   "readOnlyExit/task:writeStreamFinish:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2050,7 +2050,7 @@
   "readOnlyExit/task:watchClose:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2058,7 +2058,7 @@
   "readOnlyExit/task:watchClose:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2067,7 +2067,7 @@
   "readOnlyExit/task:watchClose:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2075,7 +2075,7 @@
   "readOnlyExit/task:watchClose:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2084,7 +2084,7 @@
   "readOnlyExit/task:wasmCompile:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2092,7 +2092,7 @@
   "readOnlyExit/task:wasmCompile:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2101,7 +2101,7 @@
   "readOnlyExit/task:wasmCompile:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2109,7 +2109,7 @@
   "readOnlyExit/task:wasmCompile:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2118,7 +2118,7 @@
   "readOnlyExit/task:wasmInstantiate:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2126,7 +2126,7 @@
   "readOnlyExit/task:wasmInstantiate:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2135,7 +2135,7 @@
   "readOnlyExit/task:wasmInstantiate:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2143,7 +2143,7 @@
   "readOnlyExit/task:wasmInstantiate:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2152,7 +2152,7 @@
   "readOnlyExit/task:wasmInvalid:set [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2160,7 +2160,7 @@
   "readOnlyExit/task:wasmInvalid:set [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },
@@ -2169,7 +2169,7 @@
   "readOnlyExit/task:wasmInvalid:rej [e]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3
     },
     "main": "differs"
@@ -2177,7 +2177,7 @@
   "readOnlyExit/task:wasmInvalid:rej [file]": {
     "observed": {
       "stdout": "",
-      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '[object process]'",
       "exitCode": 3,
       "files": {}
     },

@@ -16,7 +16,7 @@ const load = getBuiltinModule('module').createRequire(__filename);
 console.log(load('./dep.cjs'), load('node:fs') === getBuiltinModule('fs'));
 
 const { constructor } = process;
-console.log(constructor.name, constructor.length, process instanceof constructor);
+console.log(constructor.name, constructor.length, process instanceof constructor, Object.getPrototypeOf(constructor) === Function.prototype);
 const own = {};
 console.log(constructor.call(own) === own, Object.getPrototypeOf(new constructor()) === constructor.prototype);
 const described = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(process), 'constructor');
