@@ -1,4 +1,4 @@
-import { validateGuestMaxCpus } from '@riftydev/io';
+import { validateGuestMaxCpus } from '@riftydev/io/internal/primitives';
 import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs/internal/pure';
 import type { VmEngineName } from '../protocol.ts';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from './worker-vm-engine.ts';

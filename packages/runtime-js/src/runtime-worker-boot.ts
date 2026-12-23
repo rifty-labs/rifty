@@ -12,7 +12,7 @@
  *   - `ping` (responds with `pong`)
  */
 
-import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io';
+import { inheritGuestMaxCpus, inheritPageHeapSizeLimit } from '@riftydev/io/internal/primitives';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';

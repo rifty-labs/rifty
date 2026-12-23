@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { KernelSyncApi } from '@riftydev/kernel';
 // Not the root or `./internal`: ProcessManager and Worker stdio would join the owner's start graph.
 import {

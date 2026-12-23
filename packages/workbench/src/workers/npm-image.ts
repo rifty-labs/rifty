@@ -1,4 +1,4 @@
-import { decompressHost, fetchHost } from '@riftydev/io';
+import { decompressHost, fetchHost } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError, dirname } from '@riftydev/vfs/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';

@@ -1,5 +1,5 @@
 /** Non-interactive sh. Parse the entire input, including substitutions, without consulting shell state. */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES } from './command-names.ts';
 
 export type Part = { quoted: boolean } & (
