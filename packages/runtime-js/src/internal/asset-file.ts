@@ -10,7 +10,7 @@ export interface AssetFile {
   /** Also its `@riftydev/runtime-js` subpath. */
   readonly name: string;
   readonly neededBy: string;
-  /** Beside the bundle's file that asks: `new URL('./<name>', import.meta.url).href`. */
+  /** URL of the file beside the bundle that asks (each `generated/asset-url.ts`). */
   readonly sibling: () => string;
 }
 
