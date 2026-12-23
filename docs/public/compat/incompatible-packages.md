@@ -141,7 +141,10 @@ Needs `registryOrigin`, as every load-time twin.
   requires Node.js 20.16 or later`. Tools on the TypeScript 5/6 API keep needing `typescript@6`, as on Node.
 - ⚠️ `tsc --lsp --stdio` starts and answered a hover as native does; no gate covers it.
 - ⚠️ `--listFiles` names the standard library `bundled:///libs/lib.*.d.ts`, not a path in the
-  platform package; `--help` does not wrap to the terminal's width.
+  platform package; `--help` does not wrap to the terminal's width; `tsc -b --verbose` prints UTC times.
+- ❌ Without COI the `vite build` half of a create-vite project's `npm run build` fails, with any `tsc`:
+  Vite 8's rolldown needs `SharedArrayBuffer`, and the built-in npm refuses its lightningcss
+  ([lightningcss.md](./lightningcss.md)). `tsc` itself runs.
 
 ## Escape hatch
 
