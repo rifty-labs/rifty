@@ -35,7 +35,10 @@ const VERSIONS = [
   '0.2.3',
   '0.2.9',
   '0.3.0',
+  '0.1.6-no-external-plugins',
   '1.0.0-alpha.1',
+  '1.0.0-experimental',
+  '1.0.0-next.1',
   '1.0.0-rc.1',
   '1.0.0',
   '1.0.1',
@@ -144,6 +147,11 @@ const RANGES: Record<string, readonly string[]> = {
     '^v1.2.3',
   ],
   prerelease: [
+    // An `x` in the tag is no x-range (`@babel/preset-env` 7 pins the first one).
+    '0.1.6-no-external-plugins',
+    '1.0.0-next.1',
+    '1.0.0-experimental',
+    '^1.0.0-next.1',
     '1.2.3-beta.2',
     '>=1.2.3-beta.2',
     '^1.2.3-beta.2',
