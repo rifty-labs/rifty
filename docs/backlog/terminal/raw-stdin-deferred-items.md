@@ -16,7 +16,7 @@ identity, cooked echo/erase/EOF and literal `\x03` in raw mode. Left, each a
 loud refusal with input kept (live Node: `^Z` stops the job, `^S` stops output
 until `^Q`): job control and process groups
 beyond the single active run, output flow control, and termios
-changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). `^C` and `^\`: ADR-0638.
+changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). `^C` and `^\`: ADR-0642.
 
 Smaller TTY deltas found in the #915 review (none in its parity rows yet):
 

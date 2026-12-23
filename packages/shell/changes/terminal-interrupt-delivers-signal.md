@@ -1,2 +1,2 @@
-- `RunOptions.foreground` / `CommandContext.foreground` (`ForegroundSignals`): a command that runs a program joins it to get the terminal's signals; background jobs have none (ADR-0638).
+- `RunOptions.foreground` / `CommandContext.foreground` (`ForegroundSignals`): a command that runs a program joins it to get the terminal's signals; background jobs have none (ADR-0642).
 - `TerminalLineDiscipline`: the hook `signal('SIGINT' | 'SIGQUIT')` replaces `interrupt()`; `^\` is SIGQUIT, no longer refused.

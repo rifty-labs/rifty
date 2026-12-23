@@ -1,1 +1,1 @@
-- `ProcessHandle.signalTree(signal)` gives a signal to a process and each of its descendants, every one with its own listener or default action; a process with no listener ends after the descendants that caught it (ADR-0638).
+- `ProcessHandle.signalTree(signal)` gives a signal to a process and each of its descendants, every one with its own listener or default action; a process with no listener ends after the descendants that caught it (ADR-0642).

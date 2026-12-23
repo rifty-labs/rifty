@@ -194,5 +194,5 @@ Not covered: the dev-server launch (`npm run dev` → `stdinIsTTY: false`, its
 own child config); a `spawnSync` child, whose blocked caller cannot relay,
 refuses raw mode (named gap above), and so do its descendants.
 
-Correction 2026-12-23 (ADR-0638): INTR and QUIT signal the foreground programs, no run abort; `^\` is
+Correction 2026-12-23 (ADR-0642): INTR and QUIT signal the foreground programs, no run abort; `^\` is
 no longer refused; `ProjectTerminal.stop()` is SIGTERM with a hard end 2 s later.
