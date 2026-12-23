@@ -1,1 +1,0 @@
-- The rifty lane waits for the chat panel to leave `loading` before using it, because the panel now opens before its lazy chunk arrives. A chunk that failed to load (`load-failed`) stops the run instead of being waited out.

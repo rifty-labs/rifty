@@ -5,6 +5,34 @@ const hostApi = 'packed host root API\n';
 const hostFile = 'packed host static file\n';
 const messageSource = (message) => `export const message = ${JSON.stringify(message)};\n`;
 
+/**
+ * What the browser reported, by proof step. Vite hands an accept callback `undefined` when the
+ * updated module did not load; only its console line and the failed request name the cause.
+ */
+export function recordBrowserTrail(context) {
+  const lines = [];
+  const started = Date.now();
+  let step = 'open';
+  const note = (text) => lines.push(`+${Date.now() - started}ms [${step}] ${text}`);
+  context.on('console', (message) => {
+    if (message.type() === 'error' || message.text().startsWith('[vite]'))
+      note(`console ${message.type()}: ${message.text()}`);
+  });
+  context.on('weberror', (error) => note(`page error: ${error.error().stack}`));
+  context.on('requestfailed', (request) =>
+    note(`request failed: ${request.url()} ${request.failure()?.errorText}`),
+  );
+  context.on('response', (response) => {
+    if (response.status() >= 400) note(`HTTP ${response.status()}: ${response.url()}`);
+  });
+  return {
+    lines,
+    enter(next) {
+      step = next;
+    },
+  };
+}
+
 async function previewFacts(page) {
   const facts = await page.evaluate(async () => {
     const proof = await window.__RIFTY_PACKED_SCOPED_PREVIEW__;
@@ -22,15 +50,32 @@ async function previewFacts(page) {
   return facts;
 }
 
-async function closePreview(page) {
-  await page.evaluate(async () => {
-    await (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).close();
-    document.querySelector('#preview').src = 'about:blank';
-  });
+/**
+ * Before a project closes. One edit can update twice (backlog
+ * runtime-js/fs-watch-per-watcher-poll-phase): with the page still loaded, the close cuts off the
+ * second update.
+ */
+export async function unloadPreview(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const frame = document.querySelector('#preview');
+        frame.addEventListener('load', () => resolve(), { once: true });
+        frame.src = 'about:blank';
+      }),
+  );
 }
 
-async function reopenPreview(page, url) {
-  await closePreview(page);
+async function closePreview(page, trail) {
+  trail.enter('closing the project');
+  await unloadPreview(page);
+  await page.evaluate(async () => (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).close());
+  trail.enter('project closed');
+}
+
+async function reopenPreview(page, url, trail) {
+  await closePreview(page, trail);
+  trail.enter(`open ${url}`);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   return previewFacts(page);
 }
@@ -100,7 +145,8 @@ async function guestFacts(page, message) {
   );
 }
 
-async function proveHmr(page, message, { waitForHmrBridge, assertHmrProof }) {
+async function proveHmr(page, message, { waitForHmrBridge, assertHmrProof, trail }) {
+  trail.enter(`HMR ${message}`);
   const app = page.frameLocator('#preview').locator('#app');
   await waitForHmrBridge(app, 30_000);
   const key = `rifty:packed-scoped:${Date.now()}`;
@@ -207,6 +253,7 @@ export async function provePackedScopedPreview({
   const requests = [];
   const blocked = [];
   const errors = [];
+  const trail = recordBrowserTrail(context);
   context.on('request', (request) => requests.push(request.url()));
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -282,7 +329,7 @@ export async function provePackedScopedPreview({
       document: null,
     });
     assert.deepEqual(await hostFacts(outside), outsideBefore);
-    await proveHmr(page, 'scoped-vite-edited', { waitForHmrBridge, assertHmrProof });
+    await proveHmr(page, 'scoped-vite-edited', { waitForHmrBridge, assertHmrProof, trail });
     const dependencyEdit = await page.evaluate(async () =>
       (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).editSnapshotDependency(),
     );
@@ -290,13 +337,14 @@ export async function provePackedScopedPreview({
     assert.notEqual(dependencyEdit.edited, dependencyEdit.original);
 
     // End all live Workbench/preview bindings before checking immutable SW restart configuration.
-    await closePreview(page);
+    await closePreview(page, trail);
     const restarted = await stopScopedServiceWorker(context, page, opened.control.scriptURL);
     assert.deepEqual(
       restarted.pong,
       opened.control,
       'native stopped/restarted SW retains its script-query configuration',
     );
+    trail.enter('reload');
     await page.reload({ waitUntil: 'domcontentloaded' });
     const reopened = await previewFacts(page);
     assert.equal(reopened.applicationMode, 'initial-deployment-only');
@@ -315,9 +363,9 @@ export async function provePackedScopedPreview({
     );
     assert.equal(new URL(reopened.previewUrl, origin).pathname, advertised.pathname);
     await guestFacts(page, 'scoped-vite-edited');
-    await proveHmr(page, 'scoped-vite-reopened', { waitForHmrBridge, assertHmrProof });
+    await proveHmr(page, 'scoped-vite-reopened', { waitForHmrBridge, assertHmrProof, trail });
 
-    const applied = await reopenPreview(page, `${origin}/sandbox/?apply=1`);
+    const applied = await reopenPreview(page, `${origin}/sandbox/?apply=1`, trail);
     assert.equal(applied.applicationMode, 'apply-snapshot');
     assert.equal(applied.snapshotId, opened.snapshotId, 'explicit apply uses the same snapshotId');
     assert.deepEqual(
@@ -331,9 +379,9 @@ export async function provePackedScopedPreview({
     assert.deepEqual(applied.control, opened.control);
     assert.equal(new URL(applied.previewUrl, origin).pathname, advertised.pathname);
     await guestFacts(page, 'scoped-vite-reopened');
-    await proveHmr(page, 'scoped-vite-applied', { waitForHmrBridge, assertHmrProof });
+    await proveHmr(page, 'scoped-vite-applied', { waitForHmrBridge, assertHmrProof, trail });
 
-    const appliedReopened = await reopenPreview(page, `${origin}/sandbox/`);
+    const appliedReopened = await reopenPreview(page, `${origin}/sandbox/`, trail);
     assert.equal(appliedReopened.applicationMode, 'initial-deployment-only');
     assert.deepEqual(
       appliedReopened.sources,
@@ -345,7 +393,7 @@ export async function provePackedScopedPreview({
     );
     await guestFacts(page, 'scoped-vite-applied');
 
-    const freshApplied = await reopenPreview(page, `${origin}/sandbox/?fresh=1&apply=1`);
+    const freshApplied = await reopenPreview(page, `${origin}/sandbox/?fresh=1&apply=1`, trail);
     assert.equal(freshApplied.applicationMode, 'apply-snapshot');
     assert.equal(freshApplied.snapshotId, opened.snapshotId);
     assert.deepEqual(
@@ -359,9 +407,9 @@ export async function provePackedScopedPreview({
     assert.deepEqual(freshApplied.control, opened.control);
     assert.equal(new URL(freshApplied.previewUrl, origin).pathname, advertised.pathname);
     await guestFacts(page, 'scoped-vite-ready');
-    await proveHmr(page, 'scoped-vite-fresh-applied', { waitForHmrBridge, assertHmrProof });
+    await proveHmr(page, 'scoped-vite-fresh-applied', { waitForHmrBridge, assertHmrProof, trail });
 
-    const freshReopened = await reopenPreview(page, `${origin}/sandbox/?fresh=1`);
+    const freshReopened = await reopenPreview(page, `${origin}/sandbox/?fresh=1`, trail);
     assert.equal(freshReopened.applicationMode, 'initial-deployment-only');
     assert.deepEqual(
       freshReopened.sources,
@@ -376,6 +424,7 @@ export async function provePackedScopedPreview({
     await outside.reload({ waitUntil: 'domcontentloaded' });
     assert.deepEqual(await hostFacts(outside), outsideBefore);
     assert.deepEqual(await hostFacts(page), host);
+    trail.enter('final close');
     await page.evaluate(async () => (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).close());
     await page.close();
     await outside.close();
@@ -399,6 +448,10 @@ export async function provePackedScopedPreview({
     assert.deepEqual(errors, [], 'scoped public browser errors');
     console.log(
       `Packed scoped preview: /sandbox/ static SW, ${advertised.pathname}, real Vite initial/edit/saved reopen/same-ID overwrite/fresh apply with build/assets/API/HMR/reopen, native SW version ${restarted.versionId} stop/restart; unchanged outside host; zero registry/Eddy`,
+    );
+  } catch (error) {
+    throw new Error(
+      `${error instanceof Error ? error.stack : String(error)}\nScoped preview browser trail:\n${trail.lines.join('\n')}`,
     );
   } finally {
     if (!page.isClosed())

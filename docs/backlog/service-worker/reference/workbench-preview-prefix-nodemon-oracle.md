@@ -124,8 +124,8 @@ in `terminalBuffer(page,0)`. Then retain the original count capture and all
 following assertions.
 
 The explicit standalone line matters: a substring can match the typed command;
-`runTerminalLineSettled` itself has an activity/250ms fallback, not an exact
-marker proof. No VFS edit or synthetic nodemon output is introduced. Running
+`runTerminalLineSettled` proves the echoed line and a new prompt, not the
+marker. No VFS edit or synthetic nodemon output is introduced. Running
 ordinary commands in this terminal is already part of the original post-stop
 `ps`/launcher checks.
 

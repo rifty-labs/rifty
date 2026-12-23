@@ -1,1 +1,0 @@
-- A parent that keeps a same-realm child's handle no longer keeps the ended child's program, wasm memory included.

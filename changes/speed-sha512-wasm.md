@@ -1,1 +1,0 @@
-- Client bundle budget: `generic` gzip cap 501000 → 511000 B (user accepted 2026-12-22): cumulative growth since the 2026-12-09 rebaseline (333426 → 500579 B), no leak; numbers in `tools/checks/client-bundle-budget.mjs`.
