@@ -12,7 +12,7 @@ import {
   encodeEsmStorePut,
 } from '@riftydev/runtime-js/internal';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EntryOutcome, StoreChildData } from './_test-fixtures/esm-transform-store-child.ts';
+import type { EntryOutcome, StoreChildData } from './test-fixtures/esm-transform-store.test.child.ts';
 import {
   ESM_STORE_MAX_BYTES,
   type OwnerEsmTransformStore,
@@ -20,7 +20,7 @@ import {
   installProjectEsmTransformStore,
 } from './owner-esm-transform-store.ts';
 
-const HELPER = new URL('./_test-fixtures/esm-transform-store-child.ts', import.meta.url);
+const HELPER = new URL('./test-fixtures/esm-transform-store.test.child.ts', import.meta.url);
 const live = new Set<Worker>();
 afterEach(async () => {
   await Promise.all([...live].map((worker) => worker.terminate()));
