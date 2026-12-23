@@ -7,6 +7,7 @@
  *  - the chunked fill core for sizes above the 65536-byte Web Crypto cap.
  *  - the async callback shapes (deferred, error-first / `Buffer` result).
  */
+import * as native from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { Buffer } from './buffer.ts';
 import cryptoModule from './crypto.ts';
@@ -292,9 +293,8 @@ describe('crypto.hash — one-shot', () => {
   });
 });
 
-// Hashes and OpenSSL aliases past the sync subset (sha1/sha256/md5/sha384/sha512) stay loud (compat ❌,
-// backlog runtime-js/crypto-sync-subset-expansion); Node v24.16.0 resolves every name here.
-describe('crypto hashes beyond the subset stay loud', () => {
+// Names without a core here, OpenSSL's aliases of those with one included: the asset's (ADR-0630).
+describe("every other hash name of Node is the asset's", () => {
   it.each([
     'sha224',
     'SHA2-224',
@@ -307,7 +307,6 @@ describe('crypto hashes beyond the subset stay loud', () => {
     'blake2b512',
     'sm3',
     'md5-sha1',
-    // OpenSSL aliases of the subset: loud alike for every algorithm (none resolved).
     'SHA-512',
     'sha2-512',
     'RSA-SHA512',
@@ -323,19 +322,25 @@ describe('crypto hashes beyond the subset stay loud', () => {
     'SHA-1',
     'RSA-SHA1',
     'RSA-MD5',
-  ])('%s', (alg) => {
-    expect(errorOf(() => cryptoModule.createHash(alg))).toMatchObject({
-      name: 'NotImplementedError',
-    });
-    expect(errorOf(() => cryptoModule.createHmac(alg, 'k'))).toMatchObject({
-      name: 'NotImplementedError',
-    });
-    expect(errorOf(() => cryptoModule.hash(alg, 'x'))).toMatchObject({
-      name: 'NotImplementedError',
-    });
+  ])('%s', (name) => {
+    const run = (c: typeof native) => {
+      const said = (f: () => string) => {
+        try {
+          return f();
+        } catch (error) {
+          return `${error}`; // HMAC over an XOF
+        }
+      };
+      return [
+        said(() => c.createHash(name).update('abc').digest('hex')),
+        said(() => c.createHmac(name, 'k').update('abc').digest('hex')),
+        said(() => c.hash(name, 'abc')),
+      ];
+    };
+    expect(run(cryptoModule as never)).toEqual(run(native));
   });
 
-  it('an HMAC over a CryptoKey', async () => {
+  it('an HMAC over a CryptoKey stays loud', async () => {
     const key = await globalThis.crypto.subtle.generateKey(
       { name: 'HMAC', hash: 'SHA-512' },
       true,
