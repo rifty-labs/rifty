@@ -1,4 +1,4 @@
-import { npmIgnoreScripts, takeIgnoreScripts } from './npm-config.ts';
+import { takeIgnoreScripts } from './npm-ignore-scripts.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
@@ -412,13 +412,8 @@ async function runPackageScript(
     ctx.stderr.write('npm: script execution is not available in this shell\n');
     return 1;
   }
-  // npm: `ignore-scripts` still runs the named script, without its pre and post.
-  const hooks = (await npmIgnoreScripts(deps.vfs, ctx, ignoreScripts)) ? {} : packageScripts;
-  // npm hands its flags to the scripts, whose own `npm run` reads them.
-  const scriptContext =
-    ignoreScripts === undefined
-      ? ctx
-      : { ...ctx, env: { ...ctx.env, npm_config_ignore_scripts: String(ignoreScripts) } };
+  // npm: `--ignore-scripts` still runs the named script, without its pre and post.
+  const hooks = ignoreScripts ? {} : packageScripts;
   const scriptSteps = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, appendScriptArguments(command, scriptForwardArgs(args))],
@@ -427,7 +422,7 @@ async function runPackageScript(
   let result: ShellCommandResult = 0;
   for (const [name, scriptCommand] of scriptSteps) {
     ctx.stdout.write(`> ${scriptCommand}\n`);
-    result = await deps.runScript(name, scriptCommand, scriptContext);
+    result = await deps.runScript(name, scriptCommand, ctx);
     if (shellCommandExitCode(result) !== 0) return result;
   }
   return result;
@@ -452,7 +447,7 @@ function quoteShellWord(value: string): string {
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -460,8 +455,6 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
-  // They turn off reports this npm never prints.
-  if (/^--(?:no-(?:audit|fund)|(?:audit|fund)=false)$/.test(flag)) return 'no-op';
   return 'unknown';
 }
 
@@ -514,7 +507,7 @@ export function parseNpmInstallRequest(specs: readonly string[]): ParsedNpmInsta
       target,
       ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
-      ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
+      ...(ignoreScripts ? { ignoreScripts } : {}),
       packageSpecs: pkgSpecs,
     },
   };
@@ -650,7 +643,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.ignoreScripts);
+  const { ignoreScripts } = request;
   const nothingToInstall =
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&

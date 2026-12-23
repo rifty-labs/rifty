@@ -8,7 +8,8 @@
  * loads this file as source in the lane's Vite config.
  *
  * An OPTIONAL edge also skips by `os`, as npm does (fsevents): the host is npm
- * on Linux, the reference platform of every npm oracle here.
+ * on Linux, the reference platform of every npm oracle here. A package a lock
+ * already has is installed: skipping it would drop its entry from the lock.
  */
 import type { VersionManifest } from './registry.ts';
 
@@ -50,18 +51,14 @@ function osAdmitted(os: readonly string[] | undefined): boolean {
 export function assertOptionalOsAdmitted(pin: {
   readonly name: string;
   readonly version: string;
+  readonly origin: 'lockfile' | 'metadata';
   readonly os?: string[];
-  readonly installPath?: string;
 }): void {
-  if (osAdmitted(pin.os)) return;
+  if (pin.origin === 'lockfile' || osAdmitted(pin.os)) return;
   throw Object.assign(
     new Error(
       `EBADPLATFORM: '${pin.name}@${pin.version}' is for os ${JSON.stringify(pin.os)} only`,
     ),
-    {
-      code: 'EBADPLATFORM' as const,
-      os: pin.os,
-      ...(pin.installPath === undefined ? {} : { installPath: pin.installPath }),
-    },
+    { code: 'EBADPLATFORM' as const, os: pin.os },
   );
 }

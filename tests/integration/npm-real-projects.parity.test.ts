@@ -1,7 +1,7 @@
 /**
  * What an ordinary project asks of `npm install`, run by the host's npm and by rifty's npm over one
  * local registry: names in both dependency maps, packages for another OS, a package that is optional
- * for one owner and required by another, `--ignore-scripts` from each source, and `bcrypt`.
+ * for one owner and required by another, `--ignore-scripts`, and `bcrypt`.
  */
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -39,6 +39,15 @@ const PUBLISHED: readonly Published[] = [
   // fsevents 1's shape: the skipped package has dependencies of its own.
   { name: 'tries-aix-tree', version: '1.0.0', optionalDependencies: { 'aix-tree': '1.0.0' } },
   { name: 'aix-tree', version: '1.0.0', os: ['aix'], dependencies: { common: '1.0.0' } },
+  { name: 'aix-tree', version: '2.0.0' },
+  { name: 'tries-aix-tree', version: '2.0.0' },
+  { name: 'needs-tries', version: '1.0.0', dependencies: { 'tries-aix-tree': '1.0.0' } },
+  { name: 'tries-aix-cycle', version: '1.0.0', optionalDependencies: { 'aix-cycle': '1.0.0' } },
+  { name: 'aix-cycle', version: '1.0.0', os: ['aix'], dependencies: { 'cycle-a': '1.0.0' } },
+  { name: 'cycle-a', version: '1.0.0', dependencies: { 'cycle-b': '1.0.0' } },
+  { name: 'cycle-b', version: '1.0.0', dependencies: { 'cycle-a': '1.0.0' } },
+  { name: 'cycle-a', version: '2.0.0' },
+  { name: 'cycle-b', version: '2.0.0' },
   { name: 'common', version: '1.0.0', dependencies: { plain: '1.0.0' } },
   { name: 'common', version: '2.0.0' },
   // `absent` is not in the registry; `lost` has a manifest, its tarball answers 404.
@@ -224,11 +233,6 @@ async function rifty(
   const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
   function shellWithNpm(cwd: string, shellEnv?: Files): Shell {
     const shell = new Shell({ cwd, env: { ...shellEnv } });
-    // The shell's own reads the process mirror, not this row's files.
-    shell.registerCommand('cp', async ([from, to]) => {
-      await vfs.writeFile(`${cwd}/${to}`, await vfs.readFile(`${cwd}/${from}`));
-      return 0;
-    });
     shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
     return shell;
   }
@@ -268,7 +272,6 @@ const INSTALLS: readonly {
   readonly name: string;
   readonly files: Files;
   readonly line: string;
-  readonly env?: Files;
   readonly installed: readonly string[];
 }[] = [
   {
@@ -285,7 +288,7 @@ const INSTALLS: readonly {
         optionalDependencies: { native: '1.0.0' },
       }),
     },
-    line: 'npm install --no-audit --no-fund',
+    line: 'npm install',
     installed: ['plain'],
   },
   {
@@ -312,32 +315,13 @@ const INSTALLS: readonly {
     line: 'npm install --ignore-scripts',
     installed: [],
   },
-  {
-    name: "ignore-scripts in the project's .npmrc",
-    files: {
-      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
-      '.npmrc': '; team settings\nignore-scripts = "true" ; no scripts\n',
-    },
-    line: 'npm install',
-    installed: ['scripted'],
-  },
-  {
-    name: 'npm_config_ignore_scripts over .npmrc',
-    files: {
-      'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }),
-      '.npmrc': 'ignore-scripts=false\n',
-    },
-    line: 'npm install',
-    env: { npm_config_ignore_scripts: 'true' },
-    installed: ['scripted'],
-  },
 ];
 
-it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
-  const node = await npm(files, line, env);
+it.each(INSTALLS)('$name', async ({ files, line, installed }) => {
+  const node = await npm(files, line);
   expect(node.ok, node.output).toBe(true);
   expect(node.installed).toEqual(installed.map((name) => `node_modules/${name}`));
-  const ours = await rifty(files, line, env);
+  const ours = await rifty(files, line);
   expect(ours.ok, ours.output).toBe(true);
   expect(ours.installed).toEqual(node.installed);
   expect(ours.entries).toEqual(node.entries);
@@ -347,7 +331,7 @@ it.each(INSTALLS)('$name', async ({ files, line, env, installed }) => {
 it('without --ignore-scripts a package script is a named refusal that says how to go on', async () => {
   const files = { 'package.json': manifest({ dependencies: { scripted: '1.0.0' } }) };
   for (const line of ['npm install', 'npm install --ignore-scripts=false']) {
-    const ours = await rifty({ ...files, '.npmrc': 'ignore-scripts=false\n' }, line);
+    const ours = await rifty(files, line);
     expect(ours.ok).toBe(false);
     expect(ours.output).toContain('npm-client.lifecycle.postinstall');
     expect(ours.output).toContain('scripted@1.0.0 has an install script ("postinstall")');
@@ -395,37 +379,39 @@ it('a lock entry naming a platform package in both maps replays as npm replays i
   expect(ours.installed).toEqual(node.installed);
 });
 
-it("npm install <name> over npm's lock keeps the entries of the platform packages it skips", async () => {
-  const files = await locked({ dependencies: { watcher: '1.0.0', 'both-maps': '1.0.0' } });
-  const ours = await rifty(files, 'npm install plain');
-  expect(ours.ok, ours.output).toBe(true);
-  const project = {
-    'package.json': JSON.stringify(ours.manifest),
-    'package-lock.json': ours.lock as string,
-  };
-  const node = await npm(project, 'npm ci');
-  expect(node.ok, node.output).toBe(true);
-  expect(node.installed).toEqual(ours.installed);
-});
-
-it("a package beside npm's lock takes the place of one only a skipped platform package needs", async () => {
-  const files = await locked({ dependencies: { 'tries-aix-tree': '1.0.0' } });
-  const ours = await rifty(files, 'npm install common@2.0.0');
-  expect(ours.ok, ours.output).toBe(true);
-  const project = {
-    'package.json': JSON.stringify(ours.manifest),
-    'package-lock.json': ours.lock as string,
-  };
-  for (const [run, line] of [
-    [rifty, 'npm install'],
-    [npm, 'npm ci'],
-  ] as const) {
-    const again = await run(project, line);
-    expect(again.ok, again.output).toBe(true);
-    expect(again.installed).toEqual(ours.installed);
-    expect(again.lock).toBe(ours.lock);
-  }
-});
+it.each([
+  ['a dependency of a skipped package', { 'tries-aix-tree': '1.0.0' }, 'common@2.0.0'],
+  ['the skipped package itself', { 'tries-aix-tree': '1.0.0' }, 'aix-tree@2.0.0'],
+  [
+    'a cycle under a skipped package',
+    { 'tries-aix-cycle': '1.0.0' },
+    'cycle-a@2.0.0 cycle-b@2.0.0',
+  ],
+  [
+    'the owner of a skipped package',
+    { 'needs-tries': '1.0.0', 'aix-tree': '2.0.0' },
+    'tries-aix-tree@2.0.0',
+  ],
+])(
+  "npm install <name> over npm's lock, %s in another version: the lock stays good",
+  async (_, dependencies, names) => {
+    const files = await locked({ dependencies });
+    const ours = await rifty(files, `npm install ${names}`);
+    expect(ours.ok, ours.output).toBe(true);
+    const project = {
+      'package.json': JSON.stringify(ours.manifest),
+      'package-lock.json': ours.lock as string,
+    };
+    for (const [run, line] of [
+      [rifty, 'npm install'],
+      [npm, 'npm ci'],
+    ] as const) {
+      const again = await run(project, line);
+      expect(again.ok, again.output).toBe(true);
+      expect(again.lock).toBe(ours.lock);
+    }
+  },
+);
 
 it('an optional package left incomplete stays so where another package names it as a peer', async () => {
   const dependencies = { 'a-tries-scripted': '1.0.0', 'peer-scripted': '1.0.0' };
@@ -440,21 +426,6 @@ it('an optional package left incomplete stays so where another package names it 
       };
     }
   }
-});
-
-it('a package dropped from package.json leaves the lock, where a skipped package needs another version', async () => {
-  const kept = { 'tries-aix-tree': '1.0.0' };
-  const files = await locked({ dependencies: { ...kept, common: '2.0.0' } });
-  const project = { ...files, 'package.json': manifest({ dependencies: kept }) };
-  const node = await npm(project, 'npm install');
-  const ours = await rifty(project, 'npm install');
-  expect(ours.ok, ours.output).toBe(true);
-  expect(ours.installed).toEqual(node.installed);
-  const versions = (lock: string | null) =>
-    Object.values(JSON.parse(lock as string).packages as Record<string, { version: string }>)
-      .map(({ version }) => version)
-      .sort();
-  expect(versions(ours.lock)).toEqual(versions(node.lock));
 });
 
 it('--ignore-scripts with Eddy configured installs the optional package Eddy leaves out', async () => {
@@ -488,44 +459,18 @@ it('--ignore-scripts with Eddy configured installs the optional package Eddy lea
   }
 });
 
-it.each<[npmrc: string, env?: Files]>([
-  ['ignore-scripts ; why'],
-  ['ignore-scripts='],
-  ['ignore-scripts = false # why'],
-  ['# ignore-scripts'],
-  ['ignore-scripts=${SKIP}', { SKIP: 'true' }],
-  ['ignore-scripts=${SKIP}', { SKIP: '' }],
-  ['ignore-scripts=${SKIP}'],
-  ['ignore-scripts=${SKIP?}'],
-  ['ignore-scripts=${SKIP?}', { SKIP: 'true' }],
-  ['', { npm_config_ignore_scripts: ' false ' }],
-  ['ignore-scripts=true', { npm_config_ignore_scripts: '' }],
-  ['', { npm_config_ignore_scripts: '${SKIP?}' }],
-])('.npmrc line %j with %j reads as npm reads it', async (line, env) => {
-  const files = {
-    'package.json': manifest({ scripts: { prea: 'echo PRE', a: 'echo A' } }),
-    '.npmrc': `${line}\n`,
-  };
-  const pre = (outcome: Outcome) => /^PRE$/m.test(outcome.output);
-  expect(pre(await rifty(files, 'npm run a', env))).toBe(pre(await npm(files, 'npm run a', env)));
-});
-
-it('npm run under ignore-scripts keeps the script and drops its pre and post', async () => {
-  const scripts = { prea: 'echo PRE', a: 'echo A', posta: 'echo POST', b: 'npm run a' };
-  const files = {
-    'package.json': manifest({ scripts }),
-    '.npmrc': 'ignore-scripts=true\n',
-  };
+it('npm run --ignore-scripts keeps the script and drops its pre and post', async () => {
+  const scripts = { prea: 'echo PRE', a: 'echo A', posta: 'echo POST' };
+  const files = { 'package.json': manifest({ scripts }) };
   const said = (outcome: Outcome) =>
     outcome.output.split('\n').filter((line) => /^(PRE|A|POST)$/.test(line));
-  expect(said(await npm(files, 'npm run a'))).toEqual(['A']);
-  expect(said(await rifty(files, 'npm run a'))).toEqual(['A']);
-  const all = { 'package.json': files['package.json'] };
-  expect(said(await npm(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
-  expect(said(await rifty(all, 'npm run a'))).toEqual(['PRE', 'A', 'POST']);
-  for (const line of ['a --ignore-scripts', '--ignore-scripts a', 'b --ignore-scripts']) {
-    expect(said(await npm(all, `npm run ${line}`))).toEqual(['A']);
-    expect(said(await rifty(all, `npm run ${line}`))).toEqual(['A']);
+  for (const [line, expected] of [
+    ['npm run a', ['PRE', 'A', 'POST']],
+    ['npm run a --ignore-scripts', ['A']],
+    ['npm run --ignore-scripts a', ['A']],
+  ] as const) {
+    expect(said(await npm(files, line))).toEqual(expected);
+    expect(said(await rifty(files, line))).toEqual(expected);
   }
 });
 
@@ -574,45 +519,6 @@ it('bcrypt installs beside bcryptjs, whose launcher has the name bcrypt', async 
   expect(node.ok, node.output).toBe(true);
   expect(ours.ok, ours.output).toBe(true);
   expect(ours.installed).toEqual(['node_modules/bcrypt', 'node_modules/bcryptjs']);
-});
-
-it("a project's own alias for bcrypt installs what it names", async () => {
-  const files = { 'package.json': manifest({ dependencies: { bcrypt: 'npm:plain@1.0.0' } }) };
-  const node = await npm(files, 'npm install');
-  const ours = await rifty(files, 'npm install');
-  expect(node.entries['node_modules/bcrypt']).toMatchObject({ version: '1.0.0' });
-  expect(ours.ok, ours.output).toBe(true);
-  expect(ours.entries).toEqual(node.entries);
-});
-
-it.each([
-  ['^6.0.0', 'npm:bcryptjs@3.0.3'],
-  ['npm:bcryptjs@3.0.3', '^6.0.0'],
-])('bcrypt %s that becomes %s has the commands npm gives it', async (from, to) => {
-  const project = (bcrypt: string) => manifest({ dependencies: { bcrypt } });
-  const files = { 'package.json': project(from), 'next.json': project(to) };
-  const install = 'npm install --ignore-scripts';
-  const line = `${install} && cp next.json package.json && ${install} && ${install}`;
-  const node = await npm(files, line);
-  const ours = await rifty(files, line);
-  expect(node.ok, node.output).toBe(true);
-  expect(ours.ok, ours.output).toBe(true);
-  // The real bcrypt brings gyp-build, its substitute does not.
-  expect(ours.bins).toEqual(node.bins.filter((name) => name !== 'gyp-build'));
-});
-
-it.each([
-  ['npm install bcrypt', 'bcrypt', 'npm:bcryptjs@2.4.3'],
-  ['npm install -E mine', 'mine', 'npm:plain@^1.0.0'],
-  ['npm install mine', 'mine', 'npm:plain'],
-  ['npm install mine', 'mine', 'npm:plain@1.0.0 || 1.1.0'],
-])('%s keeps %s: %s an alias in package.json', async (line, name, spec) => {
-  const files = { 'package.json': manifest({ dependencies: { [name]: spec } }) };
-  const node = await npm(files, line);
-  const ours = await rifty(files, line);
-  expect(ours.ok, ours.output).toBe(true);
-  expect(JSON.stringify(node.manifest)).toContain('"npm:');
-  expect(ours.manifest).toEqual(node.manifest);
 });
 
 it.each(["npm's own", "rifty's with bcryptjs at its own name"])(

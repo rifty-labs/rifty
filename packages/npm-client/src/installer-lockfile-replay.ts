@@ -163,37 +163,17 @@ function sameStringRecord(
   );
 }
 
-/** Real `npm ci` refuses a lock without them. An entry keeps its place; where this install put another
- * version there, it goes under the package that needs it, as in npm's tree. */
 export function preserveSkippedLockfileEntries(
   lockfile: Lockfile,
-  source: Lockfile,
+  sourceLockfile: Lockfile | null,
   skippedLockfilePaths: ReadonlySet<string>,
 ): void {
-  const { packages } = lockfile;
-  const place = (from: string, to: string): void => {
-    const entry = source.packages[from];
-    if (entry === undefined || Object.hasOwn(packages, to)) return;
-    packages[to] = { ...entry };
-    const { dependencies, optionalDependencies, peerDependencies } = entry;
-    for (const name of Object.keys({
-      ...dependencies,
-      ...optionalDependencies,
-      ...peerDependencies,
-    })) {
-      const hit = pinnedEntryForParent(source, name, from);
-      if (hit === undefined) continue;
-      const kept = hit.installPath.startsWith(`${from}/`)
-        ? `${to}${hit.installPath.slice(from.length)}`
-        : hit.installPath;
-      const isTaken = (packages[kept] ?? hit.entry).version !== hit.entry.version;
-      place(hit.installPath, isTaken ? `${to}/node_modules/${name}` : kept);
+  if (sourceLockfile === null) return;
+  for (const installPath of skippedLockfilePaths) {
+    const entry = sourceLockfile.packages[installPath];
+    if (entry !== undefined && !Object.hasOwn(lockfile.packages, installPath)) {
+      lockfile.packages[installPath] = { ...entry };
     }
-  };
-  // An owner sorts before what is nested in it; without its owner no edge would reach an entry.
-  for (const path of [...skippedLockfilePaths].sort()) {
-    const owner = path.slice(0, Math.max(0, path.lastIndexOf('/node_modules/')));
-    if (Object.hasOwn(packages, owner)) place(path, path);
   }
 }
 

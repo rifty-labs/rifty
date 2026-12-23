@@ -60,9 +60,7 @@ test('a cloned project with bcrypt, an install script, TypeScript 7 and prepare 
       'node_modules/typescript',
     ]);
 
-    // The setting in the project instead of on the command line, over the lock just written.
-    await writeOwnerFile(page, '/scratch/.npmrc', 'ignore-scripts=true\n');
-    const again = await execLine(page, 'npm install');
+    const again = await execLine(page, 'npm install --ignore-scripts');
     expect(again.exit, again.out).toBe(0);
     expect((await readOwnerFile(page, '/scratch/package-lock.json')).text).toBe(lock.text);
     expect(await run(page)).toEqual({ exit: 0, out: printed });

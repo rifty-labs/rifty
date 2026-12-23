@@ -94,8 +94,6 @@ export interface ResolvedPin {
    * parent's edges or the replay coverage gate refuses the written lock. */
   readonly optionalDependencies: Record<string, string>;
   readonly hasInstallScript?: true;
-  /** A substitute at another package's name: bcrypt has no commands, bcryptjs does. */
-  readonly linksNoCommands?: true;
   readonly cpu?: string[];
   readonly os?: string[];
   /** Preferred recorded install path (lockfile-source only). The mixed walk
@@ -406,12 +404,11 @@ export async function walkAndPin(
     ctx: ResolveContext,
     // Optional subtree descriptor; failures warn-and-skip.
     optional: OptionalEdge | null,
-    linksCommands = true,
+    ordinaryBinDemand = true,
     preparedPin?: ResolvedPin,
     isPeer = false,
   ): Promise<void> {
     const pin = preparedPin ?? (await source.resolve(name, range, ctx));
-    const ordinaryBinDemand = linksCommands && !pin.linksNoCommands;
     // ADR-0188: a shimmed package outside its shim's proven range must fail
     // loudly BEFORE anything installs — never a stale shim silently applied.
     assertShimSupported(pin);

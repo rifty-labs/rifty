@@ -38,8 +38,7 @@ test('no-COI: npm install --ignore-scripts of an ordinary project runs its progr
         const install = await run('npm install --ignore-scripts');
         const lock = await project.fs.readFile('package-lock.json', 'utf8');
         const first = await run('node main.js');
-        await project.fs.writeFile('.npmrc', 'ignore-scripts=true\n');
-        const again = await run('npm install');
+        const again = await run('npm install --ignore-scripts');
         return {
           refused,
           install,

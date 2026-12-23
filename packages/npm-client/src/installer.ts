@@ -522,10 +522,10 @@ export async function install(
     embeddedSources,
     rootLockfileDependencyMaps,
   );
-  if (existingLockfile !== null) {
+  if (fullLockfileReplay) {
     preserveSkippedLockfileEntries(
       lockfile,
-      existingLockfile,
+      existingLockfile!,
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }

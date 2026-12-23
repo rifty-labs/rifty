@@ -36,7 +36,7 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
-import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
+import { isSubstituteInPlace, resolveEffectivePackageRequest } from './overrides.ts';
 import { type Packument, type VersionManifest, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { Semaphore } from './utils/semaphore.ts';
@@ -298,9 +298,6 @@ function createLockfileSource(
         integrity: entry.integrity,
         dependencies,
         bin: entry.bin,
-        ...(override?.source === 'baked' && installName !== effectiveName
-          ? { linksNoCommands: true as const }
-          : {}),
         peerDependencies,
         optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
@@ -591,9 +588,6 @@ function createRegistrySource(
             ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
         bin: manifest.bin,
-        ...(override?.source === 'baked' && installName !== effectiveName
-          ? { linksNoCommands: true as const }
-          : {}),
         peerDependencies:
           shadowProjection === undefined
             ? manifest.peerDependencies
@@ -630,7 +624,7 @@ function createRegistrySource(
   };
 }
 
-/** The version npm would have saved for each named request that a plain baked redirect replaced. */
+/** The version npm would have saved for each named request a substitute stands in for. */
 export async function resolveSubstitutedVersions(
   requests: Record<string, string>,
   rootName: string,
@@ -639,7 +633,13 @@ export async function resolveSubstitutedVersions(
   const versions: Record<string, string> = {};
   for (const name of opts.updateNames ?? []) {
     const range = requests[name];
-    if (range === undefined || !isPlainBakedRedirect(name, range, rootName, opts)) continue;
+    if (range === undefined) continue;
+    if (
+      !isSubstituteInPlace(
+        resolveEffectivePackageRequest(name, range, rootName, opts.overrides, opts.runtimeTier),
+      )
+    )
+      continue;
     const signal = opts.signal === undefined ? {} : { signal: opts.signal };
     const packument =
       opts.packumentCache?.get(name) ?? (await opts.registry?.getPackument(name, signal));
