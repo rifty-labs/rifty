@@ -416,7 +416,8 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
   });
 }
 
-function exitStateOf(process: unknown): NodeProcessExitLike | null {
+/** Null for a process that is not rifty's own. */
+export function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }
@@ -522,11 +523,6 @@ export function fatalStatusAfterReport(report: () => void): number {
 export function isActiveProcessNodeExiting(): boolean {
   const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
   return process !== null && !!process._exiting;
-}
-
-/** rifty's own process object, not that of a Node program embedding it. */
-export function isRuntimeNodeProcess(process: unknown): boolean {
-  return exitStateOf(process) !== null;
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */

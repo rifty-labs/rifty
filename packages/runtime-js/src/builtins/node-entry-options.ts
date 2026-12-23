@@ -8,7 +8,7 @@ import { nodeOptionGap, parseNodeCommandLine } from '../internal/node-command-li
 import { installNodeStartupOptions, tellUndelivered } from '../internal/node-startup-options.ts';
 import { assignMissing, readStartupEnvFiles } from './dotenv.ts';
 import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
-import { isRuntimeNodeProcess } from './process-lifecycle-events.ts';
+import { exitStateOf } from './process-lifecycle-events.ts';
 
 interface StartingProcess {
   readonly argv?: readonly string[];
@@ -31,7 +31,7 @@ const PROCESS_ALIASES = [
 export function startNodeProcess(vfs: FsSync, cwd: string): void {
   const current = (globalThis as { process?: StartingProcess }).process;
   // An embedder's own process was not started for this program: none of its options apply.
-  const process = isRuntimeNodeProcess(current) ? current : undefined;
+  const process = exitStateOf(current) === null ? undefined : current;
   const execArgv = process?.execArgv ?? [];
   const env = process?.env ?? {};
   // A Worker takes no env file of its own (Node): its environment is its parent's.
