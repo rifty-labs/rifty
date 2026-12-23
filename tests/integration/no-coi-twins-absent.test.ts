@@ -3,6 +3,7 @@ import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { invocationTwins } from '../../packages/workbench/src/workers/no-coi-twin-rules.ts';
+import { ROLLUP_NATIVE_SHIM as SHIM } from '../../tools/shadow-registry/src/rollup-shim.ts';
 import { createTwinPreparation, twinsAbsent } from '../no-coi/fixtures/no-coi-twins-absent.ts';
 
 const registry = new URL('./fixtures/registry/', import.meta.url).pathname;
@@ -27,8 +28,6 @@ const rollup = unpack('rollup-companions/packages/rollup-4.63.1.tgz', '/p/node_m
   'package.json',
   'dist/native.js',
 ]);
-const SHIM =
-  "// rifty: rollup native bindings shim — real WASM parser (shadow registry, install-time)\nconst native = require('@rollup/wasm-node/dist/native.js');\n\nexports.parse = native.parse;\nexports.parseAsync = native.parseAsync;\nexports.xxhashBase64Url = native.xxhashBase64Url;\nexports.xxhashBase36 = native.xxhashBase36;\nexports.xxhashBase16 = native.xxhashBase16;\n";
 
 /** What resolving `path` throws with this hook, or `null`. */
 function thrown(
