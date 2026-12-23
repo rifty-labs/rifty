@@ -888,8 +888,19 @@ it('fault: binds back-to-back activation manifests to their FIFO registration sl
   });
 
   const first = state.activateAndEnsure(firstConfig);
+  // An open writes no manifest (ADR-0635): the user's edit takes the slot between the two.
+  const edit = state.mutations.guardedMutation(
+    () => [],
+    async () =>
+      authority.writeFileSync(
+        `${root}/package.json`,
+        new TextEncoder().encode(secondConfig.cfg.packageJson),
+      ),
+  );
   const second = state.activateAndEnsure(secondConfig);
-  await Promise.all([first, second]);
+  await expect(first).resolves.toMatchObject({ outcome: 'installed' });
+  await edit;
+  await expect(second).resolves.toMatchObject({ outcome: 'installed' });
   await state.quiesce();
 
   expect(installedManifests).toEqual([firstConfig.cfg.packageJson, secondConfig.cfg.packageJson]);

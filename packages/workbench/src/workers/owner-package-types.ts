@@ -67,6 +67,8 @@ export interface OwnerPackageStateOptions {
   readonly registry?: RegistryClient;
   /** Test seam at the external registry/install boundary. */
   readonly install?: InstallFn;
+  /** Storage kept an install in a project that opened without its packages (ADR-0635). */
+  readonly onPackagesRestored?: () => void;
   /** Optional consumer finalization, settled within the first installation. */
   readonly finalizeFirstInstall?: (input: OwnerInitialInstall) => Promise<boolean>;
   readonly resolverUrl?: () => string | undefined;
@@ -82,7 +84,9 @@ export interface OwnerPackageState {
     config: FirstMaterializationOwnerPackageConfig,
     snapshotAdmission?: ProjectSnapshotAdmission,
   ): Promise<ProjectAcquisitionPlan>;
-  activateAndEnsure(config: OwnerPackageConfig): Promise<AcquisitionProvenance>;
+  activateAndEnsure(
+    config: OwnerPackageConfig,
+  ): Promise<AcquisitionProvenance | ProjectAcquisitionPlan>;
   /** Settle package commands and durability work admitted before this call. */
   quiesce(): Promise<void>;
   /** Hold the package FIFO across claim-free project Save and trust publication. */

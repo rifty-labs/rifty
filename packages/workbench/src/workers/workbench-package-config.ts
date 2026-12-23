@@ -220,6 +220,30 @@ export function workbenchPackageConfig(
   });
 }
 
+/**
+ * The config of the project on disk. A saved `/package.json` this session cannot read (or that is
+ * gone) is not a reason to lose the project: the definition's own configures the session, and the
+ * text on disk stays what is installed, so it is never written over (ADR-0635).
+ */
+export function currentWorkbenchPackageConfig(
+  definition: InspectedProjectDefinition,
+  projectRoot: string,
+  fs: Pick<FsSync, 'readFileBytesSync'>,
+): OwnerPackageConfig {
+  let saved: Uint8Array | undefined;
+  try {
+    saved = fs.readFileBytesSync(`${projectRoot}/package.json`);
+    return workbenchPackageConfig(definition, projectRoot, { packageJsonBytes: saved });
+  } catch (error) {
+    const own = definition.files['/package.json'];
+    if (own === undefined) throw error;
+    const config = workbenchPackageConfig(definition, projectRoot, { packageJsonBytes: own });
+    if (saved === undefined) return config;
+    const cfg = { ...config.cfg, packageJson: new TextDecoder().decode(saved) };
+    return Object.freeze({ ...config, cfg: Object.freeze(cfg) });
+  }
+}
+
 /** Apply derives provisional config from owned input; the package actor commits verified payload config. */
 export function workbenchFirstMaterializationPackageConfig(
   request: ProjectAcquisitionRequest,
@@ -230,15 +254,18 @@ export function workbenchFirstMaterializationPackageConfig(
     snapshotAdmission !== undefined && snapshotAdmission.mode !== 'saved'
       ? (snapshotAdmission.preflightRoot ?? projectRoot)
       : projectRoot;
-  const packageJsonBytes =
-    snapshotAdmission?.mode === 'apply' || snapshotAdmission?.mode === 'saved'
-      ? definition.files['/package.json']
-      : fs.readFileBytesSync(`${currentRoot}/package.json`);
-  if (packageJsonBytes === undefined)
-    throw new TypeError('Playground definition is missing normalized /package.json');
-  const config = workbenchPackageConfig(definition, projectRoot, {
-    packageJsonBytes,
-  });
+  let config: OwnerPackageConfig;
+  if (snapshotAdmission === undefined) {
+    config = currentWorkbenchPackageConfig(definition, projectRoot, fs);
+  } else {
+    const packageJsonBytes =
+      snapshotAdmission.mode === 'initial'
+        ? fs.readFileBytesSync(`${currentRoot}/package.json`)
+        : definition.files['/package.json'];
+    if (packageJsonBytes === undefined)
+      throw new TypeError('Playground definition is missing normalized /package.json');
+    config = workbenchPackageConfig(definition, projectRoot, { packageJsonBytes });
+  }
   if (!Object.hasOwn(config, 'firstMaterialization')) {
     throw new TypeError('Playground definition is missing first-materialization metadata');
   }
