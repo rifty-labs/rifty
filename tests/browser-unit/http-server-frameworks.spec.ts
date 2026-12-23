@@ -31,6 +31,8 @@ const EXPECTED = {
     '/visits 201 gzip 2',
     'GET /stream 200',
     '/stream 200 undefined ab',
+    'GET /piped 200',
+    '/piped 200 gzip piped',
     '/ 200 undefined <!doctype html><body><p>page</p></body>',
   ],
   'nest.mjs': [

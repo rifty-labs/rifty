@@ -102,6 +102,7 @@ const SPEC = {
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    noticesLink: true, // bundles third-party code (Node's lib/_http_*.js): dist/THIRD_PARTY_NOTICES.md
     dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
     assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
     extraFiles: ['vendor'],
