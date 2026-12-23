@@ -1053,11 +1053,11 @@ console.log(fs.readlinkSync('rel'), fs.lstatSync('dir').isSymbolicLink(),
           d: shape(await sb.list('d')),
           nowhere: Buffer.from(await sb.readFile('nowhere')).toString(),
         }).toEqual(expected);
-        // Hard links stay a loud gap.
+        // The FS has no hard links: link(2)'s EPERM.
         await sb.writeFile('hard.cjs', "require('fs').linkSync('d/f.txt', 'h')");
         const hard = await sb.exec('hard.cjs');
         expect(hard.exitCode).toBe(1);
-        expect(hard.stderr).toContain('Not implemented: fs.linkSync');
+        expect(hard.stderr).toContain("EPERM: operation not permitted, link 'd/f.txt' -> 'h'");
       } finally {
         await sb.destroy();
       }

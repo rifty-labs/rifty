@@ -1,0 +1,1 @@
+- `fs.watch`: a file created or removed in a subdirectory is no `change` of the subdirectory, as Node; on the memory store it was one.

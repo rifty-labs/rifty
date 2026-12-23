@@ -79,7 +79,7 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
     },
   );
 
-  // PR #439 (ADR-0444 amendment 2026-11-24): the closure's `new global[name](…)` sites,
+  // PR #439: the closure's `new global[name](…)` sites,
   // on the loader every host shares (in this process). The sandbox cannot reach them yet:
   // is-typed-array's closure first `require`s a `module-sync` ES module (test below).
   it('es-abstract IsDetachedBuffer and typed-array-* construct a computed global as in Node', () => {

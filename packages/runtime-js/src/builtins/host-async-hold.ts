@@ -177,7 +177,7 @@ const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean => {
 
 export function installToStringMask(target: WebAssemblyHoldTarget): void {
   const prototype = target.Function?.prototype;
-  if (prototype === undefined) return;
+  if (prototype === undefined || originals.has(prototype.toString)) return;
   wrapMethod(prototype, 'toString', (original, self, args) =>
     reflectApply(original, (isObject(self) && originals.get(self)) || self, args),
   );

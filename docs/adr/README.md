@@ -50,6 +50,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0542 | Share worker stdin between synchronous descriptors and streams |
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
+| 0634 | A pid names a live process of the project, and is not used again in a stored one |
 
 ### runtime-js
 
@@ -106,7 +107,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0385 | Keep one foreground drain across HTTP server close |
 | 0422 | Retire callbacks with completed command invocations |
 | 0443 | Named-loud builtin members for linked, unsuppliable Node edges |
-| 0444 | Check runtime global-write keys at Node's key coercion |
 | 0445 | Dispatch Node process lifecycle events before terminal handling |
 | 0446 | Count live `worker_threads` Workers in child-realm keepalive |
 | 0447 | Count referenced MessagePorts in child-realm keepalive |
@@ -138,6 +138,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
+| 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
+| 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
+| 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
 
@@ -183,6 +186,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0265 | Owner-correlated preview readiness by PTY run |
 | 0271 | Correlated service-worker control proofs fence Workbench preview revocation |
 | 0409 | Capture one preview prefix in static service worker configuration |
+| 0642 | A Workbench open lets a deployed service worker take over before its first Worker |
 
 ### npm-client
 
@@ -229,6 +233,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0533 | Vite runs upstream bytes at every project root; root policies removed |
 | 0534 | napi-rs packages launch with NAPI_RS_FORCE_WASI=1 |
 | 0543 | Resolve COI esbuild ranges to unmodified upstream Node twins |
+| 0633 | npm ranges are node-semver's and a shared command follows npm's reify |
 
 ### playground
 
@@ -287,6 +292,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
 | 0614 | Deliver verified load-time twins through the Workbench owner |
+| 0635 | A project opens without its packages, and the user restores them |
 
 ### toolchain-build
 
@@ -533,6 +539,7 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0522 | 0535 | persisted-effect record observation retired; judges are ordinary tests against a stated API |
 | 0523 | 0535 | independent reservation display observation retired with the booking case |
 | 0524 | 0535 | reservation field projection retired with the booking case |
+| 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
 
@@ -581,6 +588,7 @@ superseded.
 | 0575 §2 notes 2026-11-29 «every rifty realm sets the slot before guest code, so the key exists on every host» | note 2026-12-01 (8c-i) | not in the isolate: io's primordials there are built before `setUp()` sets `Error.prepareStackTrace`, so `ErrorPrepareStackTrace` is absent (Node's own 813 keys) |
 | 0575 §7 «No `main` ever runs two cores»; Supersession «when unit 8c lands» | note 2026-12-01 | the user's order, the isolate first: 8c-i wires the isolate guest only, `main` carries two cores (one per realm) until 8c-b; supersession at 8c-b; «none holds an unwired core for an open-ended time» stands (8a adjacent to 8c-i) |
 | 0575 §2 note 2026-11-29 «one core per active process», «a same-realm child gets its own core» | note 2026-12-01 (review round 5) | 8a ships no registry and reads no active process: the host creates one core per process; a same-realm child's core and its caching are 8c-b's; two capture moments stand |
+| 0171 §3 «no realm mutation», §4 ceilings | 0641 | a guest realm's `Function` is rifty's; no module is refused for its text |
 | 0171 §2 «bake the module id» of the binding; per-module `Function` proxy | note 2026-12-07 (manager) | Node resolves from the calling module; one `Function` per realm, in-place sites routed, `import()` built through other paths rejects with `function-constructor-passed` |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
@@ -709,6 +717,8 @@ superseded.
 | 0359 plumbing "existing owner→page durability channel" clause | 0359 note 2026-08-16 (#256 first-open unit) | that channel is per-project token-gated — mute for the first-open materialization drain; progress rides an owner-level `workbench:durability-progress` control message on the same ipc; per-project vfs frame hop removed; shape/surface/reach/honesty stand |
 | 0311 manager/capability/CAS runtime-source clauses | 0371 / note 2026-08-31 | exact installed esbuild-wasm twin + local size/hash verification; no-host and single-authority clauses stand |
 | 0346 separate runtime-asset CAS clause | 0371 / note 2026-08-31 | exact member rides ordinary snapshot node_modules; replay tarball cache stands |
+| 0361 collision-settlement and collision-free-boundary clauses; 0364 / 0343 `bin-collision-reify` clauses | 0633 / note 2026-12-23 | a shared command is linked as npm 11 links it; recipe, provenance and normalization clauses remain |
+| 0451 "matcher is not changed", its range divergence and ported recognizer | 0633 / note 2026-12-23 | ranges are read by `semver` 7.8.4; override decisions remain |
 | 0361 concrete esbuild/runtime-binding and unchanged-kernel-port clauses | 0371 / note 2026-08-31 | registry twin + package-path binding; runtime asset and capability-port surfaces removed |
 | 0194 §8 learned-pin 30-min hard-TTL clause | 0261 | freshness is SWR: fresh <1800s, stale from 1800s to <24h, dropped at 24h |
 | 0261 every copied project reinstalls consequence | 0329 | ordinary copies stay untrusted; authority-mediated destructive Save rebinds exact trust after destination proof |

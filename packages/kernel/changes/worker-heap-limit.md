@@ -1,1 +1,0 @@
-- Worker startup carries the browser page’s heap limit, when available, through nested spawns.

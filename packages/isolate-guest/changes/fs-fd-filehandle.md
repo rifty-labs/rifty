@@ -1,1 +1,0 @@
-- Node's fs streams use `fs.writev`/`fsync` from `fs` itself (their own bindings removed) and accept a `FileHandle` as `fd` (`fh.createReadStream`/`createWriteStream`/`readLines`).

@@ -1,1 +1,0 @@
-- A guest sees `min(host logical cores, maxCpus)` CPUs, default 4: `os.availableParallelism()`, `os.cpus().length` and, in a realm the guest owns, `navigator.hardwareConcurrency` agree. `spawnRuntime` takes `maxCpus`; `spawnToolchainRuntime` refuses it (toolchain realms report 1). ADR-0629.

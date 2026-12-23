@@ -26,7 +26,9 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
+import { installRealmFunction } from '../module-loader/realm-function.ts';
 import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
+import { nodeEvalEntryOptions } from '../node-cli-invocation.ts';
 import { installConsole } from '../repl/console.ts';
 import {
   type NoCoiChildTransport,
@@ -47,9 +49,10 @@ export interface NoCoiChildInit {
   readonly env: Readonly<Record<string, string>>;
   readonly ipc: 'none' | 'json' | 'advanced';
   readonly execArgv: readonly string[];
-  /** `node -e/-p`: run this source instead of `argv[1]`. */
+  /** `node -e/-p`, or the program on stdin: run it instead of `argv[1]`. */
   readonly eval?: {
     readonly source: string;
+    readonly fromStdin?: true;
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };
@@ -105,9 +108,7 @@ export function installNoCoiChildWorker(
             }
           : {
               kind: 'eval',
-              source: init.eval.source,
-              print: init.eval.print,
-              execArgv: init.eval.execArgv,
+              ...init.eval,
               remoteFs: true,
             },
       );
@@ -152,15 +153,13 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
+      installRealmFunction();
       if (init.eval !== undefined) {
         await runNodeEntry({
-          kind: 'eval',
+          ...nodeEvalEntryOptions(init.eval),
           ...twins,
           vfs,
           cwd: init.cwd,
-          source: init.eval.source,
-          print: init.eval.print,
-          explicitCommonJs: init.eval.execArgv[0] === '--input-type=commonjs',
         });
         await awaitDrain({ capMs: 600_000 });
       } else {

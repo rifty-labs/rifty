@@ -31,9 +31,10 @@ import {
   type InspectedProjectDefinition,
   inspectProjectDefinitionWire,
 } from '../workbench/project-definition.ts';
-import type {
-  MaterializedProject,
-  ProjectMaterializer,
+import {
+  type MaterializedProject,
+  type ProjectMaterializer,
+  packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
 import type {
   PlaygroundProjectAuthority,
@@ -77,6 +78,7 @@ export type WorkbenchOwnerProjectRuntimeOutput =
   | { readonly type: 'pty'; readonly frame: ProjectPtyOutput }
   | { readonly type: 'preview'; readonly frame: ProjectPreviewOutput }
   | { readonly type: 'vfs'; readonly frame: ProjectVfsOutput }
+  | { readonly type: 'packages-restored' }
   | { readonly type: 'playground-tools'; readonly frame: OwnerPlaygroundSessionToolsFrame };
 
 export interface WorkbenchOwnerProjectRuntime {
@@ -262,34 +264,30 @@ export function createWorkbenchOwnerController(
     if (active !== project || !project.acceptingOutput) {
       throw new ClosedHandleError('Workbench project output');
     }
-    if (output.type === 'pty') {
-      send({
-        type: 'workbench:project-pty',
-        projectToken: project.token,
-        frame: output.frame,
-      });
-      return;
+    const projectToken = project.token;
+    switch (output.type) {
+      case 'pty':
+        send({ type: 'workbench:project-pty', projectToken, frame: output.frame });
+        return;
+      case 'preview':
+        send({ type: 'workbench:project-preview', projectToken, frame: output.frame });
+        return;
+      case 'vfs':
+        send({ type: 'workbench:project-vfs', projectToken, frame: output.frame });
+        return;
+      case 'packages-restored':
+        send({ type: 'workbench:project-packages-restored', projectToken });
+        return;
+      case 'playground-tools':
+        if (playground === undefined) {
+          throw new TypeError('Playground project tools output requires a companion owner');
+        }
+        playground.send({
+          type: 'workbench:playground-project-tools',
+          projectToken,
+          frame: output.frame,
+        });
     }
-    if (output.type === 'preview') {
-      send({
-        type: 'workbench:project-preview',
-        projectToken: project.token,
-        frame: output.frame,
-      });
-      return;
-    }
-    if (output.type === 'playground-tools') {
-      if (playground === undefined) {
-        throw new TypeError('Playground project tools output requires a companion owner');
-      }
-      playground.send({
-        type: 'workbench:playground-project-tools',
-        projectToken: project.token,
-        frame: output.frame,
-      });
-      return;
-    }
-    send({ type: 'workbench:project-vfs', projectToken: project.token, frame: output.frame });
   };
 
   const duringOpen = async (opId: string, operation: () => Promise<void>): Promise<void> => {
@@ -313,6 +311,7 @@ export function createWorkbenchOwnerController(
       // Recompute storage identity even after bootstrap validation.
       const definition = inspectProjectDefinitionWire(message.definition);
       const materialized = await materializer.open(definition);
+      const packageFailure = packageRestoreFailure(materialized.acquisition);
       if (shutdownRequested) throw closedOwnerError();
 
       const token = mintProjectToken();
@@ -353,6 +352,7 @@ export function createWorkbenchOwnerController(
           opId: message.opId,
           projectToken: token,
           projectRoot: materialized.projectRoot,
+          ...(packageFailure === undefined ? {} : { packageFailure }),
         });
       } catch (error) {
         fenceProjectInput(project);

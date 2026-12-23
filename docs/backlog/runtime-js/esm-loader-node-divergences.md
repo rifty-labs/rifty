@@ -37,9 +37,18 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
+- `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
+  `default` (PR #1044 review, 2026-12-23).
 
 Loud (throws where Node loads, or Node's error under another text):
 
+- an import between a statement with no semicolon and a line that can continue it (`[`, `(`, a
+  template, `/`, `+`; silent where the joined text is valid) (PR #1044 review, 2026-12-23): `const a = 1⏎import {n} from "./dep.mjs";⏎[1].map(f)`, or the `;` before
+  `[1]` → `TypeError: Cannot read properties of undefined (reading 'map')`. The declaration, its
+  `;` included, is replaced by nothing (`esm-declaration-plan.ts` `handleImportDeclaration`), so
+  its two neighbours join.
+- `await using` as a module's only top-level await (same review): `SYNTAX_ERROR … await is only
+  valid in async functions and the top level bodies of modules`; Node runs it.
 - `?query` / `#hash` in a relative import specifier (and `import.meta.resolve`): `MODULE_NOT_FOUND`;
   Node: one instance per URL (3 instances) / the URL with its query. Silent when a file is literally so
   named: `import('./a#b.js')` loads `a#b.js` (Node: `./a` + hash, `ERR_MODULE_NOT_FOUND`).

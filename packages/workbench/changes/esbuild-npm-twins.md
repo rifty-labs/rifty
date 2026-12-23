@@ -1,1 +1,0 @@
-- Original npm in Workbench and the no-COI SDK can validate esbuild with its matching Wasm CLI during postinstall, preserving the installed package and lock.
