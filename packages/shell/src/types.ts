@@ -88,6 +88,8 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
+  /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
+  readonly hostRun?: unknown;
   /** Host policy boundary for authoritative VFS mutations. */
   readonly mutationGuard?: VfsMutationGuard;
   /** Namespace policy over one complete absolute-path plan. */

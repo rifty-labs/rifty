@@ -1915,6 +1915,39 @@
       }
     },
     {
+      "id": "heredoc-strip-continuation",
+      "command": "cat <<-EOF\n\tdocker run \\\n\t\t-p 80\n\tEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "docker run \t\t-p 80\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-before-substitution-lines",
+      "command": "cat <<EOF | grep \"$(\necho a\n)\"\na\nb\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "heredoc-closed-by-substitution",
+      "command": "echo \"$(cat <<'EOF'\nmsg\nEOF)\"; echo after",
+      "setup": {},
+      "bash": {
+        "stdout": "msg\nafter\n",
+        "stderr": "bash: warning: here-document at line 1 delimited by end-of-file (wanted `EOF')\n",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
       "id": "heredoc-in-substitution",
       "command": "X=$(cat <<EOF\nin\nEOF\n); echo \"[$X]\"",
       "setup": {},
@@ -4139,6 +4172,94 @@
       },
       "bash": {
         "stdout": "4\nsub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
+        }
+      }
+    },
+    {
+      "id": "differs-write-to-closed",
+      "command": "echo ok >&- && echo success",
+      "setup": {},
+      "bash": {
+        "stdout": "",
+        "stderr": "bash: echo: write error: Bad file descriptor\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-moved-while-open",
+      "command": "{ echo a; mv out old; echo b; } > out; cat old",
+      "setup": {},
+      "bash": {
+        "stdout": "a\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "old": "a\nb\n"
+        }
+      }
+    },
+    {
+      "id": "differs-redirect-word-stderr",
+      "command": "cat 2>err <<< \"$(echo warn >&2; echo hi)\"; cat err",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\nwarn\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "err": "warn\n"
+        }
+      }
+    },
+    {
+      "id": "differs-redirect-word-status",
+      "command": "> $(echo f; false); echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": ""
+        }
+      }
+    },
+    {
+      "id": "differs-delimiter-dollar",
+      "command": "cat <<\"$E\"\nhello\n$E",
+      "setup": {},
+      "bash": {
+        "stdout": "hello\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-spaced-subscript",
+      "command": "a[1 + 2]=x; echo $?",
+      "setup": {},
+      "bash": {
+        "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-cd-dash",
+      "command": "cd sub; cd - > /dev/null; echo $?",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "0\n",
         "stderr": "",
         "exit": 0,
         "files": {

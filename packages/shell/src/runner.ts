@@ -72,7 +72,7 @@ export interface RunnerHost {
     /** The shell itself started it, not a subshell or a pipeline's stage. */
     main: boolean,
   ): void;
-  /** A pipe is read once the jobs writing to it ended too. */
+  /** A pipe is read once the jobs writing to it ended too. Throws once the run is cancelled. */
   wait?(jobs: readonly Promise<void>[]): Promise<unknown>;
   /** Throws once the run is cancelled. */
   checkpoint?(): void;
@@ -159,10 +159,15 @@ export class Runner {
       }, state);
       if (shellCommandExitCode(exit) !== 0) failed = exit;
       input = next?.input;
-      if (next?.output.held?.length) await this.host.wait?.(next.output.held);
+      if (next) await this.released(next.output);
       this.host.checkpoint?.();
     }
     state.exit = (state.pipefail && failed) || exit;
+  }
+
+  /** The background jobs that hold the pipe ended, those they started too. */
+  private async released({ held = [] }: Fd): Promise<void> {
+    while (held.length > 0) await this.host.wait?.(held.splice(0));
   }
 
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<ProcessExit> {
@@ -418,6 +423,23 @@ export class Runner {
     at = redirects[0]!.target.at,
   ): Promise<Fds> {
     const own = new Map(fds);
+    try {
+      await this.apply(redirects, own, state, fds, at);
+      return own;
+    } catch (error) {
+      // A diagnostic can be in a file this list opened.
+      if (error instanceof RedirectFailed) await this.settle(own, state);
+      throw error;
+    }
+  }
+
+  private async apply(
+    redirects: readonly Redirect[],
+    own: Map<number, Fd>,
+    state: State,
+    fds: Fds,
+    at: number,
+  ): Promise<void> {
     const fail = (message: string): never => {
       this.report(own, at, message);
       throw new RedirectFailed();
@@ -452,7 +474,6 @@ export class Runner {
         own.set(1, both).set(2, both);
       } else fail(this.bash ? `${target.raw}: ambiguous redirect` : 'Syntax error: Bad fd number');
     }
-    return own;
   }
 
   private async target(
@@ -692,7 +713,7 @@ export class Runner {
       if (error instanceof RedirectFailed) return { code: 1, signal: null } as const;
       throw error;
     });
-    if (output.output.held?.length) await this.host.wait?.(output.output.held);
+    await this.released(output.output);
     const status = shellCommandExitCode(exit);
     if (track) track.status = status;
     // bash: a `$?` later in the same command is the substitution's.

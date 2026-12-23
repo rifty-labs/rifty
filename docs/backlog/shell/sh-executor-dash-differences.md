@@ -70,3 +70,7 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
   (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name
   search; Decision 172). Kill: `ScriptEnd` carries the found lookup, as `ChildCommandIo.spawn` does.
+- **`echo` in a `sh -c` or npm line** is bash's: `echo "a\tb"` prints the backslash (dash a tab),
+  `echo -e x` prints `x` (dash `-e x`). Pinned `sh-line-exit.test.ts` «declared differences».
+- **A syntax error in a `sh -c` line** is status 1 with rifty's words (dash 2, its own). Same tests.
+- **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.

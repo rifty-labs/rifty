@@ -6,3 +6,4 @@
 - A pipeline stage is a subshell for `cd` too; `a && b &` backgrounds the whole list, pipelines and redirects included; a list ending in `&&`, `||` or `|` is a syntax error; an illegal `exit` operand names its line.
 - `CommandContext.stderrIsTTY` and `RunOptions.stderrIsTTY`: a command sees whether fd 2 is the terminal.
 - Loops, `case`, functions, `[[ … ]]`, arithmetic, `${X:-y}`, arrays and `$'…'` refuse the line by name before anything runs.
+- `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.

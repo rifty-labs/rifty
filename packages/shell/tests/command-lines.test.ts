@@ -14,7 +14,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { OPERATORS, RESERVED_WORDS } from '../src/script-syntax.ts';
-import { bash, bashCases, expectation, plainStderr } from './_bash-fixture.ts';
+import { DIFFERS, bash, bashCases, expectation, plainStderr } from './_bash-fixture.ts';
 
 const ROOT = '/p';
 const dec = new TextDecoder();
@@ -47,7 +47,16 @@ function seeded(setup: Readonly<Record<string, string>>): MemoryFsSync {
 const rows = bashCases.filter(({ id }) => !id.startsWith('program-'));
 
 describe('command lines vs bash 5', () => {
-  for (const c of rows) {
+  for (const c of rows.filter(({ id }) => id.startsWith('differs-'))) {
+    it(`${c.id}: declared`, async () => {
+      const shell = new Shell({ cwd: ROOT, env: bash.capture.env, fileSystem: seeded(c.setup) });
+      const { stdout, exitCode: exit } = await shell.run(c.command);
+      expect({ stdout, exit }).toEqual(DIFFERS[c.id]);
+      expect({ stdout, exit }).not.toEqual({ stdout: c.bash.stdout, exit: c.bash.exit });
+    });
+  }
+
+  for (const c of rows.filter(({ id }) => !id.startsWith('differs-'))) {
     const expected = expectation(c);
     it(`${c.id}: ${expected}`, async () => {
       const fileSystem = seeded(c.setup);

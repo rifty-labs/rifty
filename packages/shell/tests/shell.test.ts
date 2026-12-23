@@ -146,6 +146,10 @@ describe('Shell — builtins', () => {
     const late = sh.run('X=-x; echo a; set $X; echo b', { onChunk: (text) => reached.push(text) });
     await expect(late).rejects.toMatchObject({ feature: 'shell.builtin-option' });
     expect(reached.join('')).toBe('a\n');
+    // Reached by an expansion: no `||` branch takes the refusal for the command's answer.
+    await expect(sh.run('C=type; $C ls || echo wrong')).rejects.toMatchObject({
+      feature: 'shell.builtin',
+    });
     await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.

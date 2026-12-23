@@ -212,6 +212,9 @@ const CASES = [
     'X=v; cat <<EOF\n$X ${X}s $(echo "sub  x") `echo tick` \\$X \\\\ "q" \\" \'$X\'\nEOF',
   ],
   ['heredoc-continuation', 'cat <<EOF\na\\\nb\nEOF'],
+  ['heredoc-strip-continuation', 'cat <<-EOF\n\tdocker run \\\n\t\t-p 80\n\tEOF'],
+  ['heredoc-before-substitution-lines', 'cat <<EOF | grep "$(\necho a\n)"\na\nb\nEOF'],
+  ['heredoc-closed-by-substitution', 'echo "$(cat <<\'EOF\'\nmsg\nEOF)"; echo after'],
   ['heredoc-in-substitution', 'X=$(cat <<EOF\nin\nEOF\n); echo "[$X]"'],
   ['heredoc-in-if', 'if true; then cat <<EOF\nx\nEOF\nfi; echo after'],
   ['heredoc-empty', 'cat <<EOF\nEOF\necho after'],
@@ -496,6 +499,14 @@ const CASES = [
     },
   ],
   ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
+  // `differs-*`: rifty answers otherwise, declared: backlog/shell/bash-line-differences.
+  ['differs-write-to-closed', 'echo ok >&- && echo success'],
+  ['differs-moved-while-open', '{ echo a; mv out old; echo b; } > out; cat old'],
+  ['differs-redirect-word-stderr', 'cat 2>err <<< "$(echo warn >&2; echo hi)"; cat err'],
+  ['differs-redirect-word-status', '> $(echo f; false); echo $?'],
+  ['differs-delimiter-dollar', 'cat <<"$E"\nhello\n$E'],
+  ['differs-spaced-subscript', 'a[1 + 2]=x; echo $?'],
+  ['differs-cd-dash', 'cd sub; cd - > /dev/null; echo $?', { 'sub/in': '' }],
 ];
 
 function snapshot(root, rel = '') {

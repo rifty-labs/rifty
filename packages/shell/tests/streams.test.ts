@@ -97,9 +97,40 @@ describe('output reaches where it goes as the program writes it', () => {
     expect((await run).stdout).toBe('out1\nfirst\nout2\n');
     expect((await shell.run('jobs')).stdout).toBe('');
   });
+
+  it('a job that redirected the pipe away does not hold its reader', async () => {
+    const { shell, started, finish } = running();
+    const run = shell.run('echo "$(prog > log 2>&1 & echo ready)"');
+    await started;
+    expect((await run).stdout).toBe('ready\n');
+    finish();
+    await shell.dispose();
+  });
+
+  it('a job another job started holds the pipe too', async () => {
+    const { shell } = running();
+    shell.registerCommand('tick', () => new Promise((resolve) => setTimeout(resolve, 1, 0)));
+    const line = 'echo "$( { tick; { tick; echo nested; } & } & echo first)"';
+    expect((await shell.run(line)).stdout).toBe('first\nnested\n');
+  });
 });
 
 describe('a file behind an asynchronous host guard', () => {
+  it.each(['{ echo ok; } 2> err < missing', 'cat 2> err < missing'])(
+    'holds the diagnostic of the redirect that failed after it: `%s`',
+    async (line) => {
+      const { shell } = running({
+        mutationGuard: async (_intents, apply) => {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          return apply();
+        },
+      });
+      expect((await shell.run(`${line}; cat err`)).stdout).toBe(
+        'bash: missing: No such file or directory\n',
+      );
+    },
+  );
+
   it('keeps the order and every byte; the next command reads the whole file', async () => {
     const { shell, finish } = running({
       mutationGuard: async (_intents, apply) => {
@@ -160,6 +191,23 @@ describe('Ctrl+C', () => {
       expect((await shell.run('echo "$?"')).stdout).toBe('130\n');
     },
   );
+
+  it('while a substitution waits for its job, the command it is for does not start', async () => {
+    const { shell, started } = running();
+    let ran = false;
+    shell.registerCommand('mark', async () => {
+      ran = true;
+      return 0;
+    });
+    const stop = new AbortController();
+    const run = shell.run('mark "$(prog & echo f)"', { signal: stop.signal });
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    stop.abort();
+    expect(await run).toMatchObject({ exitCode: 130, exit: { code: null, signal: 'SIGINT' } });
+    expect(ran).toBe(false);
+    await shell.dispose();
+  });
 });
 
 describe('which streams are the terminal', () => {

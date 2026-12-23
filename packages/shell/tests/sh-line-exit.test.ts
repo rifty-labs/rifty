@@ -161,3 +161,32 @@ describe('exit and : in a sh -c line', () => {
     expect(r.stderr).toBe(stderr);
   });
 });
+
+// Declared in backlog/shell/sh-executor-dash-differences.
+describe('declared differences from dash in a sh -c line', () => {
+  it.each<[string, Reading, Reading]>([
+    ['echo "a\\tb"', [0, 'a\tb\n', ''], [0, 'a\\tb\n', '']],
+    ['echo -e x', [0, '-e x\n', ''], [0, 'x\n', '']],
+  ])('%j', async (line, linux, ours) => {
+    if (hasDash) expect(dash(line)).toEqual(linux);
+    expect(await rifty(line)).toEqual(ours);
+  });
+
+  it("a syntax error is status 1 in rifty's words, nothing run", async () => {
+    const line = 'echo a; ! ! true';
+    if (hasDash) expect(dash(line)).toEqual([2, '', 'sh: 1: Syntax error: "!" unexpected\n']);
+    const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
+    const r = await shell.run(`sh -c '${line}'`);
+    expect([r.exitCode, r.stdout, r.stderr]).toEqual([
+      1,
+      '',
+      "sh: shell: syntax error near unexpected token `!'\n",
+    ]);
+  });
+
+  it('an fd above 2 stays in the shell that opened it', async () => {
+    const shell = new Shell({ cwd: '/', env: ENV, execSh: async () => 0 });
+    const r = await shell.run("sh -c 'echo x >&3' 3>&1");
+    expect([r.exitCode, r.stdout, r.stderr]).toEqual([2, '', 'sh: 1: 3: Bad file descriptor\n']);
+  });
+});
