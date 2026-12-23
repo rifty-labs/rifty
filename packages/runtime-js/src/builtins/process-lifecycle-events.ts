@@ -193,6 +193,7 @@ export class NodeProcessExit {
     }
   }
   reallyExit(code: number): never {
+    assertGuestAlive();
     this.#reallyExits++;
     return this.#terminate(toUint8ExitCode(code), undefined, true, true);
   }

@@ -1,5 +1,6 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
+import { atGuestDeath } from '@riftydev/kernel/internal';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
@@ -380,6 +381,11 @@ export function makeStdinReader(
       }),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
+  // What a program dead of a signal has not read is the next reader's; a child on its fd 0 reads on.
+  atGuestDeath(() => {
+    handle.reading = false;
+    syncDemand();
+  });
   const fd: StdinFdSource = {
     get closed() {
       return closed;

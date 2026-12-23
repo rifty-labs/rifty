@@ -359,12 +359,18 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
     // The second start listens on the ports of the first.
     for (const [run, over, status] of [
       ['node wakes.cjs', [], INTERRUPTED],
-      ['node wakes.cjs over', ['over sees null SIGINT'], { code: 0, signal: null }],
+      [
+        'node wakes.cjs over',
+        ['over reads typed', 'over sees null SIGINT'],
+        { code: 0, signal: null },
+      ],
     ] as const) {
-      const { out, exit } = await execLineKeys(page, run, steps);
+      // A second Ctrl-C would drop the line typed before it.
+      const again = over.length === 0 ? [{ after: 'child runs', key: CTRL_C }] : [];
+      const { out, exit } = await execLineKeys(page, run, [...steps, ...again]);
       expect
         .soft(
-          lines(out).filter((line) => line !== 'typed'),
+          lines(out.replace(/(\^C.*)\^C/s, '$1')).filter((line) => line !== 'typed'),
           run,
         )
         .toEqual([...children, ...over, 'parent RD', '^C'].sort());
@@ -373,6 +379,7 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
       for (const [name, text] of [
         ['logged.txt', 'logged stops\nlogged stopped\n'],
         ['child.txt', 'spawned leaf\n'],
+        ['held.txt', ''],
       ])
         expect.soft(await readOwnerFile(page, `/scratch/${name}`), run).toMatchObject({ text });
     }

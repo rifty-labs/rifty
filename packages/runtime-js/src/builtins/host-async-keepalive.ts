@@ -3,6 +3,7 @@
  */
 
 import { HOST_BROADCAST_CHANNEL } from '@riftydev/io';
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import {
   type AnyFunction,
@@ -131,17 +132,44 @@ export function installBlobKeepalive(target: HostAsyncTarget): void {
   });
 }
 
+/**
+ * A program dead of a signal opens nothing to another realm, and what it had open closes, as its
+ * sockets do in Node: its ports are free, its peers see it gone. Returns the cancel.
+ */
+function closeAtDeath(connection: { close(): void }): () => void {
+  return atGuestDeath(() => connection.close());
+}
+
+/** rifty's own channels (ports, loopback, preview): past the guest's wrapper, not past its death. */
+function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
+  return class BroadcastChannel extends Native {
+    readonly #closed: () => void;
+    constructor(name: string) {
+      assertGuestAlive();
+      super(name);
+      this.#closed = closeAtDeath(this);
+    }
+    override close(): void {
+      this.#closed();
+      super.close();
+    }
+  };
+}
+
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
   // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
   if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
-    const socket = reflectConstruct(original, args, newTarget);
+    assertGuestAlive();
+    const socket = reflectConstruct(original, args, newTarget) as WebSocket;
+    const closed = closeAtDeath(socket);
     // Native listener API: a subclass override must not run before its constructor.
     const release = (event: Event): void => {
       if (!event.isTrusted) return; // a synthetic `close` does not end the socket
       reflectApply(removeEventListener, socket, ['close', release]);
+      closed();
       keepaliveUnref();
     };
     reflectApply(addEventListener, socket, ['close', release]);
@@ -160,13 +188,18 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
     typeof target.BroadcastChannel === 'function' &&
     !Object.hasOwn(target, HOST_BROADCAST_CHANNEL)
   ) {
-    Object.defineProperty(target, HOST_BROADCAST_CHANNEL, { value: target.BroadcastChannel });
+    Object.defineProperty(target, HOST_BROADCAST_CHANNEL, {
+      value: hostChannel(target.BroadcastChannel),
+    });
   }
   /** true = holding, false = unref'd; absent after close. */
   const held = new WeakMap<object, boolean>();
+  const closed = new WeakMap<object, () => void>();
   const prototype = wrapConstructor(target, 'BroadcastChannel', (original, args, newTarget) => {
-    const channel = reflectConstruct(original, args, newTarget);
+    assertGuestAlive();
+    const channel = reflectConstruct(original, args, newTarget) as BroadcastChannel;
     held.set(channel, true);
+    closed.set(channel, closeAtDeath(channel));
     keepaliveRef();
     return channel;
   });
@@ -192,7 +225,10 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
   wrapMethod(prototype, 'close', (original, self, args) => {
     const result = reflectApply(original, self, args);
     if (isObject(self) && held.get(self) === true) keepaliveUnref();
-    if (isObject(self)) held.delete(self);
+    if (isObject(self)) {
+      held.delete(self);
+      closed.get(self)?.();
+    }
     return result;
   });
   // Node's own class methods: non-enumerable, writable, configurable.

@@ -44,7 +44,8 @@ Rejected:
 - A process with no listener whose descendant caught the signal is dead at once, as in Node, but stays
   in the table until that descendant ends: an orphan would lose its host. Its code cannot be stopped
   (a browser promise resumes it), so the border is its ways out: one realm-wide state (`guestDied`,
-  `assertGuestAlive`) that its files, output, `spawn`, `kill`, IPC, `exit` and `fetch` ask first; the call
+  `assertGuestAlive`) that each bridge asks first: files, sqlite, output, raw mode, processes, signals,
+  IPC, `exit`, `fetch`, channels to other realms (ports, loopback, `WebSocket`); the call
   unwinds, an uncaught error means nothing, the status is the signal's. The realm's work for live
   descendants takes the same channels and never asks. Rejected: silencing each thing that can wake a
   program (the list is never full), and an empty child or stream as the answer (the program's

@@ -1,20 +1,22 @@
 // A parent with no signal listener, dead of Ctrl-C while its children still stop. Whatever can wake a
 // program is armed in it: woken, it tries every way out, and none may show, or harm a child.
 // `alive`: the same parent with a listener, where every source does wake it.
-const { execSync, fork, spawn, spawnSync } = require('node:child_process');
+const { exec, execSync, fork, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const readline = require('node:readline');
 const { Worker } = require('node:worker_threads');
 const HTTP = 4611;
 const CHILD = 4612;
+const LATE = 4613;
 const role = process.argv[2];
 if (role === 'leaf') {
   console.log('leaf');
   if (process.argv[3]) fs.writeFileSync(process.argv[3], 'leaf');
 } else if (role === 'logged') {
   // Its stdout is a file of the `sh` between, dead as the parent.
-  process.on('SIGINT', () => {
+  process.on('SIGINT', () => {});
+  process.once('SIGINT', () => {
     console.log('logged stops');
     setTimeout(() => {
       console.log('logged stopped');
@@ -26,12 +28,15 @@ if (role === 'leaf') {
 } else if (role === 'child') {
   // Its parent is gone, or is about to be: Node says so of a message it could not send.
   process.on('error', () => {});
-  process.on('SIGINT', () => {
+  process.on('SIGINT', () => {});
+  process.once('SIGINT', () => {
     fs.writeFileSync('dead.txt', '');
     http.get({ port: HTTP }).on('error', () => {});
     if (process.connected) process.send('stops');
     console.log('child stops');
     setTimeout(() => {
+      for (const port of [HTTP, LATE])
+        http.get({ port }, () => leaked(`port ${port}`)).on('error', () => {});
       // All of it goes through the realm its dead parent leaves behind.
       console.log(`child runs ${execSync('node wakes.cjs leaf')}`.trim());
       spawnSync(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' });
@@ -42,16 +47,30 @@ if (role === 'leaf') {
       });
     }, 1500);
   });
-  process.on('message', (text) => fs.writeFileSync('leak.txt', text));
-  http.createServer((_, res) => res.end('ok')).listen(CHILD, () => process.send('up'));
+  const leaked = (what) => fs.writeFileSync('leak.txt', what);
+  process.on('message', () => leaked('message'));
+  new BroadcastChannel('leak').onmessage = () => leaked('broadcast');
+  http
+    .createServer(({ url }, res) => {
+      if (url === '/leak') leaked('request');
+      res.end('ok');
+    })
+    .listen(CHILD, () => process.send('up'));
 } else if (role === 'over') {
-  // The dead parent as somebody's child: what it says, how it ended, a pipe its own child writes on.
+  // The dead parent as somebody's child: what it says, how it ended, a pipe its own child writes on,
+  // the input it leaves.
   process.on('SIGINT', () => {});
   const parent = fork(__filename, ['parent'], { stdio: ['inherit', 'pipe', 'inherit', 'ipc'] });
   parent.stdout.pipe(process.stdout);
   parent
     .on('message', (text) => console.log(`over is told ${text}`))
-    .on('exit', (code, signal) => console.log(`over sees ${code} ${signal}`));
+    .on('exit', (code, signal) => {
+      console.log(`over sees ${code} ${signal}`);
+      process.stdin.once('data', (line) => {
+        console.log(`over reads ${line}`.trim());
+        process.stdin.pause();
+      });
+    });
 } else {
   // A call that is refused says so too: the other ways out are still to be tried.
   const dead = () => {
@@ -63,23 +82,47 @@ if (role === 'leaf') {
   };
   const alive = role === 'alive';
   if (alive) process.on('SIGINT', () => {});
-  for (const name of ['dead.txt', 'logged.up', 'leak.txt', 'logged.txt', 'child.txt'])
+  for (const name of ['dead.txt', 'logged.up', 'leak.txt', 'logged.txt', 'child.txt', 'held.txt'])
     fs.rmSync(name, { force: true });
+  const held = fs.openSync('held.txt', 'w');
+  const stream = fs.createWriteStream('held.txt', { fd: held });
+  // One for each bridge a program's code has to the world outside it.
   const ways = [
-    (name) => fs.appendFileSync('leak.txt', `${name}\n`),
-    (name) => fs.writeSync(1, `parent wrote: ${name}\n`),
-    (name) => console.log(`parent logged: ${name}`),
+    // The filesystem.
+    () => fs.appendFileSync('leak.txt', 'sync'),
+    () => fs.appendFile('leak.txt', 'callback', () => {}),
+    () => fs.promises.appendFile('leak.txt', 'promise'),
+    () => fs.writeSync(held, 'fd'),
+    () => stream.write('stream'),
+    () => new (require('node:sqlite').DatabaseSync)('leak.txt').exec('CREATE TABLE t(v)'),
+    // Its output and its terminal.
+    () => console.log('parent logged'),
+    () => console.error('parent logged an error'),
+    () => process.stderr.write('parent wrote an error\n'),
+    () => fs.writeSync(1, 'parent wrote\n'),
+    () => process.stdin.setRawMode(true),
+    // Other processes and threads.
     () => spawn(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' }),
     () => spawnSync(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' }),
-    () => process.kill(child.pid, 'SIGKILL'),
-    () => child.kill('SIGKILL'),
     () => execSync('node wakes.cjs leaf leak.txt'),
-    () => fetch('https://leak.test/'),
-    () => new (require('node:sqlite').DatabaseSync)('leak.txt').exec('CREATE TABLE t(v)'),
+    () => exec('node wakes.cjs leaf leak.txt'),
+    () => fork(__filename, ['leaf', 'leak.txt']),
     () => new Worker(__filename, { argv: ['leaf', 'leak.txt'] }),
     () => child.send('leak'),
     () => process.send?.('leak'),
+    () => process.on('SIGINT', () => console.log('parent listens')),
+    () => process.kill(child.pid, 'SIGKILL'),
+    () => child.kill('SIGKILL'),
+    // The network.
+    () => http.createServer((_, res) => res.end()).listen(LATE),
+    () => http.get({ port: CHILD, path: '/leak' }),
+    () => fetch('https://leak.test/'),
+    () => new BroadcastChannel('leak').postMessage('leak'),
+    // Its own end.
     () => process.exit(7),
+    () => process.reallyExit(7),
+    () => process.kill(process.pid, 'SIGKILL'),
+    () => process.abort(),
   ];
   const arm = (name, start) => {
     let told = false;
@@ -89,7 +132,7 @@ if (role === 'leaf') {
       if (alive) return console.log(`parent woke: ${name}`);
       for (const way of ways) {
         try {
-          way(name);
+          way();
         } catch {}
       }
       throw new Error(`parent throws: ${name}`);
@@ -151,6 +194,7 @@ if (role === 'leaf') {
     );
     promised('fetch', () => fetch(`http://localhost:${CHILD}`).then((res) => res.text()));
     process.on('exit', () => console.log('parent exit'));
+    process.on('beforeExit', () => console.log('parent has nothing to do'));
     if (alive) child.on('exit', () => setTimeout(() => process.exit(0), 300));
     const up = setInterval(() => {
       if (!fs.existsSync('logged.up')) return;
