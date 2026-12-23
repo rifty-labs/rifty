@@ -43,6 +43,10 @@ export function readStdinSync(
   bytesOf(buffer, offset, bytes.length).set(bytes);
   return bytes.length;
 }
+/** {@link StdinFdSource.waitSync} of the process's fd 0. */
+export function waitStdinSync(ms: number): 'data' | 'end' | 'none' {
+  return assertInput('poll').waitSync(ms);
+}
 export function readStdin(
   buffer: ArrayBufferView,
   options: { offset?: number; length?: number; position?: number | bigint | null },

@@ -8,9 +8,9 @@
  *
  * Auxiliary calls: `fd_fdstat_set_flags`, `fd_filestat_get`,
  * `fd_filestat_set_size`, `fd_pread`, `fd_pwrite`, `fd_readdir`,
- * `fd_renumber`, `fd_tell`, plus the remaining `E_NOSYS` / harmless-success
- * stubs (`fd_advise`, `fd_allocate`, `fd_datasync`, `fd_sync`,
- * `fd_filestat_set_times`, `fd_fdstat_set_rights`).
+ * `fd_filestat_set_times`, `fd_renumber`, `fd_tell`, plus the remaining
+ * `E_NOSYS` / harmless-success stubs (`fd_advise`, `fd_allocate`,
+ * `fd_datasync`, `fd_sync`, `fd_fdstat_set_rights`).
  */
 import type { VfsDirent } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -42,6 +42,7 @@ import {
   enc,
   filetypeOf,
 } from './shared.ts';
+import { setTimes } from './times.ts';
 
 /** preview1 `dirent` header size (witx); the name follows it. */
 const DIRENT_SIZE = 24;
@@ -299,7 +300,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         try {
           const st = syncMirror().statSync(entry.path);
           size = BigInt(st.size ?? 0);
-          mtime = BigInt((st.mtime ?? 0) * 1_000_000); // ms → ns
+          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000)); // ms → ns
         } catch {
           // Fall back to in-memory cursor view if the path isn't reachable.
           size = BigInt((entry.data ?? new Uint8Array(0)).length);
@@ -307,7 +308,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       } else if (entry.type === 'dir' && entry.path) {
         try {
           const st = syncMirror().statSync(entry.path);
-          mtime = BigInt((st.mtime ?? 0) * 1_000_000);
+          mtime = BigInt(Math.trunc((st.mtime ?? 0) * 1_000_000));
         } catch {
           /* directory may be virtual; size stays 0 */
         }
@@ -340,7 +341,12 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (entry.path) syncMirror().writeFileSync(entry.path, next);
       return E_SUCCESS;
     },
-    fd_filestat_set_times: () => E_NOSYS,
+    fd_filestat_set_times: (fd: number, atim: bigint, mtim: bigint, fstFlags: number) => {
+      const entry = ctx.fds.get(fd);
+      if (!entry) return E_BADF;
+      // stdio: no such right on a pipe (uvwasi).
+      return entry.path ? setTimes(entry.path, true, atim, mtim, fstFlags) : E_NOTCAPABLE;
+    },
     fd_readdir: (fd: number, bufPtr: number, bufLen: number, cookie: bigint, bufUsed: number) => {
       const entry = ctx.fds.get(fd);
       if (!entry) return E_BADF;

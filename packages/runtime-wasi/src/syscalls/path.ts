@@ -46,6 +46,7 @@ import {
   filetypeOf,
   resolveDirFd,
 } from './shared.ts';
+import { setTimes } from './times.ts';
 
 export { errToWasiErrno } from './shared.ts';
 
@@ -221,11 +222,19 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         return errToWasiErrno(err);
       }
     },
-    // VFS doesn't track atime/ctime; touching mtime through WASI is a
-    // separate question (Q-2026-05-25-touch-utimes; ADR-0029 /
-    // docs/backlog/runtime-wasi/filestat-set-times.md).
-    // For now this is an honest E_NOSYS rather than a silent no-op.
-    path_filestat_set_times: () => E_NOSYS,
+    path_filestat_set_times: (
+      fd: number,
+      flags: number,
+      pathPtr: number,
+      pathLen: number,
+      atim: bigint,
+      mtim: bigint,
+      fstFlags: number,
+    ) => {
+      const follow = (flags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
+      return at.ok ? setTimes(at.path, follow, atim, mtim, fstFlags) : at.rc;
+    },
     path_create_directory: (fd: number, pathPtr: number, pathLen: number) => {
       const at = resolveAt(ctx, fd, pathPtr, pathLen, false);
       if (!at.ok) return at.rc;

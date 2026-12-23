@@ -9,6 +9,8 @@ export interface StdinFdSource {
   /** Input not here yet is being read (Node's loop waits for it): the stream, or an `fs.read(0)`. */
   readonly awaited: boolean;
   readSync(length: number): Uint8Array;
+  /** Block up to `ms` until `readSync` would not: `'end'` at EOF, `'none'` once the time passed. */
+  waitSync(ms: number): 'data' | 'end' | 'none';
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
   close(): void;
 }

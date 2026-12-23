@@ -52,7 +52,7 @@ open:
 `@riftydev/runtime-wasi` preview1 syscalls + preopens over the shared mirror; exact package-sourced `@esbuild/wasi-preview1` runs end-to-end in conformance. ADR-0038, ADR-0049, ADR-0316.
 open:
 - `docs/backlog/runtime-wasi/wasi-vfs-unification-doc-test` — single-source-of-truth VFS↔WASI doc/test.
-- `docs/backlog/runtime-wasi/unimplemented-syscalls-nosys` — `poll_oneoff` + remaining ENOSYS syscalls.
+- `docs/backlog/runtime-wasi/unimplemented-syscalls-nosys` — remaining ENOSYS syscalls.
 
 ## M9 — npm install
 

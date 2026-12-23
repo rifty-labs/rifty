@@ -11,6 +11,7 @@
  */
 
 export { NotImplementedError } from './errors.ts';
+export { sleepSync } from './sleep-sync.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export {

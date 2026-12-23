@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { Wasi, type WasiOptions, type WasiStdio } from '@riftydev/runtime-wasi';
 import { invalidArgTypeMessage, outOfRange } from '../internal/node-received.ts';
+import { waitStdinSync } from './fs-stdio.ts';
 import { readSync, writeSync } from './fs.ts';
 
 type StdioName = 'stdin' | 'stdout' | 'stderr';
@@ -71,6 +72,17 @@ function processStdio(options: NodeWasiOptions): WasiStdio {
         const feature = (error as { feature?: unknown } | null)?.feature;
         if (typeof feature === 'string' && NO_SYNC_STDIN.has(feature)) return new Uint8Array(0);
         return guestErrno(error);
+      }
+    },
+    wait(ms) {
+      // `stdin: 1 | 2` is no input here: its read answers at once.
+      if (stdin !== 0) return 'data';
+      try {
+        return waitStdinSync(ms);
+      } catch (error) {
+        const { code, feature } = (error ?? {}) as { code?: unknown; feature?: unknown };
+        if (code === 'EBADF' || feature === 'fs.stdin') return 'end';
+        throw error;
       }
     },
   };

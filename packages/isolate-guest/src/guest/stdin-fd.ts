@@ -13,6 +13,7 @@ type Bytes = (error: Error | null, bytes?: Uint8Array) => void;
 interface Source {
   readonly closed: boolean;
   readSync(length: number): Uint8Array;
+  waitSync(ms: number): 'data' | 'end' | 'none';
   read(length: number, callback: Bytes): void;
   close(): void;
 }
@@ -26,6 +27,7 @@ export function refuseStdinRead(process: object): void {
       return stdin.closed;
     },
     readSync: (length) => stdin.readSync(length),
+    waitSync: (ms) => stdin.waitSync(ms),
     read(length, callback) {
       // A closed fd's `EBADF` and an empty read are the source's own.
       if (stdin.closed || length === 0) return stdin.read(length, callback);

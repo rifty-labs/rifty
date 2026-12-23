@@ -3,6 +3,7 @@ import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { TwinSubstitutionHook } from './twin-substitution.ts';
+import { tscTwinSource } from './typescript-twin.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -125,7 +126,9 @@ export function readResolvedModule(
   const { raw, compiled, cjs } = moduleTexts(bytes);
   const kind = detectKind(filePath, scope?.pkg.type, compiled, bytes, route, known?.syntax);
   const text = kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
-  const source = scope ? twinEntrySource(scope, filePath, text, twinHook) : text;
+  const source = scope
+    ? (tscTwinSource(scope, filePath, twinHook) ?? twinEntrySource(scope, filePath, text, twinHook))
+    : text;
   return {
     id: filePath,
     twinCandidate,

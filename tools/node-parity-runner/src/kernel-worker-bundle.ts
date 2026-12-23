@@ -86,6 +86,8 @@ const LOCATION_INERT: Readonly<Record<string, string>> = {
   // bundle, which is that code.
   'packages/runtime-js/src/module-loader/esm-transform-store.ts': 'import.meta.url: code identity',
   'tools/node-parity-runner/src/kernel-worker-bundle.ts': 'import.meta.url: in strings',
+  'packages/runtime-js/src/module-loader/typescript-twin.ts':
+    'import.meta.url: in the text of a guest module',
 };
 
 /** Listed files only one of the bundles has; every other listed file is in both. */

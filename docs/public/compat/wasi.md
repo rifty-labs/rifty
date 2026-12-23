@@ -28,7 +28,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_fdstat_set_rights` | ❌ | `E_NOSYS` — per-fd rights downgrade not modelled |
 | `fd_filestat_get` | ✅ | Routes to `syncMirror().statSync` for fd's path; reports size + mtime (atime/ctime = 0) |
 | `fd_filestat_set_size` | ✅ | Enforces `RIGHTS_FD_FILESTAT_SET_SIZE` (`E_NOTCAPABLE` if absent); resizes fd data locally; shrink/grow zero-fills and writes through to `syncMirror()` when the fd has a path. Invalid/unsafe sizes → `E_INVAL` |
-| `fd_filestat_set_times` | ❌ | `E_NOSYS` — atime/mtime mutation pending (see Q-2026-05-25-touch-utimes) |
+| `fd_filestat_set_times` | ✅ | As `path_filestat_set_times`; stdio → `E_NOTCAPABLE` (uvwasi on a pipe) |
 | `fd_pread` | ✅ | Positional read from fd data; leaves cursor unchanged and enforces `RIGHTS_FD_READ` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
 | `fd_prestat_get` | ✅ | Reports preopen type + name length |
 | `fd_prestat_dir_name` | ✅ | Copies preopen name into guest memory |
@@ -42,7 +42,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_write` | ⚠️ | Writes through cursor, honors `FDFLAGS_APPEND`, and writes through `syncMirror()` for file fds. Stdio: bytes (a copy) to `WasiOptions.stdio.write` — `node:wasi` and its rows below; a sink errno reaches the guest (after a written iovec: the count written, as POSIX `writev`). Caveat: the `stdout`/`stderr` text callbacks (`runWasi`, the kernel WASI runner) get each iovec decoded alone — a BOM per write dropped, invalid bytes → U+FFFD, a split code point broken (backlog `runtime-wasi/wasi-guest-bytes-decode`). Enforces `RIGHTS_FD_WRITE` — returns `E_NOTCAPABLE` if absent (preview1 errno for rights violations). Directory fds → `E_ISDIR`, stdin → `E_BADF` (was: silent fake success). |
 | `path_create_directory` | ✅ | Non-recursive; `EEXIST` mapped from VFS |
 | `path_filestat_get` | ✅ | Filetype (7 for a link unless `SYMLINK_FOLLOW`), `nlink`, size, `mtim` at their preview1 offsets; atime/ctime = 0 |
-| `path_filestat_set_times` | ❌ | `E_NOSYS` |
+| `path_filestat_set_times` | ✅ | Each time given, `NOW` or kept; `SYMLINK_FOLLOW` picks the link or its target; a time both given and `NOW`, or an unknown flag → `E_INVAL`. Parity `wasi/filestat-set-times` |
 | `path_link` | ⚠️ | `EPERM`, as uvwasi on a filesystem without hard links (ADR-0596); what fails before that (`ENOENT`, `EEXIST`, `ENOTCAPABLE` …) as uvwasi for one wrong path. Not as uvwasi: which error comes first when both are wrong; a trailing `/`, an empty path or a NUL, as in the other `path_*` calls (`backlog/runtime-js/fs-trailing-slash-and-empty-paths-not-node`); the fds' `PATH_LINK_*` rights, not checked. `path-uvwasi.test.ts`, `backlog/runtime-js/fs-hard-links` |
 | `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced by fd read/write/resize calls). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (absolute or leaving target `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. On an existing directory (a link to one included) `O_CREAT` or `O_TRUNC` is `EISDIR`, `O_CREAT\|O_EXCL` `EEXIST`; `O_CREAT\|O_DIRECTORY` `EINVAL` (Linux ≥ 6.4). A directory fd keeps its path as written: a link in it re-pointed later moves what the fd names. |
 | `path_readlink` | ✅ | The target as written; `ENOBUFS` when it fills `buf_len` (uvwasi keeps a byte for NUL; ADR-0596) |
@@ -50,7 +50,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `path_rename` | ✅ | A rename (directories and links move, a link is renamed, not followed); same-dir or cross-preopen |
 | `path_symlink` | ⚠️ | Creates a link (ADR-0596). As uvwasi: an absolute target `EPERM`, an empty one `EINVAL`, one climbing above its own start read alone (`../x`, `d/../..`) `ENOTCAPABLE` wherever the link lands |
 | `path_unlink_file` | ✅ | `EISDIR` for directories; `ENOENT` for missing |
-| `poll_oneoff` | ❌ | `E_NOSYS` — no in-browser equivalent for fd polling |
+| `poll_oneoff` | ✅ | Clocks, stdin (data, end of input), stdout/stderr, as Node's: which are reported and in what order, a file `EPERM`, a directory `ENOTCAPABLE`; parity `wasi/poll-oneoff*`. preview1 where Node hangs or answers without `userdata`: an absolute timeout, an unknown fd (its own `EBADF` event), a wait nothing can end (`EBADF`). A CPU clock sleeps wall time (Node's too), absolute → `E_INVAL`. Without `SharedArrayBuffer` a wait spins |
 | `proc_exit` | ✅ | Throws `WasiExit`; `runWasi` surfaces the code |
 | `proc_raise` | ❌ | `E_NOSYS` — no signal infrastructure |
 | `random_get` | ✅ | `crypto.getRandomValues` (browser + Node ≥ 19) |
@@ -62,9 +62,9 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 
 ## Summary
 
-- **Implemented (✅):** 26 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_readlink`, `path_remove_directory`, `path_rename`, `path_unlink_file`, `proc_exit`, `random_get`.
+- **Implemented (✅):** 29 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_filestat_set_times`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_filestat_set_times`, `path_readlink`, `path_remove_directory`, `path_rename`, `path_unlink_file`, `poll_oneoff`, `proc_exit`, `random_get`.
 - **Partial / no-op (⚠️):** 10 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `fd_write`, `path_link`, `path_open`, `path_symlink`, `sched_yield`.
-- **Not implemented — honest `E_NOSYS` (❌):** 10 — `fd_allocate`, `fd_fdstat_set_rights`, `fd_filestat_set_times`, `path_filestat_set_times`, `poll_oneoff`, `proc_raise`, `sock_*` (4).
+- **Not implemented — honest `E_NOSYS` (❌):** 7 — `fd_allocate`, `fd_fdstat_set_rights`, `proc_raise`, `sock_*` (4).
 
 ## Notes
 

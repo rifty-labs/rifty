@@ -98,6 +98,23 @@ export const CLOCKID_MONOTONIC = 1;
 export const CLOCKID_PROCESS_CPUTIME_ID = 2;
 export const CLOCKID_THREAD_CPUTIME_ID = 3;
 
+/**
+ * Nanoseconds on a preview1 clock. CPU-time clocks (PROCESS=2, THREAD=3) have no cheap, honest
+ * browser/Node equivalent: `null`, never wall time fed to a CPU-time benchmark.
+ */
+export function clockNow(id: number): bigint | null {
+  if (id === CLOCKID_REALTIME) return BigInt(Date.now()) * 1_000_000n;
+  // Floor before scaling so the result stays within u64 after `* 1e6`.
+  if (id === CLOCKID_MONOTONIC) return BigInt(Math.floor(performance.now() * 1e6));
+  return null;
+}
+
+// fstflags (preview1, `*_filestat_set_times`)
+export const FSTFLAGS_ATIM = 1 << 0;
+export const FSTFLAGS_ATIM_NOW = 1 << 1;
+export const FSTFLAGS_MTIM = 1 << 2;
+export const FSTFLAGS_MTIM_NOW = 1 << 3;
+
 // whence (preview1)
 export const WHENCE_SET = 0;
 export const WHENCE_CUR = 1;
@@ -171,6 +188,11 @@ export interface WasiStdio {
    * chunk at EOF, or a WASI errno. esbuild's `transform` (vite's TS/JSX path) feeds source here.
    */
   read(length: number): Uint8Array | number;
+  /**
+   * Block up to `ms` (`Infinity`: no limit) until a `read` would not: `'data'`, `'end'` at EOF,
+   * `'none'` once the time passed. Absent: `read` itself never waits (the text callbacks).
+   */
+  wait?(ms: number): 'data' | 'end' | 'none';
 }
 
 export interface WasiCtx {

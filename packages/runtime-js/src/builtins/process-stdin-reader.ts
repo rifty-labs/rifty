@@ -1,4 +1,4 @@
-import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import { Buffer, deferPool, deferTask, sleepSync, unpooledCopy } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
@@ -46,6 +46,8 @@ export interface NodeStdin extends EventEmitter {
 
 type StdinListener = (...args: unknown[]) => void;
 const MAX_PULL = 64 * 1024;
+/** `waitSync` asks the kernel pipe again this often: a wait with a limit has no wake-up. */
+const WAIT_STEP_MS = 5;
 const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
@@ -404,6 +406,27 @@ export function makeStdinReader(
       // A terminal's EOF answers this read only (Node: the next readSync(0) reads on).
       if (bytes.length === 0 && !isTTY) end();
       return bytes;
+    },
+    waitSync(ms) {
+      if (closed) throw badFd();
+      const until = performance.now() + ms;
+      for (;;) {
+        const next = pending[0];
+        if (next !== undefined) return next.length > 0 ? 'data' : 'end';
+        if (eofReceived || !input) return 'end';
+        // What is there moves into this process's buffer, as a stream's: `readSync` takes it.
+        const bytes = input.read(MAX_PULL, ms === Number.POSITIVE_INFINITY);
+        wanting = bytes === null;
+        if (bytes === null) {
+          const left = until - performance.now();
+          if (left <= 0) {
+            syncDemand();
+            return 'none';
+          }
+          sleepSync(Math.min(left, WAIT_STEP_MS));
+        } else if (bytes.length > 0 || isTTY) pending.push(bytes);
+        else end();
+      }
     },
     read(length, callback) {
       if (closed) {

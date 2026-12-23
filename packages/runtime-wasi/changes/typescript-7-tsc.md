@@ -1,0 +1,4 @@
+- `poll_oneoff`: clocks, stdin, stdout and stderr, as Node 24's `node:wasi` answers (parity `wasi/poll-oneoff*`); absolute timeouts and unknown fds per preview1, where Node hangs. Was `E_NOSYS`.
+- `path_filestat_set_times` and `fd_filestat_set_times` (parity `wasi/filestat-set-times`). Were `E_NOSYS`.
+- `WasiStdio.wait(ms)`, optional: block until a stdin `read` would answer.
+- `fd_filestat_get` on a file with a fractional millisecond time no longer throws `RangeError`.
