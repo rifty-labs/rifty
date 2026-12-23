@@ -1597,6 +1597,16 @@ it("npm's marks on a bundled package of a substitute do not break its lock", asy
     const { rifty: _own, ...npms } = JSON.parse(ours.lock as string);
     expect(npms).toEqual(lock);
   }
+  // npm refuses it too: `Missing: plain@1.0.0 from lock file`.
+  const edited = JSON.parse(files['package-lock.json'] as string);
+  edited.packages['node_modules/lightningcss-wasm/node_modules/napi-wasm'].dependencies = {
+    plain: '1.0.0',
+  };
+  for (const line of ['npm install', 'npm ci']) {
+    const ours = await rifty({ ...files, 'package-lock.json': JSON.stringify(edited) }, line);
+    expect(ours.ok).toBe(false);
+    expect(ours.output).toContain('EBROKENLOCK');
+  }
 });
 
 it('another version of a substitute asked for by name does not get the old bundled packages', async () => {

@@ -918,8 +918,12 @@ export function registryShadowEmbeddedSourcesFromLockfile(
           );
         }
         const installPath = `${acquisitionInstallPath}/node_modules/${name}`;
-        // npm adds its marks (`dev`, `optional`, `license`, …).
-        const child = plain(packages[installPath], `lockfile package ${installPath}`);
+        // npm's marks change nothing the recipe relies on; any other field would.
+        const { dev, optional, devOptional, peer, license, engines, funding, ...facts } = plain(
+          packages[installPath],
+          `lockfile package ${installPath}`,
+        );
+        const child = exact(facts, ['inBundle', 'version'], `lockfile package ${installPath}`);
         if (
           child.inBundle !== true ||
           typeof child.version !== 'string' ||
