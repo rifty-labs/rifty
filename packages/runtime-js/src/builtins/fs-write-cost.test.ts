@@ -20,7 +20,7 @@ function counted(): Tally {
   const tally: Tally = { into: 0, out: 0, calls: new Map() };
   const store = new MemoryFsSync();
   const size = (v: unknown): number => (v instanceof Uint8Array ? v.byteLength : 0);
-  // The store and each file it opens (ADR-FDX): the two halves of the seam.
+  // The store and each file it opens (ADR-0645): the two halves of the seam.
   const counting = <T extends object>(inner: T): T =>
     new Proxy(inner, {
       get(target, key) {

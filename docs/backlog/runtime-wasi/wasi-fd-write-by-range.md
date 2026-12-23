@@ -22,7 +22,7 @@ code, not run (`packages/runtime-wasi/src/syscalls/`):
   live cache. Once one fd grows the file (a new array) or another writer (node:fs, another fd) replaces it,
   the other fd's image is stale: its next write puts the old bytes back. Its reads are stale too.
 - Today's image is also what keeps an fd reading its file after an unlink; a later write recreates the path, or
-  overwrites the file put there. The store's open file (`FsSync.openFileSync`, ADR-FDX) is that file: the fork is closed.
+  overwrites the file put there. The store's open file (`FsSync.openFileSync`, ADR-0645) is that file: the fork is closed.
 
 ## Question
 

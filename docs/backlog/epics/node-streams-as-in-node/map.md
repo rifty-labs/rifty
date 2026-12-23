@@ -155,7 +155,7 @@ fs streams, split by side:
   (#516's review; 262 hangs and 200 false successes of 4085 lifecycle cells). Stands on 8c-i, 1, 2, 4, 4b, 7; not on 4c, P
   (Workbench costs) nor 5 (`writev`/`fsync` are bound for these streams alone until it lands). The isolate rows of 9r and 9w
   are its; the windows of §Regression risk close in the isolate with it. An fd whose file is replaced had lost it there, `ENOENT`;
-  since ADR-FDX it keeps it, on every host. Stands on PR #520 (four bugs of the shared `fs` its streams reach). The manager,
+  since ADR-0645 it keeps it, on every host. Stands on PR #520 (four bugs of the shared `fs` its streams reach). The manager,
   2026-12-05: it lands with 8c-i as one PR. → I4, I5, I7, I8 (isolate).
 
 The graph is derived from `results/ownership.txt` (`ownership.mjs`), not from this prose: a row with
@@ -518,7 +518,7 @@ Each outcome must still be honest, never a silent truncation. Durability after `
 - Web adapters — settled: Node's `internal/webstreams/adapters` verbatim over the host globals
   (ADR-0575 §5). 13 of the 14 parity cases using them equal Node in product shape; the 14th
   (`writable-admission`) fails on `'UTF8'` (unit 2).
-- A read through an fd after unlink/rewrite of the file — settled: Node's, by the store's open file (ADR-FDX).
+- A read through an fd after unlink/rewrite of the file — settled: Node's, by the store's open file (ADR-0645).
 
 ## Out of scope
 

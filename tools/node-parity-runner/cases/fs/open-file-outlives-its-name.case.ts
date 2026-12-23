@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * An fd and a `FileHandle` are the file, not its path (ADR-FDX): every call by descriptor after the file
+ * An fd and a `FileHandle` are the file, not its path (ADR-0645): every call by descriptor after the file
  * was moved, replaced, unlinked. Streams and the other hosts: `open-file.cjs` (`isolate-host` fixtures).
  */
 const c: ParityCase = {

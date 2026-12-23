@@ -1,5 +1,5 @@
 /**
- * Log rotation under an open `WriteStream`: it writes the file it opened (ADR-FDX), so the lines after the
+ * Log rotation under an open `WriteStream`: it writes the file it opened (ADR-0645), so the lines after the
  * rename go to the renamed file, those after the unlink to the unlinked one, and the file put at its path is
  * another. As Node: `fs.renameSync` + `fs.writeFileSync` + `fs.unlinkSync` under it give `'finish'`.
  */

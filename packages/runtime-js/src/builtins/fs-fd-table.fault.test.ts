@@ -1,4 +1,4 @@
-/** ADR-FDX, the realm's fd table: its limit, and whose fds a process's end closes. */
+/** ADR-0645, the realm's fd table: its limit, and whose fds a process's end closes. */
 import type { OpenFile } from '@riftydev/vfs';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';

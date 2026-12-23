@@ -3,7 +3,7 @@ import type { OpenFile } from '../fs-sync.ts';
 import { type DirNode, type FileNode, type MemoryStat, statOf } from '../memory-backend.ts';
 import { PERMISSION_BITS } from '../stat-metadata.ts';
 
-/** A node of a memory store, open (ADR-FDX): it keeps the node, so the file outlives its name. */
+/** A node of a memory store, open (ADR-0645): it keeps the node, so the file outlives its name. */
 export class OpenNode implements OpenFile {
   readonly ino: number;
 

@@ -1,5 +1,5 @@
 /**
- * ADR-FDX: `openFileSync` gives the file, not its path, in every store. The rows are what live Node's fd does
+ * ADR-0645: `openFileSync` gives the file, not its path, in every store. The rows are what live Node's fd does
  * (`packages/isolate-host/tests/fixtures/fs-streams/open-file.cjs` compares them with it, program by program).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

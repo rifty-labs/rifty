@@ -1,4 +1,4 @@
-/** The realm's fd table. An fd is the file it opened (ADR-FDX), an offset and its open mode. */
+/** The realm's fd table. An fd is the file it opened (ADR-0645), an offset and its open mode. */
 import type { OpenFile } from '@riftydev/vfs';
 import { VfsError } from '@riftydev/vfs/internal';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';

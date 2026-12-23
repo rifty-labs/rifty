@@ -1,5 +1,5 @@
 /**
- * ADR-FDX, a guest's open files at their owner: the table is the guest's attachment. A file with no name
+ * ADR-0645, a guest's open files at their owner: the table is the guest's attachment. A file with no name
  * lives while a guest holds it, and no longer: a close, an exit and a kill release it.
  */
 import type { SyncRpcCallerContext } from '@riftydev/kernel';

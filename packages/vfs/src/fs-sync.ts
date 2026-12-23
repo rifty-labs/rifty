@@ -22,7 +22,7 @@ import type { VfsDirent } from './types.ts';
  * links before the final name.
  */
 export interface FsSync {
-  /** `open(2)` of an entry that exists, a directory too: the file itself (ADR-FDX). Follows. @throws `ENOENT`. */
+  /** `open(2)` of an entry that exists, a directory too: the file itself (ADR-0645). Follows. @throws `ENOENT`. */
   openFileSync(path: string): OpenFile;
   existsSync(path: string): boolean;
   readFileBytesSync(path: string): Uint8Array;
@@ -128,7 +128,7 @@ export interface FsSync {
 }
 
 /**
- * An open file (ADR-FDX): the file, not its path. It stays that file through a rename, a rewrite, an
+ * An open file (ADR-0645): the file, not its path. It stays that file through a rename, a rewrite, an
  * unlink and another file at its path; with no name left it lives until the last close.
  */
 export interface OpenFile {

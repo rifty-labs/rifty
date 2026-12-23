@@ -45,7 +45,7 @@ export const FS_METHODS = {
   fd: 'fs.fd',
 } as const;
 
-/** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-FDX). */
+/** `fs.open`: `closed` = the caller's handles closed since its last open (ADR-0645). */
 export interface FsOpenRequest {
   readonly path: string;
   readonly closed: readonly number[];

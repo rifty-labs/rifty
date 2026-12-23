@@ -5,7 +5,7 @@ import type { IndexEntry } from '../opfs-preload.ts';
 import { OpenNode } from './node.ts';
 
 /**
- * The existing entry at `at`, open (ADR-FDX). While it has a name every call is the store's at
+ * The existing entry at `at`, open (ADR-0645). While it has a name every call is the store's at
  * {@link IndexEntry.path}, write-through included; unlinked, it is a node in memory alone.
  */
 export function openEntry(

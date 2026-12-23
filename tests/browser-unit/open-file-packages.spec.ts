@@ -7,7 +7,7 @@ import type * as SealedFixture from './fixtures/sealed-playground-workbench.ts';
 const fixtureFile = (name: string) =>
   readFileSync(new URL(`./fixtures/open-file-packages/${name}`, import.meta.url), 'utf8');
 
-// ADR-FDX: `node.txt` is live Node v24.16.0's stdout of `main.mjs` over the same lock.
+// ADR-0645: `node.txt` is live Node v24.16.0's stdout of `main.mjs` over the same lock.
 test('write-file-atomic, lowdb, pino and winston rotate files under open descriptors as in Node', async ({
   page,
 }) => {

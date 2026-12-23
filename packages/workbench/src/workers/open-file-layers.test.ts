@@ -1,5 +1,5 @@
 /**
- * ADR-FDX through the owner's wrappers: a change by an open file meets the policy, the journal and the
+ * ADR-0645 through the owner's wrappers: a change by an open file meets the policy, the journal and the
  * namespace of the path the file has at that moment; a file with no name left has none of them.
  */
 import type { FsSync } from '@riftydev/vfs';

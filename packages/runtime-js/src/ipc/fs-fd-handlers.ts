@@ -1,5 +1,5 @@
 /**
- * Owner side of a remote realm's open files (ADR-FDX): `fs.open` puts the store's {@link OpenFile} in
+ * Owner side of a remote realm's open files (ADR-0645): `fs.open` puts the store's {@link OpenFile} in
  * the caller's table, the `fs.fd*` calls use it by id. The table is the caller's attachment: an exit, a
  * kill or a terminate closes what it left open, as a kernel does.
  */

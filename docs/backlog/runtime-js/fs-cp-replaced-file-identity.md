@@ -30,7 +30,7 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
 | a failed copy | has unlinked the destination | leaves the old file |
 
-Since ADR-FDX an fd is the file, so every row here has one cause left: rifty's `cp` writes into the old file instead of
+Since ADR-0645 an fd is the file, so every row here has one cause left: rifty's `cp` writes into the old file instead of
 making a new one. Kill condition: `cp` gives the destination a new identity on every store; the mark
 (`replacingFile`) and these pins then go.
 
@@ -48,7 +48,7 @@ A spiked direction, run green over every store and dropped from that unit (a sto
   no removal event), `InstallClaimFs`. Forwarders that pass the options on as they are:
   `LayeredFsSync`, `NoCoiProjectFs`, `ProjectTerminalFsSync`. An implementation that ignores `replace`
   is silently in place: it needs one shared suite.
-- Fds then keep the old file by themselves (ADR-FDX), another process's too.
+- Fds then keep the old file by themselves (ADR-0645), another process's too.
 - Fault rows: a tree stopped midway, the owner failing before and after it applied, OPFS write-through
   quota (`persist report`), a claim in the source and in the target.
 
