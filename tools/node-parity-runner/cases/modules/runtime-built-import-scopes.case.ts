@@ -20,6 +20,7 @@ const FORMS: Readonly<Record<string, string>> = {
   'module: Function in a default beside a body Function': `((p = new Function("return import('./x.mjs')")()) => { const Function = null; return p; })()`,
   'module: Function in a switch head beside a case Function': `(() => { let v; switch (v = new Function("return import('./x.mjs')")()) { case 1: let Function = 0; } return v; })()`,
   'module: eval of unread text beside Function': `((text) => { eval(text); return new Function("return import('./x.mjs')")(); })('1')`,
+  'module: eval text with a hashbang': String.raw`eval("#!x\nimport('./x.mjs')")`,
   'module: eval text naming Function': `eval("Function; import('./x.mjs')")`,
   'module: eval text with nested eval': `eval("eval('1'); import('./x.mjs')")`,
   'module: shadowed Function': `((Function) => Function('import(1)'))((text) => ({ default: text }))`,

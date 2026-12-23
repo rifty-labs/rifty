@@ -24,12 +24,9 @@ rifty: `runCode` from `packages/isolate-host/dist` (built 2026-11-23 00:26,
 after HEAD eccbe3a9d). A `.mjs` with top-level `new.target` is a SyntaxError
 in Node (`new.target expression is not allowed here`): ESM is not affected.
 
-Cause (read): two acorn passes over the CJS source, both `sourceType:
-'script'` at top level — `rewriteDynamicImports` (gated by `/\bimport\b/`) and
-`rewriteCjsFunctionConstructorReferences` (gated by
-`functionRoutingAnalysisToken`: `Function`, `constructor`, `globalThis`,
-`global`, `Object`, `Reflect`, `__defineGetter__`/`__defineSetter__`, `eval`,
-`with`); acorn raises on `new.target` outside a function, Node's
+Cause (read): the acorn pass over the CJS source, `sourceType: 'script'` at
+top level — `rewriteCjsSource`, gated by `routingToken` (`Function`, `import`,
+`eval`); acorn raises on `new.target` outside a function, Node's
 `compileFunction` body accepts it. The gate makes the load depend on a word
 in a comment. Whatever the parse catch consults first (at eccbe3a9d
 `cjsSyntaxError`, a V8 function-body compile that accepts `new.target`), the
