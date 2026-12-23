@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Ask eddy what closure a request resolves to WITHOUT downloading the bundle:
  * a plain POST resolve (no wire-protocol change) whose body is read only up

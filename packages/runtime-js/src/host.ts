@@ -56,6 +56,8 @@ export interface RuntimeOptions {
    * boot/preload (ADR-0383). Absent preserves worker env/global/default selection.
    */
   readonly vmEngine?: VmEngineName;
+  /** The guest sees min(host logical cores, this); default 4 (ADR-0629). Not for the toolchain. */
+  readonly maxCpus?: number;
 }
 
 export type ToolchainRuntimeOptions = RuntimeOptions &
@@ -178,6 +180,9 @@ function createRuntimeController(
   toolchainMode: boolean,
 ): RuntimeController | ToolchainRuntimeController {
   const startup = captureRuntimeStartupOptions(opts);
+  // Its realms report 1 CPU (no-COI decision I7); a cap there would be ignored.
+  if (toolchainMode && startup.maxCpus !== undefined)
+    throw new TypeError('maxCpus does not apply to the no-COI toolchain: its realms report 1 CPU');
   const startupTimeoutMs = startup.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
   const handlers = new Set<(event: RuntimeEvent) => void>();
   let worker: Worker | null = null;

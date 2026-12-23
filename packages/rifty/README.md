@@ -615,6 +615,12 @@ self-report; it visibly reloads the supplied iframe and reports whether a
 public write lacked its flush acknowledgement. Threaded WASM still throws by
 named feature.
 
+Generic mode takes `maxCpus`: guest programs see `min(host logical cores, maxCpus)` CPUs
+(`os.availableParallelism()`, `os.cpus().length`, `navigator.hardwareConcurrency`), default 4.
+It caps, never inflates; any positive integer, anything else rejects before any effect.
+Toolchain mode refuses it: its realms report 1 CPU (no `worker_threads` there), and a project
+command's `navigator.hardwareConcurrency` stays the browser's. See ADR-0629.
+
 `createSandbox` degrades gracefully: OPFS init failure falls back to in-memory
 storage (`sandbox.vfs.reason`), and service-worker registration failure only
 disables the preview path (`sandbox.swError`) — the REPL keeps working. Pass

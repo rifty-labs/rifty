@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import satisfies from 'semver/functions/satisfies.js';

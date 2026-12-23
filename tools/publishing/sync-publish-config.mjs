@@ -68,7 +68,12 @@ const SPEC = {
     dropExports: ['./streams/node'],
     // Node's lib/zlib.js on a core, for the zlib group only: no entry the core's importers load
     // holds it, so it never shares their files (ADR-0616).
-    addExports: { './internal/zlib': './src/streams/zlib.ts' },
+    addExports: {
+      './internal/zlib': './src/streams/zlib.ts',
+      // The root less its stream stack: the no-COI owner's start graph, apart from the stream core,
+      // which comes with what runs a program (ADR-0620).
+      './internal/primitives': './src/primitives.ts',
+    },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],

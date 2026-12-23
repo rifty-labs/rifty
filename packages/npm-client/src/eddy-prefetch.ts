@@ -1,4 +1,4 @@
-import { createHostResponse, fetchHost } from '@riftydev/io';
+import { createHostResponse, fetchHost } from '@riftydev/io/internal/primitives';
 /**
  * Out-of-band eddy bundle prefetch: start the (GET-by-hash or POST) bundle
  * fetch BEFORE `install()` runs — e.g. at playground owner boot — so the

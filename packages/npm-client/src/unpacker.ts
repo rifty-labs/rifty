@@ -17,7 +17,11 @@
  *
  * Anything else maps to `'other'` and is filtered out of the file map.
  */
-import { NotImplementedError, createHostResponse, decompressHost } from '@riftydev/io';
+import {
+  NotImplementedError,
+  createHostResponse,
+  decompressHost,
+} from '@riftydev/io/internal/primitives';
 import { type FetchHost, drainBodyBounded } from './bounded-fetch.ts';
 
 interface TarEntry {
