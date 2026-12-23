@@ -53,7 +53,7 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       .filter((r) => !r.identical && JSON.stringify(r.rifty) !== JSON.stringify(r.node))
       .map((r) => `${r.name}: rifty ${JSON.stringify(r.rifty)}, Node ${JSON.stringify(r.node)}`);
     expect(off).toEqual([]);
-    expect(probe.rows.length).toBe(87);
+    expect(probe.rows.length).toBe(88);
     // Values Node keeps as the intrinsic itself are the same object here (one realm).
     expect(probe.rows.filter((r) => r.identical).length).toBe(49);
   });

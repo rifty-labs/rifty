@@ -1,7 +1,6 @@
 /**
- * Node process lifecycle (ADR-0445): uncaught errors/unhandled rejections reach the realm's active
- * `NodeProcess` listeners before any terminal path (Node v24); `exit()` keeps `_exiting`, one
- * `'exit'` emission. Callers in another bundle reach the state via the `Symbol.for` slot.
+ * Node process lifecycle (ADR-0445): uncaught errors/rejections reach the active `NodeProcess`'s listeners
+ * before any terminal path; one `'exit'` emission. Another bundle reaches the state by the `Symbol.for` slot.
  */
 import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { notePromise } from '@riftydev/io/internal';
