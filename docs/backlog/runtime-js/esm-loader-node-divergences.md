@@ -37,13 +37,13 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
-- `.name` of an anonymous `export default` class or function is `__default`, of an arrow `''`; Node
+- `.name` of an anonymous `export default` class or function is `__default`, of an arrow or a class in parentheses `''`; Node
   `default` (PR #1044 review, 2026-12-23).
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- an import between a statement with no semicolon and a line starting with `[` or `(` (PR #1044
-  review, 2026-12-23): `const a = 1⏎import {n} from "./dep.mjs";⏎[1].map(f)`, or the `;` before
+- an import between a statement with no semicolon and a line that can continue it (`[`, `(`, a
+  template, `/`, `+`; silent where the joined text is valid) (PR #1044 review, 2026-12-23): `const a = 1⏎import {n} from "./dep.mjs";⏎[1].map(f)`, or the `;` before
   `[1]` → `TypeError: Cannot read properties of undefined (reading 'map')`. The declaration, its
   `;` included, is replaced by nothing (`esm-declaration-plan.ts` `handleImportDeclaration`), so
   its two neighbours join.
