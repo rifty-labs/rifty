@@ -47,6 +47,7 @@ export function coreCommandNames(): string[] {
 
 export function builtinCommands(
   setCwd: Parameters<typeof cd>[0],
+  home: Parameters<typeof cd>[1],
   bash: boolean,
   resolveCommand: Parameters<typeof which>[0],
   listJobs: () => readonly ShellJobListItem[],
@@ -54,7 +55,7 @@ export function builtinCommands(
 ): Record<string, ShellCommand> {
   return {
     pwd,
-    cd: cd(setCwd, bash),
+    cd: cd(setCwd, home, bash),
     echo,
     ls,
     cat,

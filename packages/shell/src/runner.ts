@@ -42,8 +42,8 @@ export interface Call {
   readonly args: readonly string[];
   readonly state: State;
   readonly fds: Fds;
-  /** The command's own assignments. */
-  readonly assigned: ReadonlyMap<string, string>;
+  /** The command's own assignments: a builtin's go with it, but those `export` takes out. */
+  readonly assigned: Map<string, string>;
   /** The shell's exported variables and `assigned`. */
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
@@ -409,11 +409,11 @@ export class Runner {
       if (split)
         for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
       else fields.push(this.expansion.join(word, pieces, state, true));
-      // dash decides on the first field but `command`, however the words before it expanded.
-      declaration = (this.bash ? fields[0] : fields.find((f) => f !== 'command')) === 'export';
+      // bash decides on the word as written, dash on the first field but `command`.
+      declaration = (this.bash ? words[0]!.raw : fields.find((f) => f !== 'command')) === 'export';
     }
     const [name, ...args] = fields;
-    // Each assignment sees the ones before it; a command's stay with it.
+    // Each assignment sees the ones before it, a program in it too; a command's stay with it.
     const names = new Set<string>();
     const scope = name === undefined ? state : state.clone();
     if (scope !== state) {
@@ -426,6 +426,7 @@ export class Runner {
       const pieces = read instanceof Promise ? await read : read;
       const value = this.expansion.join(word, pieces, scope, true);
       names.add(key!);
+      if (scope !== state) scope.exported.add(key!);
       const before = append ? (scope.vars.get(key!) ?? '') : '';
       scope.assign(key!, before + value.slice(value.indexOf('=') + 1));
     }
@@ -450,10 +451,9 @@ export class Runner {
       const report = (message: string): void => this.report(on, at, message);
       return { name: name!, args, state, fds: on, assigned, env, search, report };
     };
-    // Behind a host guard; under `set -u` the text can end the line, the file opened.
     const input =
-      name !== undefined && this.host.guard && !state.nounset
-        ? loneOutput(command.redirects, name, args)
+      name !== undefined && this.host.guard
+        ? loneOutput(command.redirects, name, args, state.nounset)
         : undefined;
     const whole = input && (await this.whole(input, state, callOn, at));
     let redirected: Fds;
