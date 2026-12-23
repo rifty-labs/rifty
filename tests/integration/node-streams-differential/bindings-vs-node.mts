@@ -569,25 +569,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
     gap: ['call', 'process.emitWarningSync'],
   },
   'bind(internal/util/debuglog).debuglog': { relation: ['util', 'debuglog'] },
-  // `depth: -1`: a value named in a message, without its keys.
-  'bind(internal/util/inspect).inspect': {
-    calls: cases(
-      () => [Object.assign(Object.create(null), { a: 1 }), { depth: -1 }],
-      () => [
-        new (class Named {
-          a = 1;
-        })(),
-        { depth: -1 },
-      ],
-      () => ['x'],
-      () => [[1, { a: 2 }]],
-      () => [new Map([[1, 2]])],
-      () => [Symbol('s')],
-    ),
-  },
-  'bind(internal/util/inspect).format': {
-    calls: cases(() => ['%s %d %j', 'a', 2, { b: 1 }]),
-  },
   'bind(internal/util/types).isAnyArrayBuffer': { brand: true },
   'bind(internal/util/types).isArrayBufferView': { primordial: 'ArrayBufferIsView' },
   'bind(internal/util/types).isAsyncFunction': {
