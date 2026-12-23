@@ -1,0 +1,1 @@
+- `WorkerSpawnSpec.relayed` / `KernelProcessSpec.relayed`: whether the new Worker's sync requests are served by a realm other than a sync-request root (`markSyncRequestRoot`, internal), stamped where its ring is attached (ADR-0631).

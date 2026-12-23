@@ -18,7 +18,7 @@ import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
-import { markWorkerSpawned } from './shared-globals.ts';
+import { isSyncRequestRoot, markWorkerSpawned } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -439,6 +439,8 @@ export function spawnWithWorkerInput(
       ppid,
       serve: spec.serve,
       directGuestChild: identity.directGuestChild,
+      // The ring attaches below to this realm's dispatcher: only a marked root answers it itself.
+      relayed: !isSyncRequestRoot(),
     };
 
     markWorkerSpawned();

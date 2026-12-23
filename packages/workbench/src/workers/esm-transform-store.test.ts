@@ -78,7 +78,7 @@ function at(root: string, files: Record<string, string>): Record<string, string>
 function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
   const dispatcher = new SyncRpcDispatcher();
   // `served`: records the children's clients handed their loaders.
-  const counts = { hits: 0, misses: 0, admits: 0, served: 0, keys: [] as string[] };
+  const counts = { hits: 0, misses: 0, admits: 0, served: 0, sent: 0, keys: [] as string[] };
   const counted: OwnerEsmTransformStore = {
     admit(key, record) {
       counts.admits++;
@@ -110,6 +110,7 @@ function owner(store: OwnerEsmTransformStore = createOwnerEsmTransformStore()) {
       try {
         const reply = await run({ ...data, sab });
         counts.served += reply.served;
+        counts.sent += reply.sent;
         return reply.outcomes;
       } finally {
         dispatcher.detach(ring);
@@ -209,6 +210,16 @@ describe('ESM transform store (ADR-0631)', () => {
     await o.child(data);
     expect(await o.child(data)).toEqual(await child(data));
     expect(o.counts).toMatchObject({ admits: 1, hits: 1 });
+  }, 60_000);
+
+  it('a parent that serves no store (a guest realm that marked itself a root): the first ask fails, the client turns off, the rest loads as main', async () => {
+    // Two modules above the floor: without the turn-off the second would ask too.
+    const data = { files: at(P, program()), entries: [`${P}/m.mjs`, `${P}/throws.mjs`] };
+    const main = await child(data);
+    const o = owner();
+    o.close(); // its dispatcher now has no store method, as a guest realm's never has
+    expect(await o.child(data)).toEqual(main);
+    expect(o.counts).toMatchObject({ sent: 1, served: 0, admits: 0, hits: 0, misses: 0 });
   }, 60_000);
 
   it('no store (never installed, or the project closed) runs as main; reopen starts empty', async () => {
@@ -367,6 +378,50 @@ describe('ESM transform store client keys (ADR-0631)', () => {
     expect(client.get(`${P}/a.mjs`, `${'x'.repeat(70_000)}\uFFFD`, true)).toBeUndefined();
     expect(client.get(`${P}/a.mjs`, lone, true)).toBeUndefined();
     expect(o.counts).toMatchObject({ hits: 0, misses: 1, admits: 0 });
+  }, 60_000);
+
+  it('turns off for good after a transport failure: no further request, cold or warm', async () => {
+    const { source, record } = await filled();
+    const failing = {
+      'get throws': [
+        () => {
+          throw new Error('no handler');
+        },
+        () => null,
+      ],
+      'get answers no bytes': [() => null, () => null],
+      'put throws': [
+        () => new Uint8Array(0),
+        () => {
+          throw new Error('closed');
+        },
+      ],
+    } as const;
+    const sent: Record<string, string[]> = {};
+    for (const [name, [get, put]] of Object.entries(failing)) {
+      const methods: string[] = [];
+      const client = createEsmTransformStoreClient({
+        call: (method) => {
+          methods.push(method);
+          return get();
+        },
+        callBinary: (method) => {
+          methods.push(method);
+          return put();
+        },
+        admits: () => true,
+      });
+      for (let round = 0; round < 2; round++) {
+        expect(client.get(`${P}/m.mjs`, source, true)).toBeUndefined();
+        client.put(`${P}/m.mjs`, source, true, record);
+      }
+      sent[name] = methods;
+    }
+    expect(sent).toEqual({
+      'get throws': ['esmStore.get'],
+      'get answers no bytes': ['esmStore.get'],
+      'put throws': ['esmStore.get', 'esmStore.put'],
+    });
   }, 60_000);
 
   it('the top-level-await marking (shared realm or not) is part of the key', async () => {

@@ -28,6 +28,8 @@ export type EntryOutcome =
 export interface ChildReply {
   readonly outcomes: readonly EntryOutcome[];
   readonly served: number;
+  /** Store requests that reached the transport (sent, answered or not). */
+  readonly sent: number;
 }
 
 const data = workerData as StoreChildData;
@@ -42,11 +44,18 @@ for (const path of Object.keys(data.files)) vfs.lutimesSync(path, 1e12, 1e12);
 const layout = createGuestLayout(data.publicRoot ?? '/home/project', '/owner/project', true);
 let esmTransformStore: ReturnType<typeof createEsmTransformStoreClient> | undefined;
 let served = 0;
+let sent = 0;
 if (data.sab !== undefined) {
   const client = new SyncRpcClient(SabRing.attach(data.sab));
   esmTransformStore = createEsmTransformStoreClient({
-    call: (method, payload) => client.call(method, payload),
-    callBinary: (method, payload) => client.callBinary(method, payload),
+    call: (method, payload) => {
+      sent++;
+      return client.call(method, payload);
+    },
+    callBinary: (method, payload) => {
+      sent++;
+      return client.callBinary(method, payload);
+    },
     admits: (id) => guestCanWrite(layout, id),
     ...(data.codeId === undefined ? {} : { codeId: data.codeId }),
   });
@@ -104,4 +113,4 @@ for (const entry of data.entries) {
     });
   }
 }
-parentPort?.postMessage({ outcomes, served } satisfies ChildReply);
+parentPort?.postMessage({ outcomes, served, sent } satisfies ChildReply);

@@ -1,20 +1,14 @@
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
-import { ESM_STORE_GET, ESM_STORE_PUT, FS_METHODS } from '@riftydev/runtime-js/internal';
+import { FS_METHODS } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { sqliteControl } from './sqlite-owner.ts';
 
-// Upstream file relays: the child holding the lock may do any file work, or load a module that asks
-// the ESM transform store, before it commits. No spawn, guest callbacks or SQLite execution in this
-// realm while SQLite's busy handler is on stack.
-const relays = new Set<string>([
-  'sqlite.file',
-  ...Object.values(FS_METHODS),
-  ESM_STORE_GET,
-  ESM_STORE_PUT,
-]);
+// Upstream file relays: the child holding the lock may do any file work before it commits. No
+// spawn, guest callbacks or SQLite execution in this realm while SQLite's busy handler is on stack.
+const relays = new Set<string>(['sqlite.file', ...Object.values(FS_METHODS)]);
 
 export function installSqliteFiles(
   call: KernelSyncApi['call'],

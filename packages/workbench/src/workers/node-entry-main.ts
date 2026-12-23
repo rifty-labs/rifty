@@ -31,7 +31,12 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
+import {
+  getKernelDispatcher,
+  globalProcessManager,
+  readKernelProcessSpec,
+  readKernelSyncApi,
+} from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -64,7 +69,7 @@ import {
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
-import { installGuestEsmTransformStore } from './guest-esm-transform-store.ts';
+import { guestEsmTransformStore } from './guest-esm-transform-store.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runShProcess } from './node-entry-sh.ts';
@@ -139,16 +144,12 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
-    esmTransformStore = installGuestEsmTransformStore(
-      getKernelDispatcher(),
-      syncApi.call,
-      syncApi.callBinary,
-      {
-        ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
-        ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
-        originalNpm: !!nodeWorkerRuntimeConfig.npmImageUrl,
-      },
-    );
+    esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
+      relayed: readKernelProcessSpec()?.relayed,
+      ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
+      ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
+      originalNpm: !!nodeWorkerRuntimeConfig.npmImageUrl,
+    });
     installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
     installSqliteFiles(
       sqliteCall(syncApi),
