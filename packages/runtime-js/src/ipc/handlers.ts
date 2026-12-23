@@ -90,7 +90,7 @@ export function runtimeJsExecSyncHandler(
   return async (rawPayload, caller) => {
     const payload = coerceExecSyncPayload(rawPayload);
     const tokens = payload.cmd.split(/\s+/).filter(Boolean);
-    if (tokens[0] !== 'node' || tokens.length < 2) {
+    if (tokens[0] !== 'node' || tokens.length < 2 || tokens[1] === '-') {
       throw Object.assign(new Error(`execSync only supports 'node <script>': got ${payload.cmd}`), {
         code: 'EUNSUPPORTED',
       });

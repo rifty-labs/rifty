@@ -80,3 +80,12 @@ export function memoryAllocationFailed(): RangeError {
   error.code = 'ERR_MEMORY_ALLOCATION_FAILED';
   return error;
 }
+
+/** Node's `ERR_BUFFER_OUT_OF_BOUNDS` for a named argument. */
+export function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
+  const error = new RangeErrorCtor(`"${name}" is outside of buffer bounds`) as RangeError & {
+    code: string;
+  };
+  error.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
+  return error;
+}

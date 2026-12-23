@@ -1,0 +1,28 @@
+/** The loaded `node-crypto.wasm`, apart from its loader: `util` asks it and the loader takes `util`. */
+
+type Fn = (...args: never[]) => unknown;
+/** What the asset exports: Node's functions and classes by their `node:crypto` name. */
+export interface NodeCrypto {
+  readonly KeyObject: Fn;
+  readonly Sign: Fn;
+  readonly Verify: Fn;
+  readonly createPrivateKey: Fn;
+  readonly createPublicKey: Fn;
+  readonly createSecretKey: Fn;
+  readonly createSign: Fn;
+  readonly createVerify: Fn;
+  readonly sign: Fn;
+  readonly verify: Fn;
+  readonly isKeyObject: (value: unknown) => boolean;
+  /** Node's `createHmac` key check: a secret `KeyObject`'s bytes, any other type its error. */
+  readonly secretKeyBytes: (key: unknown) => Uint8Array;
+}
+
+let loaded: NodeCrypto | undefined;
+/** The loaded asset, or `undefined` while no call has needed it: then no `KeyObject` exists. */
+export const loadedNodeCrypto = (): NodeCrypto | undefined => loaded;
+export const setLoadedNodeCrypto = (asset: NodeCrypto): void => {
+  loaded = asset;
+};
+/** Node's `isKeyObject`. */
+export const isKeyObject = (value: unknown): boolean => loaded?.isKeyObject(value) === true;

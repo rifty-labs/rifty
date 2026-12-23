@@ -694,9 +694,9 @@ function formatNodeEvalRejectedReason(reason: unknown, options: InspectOptions):
   if (!(reason instanceof Error)) return inspect(reason, options);
   const stack = reason.stack ?? `${reason.name}: ${reason.message}`;
   const title = stack.split('\n', 1)[0] ?? `${reason.name}: ${reason.message}`;
-  const frame = /(?:^|\n)\s+at (?:eval \()?\[eval\]:(\d+):(\d+)\)?(?:\n|$)/u.exec(stack);
+  const frame = /(?:^|\n)\s+at (?:eval \()?(\[(?:eval|stdin)\]:\d+:\d+)\)?(?:\n|$)/u.exec(stack);
   if (frame === null) return inspect(reason, options);
-  return `${title}\n    at [eval]:${frame[1]}:${frame[2]}`;
+  return `${title}\n    at ${frame[1]}`;
 }
 
 /**

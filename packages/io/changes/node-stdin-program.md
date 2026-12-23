@@ -1,0 +1,1 @@
+- `inspect` of a rejected promise trims frames of a `[stdin]` program as it does `[eval]`.
