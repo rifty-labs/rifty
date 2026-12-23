@@ -1,6 +1,6 @@
 /** Both places a lock keeps a recipe's entries in: `packages`, and `rifty.packages` (ADR-0639). */
 import { expect, it } from 'vitest';
-import { lockTree, untraceLockfile } from '../tools/untrace-lockfile.ts';
+import { lockTree, untraceLockfile } from '../../shadow-registry/tools/untrace-lockfile.ts';
 
 const at = 'node_modules/esbuild';
 const npms = { version: '0.28.0', resolved: 'https://r.test/esbuild.tgz', integrity: 'sha512-a' };
