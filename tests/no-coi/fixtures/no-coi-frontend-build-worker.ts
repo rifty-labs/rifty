@@ -20,7 +20,8 @@ declare const self: DedicatedWorkerGlobalScope;
 // Before any import, so the realm's Resource Timing buffer holds every request it makes: the dev
 // server serves one module per source file, past the default 250 entries.
 performance.setResourceTimingBufferSize(1_000_000);
-// Fetched beside the module that lists it: no request waits for another.
+// Fetched beside the module that lists it: no request waits for another. io's root, as the program and
+// child modules import it: the absences come with what runs a program, never in the start graph.
 const zlib =
   new URL(self.location.href).searchParams.get('zlib') === 'none'
     ? async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent

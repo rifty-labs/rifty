@@ -9,6 +9,11 @@ import {
 // `/npm-registry` for this lane (ADR-0586): tests install from committed locks.
 registryLaneEnv('lock', { tier: 'coi' });
 
+// Chromium crashes when the trace recorder reads a stopped SW's body (crbug 573662744).
+// Keep native SWs and page/DOM tracing; omit only SW network instrumentation.
+// TODO(backlog: toolchain-build/restore-service-worker-network-traces)
+process.env.PLAYWRIGHT_DISABLE_SERVICE_WORKER_NETWORK = '1';
+
 // Overridable so parallel checkouts (git worktrees) can run e2e side by side
 // without fighting over the strict default port; `pnpm dev` honours the same
 // env (see apps/playground/vite.config.ts).

@@ -1,1 +1,0 @@
-- No-COI `install` and `runBin` no longer fetch the shell and git; the first command that needs them does.

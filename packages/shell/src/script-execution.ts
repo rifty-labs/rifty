@@ -3,7 +3,7 @@
  * (script-commands.ts) judges its expanded words before its effect. No child:
  * a top-level `exec` ends the walk with a handoff to the caller (same process).
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { VfsError, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';

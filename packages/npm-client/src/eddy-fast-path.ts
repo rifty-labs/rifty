@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 /**
  * ADR-0182 opt-in eddy fast path (extracted from installer.ts, move-only):
@@ -592,7 +592,7 @@ function analyzeLockfileRequest(
       return;
     }
     const registryName = hit.entry.name ?? installName;
-    assertShimSupported(registryName, hit.entry.version);
+    assertShimSupported({ ...hit.entry, name: registryName });
     if (reachablePaths.has(hit.installPath)) return;
     reachablePaths.add(hit.installPath);
     const childContext: ResolveContext = {

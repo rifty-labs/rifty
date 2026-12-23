@@ -61,7 +61,7 @@ function spawnBrowserOwner(input: WorkbenchOwnerStartInput): WorkerProcessHandle
     'workbench-owner',
     workbenchOwnerSpawnSpec(input),
     1,
-    { cwd: '/' },
+    { cwd: '/', hostOwned: true },
   );
   if (handle.kind !== 'worker') {
     throw new NotImplementedError('workbench.owner.worker', `spawnWorker returned ${handle.kind}`);

@@ -1,1 +1,0 @@
-- COI `execSync('node <script>')` delivers string or binary input to a private stdin pipe and ends it. A child reading without input now gets EOF. Inherited stdin remains unsupported.

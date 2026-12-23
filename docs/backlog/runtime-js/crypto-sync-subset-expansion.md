@@ -1,55 +1,48 @@
 ---
 area: runtime-js
 status: draft
-title: node:crypto beyond the sync-hash subset (ciphers/KDF/sign)
+title: node:crypto's rest (ECDH and DH, publicEncrypt, OpenSSL's hash names, the isolate host)
 created: 2026-06-11
-why: crypto is a deliberate sync subset (sha1/sha256/md5/sha384/sha512 + HMAC + random); auth/JWT/cookie-signing libs need pbkdf2/scrypt/createCipheriv/sign — recorded so the deliberate limit is auditable, with the real cost (SubtleCrypto is async-only) noted
-user_story: As a dev running a JWT/auth/session lib in rifty, I want `crypto.pbkdf2`/`scrypt`/`createCipheriv`/`sign` (AES-GCM); currently `node:crypto` is a sync subset (sha1/sha256/md5/sha384/sha512 + HMAC + random) and the rest is absent or loud.
-sources: [docs/research/open-webcontainers-alternative-2026-06.md, ADR-0010]
-code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/builtins/crypto-sha512.ts]
+why: hashes, HMAC, random, keys, signatures, password hashing, ciphers and key generation are there (ADR-0630); key agreement and RSA encryption are not
+user_story: As a dev running a backend in rifty, I want `crypto.createECDH`/`publicEncrypt`; the rest of `node:crypto` is absent or loud.
+sources: [docs/research/open-webcontainers-alternative-2026-06.md, ADR-0010, ADR-0630]
+code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/builtins/crypto-keys.ts, packages/runtime-js/src/node-crypto/host.ts]
 ---
 
 ## Context
 
-`crypto.ts` implements a documented sync subset — pure-JS sha1/sha256/md5/sha384/sha512 + HMAC +
-`getRandomValues`-backed random — because SubtleCrypto is async-only and Vite (the primary consumer)
-needs synchronous hashing. Expanding is NOT a thin SubtleCrypto mapping — the SYNC primitives real
-code calls can't be backed by async SubtleCrypto on the calling worker, so it realistically needs
-pure-JS implementations (as done for the hashes), with correctness/timing risk. Parked: record the
-deferral + its gate; don't build speculatively. Rows: `docs/public/compat/crypto.md`.
-
-Closed 2026-12-07: sha512/sha384 (`crypto-sha512.ts`) under the plain name, and
-the shared Hash/Hmac surface (`copy()`, any view, every Buffer encoding, Node's errors) — parity
-`cases/crypto/sha512-*`; consumer exceljs 4.4.0 `worksheet.protect` (observed 2026-11-24 in the
-isolate-host sandbox: `Hash algorithm 'sha512' not supported!`) writes Node's protection
-(`library-exceljs.test.ts`).
+Delivered: sha1/sha256/md5 (JS), sha512/sha384 (a wasm block function, PR #1005), HMAC, random
+(`crypto*.ts`); keys, signatures, password hashing,
+ciphers, key generation and `timingSafeEqual` as Node's own C++ and JS over OpenSSL, in
+`node-crypto.wasm` (ADR-0630, browser hosts). Rows: `docs/public/compat/crypto.md`.
 
 What remains:
 
-- Absent (`typeof` `undefined`, a call `TypeError: … is not a function`, not loud): pbkdf2/scrypt/hkdf,
-  `createCipheriv`/`Decipheriv`, sign/verify, `generateKeyPair`, `createSecretKey`/`KeyObject`, DH/ECDH
-  (note below).
+- Absent (`typeof` `undefined`, a call `TypeError: … is not a function`, not loud: ADR-0623). Their C++
+  is in `node-crypto.wasm` already; each needs Node's `lib/internal/crypto` file in the generated set
+  (`tools/publishing/generate-node-crypto.mjs`), a wrapper in `crypto-ciphers.ts` and its rows. In order:
+  1. `createECDH`, `ECDH`, `getCurves`, `createDiffieHellman(Group)`, `getDiffieHellman`,
+     `DiffieHellman`, `diffieHellman`, `publicEncrypt`/`privateDecrypt`/`privateEncrypt`/`publicDecrypt`;
+  2. the isolate host: it has no file or network for the asset.
+  No C++ for: `X509Certificate`, `Certificate`, argon2, `encapsulate`/`decapsulate`, primes,
+  `secureHeapUsed`, `setEngine`.
 - Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
-  md5-sha1; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`, `RSA-SHA256`, OIDs, …;
-  Node resolves them);
-  `createHmac` over a `CryptoKey`; `crypto.hash`'s third argument other than a Buffer encoding or
-  `'buffer'` (an options object, `''`, `'Buffer'`, unknown, non-string).
+  md5-sha1 as `createHash`/`createHmac`; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`,
+  `RSA-SHA256`, OIDs, …; Node resolves them); a `CryptoKey` as a key; `crypto.hash`'s third argument
+  other than a Buffer encoding or `'buffer'` (an options object, `''`, `'Buffer'`, unknown,
+  non-string).
 - Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
-  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
-  `NotImplementedError`, not Node's `Digest method not supported`.
+  ignores `options.encoding` (utf8); `Hash#update`/`Hmac#update` of a view ≥ 2^31 B hashes it, Node
+  throws `ERR_OUT_OF_RANGE` `data is too long` (`crypto.hash` takes it; `node -e` v24.16.0,
+  `new Uint8Array(2 ** 31)`, PR #1005 review 2026-12-22); `getHashes()` lists the five only; a
+  `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
+  `NotImplementedError`, not Node's `Digest method not supported`; a `KeyObject` through structured
+  clone arrives as `{}`.
 
 ## Options or Next
 
-- Gate: a verified consumer needing sync ciphers/KDF/sign (a JWT/auth library in a target project).
-- Then: pure-JS sync primitives where SubtleCrypto can't be used sync; map async-tolerant paths onto
-  SubtleCrypto; keep unmapped algorithms loud.
+Item 1 of the list, then 2. A program that only hashes must not read the asset.
 
 ## Reversibility
 
-REVERSIBLE — additive builtins behind a verified-need gate. Recorded here.
-
-2026-11-17 (REV-12, PR #400 alias sweep, Node v24.16.0 parity runner): the
-Diffie-Hellman/ECDH family is not loud — `typeof` of
-`require('node:crypto').createDiffieHellman`, `getDiffieHellman`,
-`createDiffieHellmanGroup`, `createECDH`, `DiffieHellman` is `function`
-in Node, `undefined` in rifty.
+REVERSIBLE — additive builtins.

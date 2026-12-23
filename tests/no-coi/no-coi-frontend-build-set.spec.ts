@@ -104,6 +104,29 @@ const KERNEL_PROCESS = [
 ];
 
 /**
+ * Node's stream stack (io's `streams/host.ts`, whose load builds the root stream core): nothing before
+ * a program runs uses a stream, so it comes with what runs one (the start graph takes io's
+ * `./internal/primitives`, never its root; ADR-0620).
+ */
+const STREAM_STACK = [
+  'packages/io/src/streams/host.ts',
+  'packages/io/src/streams/node/bindings.ts',
+  'packages/io/src/streams/node/web.ts',
+  'packages/io/src/streams/node/generated/node-streams.js',
+  'packages/io/src/streams/node/generated/node-webstreams.js',
+];
+
+/**
+ * Node's builtin export names (the module loader's) and the absence groups the set lists: read only
+ * by what runs a program, so they come with it (the start graph's `./internal/primitives` does not
+ * re-export them; ADR-0620).
+ */
+const NAMES_AND_ABSENCES = [
+  'packages/io/src/generated/node-builtin-exports.ts',
+  'packages/io/src/absent-builtins.ts',
+];
+
+/**
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
@@ -326,6 +349,20 @@ async function buildSet(
   ).toEqual([]);
   expect(owner, 'the owner requested them with its program').toEqual(
     expect.arrayContaining(KERNEL_PROCESS),
+  );
+  expect(
+    startGraph.filter((path) => STREAM_STACK.includes(path)),
+    "Node's stream stack in the owner's start graph",
+  ).toEqual([]);
+  expect(owner, 'the owner requested it with its program').toEqual(
+    expect.arrayContaining(STREAM_STACK),
+  );
+  expect(
+    startGraph.filter((path) => NAMES_AND_ABSENCES.includes(path)),
+    "Node's builtin export names or the absence groups in the owner's start graph",
+  ).toEqual([]);
+  expect(owner, 'the owner requested them with its program').toEqual(
+    expect.arrayContaining(NAMES_AND_ABSENCES),
   );
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {

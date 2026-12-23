@@ -28,6 +28,7 @@ import { browserRegistryPackages } from './browser-registry-fixture.mjs';
 import {
   provePackedBuiltinLists,
   provePackedKernelProcessOutOfStartSet,
+  provePackedStreamsOutOfStartSet,
   provePackedZlibOutOfStartSet,
 } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
@@ -54,7 +55,11 @@ import { provePackedSabKernel } from './sab-kernel-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
-import { provePackedScopedPreview } from './workbench-scoped-preview-proof.mjs';
+import {
+  provePackedScopedPreview,
+  recordBrowserTrail,
+  unloadPreview,
+} from './workbench-scoped-preview-proof.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const surfaceOnly = process.argv.includes('--surface-only');
@@ -696,6 +701,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
   );
   let browser;
   let browserResource;
+  let trail;
   try {
     await waitForHttp(previewOrigin, preview, 60_000);
     const { chromium } = await import('@playwright/test');
@@ -717,6 +723,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
     browser = await browserLaunch;
     await provePackedArchive(browser, previewOrigin, archiveModel);
     const context = await browser.newContext({ serviceWorkers: 'allow' });
+    trail = recordBrowserTrail(context);
     const blockedUrls = [];
     const observedUrls = [];
     const allowedOrigins = new Set([previewOrigin, registry.origin]);
@@ -870,6 +877,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
       return sentinel;
     }, hmrProofKey);
     const updatedMessage = `packed-consumer-hmr-${Date.now()}`;
+    trail.enter('HMR edit');
     await page.evaluate(
       async (message) => (await window.__RIFTY_PACKED_WORKBENCH__).writeMessage(message),
       updatedMessage,
@@ -891,7 +899,10 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
     );
     assertHmrProof({ expectedSentinel, ...hmrProof });
 
+    trail.enter('closing the project');
+    await unloadPreview(page);
     await page.evaluate(async () => (await window.__RIFTY_PACKED_WORKBENCH__).close());
+    trail.enter('project closed');
     for (const assetPath of ['/producer-snapshot.tar.gz', '/producer-snapshot-decoded.tar']) {
       const before = registry.requests.length;
       const proof = await page.evaluate(
@@ -960,6 +971,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
     await rm(sqliteAsset);
     const strictBefore = registry.requests.length;
     const strictContext = await browser.newContext({ serviceWorkers: 'allow' });
+    trail = recordBrowserTrail(strictContext);
     const strictRequests = [];
     const strictBlocked = [];
     strictContext.on('request', (request) => strictRequests.push(request.url()));
@@ -1013,6 +1025,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
         return key;
       }, strictKey);
       const strictMessage = 'snapshot-only-vite-edited';
+      trail.enter('HMR edit');
       await strictPage.evaluate(
         async (message) => (await window.__RIFTY_PACKED_SNAPSHOT_ONLY__).writeMessage(message),
         strictMessage,
@@ -1033,6 +1046,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
         strictKey,
       );
       assertHmrProof({ expectedSentinel: strictSentinel, ...strictHmr });
+      trail.enter('agent edits');
       const agentTrace = await strictPage.evaluate(async () =>
         (await window.__RIFTY_PACKED_SNAPSHOT_ONLY__).proveAgent('packed-agent-repaired'),
       );
@@ -1063,9 +1077,12 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
         agentDocument,
         'agent write preserves preview document through HMR',
       );
+      trail.enter('closing the project');
+      await unloadPreview(strictPage);
       await strictPage.evaluate(async () =>
         (await window.__RIFTY_PACKED_SNAPSHOT_ONLY__).closeAndProveSavedState(),
       );
+      trail.enter('project closed');
       await strictPage.evaluate(async () =>
         (await window.__RIFTY_PACKED_SNAPSHOT_ONLY__).proveStorageNamespaces(),
       );
@@ -1100,6 +1117,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
       await strictContext.close();
       await writeFile(sqliteAsset, sqliteBytes);
     }
+    trail = undefined; // the scoped proof prints its own
     await provePackedScopedPreview({
       browser,
       origin: previewOrigin,
@@ -1112,7 +1130,7 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
     );
   } catch (error) {
     throw new Error(
-      `${error instanceof Error ? error.stack : String(error)}\nPacked consumer preview output:\n${preview.output()}\nRegistry requests:\n${registry.requests.join('\n')}`,
+      `${error instanceof Error ? error.stack : String(error)}${trail === undefined ? '' : `\nBrowser trail:\n${trail.lines.join('\n')}`}\nPacked consumer preview output:\n${preview.output()}\nRegistry requests:\n${registry.requests.join('\n')}`,
     );
   } finally {
     await runCleanups('Packed consumer browser cleanup failed', [
@@ -1180,6 +1198,7 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   await provePackedBuiltinLists(consumerRoot);
   await provePackedZlibOutOfStartSet(consumerRoot, await report());
   await provePackedKernelProcessOutOfStartSet(consumerRoot, await report());
+  await provePackedStreamsOutOfStartSet(consumerRoot, await report());
   await provePackedSabKernel(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());

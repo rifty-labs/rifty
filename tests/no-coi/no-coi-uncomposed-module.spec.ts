@@ -142,6 +142,13 @@ for (const use of [
     lines.push(\`\${error.name} \${error.message}\`);
   }
 }
+// Node's gives a promise: the refusal is its rejection, never a throw at the call (goal I5).
+try {
+  const said = (error) => \`\${error.name} \${error.message}\`;
+  lines.push(await vm.measureMemory().then(() => 'resolved', (error) => \`rejects \${said(error)}\`));
+} catch (error) {
+  lines.push(\`throws \${error.name} \${error.message}\`);
+}
 writeFileSync(\`/absent/\${realm}.txt\`, lines.join('\\n'));
 `;
 const owner = `
@@ -162,6 +169,7 @@ const realmLines = [
   absent('https.request'),
   // Base's module, net's route: it names net too.
   "NotImplementedError Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
+  "rejects NotImplementedError Not implemented: vm.measureMemory (node:vm is not in this sandbox: add the 'vm' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
@@ -705,6 +713,7 @@ test("the frontend-build set without Node's fetch: owner and child see its globa
 const shellProbe = `
 import cp from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 const realm = process.argv[2];
 const cwd = process.cwd();
 const env = { ...process.env, PATH: \`\${cwd}/node_modules/.bin:\${process.env.PATH ?? '/usr/bin:/bin'}\` };
@@ -756,6 +765,28 @@ lines.push(\`execSync: \${sync(() => ({ status: (cp.execSync('echo hi', opts), 0
 lines.push(\`spawnSync sh: \${sync(() => cp.spawnSync('sh', ['-c', 'echo hi'], opts))}\`);
 lines.push(\`execFileSync sh: \${sync(() => ({ status: (cp.execFileSync('sh', ['-c', 'echo hi'], opts), 0) }))}\`);
 lines.push(\`spawnSync node file: \${sync(() => cp.spawnSync('./hello', [], opts))}\`);
+// Node's promisified forms give a promise: the refusal is its rejection (goal I5); \`child\`, which
+// Node's forms always set, throws it on read.
+for (const [way, run] of Object.entries({
+  'promisify(execFile) sh': () => promisify(cp.execFile)('sh', ['-c', 'echo hi'], opts),
+  'promisify(exec)': () => promisify(cp.exec)('echo hi', opts),
+})) {
+  let made;
+  try {
+    made = run();
+  } catch (error) {
+    lines.push(\`\${way}: throw \${error.name} \${error.message}\`);
+    continue;
+  }
+  let child;
+  try {
+    child = typeof made.child;
+  } catch (error) {
+    child = \`throw \${error.name}\`;
+  }
+  const settled = await made.then(() => 'resolves', (error) => \`rejects \${error.name} \${error.message}\`);
+  lines.push(\`\${way}: \${settled}; child \${child}\`);
+}
 writeFileSync(\`\${cwd}/shell-\${realm}.txt\`, lines.join('\\n'));
 `;
 const shellOwner = `
@@ -814,6 +845,8 @@ const shellLines = [
   `spawnSync sh: ${noSh}`,
   `execFileSync sh: ${noSh}`,
   'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
+  `promisify(execFile) sh: rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
+  `promisify(exec): rejects ${noSh.slice('throw '.length)}; child throw NotImplementedError`,
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
 const SHELL_SOURCE =

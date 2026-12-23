@@ -22,6 +22,7 @@ Each route runs on memory and OPFS storage: four scenarios, `<route> · <storage
 flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
 pnpm bench:no-coi-build report <file>             # its tables
 pnpm bench:no-coi-build report <base> <head>      # the difference
+pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage <memory|opfs> --out <file>  # boot: §"Not slower"
 ```
 
 Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
@@ -32,15 +33,79 @@ Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
 
 ## "Not slower"
 
-Build base and head once each, then run them alternately in one session, at least 10 pairs. Per time
-row, take the head/base ratio of each pair:
+Base and head are built once each (`pnpm build:libs` in each tree, right before: `dist` is not
+tracked, and nothing tells a stale one from its commit's build) and run alternately in one session,
+under `/tmp/rifty-heavy.lock`. Per time row, take the head/base ratio of each pair:
 
-- the median ratio is above 1.05: fail, whatever the ranges do;
+- the median ratio is above 1.05: fail;
 - it is at or under 1.05, but the quartiles of the ratios lie on both sides of 1.05: more pairs;
 - otherwise: not slower.
 
-The tool does not do this yet: `run` measures one tree and rebuilds it each time, and `report` cannot
-know whether two files were taken alternately.
+Quartiles: linear between order statistics, not rounded before the comparison. The reading plan is
+fixed before the first pair: a row is read only at 10, 15, 20 and 25 pairs counted (boot: quiet
+pairs); its verdict is the first reading that is not "more pairs"; the series stops when every row
+has one, at the latest at 25 pairs taken, and a row still asking for more there has no verdict.
+Nothing is dropped for its ratio, the threshold is never raised. Each tree's `dist` is hashed before
+the first pair and after the last: a series whose hashes differ is void. Keep the record where a
+reboot does not delete it (not `/tmp`).
+
+**Boot** takes ~106 ms on memory and ~162 on OPFS in `pairs`, and a run strays from its side's
+median of 5 by −4 to +6 ms (10th–90th percentile; PR #1008's smoke series, quiet pairs): a single
+run cannot resolve 5%. It is decided by boot pairs:
+
+```sh
+flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build pairs --base <tree> --head <tree> --storage memory --out <file>
+```
+
+- A pair is 5 boot-only runs per side, run by run in the order base, head, base2; base2 is the base
+  tree again, the control. A side's value is the median of its 5. Each run: a fresh server and
+  Chrome profile, localhost, up to ready.
+- Uninspected. Playwright enables `Runtime` on the page and every worker; V8 then captures a
+  200-frame stack with source positions for each error made, a whole-file re-parse for a module's
+  frame (v8-debugger.cc `setMaxCallStackSizeToCapture`; v8-runtime-agent-impl.cc: `Runtime.enable`
+  turns it on, so one session-level `Runtime.enable` here would bring it back). On 6614e72af's packages
+  it re-parsed 3 files per boot (8.7–11.5 ms). A diff that moves such an error into a bigger chunk
+  biases the ratio: PR #997's 1.060 on OPFS boot went with one (22 ms in an 885 KB chunk, 1.3 in
+  base's; `map.md` item 2); the same trees (`e8016fffe` → `3e2937136`) uninspected: 0.998, control
+  1.000, not slower at 10 quiet pairs of 12 (PR #1008's series). So boot runs start Playwright's
+  full Chrome for Testing binary themselves (`chromium.executablePath()`, `--headless=new`, minimal
+  switches; `run` gets Playwright's headless shell), speak only browser-level CDP (`Target.*`), and
+  the page reports ready in its title: no load re-parses for a stack (PR #1008's count, same binary
+  and launch: 0 of 8 loads per storage, 8 of 8 under Playwright).
+- The launch. Both sides of a pair launch the same way; the absolute times are this launch's, not
+  Playwright's and not a user's. `--disable-field-trial-config`: Chrome for Testing applies
+  Chromium's test-only field-trial config by default and branded Chrome does not (Chromium
+  `testing/variations/README.md`); a branded Chrome's server-delivered trials are not reproduced
+  either. The launch still adds time inside the measured window (memory, same tree,
+  PR #1008's A/B: base median 101.0 ms, 126.1 without the switch, 77.0 under Playwright; no pair
+  quiet, load1 ≤ 3.5 before each, 4.1–5.8 after); while that time does not grow with the code, 1.05
+  here lets through ~5.1 ms where under Playwright it let through ~3.9. Not established whether the
+  overhead is additive.
+- Quiet: load1 ≤ 4 before and after the pair, `uptime` recorded. Before a pair the command waits at
+  most 5 min for load1 ≤ 3.5. A pair that is not quiet is kept in the record and not counted.
+- The readings give head/base and base2/base quartiles side by side: a control far from 1 says the
+  machine, not the code, moved.
+- Both sides are bundled with this checkout's `consumer/` and esbuild from the trees' `dist` and
+  package manifests (npm dependencies from each tree's `node_modules`): only the packages differ, and
+  only `dist` is hashed. The command builds nothing.
+- The record (`--out`, written after every pair): the plan, each tree's commit and hashes, every pair
+  with its loads, `uptime` and runs, the readings at each checkpoint, the verdict (`not slower`,
+  `fail`, `undecided` at the cap, `void`) once the hashes after the last pair are taken, `more pairs`
+  before. A run that fails (over 30 s from launch to close: Chrome is killed; an error opening the
+  sandbox, a crash, a server failure) ends the series without a verdict, the pairs before it in the
+  record; the series is taken again from its first pair, under a new `--out`. The command ends
+  with its tables.
+
+**Apply, install and build** keep ordinary pairs, which the tool does not take: a pair is
+`pnpm bench:no-coi-build run --runs 1 --out <file>` in the base tree, then in the head tree; per
+scenario and step the head/base ratio of the two files' times; every pair counts (no quiet rule, no
+base2), under the same plan. Each `run` rebuilds its own tree (`build:libs`; byte-equal on a repeat
+so far, the hash shows whether it was) and runs its own tree's bench code: against a base before
+PR #1008 the page's start set carries 142 B min (+38 gzip) more, the ready mark (group
+`perf/no-coi-build`; `run --runs 1` and `0` on 6614e72af and on PR #1008, same dist). Hash each
+tree's `dist` (the files `pairs` hashes) before the first pair and after the last. Never take a
+series on a tree something else may rebuild meanwhile (`docs/process/traps.md`
+no-coi-bench-dist-rebuilt).
 
 ## What a number is
 
@@ -65,12 +130,13 @@ know whether two files were taken alternately.
 - **Source groups**: each minified byte goes through the bundle's source map to its source file;
   the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
 - **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and
-  `buildMs` around the SDK call.
+  `buildMs` around the SDK call. `run` drives the page through Playwright: its times include the
+  inspector's stack capture (§"Not slower", boot pairs).
   Every run has a fresh browser profile on disk and an empty HTTP cache.
-- **within spread**: the runs of base and head overlap, so the difference is not given. It proves
-  neither a gain nor "not slower", and more rounds only widen the ranges. Ranges of 5 runs part by
-  chance in about 1 row of 100, of 3 runs in 1 of 10; a machine that got busier between the two
-  files parts them too.
+- **within spread**: in `report`, the runs of base and head overlap, so the difference is not
+  given. It proves neither a gain nor "not slower" (only pairs do), and more rounds only widen the
+  ranges. Ranges of 5 runs part by chance in about 1 row of 100, of 3 runs in 1 of 10; a machine
+  that got busier between the two files parts them too.
 - **Networks**: `localhost`, and `fast-4g` (165 ms per request, 1,012,500 B/s shared by everything,
   the registry and the snapshot included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
   disk cache (`node_modules/.cache/rifty-no-coi-build`): npm's speed is not measured. Package

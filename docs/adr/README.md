@@ -29,6 +29,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0476 | OPFS admission and structured storage startup failures |
 | 0576 | FsSync positional read and write by range |
 | 0596 | Symbolic links and permission bits in the VFS |
+| 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
 
 ### kernel
 
@@ -49,6 +50,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0542 | Share worker stdin between synchronous descriptors and streams |
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
+| 0634 | A pid names a live process of the project, and is not used again in a stored one |
 
 ### runtime-js
 
@@ -105,7 +107,6 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0385 | Keep one foreground drain across HTTP server close |
 | 0422 | Retire callbacks with completed command invocations |
 | 0443 | Named-loud builtin members for linked, unsuppliable Node edges |
-| 0444 | Check runtime global-write keys at Node's key coercion |
 | 0445 | Dispatch Node process lifecycle events before terminal handling |
 | 0446 | Count live `worker_threads` Workers in child-realm keepalive |
 | 0447 | Count referenced MessagePorts in child-realm keepalive |
@@ -136,6 +137,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0616 | A worker entry lists its builtin groups |
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
+| 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
+| 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
+| 0641 | A guest realm has rifty's own Function |
 
 ### runtime-wasi
 
@@ -532,6 +536,7 @@ ADRs below were removed; load-bearing context grafted into the successor. See gi
 | 0522 | 0535 | persisted-effect record observation retired; judges are ordinary tests against a stated API |
 | 0523 | 0535 | independent reservation display observation retired with the booking case |
 | 0524 | 0535 | reservation field projection retired with the booking case |
+| 0444 | 0641 | static and run-time checks of global-write keys: the global `Function` is rifty's, a write to it is the guest's |
 | 0525 | 0535 | record observation settlement retired with the engine |
 
 
@@ -542,6 +547,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
+| 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |
@@ -578,6 +585,7 @@ superseded.
 | 0575 §2 notes 2026-11-29 «every rifty realm sets the slot before guest code, so the key exists on every host» | note 2026-12-01 (8c-i) | not in the isolate: io's primordials there are built before `setUp()` sets `Error.prepareStackTrace`, so `ErrorPrepareStackTrace` is absent (Node's own 813 keys) |
 | 0575 §7 «No `main` ever runs two cores»; Supersession «when unit 8c lands» | note 2026-12-01 | the user's order, the isolate first: 8c-i wires the isolate guest only, `main` carries two cores (one per realm) until 8c-b; supersession at 8c-b; «none holds an unwired core for an open-ended time» stands (8a adjacent to 8c-i) |
 | 0575 §2 note 2026-11-29 «one core per active process», «a same-realm child gets its own core» | note 2026-12-01 (review round 5) | 8a ships no registry and reads no active process: the host creates one core per process; a same-realm child's core and its caching are 8c-b's; two capture moments stand |
+| 0171 §3 «no realm mutation», §4 ceilings | 0641 | a guest realm's `Function` is rifty's; no module is refused for its text |
 | 0171 §2 «bake the module id» of the binding; per-module `Function` proxy | note 2026-12-07 (manager) | Node resolves from the calling module; one `Function` per realm, in-place sites routed, `import()` built through other paths rejects with `function-constructor-passed` |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |

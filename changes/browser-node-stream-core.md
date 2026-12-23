@@ -1,1 +1,0 @@
-- Browser and in-process guests now run Node 24.16.0’s stream and filesystem stream sources. Same-realm children have independent constructors, stdio and high-water marks.

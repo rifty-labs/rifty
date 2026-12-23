@@ -1,1 +1,0 @@
-- `sh` run as a child program passes its terminal (size, resizes, mode channel) to its stages and their children (ADR-0619 amendment).
