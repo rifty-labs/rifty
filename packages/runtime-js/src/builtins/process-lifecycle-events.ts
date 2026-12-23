@@ -11,23 +11,16 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
 import { callReallyExit } from './process-really-exit.ts';
+import {
+  UnhandledPromiseRejection,
+  isErrorLike,
+  noSideEffectsToString,
+} from './rejection-reason-text.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
 const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 
-const objectGetPrototypeOf = Object.getPrototypeOf;
-const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-const objectHasOwn = Object.hasOwn;
-const reflectApply = Reflect.apply;
-const arrayIsArray = Array.isArray;
-const functionToString = Function.prototype.toString;
-const symbolToString = Symbol.prototype.toString;
-const bigintToString = BigInt.prototype.toString;
-const objectPrototypeToString = Object.prototype.toString;
-const errorPrototypeToString = Error.prototype.toString;
-const dateGetTime = Date.prototype.getTime;
-const regexpSourceGetter = objectGetOwnPropertyDescriptor(RegExp.prototype, 'source')?.get;
 const queueMicrotaskPrimordial = globalThis.queueMicrotask.bind(globalThis);
 
 export type UncaughtOrigin = 'uncaughtException' | 'unhandledRejection';
@@ -677,87 +670,6 @@ export function takeUndispatchedRethrow(error: unknown): boolean {
   if (slot.pending === null || !primordials.ObjectIs(slot.pending.error, error)) return false;
   slot.pending = null;
   return true;
-}
-
-function isErrorLike(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && objectHasOwn(value, 'stack');
-}
-
-const UNHANDLED_REJECTION_PREFIX =
-  'This error originated either by throwing inside of an async function without a catch block, ' +
-  'or by rejecting a promise which was not handled with .catch(). The promise rejected with the ' +
-  'reason ';
-
-/** Node v24 `lib/internal/process/promises.js` `UnhandledPromiseRejection`. */
-class UnhandledPromiseRejection extends Error {
-  code = 'ERR_UNHANDLED_REJECTION';
-  override name = 'UnhandledPromiseRejection';
-  constructor(reason: unknown) {
-    super(`${UNHANDLED_REJECTION_PREFIX}"${noSideEffectsToString(reason)}".`);
-  }
-}
-
-/** `[[Get]]` restricted to data properties: accessors and proxies are never run. */
-function dataProperty(value: object, key: PropertyKey): unknown {
-  let current: object | null = value;
-  while (current !== null) {
-    const descriptor = objectGetOwnPropertyDescriptor(current, key);
-    if (descriptor !== undefined) return 'value' in descriptor ? descriptor.value : undefined;
-    current = objectGetPrototypeOf(current) as object | null;
-  }
-  return undefined;
-}
-
-function brandChecks(value: object, method: ((...args: never[]) => unknown) | undefined): boolean {
-  if (method === undefined) return false;
-  try {
-    reflectApply(method, value, []);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** V8 `JSReceiver::class_name` for the builtins a reason can plausibly be. */
-function builtinTag(value: object): string {
-  if (arrayIsArray(value)) return 'Array';
-  if (brandChecks(value, dateGetTime)) return 'Date';
-  if (brandChecks(value, regexpSourceGetter)) return 'RegExp';
-  return 'Object';
-}
-
-function errorToString(value: object): string {
-  const name = dataProperty(value, 'name');
-  const message = dataProperty(value, 'message');
-  const nameText = typeof name === 'string' ? name : '';
-  const messageText = typeof message === 'string' ? message : '';
-  if (nameText === '') return messageText;
-  if (messageText === '') return nameText;
-  return `${nameText}: ${messageText}`;
-}
-
-/** V8 `Object::NoSideEffectsToString` (Node's rejection-reason rendering). */
-function noSideEffectsToString(value: unknown): string {
-  if (typeof value === 'symbol') return reflectApply(symbolToString, value, []) as string;
-  if (typeof value === 'bigint') return reflectApply(bigintToString, value, []) as string;
-  if (typeof value === 'function') {
-    const source = reflectApply(functionToString, value, []) as string;
-    return source.length > 128
-      ? `${source.slice(0, 111)}...<omitted>...${source.slice(source.length - 2)}`
-      : source;
-  }
-  if (typeof value !== 'object' || value === null) return String(value);
-  const toString = dataProperty(value, 'toString');
-  if (toString === errorPrototypeToString) return errorToString(value);
-  if (toString === objectPrototypeToString) {
-    const ctor = dataProperty(value, 'constructor');
-    if (typeof ctor === 'function') {
-      const name = objectGetOwnPropertyDescriptor(ctor, 'name')?.value;
-      if (typeof name === 'string' && name !== '') return `#<${name}>`;
-    }
-  }
-  const tag = dataProperty(value, Symbol.toStringTag);
-  return `[object ${typeof tag === 'string' ? tag : builtinTag(value)}]`;
 }
 
 /** main's fatal text for a thrown value (every host but the isolate guest). */
