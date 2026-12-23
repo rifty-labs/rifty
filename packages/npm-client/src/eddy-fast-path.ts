@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { fetchHost } from '@riftydev/io/internal/primitives';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 /**
  * ADR-0182 opt-in eddy fast path (extracted from installer.ts, move-only):

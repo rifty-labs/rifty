@@ -29,6 +29,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0476 | OPFS admission and structured storage startup failures |
 | 0576 | FsSync positional read and write by range |
 | 0596 | Symbolic links and permission bits in the VFS |
+| 0628 | Owner-published shared-memory metadata mirror answers guest metadata reads |
 
 ### kernel
 
@@ -136,6 +137,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0616 | A worker entry lists its builtin groups |
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
+| 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 
 ### runtime-wasi
 
@@ -541,6 +543,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
+| 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
 | 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0588 §Consequences browser specs run locally before ready | note 2026-12-19 (§Corrections) | a browser probe (`workflow_dispatch`) runs the browser lanes on a branch head |
 | 0588 correction 2026-12-19 «one probe per candidate peaks at 99 and 169 with no delay, two per candidate at 2× at 186»; «GitHub documents 500 for Enterprise» | note 2026-12-20 (§Corrections) | a probe verdict required on the head marked ready, more on demand; 180 is the enterprise's current limit, 500 the maximum (GitHub Support) |

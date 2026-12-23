@@ -16,7 +16,7 @@ import {
  * The package authority retains install admission through checked persistence.
  */
 
-import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import {
   type EddyPrefetchHandle,
   type EddyRequestBody,

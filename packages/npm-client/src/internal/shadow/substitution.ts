@@ -6,7 +6,7 @@
  * asserts.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import {
   type BuiltinShadowSubstitutionRecipe,
   builtinRecipeById,

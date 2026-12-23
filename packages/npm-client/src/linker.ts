@@ -8,7 +8,7 @@
  * there. Placement is decided in `installer-walk.ts` (`walkAndPin`), not here.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';

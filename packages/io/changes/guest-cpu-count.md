@@ -1,0 +1,1 @@
+- `guestMaxCpus`, `inheritGuestMaxCpus`, `inheritedGuestMaxCpus`, `validateGuestMaxCpus`, `DEFAULT_GUEST_MAX_CPUS` (4): the realm's guest CPU cap (ADR-0629).

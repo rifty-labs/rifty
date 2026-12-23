@@ -8,7 +8,7 @@
  * check yet: every regular file counts as executable (declared).
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import {
   isAbsolute,
