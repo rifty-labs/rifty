@@ -1,3 +1,0 @@
-- `ProjectTerminal.close()` during a run hangs it up: the run's stdin ends before the owner waits for it, so a builtin reading the terminal (`cat`, `wc`) no longer holds the session open forever.
-- A close while the owner prepares the shell ends the run as interrupted (SIGINT, 130) instead of a failed exit; a Stop there keeps preparation's abort error. A close right behind such a Stop resolves: the failed exit is the Stop's result (`stop()`/`exited`), not the close's.
-- A hang-up whose queued terminal input cannot be acknowledged (owner transport fault) fails that close and still disposes the session; `server.close()` still closes every sibling.

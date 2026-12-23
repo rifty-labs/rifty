@@ -9,7 +9,7 @@ const messageSource = (message) => `export const message = ${JSON.stringify(mess
  * What the browser reported, by proof step. Vite hands an accept callback `undefined` when the
  * updated module did not load; only its console line and the failed request name the cause.
  */
-function recordBrowserTrail(context) {
+export function recordBrowserTrail(context) {
   const lines = [];
   const started = Date.now();
   let step = 'open';
@@ -50,17 +50,22 @@ async function previewFacts(page) {
   return facts;
 }
 
+/** Before a project closes: an update still loading when it does is a page error. */
+export async function unloadPreview(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const frame = document.querySelector('#preview');
+        frame.addEventListener('load', () => resolve(), { once: true });
+        frame.src = 'about:blank';
+      }),
+  );
+}
+
 async function closePreview(page, trail) {
   trail.enter('closing the project');
-  await page.evaluate(async () => {
-    // Unload the page first: an update still loading when the project closes is a page error.
-    const frame = document.querySelector('#preview');
-    await new Promise((resolve) => {
-      frame.addEventListener('load', resolve, { once: true });
-      frame.src = 'about:blank';
-    });
-    await (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).close();
-  });
+  await unloadPreview(page);
+  await page.evaluate(async () => (await window.__RIFTY_PACKED_SCOPED_PREVIEW__).close());
   trail.enter('project closed');
 }
 

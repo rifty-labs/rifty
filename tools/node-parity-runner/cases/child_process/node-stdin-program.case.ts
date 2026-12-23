@@ -83,6 +83,8 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
   await run('redeclare', [], redeclare);
   await run('-e redeclare', ['-e', redeclare], '');
   await run('-p redeclare', ['-p', redeclare], '');
+  // A script, not a module: "await" is a name.
+  await run('await name', [], 'var await = 1; console.log(await, eval("42"))');
   // import() of a CommonJS program: from the cwd, in an async function, late, a miss.
   const dynamic = \`import('./dep.mjs').then((m) => console.log(m.default, m.n)).then(async () => {
   console.log(Object.keys(await import('./dep.cjs')), typeof (await import('node:fs')).readFileSync);
@@ -114,5 +116,5 @@ console.log(JSON.stringify([typeof fs.readFileSync, d, n, viaMap, import.meta.ur
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 46,
+  expectedPhysicalWorkers: 47,
 } satisfies ParityCase;

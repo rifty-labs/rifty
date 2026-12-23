@@ -1,1 +1,0 @@
-- Acquire and verify exact-version Wasm twins on demand, with bounded extraction and a private cache.

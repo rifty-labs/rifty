@@ -1,1 +1,0 @@
-- Preflight executable shell files before effects. Report syntax errors or the first unsupported construct. Parsed scripts still stop at `shell.script.execute`.

@@ -1,7 +1,7 @@
 /**
  * Named-loud Node members (ADR-0443): a claimed consumer links them by name or
  * binds them at load (vitest 4.1.11, tinyexec 1.3.1), but their real result —
- * host filesystem statistics, RSS numbers — has no browser-realm source. Each sits on its Node
+ * host filesystem statistics, RSS numbers, CPU time — has no browser-realm source. Each sits on its Node
  * owner object with Node's descriptor; every call throws, never a value.
  */
 import { NotImplementedError } from '@riftydev/io';
@@ -16,6 +16,14 @@ export function memoryUsage(..._args: unknown[]): never {
 memoryUsage.rss = function rss(): never {
   throw new NotImplementedError('process.memoryUsage.rss');
 };
+/** No browser clock counts CPU time. */
+export function cpuUsage(_previous: unknown): never {
+  throw new NotImplementedError('process.cpuUsage');
+}
+/** V8's heap spaces: no page reads them. */
+export function getHeapSpaceStatistics(): never {
+  throw new NotImplementedError('v8.getHeapSpaceStatistics');
+}
 
 /**
  * Hard links (`fs.link*`): the OPFS index keys a file by its path, so one file under two names
