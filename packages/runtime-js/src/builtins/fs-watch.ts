@@ -303,9 +303,12 @@ function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
   );
 }
 
-/** A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). */
+/**
+ * A `change` for Node's `fs.watch`: a write (IN_MODIFY) or a chmod (IN_ATTRIB). A directory's times
+ * and size follow its entries: no event of its own.
+ */
 function contentOrModeChanged(a: FileSnapshot, b: FileSnapshot): boolean {
-  return a.mtime !== b.mtime || a.size !== b.size || a.mode !== b.mode;
+  return a.mode !== b.mode || (!b.isDirectory && (a.mtime !== b.mtime || a.size !== b.size));
 }
 
 /** Existence or kind change — Node's `fs.watch` reports these as 'rename'. */
