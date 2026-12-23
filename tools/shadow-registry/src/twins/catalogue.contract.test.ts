@@ -34,7 +34,7 @@ describe('@riftydev/shadow-registry/twins catalogue contract', () => {
     });
     expect(byName.get('rollup')).toEqual({
       packageName: 'rollup',
-      admittedRange: '^4.2.0',
+      admittedRange: '^4.2.0 || ^5.0.0',
       redirects: {
         'dist/native.js': 'dist/native.js',
       },
