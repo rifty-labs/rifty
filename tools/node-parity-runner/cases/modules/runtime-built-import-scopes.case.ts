@@ -16,6 +16,7 @@ const FORMS: Readonly<Record<string, string>> = {
   'body: a parameter named eval': `new Function('eval', 'return eval("import(1)")')((text) => ({ default: text }))`,
   'body: import in a comment': `new Function('// import()\\nreturn { default: "comment" }')()`,
   'body: eval of import after an escape': String.raw`new Function('return eval("\\nimport(\'./x.mjs\')")')()`,
+  'body: eval of an escaped import': String.raw`new Function('return eval("\\x69mport(\'./x.mjs\')")')()`,
   'module: Function in a default beside a body Function': `((p = new Function("return import('./x.mjs')")()) => { const Function = null; return p; })()`,
   'module: Function in a switch head beside a case Function': `(() => { let v; switch (v = new Function("return import('./x.mjs')")()) { case 1: let Function = 0; } return v; })()`,
   'module: eval of unread text beside Function': `((text) => { eval(text); return new Function("return import('./x.mjs')")(); })('1')`,
@@ -32,8 +33,8 @@ const CJS_ONLY: Readonly<Record<string, string>> = {
   'module: with beside Function': `(() => { with ({}) { var made = new Function('return 1')(); } return { default: made }; })()`,
 };
 
-// Files of their own: `import` stands in the source only right after an escape's letter.
-const ESCAPED = String.raw`(() => eval("\nimport('./x.mjs')"))`;
+// Files of their own: no `import` token stands in the source, only in the text `eval` gets.
+const ESCAPED = String.raw`[() => eval("\nimport('./x.mjs')"), () => eval("\x69mport('./x.mjs')")]`;
 
 const TEXT = `"(s) => import(s)"`;
 const EVALS: readonly string[] = [
@@ -69,6 +70,8 @@ const c: ParityCase = {
   setup: {
     files: {
       'x.mjs': "export default 'x';\n",
+      // Valid only as a function's body; no word here asks for a rewrite.
+      'target.cjs': "module.exports = typeof new.target + ':_import';\n",
       'escaped.cjs': `module.exports = ${ESCAPED};\n`,
       'escaped.mjs': `export default ${ESCAPED};\n`,
       'forms.cjs': `module.exports = {\n${table({ ...FORMS, ...LOADS, ...CJS_ONLY })}\n};\n`,
@@ -77,8 +80,9 @@ const c: ParityCase = {
   },
   code: `
     (async () => {
-      console.log((await require('./escaped.cjs')()).default);
-      console.log((await (await import('./escaped.mjs')).default()).default);
+      for (const run of [...require('./escaped.cjs'), ...(await import('./escaped.mjs')).default])
+        try { console.log((await run()).default); } catch (e) { console.log(e.name); }
+      console.log(require('./target.cjs'));
       const esm = (await import('./forms.mjs')).default;
       for (const [kind, forms] of [['cjs', require('./forms.cjs')], ['esm', esm]])
         for (const [name, run] of Object.entries(forms)) {

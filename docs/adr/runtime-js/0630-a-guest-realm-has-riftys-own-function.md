@@ -28,7 +28,7 @@ an `import()` that way.
    the call builds the function and that `import()` rejects with
    `module-loader.function-constructor-passed`: the calling module, Node's base, is unknown.
 3. `Function` called in place (`ROUTED_FORMS`) keeps its module's base: ADR-0171 §Corrections
-   2026-12-07 stands. Not renamed: a site inside `with`, or in a sloppy function whose direct `eval`
+   2026-12-07 stands. Not renamed: a site inside `with`, or in a CommonJS function whose direct `eval`
    names `Function` in literal text. Text the loader cannot read does not count: a `var Function` it
    declares is not seen by an in-place call beside it.
 4. A guest may assign or delete `globalThis.Function`; in-place calls then run the guest's. rifty

@@ -9,8 +9,8 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;
 
-// As the loader's: a nested `eval` text may hold it right after an escape's letter.
-const importToken = /import\b/;
+// `eval`: its literal text may spell `import` with an escape.
+const importToken = /\b(?:import|eval)\b/;
 // biome-ignore lint/security/noGlobalEval: a constructed function's scope is the global one.
 const indirectEval = eval;
 const { apply, construct } = Reflect;

@@ -31,6 +31,7 @@ const REACHED: readonly string[] = [
   `(() => { const [F] = [(() => {}).constructor]; return F(${I}); })()`,
   `(() => { const { F = Function } = {}; return F(${I}); })()`,
   `(() => { const { F = Function.prototype.constructor } = {}; return F(${I}); })()`,
+  `(() => { const F = Function; return F(${JSON.stringify(String.raw`return eval("\x69mport('./x.mjs')").then((m) => m.default)`)}); })()`,
   `Reflect.get(Function.prototype, 'constructor')(${I})`,
   `Reflect.get(globalThis, 'Function')(${I})`,
   `(() => { const get = Reflect.get; return get(globalThis, 'Function')(${I}); })()`,
