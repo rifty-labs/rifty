@@ -126,7 +126,7 @@ describe('node:module', () => {
           protoAbsent: ['load', 'isPreloading'].filter((k) => k in M.prototype || k in module),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
           isMain: gap(() => M._load('./dep.js', module, true)),
-          format: gap(() => new M('/app/x.mjs', null)._compile('export const v = 1;', '/app/x.mjs', 'module')),
+          format: gap(() => new M('/app/x.ts', null)._compile('let v: number;', '/app/x.ts', 'commonjs-typescript')),
         };
       `,
     });
@@ -290,7 +290,7 @@ describe('node:module', () => {
         'app',
         'Not implemented: module._resolveFilename (pkg',
         'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename.options (options.paths and options.conditions are not read',
+        '/other/node_modules/pkg/index.js',
       ]);
     } finally {
       setProcessCwd(cwd);

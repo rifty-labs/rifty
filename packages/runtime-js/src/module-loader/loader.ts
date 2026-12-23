@@ -45,7 +45,9 @@ import {
   projectNodeEvalError,
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
+import { createRequireResolve } from './require-resolve.ts';
 import { hasUnmappedExtension } from './resolved-module-read.ts';
+import { detectJavaScriptKind } from './resolver-profile.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
@@ -238,6 +240,7 @@ function createModuleLoaderCore(
     if (viaJsHook(resolved.id)) defaultRequiredEsm.add(resolved.id);
     return value;
   };
+  let detectedCommonJs: string | undefined;
   const cjsExtensions = Object.create(null) as CjsExtensions;
   const nodeModule = createLoaderModule({
     vfs,
@@ -248,6 +251,11 @@ function createModuleLoaderCore(
     detachedRequire: (from) => detachedRequire(from),
     loadBuiltin: loadBuiltinForLoader,
     deps: () => deps,
+    isEsmText: (text) => {
+      const known = text === detectedCommonJs;
+      detectedCommonJs = undefined;
+      return !known && detectJavaScriptKind(undefined, text, true) === 'esm';
+    },
     syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
   });
   let pendingResolved: ResolvedModule | undefined;
@@ -277,7 +285,11 @@ function createModuleLoaderCore(
       module === mainModule && filename === mainId
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
-    module._compile(source ?? resolved.source, filename);
+    const text = source ?? resolved.source;
+    const format = resolved.commonJs ? 'commonjs' : undefined;
+    // The read has looked for ES module syntax already: `_compile` need not parse again.
+    detectedCommonJs = format ? undefined : text;
+    module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     module.exports = jsonParsePrimordial(consumePendingResolved(filename).source) as Record<
@@ -476,11 +488,7 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = (specifier: string): string => {
-      const { id } = resolver.resolve(specifier, { fromFile: from, esm: false });
-      // Node answers a builtin's request as written; only the resolver's own ids are prefixed.
-      return id === `node:${specifier}` ? specifier : id;
-    };
+    req.resolve = createRequireResolve(resolver, from);
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.

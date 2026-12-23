@@ -41,6 +41,8 @@ export interface ResolvedModule {
    * `"type": "module"`): Node keeps the two module instances apart.
    */
   readonly besideImport?: boolean;
+  /** `.cjs`, or a `.js` whose package says `commonjs`: Node hands `_compile` the format. */
+  readonly commonJs?: boolean;
 }
 
 export interface PackageScopeRecord {
@@ -107,6 +109,8 @@ export function readResolvedModule(
       route === 'require' &&
       scope?.pkg.type === 'module' &&
       hasUnmappedExtension(filePath) && { besideImport: true }),
+    ...((safeEndsWith(filePath, '.cjs') ||
+      (scope?.pkg.type === 'commonjs' && safeEndsWith(filePath, '.js'))) && { commonJs: true }),
   };
 }
 

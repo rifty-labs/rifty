@@ -334,7 +334,7 @@ function fileUrlToVfsPath(specifier: string, fromFile: string): string {
  *    into the CJS form and masquerade as Node parity).
  *    TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
  */
-function moduleNotFound(specifier: string, fromFile: string, esm: boolean): ModuleLoadError {
+export function moduleNotFound(specifier: string, fromFile: string, esm: boolean): ModuleLoadError {
   const isEntrySelfRef =
     isAbsolute(specifier) && normalizePath(specifier) === normalizePath(fromFile);
   if (!esm || isEntrySelfRef) {
