@@ -247,7 +247,7 @@ const CASES = [
   ['brace-list', 'mkdir -p x/{a,b}; ls x; echo {a,b}{1,2} pre{a,}post {,} "{a,b}" \\{a,b}'],
   ['brace-nested', 'echo {a,{b,c}d,e}f {{a,b},c} {a,b}{ {a,b}} {a}b,c}'],
   ['brace-malformed', 'echo {} {a} {a,b a,b} {a,b}} {{a,b} {,'],
-  ['brace-text', 'echo 3{}{a,b}c,d} 3{}{a,b}c {..{a,b}} /{{1..3}..b}3 {a,{}b,c}d'],
+  ['brace-text', 'echo 3{}{a,b}c,d} 3{}{a,b}c {a,{}b,c}d'],
   ['brace-range', 'echo {1..5} {5..1..2} {01..10..3} {-2..1} {a..e} {e..a..2} {1..3..0} {4..4}'],
   ['brace-range-not', 'echo {1..} {1..a} {1.5..2} {aa..b} {1..$X} {"1"..3}'],
   ['brace-range-case', 'echo {Y..b}'],

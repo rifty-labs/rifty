@@ -2456,10 +2456,10 @@
     },
     {
       "id": "brace-text",
-      "command": "echo 3{}{a,b}c,d} 3{}{a,b}c {..{a,b}} /{{1..3}..b}3 {a,{}b,c}d",
+      "command": "echo 3{}{a,b}c,d} 3{}{a,b}c {a,{}b,c}d",
       "setup": {},
       "bash": {
-        "stdout": "3}ac 3}bc 3d 3{}ac 3{}bc {..a} {..b} /{1..b}3 /{2..b}3 /{3..b}3 ad {}bd cd\n",
+        "stdout": "3}ac 3}bc 3d 3{}ac 3{}bc ad {}bd cd\n",
         "stderr": "",
         "exit": 0,
         "files": {}

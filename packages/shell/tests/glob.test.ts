@@ -121,6 +121,12 @@ it('braces are bash’s: a sh line keeps them, as dash', async () => {
   expect((await sh.run('echo {a,b} */index.ts {1..3}')).stdout).toBe('{a,b} src/index.ts {1..3}\n');
 });
 
+// Not in the live corpus: bash 5.2 reads a `..` beside a nested brace otherwise (`..a ..b`).
+it('a broken range is text around the braces in it, as bash 5.3', async () => {
+  const { stdout } = await new Shell({ cwd: '/' }).run('echo {..{a,b}} /{{1..3}..b}3 {a..{b,c}}z');
+  expect(stdout).toBe('{..a} {..b} /{1..b}3 /{2..b}3 /{3..b}3 {a..b}z {a..c}z\n');
+});
+
 it('refuses a brace range too large for a tab by name', async () => {
   await expect(new Shell({ cwd: '/' }).run('echo {1..99999999}')).rejects.toThrow(
     'shell.brace-expansion',
