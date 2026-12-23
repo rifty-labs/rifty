@@ -19,8 +19,23 @@
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
  */
 
-// Every non-stream export: `./internal/primitives`, which the no-COI owner's start graph imports.
+// Every export but what only runs a program: `./internal/primitives`, which the no-COI owner's start
+// graph imports.
 export * from './primitives.ts';
+// ADR-0621: the group an entry lists for a capability it leaves out.
+export {
+  childProcessAbsent,
+  fetchAbsent,
+  netAbsent,
+  readlineAbsent,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+  workerThreadsAbsent,
+  zlibAbsent,
+} from './absent-builtins.ts';
+// ADR-0623: per builtin, the names Node 24.16 exports; each links, one rifty lacks as `undefined`.
+export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';
 export {
   Readable,
   Writable,

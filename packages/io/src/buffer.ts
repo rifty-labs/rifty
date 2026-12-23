@@ -24,8 +24,15 @@ import {
   outOfRange,
   resolveEncoding,
 } from './buffer-codec.ts';
-import { allocationFailed, kMaxLength, memoryAllocationFailed } from './buffer-limits.ts';
+import {
+  allocationFailed,
+  bufferOutOfBounds,
+  kMaxLength,
+  memoryAllocationFailed,
+} from './buffer-limits.ts';
+import { nameAsNode } from './buffer-names.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
+import { installRawCodecs } from './buffer-raw-codecs.ts';
 import { markAsUntransferable } from './untransferable.ts';
 
 export type { Encoding };
@@ -567,12 +574,6 @@ function fromArrayBuffer(
   return new FastBuffer(backingStore as ArrayBuffer, byteOffset, length);
 }
 
-function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
-  const error = new RangeError(`"${name}" is outside of buffer bounds`);
-  (error as RangeError & { code?: string }).code = 'ERR_BUFFER_OUT_OF_BOUNDS';
-  return error;
-}
-
 /** The `Buffer` value: Node's function and statics (`Buffer` the type is a FastBuffer instance). */
 export interface BufferConstructor {
   (arg: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer;
@@ -591,52 +592,6 @@ export interface BufferConstructor {
   isEncoding: typeof isEncoding;
   concat: typeof concat;
   byteLength: typeof byteLength;
-}
-
-/** Node's `name` of a prototype method that is not its key (`lib/internal/buffer.js`); the rest are their key. */
-const NODE_METHOD_NAMES: Readonly<Record<string, string>> = {
-  readUInt8: '',
-  readUInt16LE: '',
-  readUInt16BE: '',
-  readUInt32LE: '',
-  readUInt32BE: '',
-  readInt8: '',
-  readInt16LE: '',
-  readInt16BE: '',
-  readInt32LE: '',
-  readInt32BE: '',
-  readFloatLE: 'readFloatForwards',
-  readFloatBE: 'readFloatBackwards',
-  readDoubleLE: 'readDoubleForwards',
-  readDoubleBE: 'readDoubleBackwards',
-  writeFloatLE: 'writeFloatForwards',
-  writeFloatBE: 'writeFloatBackwards',
-  writeDoubleLE: 'writeDoubleForwards',
-  writeDoubleBE: 'writeDoubleBackwards',
-};
-
-/**
- * Every name of `Buffer`, its class, statics and prototype methods, set here once as Node's: a bundler
- * renames or drops identifiers (`Buffer3` beside `export const Buffer`, minified `n`, `compare2`).
- * Proven bundled three ways against live Node: `tests/buffer-names-bundled.test.ts`.
- */
-function nameAsNode(
-  buffer: object,
-  fastBuffer: object,
-  statics: Readonly<Record<string, object>>,
-): void {
-  const name = (fn: object, value: string): void => {
-    Object.defineProperty(fn, 'name', { value, configurable: true });
-  };
-  name(buffer, 'Buffer');
-  name(fastBuffer, 'FastBuffer');
-  for (const [key, fn] of Object.entries(statics)) name(fn, key);
-  const proto = (fastBuffer as { prototype: object }).prototype;
-  for (const key of Object.getOwnPropertyNames(proto)) {
-    const fn: unknown = Object.getOwnPropertyDescriptor(proto, key)?.value;
-    if (key === 'constructor' || typeof fn !== 'function') continue;
-    name(fn, Object.hasOwn(NODE_METHOD_NAMES, key) ? (NODE_METHOD_NAMES[key] as string) : key);
-  }
 }
 
 export type Buffer = FastBuffer;
@@ -719,6 +674,8 @@ export const Buffer = /* @__PURE__ */ (() => {
     concat,
     byteLength,
   });
+  // After the names: Node's own are anonymous.
+  installRawCodecs(FastBuffer);
   return Buffer;
 })();
 

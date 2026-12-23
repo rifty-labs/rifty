@@ -405,8 +405,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 204 → 205 (ADR-0624): glue/npm-script-env.ts, the env the built-in npm gives a script.
     // 205 → 206 (ADR-0628): workers/guest-vfs-mirror.ts, the metadata mirror a guest realm adopts.
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
-    // 207 → 208 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
-    expect(packageProductionFiles).toHaveLength(208);
+    // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
+    // 206 → 207 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
+    expect(packageProductionFiles).toHaveLength(207);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

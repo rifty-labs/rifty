@@ -1,0 +1,1 @@
+- Terminal and no-COI project commands run the program on stdin: `echo "console.log(1)" | node`, `node - a b < prog.js`; `node -e` runs ES module source. `node` alone in the terminal, Node's REPL, throws `NotImplementedError('workbench.node.repl')` instead of a missing-entry usage error.
