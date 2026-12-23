@@ -47,7 +47,7 @@ export const DELIVERY_FILES = {
 };
 
 /** `files`: a same-realm child is a CommonJS file. */
-export const deliveryProgram = (files: readonly string[]) => `
+export const deliveryProgram = (files: readonly string[], extra = '') => `
 const { fork } = require('node:child_process');
 // In-process the free process is the host's.
 const { cwd: here } = require('node:process');
@@ -112,5 +112,19 @@ const pair = (c) => { c.send(1); c.send(2); };
     console.log('sync', c.connected, c.channel);
   }, 'reader.cjs');
   await run('twice', () => {}, 'reader.cjs');
+  ${extra}
 })();
+`;
+
+/** Worker routes: the channel's end is read before the pipes close. Their order against 'close' varies. */
+export const KILLED_PIPE = `
+  await run('listens', async (c) => {
+    c.once('message', () => c.kill());
+    const closed = new Promise((resolve) => c.once('close', resolve));
+    c.stdout.once('close', () => {
+      console.log('pipe', c.connected);
+      if (c.connected) c.disconnect();
+      closed.then(() => console.log('finished'));
+    });
+  }, 'reader.cjs');
 `;

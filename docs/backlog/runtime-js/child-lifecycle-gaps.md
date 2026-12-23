@@ -203,6 +203,15 @@ nothing. `88acf6b21` printed only `headers`. All exited 0. While the
 sink waits on the unref’ed timer, a full queue can stop host pulls
 even though the pipeline still needs the tail.
 
+### Fork's pipes close before its channel
+
+2026-12-23, PR #1054 review, same-realm only. `fork(f, [], { silent: true })`, the child exits or is
+killed, the parent runs `c.stdout.on('close', () => { if (c.connected) c.disconnect() })`. Node
+24.16.0 reads the channel's end first: `connected` is false and `'close'` of the child follows.
+rifty: `connected` is true and that `disconnect()` suppresses `'close'`. The end of the channel is a
+host turn after the last messages; the pipes' EOF does not wait for it. The Worker routes are Node's
+(parity `child_process/ipc-delivery`).
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.

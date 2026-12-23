@@ -383,20 +383,17 @@ it('the real deadline and signal remain live through disconnect and retire befor
     timeout: 60000,
     signal: ctl.signal,
   });
-  const seen: [string, number][] = [];
-  const held: number[] = [];
+  const seen: unknown[] = [];
   for (const event of ['disconnect', 'exit'])
     c.once(event, () => {
-      held.push(activeRefs());
-      seen.push([event, getEventListeners(ctl.signal, 'abort').length]);
+      seen.push([event, activeRefs() - refs, getEventListeners(ctl.signal, 'abort').length]);
     });
   await new Promise((resolve) => c.once('close', resolve));
+  // The child and its two pipes hold the parent until 'close'; the deadline's ref goes before 'exit'.
   expect(seen).toEqual([
-    ['disconnect', 1],
-    ['exit', 0],
+    ['disconnect', 4, 1],
+    ['exit', 3, 0],
   ]);
-  // The child holds its parent until 'close'; the deadline's own ref goes before 'exit'.
-  expect((held[0] as number) - (held[1] as number)).toBe(1);
   expect(activeRefs()).toBe(refs);
 });
 

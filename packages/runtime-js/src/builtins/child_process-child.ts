@@ -320,8 +320,9 @@ export class ChildProcess extends EventEmitter {
       handle.on('message', receive);
       this.inboundIpc.on('parentMessage', receive);
       handle.on('disconnect', () => {
-        // A kill's end is read with its exit.
-        if (!this.#killing) inline(() => this.finishIpc());
+        // A kill's end is read after `kill()` returned, before the pipes close.
+        if (this.#killing) enqueueTick(() => this.finishIpc(), []);
+        else inline(() => this.finishIpc());
       });
     }
   }
