@@ -26,7 +26,7 @@ describe('process.memoryUsage without a reading', () => {
       [memoryUsage, 'process.memoryUsage'],
       [memoryUsage.bind({}), 'process.memoryUsage'],
       [new NodeProcess().memoryUsage, 'process.memoryUsage'],
-      [memoryUsage.rss, 'process.memoryUsage.rss'],
+      [Reflect.get(memoryUsage, 'rss') as () => number, 'process.memoryUsage.rss'],
     ] as const) {
       const error = gap(call);
       expect(error.feature).toBe(feature);
