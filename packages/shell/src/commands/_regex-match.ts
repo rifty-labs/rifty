@@ -14,11 +14,11 @@ const MAX_DEPTH = 200;
  * `alt`, but branches that begin with the same characters share them: a list of thousands of names
  * (`grep -f`) goes on from a character with the few steps it leads to.
  */
-export function anyOf(branches: readonly RegexNode[]): RegexNode {
+function anyOf(branches: readonly RegexNode[]): RegexNode {
   type Branch = readonly RegexNode[];
   const keyAt = (rest: Branch, at: number): string | undefined => {
     const node = rest[at];
-    return node?.kind === 'char' ? node.key : undefined;
+    return node?.kind === 'char' ? node.key : node?.kind === 'assert' ? node.what : undefined;
   };
   /** `rests` from `at` on; before it they are alike. Past `MAX_DEPTH` nothing is shared: the stack is finite. */
   const join = (rests: readonly Branch[], at: number, depth: number): RegexNode => {
@@ -234,18 +234,36 @@ export interface LineMatcher {
   find(line: string, from: number): readonly [number, number] | null;
 }
 
-/** `words`: as `-w`, a match has no word character on either side. */
-export function lineMatcher(node: RegexNode, words = false): LineMatcher {
-  const steps = compile(node);
+const MIRROR = {
+  'line-start': 'line-end',
+  'line-end': 'line-start',
+  'word-start': 'word-end',
+  'word-end': 'word-start',
+  'word-edge': 'word-edge',
+  'no-word-edge': 'no-word-edge',
+} as const;
+
+/** The tree that matches the same texts read from their end. */
+function mirrored(node: RegexNode): RegexNode {
+  if (node.kind === 'char') return node;
+  if (node.kind === 'assert') return { kind: 'assert', what: MIRROR[node.what] };
+  if (node.kind === 'repeat') return { ...node, item: mirrored(node.item) };
+  const items = node.items.map(mirrored);
+  return { kind: node.kind, items: node.kind === 'cat' ? items.reverse() : items };
+}
+
+/** Matches any of `branches`. `words`: as `-w`, a match has no word character on either side. */
+export function lineMatcher(branches: readonly RegexNode[], words = false): LineMatcher {
+  const steps = compile(anyOf(branches));
   const search = new Automaton(steps, true);
   const anchored = new Automaton(steps, false);
   const sideAt = (line: string, at: number): Side =>
     at >= line.length ? 'edge' : sideOf(line.codePointAt(at)!);
   const sideBefore = (line: string, at: number): Side =>
     at === 0 ? 'edge' : sideOf(line.codePointAt(at - widthBefore(line, at))!);
-  const matchesFrom = (line: string, from: number): boolean => {
-    let state = search.start(sideBefore(line, from));
-    for (let i = from; i < line.length; ) {
+  const matches = (line: string): boolean => {
+    let state = search.start('edge');
+    for (let i = 0; i < line.length; ) {
       const c = line.codePointAt(i)!;
       if (search.ahead(state, sideOf(c)).match) return true;
       state = search.after(state, c);
@@ -301,16 +319,40 @@ export function lineMatcher(node: RegexNode, words = false): LineMatcher {
     }
     return end;
   };
+  let backward: Automaton | undefined;
+  let seen: { line: string; starts: Uint8Array } | undefined;
+  /**
+   * 1 where a match can begin, from one pass over the line from its end: a search that tried each
+   * place would read a long word again from every letter.
+   */
+  const startsOf = (line: string): Uint8Array => {
+    if (seen?.line === line) return seen.starts;
+    backward ??= new Automaton(compile(anyOf(branches.map(mirrored))), true);
+    const starts = new Uint8Array(line.length + 1);
+    let state = backward.start('edge');
+    for (let i = line.length; i > 0; ) {
+      const width = widthBefore(line, i);
+      const c = line.codePointAt(i - width)!;
+      if (backward.ahead(state, sideOf(c)).match) starts[i] = 1;
+      state = backward.after(state, c);
+      i -= width;
+    }
+    if (backward.ahead(state, 'edge').match) starts[0] = 1;
+    seen = { line, starts };
+    return starts;
+  };
   const find = (line: string, from: number): readonly [number, number] | null => {
-    if (!matchesFrom(line, from)) return null;
-    for (let start = from; start <= line.length; ) {
-      const end = words ? longestWord(line, start, from) : longest(line, start, line.length);
-      if (end !== -1) return [start, end];
-      start += start < line.length && line.codePointAt(start)! > 0xffff ? 2 : 1;
+    const starts = startsOf(line);
+    for (let at = starts.indexOf(1, from); at !== -1; at = starts.indexOf(1, at + 1)) {
+      const end = words ? longestWord(line, at, from) : longest(line, at, line.length);
+      if (end !== -1) return [at, end];
     }
     return null;
   };
-  return { test: (line) => (words ? find(line, 0) !== null : matchesFrom(line, 0)), find };
+  return {
+    test: (line) => matches(line) && (!words || find(line, 0) !== null),
+    find,
+  };
 }
 
 /** Above it a look for each text is slower than the automaton. */

@@ -24,6 +24,7 @@ const files = {
   json: '{"level":"error"}\n {"a":1}\n<p>{{ x }}</p>\n{{x}}\n{}\n{{}}\n[::]:80 a\n',
   // Latin-1: a word beside a letter, and beside a mark.
   caf: 'caf\xe9\ncaf\ncaf \xe9\nx\ny\n\xe9caf\ncaf\ncaf\x92s\n\xa0caf\n',
+  open: 'one\ntwo\ncaf\xe9 ok',
   words: utf8('é ab-1x ab\n'),
   'd/a.ts': 'import { foo } from "./b";\nexport const bar = foo(1, 2);\n// TODO: foo\n',
   'd/b.test.ts': 'foo\n',
@@ -151,6 +152,21 @@ const rows = [
   ]),
   ...words('-w|-ow|-A1|-B1|-C1|-nC1|-A0|-oA1|-vA1|-vB1|-C2').map((o) => [...o, 'caf', 'caf']),
   ['-owE', '\\w+(-[0-9]+)?', 'words'],
+  ...words('-nA2|-nC1|-nB1').map((o) => [...o, 'ok', 'open']),
+  // Where a match begins: the first place one can, not the first tried.
+  ...[
+    'a*b|x',
+    '\\w+@\\w+|\\w+ \\w+$',
+    '(a|ab)+c|bc',
+    '\\b\\w+=|=',
+    '(^a|b$)',
+    '[^ ]+ab\\b',
+  ].flatMap((p) => [
+    ['-oE', p, 'r', 'words'],
+    ['-owE', p, 'r', 'words'],
+    ['-E', '--color=always', p, 'r', 'words'],
+  ]),
+  ...words('-c|-cv|-vl|-L|-m1|-c -m1|-l -m1|-ci|-A1').map((o) => [...o, 'foo', 'nul', 'm', 'nul']),
   // Trees.
   ...words(
     '-r foo|-r foo .|-r foo d|-r foo d/|-r foo ./d|-rn foo d|-R foo d|-rl foo d|-rL foo d|-rc foo d',

@@ -33,7 +33,7 @@ export function fnmatch(glob: string, ignoreCase = false): (name: string) => boo
     } else plain(c);
   }
   items.push({ kind: 'assert', what: 'line-end' });
-  const whole = lineMatcher({ kind: 'cat', items });
+  const whole = lineMatcher([{ kind: 'cat', items }]);
   return (name) => whole.test(name);
 }
 

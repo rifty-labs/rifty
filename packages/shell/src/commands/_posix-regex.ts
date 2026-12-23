@@ -283,6 +283,7 @@ export function parsePattern(
             : ([op === '+' ? 1 : 0, op === '?' ? 1 : null] as const);
         if (bounds === null) {
           at = from + 1;
+          atStart ||= anchored;
           if (atStart) {
             unsure = 'leading-brace';
             if ('*+?)'.includes(operator() ?? ' ')) {

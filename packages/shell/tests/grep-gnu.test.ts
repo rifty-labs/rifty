@@ -99,9 +99,10 @@ describe('what grep leaves out is refused by name before any output', () => {
     [['-xE', 'a)', 'r'], 'shell.grep.stray-parenthesis'],
     [['-oi', '\\d', 'r'], 'shell.grep.escaped-letter'],
     [['-E', '((a{999}){999}){9}', 'r'], 'shell.grep.pattern-size'],
+    [['-E', `${'('.repeat(20_000)}a${')'.repeat(20_000)}`, 'r'], 'shell.grep.pattern-size'],
   ];
   for (const [args, feature] of REFUSED) {
-    it(JSON.stringify(args), async () => {
+    it(JSON.stringify(args).slice(0, 80), async () => {
       const { outcome, stdout, stderr } = await run(args);
       expect(outcome).toBeInstanceOf(NotImplementedError);
       expect(outcome).toMatchObject({ feature });
@@ -148,6 +149,15 @@ it('a list is searched for, however its lines begin', async () => {
     fs.writeFileSync('/t/names', latin1(`${lines[1234]}\nzz\n`));
     const { outcome, stdout } = await run(['-Fxf', 'list', 'names'], { fileSystem: fs });
     expect([outcome, stdout]).toEqual([0, `${lines[1234]}\n`]);
+  }
+});
+
+it('a match is found in a long word that has none', { timeout: 10_000 }, async () => {
+  const fs = tree();
+  fs.writeFileSync('/t/long', latin1(`${'a'.repeat(400_000)};x=1\n`));
+  for (const options of ['-o', '-ow']) {
+    const got = await run([options, '[a-z]*=[0-9]*', 'long'], { fileSystem: fs });
+    expect([got.outcome, got.stdout]).toEqual([0, 'x=1\n']);
   }
 });
 

@@ -18,7 +18,7 @@ import {
   literalNode,
   parsePattern,
 } from './_posix-regex.ts';
-import { type LineMatcher, anyOf, lineMatcher, requiredTexts } from './_regex-match.ts';
+import { type LineMatcher, lineMatcher, requiredTexts } from './_regex-match.ts';
 import { commandFileSystem, readAllStdin, readPath, resolve, strerror } from './_shared.ts';
 import { walk } from './_walk.ts';
 
@@ -285,8 +285,8 @@ function parse(args: readonly string[], readPatterns: (file: string) => string):
   return opts;
 }
 
-/** Every pattern as one tree. grep reports each bad one, then stops. */
-function compile(opts: Opts, color: boolean, warn: (text: string) => void): RegexNode {
+/** Every pattern's tree. grep reports each bad one, then stops. */
+function compile(opts: Opts, color: boolean, warn: (text: string) => void): RegexNode[] {
   const patterns = [...new Set(opts.patterns)];
   const inLine = color || opts.onlyMatching;
   if (opts.whole === 'word' && patterns.length > 1) {
@@ -297,7 +297,7 @@ function compile(opts: Opts, color: boolean, warn: (text: string) => void): Rege
     }
   }
   if (opts.syntax === 'F') {
-    return anyOf(patterns.map((text) => literalNode(text, opts.ignoreCase)));
+    return patterns.map((text) => literalNode(text, opts.ignoreCase));
   }
   const parsed: ParsedPattern[] = [];
   const errors: string[] = [];
@@ -319,7 +319,7 @@ function compile(opts: Opts, color: boolean, warn: (text: string) => void): Rege
       throw new NotImplementedError(`shell.grep.${unsure}`, 'GNU grep contradicts itself');
   }
   for (const text of parsed.flatMap(({ warnings }) => warnings)) warn(text);
-  return anyOf(parsed.map(({ node }) => node));
+  return parsed.map(({ node }) => node);
 }
 
 /** gnulib `excluded_file_name`: the last rule that matches decides; none does: the first one's opposite. */
@@ -351,12 +351,14 @@ class Report {
   #printed = false;
   selected = false;
 
-  constructor(opts: Opts, node: RegexNode, color: boolean, ctx: CommandContext) {
+  constructor(opts: Opts, branches: readonly RegexNode[], color: boolean, ctx: CommandContext) {
     this.#opts = opts;
     this.#ctx = ctx;
-    this.#matcher = lineMatcher(node, opts.whole === 'word');
-    this.#required = opts.invert ? null : requiredTexts(node);
+    this.#matcher = lineMatcher(branches, opts.whole === 'word');
+    this.#required = opts.invert ? null : requiredTexts({ kind: 'alt', items: branches });
     this.#color = color;
+    // Built now: a pattern too large for it is refused before any output.
+    if (color || opts.onlyMatching || opts.whole === 'word') this.#matcher.find('', 0);
   }
 
   #paint(color: keyof typeof COLORS, text: string): string {
@@ -389,14 +391,21 @@ class Report {
     if (this.#required !== null && !this.#required.some((text) => loose.includes(text))) {
       return nothing;
     }
-    const nul = mode !== 'text' && loose.includes('\0');
-    if (nul && mode === 'skip') return nothing;
-    const text = decodeText(bytes, loose);
-    // grep reads a NUL as a line's end where the file is binary.
-    const lines = (nul ? text.replaceAll('\0', '\n') : text).split('\n');
-    if (lines[lines.length - 1] === '') lines.pop();
-
     const listing = quiet || summary === 'matching' || summary === 'not-matching';
+    if (mode !== 'text' && bytes.includes(0)) {
+      if (mode === 'skip') return nothing;
+      const counting = summary === 'count' && !quiet;
+      const count = this.#countBinary(bytes, counting ? max : Math.min(max, 1));
+      if (count === 0 || counting) return { ...nothing, count };
+      if (!listing) this.#printed = true;
+      // GNU says it for a list with `-m` only.
+      return { count, output: '', binary: !listing || max !== Number.POSITIVE_INFINITY };
+    }
+    const lines = decodeText(bytes, loose).split('\n');
+    /** The last line where no newline ends it: grep reads it apart from the others. */
+    const open = lines.length - 1;
+    if (lines[open] === '') lines.pop();
+
     const out: string[] = [];
     let count = 0;
     let stray = false;
@@ -415,20 +424,15 @@ class Report {
       return true;
     };
     const trail = (end: number): void => {
-      if (pending > 0) next ??= 0;
+      if (pending > 0) next ??= last === open ? last : 0;
       while (pending > 0 && (next ?? 0) < end && print(next ?? 0, false)) pending--;
     };
     let last = -1;
     for (let i = 0; i < lines.length && count < max; i++) {
       if (this.#matcher.test(lines[i]!) === invert) continue;
       count++;
-      // GNU says it with `-m` only.
-      if (listing) return { count, output: '', binary: nul && max !== Number.POSITIVE_INFINITY };
+      if (listing) return { ...nothing, count };
       if (summary === 'count') continue;
-      if (nul) {
-        this.#printed = true;
-        return { count, output: '', binary: true };
-      }
       // Under `-v` adjoining lines are one group; else each line is its own.
       if (!invert || last !== i - 1 || i === 0) {
         trail(i);
@@ -445,6 +449,22 @@ class Report {
     }
     trail(lines.length);
     return { count, output: out.join(''), binary: stray && mode === 'message' };
+  }
+
+  /**
+   * The selected lines of a file with a NUL, `limit` at most. A NUL ends a line too, and none is
+   * printed, so they are read one by one: the text of a large file is many times its size.
+   */
+  #countBinary(bytes: Uint8Array, limit: number): number {
+    const empty = this.#matcher.test('');
+    let count = 0;
+    for (let from = 0, end = 0; from < bytes.length && count < limit; from = ++end) {
+      while (end < bytes.length && bytes[end] !== 0 && bytes[end] !== 0x0a) end++;
+      const found =
+        end === from ? empty : this.#matcher.test(decodeText(bytes.subarray(from, end)));
+      if (found !== this.#opts.invert) count++;
+    }
+    return count;
   }
 
   /** What one line prints; `null`: it has a byte that is not UTF-8. */
@@ -517,16 +537,22 @@ export const grep: ShellCommand = async (args, ctx) => {
       throw new NotImplementedError('shell.grep.GREP_COLORS', 'only the default colours');
     }
     const warnings: string[] = [];
-    let node = compile(opts, color, (text) => warnings.push(`grep: ${text}`));
+    let branches = compile(opts, color, (text) => warnings.push(`grep: ${text}`));
     if (opts.whole === 'line') {
       const [start, end] = (['line-start', 'line-end'] as const).map(
         (what): RegexNode => ({ kind: 'assert', what }),
       );
-      node = { kind: 'cat', items: [start!, node, end!] };
+      branches = branches.map((node) => ({
+        kind: 'cat',
+        items: [start!, ...(node.kind === 'cat' ? node.items : [node]), end!],
+      }));
     }
-    report = new Report(opts, node, color, ctx);
+    report = new Report(opts, branches, color, ctx);
     warnings.forEach(say);
   } catch (error) {
+    if (error instanceof RangeError) {
+      throw new NotImplementedError('shell.grep.pattern-size', 'the pattern is nested too deep');
+    }
     if (!(error instanceof GrepError)) throw error;
     say(error.message);
     return 2;

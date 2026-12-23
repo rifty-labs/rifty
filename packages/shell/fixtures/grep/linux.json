@@ -12,6 +12,7 @@
     "pats": "foo\nTODO\n",
     "json": "{\"level\":\"error\"}\n {\"a\":1}\n<p>{{ x }}</p>\n{{x}}\n{}\n{{}}\n[::]:80 a\n",
     "caf": "café\ncaf\ncaf é\nx\ny\nécaf\ncaf\ncafs\n caf\n",
+    "open": "one\ntwo\ncafé ok",
     "words": "Ã© ab-1x ab\n",
     "d/a.ts": "import { foo } from \"./b\";\nexport const bar = foo(1, 2);\n// TODO: foo\n",
     "d/b.test.ts": "foo\n",
@@ -1447,6 +1448,101 @@
     [["-vB1", "caf", "caf"], 0, "x\ny\n", "grep: caf: binary file matches\n"],
     [["-C2", "caf", "caf"], 0, "caf\n--\nx\ny\ncaf\n", "grep: caf: binary file matches\n"],
     [["-owE", "\\w+(-[0-9]+)?", "words"], 0, "Ã©\n1x\nab\n", ""],
+    [["-nA2", "ok", "open"], 0, "", "grep: open: binary file matches\n"],
+    [["-nC1", "ok", "open"], 0, "2-two\n", "grep: open: binary file matches\n"],
+    [["-nB1", "ok", "open"], 0, "2-two\n", "grep: open: binary file matches\n"],
+    [
+      ["-oE", "a*b|x", "r", "words"],
+      0,
+      "r:ab\nr:aab\nr:ab\nr:ab\nr:x\nr:b\nr:x\nr:x\nr:b\nr:b\nr:ab\nr:ab\nr:b\nr:b\nwords:ab\nwords:x\nwords:ab\n",
+      ""
+    ],
+    [
+      ["-owE", "a*b|x", "r", "words"],
+      0,
+      "r:ab\nr:aab\nr:x\nr:b\nr:x\nr:x\nr:b\nr:b\nr:b\nr:b\nwords:ab\nwords:ab\n",
+      ""
+    ],
+    [
+      ["-E", "--color=always", "a*b|x", "r", "words"],
+      0,
+      "\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kab\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kaab\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kab\u001b[m\u001b[Kc \u001b[01;31m\u001b[Kab\u001b[m\u001b[Kcd\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kx\u001b[m\u001b[K*y\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka$\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K[\u001b[01;31m\u001b[Kx\u001b[m\u001b[K]\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kx\u001b[m\u001b[K-foo\ta+\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Ka|\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kab\u001b[m\u001b[K\u001b[01;31m\u001b[Kab\u001b[m\u001b[K a.\u001b[01;31m\u001b[Kb\u001b[m\u001b[K a-\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kwords\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[KÃ© \u001b[01;31m\u001b[Kab\u001b[m\u001b[K-1\u001b[01;31m\u001b[Kx\u001b[m\u001b[K \u001b[01;31m\u001b[Kab\u001b[m\u001b[K\n",
+      ""
+    ],
+    [
+      ["-oE", "\\w+@\\w+|\\w+ \\w+$", "r", "words"],
+      0,
+      "r:abc abcd\nr:Ã©tÃ© ÃT\nr:9 _z\nwords:1x ab\n",
+      ""
+    ],
+    [
+      ["-owE", "\\w+@\\w+|\\w+ \\w+$", "r", "words"],
+      0,
+      "r:abc abcd\nr:Ã©tÃ© ÃT\nr:9 _z\nwords:1x ab\n",
+      ""
+    ],
+    [
+      ["-E", "--color=always", "\\w+@\\w+|\\w+ \\w+$", "r", "words"],
+      0,
+      "\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kabc abcd\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[KÃ©tÃ© ÃT\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[K9 _z\u001b[m\u001b[K\n\u001b[35m\u001b[Kwords\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[KÃ© ab-\u001b[01;31m\u001b[K1x ab\u001b[m\u001b[K\n",
+      ""
+    ],
+    [["-oE", "(a|ab)+c|bc", "r", "words"], 0, "r:abc\nr:abc\n", ""],
+    [["-owE", "(a|ab)+c|bc", "r", "words"], 0, "r:abc\n", ""],
+    [
+      ["-E", "--color=always", "(a|ab)+c|bc", "r", "words"],
+      0,
+      "\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kabc\u001b[m\u001b[K \u001b[01;31m\u001b[Kabc\u001b[m\u001b[Kd\n",
+      ""
+    ],
+    [["-oE", "\\b\\w+=|=", "r", "words"], 1, "", ""],
+    [["-owE", "\\b\\w+=|=", "r", "words"], 1, "", ""],
+    [["-E", "--color=always", "\\b\\w+=|=", "r", "words"], 1, "", ""],
+    [
+      ["-oE", "(^a|b$)", "r", "words"],
+      0,
+      "r:a\nr:b\nr:a\nr:b\nr:a\nr:a\nr:a\nr:a\nr:b\nr:b\nr:a\nr:b\nr:a\nr:b\nwords:b\n",
+      ""
+    ],
+    [["-owE", "(^a|b$)", "r", "words"], 0, "r:a\nr:a\nr:a\nr:b\nr:b\nr:a\nr:b\nr:b\n", ""],
+    [
+      ["-E", "--color=always", "(^a|b$)", "r", "words"],
+      0,
+      "\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[K\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[Ka\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[Kbc abcd\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[K{1}\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[K{\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[K$\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[Kx-foo\ta+\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[K|\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Ka\u001b[m\u001b[Kbab a.b a-\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n\u001b[35m\u001b[Kwords\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[KÃ© ab-1x a\u001b[01;31m\u001b[Kb\u001b[m\u001b[K\n",
+      ""
+    ],
+    [["-oE", "[^ ]+ab\\b", "r", "words"], 0, "r:aab\nr:abab\n", ""],
+    [["-owE", "[^ ]+ab\\b", "r", "words"], 0, "r:aab\nr:abab\n", ""],
+    [
+      ["-E", "--color=always", "[^ ]+ab\\b", "r", "words"],
+      0,
+      "\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kaab\u001b[m\u001b[K\n\u001b[35m\u001b[Kr\u001b[m\u001b[K\u001b[36m\u001b[K:\u001b[m\u001b[K\u001b[01;31m\u001b[Kabab\u001b[m\u001b[K a.b a-b\n",
+      ""
+    ],
+    [["-c", "foo", "nul", "m", "nul"], 0, "nul:2\nm:4\nnul:2\n", ""],
+    [["-cv", "foo", "nul", "m", "nul"], 0, "nul:2\nm:10\nnul:2\n", ""],
+    [["-vl", "foo", "nul", "m", "nul"], 0, "nul\nm\nnul\n", ""],
+    [["-L", "foo", "nul", "m", "nul"], 0, "", ""],
+    [
+      ["-m1", "foo", "nul", "m", "nul"],
+      0,
+      "m:foo 1\n",
+      "grep: nul: binary file matches\ngrep: nul: binary file matches\n"
+    ],
+    [["-c", "-m1", "foo", "nul", "m", "nul"], 0, "nul:1\nm:1\nnul:1\n", ""],
+    [
+      ["-l", "-m1", "foo", "nul", "m", "nul"],
+      0,
+      "nul\nm\nnul\n",
+      "grep: nul: binary file matches\ngrep: nul: binary file matches\n"
+    ],
+    [["-ci", "foo", "nul", "m", "nul"], 0, "nul:2\nm:4\nnul:2\n", ""],
+    [
+      ["-A1", "foo", "nul", "m", "nul"],
+      0,
+      "--\nm:foo 1\nm-two\n--\nm:foo 2\nm-six\nm:foo 3\nm-seven\n--\nm:foo 4\n",
+      "grep: nul: binary file matches\ngrep: nul: binary file matches\n"
+    ],
     [
       ["-r", "foo"],
       0,
