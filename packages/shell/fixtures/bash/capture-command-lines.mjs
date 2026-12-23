@@ -262,6 +262,11 @@ const CASES = [
   ['brace-expansions', 'X=1 Y={a,b}; echo $X{a,b} "$X y"{a,b} {$X,$(echo s t)} $Y ${X},{a,b}'],
   ['brace-tilde', 'echo {~,a}/x ~/{a,b} X={~,a}'],
   ['brace-glob', 'echo src/{*.ts,lib/*} {src,docs}/*.ts', TREE],
+  [
+    'brace-in-flag',
+    'echo grep -r x . --exclude-dir={node_modules,dist} --include=*.{ts,tsx} --x=src/*.{ts,js}',
+    TREE,
+  ],
   ['brace-command', '{echo,a,b}; X={a,b} echo c'],
   ['brace-redirect', 'echo a > {a,b}; echo b > c{,}; echo d > {e}; cat <<< {a,b}'],
   ['brace-copy', 'echo 1 > a.txt; cp a.txt{,.bak}; cat a.txt.bak'],

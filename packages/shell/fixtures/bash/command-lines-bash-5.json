@@ -2617,6 +2617,37 @@
       }
     },
     {
+      "id": "brace-in-flag",
+      "command": "echo grep -r x . --exclude-dir={node_modules,dist} --include=*.{ts,tsx} --x=src/*.{ts,js}",
+      "setup": {
+        "index.ts": "",
+        "src/index.ts": "src\n",
+        "src/a.ts": "",
+        "src/lib/index.ts": "",
+        "docs/index.ts": "docs\n",
+        "docs/.hidden": "",
+        ".git/config": ""
+      },
+      "bash": {
+        "stdout": "grep -r x . --exclude-dir=node_modules --exclude-dir=dist --include=*.ts --include=*.tsx --x=src/*.ts --x=src/*.js\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".git/": "",
+          ".git/config": "",
+          "docs/": "",
+          "docs/.hidden": "",
+          "docs/index.ts": "docs\n",
+          "index.ts": "",
+          "src/": "",
+          "src/a.ts": "",
+          "src/index.ts": "src\n",
+          "src/lib/": "",
+          "src/lib/index.ts": ""
+        }
+      }
+    },
+    {
       "id": "brace-command",
       "command": "{echo,a,b}; X={a,b} echo c",
       "setup": {},
