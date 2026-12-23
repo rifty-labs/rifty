@@ -30,6 +30,9 @@ native constructor.
 Owner: runtime-js (module loader, Function routing). Trigger: a debugger or
 agent report misled by the origin, or the next change to Function routing.
 
+Same helper, another face (2026-12-23): the stack of a `SyntaxError` from the constructor holds the
+helper's frames between `at new Function (<anonymous>)` and the caller's; Node has none.
+
 ## Question
 
 How can the origin name the caller's file and position without dropping

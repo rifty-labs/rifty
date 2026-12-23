@@ -1,18 +1,8 @@
 /**
- * Tests for the `grep` builtin. Each case pins a specific failure mode from the
- * spec: basic match, -n line numbers, -i case-fold, -v invert, -c count-only,
- * -l filename-only, -r recursion (proves walk() use), the GNU exit tri-state
- * (0 matched / 1 no-match / 2 error), -F literal escaping, the JS-RegExp
- * divergence, multi-file `name:` prefixing, and the loud throw for an
- * unimplemented flag. Backed by an in-memory mirror so reads exercise real
- * ENOENT paths.
- *
- * No frozen-GNU fixture: ggrep is not installed here, so these are rigorous
- * hand-asserted conformance tests against documented GNU behavior (see the
- * structured output's parityOrFixtureFollowup).
+ * `grep` in the shell's terms: names as typed, links on a TTY, the exit status. GNU's own rows:
+ * `grep-gnu.test.ts`.
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { grep } from '../src/commands/grep.ts';
@@ -147,14 +137,12 @@ it('-r recurses a nested tree (files-only), prefixing each match (proves walk())
   expect(out()).toBe('/d/a.txt:apple\n/d/sub/b.txt:apricot\n');
 });
 
-it('-r with no path argument defaults to "." and prints paths as-given (GNU-relative)', async () => {
-  // Failure mode: erroring on a missing path, or printing the ABSOLUTE resolved
-  // path instead of the start-path-as-given './a.txt' (GNU / find behaviour).
+it('-r with no path argument searches "." and prints names without "./", as GNU grep 3.12', async () => {
   seed({ '/work/a.txt': 'apple\n' });
   const { ctx, out } = makeCtx({ cwd: '/work' });
   const code = await grep(['-r', 'apple'], ctx);
   expect(code).toBe(0);
-  expect(out()).toBe('./a.txt:apple\n');
+  expect(out()).toBe('a.txt:apple\n');
 });
 
 it('-r with a RELATIVE dir root prints matches under that root as-given', async () => {
@@ -175,7 +163,7 @@ it('-R is an alias for -r', async () => {
   expect(out()).toBe('/d/a.txt:apple\n');
 });
 
-it('PATTERN is a JS RegExp: metacharacters are active (documented divergence)', async () => {
+it('PATTERN is a basic regular expression', async () => {
   // Failure mode: treating the pattern as a literal (would miss the regex match).
   seed({ '/f.txt': 'cat\ncot\ncut\n' });
   const { ctx, out } = makeCtx();
@@ -241,18 +229,4 @@ it('a partial error still reports matches from good files but exits 2', async ()
   expect(code).toBe(2);
   expect(out()).toBe('/ok.txt:apple\n');
   expect(err()).toBe('grep: /nope.txt: No such file or directory\n');
-});
-
-it('-E (and other unimplemented flags) throws NotImplementedError', async () => {
-  // Failure mode: silently treating -E like the default JS-regex engine.
-  seed({ '/f.txt': 'apple\n' });
-  const { ctx } = makeCtx();
-  await expect(grep(['-E', 'a', '/f.txt'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
-});
-
-it('-w (long-form unimplemented) throws NotImplementedError', async () => {
-  // Failure mode: silently ignoring a word-boundary flag we don't support.
-  seed({ '/f.txt': 'apple\n' });
-  const { ctx } = makeCtx();
-  await expect(grep(['-w', 'a', '/f.txt'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
 });

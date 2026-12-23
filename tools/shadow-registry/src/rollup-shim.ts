@@ -1,9 +1,5 @@
 export const ROLLUP_NATIVE_SHIM = `// rifty: rollup native bindings shim — real WASM parser (shadow registry, install-time)
-const native = require('@rollup/wasm-node/dist/native.js');
-
-exports.parse = native.parse;
-exports.parseAsync = native.parseAsync;
-exports.xxhashBase64Url = native.xxhashBase64Url;
-exports.xxhashBase36 = native.xxhashBase36;
-exports.xxhashBase16 = native.xxhashBase16;
+// 4.0.0-4.1.1: rollup's ESM entry imports this name, the wasm build lacks it.
+exports.xxhashBase64Url = undefined;
+module.exports = require('@rollup/wasm-node/dist/native.js');
 `;

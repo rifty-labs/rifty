@@ -161,14 +161,24 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       if (types.isSharedArrayBuffer(value)) return 16 | 256;
       return 16;
     },
-    number: (handle: number) => Number(at(handle)),
+    // `Uint32Value()` of what a program gave: its `valueOf` runs, and may throw.
+    number(handle: number): number {
+      let value = Number.NaN;
+      guarded(() => {
+        value = +(at(handle) as number);
+      });
+      return value;
+    },
     from_number: (value: number) => table.push(value) - 1,
     from_bigint: (value: number) => push(BigInt(value)),
     from_utf8: (pointer: number, length: number) => node.encode(pointer, length, 1),
     encode(pointer: number, length: number, encoding: number): number {
       const start = pointer >>> 0;
-      const copy = Buffer.from(memory().slice(start, start + length).buffer);
-      return push(encoding === BUFFER ? copy : copy.toString(ENCODINGS[encoding]));
+      // A string longer than the engine's limit throws.
+      return guarded(() => {
+        const copy = Buffer.from(memory().slice(start, start + length).buffer);
+        return encoding === BUFFER ? copy : copy.toString(ENCODINGS[encoding]);
+      });
     },
     decode(handle: number, encoding: number): number {
       const value = at(handle);
@@ -251,7 +261,9 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         get: at(getter) as () => unknown,
       });
     },
-    instance_of: (value: number, cls: number) => (at(value) instanceof (at(cls) as Fn) ? 1 : 0),
+    // A proxy's `getPrototypeOf` may throw.
+    instance_of: (value: number, cls: number) =>
+      at(guarded(() => at(value) instanceof (at(cls) as Fn))) === true ? 1 : 0,
     call(callee: number, target: number, pointer: number, length: number): number {
       const args = list(pointer, length);
       return guarded(() => Reflect.apply(at(callee) as Fn, at(target), args));
@@ -291,8 +303,9 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         rethrow();
       });
     },
+    // A program's own `process.emitWarning` may throw.
     deprecate(message: number, code: number): void {
-      guarded(() => deps.deprecate(text(message), text(code)));
+      guarded(() => deps.emitWarning(text(message), 'DeprecationWarning', text(code)));
     },
     fail(what: number, file: number, line: number): never {
       throw new Error(`rifty: node:crypto assertion failed: ${text(what)} (${text(file)}:${line})`);

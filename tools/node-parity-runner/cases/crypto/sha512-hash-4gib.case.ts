@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * One `crypto.hash` over a single view past 2^32 bytes (a per-call block count from `>>> 7`
  * wrapped it to 0 and hung). Only `crypto.hash`: Node's `Hash#update` refuses ≥ 2^31 B
- * (`ERR_OUT_OF_RANGE`; rifty hashes it, `backlog/runtime-js/crypto-sync-subset-expansion`).
+ * (`ERR_OUT_OF_RANGE`), as rifty does.
  * Not in the isolate test: 4 GiB per run. Untouched pages stay unbacked (RSS ~0.1 GB).
  */
 const c: ParityCase = {

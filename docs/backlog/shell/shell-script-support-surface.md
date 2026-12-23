@@ -6,7 +6,7 @@ created: 2026-06-25
 why: Backlog tracks shell primitives, but not the user-facing script workflows: `sh -c`, executable `.sh`, shebang shell scripts, and npm package scripts that are shell programs.
 user_story: As a developer running package scripts in rifty, I want supported shell scripts to run faithfully and unsupported shell grammar to fail loudly, rather than a partial parser silently accepting script text it cannot execute like real shell.
 sources: [Q-2026-06-25-shell-research, ADR-0146, ADR-0148, docs/public/compat/package-tooling.md, docs/backlog/shell/parameter-expansion.md]
-code: [packages/shell/src/builtins.ts, packages/shell/src/tokenize.ts, apps/playground/src/workers/real-vite-bootstrap.ts, apps/playground/src/glue/npm-shell-command.ts]
+code: [packages/shell/src/builtins.ts, packages/shell/src/script-syntax.ts, apps/playground/src/workers/real-vite-bootstrap.ts, apps/playground/src/glue/npm-shell-command.ts]
 ---
 
 ## Remaining (ADR-0618)
@@ -37,6 +37,7 @@ The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_proce
   `[ -x ]` reads it.
 - Terminal: `/bin/sh` typed as a path (the shell's `sh` runs by name), a `chmod` command.
 - Vite build through unmodified pnpm launchers (`pnpm run build`).
-- Remove the legacy child line path once files, `sh -c` and npm scripts pass dash parity
-  and existing line cases on both hosts.
+- One dialect table for files and lines: lines run on the same tree and runner
+  (`script-syntax.ts`, `runner.ts`), but a sh file still goes through its own command tables
+  (`script-commands.ts`).
 Keep unsupported constructs loud before the chosen input's first effect.

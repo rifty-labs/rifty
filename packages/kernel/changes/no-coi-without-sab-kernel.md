@@ -1,2 +1,0 @@
-- The code that starts kernel Workers (SharedArrayBuffer ring, stdio drain, sync dispatcher) comes with `setKernelWorkerUrl(url)` instead of with `ProcessManager`. A worker that never calls it does not ship that code (ADR-0617).
-- **Breaking:** loading `@riftydev/kernel` in a Worker no longer installs the kernel Worker bootstrap. A kernel worker entry imports `@riftydev/kernel/worker-entry`, the documented entry. Without it a process of that Worker now ends with status 1 and an error naming the import.

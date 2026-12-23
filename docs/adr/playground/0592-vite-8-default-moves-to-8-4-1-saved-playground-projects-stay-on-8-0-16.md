@@ -67,7 +67,7 @@ user; no notice or migration here.
   a blank page. Same unreleased step as the version move, so one identity change for embedders;
   the definition recovery above is unchanged. Playground starters keep their own visible configs.
 - 2026-12-23 — the recovery restores the definition only. A project saved by 0.12.0 carries a lock of
-  an older substitution catalog, refused on open (`EBROKENLOCK`, ADR-0543: no migration), at any Vite
-  version: its `package-lock.json` must be deleted while still on 0.12.0
-  (packages then resolve again). Going back after a failed
-  open does not work: 0.12.0 cannot read the storage this release wrote (`opfs.replica.mode`).
+  an older substitution catalog, refused at any Vite version (`EBROKENLOCK`, ADR-0543: no migration).
+  With its definition restored it opens on its files, and `rm -f package-lock.json && npm install` in
+  its terminal resolves its packages again (ADR-0635). Going back does not work: 0.12.0 cannot read
+  the storage this release wrote (`opfs.replica.mode`).

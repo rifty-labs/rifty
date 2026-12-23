@@ -243,6 +243,17 @@ describe('Workbench owner protocol', () => {
       projectToken: TOKEN,
       projectRoot: '/projects/protocol-project',
     });
+    const unrestored = {
+      type: 'workbench:project-opened',
+      opId: 'open-1',
+      projectToken: TOKEN,
+      projectRoot: '/projects/protocol-project',
+      packageFailure: 'package.json is missing.',
+    };
+    expect(ownerMessage(unrestored)).toEqual(unrestored);
+    expect(() => ownerMessage({ ...unrestored, packageFailure: '' })).toThrow(TypeError);
+    const restored = { type: 'workbench:project-packages-restored', projectToken: TOKEN };
+    expect(ownerMessage(restored)).toEqual(restored);
     expect(
       ownerMessage({
         type: 'workbench:project-closed',
@@ -867,6 +878,7 @@ describe('Workbench owner protocol', () => {
       projectToken: TOKEN,
       projectRoot: '/projects/project-a',
     },
+    { type: 'workbench:project-packages-restored', projectToken: TOKEN },
     { type: 'workbench:project-pty', projectToken: TOKEN, frame: OWNER_PTY_FRAMES[0] },
     {
       type: 'workbench:project-preview',

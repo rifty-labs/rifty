@@ -16,7 +16,7 @@ from test RESULTS is tracked in \`docs/backlog/toolchain-build/compat-matrix-tes
 - [fs.md](./fs.md) — \`node:fs\` runtime VFS subset
 - [streams.md](./streams.md) — \`node:stream\` subset
 - [http.md](./http.md) — \`node:http\` / browser-local port registry subset
-- [crypto.md](./crypto.md) — \`node:crypto\` sync subset: hash cores (sha1/sha256/md5/sha384/sha512) + HMAC, random; keys and signatures (Node's own, ADR-0630); ciphers/KDF absent
+- [crypto.md](./crypto.md) — \`node:crypto\`: hashes, HMAC, random; keys, signatures, password hashing, ciphers, key generation, ECDH/DH, RSA encryption (Node's own, ADR-0630); X509Certificate, primes, argon2 absent
 - [zlib.md](./zlib.md) — \`node:zlib\` deflate family and CRC-32 (ADR-0573)
 - [ts-language-service.md](./ts-language-service.md) — in-browser \`ts.LanguageService\` over the VFS (\`@riftydev/ts-language-service\`, ADR-0166)
 - [package-tooling.md](./package-tooling.md) — real package CLIs in the browser shell (Prettier, ESLint, typed \`typescript-eslint\`)
@@ -26,7 +26,7 @@ from test RESULTS is tracked in \`docs/backlog/toolchain-build/compat-matrix-tes
 - [git.md](./git.md) — git over the VFS (isomorphic-git, ADR-0167); offline-faithful porcelain + smart-HTTP network ceiling
 - [vite-command.md](./vite-command.md) — playground \`vite\` command through the installed \`.bin\` CLI (ADR-0174)
 - [vitest.md](./vitest.md) — \`vitest run\` for exactly vitest 4.1.11 on Vite 8.4.1 in the browser shell (COI), both pools; unclaimed modes and versions stay loud or ⚠️
-- [shell.md](./shell.md) — \`@riftydev/shell\` command language: a bash subset; heredoc, compound commands and \`$(…)\` stay loud, fd redirects and other divergences ⚠️
+- [shell.md](./shell.md) — \`@riftydev/shell\` command language: bash's lines with redirects, heredocs, \`$(…)\`, \`if\` and groups; loops, functions, \`[\`/\`export\` and \`\${X:-y}\` stay loud
 - [process.md](./process.md) — process lifecycle / event-loop drain + the drain-cap divergence (ADR-0152); the terminal \`node <file>\` command + its gaps (ADR-0155/0157)
 - [isolate-host.md](./isolate-host.md) — \`@riftydev/isolate-host\` \`runCode\` in a V8 isolate (ADR-0557): parity corpus, limits, declared ceilings; custom embedders of \`@riftydev/isolate-guest\` (ADR-0558)
 - [wasi.md](./wasi.md) — WASI preview1 syscall surface (\`@riftydev/runtime-wasi\`)

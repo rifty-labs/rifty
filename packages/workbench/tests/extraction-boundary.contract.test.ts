@@ -406,10 +406,13 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 205 → 206 (ADR-0628): workers/guest-vfs-mirror.ts, the metadata mirror a guest realm adopts.
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
-    // 206 → 208 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
+    // 206 → 207 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
+    // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
+    // workers/guest-esm-transform-store.ts, a direct guest realm's client.
+    // 209 → 211 (ADR-0622 row 7): workers/no-coi-twin-detection.ts, the trigger test a launch without
     // a prepared twin and twin preparation's absence share; no-coi-child-twins.ts, the child's half of
     // twin preparation every child module that composes it takes.
-    expect(packageProductionFiles).toHaveLength(208);
+    expect(packageProductionFiles).toHaveLength(211);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
