@@ -88,6 +88,7 @@ function makeSpec(invalidRing = false): {
       payloadCapacity: 32,
       pid: 2,
       ppid: 1,
+      relayed: false,
     },
     ports,
   };
@@ -234,9 +235,12 @@ describe('worker-entry setup transaction', () => {
       'env',
       'pid',
       'ppid',
+      'relayed',
       'sealOutput',
       'stdio',
     ]);
+    // Who answers this realm's sync requests: the spawn's stamp, as given (ADR-0631).
+    expect(record.relayed).toBe(spec.relayed);
     // Node's `exit()` blocks on it; it holds no output capability (checked below with the rest).
     expect(record.awaitTermination).toBe(awaitWorkerTermination);
     // Node's `exit()` ends the child's own output with it: a closure, no state or attestation.
