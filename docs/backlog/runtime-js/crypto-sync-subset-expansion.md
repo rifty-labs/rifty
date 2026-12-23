@@ -11,7 +11,8 @@ code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/built
 
 ## Context
 
-Delivered: sha1/sha256/md5/sha384/sha512, HMAC, random (`crypto*.ts`); keys, signatures and
+Delivered: sha1/sha256/md5 (JS), sha512/sha384 (a wasm block function, PR #1005), HMAC, random
+(`crypto*.ts`); keys, signatures and
 `timingSafeEqual` as Node's own C++ and JS over OpenSSL, in `node-crypto.wasm` (ADR-0630, browser
 hosts). Rows: `docs/public/compat/crypto.md`.
 
@@ -33,10 +34,12 @@ What remains:
   other than a Buffer encoding or `'buffer'` (an options object, `''`, `'Buffer'`, unknown,
   non-string).
 - Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
-  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a `SharedArrayBuffer` HMAC
-  key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws `NotImplementedError`, not Node's
-  `Digest method not supported`; a `KeyObject` through structured clone arrives as `{}`;
-  `util.types.isKeyObject`/`isCryptoKey` are absent.
+  ignores `options.encoding` (utf8); `Hash#update`/`Hmac#update` of a view ≥ 2^31 B hashes it, Node
+  throws `ERR_OUT_OF_RANGE` `data is too long` (`crypto.hash` takes it; `node -e` v24.16.0,
+  `new Uint8Array(2 ** 31)`, PR #1005 review 2026-12-22); `getHashes()` lists the five only; a
+  `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
+  `NotImplementedError`, not Node's `Digest method not supported`; a `KeyObject` through structured
+  clone arrives as `{}`; `util.types.isKeyObject`/`isCryptoKey` are absent.
 
 ## Options or Next
 

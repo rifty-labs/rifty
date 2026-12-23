@@ -25,9 +25,17 @@
  * 6ff78b209 on main c8aa3033a); ×1.5 cap. The runner, asked for beside opening before ready,
  * 1176270/390061 B: start set + runner 1655932/540569 B keeps main's cap on all the owner loads
  * at boot, 1830000/569000. The leak (4772082/1400345) crosses both.
- * 2026-12-23, generic gzip only: 501000 → 511000, the cap the user accepted 2026-12-22 for the growth
- * since the 2026-12-09 rebaseline (PR #1005; main 00da53665 500625, 375 B left). ADR-0630 (keys and
- * signatures: loader and wrappers; the 0.7 MB they load is no start asset) +1774: 502399.
+ * 2026-12-22, generic gzip only: 501000 → 511000, user accepted 2026-12-22. Cause: cumulative
+ * growth since the 2026-12-09 rebaseline, no leak — merge-queue packed runs, generic gzip 333426
+ * (#735) → 500579 (#998, main 86267d24c; 421 B left), largest steps #828 node:zlib +38572, #814
+ * Node streams +31212, #848 web streams +25961, #923 readline +21343 (after #894 −15868), #845
+ * +10490, #733 +9562, #778 +6698, #955 +5995, #732 +5789, #729 +4583; the rest ≤ 2.4 KB each.
+ * Packed run (`--surface-only --check-budgets`): main 86267d24c 1563255/500579, #1005
+ * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141); main 00da53665
+ * (#1002, #1001 in; merge queue) 1563459/500625 (375 B left), #1005 merged with it @26ee258bb
+ * 1563910/500724 (+451/+99). Toolchain, boot caps unchanged.
+ * 2026-12-23, no cap change: ADR-0630 (keys and signatures: loader and wrappers; the 0.7 MB they load
+ * is no start asset): GENERIC_NOW of 511000.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
