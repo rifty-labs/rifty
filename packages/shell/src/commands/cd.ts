@@ -16,8 +16,9 @@ import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 
 export const cd =
   (setCwd: (path: string, ctx: CommandContext) => void, bash: boolean): ShellCommand =>
-  async (args, ctx) => {
-    if (bash && args.length > 1 && !args[0]!.startsWith('-')) {
+  async (argv, ctx) => {
+    const args = argv[0] === '--' ? argv.slice(1) : argv;
+    if (bash && args.length > 1 && (args !== argv || !args[0]!.startsWith('-'))) {
       ctx.stderr.write('cd: too many arguments\n');
       return 2;
     }

@@ -5,7 +5,12 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { missingOption } from './builtin-options.ts';
-import { DASH_SH_BUILTINS, LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
+import {
+  DASH_SH_BUILTINS,
+  LINE_BUILTIN_NAMES,
+  MISSING_BUILTIN_NAMES,
+  isMissingBuiltin,
+} from './command-names.ts';
 
 /** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
 export type Dialect = 'file' | 'sh' | 'bash';
@@ -713,7 +718,7 @@ class Parser {
         const name = texts[index];
         const at = words[index]?.at ?? 0;
         if (name === undefined) return;
-        if (MISSING_BUILTIN_NAMES.has(name)) this.gap('builtin', name, at);
+        if (isMissingBuiltin(name, bash)) this.gap('builtin', name, at);
         const missing = missingOption(name, texts.slice(index + 1), bash);
         if (missing) this.gap('option', missing, at);
         if (name !== 'command' || texts[index + 1]?.startsWith('-v')) return;

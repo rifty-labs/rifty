@@ -10,27 +10,20 @@ import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
-import { LINE_BUILTIN_NAMES, MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { LINE_BUILTIN_NAMES, isMissingBuiltin } from './command-names.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
-import { Display, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
+import { Display, type Fd, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type BuiltinHost, lineBuiltin } from './line-builtins.ts';
 import { type Call, Runner, type RunnerHost } from './runner.ts';
 import { KEYWORDS } from './script-commands.ts';
-import {
-  type Command,
-  type LineOptions,
-  type Program,
-  RESERVED_WORDS,
-  literalText,
-  parseLine,
-} from './script-syntax.ts';
+import { type Command, type LineOptions, RESERVED_WORDS, parseLine } from './script-syntax.ts';
 import { runFile } from './sh-file.ts';
 import { Exit, State } from './shell-state.ts';
 import type {
@@ -455,7 +448,21 @@ export class Shell {
       signal: controller.signal,
       aborted: abort.promise,
     };
-    job.done = new Runner(this.host(scope), jobFds)
+    // It holds the pipes it was given, to its end or until its lone command redirected them away.
+    const holds = new Map<Fd, () => void>();
+    for (const fd of new Set(jobFds.values()))
+      fd.held?.push(new Promise((resolve) => holds.set(fd, resolve)));
+    const letGo = (kept: readonly Fd[] = []): void => {
+      for (const [fd, release] of holds) if (!kept.includes(fd)) release();
+    };
+    const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+    const host: RunnerHost = {
+      ...this.host(scope),
+      redirected: (redirects, made) => {
+        if (redirects === lone?.redirects) letGo([...made.values()]);
+      },
+    };
+    job.done = new Runner(host, jobFds)
       .list(body, own, jobFds, false)
       .then(
         () => own.status,
@@ -469,10 +476,10 @@ export class Shell {
       .then((status) => {
         abort.cleanup();
         job.status = status === 0 ? 'Done' : `Exit ${status}`;
+        letGo();
         display.flush();
         notify();
       });
-    for (const { held } of new Set(jobHolds(body, fds).values())) held?.push(job.done);
   }
 
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
@@ -620,7 +627,7 @@ export class Shell {
         return this.execute(call, scope);
       },
       find: (name, call) => {
-        if (LINE_BUILTIN_NAMES.has(name) || MISSING_BUILTIN_NAMES.has(name)) return name;
+        if (LINE_BUILTIN_NAMES.has(name) || isMissingBuiltin(name, bash)) return name;
         if (bash ? RESERVED_WORDS.has(name) : KEYWORDS.has(name)) return name;
         const resolution = found(name, call);
         if (resolution.kind === 'miss') return undefined;
@@ -648,7 +655,8 @@ export class Shell {
         case 'directory':
           return failed(126, `${cmd}: is a directory\n`);
       }
-      if (MISSING_BUILTIN_NAMES.has(cmd)) throw new NotImplementedError('shell.builtin', cmd);
+      if (isMissingBuiltin(cmd, this.shName === undefined))
+        throw new NotImplementedError('shell.builtin', cmd);
       // A recognized package manager → a directed npm nudge INSTEAD of the
       // generic miss + a wrong `Did you mean 'npm'?`.
       const nudge = packageManagerNudge(cmd);
@@ -690,21 +698,6 @@ const formatJob = ({
   status,
   command,
 }: Pick<BackgroundJob, 'id' | 'status' | 'command'>): string => `[${id}] ${status} ${command}\n`;
-
-/** What a job's process holds of `fds`: a lone command's redirects are made in that process. */
-function jobHolds(body: Program, fds: Fds): Fds {
-  const holds = new Map(fds);
-  const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
-  for (const { op, fd, target } of lone?.redirects ?? []) {
-    const text = literalText(target);
-    // `>&$fd`: which one is known when it runs; the job holds what it was given.
-    if (/^[<>]&$/u.test(op) && text === undefined) continue;
-    const same = /^[<>]&$/u.test(op) ? holds.get(Number(text)) : undefined;
-    if (same) holds.set(fd, same);
-    else holds.delete(fd);
-  }
-  return holds;
-}
 
 /** The run's own descriptors: its input and the display. */
 function rootFds(display: Display, options: RunOptions): Fds {

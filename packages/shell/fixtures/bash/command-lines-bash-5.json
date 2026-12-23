@@ -1961,6 +1961,22 @@
       }
     },
     {
+      "id": "cd-double-dash",
+      "command": "cd -- a && echo ok; cd -- a b || echo stayed",
+      "setup": {
+        "a/x": ""
+      },
+      "bash": {
+        "stdout": "ok\nstayed\n",
+        "stderr": "bash: cd: too many arguments\n",
+        "exit": 0,
+        "files": {
+          "a/": "",
+          "a/x": ""
+        }
+      }
+    },
+    {
       "id": "cd-two-operands",
       "command": "cd a b || echo stayed; cd */ || echo stayed",
       "setup": {
@@ -2175,6 +2191,19 @@
       "setup": {},
       "bash": {
         "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "f": "hi\n"
+        }
+      }
+    },
+    {
+      "id": "substitution-file-fd",
+      "command": "echo hi > f; { echo \"[$(3< f)]\"; cat; } < f",
+      "setup": {},
+      "bash": {
+        "stdout": "[]\nhi\n",
         "stderr": "",
         "exit": 0,
         "files": {
@@ -3086,6 +3115,33 @@
         "exit": 1,
         "files": {
           "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-shopt",
+      "command": "shopt -s globstar; echo **/*",
+      "setup": {},
+      "bash": {
+        "stdout": "**/*\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "gap-pushd",
+      "command": "pushd sub > /dev/null; rm -rf dist; popd > /dev/null; ls",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "sub\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sub/": "",
+          "sub/in": ""
         }
       }
     },
@@ -4310,6 +4366,28 @@
       "setup": {},
       "bash": {
         "stdout": "0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-job-stdin",
+      "command": "echo hi | { cat & } | cat",
+      "setup": {},
+      "bash": {
+        "stdout": "hi\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "differs-shell-variables",
+      "command": "echo \"[$LINENO]\"",
+      "setup": {},
+      "bash": {
+        "stdout": "[1]\n",
         "stderr": "",
         "exit": 0,
         "files": {}

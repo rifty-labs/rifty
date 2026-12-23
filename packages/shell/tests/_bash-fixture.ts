@@ -49,6 +49,8 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-xtrace': 'shell.builtin-option',
   'gap-export-list': 'shell.builtin-option',
   'gap-read-keys': 'shell.builtin-option',
+  'gap-shopt': 'shell.builtin',
+  'gap-pushd': 'shell.builtin',
 };
 
 export type Expectation = 'conform' | 'syntax-error' | `shell.${string}`;
@@ -70,6 +72,8 @@ export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>>
   'differs-redirect-word-status': { stdout: '0\n', exit: 0 },
   'differs-delimiter-dollar': { stdout: 'hello\n$E\n', exit: 0 },
   'differs-spaced-subscript': { stdout: '127\n', exit: 0 },
+  'differs-job-stdin': { stdout: '', exit: 0 },
+  'differs-shell-variables': { stdout: '[]\n', exit: 0 },
   'differs-bang-compound-redirect': { stdout: '0\n', exit: 0 },
   'differs-glob-after-substitution': { stdout: '*.js\n', exit: 0 },
   'differs-dev-stdout-reopens': { stdout: 'x\ny\n', exit: 0 },
