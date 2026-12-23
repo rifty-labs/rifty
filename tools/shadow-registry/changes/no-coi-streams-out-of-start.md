@@ -1,1 +1,1 @@
-- Imports io's `internal/primitives` where it takes no stream value, so the no-COI owner's start set does not carry Node's stream stack (ADR-0620). Unchanged behavior.
+- Imports io's `internal/primitives` where nothing in the chunk takes a stream value, so bundlers keep io in one file per stage (ADR-0620). Unchanged behavior.
