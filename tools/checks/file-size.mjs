@@ -52,7 +52,7 @@ export const BASELINE = [
   { file: 'packages/shell/src/commands/git.ts', max: 3064 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
   { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2064 },
-  { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1985 },
+  { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1942 },
   { file: 'packages/terminal/src/terminal.ts', max: 1941 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
@@ -84,7 +84,6 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
-  { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 808 },
 ];
 
 /** @returns {{ file: string, lines: number }[]} every prod source file under `rel` */

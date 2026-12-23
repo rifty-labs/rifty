@@ -1,7 +1,8 @@
+import { OpfsFsSync } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { Stats } from './fs-stats.ts';
-import { resetSyncMirror, syncMirror } from './fs-sync-mirror.ts';
+import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from './fs-sync-mirror.ts';
 import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
 import { installTimerGlobals } from './timers.ts';
 
@@ -185,6 +186,46 @@ describe('fs.watch recursive semantics (review 2026-07-05)', () => {
     syncMirror().rmSync('/workspace/src/components/Button.tsx', {});
     vi.advanceTimersByTime(60);
     expect(events).toContainEqual(['rename', 'src/components/Button.tsx']);
+    watcher.close();
+  });
+});
+
+// Node 24 on Linux: an entry made or removed in a subdirectory is no event of the subdirectory's own.
+describe.each([
+  ['MemoryFsSync', () => new MemoryFsSync()],
+  [
+    'OpfsFsSync',
+    () => new OpfsFsSync({ kind: 'directory', name: '' } as unknown as FileSystemDirectoryHandle),
+  ],
+])('fs.watch over %s: a change in a subdirectory', (_name, make) => {
+  beforeEach(() => {
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+    vi.useFakeTimers();
+    const fs = make();
+    fs.mkdirSync('/w/sub', { recursive: true });
+    fs.writeFileSync('/w/sub/old', new Uint8Array(1));
+    setSyncMirror(fs);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    resetSyncMirror();
+  });
+
+  it.each([
+    [false, []],
+    [true, ['rename sub/new', 'rename sub/old']],
+  ])('recursive: %s', (recursive, expected) => {
+    const events: string[] = [];
+    const watcher = watch('/w', { recursive, interval: 50 }, (event, name) =>
+      events.push(`${event} ${name}`),
+    );
+    vi.advanceTimersByTime(60);
+    syncMirror().writeFileSync('/w/sub/new', new Uint8Array(1));
+    vi.advanceTimersByTime(60);
+    syncMirror().rmSync('/w/sub/old', {});
+    vi.advanceTimersByTime(60);
+    expect(events).toEqual(expected);
     watcher.close();
   });
 });

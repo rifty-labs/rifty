@@ -1,0 +1,1017 @@
+{
+  "recorded": "find (GNU findutils) 4.10.0",
+  "files": {
+    "extra": ["", 0],
+    "d/a.ts": ["import x\n", 5400000],
+    "d/b.js": [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      129600000,
+      493
+    ],
+    "d/B.JS": ["", 216000000],
+    "d/big": [
+      "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      734400000,
+      429
+    ],
+    "d/s/c.ts": ["z", 270000, 484],
+    "d/s/t/[x]": ["q", 907200000],
+    "d/s/t/é.ts": ["q", 150000],
+    "d/node_modules/m/i.js": ["m", 8683200000],
+    "d/.git/config": ["g", 3630000],
+    "d/w x": ["sp", 1830000]
+  },
+  "directories": {
+    "d/void": 0,
+    "d/s": 1771200000,
+    "d/node_modules": 8683200000,
+    "d/node_modules/m": 8683200000
+  },
+  "links": { "d/l": "a.ts", "d/ld": "s", "d/dang": "nope" },
+  "rows": [
+    [
+      [],
+      0,
+      ".\n./d\n./d/.git\n./d/.git/config\n./d/B.JS\n./d/a.ts\n./d/b.js\n./d/big\n./d/dang\n./d/l\n./d/ld\n./d/node_modules\n./d/node_modules/m\n./d/node_modules/m/i.js\n./d/s\n./d/s/c.ts\n./d/s/t\n./d/s/t/[x]\n./d/s/t/é.ts\n./d/void\n./d/w x\n./extra\n",
+      ""
+    ],
+    [["-name", "*.ts"], 0, "./d/a.ts\n./d/s/c.ts\n./d/s/t/é.ts\n", ""],
+    [["d", "-name", "w x"], 0, "d/w x\n", ""],
+    [["d", "-name", "w x", "-exec", "echo", "at {}", "{}{}", ";"], 0, "at d/w x d/w xd/w x\n", ""],
+    [["d", "-name", ""], 0, "", ""],
+    [["d", "-name", "/"], 0, "", ""],
+    [
+      ["d"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d/"],
+      0,
+      "d/\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["./d", "-name", "*.ts"], 0, "./d/a.ts\n./d/s/c.ts\n./d/s/t/é.ts\n", ""],
+    [
+      ["d/.", "-maxdepth", "1"],
+      0,
+      "d/.\nd/./.git\nd/./B.JS\nd/./a.ts\nd/./b.js\nd/./big\nd/./dang\nd/./l\nd/./ld\nd/./node_modules\nd/./s\nd/./void\nd/./w x\n",
+      ""
+    ],
+    [["./", "-maxdepth", "1"], 0, "./\n./d\n./extra\n", ""],
+    [
+      ["d", "extra"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\nextra\n",
+      ""
+    ],
+    [
+      ["nope", "d/s"],
+      1,
+      "d/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\n",
+      "find: 'nope': No such file or directory\n"
+    ],
+    [["d/l"], 0, "d/l\n", ""],
+    [["d/ld"], 0, "d/ld\n", ""],
+    [["d/ld/"], 0, "d/ld/\nd/ld/c.ts\nd/ld/t\nd/ld/t/[x]\nd/ld/t/é.ts\n", ""],
+    [["extra/"], 1, "", "find: 'extra/': Not a directory\n"],
+    [["extra/x"], 1, "", "find: 'extra/x': Not a directory\n"],
+    [
+      ["d", ",", "-type", "d"],
+      1,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      "find: ',': No such file or directory\n"
+    ],
+    [
+      ["-P", "d", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [
+      ["-P", "--", "d", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [
+      ["--", "d", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["d", "-maxdepth", "0"], 0, "d\n", ""],
+    [
+      ["d", "-maxdepth", "1"],
+      0,
+      "d\nd/.git\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/s\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-maxdepth", "2"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-maxdepth", "1", "-maxdepth", "2", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["d", "-mindepth", "2", "-type", "d"], 0, "d/node_modules/m\nd/s/t\n", ""],
+    [
+      ["d", "-mindepth", "1", "-maxdepth", "1", "-type", "d"],
+      0,
+      "d/.git\nd/node_modules\nd/s\nd/void\n",
+      ""
+    ],
+    [["d", "-mindepth", "3", "-maxdepth", "1"], 0, "", ""],
+    [
+      ["d", "-name", "s", "-o", "-maxdepth", "1"],
+      0,
+      "d\nd/.git\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/s\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d/s/..", "-maxdepth", "1"],
+      0,
+      "d/s/..\nd/s/../.git\nd/s/../B.JS\nd/s/../a.ts\nd/s/../b.js\nd/s/../big\nd/s/../dang\nd/s/../l\nd/s/../ld\nd/s/../node_modules\nd/s/../s\nd/s/../void\nd/s/../w x\n",
+      ""
+    ],
+    [
+      ["d/ld/..", "-maxdepth", "1"],
+      0,
+      "d/ld/..\nd/ld/../.git\nd/ld/../B.JS\nd/ld/../a.ts\nd/ld/../b.js\nd/ld/../big\nd/ld/../dang\nd/ld/../l\nd/ld/../ld\nd/ld/../node_modules\nd/ld/../s\nd/ld/../void\nd/ld/../w x\n",
+      ""
+    ],
+    [["d/s/../../extra"], 0, "d/s/../../extra\n", ""],
+    [["d", "!", "-maxdepth", "1"], 0, "", ""],
+    [
+      ["d", "-type", "f"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["d", "-type", "l"], 0, "d/dang\nd/l\nd/ld\n", ""],
+    [
+      ["d", "-type", "f,l"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "b,c,p,s"], 0, "", ""],
+    [["d", "-name", "*.ts"], 0, "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n", ""],
+    [["d", "-name", "d"], 0, "d\n", ""],
+    [["d/", "-name", "d"], 0, "d/\n", ""],
+    [["d", "-name", "s/c.ts"], 0, "", ""],
+    [["d", "-name", "[ab]*"], 0, "d/a.ts\nd/b.js\nd/big\n", ""],
+    [
+      ["d", "-name", "[!ab]*"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "\\[x]"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-name", "?.ts"], 0, "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n", ""],
+    [["d", "-name", ".*"], 0, "d/.git\n", ""],
+    [["d", "-name", "*[[:upper:]]"], 0, "d/B.JS\n", ""],
+    [["d", "-name", "[![:nope:]]*"], 0, "", ""],
+    [["d", "-name", "[a[:nope:]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "??.ts"], 0, "d/s/t/é.ts\n", ""],
+    [["d", "-name", "*[![:alnum:].]*"], 0, "d/node_modules\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n", ""],
+    [["d", "-name", "[[:alpha:]][[:alpha:]].ts"], 0, "", ""],
+    [["d", "-name", "[!é]*.ts"], 0, "d/a.ts\nd/s/c.ts\n", ""],
+    [["d", "-name", "[!é][!é].ts"], 0, "", ""],
+    [
+      ["d", "-path", "*[^a-zA-Z/.]*"],
+      0,
+      "d/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "[[:nope:]a]*"], 0, "", ""],
+    [
+      ["d", "-path", "d/s/"],
+      0,
+      "",
+      "find: warning: -path d/s/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["./d", "-path", "./d/s/", "-prune", "-o", "-name", "c.ts", "-print"],
+      0,
+      "./d/s/c.ts\n",
+      "find: warning: -path ./d/s/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-ipath", "D/S/"],
+      0,
+      "",
+      "find: warning: -ipath D/S/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-not", "-wholename", "d/s/", "-name", "big"],
+      0,
+      "d/big\n",
+      "find: warning: -wholename d/s/ will not match anything because it ends with /.\n"
+    ],
+    [["d/", "-path", "d/"], 0, "d/\n", ""],
+    [
+      ["d", "extra", "-path", "extra/"],
+      0,
+      "",
+      "find: warning: -path extra/ will not match anything because it ends with /.\n"
+    ],
+    [
+      ["d", "-path", "/", "-bogus"],
+      1,
+      "",
+      "find: unknown predicate `-bogus'\nfind: warning: -path / will not match anything because it ends with /.\n"
+    ],
+    [["d", "-iname", "*.js"], 0, "d/B.JS\nd/b.js\nd/node_modules/m/i.js\n", ""],
+    [["d", "-iname", "b.JS"], 0, "d/B.JS\nd/b.js\n", ""],
+    [["d", "-iname", "[A-B]*"], 0, "d/B.JS\nd/a.ts\nd/b.js\nd/big\n", ""],
+    [["d", "-iname", "[[:upper:]]*"], 0, "d/B.JS\n", ""],
+    [["d", "-path", "*/s/*"], 0, "d/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\n", ""],
+    [["d", "-path", "d/s"], 0, "d/s\n", ""],
+    [["d", "-path", "./d/s"], 0, "", ""],
+    [["./d", "-path", "./d/s*"], 0, "./d/s\n./d/s/c.ts\n./d/s/t\n./d/s/t/[x]\n./d/s/t/é.ts\n", ""],
+    [["d", "-path", "*s*c*"], 0, "d/s/c.ts\n", ""],
+    [["d", "-wholename", "*/node_modules/*"], 0, "d/node_modules/m\nd/node_modules/m/i.js\n", ""],
+    [["d", "-ipath", "*/B.*"], 0, "d/B.JS\nd/b.js\n", ""],
+    [["d", "-empty"], 0, "d/B.JS\nd/void\n", ""],
+    [["d", "-type", "f", "-empty"], 0, "d/B.JS\n", ""],
+    [["d", "-type", "d", "-empty"], 0, "d/void\n", ""],
+    [["d", "-executable", "-type", "f"], 0, "d/b.js\nd/s/c.ts\n", ""],
+    [
+      ["d", "-type", "f", "-newer", "d/a.ts"],
+      0,
+      "d/.git/config\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-newer", "d/l"], 0, "", ""],
+    [
+      ["d", "!", "-newer", "d/big", "-type", "f"],
+      0,
+      "d/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-newer", "extra/"], 1, "", "find: 'extra/': Not a directory\n"],
+    [["d", "-newer", "d/a.ts/."], 1, "", "find: 'd/a.ts/.': Not a directory\n"],
+    [
+      ["d", "-newer", "d/ld/", "-type", "f"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-size", "0"], 0, "d/B.JS\n", ""],
+    [["d", "-size", "-1k"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-size", "4k"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [
+      ["d", "-size", "+7"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["d", "-size", "+8", "-type", "d"], 0, "", ""],
+    [["d", "-type", "d", "-mtime", "0"], 0, "d\nd/.git\nd/s/t\nd/void\n", ""],
+    [
+      ["d", "-depth", "-mtime", "+7"],
+      0,
+      "d/big\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-type", "d", "-mtime", "+0"], 0, "d/node_modules\nd/node_modules/m\nd/s\n", ""],
+    [["d", "-type", "d", "-mmin", "-5"], 0, "d\nd/.git\nd/s/t\nd/void\n", ""],
+    [
+      ["d", "-true"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-false"], 0, "", ""],
+    [["d", "-type", "f", "-size", "0"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-type", "f", "-size", "1"],
+      0,
+      "d/.git/config\nd/a.ts\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-size", "+0"],
+      0,
+      "d/.git/config\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "+1"], 0, "d/b.js\nd/big\n", ""],
+    [["d", "-type", "f", "-size", "-1"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-type", "f", "-size", "-2"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "3"], 0, "d/b.js\n", ""],
+    [["d", "-type", "f", "-size", "+5b"], 0, "d/big\n", ""],
+    [["d", "-type", "f", "-size", "+1k"], 0, "d/b.js\nd/big\n", ""],
+    [["d", "-type", "f", "-size", "-1k"], 0, "d/B.JS\n", ""],
+    [["d", "-type", "f", "-size", "2k"], 0, "d/b.js\n", ""],
+    [
+      ["d", "-type", "f", "-size", "-3k"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "1500c"], 0, "d/b.js\n", ""],
+    [
+      ["d", "-type", "f", "-size", "-10c"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "+100c"], 0, "d/b.js\nd/big\n", ""],
+    [["d", "-type", "f", "-size", "+1M"], 0, "", ""],
+    [["d", "-type", "f", "-size", "-1M"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-type", "f", "-size", "1M"],
+      0,
+      "d/.git/config\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-size", "1w"],
+      0,
+      "d/.git/config\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-size", "+0G"],
+      0,
+      "d/.git/config\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "++1"], 0, "d/b.js\nd/big\n", ""],
+    [["d", "-type", "f", "-size", "007"], 0, "", ""],
+    [
+      ["d", "-type", "f", "-size", " 1"],
+      0,
+      "d/.git/config\nd/a.ts\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-size", "+ 1"], 0, "d/b.js\nd/big\n", ""],
+    [
+      ["d", "-type", "f", "-mtime", "0"],
+      0,
+      "d/.git/config\nd/a.ts\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mtime", "1"], 0, "d/b.js\n", ""],
+    [["d", "-type", "f", "-mtime", "2"], 0, "d/B.JS\n", ""],
+    [
+      ["d", "-type", "f", "-mtime", "+0"],
+      0,
+      "d/B.JS\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-mtime", "+1"],
+      0,
+      "d/B.JS\nd/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mtime", "+7"], 0, "d/big\nd/node_modules/m/i.js\nd/s/t/[x]\n", ""],
+    [
+      ["d", "-type", "f", "-mtime", "-1"],
+      0,
+      "d/.git/config\nd/a.ts\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-mtime", "-3"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mtime", "-0"], 0, "", ""],
+    [["d", "-type", "f", "-mtime", "8"], 0, "d/big\n", ""],
+    [["d", "-type", "f", "-mtime", "+8.4"], 0, "d/node_modules/m/i.js\nd/s/t/[x]\n", ""],
+    [
+      ["d", "-type", "f", "-mtime", "-.1"],
+      0,
+      "d/.git/config\nd/a.ts\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mtime", "1.5"], 0, "d/b.js\n", ""],
+    [["d", "-type", "f", "-mtime", "--1"], 0, "", ""],
+    [["d", "-type", "f", "-mtime", "1e1"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-type", "f", "-mmin", "3"], 0, "d/s/t/é.ts\n", ""],
+    [["d", "-type", "f", "-mmin", "5"], 0, "d/s/c.ts\n", ""],
+    [["d", "-type", "f", "-mmin", "-3"], 0, "d/s/t/é.ts\n", ""],
+    [["d", "-type", "f", "-mmin", "-5"], 0, "d/s/c.ts\nd/s/t/é.ts\n", ""],
+    [
+      ["d", "-type", "f", "-mmin", "+3"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/w x\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mmin", "-60"], 0, "d/s/c.ts\nd/s/t/é.ts\nd/w x\n", ""],
+    [
+      ["d", "-type", "f", "-mmin", "+60"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-mmin", "-100"],
+      0,
+      "d/.git/config\nd/a.ts\nd/s/c.ts\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-mmin", "+100"],
+      0,
+      "d/B.JS\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/t/[x]\n",
+      ""
+    ],
+    [["d", "-type", "f", "-mmin", "31"], 0, "d/w x\n", ""],
+    [["d", "-type", "f", "-mmin", ".5"], 0, "", ""],
+    [
+      ["d", "-type", "f", "-mmin", "+2.4"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-name", "*.ts", "-o", "-name", "*.js"],
+      0,
+      "d/a.ts\nd/b.js\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/é.ts\n",
+      ""
+    ],
+    [
+      ["d", "-name", "*.ts", "-or", "-name", "*.js", "-type", "f"],
+      0,
+      "d/a.ts\nd/b.js\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/é.ts\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-name", "*.ts", "-o", "-type", "d", "-name", "s", "-print"],
+      0,
+      "d/s\n",
+      ""
+    ],
+    [
+      ["d", "(", "-name", "*.ts", "-o", "-name", "*.js", ")", "-type", "f"],
+      0,
+      "d/a.ts\nd/b.js\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/é.ts\n",
+      ""
+    ],
+    [
+      ["d", "(", "-name", "*.ts", "-o", "-name", "*.js", ")", "-size", "+1", "-print"],
+      0,
+      "d/b.js\n",
+      ""
+    ],
+    [
+      ["d", "!", "-name", "*.ts"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/t\nd/s/t/[x]\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-not", "-name", "*.ts", "-not", "-type", "d"],
+      0,
+      "d/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules/m/i.js\nd/s/t/[x]\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "!", "(", "-type", "d", "-o", "-type", "l", ")"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "!", "!", "-name", "a.ts"], 0, "d/a.ts\n", ""],
+    [
+      ["d", "-type", "f", "-a", "-name", "*.ts", "-and", "-path", "*/s/*"],
+      0,
+      "d/s/c.ts\nd/s/t/é.ts\n",
+      ""
+    ],
+    [
+      ["d", "-not", "-path", "*/node_modules/*", "-not", "-path", "*/.git/*", "-type", "f"],
+      0,
+      "d/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "s", ",", "-name", "big"], 0, "d/big\n", ""],
+    [["d", "(", "-name", "s", ",", "-name", "big", ")", "-print"], 0, "d/big\n", ""],
+    [["d", "-name", "a.ts", "-print", ",", "-name", "big", "-print"], 0, "d/a.ts\nd/big\n", ""],
+    [["d", "-false", "-o", "-name", "big"], 0, "d/big\n", ""],
+    [
+      ["d", "-true", "-o", "-name", "big"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "big", "-o", "-name", "s", "-a", "-type", "f"], 0, "d/big\n", ""],
+    [
+      ["d", "-print"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-print", "-print", "-name", "big"],
+      0,
+      "d\nd\nd/.git\nd/.git\nd/.git/config\nd/.git/config\nd/B.JS\nd/B.JS\nd/a.ts\nd/a.ts\nd/b.js\nd/b.js\nd/big\nd/big\nd/dang\nd/dang\nd/l\nd/l\nd/ld\nd/ld\nd/node_modules\nd/node_modules\nd/node_modules/m\nd/node_modules/m\nd/node_modules/m/i.js\nd/node_modules/m/i.js\nd/s\nd/s\nd/s/c.ts\nd/s/c.ts\nd/s/t\nd/s/t\nd/s/t/[x]\nd/s/t/[x]\nd/s/t/é.ts\nd/s/t/é.ts\nd/void\nd/void\nd/w x\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "big", "-print", "-o", "-name", "s", "-print"], 0, "d/big\nd/s\n", ""],
+    [
+      ["d", "-print0"],
+      0,
+      "d\u0000d/.git\u0000d/.git/config\u0000d/B.JS\u0000d/a.ts\u0000d/b.js\u0000d/big\u0000d/dang\u0000d/l\u0000d/ld\u0000d/node_modules\u0000d/node_modules/m\u0000d/node_modules/m/i.js\u0000d/s\u0000d/s/c.ts\u0000d/s/t\u0000d/s/t/[x]\u0000d/s/t/é.ts\u0000d/void\u0000d/w x\u0000",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-print0"],
+      0,
+      "d/.git/config\u0000d/B.JS\u0000d/a.ts\u0000d/b.js\u0000d/big\u0000d/node_modules/m/i.js\u0000d/s/c.ts\u0000d/s/t/[x]\u0000d/s/t/é.ts\u0000d/w x\u0000",
+      ""
+    ],
+    [["d", "-name", "s", "-prune"], 0, "d/s\n", ""],
+    [
+      ["d", "-name", "node_modules", "-prune", "-o", "-type", "f", "-print"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-name", "node_modules", "-prune", "-o", "-type", "f"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [
+      [
+        "d",
+        "(",
+        "-name",
+        "node_modules",
+        "-o",
+        "-name",
+        ".git",
+        ")",
+        "-prune",
+        "-o",
+        "-type",
+        "f",
+        "-print"
+      ],
+      0,
+      "d/B.JS\nd/a.ts\nd/b.js\nd/big\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-path", "*/s", "-prune", "-o", "-name", "*.ts", "-print"], 0, "d/a.ts\n", ""],
+    [
+      ["d", "-type", "d", "-name", ".*", "-prune", "-o", "-print"],
+      0,
+      "d\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-prune", "-o", "-print"], 0, "", ""],
+    [
+      ["d", "-maxdepth", "1", "-type", "d", "!", "-name", "d", "-prune"],
+      0,
+      "d/.git\nd/node_modules\nd/s\nd/void\n",
+      ""
+    ],
+    [
+      ["d", "-depth", "-name", "s", "-prune", "-o", "-type", "f", "-print"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "big", "-print", "-quit"], 0, "d/big\n", ""],
+    [["d", "-name", "big", "-quit"], 0, "", ""],
+    [["d/s/t", "d", "-quit"], 0, "", ""],
+    [["d/s", "extra", "-print", "-quit"], 0, "d/s\n", ""],
+    [["d/void", "extra", "-type", "d", "-o", "-quit"], 0, "d/void\n", ""],
+    [["d/void", "-quit", "-o", "-name", "void"], 0, "", ""],
+    [
+      ["d", "-depth"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-depth", "-type", "d"],
+      0,
+      "d\nd/.git\nd/node_modules\nd/node_modules/m\nd/s\nd/s/t\nd/void\n",
+      ""
+    ],
+    [["extra", "-depth", "-mindepth", "1"], 0, "", ""],
+    [["d", "-name", "*.ts", "-exec", "echo", "{}", ";"], 0, "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n", ""],
+    [
+      ["d", "-type", "f", "-exec", "echo", "f", "{}", "x{}y", ";"],
+      0,
+      "f d/.git/config xd/.git/configy\nf d/B.JS xd/B.JSy\nf d/a.ts xd/a.tsy\nf d/b.js xd/b.jsy\nf d/big xd/bigy\nf d/node_modules/m/i.js xd/node_modules/m/i.jsy\nf d/s/c.ts xd/s/c.tsy\nf d/s/t/[x] xd/s/t/[x]y\nf d/s/t/é.ts xd/s/t/é.tsy\nf d/w x xd/w xy\n",
+      ""
+    ],
+    [
+      ["d", "-name", "big", "-exec", "echo", "one", ";", "-exec", "echo", "two", "{}", ";"],
+      0,
+      "one\ntwo d/big\n",
+      ""
+    ],
+    [
+      ["d", "-type", "f", "-exec", "true", ";", "-name", "*.ts", "-print"],
+      0,
+      "d/a.ts\nd/s/c.ts\nd/s/t/é.ts\n",
+      ""
+    ],
+    [["d", "-type", "f", "-exec", "false", ";", "-print"], 0, "", ""],
+    [
+      ["d", "-type", "f", "!", "-exec", "false", ";", "-print"],
+      0,
+      "d/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/node_modules/m/i.js\nd/s/c.ts\nd/s/t/[x]\nd/s/t/é.ts\nd/w x\n",
+      ""
+    ],
+    [["d", "-name", "big", "-exec", "echo", "{}", "+"], 0, " d/big", ""],
+    [
+      ["d", "-type", "f", "-exec", "echo", "{}", "+"],
+      0,
+      " d/.git/config d/B.JS d/a.ts d/b.js d/big d/node_modules/m/i.js d/s/c.ts d/s/t/[x] d/s/t/é.ts d/w x",
+      ""
+    ],
+    [["d", "-name", "nope", "-exec", "echo", "{}", "+"], 0, "", ""],
+    [
+      [
+        "d",
+        "-name",
+        "*.ts",
+        "-exec",
+        "echo",
+        "a",
+        "{}",
+        "+",
+        "-o",
+        "-name",
+        "*.js",
+        "-exec",
+        "echo",
+        "b",
+        "{}",
+        "+"
+      ],
+      0,
+      " a b d/a.ts d/b.js d/node_modules/m/i.js d/s/c.ts d/s/t/é.ts",
+      ""
+    ],
+    [["d", "-name", "big", "-exec", "false", "{}", "+"], 1, "", ""],
+    [["d", "-name", "big", "-exec", "false", "{}", "+", "-print"], 1, "d/big\n", ""],
+    [["d", "-name", "big", "-exec", "echo", "{}", "+", "-quit"], 0, "d/big\n", ""],
+    [["d", "-name", "big", "-exec", "echo", "+", ";"], 0, "+\n", ""],
+    [
+      ["d", "-name", "big", "-exec", "echo", "a", "{}", "b", "+", "c", ";"],
+      0,
+      "a d/big b + c\n",
+      ""
+    ],
+    [["d", "-name", "big", "-exec", "echo", "-n", "{}", ";"], 0, "d/big", ""],
+    [["d", "-bogus"], 1, "", "find: unknown predicate `-bogus'\n"],
+    [["d", "-print", "-bogus"], 1, "", "find: unknown predicate `-bogus'\n"],
+    [["d", "-name"], 1, "", "find: missing argument to `-name'\n"],
+    [["d", "-name", "x", "-type"], 1, "", "find: missing argument to `-type'\n"],
+    [["d", "-size"], 1, "", "find: missing argument to `-size'\n"],
+    [["d", "-mtime"], 1, "", "find: missing argument to `-mtime'\n"],
+    [["d", "-newer"], 1, "", "find: missing argument to `-newer'\n"],
+    [["d", "-maxdepth"], 1, "", "find: missing argument to `-maxdepth'\n"],
+    [["d", "-exec"], 1, "", "find: missing argument to `-exec'\n"],
+    [["d", "-exec", "echo", "{}"], 1, "", "find: missing argument to `-exec'\n"],
+    [["d", "-exec", ";"], 1, "", "find: invalid argument `;' to `-exec'\n"],
+    [["d", "-exec", "+"], 1, "", "find: missing argument to `-exec'\n"],
+    [["d", "-exec", "echo", "+"], 1, "", "find: missing argument to `-exec'\n"],
+    [["d", "-exec", "echo", "a", "+"], 1, "", "find: missing argument to `-exec'\n"],
+    [["d", "-exec", "echo", "{}", "x", "+"], 1, "", "find: missing argument to `-exec'\n"],
+    [
+      ["d", "-exec", "echo", "{}", "{}", "+"],
+      1,
+      "",
+      "find: Only one instance of {} is supported with -exec ... +\n"
+    ],
+    [
+      ["d", "-exec", "echo", "x{}", "{}", "+"],
+      1,
+      "",
+      "find: Only one instance of {} is supported with -exec ... +\n"
+    ],
+    [
+      ["d", "-exec", "echo", "x{}", "+"],
+      1,
+      "",
+      "find: In '-exec ... {} +' the '{}' must appear by itself, but you specified 'x{}'\n"
+    ],
+    [["d", "-exec", "echo", "{}", "+", "+"], 1, "", "find: paths must precede expression: `+'\n"],
+    [["d", "-exec", "echo", "{}", "+", ";"], 1, "", "find: paths must precede expression: `;'\n"],
+    [["d", "-type", "x"], 1, "", "find: Unknown argument to -type: x\n"],
+    [["d", "-type", "fd"], 1, "", "find: Must separate multiple arguments to -type using: ','\n"],
+    [
+      ["d", "-type", "f,"],
+      1,
+      "",
+      "find: Last file type in list argument to -type is missing, i.e., list is ending on: ','\n"
+    ],
+    [["d", "-type", "f,x"], 1, "", "find: Unknown argument to -type: x\n"],
+    [["d", "-type", ",f"], 1, "", "find: Unknown argument to -type: ,\n"],
+    [["d", "-type", "F"], 1, "", "find: Unknown argument to -type: F\n"],
+    [["d", "-size", "x"], 1, "", "find: invalid -size type `x'\n"],
+    [["d", "-size", "1x"], 1, "", "find: invalid -size type `x'\n"],
+    [["d", "-size", "1T"], 1, "", "find: invalid -size type `T'\n"],
+    [["d", "-size", "1kb"], 1, "", "find: Invalid argument `1kb' to -size\n"],
+    [["d", "-size", "xk"], 1, "", "find: Invalid argument `xk' to -size\n"],
+    [["d", "-size", "1.5k"], 1, "", "find: Invalid argument `1.5k' to -size\n"],
+    [["d", "-size", "-"], 1, "", "find: invalid -size type `-'\n"],
+    [["d", "-size", "--1"], 1, "", "find: Invalid argument `--1' to -size\n"],
+    [
+      ["d", "-size", "18446744073709551616"],
+      1,
+      "",
+      "find: Invalid argument `18446744073709551616' to -size\n"
+    ],
+    [["d", "-mtime", "x"], 1, "", "find: invalid argument `x' to `-mtime'\n"],
+    [["d", "-mtime", "1x"], 1, "", "find: invalid argument `1x' to `-mtime'\n"],
+    [["d", "-mtime", "+"], 1, "", "find: invalid argument `+' to `-mtime'\n"],
+    [["d", "-mmin", "1,5"], 1, "", "find: invalid argument `1,5' to `-mmin'\n"],
+    [["d", "-mmin", "-1e999"], 1, "", "find: invalid argument `-1e999' to `-mmin'\n"],
+    [["d", "-mtime", "+1e400"], 1, "", "find: invalid argument `+1e400' to `-mtime'\n"],
+    [
+      ["d", "-maxdepth", "x"],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -maxdepth, but got 'x'\n"
+    ],
+    [
+      ["d", "-maxdepth", "-1"],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -maxdepth, but got '-1'\n"
+    ],
+    [
+      ["d", "-maxdepth", "+1"],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -maxdepth, but got '+1'\n"
+    ],
+    [
+      ["d", "-maxdepth", "1.5"],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -maxdepth, but got '1.5'\n"
+    ],
+    [
+      ["d", "-mindepth", "x"],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -mindepth, but got 'x'\n"
+    ],
+    [["d", "-maxdepth", "2147483648"], 1, "", "find: 2147483648: Numerical result out of range\n"],
+    [["d", "-newer", "nope"], 1, "", "find: 'nope': No such file or directory\n"],
+    [["d", "-newer", "extra/x"], 1, "", "find: 'extra/x': Not a directory\n"],
+    [
+      ["d", "-name", "a.ts", "extra"],
+      1,
+      "",
+      "find: paths must precede expression: `extra'\nfind: possible unquoted pattern after predicate `-name'?\n"
+    ],
+    [["d", "-name", "a.ts", "nope"], 1, "", "find: paths must precede expression: `nope'\n"],
+    [
+      ["d", "-print", "extra"],
+      1,
+      "",
+      "find: paths must precede expression: `extra'\nfind: possible unquoted pattern after predicate `-print'?\n"
+    ],
+    [
+      ["d", "-name", "x", "-o", "extra"],
+      1,
+      "",
+      "find: paths must precede expression: `extra'\nfind: possible unquoted pattern after predicate `-o'?\n"
+    ],
+    [
+      ["d", "-exec", "echo", ";", "extra"],
+      1,
+      "",
+      "find: paths must precede expression: `extra'\nfind: possible unquoted pattern after predicate `-exec'?\n"
+    ],
+    [
+      ["d", "(", "extra", ")"],
+      1,
+      "",
+      "find: paths must precede expression: `extra'\nfind: possible unquoted pattern after predicate `('?\n"
+    ],
+    [["d", "-name", "x", "-"], 1, "", "find: paths must precede expression: `-'\n"],
+    [
+      ["d", "-name", "*.ts", "d/a.ts"],
+      1,
+      "",
+      "find: paths must precede expression: `d/a.ts'\nfind: possible unquoted pattern after predicate `-name'?\n"
+    ],
+    [
+      ["d", "("],
+      1,
+      "",
+      "find: invalid expression; expected to find a ')' but didn't see one. Perhaps you need an extra predicate after '('\n"
+    ],
+    [["d", "(", ")"], 1, "", "find: invalid expression; empty parentheses are not allowed.\n"],
+    [
+      ["d", "-name", "x", "(", ")"],
+      1,
+      "",
+      "find: invalid expression; empty parentheses are not allowed.\n"
+    ],
+    [
+      ["d", "(", "-name", "x"],
+      1,
+      "",
+      "find: invalid expression; I was expecting to find a ')' somewhere but did not see one.\n"
+    ],
+    [
+      ["d", "(", "-print"],
+      1,
+      "",
+      "find: invalid expression; I was expecting to find a ')' somewhere but did not see one.\n"
+    ],
+    [
+      ["d", "(", "(", "-name", "x", ")"],
+      1,
+      "",
+      "find: invalid expression; I was expecting to find a ')' somewhere but did not see one.\n"
+    ],
+    [["d", "-name", "x", ")"], 1, "", "find: you have too many ')'\n"],
+    [["d", "-print", ")"], 1, "", "find: you have too many ')'\n"],
+    [["d", "(", "-name", "x", ")", ")"], 1, "", "find: you have too many ')'\n"],
+    [["d", "-name", "x", "-o"], 1, "", "find: expected an expression after '-o'\n"],
+    [["d", "-print", "-o"], 1, "", "find: invalid expression\n"],
+    [["d", "-name", "x", "-a"], 1, "", "find: expected an expression after '-a'\n"],
+    [["d", "-name", "x", ","], 1, "", "find: expected an expression after ','\n"],
+    [
+      ["d", "-o", "-name", "x"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator '-o' with nothing before it.\n"
+    ],
+    [
+      ["d", "-name", "x", "-o", "-o", "-name", "y"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator '-o' with nothing before it.\n"
+    ],
+    [
+      ["d", "-name", "x", "-a", "-o", "-name", "y"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator '-o' with nothing before it.\n"
+    ],
+    [
+      ["d", "-name", "x", ",", ",", "-name", "y"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator ',' with nothing before it.\n"
+    ],
+    [
+      ["d", "(", "-name", "x", "-o", ")"],
+      1,
+      "",
+      "find: expected an expression between '-o' and ')'\n"
+    ],
+    [
+      ["d", "(", "-o", ")"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator '-o' with nothing before it.\n"
+    ],
+    [["d", "!"], 1, "", "find: expected an expression after '!'\n"],
+    [["d", "-not"], 1, "", "find: expected an expression after '-not'\n"],
+    [["d", "(", "!", ")"], 1, "", "find: expected an expression between '!' and ')'\n"],
+    [
+      ["d", "!", "-o", "-name", "x"],
+      1,
+      "",
+      "find: invalid expression; you have used a binary operator '-o' with nothing before it.\n"
+    ],
+    [["d", ")", "-name", "big"], 1, "d/big\n", "find: ')': No such file or directory\n"],
+    [["d", "-", "-name", "big"], 1, "d/big\n", "find: '-': No such file or directory\n"],
+    [["d", "-P"], 1, "", "find: unknown predicate `-P'\n"],
+    [["!", "-name", "d", "-maxdepth", "1"], 0, ".\n./extra\n", ""],
+    [["(", "-name", "d", ")"], 0, "./d\n", ""],
+    [["d", "-name", "[![.]*"], 0, "", ""],
+    [["d", "-name", "*[[.]*"], 0, "", ""],
+    [["d", "-name", "[[.]*"], 0, "", ""],
+    [["d", "-name", "[a[.]*"], 0, "", ""],
+    [["d", "-name", "[[.a.]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "[[..]]*"], 0, "", ""],
+    [["d", "-name", "[[.ab.]]*"], 0, "", ""],
+    [["d", "-name", "[[=a=]]*"], 0, "d/a.ts\n", ""],
+    [["d", "-name", "[[=]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-name", "[[.a.]-]*"], 0, "", ""],
+    [["d", "-iname", "[[.a.]-]*"], 0, "", ""],
+    [
+      ["d", "-name", "[![.a.]-]*"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[![.a.]-]*"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [
+      ["d", "-name", "[[.b.]-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[[.b.]-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-name", "[b-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [
+      ["d", "-iname", "[b-[.s.]]*"],
+      0,
+      "d\nd/.git/config\nd/B.JS\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\n",
+      ""
+    ],
+    [["d", "-name", "[^z-[:space:]]*"], 0, "", ""],
+    [["d", "-iname", "[^z-[:space:]]*"], 0, "", ""],
+    [["d", "-name", "[[:]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-iname", "[[:]*"], 0, "d/s/t/[x]\n", ""],
+    [["d", "-name", "[[=B=]]*"], 0, "d/B.JS\n", ""],
+    [["d", "-iname", "[[=B=]]*"], 0, "d/B.JS\n", ""],
+    [["", "-name", "x"], 1, "", "find: '': No such file or directory\n"],
+    [["d", "-size", ""], 1, "", "find: invalid null argument to -size\n"],
+    [["d", "-type", ""], 1, "", "find: Arguments to -type should contain at least one letter\n"],
+    [
+      ["d", "-type", "f,f"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,d,f"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,fd"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [
+      ["d", "-type", "f,f,"],
+      1,
+      "",
+      "find: Duplicate file type 'f' in the argument list to -type.\n"
+    ],
+    [["d", "-type", ","], 1, "", "find: Unknown argument to -type: ,\n"],
+    [["d", "-type", "f,,d"], 1, "", "find: Unknown argument to -type: ,\n"],
+    [["d", "-type", "f d"], 1, "", "find: Must separate multiple arguments to -type using: ','\n"],
+    [
+      ["d", "-type", "d,f,l,p,s,b,c"],
+      0,
+      "d\nd/.git\nd/.git/config\nd/B.JS\nd/a.ts\nd/b.js\nd/big\nd/dang\nd/l\nd/ld\nd/node_modules\nd/node_modules/m\nd/node_modules/m/i.js\nd/s\nd/s/c.ts\nd/s/t\nd/s/t/[x]\nd/s/t/é.ts\nd/void\nd/w x\n",
+      ""
+    ],
+    [["d", "-type"], 1, "", "find: missing argument to `-type'\n"],
+    [["d", "-mtime", ""], 1, "", "find: invalid argument `' to `-mtime'\n"],
+    [
+      ["d", "-maxdepth", ""],
+      1,
+      "",
+      "find: Expected a positive decimal integer argument to -maxdepth, but got ''\n"
+    ],
+    [["d", "-newer", ""], 1, "", "find: '': No such file or directory\n"],
+    [["d", "-name", "a.ts", ""], 1, "", "find: paths must precede expression: `'\n"]
+  ]
+}

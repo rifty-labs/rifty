@@ -33,8 +33,7 @@ const files = {
 /**
  * Who calls the store, compared with live Node: a guest's `spawn`, `spawnSync` and `execSync`
  * children load big.mjs; a worker_thread loads wait-big.mjs (~5 MB, ~0.7 s to transform) while
- * its parent, past a pause that lets the Worker read it, blocks in `Atomics.wait` on it (the
- * round-4 review's hang).
+ * its parent blocks in `Atomics.wait` on it from before the read (the round-4 review's hang).
  */
 const relayed = {
   'big.mjs': `export const pad = '${'b'.repeat(70_000)}';\nconsole.log('big=' + pad.length);\n`,
@@ -62,8 +61,7 @@ const relayed = {
     "const exited = once(w, 'exit');",
     "await once(w, 'message');",
     "w.postMessage('go');",
-    'await new Promise((resolve) => setTimeout(resolve, 250));',
-    '// Node is done by now or wakes it; a Worker that cannot finish leaves 0 after the bound.',
+    '// The Worker reads, transforms and wakes it; one that cannot finish leaves 0 after the bound.',
     'Atomics.wait(flag, 0, 0, 10_000);',
     "console.log('loaded=' + Atomics.load(flag, 0));",
     'await exited;',
@@ -229,7 +227,7 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
       };
       await run('cd app');
       // Relayed realms never call the store, before the store holds big.mjs and after; realms
-      // the owner starts miss, then hit.
+      // the owner starts, threads of its programs included, miss, then hit.
       const node = Object.fromEntries(
         ['sync.cjs', 'async.cjs', 'big.mjs', 'exec.cjs', 'wait.mjs'].map((script) => [
           script,
@@ -264,9 +262,10 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
         // ends there): direct realms, they hit.
         ['sync.cjs', node['sync.cjs'], { 'big.mjs': { hits: 1, misses: 0, puts: 0 } }],
         ['exec.cjs', node['exec.cjs'], { 'big.mjs': { hits: 1, misses: 0, puts: 0 } }],
-        // A worker_thread's parent blocks in Atomics.wait on it while it loads wait-big.mjs.
-        ['wait.mjs', node['wait.mjs'], {}],
-        ['wait.mjs', node['wait.mjs'], {}],
+        // A worker_thread of such a program is the owner's too (ADR-0647), a direct realm: its
+        // parent blocks in Atomics.wait on it while it loads wait-big.mjs.
+        ['wait.mjs', node['wait.mjs'], { 'wait-big.mjs': { hits: 0, misses: 1, puts: 1 } }],
+        ['wait.mjs', node['wait.mjs'], { 'wait-big.mjs': { hits: 1, misses: 0, puts: 0 } }],
       ]);
       await run('node quiet.cjs');
       await run('npm install -g pnpm@11.5.2');
@@ -299,9 +298,19 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
       for (const [line, { store }] of commands.slice(1))
         if (line.startsWith('pnpm '))
           expect(store['pnpm.mjs']).toEqual({ hits: 1, misses: 0, puts: 0 });
-      // pnpm's worker_threads are relayed realms: worker.js loads as main, never a store call.
+      // pnpm's worker_threads are direct realms too (ADR-0647): the first command's miss (its
+      // threads race: how many do is not the contract), every later command's all hit.
+      const threads = commands.flatMap(([, { store }]) => store['worker.js'] ?? []);
+      expect(threads.length).toBe(4);
+      expect(threads[0]?.puts).toBeGreaterThan(0);
+      for (const row of threads.slice(1)) {
+        expect(row.hits).toBeGreaterThan(0);
+        expect([row.misses, row.puts]).toEqual([0, 0]);
+      }
       expect(
-        commands.filter(([, { store }]) => Object.keys(store).some((n) => n !== 'pnpm.mjs')),
+        commands.flatMap(([, { store }]) =>
+          Object.keys(store).filter((n) => n !== 'pnpm.mjs' && n !== 'worker.js'),
+        ),
       ).toEqual([]);
       expect(external).toEqual([]);
     } finally {

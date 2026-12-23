@@ -43,7 +43,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `path_create_directory` | ✅ | Non-recursive; `EEXIST` mapped from VFS |
 | `path_filestat_get` | ✅ | Filetype (7 for a link unless `SYMLINK_FOLLOW`), `nlink`, size, `mtim` at their preview1 offsets; atime/ctime = 0 |
 | `path_filestat_set_times` | ❌ | `E_NOSYS` |
-| `path_link` | ❌ | `E_NOSYS` — the VFS has no hard links (ADR-0596; `backlog/runtime-wasi/vfs-symlinks`) |
+| `path_link` | ⚠️ | `EPERM`, as uvwasi on a filesystem without hard links (ADR-0596); what fails before that (`ENOENT`, `EEXIST`, `ENOTCAPABLE` …) as uvwasi for one wrong path. Not as uvwasi: which error comes first when both are wrong; a trailing `/`, an empty path or a NUL, as in the other `path_*` calls (`backlog/runtime-js/fs-trailing-slash-and-empty-paths-not-node`); the fds' `PATH_LINK_*` rights, not checked. `path-uvwasi.test.ts`, `backlog/runtime-js/fs-hard-links` |
 | `path_open` | ⚠️ | Honours `oflags` (CREAT/EXCL/TRUNC/DIRECTORY) + `fs_rights_base` (zero = spec default-permissive; non-zero is stored and enforced by fd read/write/resize calls). Opens directories: a directory target (or `O_DIRECTORY`) yields a `dir` fd with rights clamped to the parent's inheriting set (ADR-0049 — esbuild opens its cwd via `path_open(".")`). Base fd `AT_FDCWD` (`-1`) resolves to the cwd preopen. `fs_rights_inheriting` is intersected with the parent dir fd's inheriting set (downgrade-only handoff). Links as Node's `node:wasi` (uvwasi; see *Links and the preopen boundary* below): with `SYMLINK_FOLLOW` a final link is followed by the call (absolute or leaving target `ENOTCAPABLE`, 32 links `ELOOP`), without it open(2) follows it; `O_CREAT\|O_EXCL` on a link `EEXIST`, `O_CREAT` through a dangling one creates its target. On an existing directory (a link to one included) `O_CREAT` or `O_TRUNC` is `EISDIR`, `O_CREAT\|O_EXCL` `EEXIST`; `O_CREAT\|O_DIRECTORY` `EINVAL` (Linux ≥ 6.4). A directory fd keeps its path as written: a link in it re-pointed later moves what the fd names. |
 | `path_readlink` | ✅ | The target as written; `ENOBUFS` when it fills `buf_len` (uvwasi keeps a byte for NUL; ADR-0596) |
 | `path_remove_directory` | ✅ | `ENOTEMPTY` for non-empty dirs |
@@ -63,8 +63,8 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 ## Summary
 
 - **Implemented (✅):** 26 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_readlink`, `path_remove_directory`, `path_rename`, `path_unlink_file`, `proc_exit`, `random_get`.
-- **Partial / no-op (⚠️):** 9 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `fd_write`, `path_open`, `path_symlink`, `sched_yield`.
-- **Not implemented — honest `E_NOSYS` (❌):** 11 — `fd_allocate`, `fd_fdstat_set_rights`, `fd_filestat_set_times`, `path_filestat_set_times`, `path_link`, `poll_oneoff`, `proc_raise`, `sock_*` (4).
+- **Partial / no-op (⚠️):** 10 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `fd_write`, `path_link`, `path_open`, `path_symlink`, `sched_yield`.
+- **Not implemented — honest `E_NOSYS` (❌):** 10 — `fd_allocate`, `fd_fdstat_set_rights`, `fd_filestat_set_times`, `path_filestat_set_times`, `poll_oneoff`, `proc_raise`, `sock_*` (4).
 
 ## Notes
 
@@ -75,7 +75,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
   ADR-0014, so files written via `fs.writeFileSync` are visible to WASI
   guests and vice versa.
 - Symbolic links are VFS nodes (ADR-0596); hard links are not (`path_link`
-  stays `E_NOSYS`).
+  answers `EPERM`).
 - `node:wasi` `new WASI({ version })` supports `'preview1'` only.
   `'unstable'` (snapshot0 / `wasi_unstable`) is a Node-valid value rifty does
   NOT implement — it loud-throws `NotImplementedError` rather than flatten to
