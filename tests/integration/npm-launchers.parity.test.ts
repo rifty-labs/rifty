@@ -1,0 +1,253 @@
+/**
+ * Who owns `node_modules/.bin/<command>`, by the host's npm and by rifty's over one local registry:
+ * two packages with one command, then adds, version changes and removals over the same tree.
+ */
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { type Server, createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
+import { MemoryVfs } from '@riftydev/vfs';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  TAR_TRAILER,
+  buildHeader,
+  concat,
+  gzip,
+  padToBlock,
+} from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+
+type Commands = readonly string[];
+const PUBLISHED: Readonly<Record<string, Readonly<Record<string, Commands>>>> = {
+  jest: { '1.0.0': ['jest'], '1.1.0': ['jest'], '2.0.0': [] },
+  'jest-cli': { '1.0.0': ['jest'], '1.1.0': ['jest'], '2.0.0': ['jest-next'] },
+  a_a: { '1.0.0': ['shared'] },
+  'a-a': { '1.0.0': ['shared'] },
+  '@zz/provider': { '1.0.0': ['shared'] },
+  single: { '1.0.0': ['single', 'second'], '2.0.0': ['single'] },
+  plain: { '1.0.0': [] },
+};
+
+function makeTarball(files: Readonly<Record<string, string>>): Promise<Uint8Array> {
+  const entries = Object.entries(files).flatMap(([path, text]) => {
+    const bytes = new TextEncoder().encode(text);
+    return [buildHeader(path, bytes.length), padToBlock(bytes)];
+  });
+  return gzip(concat(...entries, TAR_TRAILER));
+}
+
+let server: Server;
+let origin = '';
+let scratch = '';
+
+beforeAll(async () => {
+  const tarballs = new Map<string, Uint8Array>();
+  const packuments = new Map<string, object>();
+  const addresses: { tarball: string }[] = [];
+  for (const [name, published] of Object.entries(PUBLISHED)) {
+    const versions: Record<string, object> = {};
+    for (const [version, commands] of Object.entries(published)) {
+      const bin = Object.fromEntries(commands.map((command) => [command, `${command}.js`]));
+      const bytes = await makeTarball({
+        'package/package.json': JSON.stringify({ name, version, bin }),
+        ...Object.fromEntries(commands.map((command) => [`package/${command}.js`, ''])),
+      });
+      const path = `/${name}/-/${version}.tgz`;
+      tarballs.set(path, bytes);
+      const dist = { tarball: path, integrity: await computeIntegrity(bytes) };
+      addresses.push(dist);
+      versions[version] = { name, version, bin, dist };
+    }
+    const latest = Object.keys(published).at(-1);
+    packuments.set(`/${name}`, { name, 'dist-tags': { latest }, versions });
+  }
+  server = createServer((request, response) => {
+    const path = decodeURIComponent(request.url ?? '/');
+    const packument = packuments.get(path);
+    if (packument) return response.end(JSON.stringify(packument));
+    const tarball = tarballs.get(path);
+    return tarball ? response.end(tarball) : response.writeHead(404).end('{}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('no registry address');
+  origin = `http://127.0.0.1:${address.port}`;
+  for (const dist of addresses) dist.tarball = `${origin}${dist.tarball}`;
+  scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-launchers-'));
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  await rm(scratch, { recursive: true, force: true });
+});
+
+type Dependencies = Readonly<Record<string, string>>;
+/** `command` → the package it runs. */
+type Launchers = Readonly<Record<string, string>>;
+/** One project: `run` installs the given dependencies over what the last call left. */
+interface Client {
+  run(dependencies: Dependencies): Promise<Launchers>;
+  removeTree(): Promise<void>;
+}
+
+const manifest = (dependencies: Dependencies) =>
+  JSON.stringify({ name: 'app', version: '1.0.0', dependencies });
+const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
+
+let projects = 0;
+async function npm(): Promise<Client> {
+  const cwd = join(scratch, String(projects++));
+  await mkdir(cwd);
+  return {
+    async run(dependencies) {
+      await writeFile(join(cwd, 'package.json'), manifest(dependencies));
+      await new Promise<void>((resolve, reject) => {
+        execFile(
+          'npm',
+          ['install', '--no-audit', '--no-fund'],
+          {
+            cwd,
+            timeout: 30_000,
+            env: {
+              PATH: process.env.PATH,
+              HOME: scratch,
+              npm_config_registry: origin,
+              npm_config_cache: join(cwd, '.cache'),
+              npm_config_update_notifier: 'false',
+              npm_config_fetch_retries: '0',
+            },
+          },
+          (error, stdout, stderr) =>
+            error ? reject(new Error(`${stdout}${stderr}`, { cause: error })) : resolve(),
+        );
+      });
+      const bin = join(cwd, 'node_modules/.bin');
+      const commands = await readdir(bin).catch(() => [] as string[]);
+      return Object.fromEntries(
+        await Promise.all(
+          commands.map(async (name) => [name, ownerIn(await readlink(join(bin, name)))]),
+        ),
+      );
+    },
+    removeTree: () => rm(join(cwd, 'node_modules'), { recursive: true }),
+  };
+}
+
+async function rifty(): Promise<Client> {
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/project', { recursive: true });
+  const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+  const bin = '/project/node_modules/.bin';
+  return {
+    async run(dependencies) {
+      await vfs.writeFile('/project/package.json', manifest(dependencies));
+      await install({ vfs, cwd: '/project', registry });
+      const commands = (await vfs.exists(bin)) ? await vfs.readdir(bin) : [];
+      return Object.fromEntries(
+        await Promise.all(
+          commands.map(async ({ name }) => [
+            name,
+            ownerIn(await vfs.readFileText(`${bin}/${name}`)),
+          ]),
+        ),
+      );
+    },
+    removeTree: () => vfs.rm('/project/node_modules', { recursive: true }),
+  };
+}
+
+const jest = (version: string) => ({ jest: version });
+const cli = (version: string) => ({ 'jest-cli': version });
+const both = { ...jest('1.0.0'), ...cli('1.0.0') };
+
+/** Each step is one `npm install` of these dependencies and the launchers npm leaves. */
+const HISTORIES: readonly {
+  readonly name: string;
+  readonly steps: readonly (readonly [Dependencies, Launchers] | 'rm -rf node_modules')[];
+}[] = [
+  { name: 'a fresh install of two claimants', steps: [[both, { jest: 'jest' }]] },
+  {
+    name: 'three claimants, in path order',
+    steps: [
+      [{ 'a-a': '1.0.0', a_a: '1.0.0' }, { shared: 'a_a' }],
+      [{ 'a-a': '1.0.0', a_a: '1.0.0', '@zz/provider': '1.0.0' }, { shared: '@zz/provider' }],
+      'rm -rf node_modules',
+      [{ 'a-a': '1.0.0', a_a: '1.0.0', '@zz/provider': '1.0.0' }, { shared: '@zz/provider' }],
+    ],
+  },
+  {
+    name: 'a claimant added second takes the command, until a clean tree',
+    steps: [
+      [jest('1.0.0'), { jest: 'jest' }],
+      [both, { jest: 'jest-cli' }],
+      [both, { jest: 'jest-cli' }],
+      'rm -rf node_modules',
+      [both, { jest: 'jest' }],
+    ],
+  },
+  {
+    name: 'a claimant changed last takes the command',
+    steps: [
+      [both, { jest: 'jest' }],
+      [{ ...jest('1.0.0'), ...cli('1.1.0') }, { jest: 'jest-cli' }],
+      [{ ...jest('1.1.0'), ...cli('1.1.0') }, { jest: 'jest' }],
+      [{ ...jest('1.1.0'), ...cli('1.1.0'), plain: '1.0.0' }, { jest: 'jest' }],
+    ],
+  },
+  {
+    name: 'one claimant replaced by the other',
+    steps: [
+      [jest('1.0.0'), { jest: 'jest' }],
+      [cli('1.0.0'), { jest: 'jest-cli' }],
+    ],
+  },
+  {
+    name: 'a removed package',
+    steps: [
+      [
+        { single: '1.0.0', plain: '1.0.0' },
+        { single: 'single', second: 'single' },
+      ],
+      [{ plain: '1.0.0' }, {}],
+    ],
+  },
+  {
+    name: 'a version that drops one command, then a downgrade',
+    steps: [
+      [{ single: '1.0.0' }, { single: 'single', second: 'single' }],
+      [{ single: '2.0.0' }, { single: 'single' }],
+      [{ single: '1.0.0' }, { single: 'single', second: 'single' }],
+    ],
+  },
+];
+
+it.concurrent.each(HISTORIES)('$name', async ({ steps }) => {
+  const clients = [await npm(), await rifty()] as const;
+  for (const step of steps) {
+    if (step === 'rm -rf node_modules') {
+      await Promise.all(clients.map((client) => client.removeTree()));
+      continue;
+    }
+    const [dependencies, expected] = step;
+    const [oracle, actual] = await Promise.all(clients.map((client) => client.run(dependencies)));
+    expect(oracle, 'npm').toEqual(expected);
+    expect(actual, 'rifty').toEqual(oracle);
+  }
+});
+
+// npm drops the launcher with either claimant and links the survivor on its next install; rifty at once.
+it.each([
+  ['the owner removed', cli('1.0.0'), 'jest-cli'],
+  ['the other claimant removed', jest('1.0.0'), 'jest'],
+  ['the other claimant without the command', { ...jest('1.0.0'), ...cli('2.0.0') }, 'jest'],
+] as const)('the survivor of two claimants: %s', async (_name, rest, survivor) => {
+  const [real, ours] = [await npm(), await rifty()];
+  await Promise.all([real.run(both), ours.run(both)]);
+  expect(await real.run(rest)).not.toHaveProperty('jest');
+  const settled = await real.run(rest);
+  expect(settled).toMatchObject({ jest: survivor });
+  expect(await ours.run(rest)).toEqual(settled);
+  expect(await ours.run(rest)).toEqual(settled);
+});

@@ -235,28 +235,21 @@ describe('npm package-bin normalization authority', () => {
     }
   });
 
-  it('[fault: corrupt-input][fault: sibling-drift] normalizes before collision preflight or VFS mutation', async () => {
-    const observed = await observedProject();
-    const collisionFixtures: readonly OracleFixture[] = [
-      {
-        name: 'renamed-owner',
-        bin: { 'bad/shared': './a.js' },
-        files: { 'a.js': true },
-      },
+  it('[fault: corrupt-input][fault: sibling-drift] compares normalized commands of two claimants', async () => {
+    const { vfs } = await observedProject();
+    const claimants: readonly OracleFixture[] = [
+      { name: 'renamed-owner', bin: { 'bad/shared': './a.js' }, files: { 'a.js': true } },
       { name: 'canonical-owner', bin: { shared: './b.js' }, files: { 'b.js': true } },
     ];
-    const packages = collisionFixtures.map(rawPackage);
-    let caught: unknown;
 
-    try {
-      await npmClientRoot.link(observed.vfs, '/project', packages);
-    } catch (error) {
-      caught = error;
-    }
+    await npmClientRoot.link(vfs, '/project', claimants.map(rawPackage));
 
-    expect.soft(caught).toBeInstanceOf(NotImplementedError);
-    expect.soft(caught).toMatchObject({ feature: 'npm-client.bin-collision-reify' });
-    expect(observed.mutations.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    expect((await vfs.readdir('/project/node_modules/.bin')).map(({ name }) => name)).toEqual([
+      'shared',
+    ]);
+    expect(await vfs.readFileText('/project/node_modules/.bin/shared')).toBe(
+      "#!/usr/bin/env node\nimport('../canonical-owner/b.js');\n",
+    );
   });
 
   it('[fault: corrupt-input] rejects the oracle array gap before direct-link mutation', async () => {

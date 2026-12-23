@@ -1,0 +1,195 @@
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { matchesRange, pickBestVersion } from './semver.ts';
+
+// The oracle is the semver inside the npm that ships with the running Node.
+const npmRequire = createRequire(
+  join(dirname(realpathSync(process.execPath)), '../lib/node_modules/npm/package.json'),
+);
+const npmSemver = npmRequire('semver') as {
+  satisfies(version: string, range: string, options: { loose: true }): boolean;
+  maxSatisfying(
+    versions: readonly string[],
+    range: string,
+    options: { loose: true },
+  ): string | null;
+};
+const loose = { loose: true } as const;
+
+const VERSIONS = [
+  '0.0.0',
+  '0.0.1',
+  '0.0.3',
+  '0.0.4',
+  '0.1.0',
+  '0.2.3',
+  '0.2.9',
+  '0.3.0',
+  '1.0.0-alpha.1',
+  '1.0.0-rc.1',
+  '1.0.0',
+  '1.0.1',
+  '1.2.0',
+  '1.2.3-beta.2',
+  '1.2.3-beta.10',
+  '1.2.3',
+  '1.2.4',
+  '1.9.9',
+  '2.0.0-0',
+  '2.0.0-rc.1',
+  '2.0.0',
+  '2.0.3',
+  '2.3.4',
+  '2.9.9',
+  '3.0.0-beta.1',
+  '3.0.0',
+  '3.1.0',
+  '7.9.9',
+  '8.0.0',
+  '8.0.16',
+  '8.3.0',
+  '9.0.0',
+];
+
+const RANGES: Record<string, readonly string[]> = {
+  hyphen: [
+    '1 - 2',
+    '1.2 - 2',
+    '1.2.3 - 2',
+    '1.2.3 - 2.3',
+    '1.2.3 - 2.3.4',
+    '1.2 - 2.3.4',
+    '1.x - 2.x',
+    '* - 2',
+    '1 - *',
+    '1.2.3-beta.2 - 2.0.0-rc.1',
+    'v1.0.0 - v2.0.0',
+    '1  -  2',
+    '0.2 - 0.3',
+    '1.2.3-2.3.4',
+    '1 - 2 || 8',
+  ],
+  union: ['||', '^1 ||', '|| ^1', '^1||^2', '^1 || ^2 || 8.0.0', '1.x || >=2.5.0 || 5.0.0 - 7.2.3'],
+  xRange: [
+    'x',
+    'X',
+    'x.x',
+    'x.x.x',
+    '1',
+    '1.x',
+    '1.X.x',
+    '1.*',
+    '1.2.*',
+    '1.2.x',
+    '8.0.x-beta',
+    '=1',
+    '>1.x',
+    '>x',
+    '<x',
+    '>=x',
+    '<=*',
+    '1.x.3',
+    '^1.x',
+    '~1.x',
+    '^0.0.x',
+    '^0.x',
+    '~0.0.x',
+    '^x',
+    '~x',
+  ],
+  partialBounds: [
+    '>1',
+    '>=1',
+    '<2',
+    '<=2',
+    '<=8',
+    '>1.2',
+    '>=1.2',
+    '<1.2',
+    '<=1.2',
+    '>0',
+    '<0',
+    '>=14',
+    '>=1 <=2',
+  ],
+  caretTilde: [
+    '^1',
+    '^1.2',
+    '^1.2.3',
+    '^0',
+    '^0.0',
+    '^0.2',
+    '^0.0.3',
+    '^0.2.3',
+    '~1',
+    '~1.2',
+    '~1.2.3',
+    '~0.0.3',
+    '~>8.0',
+    '~> 1.2',
+    '~>1.2.3',
+    '~ 1.2.3',
+    '^ 1.2.3',
+    '~=1.2',
+    '^v1.2.3',
+  ],
+  prerelease: [
+    '1.2.3-beta.2',
+    '>=1.2.3-beta.2',
+    '^1.2.3-beta.2',
+    '~1.2.3-beta.2',
+    '>1.2.3-beta.2 <2',
+    '<2.0.0',
+    '<2.0.0-rc.1',
+    '>=2.0.0-0',
+    '^2.0.0-0',
+    '>=1.0.0-alpha.1 <1.0.0',
+    '^3.0.0-beta',
+    '1.0.0-rc.1 || ^2.0.0-rc',
+    '>=0.0.0-0',
+    '<=3.0.0-beta.1',
+    '^1.0.0-alpha.1 <1.2.3-beta.5',
+  ],
+  loose: [
+    'v1.2.3',
+    '=1.2.3',
+    '= 1.2.3',
+    '==1.2.3',
+    '>= 1.2.3',
+    '>=1.2.3  <2.0.0',
+    '>=1.2.3<2.0.0',
+    ' ^1.2.3 ',
+    '1.2.3beta.2',
+    '1.2.3 foo',
+    'foo',
+    'foo || 8',
+    '>1.2.3, <2',
+    '01.02.03',
+    '1.2.3+build.5',
+    '^1.2.3+b',
+    '> = 1.2.3',
+    '\t^1\n',
+    '1.2.3 1.2.3',
+    '1.2.3 1.2.4',
+    '^1.2 ^1',
+    '-',
+    '1 -2',
+    '1- 2',
+    '1.2.3.4',
+  ],
+};
+
+describe('npm version ranges against the installed npm', () => {
+  for (const [family, ranges] of Object.entries(RANGES)) {
+    it.each(ranges.map((range) => [range]))(`${family}: %j`, (range) => {
+      expect(VERSIONS.filter((version) => matchesRange(version, range))).toEqual(
+        VERSIONS.filter((version) => npmSemver.satisfies(version, range, loose)),
+      );
+      expect(pickBestVersion(VERSIONS, range)).toBe(
+        npmSemver.maxSatisfying(VERSIONS, range, loose),
+      );
+    });
+  }
+});
