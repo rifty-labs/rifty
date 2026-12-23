@@ -25,7 +25,8 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    the env's `PATH`, `/bin:/usr/bin` when unset; a directory is remembered as EACCES and the search goes on.
    `/bin/sh`, `/usr/bin/sh` are the rifty shell, `sh -c <line>` only. A file runs by its `#!` line through
    `executable-file.ts`, which the typed shell uses too, so a typed name and `spawn` cannot disagree on what
-   a file is. The typed shell also searches `PATH`, before its upward `node_modules/.bin`.
+   a file is. The typed shell also searches `PATH`, before its upward `node_modules/.bin`. A command of
+   the shell (`git`, `ls`, `cat`) in a program dir runs as a program: its argv literal, no sh between.
 3. **Process shape.** A found program is a kernel same-realm process in the caller's realm, child of the
    caller. Its own children (`node`, the runtime's `ps`/`kill`) start through `io.spawn` under its pid, on
    the tier's normal `node` route, so killing `sh` ends its tree.

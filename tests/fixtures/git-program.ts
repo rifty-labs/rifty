@@ -1,0 +1,32 @@
+/**
+ * A release script's calls: `git` and `cat` started as programs, with no shell between. The output
+ * is Node 24.16.0's with git 2.53.0 (2026-12-23), the same files in an empty directory.
+ */
+export const GIT_PROGRAM = `
+const { execFile, exec, spawn } = require('node:child_process');
+const { promisify } = require('node:util');
+const run = promisify(execFile);
+const env = { ...process.env,
+  GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid',
+  GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+(async () => {
+  const git = async (...args) => (await run('git', args, { env })).stdout;
+  await git('init');
+  await git('add', 'note one.txt');
+  console.log('staged', JSON.stringify(await git('diff', '--cached', '--name-only')));
+  await git('commit', '-m', 'release "1.0" $HOME');
+  console.log('log', JSON.stringify(await git('log', '--format=%s')));
+  console.log('sh', JSON.stringify((await promisify(exec)('git log --format=%s | cat')).stdout));
+  const child = spawn('cat', ['note one.txt', '-']);
+  child.stdout.on('data', (chunk) => console.log('cat', JSON.stringify(String(chunk))));
+  child.on('close', (code) => console.log('close', code));
+  child.stdin.end();
+})();
+`;
+
+export const GIT_PROGRAM_OUTPUT = String.raw`staged "note one.txt\n"
+log "release \"1.0\" $HOME\n"
+sh "release \"1.0\" $HOME\n"
+cat "note\n"
+close 0
+`;

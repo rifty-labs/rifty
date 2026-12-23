@@ -1,7 +1,7 @@
 /**
  * This machine's programs for `child_process` (ADR-0595), with the shell: exec lookup
  * (exec-commands.ts) whose sh is this shell, a sh file run once it passes preflight, a command of
- * sh a named refusal pointing to `sh -c`. A host installs the result into runtime-js
+ * sh (`git`, `ls`) run as a program. A host installs the result into runtime-js
  * (`installChildCommandExecutor`). `Shell` itself loads on the first `sh` run: a guest that never
  * starts a shell never loads its commands.
  */
@@ -81,8 +81,15 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio; `argv0` is `$0`. */
-function shellProgram(line: string | undefined, argv0: string, options: ShellChildCommandOptions) {
+/**
+ * A line run in a fresh Shell with this process's cwd, env and stdio: `sh -c <line>`, whose `$0` is
+ * `argv0`, or (no `argv0`) one command of the machine.
+ */
+function shellProgram(
+  line: string | undefined,
+  argv0: string | undefined,
+  options: ShellChildCommandOptions,
+) {
   const { fileSystem, externalNpx, assertCommand } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line === undefined) {
@@ -93,11 +100,12 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
     const shell = new Shell({
       cwd: io.cwd,
       env: { ...io.env },
-      ...(fileSystem === undefined ? {} : { fileSystem: fileSystem() }),
+      // Always named: git has no filesystem in a child's realm otherwise.
+      fileSystem: fileSystem?.() ?? syncMirror(),
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
-      binSh: true,
-      shName: argv0,
+      // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
+      ...(argv0 === undefined ? {} : { binSh: true, shName: argv0 }),
       externalNpx: externalNpx?.(),
       assertCommand,
       execBin: async (path, argv, ctx) => {
@@ -136,7 +144,7 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
       return result.exit;
     } catch (error) {
       // As the terminal reports a line it cannot run: loud, status 1.
-      io.stderr.write(`sh: ${message(error)}\n`);
+      io.stderr.write(`${argv0 === undefined ? '' : 'sh: '}${message(error)}\n`);
       return { code: 1, signal: null };
     } finally {
       await shell.dispose();
@@ -179,18 +187,17 @@ function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'r
   }
 }
 
-/**
- * `ls`, `git`, `env` … in a program directory: the shell's own commands, not
- * files — ENOENT would tell a tool the machine lacks them, while `sh -c` runs them.
- */
-function shellCommandRefusal(name: string): ChildCommandLookup {
-  return {
-    kind: 'refusal',
-    error: new NotImplementedError(
-      'child_process.spawn.shell-command',
-      `'${name}' is a command of rifty's sh, not a program file; run it through sh -c (exec, shell: true)`,
-    ),
-  };
+/** A word the line takes as it is: no expansion, no operator. */
+const literal = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
+
+/** `ls`, `git`, `env` … in a program directory: the shell's own command, started as a program. */
+function commandProgram(
+  name: string,
+  args: readonly string[],
+  options: ShellChildCommandOptions,
+): ChildCommandLookup {
+  const line = [name, ...args.map(literal)].join(' ');
+  return { kind: 'program', run: shellProgram(line, undefined, options) };
 }
 
 /**
@@ -221,7 +228,7 @@ export function createShellChildCommands(
           checkShFile(path, bytes);
           return { kind: 'sh', argv };
         }),
-      command: shellCommandRefusal,
+      command: (name, args) => commandProgram(name, args, options),
     },
     options,
   );

@@ -88,7 +88,7 @@ export interface ShellPart {
   /** A file started as `sh <argv>` (`#!/bin/sh`, no `#!`, `#!/usr/bin/env sh`), read at `path`. */
   shFile(path: string, bytes: Uint8Array, argv: readonly string[]): ChildCommandLookup;
   /** `ls`, `git`, `env` … in a program dir, or as env's program: a command of sh, no file. */
-  command(name: string): ChildCommandLookup;
+  command(name: string, args: readonly string[]): ChildCommandLookup;
 }
 
 export interface ExecCommandOptions {
@@ -143,7 +143,7 @@ function fileLookup(
     case 'no-interpreter':
       return { kind: 'error', code: 'ENOENT' };
     case 'shell-command':
-      return shell.command(started.program);
+      return shell.command(started.program, started.argv);
   }
 }
 
@@ -153,11 +153,12 @@ function fileLookup(
  */
 function programLookup(
   name: string,
+  args: readonly string[],
   programs: readonly string[],
   shell: ShellPart,
 ): ChildCommandLookup | null {
   if (programs.includes(name)) return { kind: 'machine', name };
-  return SHELL_RUN_PROGRAM_NAMES.has(name) ? shell.command(name) : null;
+  return SHELL_RUN_PROGRAM_NAMES.has(name) ? shell.command(name, args) : null;
 }
 
 /** The executor over `shell`'s answers. */
@@ -170,7 +171,7 @@ export function execCommands(
     lookup(file, args, at) {
       const externalNpx = options.externalNpx?.() ?? false;
       const programAt = (name: string) =>
-        name === 'npx' && externalNpx ? null : programLookup(name, at.programs, shell);
+        name === 'npx' && externalNpx ? null : programLookup(name, args, at.programs, shell);
       const fs = fileSystem?.() ?? syncMirror();
       // What `spelled` reaches as execve walks it: a file, sh, a program dir's program, or EACCES.
       const start = (spelled: string): ChildCommandLookup | 'EACCES' | null => {
@@ -212,9 +213,9 @@ function shellAbsent(feature: string, detail: string): ChildCommandLookup {
 
 /**
  * With the shell added, what stock still refuses stays refused: sh invocations it lacks
- * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`), a command of sh by
- * name. Each text says so, deferring to stock's refusal rather than listing its cases. Texts built
- * inside functions: a top-level template is kept by the bundler where this is unused (stock).
+ * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`). The text says so,
+ * deferring to stock's refusal rather than listing its cases. Texts built inside functions: a
+ * top-level template is kept by the bundler where this is unused (stock).
  */
 function shAbsent(): ChildCommandLookup {
   return shellAbsent(
@@ -229,7 +230,7 @@ const NO_SHELL: ShellPart = {
   command: (name) =>
     shellAbsent(
       'child_process.spawn.shell-command',
-      `'${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true)`,
+      `'${name}' is a command of rifty's sh, and ${ABSENT}`,
     ),
 };
 

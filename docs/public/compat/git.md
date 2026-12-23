@@ -46,7 +46,8 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | GPG commit signing | ❌ | Unsigned only — `user.signingkey`/`commit.gpgsign` not honored |
 | Push from a shallow clone | ❌ | Surfaced loud (isomorphic-git `GitPushError`), no silent retry |
 | rebase / am / submodules / worktrees / sparse + partial clone | ❌ | Out of the current browser/VFS-backed subset — throw `NotImplementedError`; `am` needs a real mailbox engine, never a fake patch applier |
-| gc / repack / prune / reflog / bisect / blame / hooks | ❌ | Out of the v1 subset |
+| gc / repack / prune / reflog / bisect / blame | ❌ | Out of the v1 subset |
+| Hooks (`.git/hooks`, `core.hooksPath`, husky) | ❌ | Never run. `commit` and `push` name on stderr each executable hook git would have run: `warning: git hooks do not run in rifty: skipped pre-commit (.husky/_)`. Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing ([backlog](../../backlog/shell/git-hooks-do-not-run.md)). |
 
 ## Test Sources
 
@@ -67,4 +68,4 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 - git runs as pure JS (isomorphic-git) over the Memory VFS — local porcelain writes canonical git objects, so commit/tree/blob SHA-1s match real git exactly; the network is smart-HTTP only.
 - Browser same-origin ceiling: GitHub/GitLab/Bitbucket smart-HTTP endpoints send no CORS headers, so cross-origin clone/fetch/push need `RIFTY_GIT_CORS_PROXY` (D-004) or a CORS-enabled host; SSH and `git://` need raw TCP that the browser has not. All throw `NotImplementedError` — never a silent network failure.
 - Executable files and symlinks are committed and checked out as git does (ADR-0596); a change of mode alone is not reported by `status`/`diff`.
-- Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, hooks, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.
+- Exotic plumbing (rebase, conflict-aware revert/apply, apply 3-way/index/mailbox modes, am patch-mailbox workflows, submodules, worktrees, sparse/partial clone, gc, reflog, bisect, blame, `.gitattributes`/CRLF filters, GPG signing) is out of the current subset and throws `NotImplementedError`.

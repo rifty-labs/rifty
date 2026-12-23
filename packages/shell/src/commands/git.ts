@@ -48,6 +48,7 @@ import {
 } from './_git-checkout.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
+import { warnSkippedHooks } from './_git-hooks.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { doSwitch } from './_git-switch.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
@@ -2920,6 +2921,7 @@ async function runGit(
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
+        await warnSkippedHooks('commit', g, root, ctx);
         return doCommit(g, args, ctx);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
@@ -2981,6 +2983,7 @@ async function runGit(
       case 'fetch':
       case 'pull':
       case 'push':
+        if (sub === 'push') await warnSkippedHooks('push', g, root, ctx);
         return doNetwork(g, sub, args, ctx);
     }
   }
