@@ -33,6 +33,8 @@ describe('shipped ES2022 floor', () => {
     ['Array.from(source).with(0, 3)', 'with'],
     ['items.map(f).with(0, 3)', 'with'],
     ['unknown.with(0, 3)', 'with'],
+    ["const replace = 'with' in other ? items.with : undefined", 'with'],
+    ["const copy = 'with' in items ? items.with(0, 3) : undefined", 'with'],
     ['new RegExp("x", "v")', 'RegExp v'],
     ['Symbol.dispose', 'Symbol.dispose'],
     ['Symbol["dispose"]', 'Symbol.dispose'],
@@ -182,6 +184,7 @@ describe('shipped ES2022 floor', () => {
       const copy = [...items].sort(compare); copy.at(-1);
       request.with = importAttributes;
       typeof uri.with === 'function';
+      const attributes = 'with' in options ? options.with : undefined;
       callback({ path: request.path, namespace: request.namespace, pluginData, with: request.with });
     `),
     ).toEqual([]);

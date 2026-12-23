@@ -517,6 +517,19 @@ export function bundleViolations(
     }
     return false;
   }
+  /** `'with' in o ? o.with : …`: absent on the floor, the other branch runs. */
+  function presenceTestedRead(node, parent) {
+    const test = parent?.type === 'ConditionalExpression' ? parent.test : undefined;
+    return (
+      parent?.consequent === node &&
+      test?.type === 'BinaryExpression' &&
+      test.operator === 'in' &&
+      stringValue(test.left) === propertyName(node) &&
+      test.right.type === 'Identifier' &&
+      node.object.type === 'Identifier' &&
+      test.right.name === node.object.name
+    );
+  }
   function inspectMethod(member, call) {
     const method = propertyName(member);
     // Monaco's bracket query returns CallbackIterable, whose own findLast predates ES2023.
@@ -606,7 +619,7 @@ export function bundleViolations(
         !riftyFloorSite(node, intrinsic, 'member')
       )
         report(node, intrinsic);
-      // esbuild's import attributes are data; Monaco URI predicates only inspect availability.
+      // `import()`'s and esbuild's import attributes are data; Monaco URI predicates only inspect availability.
       const fields =
         grandparent?.type === 'ObjectExpression'
           ? grandparent.properties.map((property) => property.key?.name ?? property.key?.value)
@@ -615,6 +628,7 @@ export function bundleViolations(
         propertyName(node) === 'with' &&
         ((parent?.type === 'AssignmentExpression' && parent.left === node) ||
           (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') ||
+          presenceTestedRead(node, parent) ||
           (parent?.type === 'Property' &&
             (parent.key.name ?? parent.key.value) === 'with' &&
             ['path', 'namespace', 'pluginData'].every((key) => fields.includes(key))));

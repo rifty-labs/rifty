@@ -2,7 +2,6 @@ import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
-import type { ImportOptions } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectLinkedJobs } from './esm-job-linker.ts';
 import {
@@ -28,6 +27,7 @@ import {
   type PreparedEsm,
 } from './esm-job-types.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
 import { guestFunction } from './realm-function.ts';
 import { type ResolvedModule, moduleKey, moduleUrl } from './resolved-module-read.ts';
@@ -322,12 +322,13 @@ function factoryArguments(
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (
     specifier: unknown,
-    options?: ImportOptions,
+    options?: unknown,
   ): Promise<Record<string, unknown>> => {
     importStarted();
     try {
       const name = toDynamicImportSpecifier(specifier);
-      const dependency = deps.resolve(name, resolved.id, true, resolved, options?.with);
+      const attributes = dynamicImportAttributes(options);
+      const dependency = deps.resolve(name, resolved.id, true, resolved, attributes);
       return (await deps.loadAsyncResolved(dependency)).namespace;
     } finally {
       importSettled();

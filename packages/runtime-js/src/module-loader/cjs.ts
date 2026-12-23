@@ -9,6 +9,7 @@ import { applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 import { routeConstructor } from './function-import-routing.ts';
+import { dynamicImportAttributes } from './import-attributes.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import { guestFunction } from './realm-function.ts';
 import {
@@ -143,19 +144,15 @@ export function rewriteCjsSource(
   return edits.length === 0 ? source : applyEdits(source, edits);
 }
 
-/** The second argument of `import()`. */
-export interface ImportOptions {
-  readonly with?: ImportAttributes;
-}
-
 /** `import()` of the CommonJS code in `filename`. */
 export function createDynamicImport(filename: string, deps: CjsLoaderDeps) {
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
-  return async (specifier: unknown, options?: ImportOptions): Promise<Record<string, unknown>> => {
+  return async (specifier: unknown, options?: unknown): Promise<Record<string, unknown>> => {
     importStarted();
     try {
       const name = toDynamicImportSpecifier(specifier);
-      const dep = deps.resolve(name, filename, true, undefined, options?.with);
+      const attributes = dynamicImportAttributes(options);
+      const dep = deps.resolve(name, filename, true, undefined, attributes);
       return (await deps.loadAsyncResolved(dep)).namespace;
     } finally {
       importSettled();
