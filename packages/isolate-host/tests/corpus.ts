@@ -71,6 +71,10 @@ const redefine = (o: string, k: string): string =>
 
 export const CORPUS: readonly Row[] = [
   {
+    label: 'parse-args-default',
+    code: "console.log(process.argv.length, JSON.stringify(require('util').parseArgs()))",
+  },
+  {
     label: 'console-log-values',
     code: "console.log(1 + 1, 'a', { b: [1, { c: 2 }] }, [1, 2, 3], null, undefined, true, 1.5, -0, 10n)",
   },
