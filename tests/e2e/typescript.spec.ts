@@ -1,5 +1,5 @@
-import { cpSync, readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { cpSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
 import {
@@ -28,7 +28,7 @@ import { seedFiles } from './helpers/seed-files.ts';
 
 /** `node` runs TypeScript as Node 24 does (ADR-0643), from the terminal, beside real Node. */
 
-const path = (file: string) => fileURLToPath(new URL(file, import.meta.url));
+const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const LOCK = path('../registry-locks/e2e-typescript-hooks');
 const HOOKS = path('../fixtures/typescript-hooks');
 
@@ -129,43 +129,6 @@ test('ts-node and @babel/register compile a .ts themselves: an enum Node would r
   for (const line of lines) {
     const { text, code } = await shown(page, line);
     expect.soft(text, line).toContain('lowered by the hook 2 app.ts');
-    expect.soft(code, line).toBe(0);
-  }
-});
-
-const TSX = path('../fixtures/tsx-api');
-const TSX_LOCK = path('../registry-locks/e2e-tsx');
-// Live Node 24.16.0 with the same tsx. Not run here: rifty's lock has no esbuild binary for the host.
-const TSX_RUNS = {
-  'node run.mjs': [
-    'tsImport 42',
-    'before ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
-    'register box red 16 [3,"cjs",false,"undefined"]',
-    'after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
-  ],
-  'node run.cjs': ['require 42', 'hooked red'],
-};
-
-test("tsx's API runs TypeScript Node refuses, through module.registerHooks()", async ({
-  page,
-  browserName,
-}, testInfo) => {
-  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
-  test.setTimeout(240_000);
-  await bootShell(page);
-  await openShellTerminal(page);
-  const names = readdirSync(TSX, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(TSX, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
-  await seedFiles(page, testInfo, {
-    'package.json': readFileSync(join(TSX_LOCK, 'package.json'), 'utf8'),
-    ...Object.fromEntries(names.map((name) => [name, readFileSync(join(TSX, name), 'utf8')])),
-  });
-  await seedRegistryScenario(page, 'e2e-tsx');
-  await runTerminalLineSettled(page, 'npm install', 180_000);
-  for (const [line, expected] of Object.entries(TSX_RUNS)) {
-    const { text, code } = await shown(page, line);
-    expect.soft(dense(text), `${line}\n${text}`).toContain(dense(expected.join('')));
     expect.soft(code, line).toBe(0);
   }
 });

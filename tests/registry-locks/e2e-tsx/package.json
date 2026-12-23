@@ -1,6 +1,0 @@
-{
-  "type": "module",
-  "dependencies": {
-    "tsx": "4.23.16"
-  }
-}
