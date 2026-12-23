@@ -410,7 +410,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
     // 209 → 210: glue/npm-config.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
-    expect(packageProductionFiles).toHaveLength(210);
+    // 210 → 211: glue/npm-log.ts, npm's `loglevel`.
+    expect(packageProductionFiles).toHaveLength(211);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
