@@ -26,7 +26,8 @@ an `import()` that way.
    `toString`, descriptors: Node's.
 2. The proxy looks at the source it is given. Without `import()` the engine compiles it. With one,
    the call builds the function and that `import()` rejects with
-   `module-loader.function-constructor-passed`: the calling module, Node's base, is unknown.
+   `module-loader.function-constructor-passed`: the calling module, Node's base, is unknown. On the
+   isolate host it is the engine's `import()`, whose gap the host reports and ends the run at.
 3. `Function` called in place (`ROUTED_FORMS`) keeps its module's base: ADR-0171 §Corrections
    2026-12-07 stands. Not renamed: a site inside `with`, or in a sloppy function whose direct `eval`
    may declare a `Function`.

@@ -161,6 +161,7 @@ for (const [kind, forms, render] of [
 }
 
 const c: ParityCase = {
+  patchesSharedRealm: true,
   setup: { files },
   code: `
     (async () => {

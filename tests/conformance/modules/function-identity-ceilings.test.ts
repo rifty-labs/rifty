@@ -147,7 +147,7 @@ const PASSED = 'ERR module-loader.function-constructor-passed';
 
 describe('import() base of a Function reached by value: declared gap vs live Node', () => {
   // As the realms rifty runs guests in; this file's worker is its own.
-  beforeAll(installRealmFunction);
+  beforeAll(() => installRealmFunction());
 
   it('import() through passed/aliased/derived constructors rejects by name where Node resolves', async () => {
     const node = Object.fromEntries(inNode() as [string, unknown][]);
