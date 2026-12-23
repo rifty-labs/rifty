@@ -46,6 +46,8 @@ import {
   exitNodeProcessNaturally,
   installChildCommandExecutor,
   installConsole,
+  installRealmFunction,
+  nodeEvalEntryOptions,
   runNodeEntry,
   startTtyMode,
 } from '@riftydev/runtime-js/internal';
@@ -185,6 +187,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     });
   }
 
+  installRealmFunction();
+
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an
    * ES module entry whose evaluation stalls ends; `-e` drains after its run, which owns it.
@@ -198,12 +202,9 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     launch.kind === 'eval'
       ? runNodeEntry({
           ...twins,
-          kind: 'eval',
+          ...nodeEvalEntryOptions(launch),
           vfs: syncMirror(),
           cwd: proc.cwd(),
-          source: launch.source,
-          print: launch.print,
-          explicitCommonJs: launch.execArgv[0] === '--input-type=commonjs',
         })
       : runNodeEntry({
           ...twins,

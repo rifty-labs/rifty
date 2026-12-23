@@ -93,13 +93,5 @@ Times exclude placing npm’s files and checking the result.
 - Third-party Prettier plugins are not claimed by this matrix until covered by a dedicated
   real-package fixture; pure-JS plugins are expected to use the same VFS/dynamic-import path, while
   native helpers remain subject to the package policy.
-- Runtime-built `import()` is claimed for lexical `Function` constructors created inside
-  rifty-loaded modules. A tool that deliberately uses `globalThis.Function` in a
-  rifty-loaded module hits the directed global-Function ceiling documented in
-  `modules.md`; derived constructors (`fn.constructor`, `Function.prototype.constructor`)
-  that compile possible `import()` source hit
-  `module-loader.function-constructor-derived-host`. Async/generator constructors
-  or pre-captured host constructors remain outside the routing claim. Nested
-  runtime-built `Function("... import(...) ...")` sources throw
-  `module-loader.function-constructor-dynamic-scope` instead of falling through
-  to host import.
+- Runtime-built `import()` is claimed for `new Function(…)` written in a rifty-loaded module; one
+  built through a `Function` reached another way rejects by name when it runs (`modules.md`).

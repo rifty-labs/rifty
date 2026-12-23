@@ -22,6 +22,7 @@ import {
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -389,7 +390,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const deferStdio = (callback: Listener, ...args: unknown[]) =>
       enqueueTick(callback, args, childProcess, invokeGuest);
     childProcess = Object.assign(new EventEmitter(), {
-      argv: ['rifty', scriptPath, ...a.args.slice(1)],
+      argv: [NODE_PROCESS_IDENTITY.execPath, scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
       platform: NODE_PROCESS_IDENTITY.platform,
       arch: NODE_PROCESS_IDENTITY.arch,
@@ -400,6 +401,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
+      execPath: NODE_PROCESS_IDENTITY.execPath,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
         1,
@@ -640,7 +642,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         },
       });
     }
-    const validatedFunction = new Function(
+    const validatedFunction = new HostFunction(
       '__stdout_write',
       '__stderr_write',
       '__process',
@@ -657,7 +659,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'require',
       `${code}\n//# sourceURL=${scriptPath}`,
     ) as (...args: unknown[]) => unknown;
-    const createChildFunction = new Function(
+    const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,

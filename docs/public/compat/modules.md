@@ -14,7 +14,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | `package.json` `exports` (subpaths) | ✅ | |
 | `package.json` `exports` (conditional) | ✅ | `node`, `import`, `require`, `module-sync`, `default`, plus a `fork`/`Worker` child's `-C`/`--conditions` (row below); author declaration order wins |
 | `package.json` `exports` (wildcards `*`) | ✅ | |
-| `package.json` `imports` (`#name`) | ✅ | Exact, wildcard, and conditional `imports` map entries |
+| `package.json` `imports` (`#name`) | ⚠️ | Exact, wildcard, and conditional `imports` map entries. A bare target naming a builtin (`"#x": "fs"`) is `MODULE_NOT_FOUND`, or silently an installed package of that name: Node's `import` loads it, its `require` throws `ERR_INVALID_URL_SCHEME` (`backlog/runtime-js/package-imports-builtin-target`) |
 | JSON modules via `require` | ✅ | |
 | JSON modules via `import` | ⚠️ | Default export as Node; the namespace also carries each top-level key as a named export (Node: `default` only) — row "ES module resolution and shapes Node differs on" |
 | `node:` built-ins | ⚠️ | Registry supports `node:` and bare built-ins; each module is a tested subset. A named import of any name Node v24.16.0 exports from a shipped built-in links (ADR-0623; generated from live Node, `process`'s from one fixed launch): one the module object lacks reads `undefined`, as its property does, and the object itself is unchanged, so `typeof`/`in` checks on it take their fallback as before. A name neither Node nor the object has is a link-time `SyntaxError`; one only rifty's object has (`timers.queueMicrotask`) links, where Node's import fails. A built-in namespace (`import * as ns`, `export *`) lists Node's names, as Node's does. Check: `packages/workbench/src/node-builtin-names.test.ts` and, over the isolate guest's own modules, `packages/isolate-host/tests/node-builtin-names.test.ts` (every shipped module, every name: named import = namespace = property). A whole module the entry leaves out links Node's names instead (row below, ADR-0621). Exception (ADR-0443): `fs.statfsSync`, `child_process.spawnSync` and `process.memoryUsage` (+ `memoryUsage.rss`) — linked or bound at load by vitest 4.1.11 / tinyexec — are ❌ members: present with Node's descriptor (named imports link, `.bind` works), every call throws `NotImplementedError('<module>.<member>')`, never a value; feature detection (`typeof`) sees a function. ADR-0464 adds members a ❌ mode reaches first: `vm.constants` (real). `http.Agent`/`https.Agent` are Node's (ADR-0600; [http.md](http.md) row `http.Agent` / `https.Agent`). `node:constants` is the faithful flattened union of `fs` + Linux-ABI `os` + `crypto.constants` (ADR-0153): real Node numeric values for known keys, `undefined` for absent keys — Node's shape. Reading a constant never throws; the unimplemented-behavior gap surfaces at the syscall (e.g. `fs.openSync` throws `NotImplementedError` for `O_SYNC`/`O_DSYNC` durability, `COPYFILE_FICLONE_FORCE` answers Node's `ENOTSUP` of a filesystem without reflinks, ADR-0153 note 2026-12-09). `node:vm` covers `Script`, `createContext`, `isContext`, `runInThisContext`, `runInContext`, `runInNewContext`, `compileFunction` and `constants` (Node's frozen symbols; a `DONT_CONTEXTIFY` context is a ❌ `NotImplementedError('vm.createContext.DONT_CONTEXTIFY')`, ADR-0464); generic default engine is a real QuickJS realm (cross-realm isolation); no-COI toolchain defaults to degraded rewrite (ADR-0383), with `createContext` name metadata and `codeGeneration.strings` / `codeGeneration.wasm` controls. Host-realm `runInThisContext` / `Script#runInThisContext` honour `lineOffset` / `columnOffset` (ADR-0450); sandbox offsets and Timeout/`displayErrors`/`cachedData`/`contextExtensions` remain loud gaps. See the node:vm section below. A builtin's ESM namespace lists keys in object order (`default` first), not the spec's sorted order — tracked in `backlog/runtime-js/builtin-esm-namespace-key-order`. |
@@ -41,7 +41,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | `data:` URL imports | ❌ | ESM `import` throws `UNSUPPORTED_PROTOCOL` for every ASCII casing. CJS treats the string as an ordinary path/package name; a usual miss is `MODULE_NOT_FOUND` |
 | WebAssembly module imports (`import './a.wasm'`) | ❌ | Static `import` and `import()` of a `.wasm` file, and of an extensionless file starting with the wasm magic bytes outside a `"type": "commonjs"` scope (also as a `"type": "module"` entry), throw `NotImplementedError('module-loader.wasm-import')` before any module of the graph runs (Node v24.16.0: a WebAssembly module namespace plus `ExperimentalWarning`); `require` of it is a `SyntaxError` as in Node. `WebAssembly.instantiate(fs.readFileSync(path))` works. Parity: isolate `esm-files.test.ts`, browser hosts `node-file-parity` row `esm-wasm-import-gap` |
 | Format of a file without a mapped extension (`bin/cli`, `x.foo`) | ⚠️ | Node v24.16.0's rule per route (`esm/get_format.js`, `cjs/loader.js`, `run_main.js`): `import` — ESM under `"type": "module"`, CommonJS under `"commonjs"`, syntax detection otherwise, wasm magic bytes → row above; `.foo` → `ERR_UNKNOWN_FILE_EXTENSION`. `require` — syntax detection in every scope, through the `.js` hook (a replaced `.js` or a registered suffix receives the file). `node <file>` / a `.bin` link — `import`'s rule under `"type": "module"`, else `require`'s, an ESM result then `import`'s. `.mts`/`.cts` stay CommonJS (TypeScript gap). A file `import` reads as ES module and `require` as CommonJS is two module instances, as in Node; an `import` after `require` made a file an ES module (or refused it with `ERR_REQUIRE_ASYNC_MODULE`) gets that module, whatever `import`'s rule says (Node's load cache), and after a `.js` hook loaded it, the hook's CommonJS module (Node's one `Module._cache`); every order × scope × syntax of the two routes: parity `modules/extensionless-two-routes`. Divergences: row below. Parity `modules/extensionless-file-format`; isolate `esm-files-rows.ts`; browser `tests/browser-unit/extensionless-esm-bin.spec.ts` (less 4.9.1 `bin/lessc`) |
-| Top-level await that never settles | ⚠️ | Since 2026-12-09 as Node v24.16.0 on the isolate guest, the COI Workbench, no-COI child processes and the parity runner (ADR-0594): an unsettled top-level await in the entry or a dependency, or one awaiting only unref'd work (`.unref()` timers, `AbortSignal.timeout`, `timers/promises` with `ref: false`), prints `Warning: Detected unsettled top-level await at <url>:<line>` with Node's source line and caret and exits 13 (a non-zero `process.exitCode` set first wins, no warning; `'exit'` listeners see 13); a CommonJS entry whose `import()` never settles exits 0. Live-Node rows: isolate `esm-files.test.ts`, browser hosts `node-file-parity` rows `tla-*`, parity `modules/esm-unsettled-tla-*`. Not Node's: an await only a `'beforeExit'` listener settles exits 13 (Node 0; process.md "`'beforeExit'` event"); a `for await` closed early whose `return()` never settles names the loop target, Node the `for` or the closing statement (`backlog/runtime-js/esm-unsettled-tla-for-await-close-position`); an unref'd timer due within the drain's idle check (a few ms) still fires (`backlog/runtime-js/node-eval-unref-timer-fires-during-drain`); a program that started a child process, a `Worker` or a `MessageChannel` keeps the earlier hold of its pending imports (the entry, an `import()`), so its unsettled await hangs or runs on to exit 0 as before (Node 13; rifty cannot count Node's port-listener ref, `backlog/runtime-js/message-port-listener-holds-esm-await`); on the no-COI host (project commands, `runBin`) every such program keeps its earlier outcome: a program whose top-level await never settles keeps running where Node stops with 13 (an `exit(n)` from a timer meanwhile ends it only once the await settles, Node at the exit); one that awaits only unref'd work runs on and exits 0; an `import()` that settles while a module of its graph stays suspended (a sibling threw) ends the run, and that module resumes inside a later run (its shared realm cannot make sure an ended run's code never runs again; a realm per run ends it: `backlog/runtime-js/no-coi-suspended-evaluation-holds`; no-COI pinned rows `tla-unref-timer`, `tla-abort-signal-timeout`, `no-coi-shared-realm.spec.ts`); the line of a top-level `await`, the line where its operand ends, and the closing line of a `for await` loop report stack-frame columns further right, by the site marker's text before the token (`__tla(0,(` = 9, `))` = 2); every other line and every line number is `main`'s (not on no-COI, which marks no site: `backlog/runtime-js/esm-tla-marker-columns`; rows `tla-frame-await-line`, `tla-frame-operand-end`, `tla-frame-operand-end-error`, `tla-frame-for-await-close`, `tla-frame-for-await-body-await-close` pinned; `tla-frame-next-line` = `main`'s); there a CommonJS callback on a native `AbortSignal.timeout` an ended run armed still prints and writes into a later run, as before (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`) |
+| Top-level await that never settles | ⚠️ | Since 2026-12-09 as Node v24.16.0 on the isolate guest, the COI Workbench, no-COI child processes, a no-COI `startBin` bin before it listens (2026-12-23) and the parity runner (ADR-0594): an unsettled top-level await in the entry or a dependency, or one awaiting only unref'd work (`.unref()` timers, `AbortSignal.timeout`, `timers/promises` with `ref: false`), prints `Warning: Detected unsettled top-level await at <url>:<line>` with Node's source line and caret and exits 13 (a non-zero `process.exitCode` set first wins, no warning; `'exit'` listeners see 13); a CommonJS entry whose `import()` never settles exits 0. Live-Node rows: isolate `esm-files.test.ts`, browser hosts `node-file-parity` rows `tla-*`, parity `modules/esm-unsettled-tla-*`. Not Node's: an await only a `'beforeExit'` listener settles exits 13 (Node 0; process.md "`'beforeExit'` event"); a `for await` closed early whose `return()` never settles names the loop target, Node the `for` or the closing statement (`backlog/runtime-js/esm-unsettled-tla-for-await-close-position`); an unref'd timer due within the drain's idle check (a few ms) still fires (`backlog/runtime-js/node-eval-unref-timer-fires-during-drain`); a program that started a child process, a `Worker` or a `MessageChannel` keeps the earlier hold of its pending imports (the entry, an `import()`), so its unsettled await hangs or runs on to exit 0 as before (Node 13; rifty cannot count Node's port-listener ref, `backlog/runtime-js/message-port-listener-holds-esm-await`); on the no-COI host (project commands, `runBin`) every such program keeps its earlier outcome: a program whose top-level await never settles keeps running where Node stops with 13 (an `exit(n)` from a timer meanwhile ends it only once the await settles, Node at the exit); one that awaits only unref'd work runs on and exits 0; an `import()` that settles while a module of its graph stays suspended (a sibling threw) ends the run, and that module resumes inside a later run (its shared realm cannot make sure an ended run's code never runs again; a realm per run ends it: `backlog/runtime-js/no-coi-suspended-evaluation-holds`; no-COI pinned rows `tla-unref-timer`, `tla-abort-signal-timeout`, `no-coi-shared-realm.spec.ts`); the line of a top-level `await`, the line where its operand ends, and the closing line of a `for await` loop report stack-frame columns further right, by the site marker's text before the token (`__tla(0,(` = 9, `))` = 2); every other line and every line number is `main`'s (not on no-COI, which marks no site: `backlog/runtime-js/esm-tla-marker-columns`; rows `tla-frame-await-line`, `tla-frame-operand-end`, `tla-frame-operand-end-error`, `tla-frame-for-await-close`, `tla-frame-for-await-body-await-close` pinned; `tla-frame-next-line` = `main`'s); there a CommonJS callback on a native `AbortSignal.timeout` an ended run armed still prints and writes into a later run, as before (`backlog/runtime-js/no-coi-ended-run-native-timer-continuation`) |
 | ES module resolution and shapes Node differs on | ❌ | Silent: under `"type": "commonjs"` an extensionless ESM file imported first runs once, then a `require` loads it (Node runs nothing, both `ERR_REQUIRE_CYCLE_MODULE`; a static edge here `ERR_LEXER_ESM_SYNTAX`); a CommonJS `import()` of a CommonJS `.foo` entry loads it (Node `ERR_UNKNOWN_FILE_EXTENSION`); `import('./dir')` and an extensionless `import('./m')` load (Node `ERR_UNSUPPORTED_DIR_IMPORT` / `ERR_MODULE_NOT_FOUND`); `console.log(require(esm))` prints `{ __esModule: true, default: [Getter] }` (Node `[Module: null prototype] { … }`); a CommonJS module's namespace lists keys in object order (Node sorts); a JSON module's namespace carries its top-level keys as named exports (Node: `default` only); `require.extensions['.js']({}, esmFile)` loads (Node `TypeError`); a query in a `file:` URL import is dropped: one instance where Node loads one per URL; a trailing slash is dropped (`import('./m.mjs/')`, `require('./c.js/')` load the file; Node throws); a percent-encoded relative specifier is not decoded (`./a%20b.mjs` names the file `a%20b.mjs`); a relative import specifier holding `?`/`#` names a file literally so named when one exists (`import('./a#b.js')` loads `a#b.js`; Node reads `#b.js` as a hash). Loud: an extensionless ESM-syntax file under `"type": "commonjs"` as `node <file>` throws `ERR_REQUIRE_CYCLE_MODULE` (Node: runs nothing, exit 0 — its ES module loader returns the main's own unfilled CommonJS record); otherwise a relative `?query`/`#hash` specifier, and `import.meta.resolve` of one, is `MODULE_NOT_FOUND` (Node: one instance per URL / the URL; `backlog/runtime-js/esm-per-url-module-identity`); a package's self-reference by name is `MODULE_NOT_FOUND` (Node loads); the texts of `ERR_PACKAGE_PATH_NOT_EXPORTED`, a missing named export, a CommonJS named export the lexer does not see, `ERR_REQUIRE_ASYNC_MODULE` and `ERR_REQUIRE_CYCLE_MODULE` are not Node's; `import('node:nope')` and `import('nope:x')` are `MODULE_NOT_FOUND` (Node `ERR_UNKNOWN_BUILTIN_MODULE`, `ERR_UNSUPPORTED_ESM_URL_SCHEME`). Measured on the isolate guest, shared loader (browser hosts by source). Pinned rows `packages/isolate-host/tests/esm-files-rows.ts`. `backlog/runtime-js/esm-loader-node-divergences` |
 | Caught loader errors (`try { require('./nope') } catch (e)`, and the error a `process.on('uncaughtException')` / `'unhandledRejection'` listener receives) | ⚠️ | As on main: a `ModuleLoadError` (`e instanceof Error`, `name` `'Error'` for `MODULE_NOT_FOUND` and `ERR_REQUIRE_*`), with Node's `code` and, for a CJS miss, `requireStack`, plus rifty's own enumerable `specifier` and `importer` keys (Node has neither; `Object.keys(e)` / spreading shows them). The isolate's fatal report hides them (process.md "Fatal error stderr bytes") |
 | `worker_threads.Worker` entry | ⚠️ | Path strings enforce Node's absolute/`./`/`../` grammar and construction-time cwd; file URL objects and cross-realm/Node URL-shaped values decode; invalid strings/types/schemes throw synchronously before thread-id allocation. Data URL objects are constructor-valid but execution emits `NotImplementedError('worker_threads.Worker.data-url')`; `eval: true` throws `NotImplementedError('worker_threads.Worker.eval')`. Tracked in `backlog/runtime-js/worker-eval-data-url-entry` |
@@ -56,14 +56,14 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM `export` named / default / re-export | ✅ | |
 | ESM `export * from` | ✅ | |
 | ESM `export * as ns from` | ✅ | |
-| ESM dynamic `import()` | ✅ | |
+| ESM dynamic `import()` | ⚠️ | A CommonJS target runs inside the `import()` call, before the caller's next statement, also when the caller then throws or exits (Node: after the caller's synchronous code); an ES module target can run before promise jobs the caller queued after the call (Node: after them). `backlog/runtime-js/import-of-commonjs-runs-before-caller` |
 | ESM top-level `await` | ✅ | A module reached by `import()` while an ancestor awaits waits only for its own dependencies, not for that ancestor (parity `modules/esm-tla-dynamic-import-cycle`). Importers of a shared awaiting module resume in the order they reached it. Concurrent roots over a shared awaiting module where one root's TS/JSX preparation is slower evaluate in preparation order (Node: import order): `backlog/runtime-js/esm-module-job-graph-parity` residual 5 |
 | ESM live bindings (named import + re-export) | ✅ | Via member access into source-module namespace |
 | ESM import binding writes | ❌ | A write to an imported name renders as a read: no throw, the import unchanged (Node: `TypeError: Assignment to constant variable.`); in class code `TypeError: Cannot set property x of [object Module] which has only a getter`; to a namespace import `ReferenceError: Invalid left-hand side …`, or the module fails to compile as a destructuring or logical target. A `{ x = d }` target (also in `for (… of)`, nested) loads and is ignored like any write (before 2026-12-09: the module failed to load). Declared in the import-binding corpus (`esm-import-binding-corpus-main-writes.ts`). Tracked in `backlog/runtime-js/esm-import-binding-write-no-throw` |
 | ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level `this` is an object and a plain call's `this` the global (Node: `undefined`; an imported function with a sloppy ESM body sees the global, a strict callee `undefined` as Node). Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
 | CJS cycles (half-populated exports visible) | ✅ | |
 | CJS `module` metadata and lifecycle | ✅ | One registry record owns `id`, `filename`, `path`, search `paths`, first `parent`, `children`, cache identity, cycle publication, `loaded`, and failed-load unlink (ADR-0325; Node 24 parity). `require.cache` is that registry's CJS view (row below). The entry is Node's main module: `require.main`, `process.mainModule`, `id` `.`, `parent` null; `createRequire` hangs from a detached module (ADR-0571). |
-| CJS stack positions | ⚠️ | Every line keeps its native number (the wrapper prefix shares line 1, ADR-0450 2026-11-22) and the top-level frame reads `Object.<anonymous>`, including guest/frozen stack hooks. In `err.stack`, line-1 columns sit right of the source by the wrapper prefix and anonymous functions read V8's `eval` (Node: no name); the fatal report prints Node's form (`process.md` "Fatal error stderr bytes"). The factory's `name` is `Object.<anonymous>` (Node `''`, visible through a sloppy `arguments.callee` or a guest `CallSite.getFunctionName()`). Columns on a line holding `import()` or a computed global write (`globalThis[k] = …`) move by rifty's rewrite; a `Function` reference keeps them, and V8 messages name `Function` (`Function.foo is not a function`, as Node). A one-line (minified) CJS bundle's frames all sit on line 1, so a source-map consumer (source-map-support, an error reporter) maps them to a wrong original position. The fatal report also projects a guest `Function`/`eval` whose `//# sourceURL` names a loaded module (its line-1 columns move by that module's prefix). The module function's text (`arguments.callee.toString()`) starts `function(exports,require,module,__filename,__dirname){` on the source's first line (Node `function (exports, require, module, __filename, __dirname) {` and a newline), and a leading `-->` comment reads `//>` there (ADR-0450 2026-11-22 N3; the file loads as in Node, entry row `first-line-html-close`). `backlog/runtime-js/cjs-wrapper-stack-positions` |
+| CJS stack positions | ⚠️ | Every line keeps its native number (the wrapper prefix shares line 1, ADR-0450 2026-11-22) and the top-level frame reads `Object.<anonymous>`, including guest/frozen stack hooks. In `err.stack`, line-1 columns sit right of the source by the wrapper prefix and anonymous functions read V8's `eval` (Node: no name); the fatal report prints Node's form (`process.md` "Fatal error stderr bytes"). The factory's `name` is `Object.<anonymous>` (Node `''`, visible through a sloppy `arguments.callee` or a guest `CallSite.getFunctionName()`). Columns on a line holding `import()` move by rifty's rewrite; a `Function` reference keeps them, and V8 messages name `Function` (`Function.foo is not a function`, as Node). A one-line (minified) CJS bundle's frames all sit on line 1, so a source-map consumer (source-map-support, an error reporter) maps them to a wrong original position. The fatal report also projects a guest `Function`/`eval` whose `//# sourceURL` names a loaded module (its line-1 columns move by that module's prefix). The module function's text (`arguments.callee.toString()`) starts `function(exports,require,module,__filename,__dirname){` on the source's first line (Node `function (exports, require, module, __filename, __dirname) {` and a newline), and a leading `-->` comment reads `//>` there (ADR-0450 2026-11-22 N3; the file loads as in Node, entry row `first-line-html-close`). `backlog/runtime-js/cjs-wrapper-stack-positions` |
 | ESM stack positions | ⚠️ | Untransformed `.mjs`/`.js` ESM frames are shifted by the loader rewrite (measured +5 lines nested, +7 top-level with the column changed; the offset depends on module shape — a lone top-level `throw` is +5, column kept), name the bare module path instead of Node's `file://` URL, and top-level frames read `eval`. Tracked in `backlog/runtime-js/esm-stack-positions` |
 | CJS wrapper `arguments` | ✅ | Node's five `(exports, require, module, __filename, __dirname)`; rifty's loader helpers are closed over, not arguments. Parity `node-file-parity` row `entry-facts` |
 | Module code's own `//# sourceURL=` | ⚠️ | The loader appends its own `sourceURL` after module code, so a module's own comment does not name its frames (Node: the own name; measured for CJS). Host-realm `vm` scripts honour it (ADR-0450). Tracked in `backlog/runtime-js/loader-guest-source-url-override` |
@@ -76,7 +76,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM `import` of `.ts` / `.tsx` | ✅ | An injected async `transformSource` hook runs before the AST ESM pass. Node parity injects exact host `esbuild@0.28.0` and compares cross-file TS syntax and standard decorators with `tsx`; runtime-js owns no transform provider (ADR-0052/0316) |
 | tsconfig `paths` aliases | ✅ | Explicit `paths` map (ADR-0066), or `await preloadTsconfigPaths()` then `autoDiscoverTsconfigPaths: true` (ADR-0170/0382: nearest config, extends, JSONC, baseUrl). Unprepared discovery throws `TSCONFIG_NOT_READY` |
 | `require()` of TS/TSX/JSX | ❌ | CJS-scoped `.ts`/`.tsx` throws `NotImplementedError('module-loader.ts-via-require')`; ESM-scoped transformed source also stays loud because ADR-0052's provider contract is async. Load it through `import()` instead |
-| `require.resolve` | ⚠️ | A bare builtin name returns the `node:`-prefixed id (`require.resolve('fs')` → `'node:fs'`; Node `'fs'`). Tracked in `backlog/runtime-js/require-resolve-bare-builtin-id` |
+| `require.resolve` of a builtin | ✅ | The request as written: `'fs'` → `'fs'`, `'node:fs'` → `'node:fs'`, for every builtin rifty has; one it lacks (`node:test`, `node:sea`) is `MODULE_NOT_FOUND`, as its `require`. Parity `modules/require-resolve-builtin` |
 | `require.extensions` / `module._compile` | ⚠️ | Local and `createRequire` views share one table with Node's `.js`/`.json`/`.node` default surface. Cache publication precedes accessor reads; explicit CJS files use the longest truthy registered basename suffix, then the current `.js`; hooks override JSON/text handling and replacement source resolves relative to its compile filename (ADR-0294; parity `modules/require-extensions-*`). The default `.node` hook loudly rejects native addons but remains replaceable. Dynamically registered suffixes are not extensionless resolver candidates (tracked in `backlog/runtime-js/require-extensions-extensionless-resolution`). Replacing `.js` owns a separately cached CJS projection before package-type/syntax ESM classification, even beside a loaded/in-flight import; delegating to the captured default re-enters the ESM job. Explicit non-`.js` ESM files bypass CJS hooks. |
 | `import.meta.url` | ✅ | File URL for the resolved ESM module id; supports `new URL('./x', import.meta.url)` |
 | `import.meta.resolve(spec)` | ✅ | Real loader resolution (v20.6, sync). Any ASCII-cased `node:` specifier is returned verbatim (not validated at resolve time); files → canonical `file://<abs>`; a bare/relative miss throws the resolver's `MODULE_NOT_FOUND` (Node returns the URL for an absent relative file — `backlog/runtime-js/import-meta-resolve-node-results`). Was a stub returning a wrong `file://` URL for bare specifiers |
@@ -101,114 +101,37 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   see imports (`ReferenceError: x is not defined`;
   `backlog/runtime-js/esm-direct-eval-import-bindings`); strict-only rows (`n.x = 5`, mapped
   `arguments`, a function expression's own-name write) follow the "ESM module code strict mode" row.
-- Function-constructor `import()` routing is loader-scoped (ADR-0171 and its
-  §Corrections 2026-12-07): every CJS/ESM module of a realm sees one `Function` value
-  (`===`, `instanceof`, Map keys across modules as in Node; parity
-  `modules/function-identity-across-modules-*`; host rows on the isolate (CJS), Workbench and SDK),
-  native `name`, `length`, prototype chain. `import()` in source built by a `Function` at exactly
-  these shapes in a module — the rows of parity `modules/function-import-base-across-modules`
-  (e.g. `new Function(…)`, `Reflect.apply(Function, …)`) — resolves from that module, as Node
-  resolves it from the module whose code calls the constructor. Any other spelling (computed
-  member `Function['call']`, optional chain, bind as tag, compositions) is the ceiling below.
-  ❌ Any other path to the constructor with an `import()`-bearing body — a `Function` passed
-  from another module, an alias (`const F = Function; new F(src)`), `(0, Function)(src)`,
-  a stored `Function.bind(…)`, `class extends Function` (`super(src)`), `new Function(…)` inside
-  an ES module's direct `eval`, an aliased `Reflect` method — the built function's `import()`
-  rejects with `NotImplementedError('module-loader.function-constructor-passed')` where Node
-  resolves it. Before 2026-12-07 every such construct call running in the module that writes
-  `Function` resolved as Node (a class, not a list: ADR-0171 §Corrections); passed values and a
-  stored `bind` called in another module resolved silently against the wrong module. A body without
-  `import` runs as in Node through any path. Tracked in
-  `docs/backlog/runtime-js/function-constructor-passed-import-base.md`.
-  ❌ The module `Function` is not the host constructor: `fn.constructor === Function`,
-  `Function.prototype.constructor === Function`, `new Function('return Function')() === Function`,
-  `vm.runInThisContext('Function') === Function` and `Object.getPrototypeOf(AsyncFunction) ===
-  Function` are `false` (Node `true`); `String(Function)` is `function () { [native code] }`
-  (Node `function Function() { [native code] }`); reading
-  `globalThis.Function` hits the directed global-Function ceiling below (its message says the
-  module reads it). Tracked in `docs/backlog/runtime-js/function-host-constructor-identity.md`.
-  Code that uses a host constructor pre-captured outside the rifty module-loader context
-  has no trustworthy module base and is not claimed.
-  ⚠️ `Reflect.construct(Function, [body], O)` with an `import()`-bearing body gives the function
-  `Function.prototype`, not `O.prototype` (Node `O.prototype`; a body without `import` as Node).
-  Tracked in `docs/backlog/runtime-js/function-routed-construct-new-target.md`.
-- Derived host constructors (`fn.constructor`, `Function.prototype.constructor`,
-  and similar `.constructor` paths) used to compile source that statically
-  contains `import` throw
-  `NotImplementedError('module-loader.function-constructor-derived-host')`.
-  Routing them without mutating the host `Function.prototype` needs a future
-  realm/prototype membrane. Tracked in
-  `docs/backlog/runtime-js/function-constructor-derived-host.md`.
-- Runtime-built `Function` sources that combine routed `import()` with nested
-  `Function`, `with`, or eval dynamic scope throw
-  `NotImplementedError('module-loader.function-constructor-dynamic-scope')`.
-  Node's `import()` is syntax, while rifty's routed helper would otherwise be a
-  user-shadowable identifier in dynamic scope or fall through to a host/global
-  nested constructor. Tracked in
-  `docs/backlog/runtime-js/function-constructor-dynamic-scope.md`.
-- CJS/ESM modules containing mutations of the global `Function` binding/property
-  (`Function = ...`, `globalThis.Function = ...`, `globalThis["Function"] = ...`,
-  statically tracked aliases of `globalThis`/`global` (direct assignment,
-  CJS sloppy implicit assignment,
-  object/array destructuring, default parameters), computed `globalThis[...]`
-  Function-like mutations (including dynamic computed keys) or use-as-constructor
-  reads of a key folding to `'Function'` (`"Fun" + "ction"`), `delete globalThis.Function`,
-  `Object.defineProperty(globalThis, "Function", ...)`,
-  `Object.defineProperties(...)`, `Object.assign(globalThis, ...)`, `Reflect.set(...)`,
-  `Reflect.get(globalThis, ...)` when used as a possible constructor, `Reflect.deleteProperty(...)`,
-  `Reflect.defineProperty(...)`, `__defineGetter__` /
-  `__defineSetter__`,
-  etc.) throw directed `NotImplementedError`s instead of mutating the browser host
-  constructor, deleting it, or silently mixing routed and replaced constructors:
-  `module-loader.cjs-global-function-assignment` / `module-loader.esm-global-function-assignment`.
-  A single-key write/define/delete whose computed key does not fold (Symbol
-  consts, parameters, for-in keys — vitest, undici) loads and runs as in Node;
-  the key is checked when V8 coerces it and throws the same ceiling at that
-  write only when it is `'Function'` (earlier statements have run; `??=`/`||=`
-  throw even where Node would skip the write). `fn.toString()` and stack
-  columns of such a line show the loader's key-check helper (ADR-0444).
-  A computed read of a tracked global called or constructed with such a key
-  (`new global[k](…)`, `global[k](…)`, `global[k]?.(…)`, `global[k].call|apply|bind(…)`
-  — es-abstract `IsDetachedBuffer`, typed-array-length/-byte-offset/-byte-length)
-  loads and runs as in Node; a key that is `'Function'` at runtime throws the
-  same ceiling at that read (Node constructs). Still rejected at load: a called
-  alias or destructured binding of such a read (`const C = global[k]; new C()`),
-  `Reflect.get(globalThis, k)` called, `global?.[k](…)`; a module holding such a
-  read and `with` or any call of the identifier `eval` (either can shadow the key
-  check) throws `module-loader.{cjs,esm}-dynamic-function-scope` at load, where
-  Node runs the module (a conservative rule: no exception for `eval?.()`,
-  `eval(...a)` or a local `eval` bound to another function). V8 messages, stack
-  columns and `fn.toString()` of that line show the helper
-  (`global[__riftyGlobalKey(...)] is not a constructor`, Node `global[k] is not a constructor`;
-  `backlog/runtime-js/global-key-rewrite-visible`).
-  Tracked in `docs/backlog/runtime-js/cjs-global-function-assignment.md`.
-  ❌ False positive: a non-literal `Object.assign(globalThis, src)` rejects the
-  module at load even in a branch that never runs — `fetch-blob@3.2.0`
-  `streams.cjs`'s `if (!globalThis.ReadableStream)` polyfill, so
-  `node-fetch@3.3.2` cannot load (Node loads it). Tracked in
-  `docs/backlog/runtime-js/object-assign-global-nonliteral-load-time-false-positive.md`.
-- A direct, unshadowed `eval` with a statically known string containing ordinary
-  `import()` syntax is routed through the constructing module's collision-free
-  lexical import helper; a returned importer keeps that VFS-relative base when
-  invoked later. Indirect, aliased, global/computed, nested-eval, `with`, and
-  other dynamic-scope eval forms whose known text touches `Function` or `import`,
-  or modules that combine `with` dynamic scope with routed lexical `Function`, throw
-  `module-loader.cjs-dynamic-function-scope` /
-  `module-loader.esm-dynamic-function-scope`; those dynamic scopes can replace
-  the binding at runtime, which the static routing transform cannot preserve
-  without an isolated global realm.
-- The package-tooling hard-ceil goal is scoped to the documented static
-  Function/eval/import patterns above. Proof-complete detection for every
-  JavaScript metaprogramming alias shape, including dynamically composed
-  derived-constructor or eval bodies, is explicitly deferred to
-  `docs/backlog/runtime-js/function-constructor-exhaustive-metaprogramming-ceiling.md`;
-  until then, new escapes found by parity/conformance must either be routed or
-  promoted to a directed `NotImplementedError` before being claimed as supported.
-- ❌ A module whose only `Function`/`global`/`globalThis` tokens are spelled with
-  `\u` escapes (`\u0046unction`) skips the whole Function guard: its lexical
-  `Function` is not routed (`import()` reaches the host) and a called
-  `\u0067lobal[k]` hands out the host constructor. Tracked in
-  `docs/backlog/runtime-js/function-routing-prefilter-escaped-identifiers.md`.
+- A module loads whatever it says about the global `Function` (ADR-0641, since 2026-12-23; before,
+  one that read, wrote or shadowed it was refused at load: node-fetch 3, zx, drizzle-kit,
+  puppeteer-core, elysia/typebox, @sentry/node, happy-dom; happy-dom's `new Window()` outside vitest
+  still fails, §`node:vm`). A realm that runs guests has one
+  `Function`, also as every function's `.constructor`; identity, `instanceof`, subclassing,
+  `new.target`, `toString`, descriptors and a guest's own assignment to `globalThis.Function` are
+  Node's (parity `modules/global-function-access`: 118 forms in CommonJS, 111 of them in an ES module).
+  `import()` in source built by a `Function` at exactly these shapes in a module — the rows of
+  parity `modules/function-import-base-across-modules` (e.g. `new Function(…)`,
+  `Reflect.apply(Function, …)`) — resolves from that module, as in Node.
+  ❌ `import()` in source built through a `Function` reached any other way — passed from another
+  module, an alias (`const F = Function; new F(src)`), `fn.constructor`, `globalThis.Function`,
+  `(0, Function)(src)`, a stored `bind`, `class extends Function`, a `Function` inside a constructed
+  function's body — or through an async/generator function's constructor: the function builds and
+  runs, that `import()` rejects with
+  `NotImplementedError('module-loader.function-constructor-passed')` where Node resolves it from the
+  calling module (`docs/backlog/runtime-js/function-constructor-passed-import-base.md`). The isolate
+  host ends the run at it instead (isolate-host.md).
+  The same holds for `new Function(…)` written in the text of a CommonJS `node -e` or stdin
+  program, inside `with`, or in a
+  CommonJS function whose direct `eval` names `Function` in literal text. ⚠️ A `var Function` that a direct
+  `eval` of composed text declares is not seen by a `Function(…)` call in the same function.
+- A direct `eval` of literal text resolves its `import()` from the module.
+  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
+  a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
+  ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`
+  when it also has a top-level `new.target`, reads `await` as a top-level name, or assigns to a call
+  (`f()++`, legal until it runs); a `new Function` body with `import` or `eval` does for the last one
+  (`docs/backlog/runtime-js/cjs-top-level-new-target-rewrite-parse.md`).
+- `createModuleLoader` in a realm of the embedder's own leaves that realm's `Function` alone: there
+  a module's `Function` is the engine's, and the rejection above is the engine's own.
 
 ### `node:vm` — engines + ES2023-vs-V8 divergences
 
@@ -258,6 +181,8 @@ offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
+❌ QuickJS: a context object that refers to itself (`w.window = w`, happy-dom's `new Window()`) throws
+`RangeError: Maximum call stack size exceeded` (`backlog/runtime-js/vm-context-self-reference-overflows`).
 
 QuickJS contexts share both disposal symbols with the outer runtime, including
 registry keys on Chromium 108 and unique preloads. Passed plain objects carry own

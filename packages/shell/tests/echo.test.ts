@@ -1,10 +1,8 @@
 /**
  * Unit tests for the `echo` builtin. Each case pins a specific GNU-echo
- * behaviour from the spec; the NotImplementedError case guards the no-silent-
- * stub rule for an unsupported flag.
+ * behaviour from the spec; its words against bash: head-tail-echo-gnu.test.ts.
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { echo } from '../src/commands/echo.ts';
 import { makeCtx } from './_ctx.ts';
@@ -70,18 +68,5 @@ describe('echo', () => {
     const { ctx } = makeCtx();
     expect(await echo([], ctx)).toBe(0);
     expect(await echo(['anything'], ctx)).toBe(0);
-  });
-
-  it('throws NotImplementedError for an unimplemented flag (no silent stub)', async () => {
-    // Failure mode: silently ignoring/printing an unknown leading flag instead
-    // of failing loudly (CLAUDE.md no-silent-stub rule). `-e` enables escape
-    // interpretation of \0NNN which GNU echo supports but we do not yet.
-    const { ctx } = makeCtx();
-    await expect(echo(['-n', '-x', 'rest'], ctx)).rejects.toBeInstanceOf(NotImplementedError);
-  });
-
-  it('the NotImplementedError carries a shell.echo.<flag> feature name', async () => {
-    const { ctx } = makeCtx();
-    await expect(echo(['-x'], ctx)).rejects.toMatchObject({ feature: 'shell.echo.-x' });
   });
 });
