@@ -155,7 +155,7 @@ const disconnectOnFirst = `
 `;
 
 it.each(['root', 'nested'])(
-  '%s pins synchronous parent disconnect between accepted messages (child-lifecycle-gaps)',
+  '%s parent disconnects between accepted messages, in Node order (24.16.0)',
   async (layer) => {
     const refs = activeRefs();
     writeFileSync('/two.js', "process.send('one');process.send('two');process.exit(0)");
@@ -187,6 +187,6 @@ it.each(['root', 'nested'])(
       expect(status).toEqual([0, null]);
     }
     await turn();
-    expect([out, activeRefs()]).toEqual(['one;disconnect;returned false;two;exit 0;', refs]);
+    expect([out, activeRefs()]).toEqual(['one;returned false;two;disconnect;exit 0;', refs]);
   },
 );

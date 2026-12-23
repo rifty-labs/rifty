@@ -70,6 +70,8 @@ interface IpcEnd {
   readonly connected: boolean;
   /** `null`: a raw port that clones what it is given. */
   readonly serialization: NodeIpcSerialization | null;
+  /** The other end closed the pipe, though its disconnect was not reported yet. */
+  readonly peerClosed: boolean;
   /** `false`: the peer is gone. */
   post(payload: unknown): boolean;
   /** The sending process's `nextTick`. */
@@ -96,6 +98,15 @@ export function sendNodeIpc(end: IpcEnd, args: readonly unknown[]): boolean {
     const { serialization } = end;
     const payload = serialization === null ? message : encodeNodeIpcMessage(message, serialization);
     if (handle) refuseHandle(end.owner, handle);
+    if (end.peerClosed) {
+      const error = Object.assign(new Error('write EPIPE'), {
+        errno: -32,
+        code: 'EPIPE',
+        syscall: 'write',
+      });
+      end.tick(() => (done ? done(error) : end.emitError(error)));
+      return true;
+    }
     if (end.post(payload)) {
       if (done) end.tick(() => done(null));
       return true;
@@ -104,6 +115,13 @@ export function sendNodeIpc(end: IpcEnd, args: readonly unknown[]): boolean {
   const error = Object.assign(new Error('Channel closed'), { code: 'ERR_IPC_CHANNEL_CLOSED' });
   end.tick(() => (done ? done(error) : end.emitError(error)));
   return false;
+}
+
+/** Node's `disconnect()` on a closed channel: `'error'`, inside the call. */
+export function ipcDisconnected(): Error {
+  return Object.assign(new Error('IPC channel is already disconnected'), {
+    code: 'ERR_IPC_DISCONNECTED',
+  });
 }
 
 /** Sockets and servers are Node's sendable handles, each an emitter; no realm can adopt another's. */

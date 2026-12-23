@@ -1,0 +1,91 @@
+/** When each end of a channel hears a message, a disconnect or a refused write. */
+const READER = `
+const mode = process.argv[2];
+const log = (...args) => process.stdout.write([mode, ...args.map(String)].join(' ') + '\\n');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const next = () => new Promise((resolve) => process.once('message', resolve));
+const tried = (error) => log(error === null ? 'sent' : [error.code, error.errno, error.syscall, error.message].join());
+// A message that never arrives must not hold the child for good.
+setTimeout(() => { log('stuck'); process.exit(4); }, 2500).unref();
+const modes = {
+  // Each read is its own tick: the second waits for the next listener.
+  async pair() { log(await next(), await next()); },
+  async late() { await wait(60); process.on('message', (...args) => log(args.length, args[0], args[1])); await wait(60); process.disconnect(); },
+  throws() {
+    process.on('uncaughtException', (error) => log('caught', error.message));
+    process.on('disconnect', () => log('disconnect'));
+    process.on('message', (m) => { log(m); if (m === 1) throw new Error('one'); });
+  },
+  async closed() {
+    process.on('error', (error) => log('error', error.code));
+    log(process.connected, process.send('ready', tried));
+    process.send('again');
+    await wait(60);
+    log(process.connected, process.send('late', tried));
+  },
+  unhandled() { process.send('ready'); },
+  async busy() { process.once('message', (m) => log('message', m)); process.channel.unref(); await wait(60); },
+  async polls() { for (let i = 0; i < 8 && process.connected; i++) await wait(25); log(process.connected); },
+  replies() { process.send(1); process.send(2); process.once('message', (m) => { log(m); process.exit(0); }); },
+  twice() {
+    process.on('error', (error) => log('error', error.code, error.message));
+    process.on('disconnect', () => log('disconnect'));
+    process.disconnect();
+    process.disconnect();
+    log('after');
+  },
+  idle() { process.on('disconnect', () => {}); },
+};
+`;
+
+export const DELIVERY_FILES = {
+  'project/reader.cjs': `${READER}modes[mode]();\n`,
+  'project/reader.mjs': `${READER}await modes[mode]();\n`,
+};
+
+/** `files`: a same-realm child is a CommonJS file. */
+export const deliveryProgram = (files: readonly string[]) => `
+const { fork } = require('node:child_process');
+// In-process the free process is the host's.
+const { cwd: here } = require('node:process');
+const cwd = here();
+const run = (mode, drive, file) => new Promise((resolve) => {
+  const child = fork(file, [mode], { silent: true, cwd });
+  let out = '';
+  let failed = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { failed += d; });
+  child.on('exit', (code) => setTimeout(() => {
+    console.log(out + file, mode, code, /EPIPE/.test(failed));
+    resolve();
+  }, 10));
+  drive(child);
+});
+const pair = (c) => { c.send(1); c.send(2); };
+(async () => {
+  for (const file of ${JSON.stringify(files)}) {
+    await run('pair', pair, file);
+    await run('pair', (c) => { pair(c); c.disconnect(); }, file);
+    await run('late', pair, file);
+    await run('throws', (c) => { pair(c); c.disconnect(); }, file);
+    await run('closed', (c) => { c.on('message', (m) => console.log('heard', m)); c.disconnect(); }, file);
+    await run('unhandled', (c) => c.disconnect(), file);
+    await run('busy', (c) => c.send(1), file);
+    await run('polls', (c) => c.disconnect(), file);
+  }
+  await run('replies', (c) => c.once('message', (...first) => {
+    console.log(first.length, first[0]);
+    setTimeout(() => c.once('message', (m) => { console.log(m); c.send('ack'); }), 60);
+  }), 'reader.cjs');
+  await run('idle', (c) => {
+    c.on('error', (error) => console.log('error', error.code, error.message));
+    c.on('disconnect', () => console.log('closed', c.connected));
+    c.send(1, () => console.log('sent'));
+    c.disconnect();
+    c.disconnect();
+    c.on('disconnect', () => console.log('listened after'));
+    console.log('sync', c.connected, c.channel);
+  }, 'reader.cjs');
+  await run('twice', () => {}, 'reader.cjs');
+})();
+`;

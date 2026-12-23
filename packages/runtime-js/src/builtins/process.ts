@@ -23,7 +23,12 @@ import {
 } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
-import { type NodeIpcChannel, childIpcChannel, sendNodeIpc } from '../internal/node-ipc-channel.ts';
+import {
+  type NodeIpcChannel,
+  childIpcChannel,
+  ipcDisconnected,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
 import { NodeIpcInbox } from '../internal/node-ipc-inbox.ts';
 import {
   type NodeIpcSerialization,
@@ -433,6 +438,8 @@ export class NodeProcess extends EventEmitter {
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
           if (this.#workerIpcBacklog.length > 0) {
+            // A macrotask, not a microtask: Rolldown's `wasi-worker.mjs` listens at its top and sets
+            // the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
             setTimeout(() => {
               for (const message of this.#workerIpcBacklog.splice(0)) {
                 for (const current of [...this.#workerMessageListeners]) current(message);
@@ -539,7 +546,11 @@ export class NodeProcess extends EventEmitter {
 
   #wireIpc(port: MessagePort): void {
     this.#ipcPort = port;
-    const inbox = new NodeIpcInbox(this, () => this.#disconnectIpc());
+    const tick = (run: () => void) => enqueueTick(run, [], this);
+    const inbox = new NodeIpcInbox(this, tick, (message) =>
+      this.emit('message', message, undefined),
+    );
+    inbox.holdForProgram();
     this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
@@ -557,7 +568,7 @@ export class NodeProcess extends EventEmitter {
       } else if (frame.kind === 'ipc:tty-resize') {
         this.#resizeTty(frame.cols, frame.rows);
       } else if (frame.kind === 'ipc:disconnect') {
-        inbox.peerDisconnected();
+        inbox.peerDisconnected(() => this.#disconnectIpc());
       } else if (frame.kind === 'control:signal') {
         this.#receiveSignal(frame.signal);
       } else if (frame.kind === 'control:kill-tree') {
@@ -574,20 +585,24 @@ export class NodeProcess extends EventEmitter {
           owner: 'process',
           connected: !this.#ipcDisconnected,
           serialization: this.#ipcSerialization,
+          peerClosed: inbox.peerClosed,
           // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
           // a closed port drops the message — so the throw is the guest's, as Node's, port open.
           post: (payload) => {
             port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
             return true;
           },
-          tick: (run) => enqueueTick(run, [], this),
+          tick,
           emitError: (error) => this.emit('error', error),
         },
         args,
       );
 
     this.disconnect = (): void => {
-      if (this.#ipcDisconnected) return;
+      if (this.#ipcDisconnected) {
+        this.emit('error', ipcDisconnected());
+        return;
+      }
       try {
         port.postMessage({ kind: 'ipc:disconnect' } satisfies IpcFrame);
       } catch {
@@ -792,7 +807,7 @@ export class NodeProcess extends EventEmitter {
   #disconnectIpc(): void {
     if (this.#ipcDisconnected) return;
     this.#ipcDisconnected = true;
-    this.#ipcInbox?.clear();
+    this.#ipcInbox?.close();
     WorkerReference.dispose(this.#ipcReference);
     if (this.#publicIpc) {
       this.connected = false;

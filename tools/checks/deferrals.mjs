@@ -89,7 +89,7 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    5,
+    4,
     'a message or a disconnect on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [

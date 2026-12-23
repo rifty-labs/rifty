@@ -22,11 +22,14 @@ import {
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
-import { type NodeIpcChannel, childIpcChannel, sendNodeIpc } from '../internal/node-ipc-channel.ts';
 import {
-  type NodeIpcSerialization,
-  decodeNodeIpcMessage,
-} from '../internal/node-ipc-serialization.ts';
+  type NodeIpcChannel,
+  childIpcChannel,
+  ipcDisconnected,
+  sendNodeIpc,
+} from '../internal/node-ipc-channel.ts';
+import { NodeIpcInbox, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
+import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
@@ -76,11 +79,10 @@ export interface ExecScriptArgs {
   io: ProcessIO;
   ownHandle: ProcessHandle;
   inboundIpc: EventEmitter;
+  /** The parent's end of the channel is open. */
+  parentConnected: () => boolean;
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
-  /** Bus shared with the outer ChildProcess wrapper so `__process.send`
-   * can surface `'message'` events on it. */
-  outboundMessages: EventEmitter;
   stdinPipe: SameRealmStdinPipe;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -355,9 +357,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (handle !== undefined) immediates.delete(handle);
       lifecycleWake();
     };
-    const onChildMessage = (message: unknown): void => {
-      invokeGuest(() => childProcess.emit('message', message));
-    };
+    const onChildMessage = (message: unknown): void => inbox?.message(message);
     const onSignal = (signal: unknown): void => {
       invokeGuest(() => {
         if (!childProcess.emit(String(signal))) a.ownHandle.kill(String(signal));
@@ -365,14 +365,17 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     a.inboundIpc.on('childMessage', onChildMessage);
     a.inboundIpc.on('signal', onSignal);
+    let inbox: NodeIpcInbox | undefined;
     const disconnected = (): void => {
       if (!childProcess.connected) return;
       childProcess.connected = false;
       childProcess.channel = null;
+      inbox?.close();
       deferStdio(() => childProcess.emit('disconnect'));
       lifecycleWake();
     };
-    a.inboundIpc.on('childDisconnect', disconnected);
+    const onParentDisconnect = (): void => inbox?.peerDisconnected(disconnected);
+    a.inboundIpc.on('childDisconnect', onParentDisconnect);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -382,7 +385,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
         a.inboundIpc.off('signal', onSignal);
-        a.inboundIpc.off('childDisconnect', disconnected);
+        a.inboundIpc.off('childDisconnect', onParentDisconnect);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
@@ -470,18 +473,21 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         unref: holdIpc(false),
       });
       const serialization = a.opts.serialization ?? 'json';
+      const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
+        childProcess.emit('message', message, undefined),
+      );
+      reads.holdForProgram();
+      inbox = reads;
       childProcess.send = (...args) =>
         sendNodeIpc(
           {
             owner: 'process',
             connected: childProcess.connected === true,
             serialization,
+            peerClosed: !a.parentConnected(),
             post: (payload) => {
-              queueMicrotask(() =>
-                a.parent.deliverQueued(() =>
-                  a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
-                ),
-              );
+              // Not through the handle: an `exit()` in this turn retires it.
+              queueMicrotask(() => a.inboundIpc.emit('parentMessage', payload));
               return true;
             },
             tick: deferStdio,
@@ -490,9 +496,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           args,
         );
       childProcess.disconnect = () => {
-        if (!childProcess.connected) return;
-        // Behind the messages `send` accepted.
-        queueMicrotask(() => a.ownHandle.emit('disconnect'));
+        if (!childProcess.connected) {
+          childProcess.emit('error', ipcDisconnected());
+          return;
+        }
+        // Read apart from the messages `send` accepted, as `peerDisconnected`.
+        hostSetTimeout(() => a.ownHandle.emit('disconnect'), 0);
         disconnected();
       };
     }
@@ -690,6 +699,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;
+    startNodeProcessIpc(childProcess);
     invokeGuest(() => {
       result = fn(
         writeStdout,

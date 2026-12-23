@@ -32,24 +32,12 @@ In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
 listener and terminates it. Node invokes the listener.
 
-On main and PR #803, a parent's `child.disconnect()` emits inside the call.
-A listener throw reaches the caller. Node queues the event. Revisit delivery
-when the browser stream-core switch (`stream-core-node-sources`) gives each
-child its own nextTick queue. Two sends then immediate exit, parent disconnects
-on the first message (`child_process-exit-hook.test.ts`, `returned false`
-records `connected` after the call).
-
-| Host | Events |
-|---|---|
-| Node 24.16.0 | `one, returned false, two, disconnect, exit` |
-| main `650a7269c` | `disconnect, exit, one, returned false, two` |
-| PR #803 | `one, disconnect, returned false, two, exit` |
-
 PR #803 checks whether Node would admit the tick. Call
 `disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
 and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
 The tick refused during exit never emits `disconnect`. PR #803 stops after
 `cancel`. Main emits `disconnect` inside the hook and also misses the error.
+PR #1054 gave the channel Node's ticks and that error; this program was not run again.
 
 A fork can already have a kernel outcome when its parent aborts from
 `spawn` or `disconnect`. In the Node 24.16.0 probe the leaf runs

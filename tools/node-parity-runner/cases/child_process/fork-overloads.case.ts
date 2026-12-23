@@ -31,6 +31,7 @@ const run = (name, ...args) => new Promise((resolve) => {
   await run('options array', 'argv.cjs', [], []);
   await run('shell', 'argv.cjs', { ...options, shell: true });
   await run('no path', 5);
+  await run('NUL', 'a\\0b');
 })();
 `,
   kind: 'child-worker',

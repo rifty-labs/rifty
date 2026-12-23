@@ -459,9 +459,9 @@ function spawnViaSameRealm(
         io,
         ownHandle,
         inboundIpc: child.inboundIpc,
+        parentConnected: () => child.connected,
         stdoutPush: (chunk) => stdout.push(chunk),
         stderrPush: (chunk) => stderr.push(chunk),
-        outboundMessages: child,
         stdinPipe,
         federated: parent.federated,
       });

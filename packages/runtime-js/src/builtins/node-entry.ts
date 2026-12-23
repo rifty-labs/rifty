@@ -24,7 +24,7 @@ import {
   drainProgramEntry,
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
-import { settleNodeProcessEntry } from '../internal/node-ipc-inbox.ts';
+import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
@@ -399,6 +399,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const onEsm = () => {
     origin = 'unhandledRejection';
   };
+  startNodeProcessIpc(process);
   try {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
     for (const preload of nodeStartupOptions().preloads) {
@@ -434,8 +435,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     // (backlog/runtime-js/node-entry-miss-node-shape). All other throws are
     // re-raised unchanged.
     entryFailed(err, origin);
-  } finally {
-    settleNodeProcessEntry(process);
   }
 }
 

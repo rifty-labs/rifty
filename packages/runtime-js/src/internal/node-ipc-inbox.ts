@@ -1,72 +1,98 @@
-import type { EventEmitter } from '@riftydev/io';
-
-const ENTRY_SETTLED = Symbol.for('rifty.runtime-js.process-entry-settled.v1');
+const PROGRAM_STARTS = Symbol.for('rifty.runtime-js.process-program-starts.v1');
 
 // Not the guest's: its fake timers must not stop the channel.
 const hostSetTimeout = setTimeout.bind(globalThis);
 
+/** The process at one end, as Node's `target`. */
+interface IpcTarget {
+  listenerCount(event: string): number;
+  on(event: 'newListener', listener: (event: unknown) => void): unknown;
+}
+
 /**
- * What the parent sent, for `process`. Node reads the pipe on loop turns only: messages sent before the
- * program could listen reach it, and the parent's disconnect comes behind them.
- *
- * Delivery waits for a MACROTASK after the first listener, not a microtask: that one delivered the
- * buffered `{__emnapi__:load}` frame in the gap between Rolldown's `wasi-worker.mjs` attaching
- * `parentPort.on('message')` (top) and setting `globalThis.onmessage` (last line).
- * TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution): that is robust only while the entry
- * body fits one macrotask; the Node-correct release is a kernel post-entry hook.
+ * What one end of a channel reads: Node's `setupChannel` (`internal/child_process`). Each message is a
+ * `nextTick` of its own; one nobody listens for waits, and all that wait go out together on the tick
+ * after a listener appears.
  */
 export class NodeIpcInbox {
-  readonly #process: EventEmitter;
-  readonly #disconnect: () => void;
-  readonly #waiting: unknown[] = [];
-  /** The program has had no loop turn to listen in yet. */
-  #early = true;
+  readonly #target: IpcTarget;
+  readonly #tick: (run: () => void) => void;
+  readonly #emit: (message: unknown) => void;
+  #pending: unknown[] = [];
+  #closed = false;
   #peerClosed = false;
+  /** Reads of a process whose program has not had a loop turn: Node reads the pipe on turns only. */
+  #unread: (() => void)[] | null = null;
 
-  constructor(process: EventEmitter, disconnect: () => void) {
-    this.#process = process;
-    this.#disconnect = disconnect;
-    const later = () => hostSetTimeout(() => this.#deliver(), 0);
-    process.on('newListener', (event: unknown) => {
-      if (event !== 'message' && event !== 'disconnect') return;
-      if (this.#early || this.#waiting.length > 0) later();
-    });
-    Object.defineProperty(process, ENTRY_SETTLED, {
-      value: () => {
-        if (this.#early) later();
-      },
+  constructor(
+    target: IpcTarget,
+    tick: (run: () => void) => void,
+    emit: (message: unknown) => void,
+  ) {
+    this.#target = target;
+    this.#tick = tick;
+    this.#emit = emit;
+    target.on('newListener', () => tick(() => this.#flush()));
+  }
+
+  /** `process`: hold the reads until the program starts, or listens (a raw port runs no program entry). */
+  holdForProgram(): void {
+    this.#unread = [];
+    const firstTurn = (): void => {
+      hostSetTimeout(() => {
+        const reads = this.#unread ?? [];
+        this.#unread = null;
+        for (const read of reads) read();
+      }, 0);
+    };
+    Object.defineProperty(this.#target, PROGRAM_STARTS, { value: firstTurn });
+    this.#target.on('newListener', (event) => {
+      if (this.#unread !== null && (event === 'message' || event === 'disconnect')) firstTurn();
     });
   }
 
-  message(payload: unknown): void {
-    if (this.#waiting.length > 0 || this.#process.listenerCount('message') === 0) {
-      this.#waiting.push(payload);
-    } else this.#process.emit('message', payload);
+  /** The other end closed: a write is Node's EPIPE at once, its `disconnect` waits its turn. */
+  get peerClosed(): boolean {
+    return this.#peerClosed;
   }
 
-  peerDisconnected(): void {
+  message(message: unknown): void {
+    this.#read(() => {
+      if (this.#closed) return;
+      this.#tick(() => {
+        if (this.#target.listenerCount('message') > 0) this.#emit(message);
+        else this.#pending.push(message);
+      });
+    });
+  }
+
+  peerDisconnected(disconnect: () => void): void {
     this.#peerClosed = true;
-    if (!this.#early) this.#deliver();
+    // Node reads the end apart: the messages before it, and what their listeners queue, run first.
+    this.#read(() => hostSetTimeout(disconnect, 0));
   }
 
-  clear(): void {
-    this.#waiting.length = 0;
+  /** This end disconnected: what was not read or not listened for is lost. */
+  close(): void {
+    this.#closed = true;
   }
 
-  #deliver(): void {
-    this.#early = false;
-    try {
-      if (this.#process.listenerCount('message') === 0) return;
-      while (this.#waiting.length > 0) this.#process.emit('message', this.#waiting.shift());
-    } finally {
-      if (this.#peerClosed) this.#disconnect();
-    }
+  #read(read: () => void): void {
+    if (this.#unread === null) read();
+    else this.#unread.push(read);
+  }
+
+  #flush(): void {
+    if (this.#closed || this.#target.listenerCount('message') === 0) return;
+    // As Node's: cleared after the last, so a throwing listener leaves them for the next one.
+    for (const message of [...this.#pending]) this.#emit(message);
+    this.#pending = [];
   }
 }
 
-/** The program's entry evaluated: a disconnect it does not listen for is due. */
-export function settleNodeProcessEntry(process: object | undefined): void {
+/** Called as the program's entry starts evaluating: its first loop turn is the next macrotask. */
+export function startNodeProcessIpc(process: object | undefined): void {
   if (process === undefined) return;
-  const settle = Reflect.get(process, ENTRY_SETTLED);
-  if (typeof settle === 'function') (settle as () => void)();
+  const starts = Reflect.get(process, PROGRAM_STARTS);
+  if (typeof starts === 'function') (starts as () => void)();
 }

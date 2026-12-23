@@ -169,9 +169,9 @@ it('an unreferenced fork still cleans up after the root begins natural exit', as
   c.stdout.on('data', () => events.push('data'));
   for (const name of ['disconnect', 'exit', 'close']) c.on(name, () => events.push(name));
   expect(activeRefs()).toBe(refs);
-  await turn();
+  // The leaf hears 'go' on its first loop turn.
+  await vi.waitFor(() => expectRetired(c));
   expect(events).toEqual(['root']);
-  expectRetired(c);
   expect(activeRefs()).toBe(refs);
 });
 
@@ -274,8 +274,8 @@ it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) 
   expect([out, status]).toEqual(mode === 'flowing' ? ['end', [3, null]] : ['', [0, null]]);
 });
 
-// Self SIGUSR2 and synchronous disconnect still differ from Node 24.16.
-it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
+// Self SIGUSR2 still differs from Node 24.16.
+it('pins self SIGUSR2, delivers disconnect and proxied pipes', () => {
   const source = `
     const {loadBuiltin}=await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
     const fs=loadBuiltin('fs'),cp=loadBuiltin('child_process'),events=[];
@@ -315,7 +315,7 @@ it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   );
   expect(JSON.parse(output)).toEqual([
     ['', null, 'SIGUSR2'],
-    ['sync disconnect', 0, null],
+    ['returnedmiddle disconnect', 0, null],
     ['middle readclosed', 0, null],
     ['middle writeclosed', 0, null],
   ]);
