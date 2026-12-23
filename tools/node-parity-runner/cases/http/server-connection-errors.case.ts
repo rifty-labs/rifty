@@ -12,7 +12,8 @@ const c: ParityCase = {
     const http = require('node:http');
     const net = require('node:net');
     const options = { requestTimeout: 120, headersTimeout: 100, connectionsCheckingInterval: 40 };
-    process.on('uncaughtException', (e) => console.log('uncaught', e.message));
+    const uncaught = (e) => console.log('uncaught', e.message);
+    process.on('uncaughtException', uncaught);
     const run = async (name, handler, { clientError, upload, agent = false, wait = 0 } = {}) => {
       const log = [];
       const p = (x) => log.push(x);
@@ -72,6 +73,7 @@ const c: ParityCase = {
       console.log(await get());
       await new Promise((ok) => a.close(ok));
       clearInterval(hold);
+      process.off('uncaughtException', uncaught);
     })();
   `,
 };

@@ -211,11 +211,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
     cb();
   }
 
-  override _destroy(err: Error | null, cb: (err: Error | null) => void): void {
-    if (this.#handshakeState !== 'accepted') this.#bridge.closeSent = true;
-    super._destroy(err, cb);
-  }
-
   #consumeHandshakeBytes(bytes: Buffer): void {
     this.#handshakeBuffer = unpooledConcat([this.#handshakeBuffer, bytes]);
     const sep = indexOfHeaderEnd(this.#handshakeBuffer);

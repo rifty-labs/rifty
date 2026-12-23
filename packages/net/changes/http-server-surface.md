@@ -3,6 +3,7 @@
 - An open connection keeps the process alive after `server.close()`, and a reply to another process is no longer lost when its handler closes the server.
 - A response header with an invalid name or value, or an invalid `statusMessage`, throws Node's error where it is set (Express answers 500), instead of breaking the reply later.
 - An exception in a request handler is the program's `uncaughtException`, as in Node, instead of a 500 reply.
+- `req.destroy(err)` and `res.destroy(err)` destroy the connection at once, and an upgraded socket goes through the server's `'connection'` event. A raw HTTP reply (`net.createServer`, a `'clientError'` handler) keeps its bytes instead of being decoded as UTF-8.
 - Closing a `ws` or socket.io server no longer keeps the process running for 30 seconds. A refused WebSocket upgrade no longer raises an error on the server's socket, and `@fastify/websocket` can answer one through `res.assignSocket`.
 - `res.statusMessage` is `undefined` until the head is sent, then the status code's own text (Koa's 404 body was `OK`).
 - A program's own fields on `req`, `res`, the socket or the server no longer collide with rifty's state: Eleventy's dev server sent empty pages because `res.body` was taken.

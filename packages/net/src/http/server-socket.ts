@@ -15,6 +15,7 @@ import { nodeError } from './client-headers.ts';
 import { responseTick, timerDuration } from './client-socket.ts';
 import type { IncomingMessage, IncomingMessageSocket } from './request.ts';
 import type { ServerResponse } from './response.ts';
+import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 
 /** How the socket reaches the response it carries (`ServerResponse.tie`). */
 export interface ServerExchange {
@@ -55,7 +56,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   override _read(): void {}
 
   // Before a response starts, bytes are the reply in its place (`'clientError'` handlers); it goes
-  // out when the program ends or destroys the socket.
+  // out when the program ends or destroys the socket. After a whole response the client hears none.
   override write(...args: unknown[]): boolean {
     this.#assertRaw();
     return Reflect.apply(super.write, this, args);
@@ -67,7 +68,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   }
 
   #assertRaw(): void {
-    if (this.#exchange && !this._httpMessage?.headersSent) return;
+    if (this.#req && !this._httpMessage?.headersSent) return;
     throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
   }
 
@@ -101,7 +102,12 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     clearTimeout(this.#timer);
     const exchange = this.#exchange;
     this.#exchange = undefined;
-    if (this.#raw.length > 0) exchange?.answer(framedReply(this.#raw));
+    if (this.#raw.length > 0)
+      try {
+        exchange?.answer(framedReply(this.#raw));
+      } catch {
+        // Not HTTP a client can take: it sees the connection end.
+      }
     cb(err);
     const closed = (): void => {
       this.emit('close', !!err);
@@ -125,12 +131,14 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
     return this;
   }
 
-  /** Body bytes moved in either direction: the idle timer starts over. */
-  static activity(socket: ServerSocket): void {
+  /** Body bytes moved in either direction: the idle timer starts over. `false`: nobody gets them. */
+  static activity(socket: ServerSocket): boolean {
     clearTimeout(socket.#timer);
-    if (!socket.timeout || socket.destroyed) return;
-    socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
-    socket.#timer.unref?.();
+    if (socket.timeout && !socket.destroyed) {
+      socket.#timer = setTimeout(() => socket.emit('timeout'), socket.timeout);
+      socket.#timer.unref?.();
+    }
+    return !socket.destroyed;
   }
 
   /** `_http_server.js` `socketOnTimeout`: destroyed unless someone listens. */
@@ -191,7 +199,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
 
 /** A connection event with a socket the program made itself: Node parses HTTP off it. */
 export function refuseForeignSocket(socket: unknown): void {
-  if (socket instanceof ServerSocket) return;
+  if (socket instanceof ServerSocket || socket instanceof WebSocketUpgradeSocket) return;
   throw new NotImplementedError(
     'http.Server.connection',
     'only connections from the port registry carry HTTP; there is no parser for a supplied socket',

@@ -118,15 +118,15 @@ const EPHEMERAL_MAX = 65535;
 /**
  * Allocate a free virtual ephemeral port for `listen(0)` (Node's "any free
  * port"). The registry is realm-local with no OS sockets, so this scans the
- * ephemeral range for the first port not currently registered: deterministic
+ * ephemeral range for the first port not registered nor `taken` (claimed): deterministic
  * from a clean registry, collision-free against live ports. Allocation does NOT
  * reserve — the caller (`server.listen`) registers the returned port
  * synchronously, before any other code can run, so two `listen(0)` calls get
  * distinct ports.
  */
-export function allocateEphemeralPort(): number {
+export function allocateEphemeralPort(taken: (port: number) => boolean = () => false): number {
   for (let port = EPHEMERAL_MIN; port <= EPHEMERAL_MAX; port++) {
-    if (!registrations.has(port)) return port;
+    if (!registrations.has(port) && !taken(port)) return port;
   }
   throw new Error('listen EADDRINUSE: no free virtual ephemeral port available');
 }

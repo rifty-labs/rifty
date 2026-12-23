@@ -56,7 +56,6 @@ import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts'
 // encode/decode is stateless, so a module singleton is byte-identical and
 // avoids per-call allocation.
 const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder();
 
 export class HttpFramedSocket extends Duplex {
   remoteAddress = '127.0.0.1';
@@ -243,7 +242,7 @@ function bind(server: Server, requested: number): void {
     deferTick(refuse);
     return;
   }
-  const handle = { port: requested || allocateEphemeralPort(), bound: false };
+  const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
   const open = (): void => {
     handle.bound = true;
@@ -278,9 +277,13 @@ function bind(server: Server, requested: number): void {
 
 /**
  * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
- * server's, which it keeps from `'close'`, and the process's, until the returned `close`.
+ * server's, which it keeps from `'close'`, until `close`. It holds the process until `release`:
+ * in Node a socket that has read EOF and writes nothing no longer does.
  */
-export function openConnection(server: Server, localPort: number): () => void {
+export function openConnection(
+  server: Server,
+  localPort: number,
+): { readonly release: () => void; readonly close: () => void } {
   if (server.maxConnections != null && server._connections >= server.maxConnections) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
@@ -289,11 +292,12 @@ export function openConnection(server: Server, localPort: number): () => void {
   }
   server._connections++;
   const release = holdLoop();
-  return () => {
+  const close = (): void => {
     release();
     server._connections--;
     server._emitCloseIfDrained();
   };
+  return { release, close };
 }
 
 /** `util.inherits` with statics; bundlers rename a function, a program sees Node's name. */
@@ -444,7 +448,7 @@ function defineServer(): ServerConstructor {
   });
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
-    const closed = openConnection(this, this._handle?.port ?? 0);
+    const connection = openConnection(this, this._handle?.port ?? 0);
     const socket = new HttpFramedSocket(true, this);
     // Resolve from a 'response' event, else synthesise a Response from socket writes.
     const response = new Promise<Response | Uint8Array[]>((resolve) => {
@@ -470,7 +474,7 @@ function defineServer(): ServerConstructor {
       peerEOF(socket);
       return Array.isArray(result) ? framedReply(result) : result;
     } finally {
-      closed();
+      connection.close();
     }
   };
 
@@ -483,7 +487,8 @@ export const Server: ServerConstructor = /* @__PURE__ */ defineServer();
 export function framedReply(chunks: Uint8Array[]): Response {
   const all = unpooledConcat(chunks);
   if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
-  const text = UTF8_DECODER.decode(all);
+  // One character per byte: the body stays bytes.
+  const text = all.toString('latin1');
   const sep = text.indexOf('\r\n\r\n');
   if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
   const lines = text.slice(0, sep).split('\r\n');
@@ -493,10 +498,10 @@ export function framedReply(chunks: Uint8Array[]): Response {
   for (const line of lines.slice(1)) {
     const colon = line.indexOf(':');
     if (colon === -1) continue;
-    headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
   }
-  const body = status === 204 || status === 205 || status === 304 ? null : text.slice(sep + 4);
-  return new Response(body, { status, statusText: reason.join(' '), headers });
+  const body = status === 204 || status === 205 || status === 304 ? null : all.subarray(sep + 4);
+  return new Response(body as BodyInit | null, { status, statusText: reason.join(' '), headers });
 }
 
 export function createServer(

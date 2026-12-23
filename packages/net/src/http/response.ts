@@ -124,7 +124,7 @@ export class ServerResponse extends EventEmitter {
     socket._httpMessage = res;
     ServerSocket.carry(socket, {
       req,
-      reset: res.#disconnect,
+      reset: () => res.#reset('client'),
       answer: (response) => res.#resolve(response),
     });
     req[abortResponse] = (err) =>
@@ -407,7 +407,7 @@ export class ServerResponse extends EventEmitter {
     this.#scheduled = true;
     deferTick(() => {
       this.#scheduled = false;
-      if (this.destroyed && !this.#flushed) return;
+      if ((this.destroyed || this.#cut) && !this.#flushed) return;
       if (this.#needDrain && this.writableLength !== 0) return;
       const callbacks = this.#callbacks;
       this.#callbacks = [];
@@ -557,6 +557,8 @@ export class ServerResponse extends EventEmitter {
       for (const callback of callbacks) callback(error ?? writeDestroyed());
     });
     if (from === 'client') this.#scheduleClose();
+    // `OutgoingMessage#destroy`, `IncomingMessage#_destroy`: the connection goes, with the error.
+    else this.#exchange?.socket.destroy(error);
   }
 
   #scheduleClose(): void {

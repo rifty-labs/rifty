@@ -141,8 +141,8 @@ interface BodyHooks {
   readonly complete: () => void;
   // Undici's Request owns its abort controller, even after a detached upload's reply.
   readonly request?: Request | undefined;
-  /** Each chunk the transport delivered (idle-timeout activity). */
-  readonly chunk?: (() => void) | undefined;
+  /** The transport delivered a chunk or the end (idle-timeout activity). `false`: the connection is gone. */
+  readonly arrived?: (() => boolean) | undefined;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
@@ -234,9 +234,13 @@ async function pipeBodyStream(
         onClose();
         throw responseAbortedError();
       }
+      if (hooks.arrived?.() === false) {
+        terminal = 'cancelled';
+        void reader.cancel().catch(() => {});
+        return;
+      }
       if (result.done) break;
       const { value } = result;
-      hooks.chunk?.();
       if (target.destroyed || target._dumped || !value?.byteLength) continue;
       // A pending read can finish after destroy. Never start a second read
       // just to discover whether a full buffer is the last one.
@@ -272,7 +276,7 @@ export const receive = Symbol('receive');
 
 export class IncomingMessage extends Readable {
   declare [abortResponse]?: (err: Error | null) => void;
-  declare [receive]: (request: Request | IncomingMessageInit, chunk?: () => void) => void;
+  declare [receive]: (request: Request | IncomingMessageInit, arrived?: () => boolean) => void;
 
   // Node's empty message, until a request is received.
   method: string = null as never;
@@ -340,7 +344,7 @@ export class IncomingMessage extends Readable {
     return this;
   }
 
-  #receive(request: Request | IncomingMessageInit, chunk?: () => void): void {
+  #receive(request: Request | IncomingMessageInit, arrived?: () => boolean): void {
     const u = new URL(request.url, 'http://localhost/');
     this.method = request.method;
     this.url = u.pathname + u.search;
@@ -364,7 +368,7 @@ export class IncomingMessage extends Readable {
       complete: () => {
         this.complete = true;
       },
-      chunk,
+      arrived,
       // The client's connection is gone (`_http_server.js` `abortIncoming`): the
       // error is Node's `'aborted'` and reaches only a listener.
       failure: responseAbortedError,
@@ -474,7 +478,10 @@ export class IncomingMessageFromFetch extends Readable {
         this.complete = true;
         link?.complete();
       },
-      chunk: link ? () => link.activity() : undefined,
+      arrived: () => {
+        link?.activity();
+        return true;
+      },
       // The connection's end tears the response down (`socketOnEnd`); unlinked, it is ours.
       failure: link
         ? () => {

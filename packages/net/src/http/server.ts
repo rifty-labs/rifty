@@ -152,7 +152,9 @@ function checkConnections(this: HttpServer): void {
   clearInterval(this[kChecker]);
   const checker = setInterval(() => {
     if (this.requestTimeout === 0) return;
-    for (const socket of this[kConnections]) ServerSocket.expire(socket, this.requestTimeout);
+    // `ConnectionsList::Expired` swaps the two when the headers' is the longer one.
+    const limit = Math.max(this.requestTimeout, this.headersTimeout);
+    for (const socket of this[kConnections]) ServerSocket.expire(socket, limit);
   }, this.connectionsCheckingInterval);
   checker.unref?.();
   this[kChecker] = checker;
@@ -225,34 +227,38 @@ function defineHttpServer(): HttpServerConstructor {
       });
     }
     const port = this._handle?.port ?? 0;
-    const closed = openConnection(this, port);
+    const connection = openConnection(this, port);
     const socket = new ServerSocket(port, this.highWaterMark, () => {
       this[kConnections].delete(socket);
-      closed();
+      connection.close();
     });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
     ServerSocket.serve(socket, this);
     if (this.timeout) socket.setTimeout(this.timeout);
-    this.emit('connection', socket);
-    if (socket.destroyed) throw connectionReset();
     const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
-    const req = new IncomingMessage(socket);
-    req[receive](request, () => ServerSocket.activity(socket));
-    const res = new ServerResponse(req, {
-      highWaterMark: this.highWaterMark,
-      rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
-    });
-    ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+    let res: InstanceType<typeof ServerResponse> | undefined;
     try {
-      this.emit('request', req, res);
+      this.emit('connection', socket);
+      if (!socket.destroyed) {
+        const req = new IncomingMessage(socket);
+        req[receive](request, () => ServerSocket.activity(socket));
+        res = new ServerResponse(req, {
+          highWaterMark: this.highWaterMark,
+          rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
+        });
+        ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+        this.emit('request', req, res);
+      }
     } catch (err) {
-      // Node's parser callback: the program's `uncaughtException`, the exchange stays open.
+      // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
       deferTick(() => {
         throw err;
       });
     }
-    return ServerResponse.toResponse(res);
+    if (res) return ServerResponse.toResponse(res);
+    socket.destroy();
+    throw connectionReset();
   };
 
   return Server as unknown as HttpServerConstructor;
@@ -267,7 +273,8 @@ export const HttpServer: HttpServerConstructor = /* @__PURE__ */ defineHttpServe
 function serveUpgrades(server: HttpServer, port: number): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const channel = openHostBroadcastChannel(portChannelNameForPort(port));
-  const sockets = new Map<string, WebSocketUpgradeSocket>();
+  // Until the peer is gone.
+  const sockets = new Map<string, { socket: WebSocketUpgradeSocket; gone: () => void }>();
   let stopped = false;
   const closeIfDrained = (): void => {
     if (stopped && sockets.size === 0) channel.close();
@@ -275,14 +282,17 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
 
   channel.addEventListener('message', (event: MessageEvent): void => {
     const frame = event.data as WebSocketBridgeFrame;
-    const socket = sockets.get(frame.cid);
+    const open = sockets.get(frame.cid);
     if (frame.type === 'open') {
       if (!stopped) accept(frame);
-    } else if (!socket) return;
+    } else if (!open) return;
     else if (frame.type === 'msg' && frame.data !== undefined)
-      WebSocketUpgradeSocket.receive(socket, frame.data, frame.opcode);
-    else if (frame.type === 'close' && frame.from === 'client')
-      WebSocketUpgradeSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
+      WebSocketUpgradeSocket.receive(open.socket, frame.data, frame.opcode);
+    else if (frame.type === 'close' && frame.from === 'client') {
+      WebSocketUpgradeSocket.receiveClose(open.socket, frame.code ?? 1000, frame.reason ?? '');
+      // The program may keep its half open: it counts for `close()`, not for the process.
+      if (open.socket._readableState.ended) open.gone();
+    }
   });
 
   const accept = (frame: WebSocketBridgeFrame): void => {
@@ -310,9 +320,9 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
     }
     const key = isValidWebSocketKey(frame.key) ? frame.key : createWebSocketKey();
     const protocols = normaliseProtocols(frame.protocols);
-    let closed: () => void;
+    let connection: ReturnType<typeof openConnection>;
     try {
-      closed = openConnection(server, port);
+      connection = openConnection(server, port);
     } catch {
       refuse('socket hang up');
       return;
@@ -323,14 +333,23 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       protocols,
       encrypted: url.protocol === 'wss:',
       key,
-      sendBridgeFrame: (reply) => channel.postMessage(reply),
+      sendBridgeFrame: (reply) => {
+        if (sockets.has(cid)) channel.postMessage(reply);
+      },
     });
-    sockets.set(cid, socket);
-    socket.once('close', () => {
+    const gone = (): void => {
       sockets.delete(cid);
-      closed();
+      connection.release();
       closeIfDrained();
+    };
+    sockets.set(cid, { socket, gone });
+    socket.once('close', () => {
+      gone();
+      connection.close();
     });
+    Object.assign(socket, { server });
+    server.emit('connection', socket);
+    if (socket.destroyed) return;
     const req = new server[kMessages].IncomingMessage(socket);
     req[receive]({
       method: 'GET',
@@ -491,7 +510,8 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
     if (frame.type === 'close' && frame.from === 'server') {
       if (!opened) {
         cleanup();
-        opts.onFailure(new Error(frame.reason || 'websocket upgrade rejected'));
+        const reason = frame.reason || 'websocket upgrade rejected';
+        opts.onFailure(Object.assign(new Error(reason), { code: 'ECONNRESET' }));
         return;
       }
       WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');
