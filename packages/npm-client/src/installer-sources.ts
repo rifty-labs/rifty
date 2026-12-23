@@ -515,7 +515,8 @@ function createRegistrySource(
         // npm resolves a dist-tag and its lock replays that pin offline (Arborist dep-valid `tag`);
         // rifty's replay rechecks the spec as a range, so the tag stays a loud ceiling.
         // TODO(backlog: npm-client/dist-tag-dependency-spec-replay)
-        if (effectiveRange && packument['dist-tags']?.[effectiveRange])
+        const tagged = packument['dist-tags']?.[effectiveRange ?? ''];
+        if (tagged && packument.versions[tagged])
           throw new NotImplementedError(
             'npm-client.dependency-spec.dist-tag',
             `${effectiveName}@${effectiveRange}`,

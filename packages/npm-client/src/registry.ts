@@ -62,13 +62,12 @@ export function pickPackumentVersion(
 ): string | null {
   const { versions } = packument;
   const latest = packument['dist-tags']?.latest;
-  const latestVersion = latest === undefined ? undefined : versions[latest];
-  if (latest !== undefined && latestVersion) {
-    if (range === 'latest') return latest;
-    const inRange = !range || range === '*' || satisfiesRange(latest, range);
-    if (inRange && !latestVersion.deprecated) return latest;
+  const wanted = range || '*';
+  if (latest !== undefined && versions[latest]) {
+    if (wanted === 'latest') return latest;
+    const inRange = wanted === '*' || satisfiesRange(latest, wanted);
+    if (inRange && !versions[latest].deprecated) return latest;
   }
-  const wanted = !range || range === 'latest' ? '*' : range;
   const inRange = Object.keys(versions).filter((version) => satisfiesRange(version, wanted));
   return (
     pickBestVersion(
