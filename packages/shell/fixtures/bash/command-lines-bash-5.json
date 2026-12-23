@@ -3370,6 +3370,30 @@
       }
     },
     {
+      "id": "program-source-heredoc",
+      "command": "node <<'EOF'\nconst fs = require('fs');\nconst [a, b] = [1, 2];\nfs.writeFileSync('sum.txt', `${a + b}\\n`);\nEOF\ncat sum.txt",
+      "setup": {},
+      "bash": {
+        "stdout": "3\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "sum.txt": "3\n"
+        }
+      }
+    },
+    {
+      "id": "program-source-dash",
+      "command": "W=there; node - x \"y z\" <<EOF 2>&1 | cat\nconsole.log(\"hi $W\", process.argv.slice(2).length);\nEOF",
+      "setup": {},
+      "bash": {
+        "stdout": "hi there 2\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
       "id": "program-env",
       "command": "X=1 node -p \"process.env.X\" | cat",
       "setup": {},
