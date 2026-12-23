@@ -50,7 +50,11 @@ const c: ParityCase = {
       console.log(rows.join('\\n'));
     })();
   `,
-  setup: { files: { 'dep.cjs': "module.exports = ['dep', module.parent.id, module.parent.children.length];\n" } },
+  setup: {
+    files: {
+      'dep.cjs': "module.exports = ['dep', module.parent.id, module.parent.children.length];\n",
+    },
+  },
   kind: 'worker-env',
   expectedPhysicalWorkers: 14,
 };

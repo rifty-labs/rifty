@@ -32,6 +32,9 @@ export function setSqliteFileHost(host: SqliteFileHost): void {
   fileHost = host;
 }
 
+/** Without a host every database is a private memory one, whatever its path. */
+export const hasSqliteFiles = (): boolean => fileHost !== undefined;
+
 export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
   const sql = getSqliteEngine();
   if (!fileHost) return new sql.Database();
