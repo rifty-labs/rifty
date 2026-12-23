@@ -293,6 +293,8 @@ export interface LockfileEntry {
   version: string;
   resolved?: string;
   integrity?: string;
+  /** Only in the root of an Eddy bundle's lock (`bundleLockfile`). */
+  overrides?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

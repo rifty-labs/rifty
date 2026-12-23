@@ -19,7 +19,7 @@
  *
  *   - `createLockfileSource` — replays pins from a v3 lockfile entry,
  *     parent-aware walk-up for nested copies.
- *   - `createRegistrySource` — packument fetch + `pickBestVersion`,
+ *   - `createRegistrySource` — packument fetch + `pickPackumentVersion`,
  *     applies overrides per node.
  *
  * Covered edges replay exact pins; a missing root/policy frontier resolves from
@@ -72,7 +72,7 @@ import {
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
 import type { Packument, RegistryClient } from './registry.ts';
-import { applyInternalsShims } from './shadow-shims.ts';
+import { applyInternalsShims, assertShimCompanions } from './shadow-shims.ts';
 import { type TarballCache, VfsTarballCache } from './tarball-cache.ts';
 import { throwIfAborted } from './utils/abort-signal.ts';
 
@@ -126,6 +126,14 @@ export interface InstallOptions {
    * (ADR-0261); standalone clients may omit it.
    */
   assertPortablePaths?: (paths: readonly string[]) => void;
+  /**
+   * Called once when every package is resolved, fetched and checked, right before the first
+   * write to the tree: a host that replaces `node_modules` clears it here, so an install that
+   * cannot complete leaves the old tree (ADR-0635).
+   */
+  beforeLink?: () => void;
+  /** `beforeLink` clears `node_modules`: a shared command goes where a clean install puts it. */
+  replacesTree?: boolean;
   /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
@@ -470,6 +478,15 @@ export async function install(
   warnUnsatisfiedPeers(packages);
   const preparedPackages = preflightPackageInstallPaths(packages);
   opts.assertPortablePaths?.(packageLinkTargets(opts.cwd, preparedPackages));
+  const shimTargets = packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg));
+  assertShimCompanions(
+    shimTargets,
+    (companion, version) =>
+      plan.resolution() !== 'lockfile' ||
+      Object.entries(existingLockfile?.packages ?? {}).some(
+        ([path, entry]) => path.endsWith(`node_modules/${companion}`) && entry.version === version,
+      ),
+  );
   const currentBinSources = installPackageBinSources(
     preparedPackages,
     shadowPlan,
@@ -501,13 +518,14 @@ export async function install(
     );
   }
   const bins = await settlePackageBins(
-    opts.vfs,
+    opts.replacesTree ? null : opts.vfs,
     opts.cwd,
     currentBinSources,
-    priorLockfile,
+    opts.replacesTree ? null : priorLockfile,
     lockfile,
   );
   throwIfAborted(opts.signal);
+  opts.beforeLink?.();
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
@@ -521,13 +539,7 @@ export async function install(
     await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
     // ADR-0188: install-time internals shims into the actual installed dirs —
     // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(
-      opts.vfs,
-      opts.cwd,
-      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
-      substitutions.line,
-      checkpoint,
-    );
+    await applyInternalsShims(opts.vfs, opts.cwd, shimTargets, substitutions.line, checkpoint);
     // Last: an install that fails above keeps every launcher it found.
     for (const path of bins.removed) {
       checkpoint();

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import {
   SW_CLAIM,
   SW_FRAME_VERSION,
@@ -10,7 +11,7 @@ import {
   ServiceWorkerControlAbortedError,
   type ServiceWorkerControlContainer,
   type ServiceWorkerControlWorker,
-  claimUncontrolledPage,
+  awaitServiceWorkerReplacement,
   proveRiftyServiceWorkerControl,
 } from './service-worker-control.ts';
 
@@ -294,15 +295,190 @@ describe('rifty service-worker control proof', () => {
   });
 });
 
-describe('page without a controller', () => {
-  it('asks the active worker for a claim; a controlled page, or no active worker, does not', () => {
-    const active = { postMessage: vi.fn() };
-    claimUncontrolledPage({ controller: { postMessage() {} } }, active);
-    claimUncontrolledPage({ controller: null }, null);
-    expect(active.postMessage).not.toHaveBeenCalled();
-    claimUncontrolledPage({ controller: null }, active);
+describe('replacement before the first Worker', () => {
+  class Replacement extends EventTarget {
+    state = 'installing';
+    postMessage = vi.fn();
+    become(state: string): void {
+      this.state = state;
+      this.dispatchEvent(new Event('statechange'));
+    }
+  }
+
+  function page(options: { controlled?: boolean; update?: () => Promise<unknown> } = {}) {
+    const container = new Container();
+    const timers = new TestTimers();
+    if (options.controlled !== false) container.controller = new Worker();
+    const registration = {
+      installing: null as Replacement | null,
+      waiting: null as Replacement | null,
+      active: null as Replacement | null,
+      update: vi.fn(options.update ?? (async () => {})),
+    };
+    let settled = false;
+    const start = async (): Promise<void> => {
+      settled = false;
+      void awaitServiceWorkerReplacement(container, registration, timers).then(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { container, timers, registration, start, settled: () => settled };
+  }
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // `active` = its install ended before the check did; it claims the page while it activates.
+  it.each(['installing', 'waiting', 'active'] as const)(
+    '%s: waits until it controls the page, not for its later `activated`',
+    async (at) => {
+      const next = new Replacement();
+      const p = page({
+        update: async () => {
+          p.registration[at] = next;
+        },
+      });
+      await p.start();
+      next.become('installed');
+      next.become('activating');
+      await tick();
+      expect(p.settled()).toBe(false);
+      p.container.controller = next as unknown as Worker;
+      p.container.emit('controllerchange');
+      await tick();
+      expect(p.settled()).toBe(true);
+      expect(p.timers.pending).toBe(0);
+      expect(p.container.listenerCount('controllerchange')).toBe(0);
+      expect(getEventListeners(next, 'statechange')).toEqual([]);
+    },
+  );
+
+  it('a page another registration controls: `activated` is the end', async () => {
+    const p = page();
+    const next = new Replacement();
+    p.registration.installing = next;
+    await p.start();
+    expect(p.settled()).toBe(false);
+    next.become('activated');
+    await tick();
+    expect(p.settled()).toBe(true);
+  });
+
+  it('checks nothing on a page no service worker controls: a first install replaces none', async () => {
+    const p = page({ controlled: false });
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(p.registration.update).not.toHaveBeenCalled();
+  });
+
+  it('no controller beside an active service worker (hard reload): asks it for a claim, and lets a deploy take over', async () => {
+    const p = page({ controlled: false });
+    const active = new Replacement();
+    active.state = 'activated';
+    p.registration.active = active;
+    const next = new Replacement();
+    p.registration.update.mockImplementation(async () => {
+      p.registration.installing = next;
+    });
+    await p.start();
     expect(active.postMessage.mock.calls).toEqual([
-      [{ type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION }],
+      [{ type: SW_CLAIM, frameVersion: SW_FRAME_VERSION, routingVersion: SW_ROUTING_VERSION }, []],
     ]);
+    p.container.controller = active as unknown as Worker;
+    p.container.emit('controllerchange');
+    await tick();
+    expect(p.settled()).toBe(false);
+    p.container.controller = next as unknown as Worker;
+    p.container.emit('controllerchange');
+    await tick();
+    expect(p.settled()).toBe(true);
+    expect(next.postMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a page a service worker controls', true, 1],
+    ['a page whose first open installed it', false, 0],
+  ])(
+    '[fault: unbounded-read] %s: later opens ask the server no more',
+    async (_name, controlled, asked) => {
+      const p = page({ controlled });
+      await p.start();
+      p.container.controller = new Worker();
+      await p.start();
+      expect(p.settled()).toBe(true);
+      expect(p.registration.update).toHaveBeenCalledTimes(asked);
+
+      // A replacement already under way is waited for all the same.
+      const next = new Replacement();
+      p.registration.installing = next;
+      await p.start();
+      expect(p.settled()).toBe(false);
+      next.become('activated');
+      await tick();
+      expect(p.settled()).toBe(true);
+    },
+  );
+
+  it('no deploy, the usual open: the active service worker controls the page, goes on at once', async () => {
+    const p = page();
+    const active = new Replacement();
+    active.state = 'activated';
+    p.registration.active = active;
+    p.container.controller = active as unknown as Worker;
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(active.postMessage).not.toHaveBeenCalled();
+    expect(p.timers.pending).toBe(0);
+    expect(getEventListeners(active, 'statechange')).toEqual([]);
+  });
+
+  it('[fault: unbounded-read] a check that ends after the bound leaves no listener', async () => {
+    let answer = (): void => {};
+    const p = page({
+      update: () =>
+        new Promise<void>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const late = new Replacement();
+    await p.start();
+    p.timers.fireAll();
+    await tick();
+    p.registration.installing = late;
+    answer();
+    await tick();
+    expect(getEventListeners(late, 'statechange')).toEqual([]);
+  });
+
+  it.each([
+    ['nothing new', async () => {}],
+    ['[fault: false-fallback] offline', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s: goes on at once', async (_name, update) => {
+    const p = page({ update });
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(p.timers.pending).toBe(0);
+  });
+
+  it('a deploy that fails to install replaces nothing: goes on', async () => {
+    const p = page();
+    const next = new Replacement();
+    p.registration.installing = next;
+    await p.start();
+    next.become('redundant');
+    await tick();
+    expect(p.settled()).toBe(true);
+  });
+
+  it.each([
+    ['the check hangs', () => new Promise<void>(() => {}), null],
+    ['the replacement never activates', async () => {}, new Replacement()],
+  ])('[fault: unbounded-read] %s: goes on at the bound', async (_name, update, waiting) => {
+    const p = page({ update });
+    p.registration.waiting = waiting;
+    await p.start();
+    expect(p.settled()).toBe(false);
+    p.timers.fireAll();
+    await tick();
+    expect(p.settled()).toBe(true);
   });
 });

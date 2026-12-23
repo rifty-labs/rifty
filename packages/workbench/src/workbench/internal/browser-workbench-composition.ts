@@ -1,5 +1,5 @@
 import { type OpenWorkbenchDependencies, createOpenWorkbench } from '../open-workbench.ts';
-import { claimUncontrolledPage } from '../service-worker-control.ts';
+import { awaitServiceWorkerReplacement } from '../service-worker-control.ts';
 import { createBrowserWorkbenchOwnerPort } from '../workbench-browser-owner.ts';
 import type { WorkbenchOwnerPort } from '../workbench-owner-port.ts';
 
@@ -12,6 +12,10 @@ export interface BrowserWorkbenchCompositionOptions {
 /** Generic browser effects; internal companions may inject one owner and URL context. */
 export function createBrowserOpenWorkbench(options: BrowserWorkbenchCompositionOptions = {}) {
   const owner = options.owner ?? createBrowserWorkbenchOwnerPort();
+  const timers: OpenWorkbenchDependencies['timers'] = {
+    setTimeout: (callback, delayMs) => globalThis.window.setTimeout(callback, delayMs),
+    clearTimeout: (timerId) => globalThis.window.clearTimeout(timerId),
+  };
   return createOpenWorkbench({
     urlContext:
       options.urlContext ??
@@ -35,9 +39,9 @@ export function createBrowserOpenWorkbench(options: BrowserWorkbenchCompositionO
     },
     serviceWorker: {
       register: async (url, registrationOptions) => {
-        const { serviceWorker } = globalThis.navigator;
-        const { active } = await serviceWorker.register(url, registrationOptions);
-        claimUncontrolledPage(serviceWorker, active);
+        const container = globalThis.navigator.serviceWorker;
+        const registration = await container.register(url, registrationOptions);
+        await awaitServiceWorkerReplacement(container, registration, timers);
       },
       get controller() {
         return globalThis.navigator.serviceWorker.controller;
@@ -52,9 +56,6 @@ export function createBrowserOpenWorkbench(options: BrowserWorkbenchCompositionO
     ...(options.openOwnerProject === undefined
       ? {}
       : { openOwnerProject: options.openOwnerProject }),
-    timers: {
-      setTimeout: (callback, delayMs) => globalThis.window.setTimeout(callback, delayMs),
-      clearTimeout: (timerId) => globalThis.window.clearTimeout(timerId),
-    },
+    timers,
   } satisfies OpenWorkbenchDependencies);
 }

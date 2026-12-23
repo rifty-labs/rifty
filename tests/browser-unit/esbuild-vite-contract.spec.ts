@@ -640,6 +640,9 @@ function nonQuickjsHostWasmLedger(urls: readonly string[]): readonly string[] {
       ) {
         return [];
       }
+      // So does each realm that compresses (the owner's first git commit, a Vite build's gzip
+      // report): one request at its first use (ADR-0640; counted in e2e compressed-server).
+      if (path.endsWith('/packages/runtime-js/src/zlib-engine/generated/zlib.wasm')) return [];
       if (path.endsWith('/packages/net/vendor/sql-wasm.wasm')) {
         return ['platform:@riftydev/net/sql.wasm'];
       }

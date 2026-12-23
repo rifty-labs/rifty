@@ -64,14 +64,16 @@ export interface HostTerminalStdio {
     current(): TerminalSize;
     subscribe(listener: (size: TerminalSize) => void): () => void;
   };
+  /** fd 2 is the terminal. */
+  readonly stderrIsTTY?: boolean;
   /** fd 0 is the terminal: its mode. */
   readonly terminalInput?: { readonly raw: boolean; setRaw(raw: boolean): void };
 }
 
 /**
  * `terminal` as a host program (pid `pid`, not a Node process: no start, no reset) sees it;
- * `childTerminal` is the one a child takes from the stdio the program gives it (`sh` moves no
- * fd 2: the child's is the program's); `close` ends its size watch.
+ * `childTerminal` is the one a child takes from the stdio the program gives it;
+ * `close` ends its size watch.
  */
 export function hostTerminalStdio(
   terminal: ChildTerminal,
@@ -113,12 +115,13 @@ export function hostTerminalStdio(
   return {
     stdio: {
       ...(bootstrap.stdoutIsTTY ? { terminal: screen } : {}),
+      stderrIsTTY: bootstrap.stderrIsTTY,
       ...(bootstrap.stdinIsTTY && post ? { terminalInput } : {}),
     },
     childTerminal(stdio) {
       const stdinIsTTY = stdio.terminalInput !== undefined;
       const stdoutIsTTY = stdio.terminal !== undefined;
-      const { stderrIsTTY } = bootstrap;
+      const stderrIsTTY = stdio.stderrIsTTY === true;
       if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY) return undefined;
       const now = (stdio.terminal ?? screen).current();
       return {

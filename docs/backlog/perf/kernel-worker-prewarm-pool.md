@@ -14,3 +14,5 @@ New runtime mechanism layered on spawnKernelWorker: pool state, SAB/port pre-all
 1-2 never-executed warm workers; identity bound only at claim/init time (preserves ADR-0011 "own realm per process"). Record the conditional/measured-need gate (measured-need gate — CLAUDE.md "inflections are not stops"): design recorded now, build conditioned on a measured spawn spike. Per-spawn env diff is the independent companion lever.
 ## Reversibility
 IRREVERSIBLE — rule4 (>100 LOC / >2 files). Does not supersede ADR-0011. GATE: build conditioned on measured spawn spike (inflection gate, CLAUDE.md). No decision subagent. PARKED until the gate fires.
+
+Measured 2026-12-23: `perf/node-process-start-segments.md` (285–750 ms per Node start by load, all but ~40 of it before anything program-specific).
