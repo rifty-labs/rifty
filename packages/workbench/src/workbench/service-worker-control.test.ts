@@ -4,6 +4,7 @@ import {
   ServiceWorkerControlAbortedError,
   type ServiceWorkerControlContainer,
   type ServiceWorkerControlWorker,
+  awaitServiceWorkerReplacement,
   proveRiftyServiceWorkerControl,
 } from './service-worker-control.ts';
 
@@ -284,5 +285,112 @@ describe('rifty service-worker control proof', () => {
     expect(container.listenerCount('controllerchange')).toBe(0);
     expect(container.listenerCount('message')).toBe(0);
     expect(timers.pending).toBe(0);
+  });
+});
+
+describe('replacement before the first Worker', () => {
+  class Replacement extends EventTarget {
+    state = 'installing';
+    postMessage(): void {}
+    become(state: string): void {
+      this.state = state;
+      this.dispatchEvent(new Event('statechange'));
+    }
+  }
+
+  function page(options: { controlled?: boolean; update?: () => Promise<unknown> } = {}) {
+    const container = new Container();
+    const timers = new TestTimers();
+    if (options.controlled !== false) container.controller = new Worker();
+    const registration = {
+      installing: null as Replacement | null,
+      waiting: null as Replacement | null,
+      active: null as Replacement | null,
+      update: vi.fn(options.update ?? (async () => {})),
+    };
+    let settled = false;
+    const start = async (): Promise<void> => {
+      void awaitServiceWorkerReplacement(container, registration, timers).then(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { container, timers, registration, start, settled: () => settled };
+  }
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // `active` = its install ended before the check did; it claims the page while it activates.
+  it.each(['installing', 'waiting', 'active'] as const)(
+    '%s: waits until it controls the page, not for its later `activated`',
+    async (at) => {
+      const next = new Replacement();
+      const p = page({
+        update: async () => {
+          p.registration[at] = next;
+        },
+      });
+      await p.start();
+      next.become('installed');
+      next.become('activating');
+      await tick();
+      expect(p.settled()).toBe(false);
+      p.container.controller = next as unknown as Worker;
+      p.container.emit('controllerchange');
+      await tick();
+      expect(p.settled()).toBe(true);
+      expect(p.timers.pending).toBe(0);
+      expect(p.container.listenerCount('controllerchange')).toBe(0);
+    },
+  );
+
+  it('a page another registration controls: `activated` is the end', async () => {
+    const p = page();
+    const next = new Replacement();
+    p.registration.installing = next;
+    await p.start();
+    expect(p.settled()).toBe(false);
+    next.become('activated');
+    await tick();
+    expect(p.settled()).toBe(true);
+  });
+
+  it('checks nothing on a page no service worker controls: a first install replaces none', async () => {
+    const p = page({ controlled: false });
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(p.registration.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nothing new', async () => {}],
+    ['[fault: false-fallback] offline', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s: goes on at once', async (_name, update) => {
+    const p = page({ update });
+    await p.start();
+    expect(p.settled()).toBe(true);
+    expect(p.timers.pending).toBe(0);
+  });
+
+  it('a deploy that fails to install replaces nothing: goes on', async () => {
+    const p = page();
+    const next = new Replacement();
+    p.registration.installing = next;
+    await p.start();
+    next.become('redundant');
+    await tick();
+    expect(p.settled()).toBe(true);
+  });
+
+  it.each([
+    ['the check hangs', () => new Promise<void>(() => {}), null],
+    ['the replacement never activates', async () => {}, new Replacement()],
+  ])('[fault: unbounded-read] %s: goes on at the bound', async (_name, update, waiting) => {
+    const p = page({ update });
+    p.registration.waiting = waiting;
+    await p.start();
+    expect(p.settled()).toBe(false);
+    p.timers.fireAll();
+    await tick();
+    expect(p.settled()).toBe(true);
   });
 });
