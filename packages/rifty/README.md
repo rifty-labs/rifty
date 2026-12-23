@@ -585,8 +585,8 @@ results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
 and the next `restart().unflushedWrites` are the durability report for SDK
 operations. On OPFS storage a write no barrier covered (a running resident
 bin's, `runtime.writeFile`'s) is admitted into a commit at most 100 ms after it
-is made, or when the commit then running lands if that is later, and is on OPFS
-when its own commit lands (ADR-0630); `dispose()`,
+is made (while the Worker's event loop is free), or when the commit then running
+lands if that is later, and is on OPFS when its own commit lands (ADR-0630); `dispose()`,
 `restart()` or a closed page before that loses it without a report
 (`unflushedWrites` does not count it), reopening at the last committed state.
 

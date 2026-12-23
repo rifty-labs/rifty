@@ -93,18 +93,21 @@ const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0630). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
-/** Timers a replica drain arms: its gather deadline and batch watchdog (ADR-0630). */
+/** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0630). */
 export interface DrainTimers {
+  readonly now: () => number;
   readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
   readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
 }
 
 /**
- * The realm's own timers, taken when this module loads — before any runtime installs Node's, in
+ * The realm's own clock, taken when this module loads — before any runtime installs Node's, in
  * whichever order it later opens storage (ADR-0630): a guest's timers hold its event loop open, die
- * with its invocation scope (no-COI) and drop callbacks once its process exits (runtime Worker).
+ * with its invocation scope (no-COI) and drop callbacks once its process exits (runtime Worker); a
+ * guest may replace `performance` (fake timers).
  */
 const REALM_TIMERS: DrainTimers = {
+  now: performance.now.bind(performance),
   setTimeout: globalThis.setTimeout.bind(globalThis),
   clearTimeout: globalThis.clearTimeout.bind(globalThis),
 };
@@ -333,7 +336,7 @@ export class OpfsDrainScheduler {
     this.pending.set(operation.sequence, op);
     if (this.batch) {
       for (const path of operation.paths) this.registry.set(path, op);
-      if (this.ready.length === 0) this.gatherSince = performance.now();
+      if (this.ready.length === 0) this.gatherSince = this.timers.now();
       this.ready.push(op);
       for (const path of operation.paths) {
         const bytes = this.hooks.bytesOf?.(path) ?? 0;
@@ -465,13 +468,13 @@ export class OpfsDrainScheduler {
     if (first.operation.sequence <= this.dueThrough) return 0;
     if (this.ready.length >= REPLICA_GATHER_MAX_OPS) return 0;
     if (this.gatherTotal >= REPLICA_GATHER_MAX_BYTES) return 0;
-    return this.gatherSince + REPLICA_GATHER_MS - performance.now();
+    return this.gatherSince + REPLICA_GATHER_MS - this.timers.now();
   }
 
   /** Arms the gather timer for when the ready ops are due, unless one armed fires no later. */
   private armGather(): void {
     const wait = Math.max(0, this.gatherWait());
-    const at = performance.now() + wait;
+    const at = this.timers.now() + wait;
     if (this.gatherTimer && this.gatherTimer.at <= at) return;
     this.gatherTimer?.clear();
     const timer = this.armRealmTimer(() => {

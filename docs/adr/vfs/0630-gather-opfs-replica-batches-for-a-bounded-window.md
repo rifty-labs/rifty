@@ -87,9 +87,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    reported by the failure ledger and not retried (ADR-0425, unchanged): a
    later commit can land without it, so after a reported failure HEAD is not a
    prefix — the dirty `flush()` report is the signal.
-5. **The replica drain's timers are the realm's own**, taken when the vfs
-   module loads — before any runtime installs Node's, whichever order it
-   then opens storage in: gather deadline and batch watchdog (the files
+5. **The replica drain's clock is the realm's own** (timers and
+   `performance.now`), taken when the vfs module loads — before any runtime
+   installs Node's, whichever order it then opens storage in: gather
+   deadline and batch watchdog (the files
    layout keeps its lanes' timer source). Guest timers break the drain in
    every replica host: the no-COI owner installs them after opening
    (ADR-0620) — they would hold a guest program open up to 100 ms, and a
@@ -97,8 +98,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    (`clearTimersSince`), parking `flush()` on a wedged commit; a runtime
    Worker with OPFS storage installs them before opening — their dispatch
    drops callbacks once the guest process exits, so a later
-   `runtime.writeFile` would gather forever. Tests supply a clock through
-   the drain's `timers` seam.
+   `runtime.writeFile` would gather forever. A guest replacing
+   `performance` (fake timers) would move deadlines it did not set. Tests
+   supply a clock through the drain's `timers` seam.
 6. **A command's end admits.** When a Workbench terminal command ends (PTY
    `beforeExit`, before `pty:exit` reaches the prompt) the owner admits what
    gathered, not waiting for it: the command end stays non-durable

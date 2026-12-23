@@ -7,8 +7,9 @@
  * Supplied clock (the OS boundary: fake `setTimeout`/`performance`) for the three documented
  * numbers (ADR-0630, Workbench and SDK READMEs), tested at exactly those values; each property they
  * guard keeps a real-clock row below (a stream across windows with real-length commits, admission
- * behind a commit, both caps, the byte de-duplication, every barrier, the realm's timers in either
- * install order). Supplied-clock drains get the faked timers through the `timers` seam.
+ * behind a commit, both caps, the byte de-duplication at a path's last size, a barrier's watermark,
+ * the batch behind a commit whole, every barrier, the realm's clock in either install order and
+ * under a guest `performance`). Supplied-clock drains get the faked clock through the `timers` seam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
@@ -179,7 +180,11 @@ const bytes = (...values: number[]) => new Uint8Array(values);
 const supplied = (disk: ReturnType<typeof replicaDisk>) =>
   new OpfsFsSync(root(), surface, {
     replica: disk.sink,
-    timers: { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout },
+    timers: {
+      now: () => performance.now(),
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    },
   });
 
 describe('replica batch gathering (ADR-0630)', () => {
@@ -305,9 +310,8 @@ describe('replica batch gathering (ADR-0630)', () => {
       expect(commit.bytes).toBeLessThanOrEqual(REPLICA_GATHER_MAX_BYTES + file);
       expect(commit.ops).toBeLessThanOrEqual(REPLICA_GATHER_MAX_OPS);
     }
-    expect(tree(disk.reopen())['/pkg/f47']).toBe(
-      Array.from(new Uint8Array(file).fill(7)).join(','),
-    );
+    const last = disk.reopen().readFileBytesSync('/pkg/f47');
+    expect([last.byteLength, last.every((b) => b === 7)]).toEqual([file, true]);
   });
 
   it("behind a commit in flight the next batch carries everything that arrived, past both caps (main's rule; a batch is never split)", async () => {
@@ -406,6 +410,7 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
     const disk = replicaDisk({ commitMs: 20 });
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     const made = new Map<string, number>();
+    const t0 = performance.now();
     const WRITES = 100;
     for (let i = 0; i < WRITES; i++) {
       made.set(`/s${i}`, performance.now());
@@ -420,11 +425,13 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
       const commit = disk.commits.find((c) => c.paths.includes(path));
       lag = Math.max(lag, (commit?.at ?? Number.POSITIVE_INFINITY) - at);
     }
-    // Not a commit per write or per settle (no window), not one for the stream (a sliding one).
-    // physical: observed 10 commits, margin 2× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
-    expect(disk.commits.length).toBeGreaterThanOrEqual(5);
-    // physical: observed 10 commits, margin 2× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
-    expect(disk.commits.length).toBeLessThanOrEqual(20);
+    // About one commit per window the stream spanned, however slow the timer turns ran: not one
+    // per write or per settle (no window), not one for the stream (a sliding one).
+    const windows = Math.ceil(((disk.commits.at(-1)?.at ?? 0) - t0) / REPLICA_GATHER_MS);
+    // physical: observed 0.91 commits per window, margin 2.3× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    expect(disk.commits.length).toBeGreaterThanOrEqual(windows * 0.4);
+    // physical: observed 0.91 commits per window, margin 2.2× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    expect(disk.commits.length).toBeLessThanOrEqual(windows * 2);
     // physical: observed 109.5 ms, margin 2.3× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
     expect(lag).toBeLessThan(250);
     expect(tree(disk.reopen())[last]).toBe(String((WRITES - 1) % 251));
@@ -451,9 +458,12 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
     const disk = replicaDisk({ autoOpen: true });
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     const half = new Uint8Array(REPLICA_GATHER_MAX_BYTES / 2);
-    new OpfsFsSync(root(), surface, { replica: replicaDisk().sink }).writeFileSync('/warm', half);
+    const warm = new OpfsFsSync(root(), surface, { replica: replicaDisk({ autoOpen: true }).sink });
+    warm.writeFileSync('/warm', half);
+    await warm.flush();
     const t0 = performance.now();
-    fs.writeFileSync('/a', half);
+    fs.writeFileSync('/a', bytes(1));
+    fs.writeFileSync('/a', half); // counted at its first size, /b below would not reach the cap
     fs.writeFileSync('/a', half); // counted twice, the gather would be due now
     await turn();
     // Inside the 100 ms window, so only the cap could have admitted it.
@@ -462,7 +472,36 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
     expect(disk.commits).toHaveLength(0);
     fs.writeFileSync('/b', half);
     await turn();
-    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([[3, REPLICA_GATHER_MAX_BYTES]]);
+    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([[4, REPLICA_GATHER_MAX_BYTES]]);
+  });
+
+  it('a barrier covers only the ops before it; the next batch is admitted on its own deadline and goes whole', async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.writeFileSync('/a', bytes(1));
+    const flushed = fs.flush(); // /a in flight
+    const tB = performance.now();
+    fs.writeFileSync('/b', bytes(2)); // after the barrier: gathers
+    disk.commits[0]?.open();
+    await flushed;
+    await turn();
+    // Inside /b's window, so only a barrier could have admitted it.
+    // physical: observed 22.5 ms, margin 4.4× (linux-x64 WSL2, 30 runs at load average 5, 2026-12-23)
+    expect(performance.now() - tB).toBeLessThan(REPLICA_GATHER_MS);
+    expect(disk.commits).toHaveLength(1);
+    // No later write re-arms it: the settle armed its deadline.
+    await disk.nextCommit();
+    expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
+    // Behind that commit, past the ops cap: one batch at its settle, never split.
+    for (let i = 0; i <= REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/q${i}`, bytes(1));
+    const third = disk.nextCommit();
+    disk.commits[1]?.open();
+    await third;
+    expect(disk.commits.map((c) => c.ops)).toEqual([1, 1, REPLICA_GATHER_MAX_OPS + 1]);
+    disk.commits[2]?.open();
+    await disk.commits[2]?.landed;
+    await turn();
+    expect(disk.commits).toHaveLength(3);
   });
 
   it('behind a commit in flight an op past its deadline is admitted the moment that commit settles', async () => {
@@ -521,6 +560,21 @@ describe('replica batch gathering on the real clock (ADR-0630)', () => {
       }
     });
   }
+
+  it("a guest that replaces the realm's `performance` mid-gather (fake timers from 0) moves no deadline", async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.writeFileSync('/a', bytes(1));
+    void fs.flush(); // /a in flight
+    fs.writeFileSync('/b', bytes(2)); // its window starts on the realm's clock
+    // The guest's fake clock started a minute after the realm's (a tab open a minute).
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() - 60_000);
+    const second = disk.nextCommit();
+    disk.commits[0]?.open();
+    await second; // a deadline read on the guest's clock would lie a minute ahead
+    expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b']]);
+    disk.commits[1]?.open();
+  });
 
   const barriers: Record<
     string,
