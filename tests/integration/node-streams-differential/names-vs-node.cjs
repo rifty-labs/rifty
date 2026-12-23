@@ -7,9 +7,10 @@
 'use strict';
 const { join } = require('node:path');
 const { load } = require('./node-core.cjs');
-const { modules } = require(
-  join(__dirname, '../../../packages/io/src/streams/node/generated/sources.json'),
-);
+const io = join(__dirname, '../../../packages/io/src');
+const { sets } = require(join(io, 'internals/generated/sources.json'));
+const { modules } = require(join(io, 'streams/node/generated/sources.json'));
+for (const set of Object.values(sets)) Object.assign(modules, set.modules);
 
 const shape = (f) =>
   `${typeof f === 'function' ? `${JSON.stringify(f.name)}/${f.length}` : typeof f}`;
@@ -42,8 +43,10 @@ const out = [];
 for (const [id, kind] of Object.entries(modules)) {
   const ours = load(id);
   const theirs = require(id);
+  // The generator's prelude, not Node's text (`generate-node-internals.mjs`).
   for (const key of Object.keys(kind === 'whole' ? theirs : ours))
-    walk(`${id}:${key}`, ours[key], theirs[key], out, 2, new Set());
+    if (key !== 'SideEffectFreeRegExpPrototypeSymbolReplace')
+      walk(`${id}:${key}`, ours[key], theirs[key], out, 2, new Set());
   if (kind === 'whole' && typeof theirs === 'function')
     walk(`${id}`, ours, theirs, out, 2, new Set());
 }

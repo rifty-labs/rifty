@@ -590,7 +590,7 @@ describe('the core is created after the host installed its globals', () => {
     expect(await created('  // Last: the core captures')).toBe('');
   });
   // The generated text checks the process it is given: this realm's, as it is then, has each member.
-  it.each(['emitWarning', 'nextTick', 'platform', 'stderr', 'stdout'])(
+  it.each(['nextTick', 'platform', 'stderr', 'stdout'])(
     'over this realm’s process: without its `%s` it throws by name',
     async (member) => {
       expect(
@@ -603,6 +603,6 @@ describe('the core is created after the host installed its globals', () => {
   );
   it('those members are the generated text’s', () =>
     expect(/^export const PROCESS_MEMBERS = (.*);$/m.exec(GENERATED)?.[1]).toBe(
-      '["emitWarning","nextTick","noDeprecation","platform","stderr","stdout"]',
+      '["nextTick","platform","stderr","stdout"]',
     ));
 });

@@ -25,7 +25,9 @@ const expected = {
   bindings: {
     buffer: ['Buffer'],
     'internal/abort_controller': ['AbortController'],
+    'internal/assert': [],
     'internal/encoding': ['TextDecoder', 'TextEncoder'],
+    'internal/errors': ['AbortError', 'codes'],
     'internal/events/abort_listener': ['addAbortListener'],
     'internal/process/task_queues': ['queueMicrotask'],
     'internal/streams/utils': [
@@ -36,15 +38,21 @@ const expected = {
       'kIsReadable',
       'kIsWritable',
     ],
-    'internal/util/inspect': [],
-    'internal/util/types': [
-      'isArrayBufferView',
-      'isAsyncFunction',
-      'isDataView',
-      'isRegExp',
-      'isSharedArrayBuffer',
+    'internal/util': [
+      'SideEffectFreeRegExpPrototypeSymbolReplace',
+      'customInspectSymbol',
+      'kEmptyObject',
+      'kEnumerableProperty',
     ],
-    'internal/v8/startup_snapshot': ['namespace'],
+    'internal/util/types': ['isArrayBufferView', 'isDataView', 'isSharedArrayBuffer'],
+    'internal/validators': [
+      'kValidateObjectAllowObjects',
+      'kValidateObjectAllowObjectsAndNull',
+      'validateAbortSignal',
+      'validateBuffer',
+      'validateFunction',
+      'validateObject',
+    ],
     'internal/webstreams/adapters': [
       'kDestroyOnSyncError',
       'kValidateChunk',
@@ -59,7 +67,6 @@ const expected = {
       'markTransferMode',
       'structuredClone',
     ],
-    'rifty-io/errors': ['kIsNodeError'],
     util: ['inspect'],
     zlib: [],
   },
@@ -75,13 +82,8 @@ export async function webStreams(vendor, pins) {
     read: (id) => vendored(`lib/${id}.js`),
     isWhole: (id) =>
       id === 'stream/web' ||
-      id === 'internal/assert' ||
       (id.startsWith('internal/webstreams/') && id !== 'internal/webstreams/adapters'),
     prelude: {
-      'internal/errors': "const { kIsNodeError } = require('rifty-io/errors');\n",
-      'internal/validators': '',
-      'internal/util':
-        "const customInspectSymbol = primordials.SymbolFor('nodejs.util.inspect.custom');\nconst SideEffectFreeRegExpPrototypeSymbolReplace = primordials.RegExpPrototypeSymbolReplace;\n",
       'internal/webidl': '',
     },
     expected,

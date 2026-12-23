@@ -1,0 +1,1 @@
+- `readline`, `perf_hooks`, `util.parseArgs`, `fs/promises` and deep equality use io's one copy of Node's internal errors: an aborted `question()` or `readFile` rejects with the `AbortError` class of `events` and `stream`; a guest's `Array.prototype.includes` replaced before the first `require('readline')` no longer reaches it.

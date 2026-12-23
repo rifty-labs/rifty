@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build as esbuild } from 'esbuild';
 import { PINS as EVENTS_PINS, VENDOR as EVENTS_VENDOR, PRELUDE } from './generate-node-events.mjs';
+import { SETS } from './generate-node-internals.mjs';
+import { INTERNALS } from './node-internals.mjs';
 import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
 import { NODE, emit, esbuildVersion, nodeLicensePart, vendorReader } from './node-sources.mjs';
 import { WASI_LIBC_LICENSE, sh, sha256, wasmToolchain } from './wasm-toolchain.mjs';
@@ -99,6 +101,7 @@ async function buildLib() {
     isWhole: (id) => WHOLE.has(id),
     prelude: {
       ...PRELUDE,
+      ...SETS['node-errors'].prelude,
       crypto: '',
       'internal/crypto/hkdf': '',
       'internal/crypto/keygen': '',
@@ -125,6 +128,9 @@ async function buildLib() {
       'internal/util/inspect': ['format'],
     },
     expected: EXPECTED,
+    // `node-crypto.wasm` is read on first use: bound to the realm's copy it would shrink, and the
+    // codes only it throws would load with the runtime (~1 KB).
+    ownInternals: Object.keys(INTERNALS),
   });
   return {
     text: await printNamedLoader('node-crypto', 'createNodeCryptoLib', set),

@@ -38,14 +38,30 @@ const { default: createNodeStreamCore } = require(
 const { evaluateNodeZlib } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-zlib.js'),
 );
+const { default: createNodeErrors } = require(
+  join(__dirname, '../../../packages/io/src/internals/generated/node-errors.js'),
+);
+const { default: createNodeUtil } = require(
+  join(__dirname, '../../../packages/io/src/internals/generated/node-util.js'),
+);
 hooks.deregister();
 delete globalThis[PRIMORDIALS];
 const nodeRequire = Module.createRequire(__filename);
-// `rifty-io/errors` (generate-node-streams.mjs PRELUDE): Node's own `kIsNodeError` here.
-const bind = (id) =>
-  id === 'rifty-io/errors'
-    ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
-    : nodeRequire(id);
+// io's one copy of `internal/{assert,errors,util,validators}` (generate-node-internals.mjs) over Node.
+// `rifty/io-errors` (its PRELUDE): Node's own `kIsNodeError` here.
+const INTERNALS = ['internal/assert', 'internal/errors', 'internal/util', 'internal/validators'];
+const loadErrors = createNodeErrors(
+  primordials,
+  internalBinding,
+  (id) =>
+    id === 'rifty/io-errors'
+      ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
+      : nodeRequire(id),
+  process,
+);
+const loadUtil = createNodeUtil(primordials, internalBinding, (id) => bind(id), process);
+const loadInternal = (id) => (id === 'internal/util' ? loadUtil(id) : loadErrors(id));
+const bind = (id) => (INTERNALS.includes(id) ? loadInternal(id) : nodeRequire(id));
 const loadCore = createNodeStreamCore(internalBinding, bind, process);
 // lib/zlib.js is apart from the core (`evaluateNodeZlib`, `node-zlib.js`), run as io's `createNodeZlib` runs it. It
 // defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: this copy gets a subclass
@@ -56,6 +72,7 @@ const zlibBinding = {
 };
 let zlib;
 const load = (id) => {
+  if (INTERNALS.includes(id)) return loadInternal(id);
   if (id !== 'zlib') return loadCore(id);
   zlib ??= evaluateNodeZlib(
     loadCore,

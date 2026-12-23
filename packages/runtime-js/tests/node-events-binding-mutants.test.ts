@@ -1,11 +1,9 @@
 /**
  * Binding mutation runner of Node's generated `events` (ADR-0580; review round 1 of PR #482, B1):
- * every binding in io's `events/bindings.ts` gets mutants: the `process` forwards
- * (`PROCESS_METHODS`) one list per member (live read, dropped receiver/arguments, a microtask of
- * delay, a swallowed throw, a target or member cached at first call, the cached registry entry,
- * a live `Reflect.apply`); a `registry` entry of `BINDING_TABLE` gets its kind's mutant (a copy of
- * the module), derived from the table; a `captured` or hand-written entry its own per-id list (a
- * brand by `instanceof`/a live global/never, …) — an entry with no list makes the runner throw
+ * every binding in io's `events/bindings.ts` and `internals/bindings.ts` gets mutants: the `process`
+ * forwards (`PROCESS_METHODS`) one list per member (live read, dropped receiver/arguments, a microtask
+ * of delay, a swallowed throw, a target or member cached at first call, the cached registry entry, a
+ * live `Reflect.apply`); an entry of `BINDING_TABLE` or `INTERNALS_TABLE` its own per-id list (a brand by `instanceof`/a live global/never, …) — an entry with no list makes the runner throw
  * «no mutants for binding» (fail-closed). Each mutant set runs the kill rows below over rifty's real
  * modules (this realm's `process`, `util`, `buffer`); the real set's rows equal
  * `EXPECTED` (so the unmutated bindings are tested too), and the runner fails on a mutant whose
@@ -16,14 +14,15 @@
 import { loadBuiltin } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
+import { BINDING_TABLE, createNodeEventsSet } from '../../io/src/events/bindings.ts';
 import {
-  BINDING_TABLE,
   type Host,
+  INTERNALS_TABLE,
   PROCESS_METHODS,
   activeProcess,
-  createNodeEventsSet,
+  createNodeInternals,
   hostSideUtil,
-} from '../../io/src/events/bindings.ts';
+} from '../../io/src/internals/bindings.ts';
 import { ensureRuntimeJsBuiltinsRegistered } from '../src/builtins/index.ts';
 import {
   readActiveNodeProcessBootstrap,
@@ -303,8 +302,57 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     return `listener t=${at}; guest queueMicrotask calls ${guest}`;
   },
 
-  async 'registry: buffer is the realm module'(set) {
-    return `buffer ${set.load('buffer') === loadBuiltin('buffer')}`;
+  async "registry: a system error's path is a realm Buffer, its code the realm util's"(set) {
+    const { codes, ErrnoException } = set.load('internal/errors') as {
+      codes: Record<string, new (context: object) => { path: unknown; info: Mod }>;
+      ErrnoException: new (errno: number, syscall: string) => { code: string };
+    };
+    const { Buffer } = loadBuiltin('buffer') as { Buffer: Fn };
+    const util = loadBuiltin('util') as Mod;
+    const made = new (codes.ERR_SYSTEM_ERROR as (typeof codes)[string])({ path: 'a' });
+    made.path = 'p';
+    const seen = [`${made.path} Buffer ${made.info.path instanceof Buffer}`];
+    // The module is taken here; rifty's has no `getSystemErrorName` yet (backlog util-surface-completions).
+    message(() => new ErrnoException(-2, 'open'));
+    const { getSystemErrorName } = util;
+    util.getSystemErrorName = (errno: unknown) => `guest ${String(errno)}`;
+    try {
+      seen.push(new ErrnoException(-2, 'open').code);
+    } finally {
+      util.getSystemErrorName = getSystemErrorName;
+    }
+    return seen.join('; ');
+  },
+
+  async 'internal/util/inspect: a message by rifty’s format and inspect captured at bind'(set) {
+    const EE = events(set);
+    const { codes } = set.load('internal/errors') as {
+      codes: Record<string, new (...args: unknown[]) => Error>;
+    };
+    const util = loadBuiltin('util') as Mod;
+    const { inspect, format } = util;
+    const Printf = codes.ERR_METHOD_NOT_IMPLEMENTED as new (...args: unknown[]) => Error;
+    const row = () => [
+      new Printf({ a: 1 }).message,
+      message(() => new EE().on('x', Symbol('s'))),
+      message(() => new EE().on('x', Object.create(null))),
+    ];
+    const real = row();
+    util.inspect = () => 'GUEST inspect';
+    util.format = () => 'GUEST format';
+    try {
+      return [...real, String(row().join() === real.join())].join('; ');
+    } finally {
+      util.inspect = inspect;
+      util.format = format;
+    }
+  },
+
+  async 'internal/util/types: the validators’ brands'(set) {
+    const { validateBuffer } = set.load('internal/validators') as Record<string, Fn>;
+    return [new Uint8Array(1), new DataView(new ArrayBuffer(1)), new ArrayBuffer(1), {}]
+      .map((v) => message(() => (validateBuffer as Fn)(v)).slice(0, 8))
+      .join('; ');
   },
 
   async 'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame'(set) {
@@ -327,8 +375,8 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
   },
 
   async 'internal/process/warning: emitWarningSync refuses'(set) {
-    const { emitWarningSync } = set.load('internal/process/warning') as Record<string, Fn>;
-    return message(emitWarningSync as Fn);
+    const { deprecate } = set.load('internal/util') as { deprecate(...args: unknown[]): Fn };
+    return message(deprecate(() => {}, 'm', 'DEP0', true));
   },
 
   async "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)"(set) {
@@ -450,10 +498,15 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'process: read per call, not the registry cache a guest require fills': 'A this=A; B this=B',
   'process: the forwards run with Reflect.apply (Function.prototype.call around the warning) replaced':
     'warning this=true; nextTick this=true',
-  'registry: buffer is the realm module': 'buffer true',
   'AsyncResource, AsyncLocalStorage: no hook enabled, the store kept by the frame':
     'enabled true; no throw; seen a; destroy true',
-  'internal/process/warning: emitWarningSync refuses': 'throws node-events: no emitWarningSync',
+  'internal/process/warning: emitWarningSync refuses':
+    'throws Not implemented: process.emitWarningSync',
+  "registry: a system error's path is a realm Buffer, its code the realm util's":
+    'p Buffer true; guest -2',
+  'internal/util/inspect: a message by rifty’s format and inspect captured at bind':
+    'The { a: 1 } method is not implemented; throws The "listener" argument must be of type function. Received type symbol (Symbol(s)); throws The "listener" argument must be of type function. Received [Object: null prototype]; true',
+  'internal/util/types: the validators’ brands': 'no throw; no throw; throws T; throws T',
   "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":
     'realm kIsNodeError true',
   'util: inspect captured at bind, not the public slot':
@@ -539,18 +592,50 @@ function processMutants(): Record<string, Overrides> {
   return out;
 }
 
-/** The table's mutants by kind (`captured`, `registry`, `rifty`). */
+/** Both tables' mutants, a list per id. */
 function tableMutants(): Record<string, Overrides> {
   const out: Record<string, Overrides> = {};
   const g = globalThis as unknown as Mod;
+  const util = () => loadBuiltin('util') as Record<string, Fn>;
+  const live = () => ({
+    inspect: (...args: unknown[]) => ReflectApply(util().inspect as Fn, undefined, args),
+    format: (...args: unknown[]) => ReflectApply(util().format as Fn, undefined, args),
+  });
+  for (const [id, entry] of Object.entries(INTERNALS_TABLE)) {
+    const real = entry.make;
+    const add = (op: string, make: (host: Host) => unknown) => {
+      out[`internals ${id}: ${op}`] = { internals: createNodeInternals({ [id]: make }) };
+    };
+    if (id === 'util') {
+      add('a copy of the module', (host) => ({ ...(real(host) as Mod) }));
+    } else if (id === 'buffer') {
+      add('bytes that are no Buffer', () => ({
+        Buffer: { from: (text: string) => new TextEncoder().encode(text) },
+      }));
+    } else if (id === 'internal/util/inspect') {
+      add('read live', live);
+      add("a host-side realm's stand-in", () => hostSideUtil);
+      const { inspect, format } = util();
+      add('rifty’s public inspect, `depth: -1` included', () => ({ inspect, format }));
+    } else if (id === 'internal/util/types') {
+      add('a view is a Uint8Array', () => ({
+        isArrayBufferView: (value: unknown) => value instanceof Uint8Array,
+      }));
+      add('any object is a view', () => ({ isArrayBufferView: () => true }));
+    } else if (id === 'rifty/io-errors') {
+      add('a module-local symbol', () => ({ kIsNodeError: Symbol('kIsNodeError') }));
+    } else if (id === 'internal/v8/startup_snapshot') {
+      add('building a snapshot', () => ({ namespace: { isBuildingSnapshot: () => 1 } }));
+    } else if (id === 'internal/process/warning') {
+      add('silent', () => ({ emitWarningSync: () => {} }));
+    } else throw new Error(`mutation runner: no mutants for internals' binding ${id}`);
+  }
   for (const [id, entry] of Object.entries(BINDING_TABLE)) {
     const real = entry.make;
     const add = (op: string, make: (host: Host) => unknown) => {
       out[`${id}: ${op}`] = { modules: { [id]: make } };
     };
-    if (entry.kind === 'registry') {
-      add('a copy of the module', (host) => ({ ...(real(host) as Mod) }));
-    } else if (id === 'internal/process/task_queues') {
+    if (id === 'internal/process/task_queues') {
       add('read live', () => ({
         queueMicrotask: (...args: unknown[]) =>
           ReflectApply(g.queueMicrotask as Fn, undefined, args),
@@ -559,16 +644,8 @@ function tableMutants(): Record<string, Overrides> {
         queueMicrotask: (cb: () => void) => host.queueMicrotask(() => host.queueMicrotask(cb)),
       }));
       add('dropped', () => ({ queueMicrotask: () => {} }));
-    } else if (id === 'rifty/io-errors') {
-      add('a module-local symbol', () => ({ kIsNodeError: Symbol('kIsNodeError') }));
-    } else if (id === 'internal/v8/startup_snapshot') {
-      add('building a snapshot', () => ({ namespace: { isBuildingSnapshot: () => 1 } }));
     } else if (id === 'util') {
-      const util = () => loadBuiltin('util') as Record<string, Fn>;
-      add('read live', () => ({
-        inspect: (...args: unknown[]) => ReflectApply(util().inspect as Fn, undefined, args),
-        format: (...args: unknown[]) => ReflectApply(util().format as Fn, undefined, args),
-      }));
+      add('read live', live);
       add("a host-side realm's stand-in", () => hostSideUtil);
       // The namer's mutants: each changes one clause of the rule.
       const name = (change: {
@@ -660,8 +737,6 @@ function tableMutants(): Record<string, Overrides> {
       add('an id stack stands', hooks({ hasAsyncIdStack: () => true }));
     } else if (id === 'internal/options') {
       add('--no-async-context-frame', () => ({ getOptionValue: () => false }));
-    } else if (id === 'internal/process/warning') {
-      add('silent', () => ({ emitWarningSync: () => {} }));
     } else throw new Error(`mutation runner: no mutants for binding ${id} (${entry.kind})`);
   }
   return out;
@@ -673,7 +748,11 @@ describe('node:events bindings: every mutant changes a row the real bindings fix
   it('the runner covers every binding of the table and every process member', () => {
     const covered = new Set(Object.keys(mutants).map((k) => k.slice(0, k.indexOf(':'))));
     expect([...covered].sort()).toEqual(
-      [...Object.keys(BINDING_TABLE), ...PROCESS_METHODS.map((m) => `process.${m}`)].sort(),
+      [
+        ...Object.keys(BINDING_TABLE),
+        ...Object.keys(INTERNALS_TABLE).map((id) => `internals ${id}`),
+        ...PROCESS_METHODS.map((m) => `process.${m}`),
+      ].sort(),
     );
   });
 

@@ -1,11 +1,8 @@
 /**
- * `util.parseArgs`: Node v24.16.0's `internal/util/parse_args`, whole. It lives in the perf set
- * (one copy of Node's errors and validators), loaded here as its own instance per process.
+ * `util.parseArgs`: Node v24.16.0's `internal/util/parse_args`, whole. It lives in the perf set,
+ * loaded here as its own instance per process.
  */
-import { NotImplementedError, primordials } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
-import { format, inspect } from '@riftydev/io/internal';
-import { Buffer } from '../buffer.ts';
+import { NotImplementedError, nodeInternals, primordials } from '@riftydev/io';
 import createNodePerf from './generated/node-perf.js';
 
 const gap = (id: string): never => {
@@ -21,14 +18,12 @@ export type ParseArgs = (config?: object) => {
 /** Over `argv()` of one process and the `-e` source it runs (`''`: a file). */
 export function createParseArgs(argv: () => unknown, evalSource: () => string): ParseArgs {
   const bindings: Readonly<Record<string, unknown>> = {
-    buffer: { Buffer },
-    util: { format, inspect },
     'internal/options': {
       getOptionValue: (name: string) => (name === '--eval' ? evalSource() : gap(name)),
     },
-    'perf/util': { kEmptyObject: Object.freeze({ __proto__: null }) },
-    'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
-    'rifty/io-errors': { kIsNodeError },
+    'internal/errors': nodeInternals('internal/errors'),
+    'internal/util': nodeInternals('internal/util'),
+    'internal/validators': nodeInternals('internal/validators'),
   };
   const process = {
     get argv() {
