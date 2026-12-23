@@ -135,22 +135,91 @@ describe('node-crypto.wasm', () => {
   });
 
   // What a program gives a call must not end the module for the calls after it.
-  it("a transferred buffer and the 'buffer' encoding are Node's, and so is the next call", () => {
+  it("a transferred or shrunk buffer and the 'buffer' encoding are Node's, and so is the next call", () => {
     const run = (c: Crypto) => {
       const gone = new Uint8Array(8);
+      const goneView = new DataView(gone.buffer);
       structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const resizable = new ArrayBuffer(8, { maxByteLength: 8 });
+      const outside = [new Uint8Array(resizable, 4, 4), new DataView(resizable, 4, 4)];
+      resizable.resize(2);
       const verify = (update: (verifier: native.Verify) => void, signed: string) => {
         const verifier = c.createVerify('sha256');
         update(verifier);
         return verifier.verify(PUBLIC_PEM, native.sign('sha256', Buffer.from(signed), PEM));
       };
       return [
-        c.createSecretKey(gone).symmetricKeySize,
-        c.createSecretKey(gone.buffer).symmetricKeySize,
+        ...[gone, gone.buffer, goneView, ...outside].map((bytes) => [
+          c.createSecretKey(bytes as never).symmetricKeySize,
+          c.timingSafeEqual(bytes, new Uint8Array(0)),
+        ]),
         c.verify('sha256', gone, PUBLIC_PEM, native.sign('sha256', Buffer.alloc(0), PEM)),
-        c.timingSafeEqual(gone, new Uint8Array(0)),
         verify((verifier) => verifier.update('aé', 'buffer' as never), 'aé'),
         c.createPrivateKey(PEM).type,
+      ];
+    };
+    expect(run(crypto)).toEqual(run(native));
+  });
+
+  it.each([
+    ['returns the frames', (_error: Error, frames: NodeJS.CallSite[]) => frames],
+    [
+      'throws',
+      () => {
+        throw new Error('mine');
+      },
+    ],
+  ])(
+    'an Error.prepareStackTrace that %s keeps an OpenSSL error and the next call',
+    (_name, hook) => {
+      const run = (c: Crypto) => {
+        const { prepareStackTrace } = Error;
+        Error.prepareStackTrace = hook;
+        try {
+          return [caught(() => c.createPrivateKey('not a key')).code, c.createPrivateKey(PEM).type];
+        } finally {
+          Error.prepareStackTrace = prepareStackTrace;
+        }
+      };
+      expect(run(crypto)).toEqual(run(native));
+    },
+  );
+
+  it("a process.emitWarning that throws reaches the caller as Node's; the next call runs", async () => {
+    const { riftyProcess } = await import('../../src/builtins/process');
+    const key = Buffer.alloc(32);
+    const run = (c: Crypto, host: { emitWarning: unknown }) => {
+      const { emitWarning } = host;
+      host.emitWarning = () => {
+        throw new Error('mine');
+      };
+      try {
+        const short = () =>
+          c.createDecipheriv('aes-256-gcm', key, key).setAuthTag(Buffer.alloc(12));
+        return [caught(short).message, c.createPrivateKey(PEM).type];
+      } finally {
+        host.emitWarning = emitWarning;
+      }
+    };
+    const mine = run(crypto, riftyProcess as unknown as { emitWarning: unknown });
+    expect(mine).toEqual(['mine', 'private']);
+    expect(mine).toEqual(run(native, process));
+  });
+
+  it("a transferred buffer given to a cipher, scrypt, pbkdf2 or hkdf is Node's empty one", () => {
+    const run = (c: Crypto) => {
+      const gone = new Uint8Array(8);
+      structuredClone(gone.buffer, { transfer: [gone.buffer] });
+      const cipher = c.createCipheriv('aes-256-gcm', Buffer.alloc(32), Buffer.alloc(12));
+      cipher.setAAD(gone);
+      return [
+        cipher.update(gone, undefined, 'hex') +
+          cipher.final('hex') +
+          cipher.getAuthTag().toString('hex'),
+        c.scryptSync(gone, gone, 8, { N: 16 }).toString('hex'),
+        c.pbkdf2Sync(gone, gone, 1, 8, 'sha256').toString('hex'),
+        Buffer.from(c.hkdfSync('sha256', gone, gone, gone, 8)).toString('hex'),
+        caught(() => c.createCipheriv('aes-256-cbc', gone, gone)).message,
       ];
     };
     expect(run(crypto)).toEqual(run(native));

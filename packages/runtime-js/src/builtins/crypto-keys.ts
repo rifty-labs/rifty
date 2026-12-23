@@ -3,6 +3,7 @@
  * are what a program reads without loading it: each call or `new` does. A realm that cannot read the
  * asset has none of them (`undefined`, ADR-0623), so a library's own fallback runs there.
  */
+import { viewBytes } from '../node-crypto/bytes.ts';
 import { nodeCrypto, nodeCryptoAvailable } from '../node-crypto/load.ts';
 import { type NodeCrypto, isKeyObject, loadedNodeCrypto } from '../node-crypto/loaded.ts';
 
@@ -130,11 +131,8 @@ export const secretKeyBytes = (key: unknown): Uint8Array | undefined =>
   isKeyObject(key) ? asset().secretKeyBytes(key) : undefined;
 
 const bytesOf = (value: unknown, name: string): Uint8Array => {
-  if (ArrayBuffer.isView(value))
-    return value.byteLength === 0 // a transferred buffer too
-      ? new Uint8Array(0)
-      : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-  if (value instanceof ArrayBuffer || isShared(value)) return new Uint8Array(value as ArrayBuffer);
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || isShared(value))
+    return viewBytes(value as ArrayBuffer);
   throw Object.assign(
     new TypeError(
       `The "${name}" argument must be an instance of ArrayBuffer, Buffer, TypedArray, or DataView.`,

@@ -3,6 +3,7 @@
  * to wasm, reads and builds JS values through the handle table here. Part of the on-demand asset
  * (`asset.ts`), never of a base bundle.
  */
+import { viewBytes } from './bytes.ts';
 import type { NodeCryptoDeps } from './load.ts';
 
 type Fn = (this: unknown, ...args: unknown[]) => unknown;
@@ -68,13 +69,7 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
     const start = pointer >>> 0;
     return Buffer.from(memory().slice(start, memory().indexOf(0, start))).toString('latin1');
   };
-  /** A transferred buffer has no bytes, as in Node; a view over it cannot be made. */
-  const viewed = (value: unknown): Uint8Array => {
-    if ((value as ArrayBuffer).byteLength === 0) return NOTHING;
-    return ArrayBuffer.isView(value)
-      ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-      : new Uint8Array(value as ArrayBuffer);
-  };
+  const viewed = (value: unknown): Uint8Array => viewBytes(value as ArrayBuffer);
   /** JS called from the module: a throw waits for the outermost bound function to return. */
   const guarded = (run: () => unknown): number => {
     try {
@@ -216,8 +211,13 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
       const constructors = [Error, TypeError, RangeError, SyntaxError];
       const error = new (constructors[type] as ErrorConstructor)(at(message) as string);
       if (current !== undefined) Error.captureStackTrace?.(error, current);
-      // V8 keeps the wasm frames above `current`.
-      error.stack = error.stack?.replace(/\n.*wasm:\/\/.*/g, '');
+      try {
+        const { stack } = error;
+        // V8 keeps the wasm frames above `current`.
+        if (typeof stack === 'string') error.stack = stack.replace(/\n.*wasm:\/\/.*/g, '');
+      } catch {
+        // The read ran the program's `Error.prepareStackTrace`, and it threw: Node runs none here.
+      }
       return push(error);
     },
     throw_error(handle: number): void {
@@ -289,8 +289,10 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         rethrow();
       });
     },
-    deprecate: (message: number, code: number) =>
-      deps.emitWarning(text(message), 'DeprecationWarning', text(code)),
+    // A program's own `process.emitWarning` may throw.
+    deprecate(message: number, code: number): void {
+      guarded(() => deps.emitWarning(text(message), 'DeprecationWarning', text(code)));
+    },
     fail(what: number, file: number, line: number): never {
       throw new Error(`rifty: node:crypto assertion failed: ${text(what)} (${text(file)}:${line})`);
     },

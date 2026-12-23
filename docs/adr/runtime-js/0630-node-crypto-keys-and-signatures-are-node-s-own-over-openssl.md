@@ -85,5 +85,4 @@ ES256 about 1. A network adds its own time for 0.7 MB, once.
   So does a stack overflow inside a call, which Node survives (compat ⚠️).
 - A `KeyObject` through `structuredClone`/`postMessage` arrives as `{}` (Node: a `KeyObject`).
 - Host files of `node-crypto.wasm` are the embedder's to serve, as `quickjs.wasm` is (README).
-- Order of the rest: DH/ECDH, `publicEncrypt`,
-  hash streams and names; the isolate guest.
+- Order of the rest: DH/ECDH, `publicEncrypt`, hash streams and names; the isolate guest.
