@@ -28,7 +28,7 @@ async function repo() {
     const { exitCode, stderr } = await shell.run('git commit -m one');
     return { exitCode, stderr };
   };
-  return { shell, hook, commit };
+  return { fs, shell, hook, commit };
 }
 const warned = (hooks: string, dir: string) => ({
   exitCode: 0,
@@ -57,11 +57,29 @@ describe('git hooks', () => {
     expect(await commit()).toEqual(warned('pre-commit', '.husky/_'));
   });
 
-  it('a push names pre-push', async () => {
+  it('an amended commit names post-rewrite too; an empty core.hooksPath runs none', async () => {
     const { shell, hook, commit } = await repo();
-    hook('/repo/.git/hooks/pre-push', 0o755);
+    await commit();
+    hook('/repo/.git/hooks/post-rewrite', 0o755);
     expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
-    const pushed = await shell.run('git push nowhere main');
-    expect(pushed.stderr).toContain('skipped pre-push (.git/hooks)');
+    const amended = await shell.run('git commit --amend -m two');
+    expect(amended.stderr).toBe(warned('post-rewrite', '.git/hooks').stderr);
+    await shell.run("git config core.hooksPath ''");
+    expect((await shell.run('git commit --amend -m three')).stderr).toBe('');
+  });
+
+  // simple-git reads any stderr of a failed command as its error; git leaves it empty here.
+  it('what made no commit and sent nothing names none', async () => {
+    const { shell, hook, commit } = await repo();
+    expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
+    for (const name of ['pre-commit', 'post-commit', 'pre-push'])
+      hook(`/repo/.git/hooks/${name}`, 0o755);
+    const nothing = await shell.run('git commit -m none');
+    expect([nothing.exitCode, nothing.stderr]).toEqual([1, '']);
+    for (const line of ['git commit --no-verify -m x', 'git push nowhere main']) {
+      const { exitCode, stderr } = await shell.run(line);
+      expect(exitCode, line).toBe(128);
+      expect(stderr, line).not.toContain('hooks');
+    }
   });
 });

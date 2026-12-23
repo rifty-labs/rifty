@@ -86,3 +86,61 @@ const git = require('simple-git')();
     await closeOwner(page);
   }
 });
+
+// git refuses the loser of a race for `.git/index.lock`; no `add` that answered 0 may be missing.
+test('two processes that stage files in one repository lose none [fault: concurrent-same-key]', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'child-process-git-lock',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  const files = {
+    'add.cjs': `
+const { execFile } = require('node:child_process');
+const [, , name] = process.argv;
+const added = [];
+let refused = 0;
+const next = (i) => {
+  if (i === 12) return console.log(JSON.stringify({ added, refused }));
+  execFile('git', ['add', name + i], (error, stdout, stderr) => {
+    if (!error) added.push(name + i);
+    else if (error.code === 128 && stderr.includes("index.lock': File exists.")) refused++;
+    else throw error;
+    next(i + 1);
+  });
+};
+next(0);
+`,
+    'race.cjs': `
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const fs = require('node:fs');
+const run = promisify(execFile);
+(async () => {
+  for (const name of ['p', 'q']) for (let i = 0; i < 12; i++) fs.writeFileSync(name + i, name + i);
+  const ran = await Promise.all(['p', 'q'].map((name) => run('node', ['add.cjs', name])));
+  const results = ran.map(({ stdout }) => JSON.parse(stdout));
+  const { stdout } = await run('git', ['diff', '--cached', '--name-only']);
+  const staged = new Set(stdout.split('\\n'));
+  const added = results.flatMap((result) => result.added);
+  const answered = added.length + results[0].refused + results[1].refused;
+  const locks = fs.readdirSync('.git').filter((name) => name.endsWith('.lock'));
+  console.log(JSON.stringify({ answered, some: added.length > 0, lost: added.filter((name) => !staged.has(name)), locks }));
+})();
+`,
+  };
+  try {
+    for (const [name, text] of Object.entries(files))
+      await writeOwnerFile(page, `/scratch/race/${name}`, text);
+    expect((await execLine(page, 'cd race && git init')).exit).toBe(0);
+    const { exit, out } = await execLine(page, 'node race.cjs');
+    expect(exit, out).toBe(0);
+    expect(JSON.parse(out)).toEqual({ answered: 24, some: true, lost: [], locks: [] });
+  } finally {
+    await closeOwner(page);
+  }
+});

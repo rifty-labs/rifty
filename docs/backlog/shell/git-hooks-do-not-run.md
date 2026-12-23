@@ -10,7 +10,7 @@ code: [packages/shell/src/commands/_git-hooks.ts, packages/shell/src/commands/gi
 
 ## Context
 
-A commit or push names on stderr the executable hooks it did not run (`core.hooksPath` or
+A commit made or a push sent names on stderr the executable hooks git would have run (`core.hooksPath` or
 `.git/hooks`). Other verbs with hooks (`merge`, `checkout`, `pull`) say nothing yet. The hooks of
 husky 9 need sh features rifty refuses in a file: evidence §husky,
 [shell-script-support-surface](shell-script-support-surface.md).

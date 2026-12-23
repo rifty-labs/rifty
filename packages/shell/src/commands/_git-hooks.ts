@@ -1,6 +1,7 @@
 /**
- * Git hooks do not run here. A commit or push that git would have run one for says so: a check a
- * project relies on (husky's `pre-commit`) must not be skipped in silence.
+ * Git hooks do not run here. A commit made or a push sent says which of them git would have run: a
+ * check a project relies on (husky's `pre-commit`) must not be skipped in silence. A verb that
+ * failed names none: it got past no check, and tools read its stderr as the reason.
  */
 import type { makeGit } from '@riftydev/git';
 import { joinPath } from '@riftydev/vfs/internal';
@@ -9,8 +10,17 @@ import { commandFileSystem, isWalkErrno } from './_shared.ts';
 
 type Git = ReturnType<typeof makeGit>;
 
+const COMMIT = [
+  'post-index-change',
+  'pre-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'reference-transaction',
+  'post-commit',
+];
 const HOOKS = {
-  commit: ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'],
+  commit: COMMIT,
+  amend: [...COMMIT, 'post-rewrite'],
   push: ['pre-push'],
 } as const;
 
@@ -21,7 +31,8 @@ export async function warnSkippedHooks(
   root: string,
   ctx: CommandContext,
 ): Promise<void> {
-  const dir = (await g.getConfig('core.hooksPath')) || '.git/hooks';
+  const dir = (await g.getConfig('core.hooksPath')) ?? '.git/hooks';
+  if (dir === '') return; // git's way to run none
   const base = dir.startsWith('~/')
     ? joinPath(ctx.env.HOME ?? '/', dir.slice(2))
     : dir.startsWith('/')

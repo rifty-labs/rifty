@@ -297,6 +297,36 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     }
   });
 
+  it('a push that sent something names the pre-push hook it skipped', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const host = (...args: string[]) =>
+      execFileSync('git', args, { cwd: hostRoot, env: HOST_ENV }).toString();
+    host('init', '--bare', '-b', 'main', 'sink.git');
+    host('-C', 'sink.git', 'config', 'http.receivepack', 'true');
+    const { server, port, stdin } = await startGitServer(hostRoot);
+    try {
+      installMemoryFs();
+      const fs = syncMirror();
+      fs.mkdirSync('/repo', { recursive: true });
+      fs.writeFileSync('/repo/a.txt', new TextEncoder().encode('a\n'));
+      const shell = new Shell({ cwd: '/repo', env: ENV });
+      for (const line of ['git init', 'git add a.txt', 'git commit -m sent'])
+        expect((await shell.run(line)).exitCode, line).toBe(0);
+      await shell.run(`git remote add origin http://localhost:${port}/sink.git`);
+      fs.mkdirSync('/repo/.git/hooks', { recursive: true });
+      fs.writeFileSync('/repo/.git/hooks/pre-push', new TextEncoder().encode('#!/bin/sh\n'));
+      fs.chmodSync('/repo/.git/hooks/pre-push', 0o755);
+      const pushed = await shell.run('git push origin main');
+      expect(pushed.exitCode, pushed.stderr).toBe(0);
+      expect(pushed.stderr).toContain('git hooks do not run in rifty: skipped pre-push');
+      expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
   it('clones when git closes stdin before the bridge writes the request body', async () => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
     const work = join(hostRoot, 'work');
