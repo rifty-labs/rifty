@@ -25,7 +25,7 @@ import {
   registerPort,
   unregisterPort,
 } from '../registry.ts';
-import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts';
+import { type AddressInfo, createVirtualAddressInfo, refusePipe } from '../server-address.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { IncomingMessage } from './request.ts';
@@ -101,6 +101,7 @@ export class HttpServer extends EventEmitter {
   ): this;
   listen(options: ListenOptions, cb?: () => void): this;
   listen(portOrOptions: number | ListenOptions, ...rest: unknown[]): this {
+    refusePipe(portOrOptions);
     const requested = typeof portOrOptions === 'number' ? portOrOptions : (portOrOptions.port ?? 0);
     // Node ignores positional host/backlog here (loopback-only). The callback is
     // the LAST function argument in any overload shape — including the 4-arg

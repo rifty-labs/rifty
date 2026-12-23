@@ -45,7 +45,7 @@ import {
   registerPort,
   unregisterPort,
 } from './registry.ts';
-import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts';
+import { type AddressInfo, createVirtualAddressInfo, refusePipe } from './server-address.ts';
 
 // Shared one-shot codecs (default config, non-fatal). One-shot utf8
 // encode/decode is stateless, so a module singleton is byte-identical and
@@ -172,6 +172,7 @@ export class Server extends EventEmitter {
     hostnameOrCb?: string | (() => void),
     cb?: () => void,
   ): this {
+    refusePipe(portOrOptions);
     // Accept Node's two `Server.listen` shapes: a bare number, or an options
     // object (`listen({ port }, cb)`). Both extract a numeric port; host is
     // ignored (loopback-only).

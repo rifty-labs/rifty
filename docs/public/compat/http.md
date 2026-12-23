@@ -21,6 +21,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `server.close()` | ✅ | Unregisters port and callback fires |
 | `listen` on a bound port | ✅ | Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns |
 | `listen(0)` / `listen({ port: 0 })` ephemeral | ✅ | Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned) |
+| `listen('/path')` / `listen({ path })` (`net.Server`, `http.Server`) | ❌ | `NotImplementedError('net.Server.listen.path')`: no Unix sockets or named pipes; listen on a port |
 | `http.Server.address()` / `net.Server.address()` | ⚠️ | Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315) |
 | `server.ref()` / `server.unref()` (`net.Server`, `http.Server`) | ❌ | Absent: `typeof` is `undefined`, a call is `TypeError: server.unref is not a function` (Node: returns the server). @pnpm/wasm 12.30.1's lock registry calls `unref()` in its listen callback. `backlog/net/server-ref-unref` |
 | Missing port dispatch | ✅ | Returns 502 through registry dispatch |

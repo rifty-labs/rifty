@@ -50,6 +50,11 @@ export const httpMatrix = {
       'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned)',
     ],
     [
+      "`listen('/path')` / `listen({ path })` (`net.Server`, `http.Server`)",
+      '❌',
+      "`NotImplementedError('net.Server.listen.path')`: no Unix sockets or named pipes; listen on a port",
+    ],
+    [
       '`http.Server.address()` / `net.Server.address()`',
       '⚠️',
       'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
