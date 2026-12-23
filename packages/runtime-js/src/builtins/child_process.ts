@@ -354,8 +354,7 @@ function wrapNoCoiChild(
   );
   child.inboundIpc.on('signal', (signal) => remote.inbound.emit('signal', signal));
   if (ipc !== null) {
-    // Match the send() microtask boundary so accepted messages precede disconnect.
-    child.once('disconnect', () => queueMicrotask(() => remote.inbound.emit('disconnect-request')));
+    child.inboundIpc.on('childDisconnect', () => remote.inbound.emit('disconnect-request'));
   }
   forwardWorkerStdio(
     {
@@ -675,7 +674,12 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   ): ChildProcess {
     const call = forkArguments(modulePath, args, options);
     const execArgv = forkExecArgv(call.options.execArgv);
-    return spawn('node', call.args, { ...call.options, __fork: true, __execArgv: execArgv });
+    return spawn('node', call.args, {
+      ...call.options,
+      shell: false,
+      __fork: true,
+      __execArgv: execArgv,
+    });
   }
 
   const builtin = {

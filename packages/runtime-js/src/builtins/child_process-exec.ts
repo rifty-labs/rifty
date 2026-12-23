@@ -365,6 +365,14 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     a.inboundIpc.on('childMessage', onChildMessage);
     a.inboundIpc.on('signal', onSignal);
+    const disconnected = (): void => {
+      if (!childProcess.connected) return;
+      childProcess.connected = false;
+      childProcess.channel = null;
+      deferStdio(() => childProcess.emit('disconnect'));
+      lifecycleWake();
+    };
+    a.inboundIpc.on('childDisconnect', disconnected);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -374,6 +382,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
         a.inboundIpc.off('signal', onSignal);
+        a.inboundIpc.off('childDisconnect', disconnected);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
@@ -481,9 +490,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         );
       childProcess.disconnect = () => {
         if (!childProcess.connected) return;
-        childProcess.connected = false;
-        childProcess.channel = null;
-        lifecycleWake();
+        // Behind the messages `send` accepted.
+        queueMicrotask(() => a.ownHandle.emit('disconnect'));
+        disconnected();
       };
     }
     defineNodeProcessIdentity(childProcess);

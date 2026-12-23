@@ -29,9 +29,10 @@ const run = (name, ...args) => new Promise((resolve) => {
   await run('number', 'argv.cjs', 5);
   await run('options string', 'argv.cjs', [], 'x');
   await run('options array', 'argv.cjs', [], []);
+  await run('shell', 'argv.cjs', { ...options, shell: true });
   await run('no path', 5);
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 5,
+  expectedPhysicalWorkers: 6,
 } satisfies ParityCase;

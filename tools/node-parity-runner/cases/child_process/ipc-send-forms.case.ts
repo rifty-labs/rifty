@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
 export default {
   setup: {
     files: {
-      'project/child.cjs': `
+      'project/sender.cjs': `
 const log = [];
 const step = (name, run) => {
   try { log.push(name + ' ' + run()); } catch (e) { log.push(name + ' ' + e.name + ' ' + e.code + ' ' + e.message); }
@@ -52,7 +52,7 @@ const run = (file, drive) => new Promise((resolve) => {
   child.on('close', (code) => { console.log(file, code, JSON.stringify(got)); process.stdout.write(out); resolve(child); });
 });
 (async () => {
-  await run('child.cjs');
+  await run('sender.cjs');
   const child = await run('quiet.cjs', (c) => {
     const cb = (name) => (...args) => console.log('parent', name, args);
     console.log(c.send('1', cb('callback')), c.send('2', undefined, cb('no handle')), c.send('3', undefined, {}, cb('options')));

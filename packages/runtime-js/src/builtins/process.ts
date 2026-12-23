@@ -24,6 +24,7 @@ import {
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import { beginNodeEvalExplicitExit } from '../internal/event-loop-keepalive.ts';
 import { type NodeIpcChannel, childIpcChannel, sendNodeIpc } from '../internal/node-ipc-channel.ts';
+import { NodeIpcInbox } from '../internal/node-ipc-inbox.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
@@ -397,9 +398,7 @@ export class NodeProcess extends EventEmitter {
   #workerThread = false;
   #latestTtyControlSize: { readonly cols: number; readonly rows: number } | null = null;
   #descendantAuthority: NodeProcessDescendantAuthority | null = null;
-  // Frames received before any `'message'` listener attaches (ADR-0045) — flushed
-  // in order on the first listener; mirrors makeStdinReader's pending buffer.
-  readonly #ipcBacklog: unknown[] = [];
+  #ipcInbox: NodeIpcInbox | null = null;
 
   constructor(spec?: KernelProcessSpec) {
     super();
@@ -540,6 +539,8 @@ export class NodeProcess extends EventEmitter {
 
   #wireIpc(port: MessagePort): void {
     this.#ipcPort = port;
+    const inbox = new NodeIpcInbox(this, () => this.#disconnectIpc());
+    this.#ipcInbox = inbox;
     // Browsers auto-start a port only with `addEventListener('message')`; using
     // `onmessage = …` requires an explicit `start()` (called below).
     port.onmessage = (ev: MessageEvent): void => {
@@ -552,15 +553,11 @@ export class NodeProcess extends EventEmitter {
           serialization === null
             ? frame.payload
             : decodeNodeIpcMessage(frame.payload, serialization);
-        if (this.listenerCount('message') === 0) {
-          this.#ipcBacklog.push(payload);
-        } else {
-          this.emit('message', payload);
-        }
+        inbox.message(payload);
       } else if (frame.kind === 'ipc:tty-resize') {
         this.#resizeTty(frame.cols, frame.rows);
       } else if (frame.kind === 'ipc:disconnect') {
-        this.#disconnectIpc();
+        inbox.peerDisconnected();
       } else if (frame.kind === 'control:signal') {
         this.#receiveSignal(frame.signal);
       } else if (frame.kind === 'control:kill-tree') {
@@ -570,23 +567,6 @@ export class NodeProcess extends EventEmitter {
       }
     };
     port.start();
-
-    // Flush frames buffered before the first listener. `newListener` fires BEFORE
-    // the listener is added; defer to a MACROTASK (not a microtask) so the flush
-    // lands AFTER the entry module finishes evaluating — Node delivers IPC on the
-    // event loop, never mid-eval. A microtask delivered the buffered
-    // `{__emnapi__:load}` frame in the gap between Rolldown's `wasi-worker.mjs`
-    // attaching `parentPort.on('message')` (top) and setting `globalThis.onmessage`
-    // (last line), crashing with "globalThis.onmessage is not a function".
-    // TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution): setTimeout(0)
-    // is robust only while the entry body fits one macrotask; the Node-correct
-    // release is a kernel post-entry hook firing after the entry module resolves.
-    this.on('newListener', (event) => {
-      if (event !== 'message' || this.#ipcBacklog.length === 0) return;
-      setTimeout(() => {
-        for (const payload of this.#ipcBacklog.splice(0)) this.emit('message', payload);
-      }, 0);
-    });
 
     this.send = (...args: unknown[]): boolean =>
       sendNodeIpc(
@@ -812,12 +792,12 @@ export class NodeProcess extends EventEmitter {
   #disconnectIpc(): void {
     if (this.#ipcDisconnected) return;
     this.#ipcDisconnected = true;
-    this.#ipcBacklog.length = 0;
+    this.#ipcInbox?.clear();
     WorkerReference.dispose(this.#ipcReference);
     if (this.#publicIpc) {
       this.connected = false;
       this.channel = null;
-      this.emit('disconnect');
+      enqueueTick(() => this.emit('disconnect'), [], this);
     }
   }
 

@@ -34,6 +34,7 @@ import {
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
+import { enqueueTick } from './process.ts';
 
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
@@ -266,7 +267,7 @@ export class ChildProcess extends EventEmitter {
               );
               return true;
             },
-            tick: (run) => deferTick(() => queued(run)),
+            tick: (run) => enqueueTick(() => queued(run), []),
             emitError: (error) => this.emitToOwner('error', error),
           },
           args,
@@ -275,6 +276,8 @@ export class ChildProcess extends EventEmitter {
         if (!this.connected) return;
         this.#ipcClosedByParent = true;
         if (handle.kind === 'worker') handle.disconnect();
+        // Behind the messages `send` accepted.
+        else queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
         this.finishIpc(true);
       };
       handle.on('message', (message) => {

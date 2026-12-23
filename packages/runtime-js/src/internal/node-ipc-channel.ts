@@ -26,7 +26,6 @@ class Control extends EventEmitter {
   unrefCounted(): void {
     if (--this.#refs !== 0 || this.#refExplicitlySet) return;
     this.#hold.unref();
-    this.emit('unref');
   }
 
   ref(): void {
@@ -84,10 +83,8 @@ export function sendNodeIpc(end: IpcEnd, args: readonly unknown[]): boolean {
   if (typeof handle === 'function') {
     callback = handle;
     handle = undefined;
-    options = undefined;
   } else if (typeof options === 'function') {
     callback = options;
-    options = undefined;
   } else if (
     options !== undefined &&
     (options === null || typeof options !== 'object' || Array.isArray(options))

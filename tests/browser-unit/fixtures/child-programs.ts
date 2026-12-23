@@ -1,5 +1,6 @@
 import forkOverloads from '../../../tools/node-parity-runner/cases/child_process/fork-overloads.case.ts';
 import channelRef from '../../../tools/node-parity-runner/cases/child_process/ipc-channel-ref.case.ts';
+import disconnect from '../../../tools/node-parity-runner/cases/child_process/ipc-disconnect.case.ts';
 import sendForms from '../../../tools/node-parity-runner/cases/child_process/ipc-send-forms.case.ts';
 import autoSelectFamily from '../../../tools/node-parity-runner/cases/net/auto-select-family-default.case.ts';
 import tlsClasses from '../../../tools/node-parity-runner/cases/net/tls-classes-at-load.case.ts';
@@ -9,6 +10,7 @@ import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts'
 const CASES: Record<string, ParityCase> = {
   'send-forms.cjs': sendForms,
   'channel-ref.cjs': channelRef,
+  'ipc-disconnect.cjs': disconnect,
   'fork-overloads.cjs': forkOverloads,
   'builtin-module.cjs': builtinModule,
   'auto-select-family.cjs': autoSelectFamily,

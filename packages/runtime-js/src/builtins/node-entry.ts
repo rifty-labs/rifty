@@ -21,6 +21,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive.ts';
+import { settleNodeProcessEntry } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
@@ -378,6 +379,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     if (outcome.kind === 'handled') return;
     if (outcome.kind === 'exited') throw outcome.signal;
     throw terminateFatalToParent(printed) ?? printed;
+  } finally {
+    settleNodeProcessEntry(process);
   }
 }
 
