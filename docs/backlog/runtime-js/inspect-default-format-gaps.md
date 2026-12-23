@@ -70,6 +70,9 @@ With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the
 `{ code: 'ENOENT' }`, rifty prints the stack alone. Reached by readline's `Tab completion error: …`
 (a completer that fails), as by `console.log(err)`.
 
+2026-12-23 (parity `process/constructor`): past the depth limit an instance prints its class in Node,
+`util.inspect(process, { depth: -1 })` → `[process]`; rifty `[Object]`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

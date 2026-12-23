@@ -18,10 +18,28 @@ export function defineNodeProcessIdentity(process: { platform: string; arch: str
     enumerable: false,
     configurable: false,
   });
+  defineNodeProcessRelease(process);
+}
+
+/**
+ * The guest's `process.constructor`: Node's is a plain function (called without `new` by jest-util on
+ * its copy of `process`), makes a bare object and inherits no `EventEmitter` statics.
+ */
+export function defineNodeProcessConstructor(prototype: object): void {
+  // Node's native function returns its receiver, the global one when called bare.
+  const constructor = function (this: unknown): unknown {
+    return this ?? globalThis;
+  };
+  Object.defineProperties(constructor, {
+    // Read by a MaxListeners warning (`[process]`) and by inspect (`process {`).
+    name: { value: 'process' },
+    prototype: { value: prototype },
+  });
+  Object.defineProperty(prototype, 'constructor', { value: constructor });
 }
 
 /** A fresh Node `release` with Node's outer descriptor (ADR-0345). */
-export function defineNodeProcessRelease(process: object): void {
+function defineNodeProcessRelease(process: object): void {
   Object.defineProperty(process, 'release', {
     value: createNodeProcessRelease(),
     writable: false,

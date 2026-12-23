@@ -1,0 +1,1 @@
+- `process.constructor` is a plain function, as in Node: calling it without `new` works (jest builds each test file's `process` that way), and it no longer carries `EventEmitter` statics.

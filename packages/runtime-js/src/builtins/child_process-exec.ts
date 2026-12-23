@@ -53,7 +53,7 @@ import {
   dispatchUncaughtException,
   terminateFatal,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineNodeProcessIdentity } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
 import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
@@ -491,7 +491,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       };
     }
     defineNodeProcessIdentity(childProcess);
-    defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
     const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
       processStreams(childProcess, invokeGuest),
