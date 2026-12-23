@@ -18,7 +18,7 @@ import {
   literalNode,
   parsePattern,
 } from './_posix-regex.ts';
-import { type LineMatcher, lineMatcher, requiredTexts } from './_regex-match.ts';
+import { type LineMatcher, anyOf, lineMatcher, requiredTexts } from './_regex-match.ts';
 import { commandFileSystem, readAllStdin, readPath, resolve, strerror } from './_shared.ts';
 import { walk } from './_walk.ts';
 
@@ -120,6 +120,7 @@ interface Opts {
 class GrepError extends Error {}
 
 const WHOLE = { w: 'word', x: 'line' } as const;
+const USAGE_ERROR = `${USAGE}\n${tryHelp('grep')}`;
 const NUMBER = /^[ \t\n\v\f\r]*[+-]?\d+$/;
 
 function parse(args: readonly string[], readPatterns: (file: string) => string): Opts {
@@ -263,6 +264,8 @@ function parse(args: readonly string[], readPatterns: (file: string) => string):
         break;
       case '--line-buffered':
         break;
+      case 'u':
+        throw new GrepError(USAGE_ERROR);
       default:
         throw new NotImplementedError(`shell.grep.${name.startsWith('-') ? name : `-${name}`}`);
     }
@@ -276,7 +279,7 @@ function parse(args: readonly string[], readPatterns: (file: string) => string):
   opts.summary = listing ?? (count ? 'count' : 'none');
   if (opts.patterns === null) {
     const first = opts.operands.shift();
-    if (first === undefined) throw new GrepError(`${USAGE}\n${tryHelp('grep')}`);
+    if (first === undefined) throw new GrepError(USAGE_ERROR);
     opts.patterns = first.split('\n');
   }
   return opts;
@@ -294,7 +297,7 @@ function compile(opts: Opts, color: boolean, warn: (text: string) => void): Rege
     }
   }
   if (opts.syntax === 'F') {
-    return { kind: 'alt', items: patterns.map((text) => literalNode(text, opts.ignoreCase)) };
+    return anyOf(patterns.map((text) => literalNode(text, opts.ignoreCase)));
   }
   const parsed: ParsedPattern[] = [];
   const errors: string[] = [];
@@ -316,7 +319,7 @@ function compile(opts: Opts, color: boolean, warn: (text: string) => void): Rege
       throw new NotImplementedError(`shell.grep.${unsure}`, 'GNU grep contradicts itself');
   }
   for (const text of parsed.flatMap(({ warnings }) => warnings)) warn(text);
-  return { kind: 'alt', items: parsed.map(({ node }) => node) };
+  return anyOf(parsed.map(({ node }) => node));
 }
 
 /** gnulib `excluded_file_name`: the last rule that matches decides; none does: the first one's opposite. */
@@ -412,6 +415,7 @@ class Report {
       return true;
     };
     const trail = (end: number): void => {
+      if (pending > 0) next ??= 0;
       while (pending > 0 && (next ?? 0) < end && print(next ?? 0, false)) pending--;
     };
     let last = -1;
@@ -484,41 +488,49 @@ export const grep: ShellCommand = async (args, ctx) => {
   let stdinRead = false; // a second `-` is at its end
   const say = (text: string): void => ctx.stderr.write(`${text}\n`);
   let opts: Opts;
-  let node: RegexNode;
-  let color: boolean;
+  let report: Report;
   try {
     opts = parse(args, (file) => {
       if (file === '-') throw new NotImplementedError('shell.grep.-f', 'patterns from stdin');
       try {
-        return looseText(fs.readFileBytesSync(readPath(ctx.cwd, file)));
+        const text = decodeText(fs.readFileBytesSync(readPath(ctx.cwd, file)));
+        if (!hasStrayByte(text)) return text;
+        throw new NotImplementedError('shell.grep.-f', `${file} is not UTF-8`);
       } catch (e) {
         if (!(e instanceof VfsError)) throw e;
         throw new GrepError(`grep: ${file}: ${strerror(e)}`);
       }
     });
     // Nothing can be selected: GNU grep looks at neither the pattern nor the files.
-    const never = opts.max === 0 || (opts.invert && !opts.whole && opts.patterns!.join('') === '');
-    if (never && opts.patterns!.length > 0 && opts.summary !== 'not-matching') return 1;
+    const patterns = opts.patterns!;
+    const never =
+      opts.max === 0 ||
+      (patterns.length === 0
+        ? !opts.invert
+        : opts.invert && !opts.whole && patterns.every((text) => text === ''));
+    if (never && opts.summary !== 'not-matching') return 1;
     const { TERM, GREP_COLORS, GREP_COLOR } = ctx.env;
-    color =
+    const color =
       opts.color === 'always' ||
       (opts.color === 'auto' && ctx.isTTY === true && TERM !== undefined && TERM !== 'dumb');
     if (color && (GREP_COLORS || GREP_COLOR)) {
       throw new NotImplementedError('shell.grep.GREP_COLORS', 'only the default colours');
     }
-    node = compile(opts, color, (text) => say(`grep: ${text}`));
+    const warnings: string[] = [];
+    let node = compile(opts, color, (text) => warnings.push(`grep: ${text}`));
     if (opts.whole === 'line') {
       const [start, end] = (['line-start', 'line-end'] as const).map(
         (what): RegexNode => ({ kind: 'assert', what }),
       );
       node = { kind: 'cat', items: [start!, node, end!] };
     }
+    report = new Report(opts, node, color, ctx);
+    warnings.forEach(say);
   } catch (error) {
     if (!(error instanceof GrepError)) throw error;
     say(error.message);
     return 2;
   }
-  const report = new Report(opts, node, color, ctx);
   let failed = false;
   const fail = (name: string, e: unknown): void => {
     if (!(e instanceof VfsError)) throw e;

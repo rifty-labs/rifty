@@ -17,8 +17,16 @@ export type Assertion =
   | 'no-word-edge';
 
 export type RegexNode =
-  /** `text`: the one character it is, when the test is an exact compare. */
-  | { readonly kind: 'char'; readonly test: CharTest; readonly text?: string }
+  /**
+   * `text`: the one character it is, when the test is an exact compare. `key`: characters of one
+   * key have the same test.
+   */
+  | {
+      readonly kind: 'char';
+      readonly test: CharTest;
+      readonly text?: string;
+      readonly key?: string;
+    }
   | { readonly kind: 'assert'; readonly what: Assertion }
   | { readonly kind: 'cat'; readonly items: readonly RegexNode[] }
   | { readonly kind: 'alt'; readonly items: readonly RegexNode[] }
@@ -76,10 +84,10 @@ function upper(c: number): number {
 function charNode(char: string, ignoreCase: boolean): RegexNode {
   const code = char.codePointAt(0)!;
   if (!ignoreCase || (char.toUpperCase() === char && char.toLowerCase() === char)) {
-    return { kind: 'char', test: (c) => c === code, text: char };
+    return { kind: 'char', test: (c) => c === code, text: char, key: char };
   }
   const wanted = upper(code);
-  return { kind: 'char', test: (c) => upper(c) === wanted };
+  return { kind: 'char', test: (c) => upper(c) === wanted, key: `i${wanted}` };
 }
 
 /** `-F`: the characters themselves. */
@@ -93,7 +101,7 @@ export interface ParsedPattern {
   readonly warnings: readonly string[];
   /** Why GNU's match in a line may differ from what it selects the line by; `null`: it does not. */
   readonly unsure: string | null;
-  /** Has a bracket, class or word assertion: GNU selects lines by the match then. */
+  /** Has a letter range, a class or a word assertion: GNU selects lines by the match then. */
   readonly classes: boolean;
   /** `-E` with a `)` that closes nothing: GNU's `-w` and `-x` wrap it wrongly. */
   readonly strayParenthesis: boolean;
@@ -155,7 +163,10 @@ export function parsePattern(
     const unmatched = () => new PatternError('Unmatched [, [^, [:, [., or [=');
     const start = at;
     const negate = text[at] === '^';
-    if (negate) at++;
+    if (negate) {
+      at++;
+      classes = true;
+    }
     if (at >= text.length) throw new PatternError('Invalid regular expression');
     const tests: CharTest[] = [];
     const cased = ignoreCase ? upper : (c: number): number => c;
@@ -174,6 +185,7 @@ export function parsePattern(
       const named = special();
       if (named === null) return text[at++]!.codePointAt(0)!;
       if (named.type === ':') {
+        if (named.name !== 'digit') classes = true;
         const either = ignoreCase && /^(?:upper|lower)$/.test(named.name);
         const test = charClass(either ? 'alpha' : named.name);
         if (test === undefined) throw new PatternError('Invalid character class name');
@@ -196,6 +208,7 @@ export function parsePattern(
         if (typeof low !== 'number' || typeof high !== 'number') {
           throw new PatternError('Invalid range end');
         }
+        if (!digit(low) || !digit(high)) classes = true;
         // Under `-i` both ends are taken in upper case: `[Z-a]` is `[Z-A]`.
         const [from, to] = [cased(low), cased(high)];
         if (from > to) throw new PatternError('Invalid range end');
@@ -250,7 +263,9 @@ export function parsePattern(
         const from = at;
         skip(op);
         const last = items.at(-1);
-        if (last?.kind === 'assert' && (extended || last.what !== 'line-start')) {
+        const anchored = last?.kind === 'assert' && (extended || last.what !== 'line-start');
+        // `^{` is no interval: read below.
+        if (anchored && !(op === '{' && last.what === 'line-start')) {
           throw new NotImplementedError('shell.grep.repeated-anchor', `'${source}'`);
         }
         if (atStart && !extended) {
@@ -264,7 +279,7 @@ export function parsePattern(
           at = from + 1;
           if (atStart) {
             unsure = 'leading-brace';
-            if ('*+?{'.includes(operator() ?? ' ')) {
+            if ('*+?)'.includes(operator() ?? ' ')) {
               throw new NotImplementedError('shell.grep.leading-brace', source);
             }
           }
@@ -320,7 +335,7 @@ export function parsePattern(
             : c === '.'
               ? { kind: 'char', test: () => true }
               : charNode(c, ignoreCase);
-      if (c === '[' || (c === '\\' && 'wWsS<>bB'.includes(text[at - 1]!))) classes = true;
+      if (c === '\\' && 'wWsS<>bB'.includes(text[at - 1]!)) classes = true;
       if (extended && c === ')') strayParenthesis = true;
       items.push(item);
       if (item.kind !== 'assert') atStart = false;

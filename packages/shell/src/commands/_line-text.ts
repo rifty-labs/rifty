@@ -4,7 +4,7 @@
  */
 
 const loose = new TextDecoder('utf-8', { ignoreBOM: true });
-const encoder = new TextEncoder();
+export const encoder = new TextEncoder();
 const STRAY = /[\udc80-\udcff]/u;
 
 export const hasStrayByte = (text: string): boolean => STRAY.test(text);

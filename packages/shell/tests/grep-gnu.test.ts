@@ -53,8 +53,12 @@ describe('grep against the recorded GNU rows', () => {
     it(JSON.stringify(args), async () => {
       const got = await run(args);
       const inTree = args.some((word) => /^-[a-zA-Z]*[rR]/.test(word));
-      const printed = inTree ? got.stdout.split('\n').sort().join('\n') : got.stdout;
-      expect({ ...got, stdout: printed }).toEqual({ outcome: status, stdout, stderr });
+      const sorted = (text: string) => (inTree ? text.split('\n').sort().join('\n') : text);
+      expect([got.outcome, sorted(got.stdout), sorted(got.stderr)]).toEqual([
+        status,
+        stdout,
+        stderr,
+      ]);
     });
   }
 });
@@ -87,6 +91,10 @@ describe('what grep leaves out is refused by name before any output', () => {
     [['a\\>*', 'r'], 'shell.grep.repeated-anchor'],
     [['-E', '{2}a', 'r'], 'shell.grep.leading-interval'],
     [['-oE', '{a', 'r'], 'shell.grep.leading-brace'],
+    [['-E', '^{[a-z]', 'r'], 'shell.grep.leading-brace'],
+    [['-E', '(x|{)', 'r'], 'shell.grep.leading-brace'],
+    [['-iE', '\\d\\b', 'r'], 'shell.grep.escaped-letter'],
+    [['-f', 'bad', 'r'], 'shell.grep.-f'],
     [['-E', '(*)', 'r'], 'shell.grep.leading-operator'],
     [['-xE', 'a)', 'r'], 'shell.grep.stray-parenthesis'],
     [['-oi', '\\d', 'r'], 'shell.grep.escaped-letter'],
@@ -112,6 +120,23 @@ describe('what grep leaves out is refused by name before any output', () => {
 it('a range of characters outside ASCII works, where grep in C.UTF-8 has none', async () => {
   const { outcome, stdout } = await run(['-o', '[à-ü]', 'r']);
   expect({ outcome, stdout }).toEqual({ outcome: 0, stdout: 'Ã©\nÃ©\n' });
+});
+
+it('a list of 20000 lines is searched for, and its warnings come before no refusal', async () => {
+  const fs = tree();
+  const list = Array.from({ length: 20_000 }, (_, i) => `src/some-directory/file${i}.ts\n`);
+  fs.writeFileSync('/t/list', latin1(list.join('')));
+  fs.writeFileSync('/t/names', latin1(`${list[7]}zz\n${list[19_999]}`));
+  for (const options of ['-Fxf', '-f', '-Fif']) {
+    const { outcome, stdout } = await run([options, 'list', 'names'], { fileSystem: fs });
+    expect([outcome, stdout]).toEqual([0, list[7]! + list[19_999]!]);
+  }
+  expect(await run(['-vFxf', 'list', 'names'], { fileSystem: fs })).toMatchObject({
+    stdout: 'zz\n',
+  });
+  const refused = await run(['-E', '-e', '*a', '-e', '((a{999}){999}){9}', 'r']);
+  expect(refused.outcome).toMatchObject({ feature: 'shell.grep.pattern-size' });
+  expect(refused.stderr).toBe('');
 });
 
 it('a line of a million matches prints', async () => {

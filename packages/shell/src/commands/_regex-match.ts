@@ -5,8 +5,47 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { encodeText } from './_line-text.ts';
+import { encodeText, encoder } from './_line-text.ts';
 import { type Assertion, type CharTest, type RegexNode, isWord } from './_posix-regex.ts';
+
+/**
+ * `alt`, but branches that begin with the same characters share them: a list of thousands of names
+ * (`grep -f`) goes on from a character with the few steps it leads to.
+ */
+export function anyOf(branches: readonly RegexNode[]): RegexNode {
+  type Rest = readonly RegexNode[];
+  const keyAt = (rest: Rest, at: number): string | undefined => {
+    const node = rest[at];
+    return node?.kind === 'char' ? node.key : undefined;
+  };
+  const join = (rests: readonly Rest[]): RegexNode => {
+    const items: RegexNode[] = [];
+    const byKey = new Map<string, Rest[]>();
+    for (const rest of rests) {
+      const key = keyAt(rest, 0);
+      const same = key === undefined ? undefined : byKey.get(key);
+      if (same !== undefined) same.push(rest);
+      else if (key !== undefined) byKey.set(key, [rest]);
+      else items.push({ kind: 'cat', items: rest });
+    }
+    for (const same of byKey.values()) {
+      const first = same[0]!;
+      if (same.length === 1) {
+        items.push({ kind: 'cat', items: first });
+        continue;
+      }
+      let shared = 1;
+      for (let key = keyAt(first, 1); key !== undefined; key = keyAt(first, shared)) {
+        if (same.some((rest) => keyAt(rest, shared) !== key)) break;
+        shared++;
+      }
+      const rest = join(same.map((each) => each.slice(shared)));
+      items.push({ kind: 'cat', items: [...first.slice(0, shared), rest] });
+    }
+    return items.length === 1 ? items[0]! : { kind: 'alt', items };
+  };
+  return join(branches.map((node) => (node.kind === 'cat' ? node.items : [node])));
+}
 
 type Step =
   | { readonly kind: 'char'; readonly test: CharTest }
@@ -18,15 +57,17 @@ type Step =
 /** What stands next to a position. */
 type Side = 'edge' | 'word' | 'other';
 
-/** Above it a pattern (`(a{1000}){1000}`) is refused: grep itself does not come back from it. */
+/** Steps under a repeat. Above it a pattern (`(a{1000}){1000}`) is refused: grep itself does not come back. */
 const MAX_STEPS = 100_000;
 /** The automaton starts over past this many states. */
 const MAX_STATES = 4_000;
 
 function compile(root: RegexNode): readonly Step[] {
   const steps: Step[] = [];
+  let repeats = 0;
+  let repeated = 0;
   const add = (step: Step): number => {
-    if (steps.length >= MAX_STEPS) {
+    if (repeats > 0 && ++repeated > MAX_STEPS) {
       throw new NotImplementedError('shell.grep.pattern-size', 'the pattern repeats too much');
     }
     return steps.push(step) - 1;
@@ -46,6 +87,7 @@ function compile(root: RegexNode): readonly Step[] {
       });
       for (const end of ends) end.to = [steps.length];
     } else {
+      repeats++;
       for (let i = 0; i < node.min; i++) emit(node.item);
       if (node.max === Number.POSITIVE_INFINITY) {
         const loop = { kind: 'fork' as const, to: [] as number[] };
@@ -64,6 +106,7 @@ function compile(root: RegexNode): readonly Step[] {
         }
         for (const skip of skips) skip.to.push(steps.length);
       }
+      repeats--;
     }
   };
   emit(root);
@@ -97,7 +140,8 @@ interface State {
 }
 
 const isStray = (c: number): boolean => c >= 0xd800 && c <= 0xdfff;
-const sideOf = (c: number): Side => (!isStray(c) && isWord(c) ? 'word' : 'other');
+/** For `\b` and its like glibc takes a stray byte for a word's; for `-w` it is none. */
+const sideOf = (c: number): Side => (isStray(c) || isWord(c) ? 'word' : 'other');
 
 /** The automaton of `steps`; `everywhere`: a match may begin at any position. */
 class Automaton {
@@ -217,19 +261,28 @@ export function lineMatcher(node: RegexNode, words = false): LineMatcher {
       i += c > 0xffff ? 2 : 1;
     }
   };
-  const width = (text: string): number => encodeText(text).length;
+  const width = (text: string): number => {
+    const bytes = encodeText(text);
+    return typeof bytes === 'string' ? encoder.encode(bytes).length : bytes.length;
+  };
+  /** A word character begins, or ends, at `at`. */
+  const wordAt = (line: string, at: number): boolean =>
+    sideAt(line, at) === 'word' && !isStray(line.codePointAt(at)!);
+  const wordBefore = (line: string, at: number): boolean =>
+    at > 0 && wordAt(line, at - widthBefore(line, at));
   /**
    * `-w` at `start`: the longest match, else the next shorter that is not empty. A second match in
    * a line GNU grep shortens by the bytes before `from` too, so it misses some; so does this.
    */
   const longestWord = (line: string, start: number, from: number): number => {
-    if (sideBefore(line, start) === 'word') return -1;
+    if (wordBefore(line, start)) return -1;
     let end = longest(line, start, line.length);
-    while (end !== -1 && sideAt(line, end) === 'word') {
-      if (end === start) return -1;
+    while (end !== -1 && wordAt(line, end)) {
       let limit = end - widthBefore(line, end);
-      const cut = width(line.slice(0, from));
-      const room = width(line.slice(start, end)) - 1 - cut;
+      const whole = width(line.slice(start, end));
+      // A character is a byte or more: past that no width is needed to know there is no room.
+      if (from >= whole) return -1;
+      const room = whole - 1 - width(line.slice(0, from));
       while (limit > start && width(line.slice(start, limit)) > room) {
         limit -= widthBefore(line, limit);
       }

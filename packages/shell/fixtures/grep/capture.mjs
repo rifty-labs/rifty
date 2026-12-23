@@ -1,6 +1,6 @@
 // Records GNU grep over the generated argument lists: exit status, stdout and stderr (latin1: one
-// char a byte). stdin is the file `r`. Under `-r` stdout is its sorted lines: grep prints in
-// directory order. On Linux: `node capture.mjs > linux.json`, then `biome format`; the version is in the file.
+// char a byte). stdin is the file `r`. Under `-r` they are their sorted lines: grep prints
+// in directory order. On Linux: `node capture.mjs > linux.json`, then `biome format`; the version is in the file.
 import { spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,10 @@ const files = {
   crlf: 'foo\r\nbar\r\n',
   e: '',
   pats: 'foo\nTODO\n',
+  json: '{"level":"error"}\n {"a":1}\n<p>{{ x }}</p>\n{{x}}\n{}\n',
+  // Latin-1: a word, then a byte that is not UTF-8.
+  caf: 'caf\xe9\ncaf\ncaf \xe9\nx\ny\n\xe9caf\ncaf\n',
+  words: utf8('é ab-1x ab\n'),
   'd/a.ts': 'import { foo } from "./b";\nexport const bar = foo(1, 2);\n// TODO: foo\n',
   'd/b.test.ts': 'foo\n',
   'd/sub/c.js': 'function foo() {\n  return "bar";\n}\n',
@@ -115,6 +119,25 @@ const rows = [
   ['-e', '', '-e', 'x', 'm'],
   ['foo\ntwo', 'm'],
   ['foo', ''],
+  ['-u', 'foo', 'm'],
+  // No pattern at all: the files are not looked at.
+  ...words('-c|-L|-v|-x|-q').map((o) => [...o, '-f', 'e', 'm']),
+  ['-c', '-f', 'e', 'nope'],
+  // A `{` that begins no interval.
+  ...['^{', '^{"level":"error"', '{{', '^{{', '{{x}}', 'x|^{', '^ *{', '^{}', '^{,'].map((p) => [
+    '-nE',
+    p,
+    'json',
+  ]),
+  // `\d` is `d` in either case, next to digits too.
+  ...['[0-9]\\d', '[59]\\d', '\\d', '[[:digit:]]\\t'].map((p) => ['-ciE', p, 'r', 'm']),
+  // A byte that is not UTF-8 stands in a word for `\b`, not for `-w`.
+  ...['\\bcaf\\b', 'caf\\b', '\\<caf', '\\Bcaf', 'caf\\>'].flatMap((p) => [
+    ['-c', p, 'caf'],
+    ['-o', p, 'caf'],
+  ]),
+  ...words('-w|-ow|-A1|-B1|-C1|-nC1|-A0|-oA1|-vA1|-vB1|-C2').map((o) => [...o, 'caf', 'caf']),
+  ['-owE', '\\w+(-[0-9]+)?', 'words'],
   // Trees.
   ...words(
     '-r foo|-r foo .|-r foo d|-r foo d/|-r foo ./d|-rn foo d|-R foo d|-rl foo d|-rL foo d|-rc foo d',
@@ -184,10 +207,12 @@ try {
     const r = run(args, stdin);
     closeSync(stdin);
     const tree = args.some((word) => /^-[a-zA-Z]*[rR]/.test(word));
-    const stdout = tree ? r.stdout.split('\n').sort().join('\n') : r.stdout;
+    const sorted = (text) => (tree ? text.split('\n').sort().join('\n') : text);
     // C.UTF-8 quotes a name ‘so’; the message itself is what is compared.
-    const stderr = r.stderr.replaceAll(/\xe2\x80[\x98\x99]/g, "'").replaceAll(GREP, 'grep');
-    return `    ${JSON.stringify([args, r.status, stdout, stderr])}`;
+    const stderr = sorted(r.stderr)
+      .replaceAll(/\xe2\x80[\x98\x99]/g, "'")
+      .replaceAll(GREP, 'grep');
+    return `    ${JSON.stringify([args, r.status, sorted(r.stdout), stderr])}`;
   });
   process.stdout.write(
     `{\n  "recorded": ${JSON.stringify(recorded)},\n  "files": ${JSON.stringify(files)},\n` +
