@@ -1,1 +1,0 @@
-- A line typed in a terminal tab is the one run whose stdin is the terminal (`runLine(..., { stdinIsTTY: true })`); agent lines and the project's own run read a pipe, and Ctrl+C in a tab busy with an agent line still stops it.

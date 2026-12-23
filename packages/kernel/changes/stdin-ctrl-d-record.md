@@ -1,1 +1,0 @@
-- A terminal's cooked `^D` answers one read of a child's stdin with EOF; the next read asks the terminal again (Node: `0`, then the next line), where it ended the input for good.

@@ -1,1 +1,0 @@
-- Keep the last valid Git snapshot and report degraded source control when history fails validation. Refresh rejects until the history is readable again. Applied commits still return their IDs and completed archive imports invalidate open documents.

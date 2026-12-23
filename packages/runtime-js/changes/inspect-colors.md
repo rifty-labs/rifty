@@ -1,1 +1,0 @@
-- `util.inspect(error, { colors: true })` converts the cwd for `file:` frames with `node:url`'s own `pathToFileURL`, installed before guest code: a guest's replaced `url.pathToFileURL` export no longer reaches it (as Node).

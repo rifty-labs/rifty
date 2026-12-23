@@ -1,1 +1,0 @@
-- `sandbox.toolchain.startBin` rejects as soon as the bin ends without listening, with `SandboxResidentExitError` (`exitCode`, `stdout`, `stderr`, the stderr also in the message). Fixes a start that never settled when the bin exited at startup, e.g. a Vite config that does not load.

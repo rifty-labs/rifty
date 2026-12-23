@@ -1,1 +1,0 @@
-- Route guest npm public registry requests through the configured registry endpoint.
