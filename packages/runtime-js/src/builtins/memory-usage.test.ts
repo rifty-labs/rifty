@@ -1,41 +1,35 @@
 import { NotImplementedError } from '@riftydev/io';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { loadBuiltin } from './index.ts';
 import { installEngineMemoryUsage } from './memory-usage.ts';
 import { NodeProcess } from './process.ts';
 
-type MemoryUsage = NodeJS.MemoryUsageFn;
-const guest = () => (loadBuiltin('node:process') as { memoryUsage: MemoryUsage }).memoryUsage;
+const guest = () =>
+  (loadBuiltin('node:process') as { memoryUsage: NodeJS.MemoryUsageFn }).memoryUsage;
 
-function gap(call: () => unknown): NotImplementedError {
+function expectGap(call: () => unknown, feature: string, reason: RegExp): void {
+  let thrown: unknown;
   try {
     call();
   } catch (error) {
-    if (error instanceof NotImplementedError) return error;
-    throw error;
+    thrown = error;
   }
-  throw new Error('returned a value');
+  expect(thrown).toBeInstanceOf(NotImplementedError);
+  expect(thrown).toMatchObject({ feature, message: expect.stringMatching(reason) });
 }
 
 afterEach(() => installEngineMemoryUsage(null));
 
-describe('process.memoryUsage without a reading', () => {
-  it('names the call, the reason and the way out; bound and kernel-seeded forms too', () => {
-    const memoryUsage = guest();
-    for (const [call, feature] of [
-      [memoryUsage, 'process.memoryUsage'],
-      [memoryUsage.bind({}), 'process.memoryUsage'],
-      [new NodeProcess().memoryUsage, 'process.memoryUsage'],
-      [Reflect.get(memoryUsage, 'rss') as () => number, 'process.memoryUsage.rss'],
-    ] as const) {
-      const error = gap(call);
-      expect(error.feature).toBe(feature);
-      expect(error.message).toMatch(/cross-origin isolated page.*COOP and COEP/);
-    }
-  });
+it('without a reading names the call, the reason and the way out; bound and kernel-seeded forms too', () => {
+  const memoryUsage = guest();
+  const isolated = /cross-origin isolated page.*COOP and COEP/;
+  expectGap(memoryUsage, 'process.memoryUsage', isolated);
+  expectGap(memoryUsage.bind({}), 'process.memoryUsage', isolated);
+  expectGap(new NodeProcess().memoryUsage, 'process.memoryUsage', isolated);
+  expectGap(() => memoryUsage.rss(), 'process.memoryUsage.rss', isolated);
+});
 
-  it('a host that reads none of its guest memory says so', () => {
-    installEngineMemoryUsage(() => undefined);
-    expect(gap(guest()).message).toContain('this host gives no reading');
-  });
+it('a host that reads none of its guest memory says so', () => {
+  installEngineMemoryUsage(() => undefined);
+  expectGap(guest(), 'process.memoryUsage', /this host gives no reading/);
 });
