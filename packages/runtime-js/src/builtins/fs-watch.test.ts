@@ -399,6 +399,17 @@ describe('fs.watch watchers of one process share a poll', () => {
     for (const watcher of watchers) watcher.close();
   });
 
+  it('a clock faked after the watch started holds no event back', () => {
+    const { seen, watchers } = setup(['/w/m']);
+    const { setImmediate } = globalThis;
+    globalThis.setImmediate = (() => {}) as unknown as typeof setImmediate;
+    syncMirror().writeFileSync('/w/m', new Uint8Array(2));
+    vi.advanceTimersByTime(250);
+    globalThis.setImmediate = setImmediate;
+    expect(seen).toEqual(['/w/m']);
+    watchers[0]!.close();
+  });
+
   it('a closed watcher keeps no snapshot of its directory', () => {
     const [watcher] = setup(['/w']).watchers;
     watcher!.close();

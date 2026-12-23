@@ -499,28 +499,31 @@ const scheduler = (globalThis as { scheduler?: { postTask?: PostTask } }).schedu
 const postTask = scheduler?.postTask?.bind(scheduler);
 
 /**
- * @internal A callback of the poll phase: before every timer and immediate an earlier one queued.
- * Chromium runs a due timer between two messages, a `user-blocking` task before both.
+ * @internal Queues callbacks of the poll phase: before every timer and immediate an earlier one left.
+ * Chromium runs a due timer between two messages, a `user-blocking` task before both. Elsewhere the
+ * immediates of now: a clock the program fakes later holds none back.
  */
-export function queuePollCallback(run: () => void): void {
+export function pollCallbackQueue(): (run: () => void) => void {
   if (!postTask) {
-    globalThis.setImmediate(run);
-    return;
+    const { setImmediate } = globalThis;
+    return (run) => void setImmediate(run);
   }
-  keepaliveRef();
-  postTask(
-    () => {
-      keepaliveUnref();
-      if (isActiveProcessExiting()) return;
-      try {
-        run();
-      } catch (error) {
-        // A task's throw would be a rejection.
-        reportError(error);
-      }
-    },
-    { priority: 'user-blocking' },
-  );
+  return (run) => {
+    keepaliveRef();
+    postTask(
+      () => {
+        keepaliveUnref();
+        if (isActiveProcessExiting()) return;
+        try {
+          run();
+        } catch (error) {
+          // A task's throw would be a rejection.
+          reportError(error);
+        }
+      },
+      { priority: 'user-blocking' },
+    );
+  };
 }
 
 export function clearImmediate(handle: ImmediateHandle | undefined): void {

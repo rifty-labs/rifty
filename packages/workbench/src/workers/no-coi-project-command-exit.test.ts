@@ -216,23 +216,33 @@ describe('no-COI fs.watch across commands', () => {
   const WRITE = `require('node:timers').setTimeout(() => fs.appendFileSync('/project/f', 'x'), 10);`;
   it.each([
     // The catch keeps the exit signal from the test's host, whose timer it would escape.
+    // The next poll comes due before the exit is cleaned up.
     [
       'exited in its listener',
-      "fs.watch('/project/f', () => { try { process.exit(3); } catch {} });",
+      `fs.watch('/project/f', { interval: 2 }, () => {
+        try { process.exit(3); } catch {}
+        for (const end = Date.now() + 30; Date.now() < end; );
+      });`,
       3,
     ],
-    ['ended while it watched', "fs.watch('/project/f', { persistent: false }, () => {});", 0],
+    [
+      'ended while it watched',
+      "fs.watch('/project/f', { interval: 2, persistent: false }, () => {});",
+      0,
+    ],
   ])('hears a write after a command that %s', async (_name, watching, exitCode) => {
     const { run } = fixture({
       '/project/f': '0',
       '/project/first.cjs': `const fs = require('node:fs'); ${watching} ${WRITE}`,
       '/project/second.cjs': `
         const fs = require('node:fs');
-        const watcher = fs.watch('/project/f', () => { console.log('heard'); watcher.close(); });
+        const watcher = fs.watch('/project/f', { interval: 2 }, () => { console.log('heard'); watcher.close(); });
         ${WRITE}
       `,
     });
-    expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
-    expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
+    for (let round = 0; round < 4; round++) {
+      expect(await run('node first.cjs')).toMatchObject({ status: 'exited', exitCode });
+      expect(await run('node second.cjs')).toMatchObject({ exitCode: 0, stdout: 'heard\n' });
+    }
   });
 });

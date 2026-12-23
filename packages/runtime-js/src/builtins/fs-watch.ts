@@ -20,7 +20,7 @@ import { type BigIntStats, Stats, shapeStats } from './fs-stats.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { resolve } from './path.ts';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
-import { onTimerScopeDispose, queuePollCallback, timerOwner } from './timers.ts';
+import { onTimerScopeDispose, pollCallbackQueue, timerOwner } from './timers.ts';
 
 export interface WatchOptions {
   /** poll interval in ms (default 250) */
@@ -139,6 +139,7 @@ class WatchPoll {
   private readonly timers: ProcessTimers = this.owner?.timers ?? (globalThis as never);
   readonly timer: ReturnType<ProcessTimers['setInterval']>;
   private readonly watchers = new Set<FSWatcher>();
+  private readonly queue = pollCallbackQueue();
   private halfway = false;
 
   private constructor(
@@ -180,7 +181,7 @@ class WatchPoll {
       }
     };
     const { owner } = this;
-    queuePollCallback(owner ? () => owner.invoke(emit) : emit);
+    this.queue(owner ? () => owner.invoke(emit) : emit);
   }
 
   leave(watcher: FSWatcher): void {
