@@ -67,7 +67,7 @@ const kindOf = (stat: FsStat) =>
 /** The store lists a name its `lstat` misses (an OPFS orphan): not a tree the index can hold. */
 class Unfollowable extends Error {}
 
-/** The publisher whose root is in each buffer: one writer per buffer. */
+/** The publisher whose root is in each buffer: one writer per buffer object (not per clone of it). */
 const covering = new WeakMap<SharedArrayBuffer, ShmMirrorPublisher>();
 
 export class ShmMirrorPublisher implements FsSync {
@@ -105,8 +105,9 @@ export class ShmMirrorPublisher implements FsSync {
     const holder = covering.get(this.buffer);
     if (holder !== undefined && holder !== this)
       throw new Error('mirror buffer covered by another publisher: uncover that one first');
+    const path = normalizeAbsolute(root);
     covering.set(this.buffer, this);
-    this.#root = normalizeAbsolute(root);
+    this.#root = path;
     this.#reset();
   }
 
@@ -362,10 +363,13 @@ export class ShmMirrorPublisher implements FsSync {
   renameSync(src: string, dst: string): void {
     const from = normalized(src);
     const to = normalized(dst);
-    const before =
-      this.#on && from !== null && within(this.#root as string, from)
-        ? lstatOrNull(this.#inner, from)
-        : null;
+    let before: FsStat | null = null;
+    try {
+      if (this.#on && from !== null && within(this.#root as string, from))
+        before = lstatOrNull(this.#inner, from);
+    } catch {
+      // The store's own error is the call's to report: no shortcut, both names read back.
+    }
     this.#after(
       () => this.#inner.renameSync(src, dst),
       [from, to].filter((path): path is string => path !== null),

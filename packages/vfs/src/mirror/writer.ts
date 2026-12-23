@@ -100,9 +100,10 @@ export class MirrorWriter {
     Atomics.store(this.#view, VER, ++this.#ver);
   }
 
-  /** Inside a section. */
+  /** Inside a section. Off: nothing queued is retired (the next writer of this buffer reuses it). */
   setState(on: boolean): void {
     Atomics.store(this.#view, STATE, on ? 1 : 0);
+    if (!on) this.#pending = [];
   }
 
   /**
@@ -228,13 +229,16 @@ export class MirrorWriter {
   reclaim(budget: number): number {
     const view = this.#view;
     for (let left = budget; left > 0 && this.#pending.length > 0; left--) {
-      const entry = this.#pending.pop() as number;
-      for (let at = Atomics.load(view, entry + E_FIRST); at !== 0; ) {
-        const next = Atomics.load(view, at + E_NEXT);
-        this.#unplace(at);
-        this.#pending.push(at);
-        at = next;
+      const entry = this.#pending.at(-1) as number;
+      // One child per step (unreachable, so its list is cut freely): a wide directory spans slices.
+      const child = Atomics.load(view, entry + E_FIRST);
+      if (child !== 0) {
+        Atomics.store(view, entry + E_FIRST, Atomics.load(view, child + E_NEXT));
+        this.#unplace(child);
+        this.#pending.push(child);
+        continue;
       }
+      this.#pending.pop();
       const name = Atomics.load(view, entry + E_NAME_LEN);
       this.#release(Atomics.load(view, entry + E_NAME), textWords(name));
       const target = Atomics.load(view, entry + E_TARGET_LEN);
@@ -444,15 +448,18 @@ export class MirrorWriter {
 
   #ensure(words: number): void {
     const need = words * 4;
-    if (need <= this.buffer.byteLength) return;
-    // Checked before growing: a grow the call cannot use would leave the view behind the buffer.
-    if (need > this.buffer.maxByteLength) throw new MirrorFull('mirror reservation spent');
-    try {
-      this.buffer.grow(
-        Math.min(Math.max(need, this.buffer.byteLength * 2), this.buffer.maxByteLength),
-      );
-    } catch (error) {
-      throw new MirrorFull(String(error));
+    if (need <= this.#view.byteLength) return;
+    // Another writer of this buffer may have grown it since this view was made.
+    if (need > this.buffer.byteLength) {
+      // Checked before growing: a grow the call cannot use would leave the view behind the buffer.
+      if (need > this.buffer.maxByteLength) throw new MirrorFull('mirror reservation spent');
+      try {
+        this.buffer.grow(
+          Math.min(Math.max(need, this.buffer.byteLength * 2), this.buffer.maxByteLength),
+        );
+      } catch (error) {
+        throw new MirrorFull(String(error));
+      }
     }
     // A fixed-length view: length-tracking ones are several times slower per access.
     this.#view = new Int32Array(this.buffer, 0, this.buffer.byteLength >> 2);

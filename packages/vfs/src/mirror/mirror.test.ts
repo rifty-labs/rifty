@@ -260,25 +260,32 @@ describe.each(backends)('%s under the mirror', (_name, make) => {
     }
   }, 60_000);
 
-  it('a removed subtree gives its blocks to the next one: install, rm -rf, reinstall, no growth', () => {
-    const store = make();
-    store.mkdirSync(ROOT, { recursive: true });
-    // Retirement on the macrotask, run before the next call.
-    const { fs, publisher } = mirrored(store, ROOT, { initialBytes: 4096, schedule: (t) => t() });
-    const sizes: number[] = [];
-    for (let round = 0; round < 8; round++) {
-      for (let d = 0; d < 8; d++) {
-        fs.mkdirSync(`${ROOT}/m/p${d}`, { recursive: true });
-        for (let f = 0; f < 40; f++)
-          fs.writeFileSync(`${ROOT}/m/p${d}/file-${f}.js`, new Uint8Array(1));
+  // Retirement on the macrotask run before the next call: the next install fits in the blocks the
+  // last one left. Never scheduled: one slice once the buffer is full, so it stops growing.
+  it.each([
+    ['its macrotask', (task: () => void) => task(), 'used'],
+    ['the slice before growth', () => {}, 'buffer'],
+  ] as const)(
+    'a removed subtree gives its blocks to the next one (%s): install, rm -rf, reinstall, no growth',
+    (_when, schedule, measure) => {
+      const store = make();
+      store.mkdirSync(ROOT, { recursive: true });
+      const { fs, publisher } = mirrored(store, ROOT, { initialBytes: 4096, schedule });
+      const sizes: number[] = [];
+      for (let round = 0; round < 8; round++) {
+        for (let d = 0; d < 8; d++) {
+          fs.mkdirSync(`${ROOT}/m/p${d}`, { recursive: true });
+          for (let f = 0; f < 40; f++)
+            fs.writeFileSync(`${ROOT}/m/p${d}/file-${f}.js`, new Uint8Array(1));
+        }
+        sizes.push(measure === 'used' ? publisher.usage.bytes : publisher.buffer.byteLength);
+        fs.rmSync(`${ROOT}/m`, { recursive: true });
       }
-      sizes.push(publisher.usage.bytes);
-      fs.rmSync(`${ROOT}/m`, { recursive: true });
-    }
-    // The first reinstall rebuilds the table once (tombs count); every later one fits in the
-    // blocks the last one left (without reuse each round adds its ~330 entries' blocks).
-    expect(sizes.slice(1)).toEqual(sizes.slice(1).map(() => sizes[1]));
-  });
+      // The first reinstalls rebuild the table (tombs count); later ones grow nothing (without reuse
+      // each round adds its ~330 entries' blocks).
+      expect(sizes.slice(2)).toEqual(sizes.slice(2).map(() => sizes[2]));
+    },
+  );
 
   it("lists a directory in the store's order, whatever the names", () => {
     const store = make();
@@ -514,14 +521,19 @@ it('every call the mirror does not answer runs on the inner store itself (its #p
   );
 });
 
-it('a path that is not well-formed UTF-16 is the owner’s, for every call; a pair stays local', () => {
+it('a path with NUL or not well-formed UTF-16 is the owner’s, for every call; a pair stays local', () => {
   const store = new MemoryFsSync();
   store.mkdirSync(`${ROOT}/d`, { recursive: true });
   // What a binary request makes of a lone surrogate (UTF-8): U+FFFD.
   store.writeFileSync(`${ROOT}/d/\uFFFD`, new Uint8Array(1));
   store.writeFileSync(`${ROOT}/d/\u{1F600}`, new Uint8Array(2));
   const { client } = mirrored(store, ROOT);
-  for (const path of [`${ROOT}/d/\uD800`, `${ROOT}/d/\uDC00x`, `${ROOT}/d/a\uD83D`]) {
+  for (const path of [
+    `${ROOT}/d/\uD800`,
+    `${ROOT}/d/\uDC00x`,
+    `${ROOT}/d/a\uD83D`,
+    `${ROOT}/d/a\0b`,
+  ]) {
     for (const call of METADATA) expect(client[call](path), `${call} ${path}`).toBeUndefined();
   }
   expect(client.lstatSync(`${ROOT}/d/\u{1F600}`)?.size).toBe(2);
@@ -571,6 +583,70 @@ describe('a buffer made before its store', () => {
     expect(client.lstatSync(`${ROOT}/d/f`)?.size).toBe(8);
   });
 
+  it("retirement queued before uncover leaves the next store's index alone", () => {
+    const tasks: Array<() => void> = [];
+    const buffer = mirrorBuffer();
+    const wide = (fs: MemoryFsSync) => {
+      for (let i = 0; i < 20; i++) fs.writeFileSync(`${ROOT}/d/n${i}`, new Uint8Array(i));
+      return fs;
+    };
+    const first = new ShmMirrorPublisher(wide(store(3, 'x')), {
+      buffer,
+      schedule: (t) => tasks.push(t),
+    });
+    first.cover(ROOT);
+    first.rmSync(`${ROOT}/d`, { recursive: true });
+    first.uncover();
+    const next = wide(store(7, 'y'));
+    new ShmMirrorPublisher(next, { buffer }).cover(ROOT);
+    for (const task of tasks.splice(0)) task();
+    const client = new ShmMirrorClient(buffer);
+    for (const entry of next.readdirSync(`${ROOT}/d`)) {
+      const path = `${ROOT}/d/${entry.name}`;
+      expect(client.lstatSync(path)?.size, path).toBe(next.lstatSync(path).size);
+    }
+  });
+
+  it('a publisher made before another grew the buffer writes past its first size', () => {
+    const buffer = mirrorBuffer(4096);
+    const big = store(3, 'x');
+    for (let i = 0; i < 400; i++) big.writeFileSync(`${ROOT}/d/b${i}`, new Uint8Array(1));
+    const first = new ShmMirrorPublisher(big, { buffer });
+    const late = store(7, 'y');
+    for (let i = 0; i < 400; i++) late.writeFileSync(`${ROOT}/d/c${i}`, new Uint8Array(2));
+    const second = new ShmMirrorPublisher(late, { buffer });
+    first.cover(ROOT);
+    first.uncover();
+    second.cover(ROOT);
+    expect(new ShmMirrorClient(buffer).lstatSync(`${ROOT}/d/c399`)?.size).toBe(2);
+  });
+
+  it('a stat template read before a rebind is not reused for the next store', () => {
+    // Same insert order in both stores: the link's template lands where the file's was.
+    const buffer = mirrorBuffer();
+    const client = new ShmMirrorClient(buffer);
+    const a = new MemoryFsSync();
+    a.mkdirSync(`${ROOT}/d`, { recursive: true });
+    a.writeFileSync(`${ROOT}/d/f`, new Uint8Array(1));
+    const first = new ShmMirrorPublisher(a, { buffer });
+    first.cover(ROOT);
+    expect(client.lstatSync(`${ROOT}/d/f`)?.isFile).toBe(true);
+    first.uncover();
+    const b = new MemoryFsSync();
+    b.mkdirSync(`${ROOT}/d`, { recursive: true });
+    b.symlinkSync('t', `${ROOT}/d/f`);
+    new ShmMirrorPublisher(b, { buffer }).cover(ROOT);
+    expect(client.lstatSync(`${ROOT}/d/f`)?.isSymbolicLink).toBe(true);
+  });
+
+  it('a root cover refuses leaves the buffer free', () => {
+    const buffer = mirrorBuffer();
+    const first = new ShmMirrorPublisher(store(3, 'x'), { buffer });
+    expect(() => first.cover('r')).toThrow();
+    new ShmMirrorPublisher(store(7, 'y'), { buffer }).cover(ROOT);
+    expect(new ShmMirrorClient(buffer).lstatSync(`${ROOT}/d/f`)?.size).toBe(7);
+  });
+
   it('one publisher at a time: a second cover waits for the first uncover', () => {
     const buffer = mirrorBuffer();
     const first = new ShmMirrorPublisher(store(3, 'x'), { buffer });
@@ -589,4 +665,67 @@ it('a directory renamed from outside the root onto an empty one inside: its subt
   const { fs, client } = mirrored(store, ROOT);
   fs.renameSync('/out/d', `${ROOT}/e`);
   expect(client.lstatSync(`${ROOT}/e/f`)?.size).toBe(5);
+});
+
+it('a wide removed directory is retired in bounded slices, every entry at last', () => {
+  const store = new MemoryFsSync();
+  store.mkdirSync(`${ROOT}/w`, { recursive: true });
+  for (let i = 0; i < 10_000; i++) store.writeFileSync(`${ROOT}/w/f${i}`, new Uint8Array(1));
+  const tasks: Array<() => void> = [];
+  const { fs, publisher } = mirrored(store, ROOT, { schedule: (t) => tasks.push(t) });
+  fs.rmSync(`${ROOT}/w`, { recursive: true });
+  const live = [publisher.usage.entries];
+  for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) {
+    task();
+    live.push(publisher.usage.entries);
+  }
+  const drops = live.slice(1).map((n, i) => (live[i] as number) - n);
+  expect(Math.max(...drops)).toBeLessThanOrEqual(4096);
+  expect(live.at(-1)).toBe(0);
+});
+
+it('a rename whose source lstat fails before the call still runs, the mirror as the store', () => {
+  class Flaky extends MemoryFsSync {
+    failNext = false;
+    override lstatSync(path: string) {
+      if (this.failNext) {
+        this.failNext = false;
+        throw new VfsError('EIO', path);
+      }
+      return super.lstatSync(path);
+    }
+  }
+  const store = new Flaky();
+  store.mkdirSync(`${ROOT}/a`, { recursive: true });
+  store.writeFileSync(`${ROOT}/a/f`, new Uint8Array(3));
+  const { fs, client } = mirrored(store, ROOT);
+  store.failNext = true;
+  fs.renameSync(`${ROOT}/a`, `${ROOT}/b`);
+  expect(store.existsSync(`${ROOT}/b/f`)).toBe(true);
+  expect(client.lstatSync(`${ROOT}/b/f`)?.size).toBe(3);
+  expect(client.existsSync(`${ROOT}/a`)).toBe(false);
+});
+
+it("a stat with more numbers than an entry holds is the owner's; the rest of the tree stays local", () => {
+  class Wide extends MemoryFsSync {
+    override lstatSync(path: string) {
+      const stat = super.lstatSync(path);
+      if (!path.endsWith('/w')) return stat;
+      return {
+        ...stat,
+        extra: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`n${i}`, i + 0.5])),
+      };
+    }
+  }
+  const store = new Wide();
+  store.mkdirSync(`${ROOT}/d`, { recursive: true });
+  for (const name of ['a', 'w', 'z']) store.writeFileSync(`${ROOT}/d/${name}`, new Uint8Array(4));
+  const { client } = mirrored(store, ROOT);
+  expect(client.lstatSync(`${ROOT}/d/w`)).toBeUndefined();
+  expect(client.existsSync(`${ROOT}/d/w`)).toBe(true);
+  for (const name of ['a', 'z']) {
+    expect(JSON.parse(JSON.stringify(client.lstatSync(`${ROOT}/d/${name}`)))).toEqual(
+      JSON.parse(JSON.stringify(store.lstatSync(`${ROOT}/d/${name}`))),
+    );
+  }
 });
