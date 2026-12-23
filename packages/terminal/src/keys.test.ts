@@ -188,6 +188,11 @@ describe('classifyKey — paste containing newlines', () => {
     if (ev.kind === 'printable') expect(ev.text).toBe('line1\nline2');
   });
 
+  it("keeps the lines of a paste whose line ends are xterm's CR, or CRLF", () => {
+    for (const data of ['echo a\recho b', 'echo a\r\necho b'])
+      expect(classifyKey(data)).toEqual({ kind: 'printable', text: 'echo a\necho b' });
+  });
+
   it('keeps tabs in a paste', () => {
     const ev = classifyKey('a\tb');
     expect(ev.kind).toBe('printable');

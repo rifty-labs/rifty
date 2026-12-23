@@ -112,19 +112,22 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
     siblingImports: true,
   },
 });
+const generatedPin = (dir) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../packages/runtime-js/src/${dir}/generated/sources.json`, import.meta.url),
+      'utf8',
+    ),
+  ).wasm;
 const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
   // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
   'npm-11.21.3.bin': {
     bytes: 3_002_493,
     sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
   },
-  // ADR-0630: the generated file, as `check:node-crypto-drift` pins it.
-  'node-crypto.wasm': JSON.parse(
-    readFileSync(
-      new URL('../../packages/runtime-js/src/node-crypto/generated/sources.json', import.meta.url),
-      'utf8',
-    ),
-  ).wasm,
+  // ADR-0640: the generated files, as `check:{node-crypto,zlib-wasm}-drift` pin them.
+  'node-crypto.wasm': generatedPin('node-crypto'),
+  'zlib.wasm': generatedPin('zlib-engine'),
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',
@@ -136,8 +139,6 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
 });
 const CJS_MODULE_LEXER_WASM_SHA256 =
   'b40099ca01477f581bd752acc8ed6d25c14b0e8beb9a00e0dc1744a2b041a104';
-// ADR-0573, runtime-js/src/zlib-engine/generated/sources.json (wasm).
-const ZLIB_WASM_SHA256 = 'f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6';
 // Start once per run, including on a long unadmitted literal.
 const LARGE_BASE64_RUN = /(?:^|[^A-Za-z0-9+/])[A-Za-z0-9+/]{1000000,}={0,2}/u;
 const COORDINATION_SOURCE =
@@ -356,12 +357,6 @@ export function evaluateEsbuildBundleInventory(
             const wasm = Buffer.from(literal, 'base64');
             const hash = createHash('sha256').update(wasm).digest('hex');
             if (literal.length === 29_556 && hash === CJS_MODULE_LEXER_WASM_SHA256) return '';
-            if (
-              wasm.length === 63_202 &&
-              hash === ZLIB_WASM_SHA256 &&
-              wasm.toString('base64') === literal
-            )
-              return '';
             return literal;
           })
         : rawText;
