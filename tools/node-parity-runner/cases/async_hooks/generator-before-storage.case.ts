@@ -1,6 +1,6 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// Async generators that ran before the program first read `AsyncLocalStorage`, then shared by
+// Async generators, and a `for await`, that ran before the program first read `AsyncLocalStorage`, then shared by
 // requests: each reads its own store. In a file of its own: that first read is once in a realm.
 const c: ParityCase = {
   patchesSharedRealm: true,

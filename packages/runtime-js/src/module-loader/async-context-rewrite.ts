@@ -429,7 +429,7 @@ export function collectAsyncContextWraps(
         const body = node.body as Node;
         wrap(label ?? node.start, node.end, '{/*ª*/try{/*ª*/', `}/*ª*/finally{${RECOVER}}}`);
         if (node.await === true) iterated(node.right as Node, false);
-        wrap(body.start, body.end, `{/*ª*/${RECOVER};try{`, `}finally{ªc.${using ? 'q' : 'p'}}}`);
+        wrap(body.start, body.end, `{/*ª*/${RECOVER};try{`, '}finally{ªc.p}}');
         walk(using ? left.declarations : left, scope);
         walk(node.right, scope);
         walk(body, scope);

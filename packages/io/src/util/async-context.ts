@@ -55,25 +55,18 @@ const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
  */
 class State {
   f: object | null | 0 | undefined = undefined;
-  /** A `for await` over the program's own iterator: nothing ends the job after its `next()`. */
-  bare = false;
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
   }
-  /** A `for await` body ended. */
+  /** A `for await` body ended: the engine may suspend before it calls the iterator. */
   get p(): unknown {
-    recover(this);
-    return this.bare ? suspend(this) : park(this);
-  }
-  /** The same, and the engine suspends before it calls the iterator. */
-  get q(): unknown {
     recover(this);
     return suspend(this);
   }
   /** The `using` beside an `await using`: disposed right before it, where the function suspends. */
   get k(): object {
-    return { [SymbolDispose]: () => this.q };
+    return { [SymbolDispose]: () => this.p };
   }
   /** The function is over, however it ended. */
   get x(): unknown {
@@ -187,8 +180,7 @@ function iterate(
     method = value[key];
   }
   if (typeof method !== 'function') throw invalid(message);
-  state.bare = !cell.active;
-  if (state.bare) {
+  if (!cell.active) {
     park(state);
     return value; // no frame of rifty's in the stack of a program without a store
   }
@@ -206,13 +198,10 @@ function iterate(
         typeof fn !== 'function'
           ? fn
           : (...args: unknown[]) => {
-              if (delegate) {
-                if (cell.n !== 0) taken(state);
-                else {
-                  if (!first && fn === next) resumedBy(state as GeneratorState);
-                  cell.c = state.f as object | null;
-                }
-              }
+              if (cell.n === 0) {
+                if (delegate && !first && fn === next) resumedBy(state as GeneratorState);
+                cell.c = state.f as object | null;
+              } else if (delegate) taken(state);
               first = false;
               let threw = true;
               try {

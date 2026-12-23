@@ -20,10 +20,17 @@ const c: ParityCase = {
       for await (const i of source) { if (i === 2) { S ??= new (require('node:async_hooks').AsyncLocalStorage)(); S.enterWith(id); } seen[id].push(g()); }
       seen[id].push('after', g());
     };
-    const other = async () => { for (let i = 0; i < 20; i++) { await 0; beside(); await wait(1); beside(); } };
-    Promise.all([loop('array', [1, 2, 3, 4]), other(), loop('own', own), loop('slow', slow), other(), chain]).then(() => {
+    const nested = async (id) => {
+      seen[id] = [];
+      for await (const i of own) { if (S && i > 2) S.enterWith(id); for await (const _ of [1, 2]) await wait(1); seen[id].push(g()); }
+    };
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = beside;
+    const other = async () => { for (let i = 0; i < 20; i++) { await 0; beside(); port2.postMessage(1); await wait(1); beside(); } };
+    Promise.all([loop('array', [1, 2, 3, 4]), other(), loop('own', own), loop('slow', slow), nested('nested'), other(), chain]).then(() => {
       for (const [k, v] of Object.entries(seen)) console.log(k, [...v].join());
       console.log(g());
+      port1.close();
     });
   `,
 };

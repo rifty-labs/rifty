@@ -50,7 +50,7 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
    They are `new …(X).ª` and getters, not calls and assignments: V8 names an anonymous function after
    the text around it, and those would take the name away or join it. An awaited value stays V8's
    `(intermediate value)` in its messages (`?.ª`); where V8 names the member all the same (`for…of`, a
-   spread, an array pattern, a template tag) the stack hook puts the message back before anything
+   spread, an array pattern, a call or a tag of the value itself) the stack hook puts the message back before anything
    formats the error.
    `applyEdits` records where columns moved; the realm's stack hook (ADR-0581) hands out call sites
    with the source's columns, to the default format and to a guest `prepareStackTrace`. This also
@@ -66,7 +66,8 @@ A patched `Promise.prototype.then` cannot fix it: `await` of a native promise ca
 | a timer | `setTimeout`/`setInterval`; `refresh()` of one that has fired, as in Node | none: rifty runs it |
 | an HTTP client request | its creator, also on a socket another request opened | none |
 | an HTTP server's request | `listen()`, as in Node | an upgraded socket's data: no store |
-| a child process, a `Worker` | the call that started it | none |
+| a child process, a `Worker`, a zlib stream | the call that made it, whoever writes to it | none |
+| `process.stdin` | nobody: made before the program (Node: the first access) | no store |
 | `MessagePort`, `AbortSignal.timeout`, web stream callbacks | nobody | no store |
 | `run`/`enterWith` in a run nothing carries | the run itself; a microtask of its own ends it | microtasks queued there before it read that run's own store |
 

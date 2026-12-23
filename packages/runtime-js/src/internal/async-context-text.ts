@@ -18,7 +18,7 @@ const INSERTED = new RegExp(
     TEXT,
     `${DONE}(?:\\/\\*ª\\*\\/\\))?`,
     `\\{\\/\\*ª\\*\\/${RECOVER};try\\{`,
-    '\\}finally\\{ªc\\.[pq]\\}\\}',
+    '\\}finally\\{ªc\\.p\\}\\}',
     `(?:\\}\\/\\*ª\\*\\/)?finally\\{${RECOVER}\\}\\}`,
     `${RECOVER};`,
     `;using ${GUARD};`,
