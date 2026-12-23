@@ -170,11 +170,12 @@ reload. `required`/`preferred` are for projects whose edits must survive
 reload. Both use a checksum-validated segmented OPFS replica; every writer shares
 its persistence barrier, and reopen validates the full image before readiness.
 Durability is promised at barriers (a durability acknowledgment, project close,
-owner shutdown, a guest `fsync`). Without one, a write reaches OPFS at most
-100 ms after it is made, plus the commits running then (ADR-0630): a tab closed,
-reloaded or crashed inside that window reopens without those writes, at the last
-committed state, never a torn file. A finished command is not a barrier
-(ADR-0261).
+owner shutdown, a guest `fsync`). Without one, a write is admitted into an OPFS
+commit at most 100 ms after it is made and is on OPFS when that commit lands
+(ADR-0630): a tab closed, reloaded or crashed before that reopens without those
+writes, at the last committed state, never a torn file. A finished command is
+not a barrier (ADR-0261), but it admits what it wrote: back at the prompt, only
+the commit in flight is still landing.
 Neither mode lifts
 cross-origin isolation for Workbench: guest `readFileSync` blocks on the SAB
 sync ring. The no-COI SDK toolchain Worker uses the same OPFS pair without

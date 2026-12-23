@@ -1,9 +1,10 @@
 /**
  * ADR-0630 acceptance on the persisted Workbench host (real OPFS replica, real Workers): the page
  * is reloaded without cooperative close at chosen moments — mid write burst right after a guest
- * fsync, after a flush acknowledgement, mid `npm ci` — and the reopened project holds what
- * each barrier promised, a prefix of the writes (never a later file without the earlier ones,
- * never a torn one), and a tree npm continues from.
+ * fsync, mid write stream right after a flush acknowledgement (ops are gathering when it is
+ * asked), after a flushed install, mid `npm ci` — and the reopened project holds what each barrier
+ * promised, a prefix of the writes (never a later file without the earlier ones, never a torn
+ * one), and a tree npm continues from.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,8 +32,13 @@ const write=()=>{fs.writeFileSync(name(i),Buffer.alloc(512+(i%997),i%251));i++;}
 const tick=()=>{for(let k=0;k<4&&i<${FILES};k++)write();
 if(i===${SYNCED}){const fd=fs.openSync(name(i-1),'r');fs.fsyncSync(fd);fs.closeSync(fd);console.log('SYNCED');}
 if(i<${FILES})setTimeout(tick,1);else console.log('DONE');};tick();`;
-const check = `const fs=require('node:fs');const names=fs.readdirSync('burst').sort();let torn=0;
-names.forEach((n,i)=>{const b=fs.readFileSync('burst/'+n);if(n!=='f'+String(i).padStart(4,'0')||b.length!==512+(i%997)||b.some(x=>x!==i%251))torn++;});
+/** Never ends: a write every 0.25 ms (4 per 1 ms tick), so ops are always gathering. */
+const stream = `const fs=require('node:fs');fs.mkdirSync('stream');let i=0;
+const name=(n)=>'stream/f'+String(n).padStart(4,'0');
+setInterval(()=>{for(let k=0;k<4;k++){fs.writeFileSync(name(i),Buffer.alloc(512+(i%997),i%251));i++;}
+if(i===200)console.log('STREAMING');},1);`;
+const check = `const fs=require('node:fs');const d=process.argv[2];const names=fs.readdirSync(d).sort();let torn=0;
+names.forEach((n,i)=>{const b=fs.readFileSync(d+'/'+n);if(n!=='f'+String(i).padStart(4,'0')||b.length!==512+(i%997)||b.some(x=>x!==i%251))torn++;});
 console.log(JSON.stringify({count:names.length,torn}));`;
 const inspect = `const fs=require('node:fs'),{createHash}=require('node:crypto'),{join}=require('node:path');const t=[];
 const v=(p)=>{const s=fs.lstatSync(p);if(s.isDirectory()){t.push(p);for(const n of fs.readdirSync(p).sort())v(join(p,n));}else t.push(p+' '+createHash('sha256').update(fs.readFileSync(p)).digest('hex'));};
@@ -109,10 +115,11 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await gotoHarness(page);
     await bootOwner(page, options);
     await page.evaluate(
-      async ({ fixtureUrl, unpack, url, burst, check, inspect }) => {
+      async ({ fixtureUrl, unpack, url, burst, stream, check, inspect }) => {
         const f = await import(/* @vite-ignore */ fixtureUrl);
         await f.writeProjectText('/scratch/unpack.cjs', unpack);
         await f.writeProjectText('/scratch/burst.cjs', burst);
+        await f.writeProjectText('/scratch/stream.cjs', stream);
         await f.writeProjectText('/scratch/check.cjs', check);
         await f.writeProjectText('/scratch/tree.cjs', inspect);
         const body = new Uint8Array(await (await fetch(url)).arrayBuffer());
@@ -123,6 +130,7 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
         unpack: input.unpack,
         url: input.url,
         burst,
+        stream,
         check,
         inspect,
       },
@@ -133,16 +141,32 @@ test('reloads mid burst, after flush and mid npm ci reopen to what each barrier 
     await test.step('mid burst, right after a guest fsync', async () => {
       await startUntil(page, 'node burst.cjs', 'SYNCED');
       await reopen();
-      const { count, torn } = JSON.parse(await run('node check.cjs'));
+      const { count, torn } = JSON.parse(await run('node check.cjs burst'));
       // fsync: every write before it is on disk. After it: a prefix, nothing torn.
       expect(torn).toBe(0);
       expect(count).toBeGreaterThanOrEqual(SYNCED);
       expect(count).toBeLessThanOrEqual(FILES);
     });
 
+    await test.step('mid write stream, right after a flush acknowledgement', async () => {
+      await startUntil(page, 'node stream.cjs', 'STREAMING');
+      // Files the owner holds when the flush is asked: the last ~100 ms of them are still gathering.
+      const seen = await page.evaluate(async (fixtureUrl) => {
+        const f = await import(/* @vite-ignore */ fixtureUrl);
+        const count = (await f.currentProject().files.readdir('/scratch/stream')).length;
+        await f.awaitProjectDurability();
+        return count;
+      }, sealedWorkbenchFixtureUrl);
+      await reopen();
+      const { count, torn } = JSON.parse(await run('node check.cjs stream'));
+      // flush: every write before it is on disk. After it: a prefix, nothing torn.
+      expect(torn).toBe(0);
+      expect(count).toBeGreaterThanOrEqual(seen);
+    });
+
     const npm = 'node /tmp/npm/bin/npm-cli.js install express --prefix app';
     let installed: string[] = [];
-    await test.step('after a flush acknowledgement', async () => {
+    await test.step('after a flushed install: the same tree', async () => {
       await run(npm);
       installed = JSON.parse(await run('node tree.cjs app'));
       await flushOwnerDurable(page);

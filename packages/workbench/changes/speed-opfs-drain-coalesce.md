@@ -1,1 +1,1 @@
-- Persisted projects commit installs in far fewer OPFS replica batches (ADR-0630); README §Persistence policy states the durability window: without a barrier a write reaches OPFS at most 100 ms after it is made, plus the commits running then.
+- Persisted projects commit installs in far fewer OPFS replica batches (ADR-0630); a terminal command's end admits what it wrote, so back at the prompt only the commit in flight is still landing. README §Persistence policy states the window: without a barrier a write is admitted into an OPFS commit at most 100 ms after it is made.

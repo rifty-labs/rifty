@@ -4,9 +4,11 @@ Status: Accepted
 Date: 2026-12
 
 > TL;DR: an idle replica drain admits its next batch 100 ms after the first
-> ready op (at once at 4096 ops or 16 MiB of capture, at once on every
-> barrier); a write without a barrier reaches OPFS at most 100 ms later than
-> before, and a page killed inside that window reopens to the committed prefix.
+> ready op (next turn at 4096 ops or 16 MiB of capture, at once on every
+> barrier and at a Workbench command's end); a write without a barrier is
+> admitted into a commit at most 100 ms after it is made (on a live event
+> loop) and is on OPFS when that commit lands; a page killed before that
+> reopens to the committed prefix.
 
 ## Context
 
@@ -46,7 +48,9 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    drain admits the ready ops `REPLICA_GATHER_MS` = 100 ms after the first of
    them was enqueued; behind a commit in flight an op goes at
    max(its enqueue + 100 ms, that commit's settle). Admission stays a timer
-   turn, never inside the caller's mutation. Why 100: simulated on the
+   turn, never inside the caller's mutation. The deadline is a timer of the
+   owner's realm: a task that blocks that event loop delays it, as it delays
+   every timer (and main's microtask admission). Why 100: simulated on the
    counted traces, 25/50/100/200 ms leave npm 224/124/67/36 and pnpm
    304/174/96/50 commits — 100 ms removes ~91–94 % of commits and keeps the
    segment count of a whole install near the 64-segment compaction trigger;
@@ -61,40 +65,66 @@ microtask flags) schedule events, not persistence: nothing to reuse.
 3. **Bounds on what waits.** A waiting op holds its paths, never bytes: the
    capture reads the live tree at admission (ADR-0425). What a gather grows is
    the capture of its batch — a copy of each touched file plus the encoded
-   segment, ~2× its bytes, transiently. A gather is due at
+   segment, ~2× its bytes, transiently. An idle gather is due at
    `REPLICA_GATHER_MAX_OPS` = 4096 ops (19× the largest gather counted,
    218 ops; ~1 MB of op records) or `REPLICA_GATHER_MAX_BYTES` = 16 MiB of
    capture (each path once, at its current size; largest counted 1.94 MB):
    a commit costs ~6 ms + 5.4 ms/MB (measured), so past 16 MiB the fixed
-   cost is < 7 % of the commit and cutting there loses nothing measurable. Ops that arrive in the same task or while a
-   commit runs join the batch, exactly as on main.
+   cost is < 7 % of the commit and cutting there loses nothing measurable,
+   admitted at the next timer turn. The caps bound an idle gather only: ops
+   that arrive in one task, or while a commit runs, join the next batch whole,
+   exactly as on main — a batch is never split, because its capture is the
+   live tree (a part would carry later ops' bytes: no prefix). That batch
+   grows without bound only if writes outpace commits (~185 MB/s at
+   5.4 ms/MB); a hard bound needs writer back-pressure (backlog
+   `vfs/replica-writer-back-pressure`).
 4. **Format and consistency unchanged.** Same `.rifty-replica-v1` segments and
    HEAD. A batch is still every ready op and its capture is the live tree
    after exactly those ops, so HEAD is always the state after a prefix of the
    op sequence; a kill while gathering, inside a commit or between commits
-   reopens to the last closed HEAD.
-5. **The gather timer is the realm's own**, captured when the drain opens.
-   The no-COI owner's realm gets Node's keepalive-counting timers after ready
-   (ADR-0620); a gather timer armed there would hold a guest program open up
-   to 100 ms after its last write. The report watchdog keeps its timer source.
-6. **No other flush events.** A Workbench command's end stays non-durable
-   (ADR-0261); SDK command results already flush. Page hide/unload: a Worker
-   cannot see it and a kick there cannot be guaranteed to land; the deadline
-   bounds the loss instead.
+   reopens to the last closed HEAD. A commit that fails (quota, I/O) is
+   reported by the failure ledger and not retried (ADR-0425, unchanged): a
+   later commit can land without it, so after a reported failure HEAD is not a
+   prefix — the dirty `flush()` report is the signal.
+5. **The replica drain's timers are the realm's own**, captured when the
+   drain opens: gather deadline and batch watchdog (the files layout keeps
+   its lanes' timer source). The no-COI owner's realm gets Node's
+   keepalive-counting timers after ready (ADR-0620); a gather timer armed
+   there would hold a guest program open up to 100 ms after its last write,
+   and a watchdog armed inside a guest invocation died with its scope
+   (`clearTimersSince`), parking `flush()` on a wedged commit — delayed
+   admission made such arming routine.
+6. **A command's end admits.** When a Workbench terminal command ends (PTY
+   `beforeExit`, before `pty:exit` reaches the prompt) the owner admits what
+   gathered, not waiting for it: the command end stays non-durable
+   (ADR-0261), and the prompt leaves at most the commit in flight, as on
+   main. The no-COI SDK already awaits a flush at the end of a command,
+   `runBin` and install. Nothing else: page hide/unload cannot be seen by a
+   Worker and a kick there cannot be guaranteed to land; `restart()`/
+   `dispose()` keep their behavior (no flush) — the deadline bounds that
+   loss.
 
 ## Consequences
 
-- Durability window, documented: without a barrier a write reaches OPFS at
-  most 100 ms after it was made, plus the commits running then (main: those
-  commits only). A tab, Worker or owner killed inside it (tab close, reload,
-  crash, SDK `dispose`/`restart` of a resident or `runtime.writeFile` writer)
-  reopens without those writes — at the last committed prefix, never torn.
-  After `npm install` returns to the prompt the tail reaches OPFS within
-  100 ms plus the commits then running.
+- Durability window, documented: without a barrier a write is admitted into
+  a commit at most 100 ms after it is made (a live event loop), and is on
+  OPFS when that commit lands — after the commit then running, if any (main:
+  admitted at once). A tab, Worker or owner killed before that (tab close,
+  reload, crash, SDK `dispose`/`restart` of a still-running resident or
+  `runtime.writeFile` writer) reopens without those writes — at the last
+  committed prefix, never torn; `restart().unflushedWrites` reports SDK
+  operations only, so such a loss is silent (as on main, wider window).
+- After a Workbench command (`npm install`) returns to the prompt nothing is
+  gathering: its tail is in the commit in flight (and at most one queued
+  behind it), on OPFS when they land — as on main.
 - Fewer commits and base compactions per install (PR counts); fsync and
   flush cost one commit of what gathered since the last admission, plus the
   one in flight.
-- Proof: `opfs-replica-gather.fault.test.ts` (deadline at exactly 100 ms,
-  each barrier, both caps, a 48 MiB burst, kill at every point → exact
-  committed prefix); `tests/browser-unit/replica-gather-reload.spec.ts`
-  (real OPFS: reload mid burst after fsync, after flush, mid `npm ci`).
+- Proof: `opfs-replica-gather.fault.test.ts` (supplied clock: deadline at
+  exactly 100 ms, both caps, a 48 MiB idle burst, a held commit past both
+  caps, kill at every point → exact committed prefix, timers of the realm;
+  real clock: the deadline, both caps, every barrier);
+  `workbench-project-runtime.test.ts` (a writing command's `pty:exit` finds
+  its write admitted); `tests/browser-unit/replica-gather-reload.spec.ts`
+  (real OPFS: reload mid burst after fsync, mid burst after a flush, right
+  after a command returns to the prompt, mid `npm ci`).

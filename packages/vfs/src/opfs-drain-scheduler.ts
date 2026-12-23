@@ -266,8 +266,9 @@ export class OpfsDrainScheduler {
   private dueThrough = 0;
   readonly dirHandles = new DrainDirHandleCache();
   /**
-   * The gather timer is the realm's from when the drain opened: a shared guest realm installs Node's
-   * later (the no-COI owner, after ready, ADR-0620), which would hold the guest's event loop open.
+   * Replica: gather timer and batch watchdog run on the realm's timers from when the drain opened: a
+   * shared guest realm installs Node's later (the no-COI owner, ADR-0620), whose timers would hold
+   * the guest's event loop open and die with its invocation scope — a retired watchdog parks flush().
    */
   private readonly setTimer = globalThis.setTimeout.bind(globalThis);
   private readonly clearTimer = globalThis.clearTimeout.bind(globalThis);
@@ -462,11 +463,16 @@ export class OpfsDrainScheduler {
     const at = performance.now() + wait;
     if (this.gatherTimer && this.gatherTimer.at <= at) return;
     this.gatherTimer?.clear();
-    const id = this.setTimer(() => {
+    const timer = this.armRealmTimer(() => {
       this.gatherTimer = null;
       this.admitBatch();
     }, wait);
-    this.gatherTimer = { clear: () => this.clearTimer(id), at };
+    this.gatherTimer = { clear: timer.clear, at };
+  }
+
+  private armRealmTimer(run: () => void, ms: number): { clear(): void } {
+    const id = this.setTimer(run, ms);
+    return { clear: () => this.clearTimer(id) };
   }
 
   private admit(): void {
@@ -503,7 +509,7 @@ export class OpfsDrainScheduler {
       op.blockedBehind = null;
       if (op.reportingSettled) resetReporting(op);
     }
-    const timer = armTimer(() => {
+    const timer = this.armRealmTimer(() => {
       for (const op of ops) {
         op.timedOut = true;
         this.timedOutHolders.add(op);

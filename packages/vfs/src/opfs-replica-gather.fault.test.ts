@@ -4,8 +4,9 @@
  * before it. The OPFS native side is the absent browser API: commits encode real segments with the
  * replica codec, a gate stands for the native write, and HEAD (the committed segment list) moves
  * only when the gate opens — what a reopen replays with the codec's own `applyReplicaRecords`.
- * The clock is supplied (the OS boundary): fake `setTimeout`/`performance`. The three numbers are
- * the documented ones (ADR-0630, Workbench and SDK READMEs), tested at exactly those values.
+ * Supplied clock (the OS boundary: fake `setTimeout`/`performance`) for the three documented
+ * numbers (ADR-0630, Workbench and SDK READMEs), tested at exactly those values; each property they
+ * guard keeps a real-clock row below (deadline, both caps, every barrier).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistOperation } from './opfs-drain-scheduler.ts';
@@ -59,6 +60,7 @@ interface Commit {
 function replicaDisk(options: { readonly autoOpen?: boolean; readonly mark?: () => number } = {}) {
   const head: (readonly DecodedReplicaRecord[])[] = [];
   const commits: Commit[] = [];
+  let started: (() => void) | null = null;
   let closing: Promise<void> | null = null;
   const sink: ReplicaPersistence = {
     assertWritable: () => {},
@@ -90,6 +92,7 @@ function replicaDisk(options: { readonly autoOpen?: boolean; readonly mark?: () 
         ),
       });
       if (options.autoOpen) open();
+      started?.();
       return result;
     },
     closeAfter: (settled) => {
@@ -100,6 +103,14 @@ function replicaDisk(options: { readonly autoOpen?: boolean; readonly mark?: () 
     sink,
     commits,
     closing: () => closing,
+    /** Resolves when the next commit starts. */
+    nextCommit: () =>
+      new Promise<void>((resolve) => {
+        started = () => {
+          started = null;
+          resolve();
+        };
+      }),
     /** A new owner over what HEAD holds now. */
     reopen(): OpfsFsSync {
       const entries = emptyReplicaEntries();
@@ -138,8 +149,14 @@ async function settle(promise: Promise<unknown>): Promise<'pending' | 'resolved'
       state = 'rejected';
     },
   );
-  await vi.advanceTimersByTimeAsync(0);
+  await turn();
   return state;
+}
+
+/** One timer turn of whichever clock runs: a timer armed before it fires first. */
+async function turn(): Promise<void> {
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+  else await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 const REPLICA_GATHER_MS = 100;
@@ -173,23 +190,34 @@ describe('replica batch gathering (ADR-0630)', () => {
     ]);
   });
 
-  it('arms the timers of the realm it opened in: Node timers a shared guest realm installs later are never used', async () => {
+  it('arms, re-arms, clears and watches on the timers of the realm it opened in: Node timers a shared guest realm installs later are never used', async () => {
     const disk = replicaDisk();
-    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    const reportTimeoutMs = 1000;
+    const fs = new OpfsFsSync(root(), surface, {
+      replica: disk.sink,
+      ioReportTimeoutMs: reportTimeoutMs,
+    });
     const realm = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
     const guest = vi.fn(() => {
       throw new Error('a guest timer');
     });
+    // Installed for the rest of the row: the no-COI guest's timers die with its invocation.
     Object.assign(globalThis, { setTimeout: guest, clearTimeout: guest });
     try {
-      fs.writeFileSync('/a', bytes(1));
-      fs.writeFileSync('/b', bytes(2));
+      fs.writeFileSync('/a', bytes(1)); // arms the deadline
+      fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES)); // re-arms: clears it
+      await vi.advanceTimersByTimeAsync(0); // admitted: arms the report watchdog
+      expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/big']]);
+      const flushed = fs.flush();
+      await vi.advanceTimersByTimeAsync(reportTimeoutMs);
+      // The native commit is wedged; the watchdog still bounds flush().
+      expect(await settle(flushed)).toBe('resolved');
+      expect((await flushed).total).toBe(2);
+      expect(guest).not.toHaveBeenCalled();
     } finally {
       Object.assign(globalThis, realm);
+      disk.commits[0]?.open();
     }
-    await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
-    expect(guest).not.toHaveBeenCalled();
-    expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/b']]);
   });
 
   it('behind a commit in flight an op is admitted at its own deadline, or when that commit settles if later', async () => {
@@ -216,39 +244,6 @@ describe('replica batch gathering (ADR-0630)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(disk.commits.map((c) => c.paths)).toEqual([['/a'], ['/b'], ['/c']]);
   });
-
-  const barriers: Record<
-    string,
-    (fs: OpfsFsSync, disk: ReturnType<typeof replicaDisk>) => Promise<unknown>
-  > = {
-    'flush()': (fs) => fs.flush(),
-    'fence()': (fs) => fs.fence(),
-    'syncFile()': (fs) => fs.syncFile('/a'),
-    'persistMutation()': (fs) => fs.persistMutation(() => fs.writeFileSync('/b', bytes(2))),
-    'closeAll()': (fs, disk) => {
-      fs.closeAll();
-      const closing = disk.closing();
-      if (!closing) throw new Error('closeAll handed the store no barrier');
-      return closing;
-    },
-  };
-
-  for (const [name, barrier] of Object.entries(barriers)) {
-    it(`${name} admits every op before it at once and resolves only once they are committed`, async () => {
-      const disk = replicaDisk();
-      const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
-      fs.writeFileSync('/a', bytes(1));
-      const done = barrier(fs, disk);
-      // No clock advance: the batch is in flight now.
-      expect(disk.commits).toHaveLength(1);
-      expect(disk.commits[0]?.paths).toContain('/a');
-      expect(await settle(done)).toBe('pending');
-      disk.commits[0]?.open();
-      await disk.commits[0]?.landed;
-      expect(await settle(done)).toBe('resolved');
-      expect(tree(disk.reopen())['/a']).toBe('1');
-    });
-  }
 
   it('a barrier covers the ops before it: a later op gathers as usual; one in flight hurries what queued behind it', async () => {
     const disk = replicaDisk();
@@ -300,7 +295,7 @@ describe('replica batch gathering (ADR-0630)', () => {
     expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([[4, REPLICA_GATHER_MAX_BYTES]]);
   });
 
-  it('a write burst (tarball extraction, 48 MiB in 256 KiB pieces within one window) is cut at the byte bound', async () => {
+  it('a write burst on an idle drain (tarball extraction, 48 MiB in 256 KiB pieces within one window) is cut at the byte bound', async () => {
     const disk = replicaDisk({ autoOpen: true });
     const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
     const file = 1024 * 1024;
@@ -326,6 +321,29 @@ describe('replica batch gathering (ADR-0630)', () => {
     expect(tree(disk.reopen())['/pkg/f47']).toBe(
       Array.from(new Uint8Array(file).fill(7)).join(','),
     );
+  });
+
+  it("behind a commit in flight the next batch carries everything that arrived, past both caps (main's rule; a batch is never split)", async () => {
+    const disk = replicaDisk();
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    fs.mkdirSync('/held');
+    fs.writeFileSync('/first', bytes(1));
+    void fs.flush(); // starts the commit the rest waits behind
+    expect(disk.commits).toHaveLength(1);
+    const piece = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < 24; i++) {
+      fs.writeFileSync(`/held/${i}`, piece);
+      for (let k = 0; k < 200; k++) fs.writeFileSync(`/held/${i}-${k}`, bytes(k % 251));
+      await vi.advanceTimersByTimeAsync(REPLICA_GATHER_MS);
+    }
+    expect(disk.commits).toHaveLength(1);
+    disk.commits[0]?.open();
+    await disk.commits[0]?.landed;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(disk.commits.map((c) => [c.ops, c.bytes])).toEqual([
+      [2, 1],
+      [24 * 201, 24 * (1024 * 1024 + 200)],
+    ]);
   });
 
   it('killed while ops gather, inside a batch or between batches: a reopen holds exactly the committed prefix', async () => {
@@ -387,4 +405,81 @@ describe('replica batch gathering (ADR-0630)', () => {
     expect(landed).toBe(3);
     check();
   });
+});
+
+describe('replica batch gathering on the real clock (ADR-0630)', () => {
+  beforeEach(() => {
+    vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes on separate turns ride one commit the real gather timer admits', async () => {
+    const disk = replicaDisk({ autoOpen: true });
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    const started = disk.nextCommit();
+    const t0 = performance.now();
+    fs.writeFileSync('/a', bytes(1));
+    await turn();
+    fs.writeFileSync('/b', bytes(2));
+    await started;
+    const waited = (disk.commits[0]?.at ?? 0) - t0;
+    expect(disk.commits.map((c) => c.paths)).toEqual([['/a', '/b']]);
+    // Thresholds ≥ 2× from the real reading (~100 ms): not at once, not a stuck or longer window.
+    expect(waited).toBeGreaterThanOrEqual(REPLICA_GATHER_MS / 2);
+    expect(waited).toBeLessThan(REPLICA_GATHER_MS * 10);
+    await disk.commits[0]?.landed;
+    expect(tree(disk.reopen())).toEqual({ '/a': '1', '/b': '2' });
+  });
+
+  it(`a gather of ${REPLICA_GATHER_MAX_OPS} ops, or of ${REPLICA_GATHER_MAX_BYTES} capture bytes, is admitted at the next timer turn`, async () => {
+    const disk = replicaDisk({ autoOpen: true });
+    const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+    for (let i = 0; i < REPLICA_GATHER_MAX_OPS; i++) fs.writeFileSync(`/f${i}`, bytes(1));
+    expect(disk.commits).toHaveLength(0);
+    await turn();
+    expect(disk.commits.map((c) => c.ops)).toEqual([REPLICA_GATHER_MAX_OPS]);
+    await disk.commits[0]?.landed;
+    await turn();
+    fs.writeFileSync('/big', new Uint8Array(REPLICA_GATHER_MAX_BYTES));
+    await turn();
+    expect(disk.commits.map((c) => c.bytes)).toEqual([
+      REPLICA_GATHER_MAX_OPS,
+      REPLICA_GATHER_MAX_BYTES,
+    ]);
+  });
+
+  const barriers: Record<
+    string,
+    (fs: OpfsFsSync, disk: ReturnType<typeof replicaDisk>) => Promise<unknown>
+  > = {
+    'flush()': (fs) => fs.flush(),
+    'fence()': (fs) => fs.fence(),
+    'syncFile()': (fs) => fs.syncFile('/a'),
+    'persistMutation()': (fs) => fs.persistMutation(() => fs.writeFileSync('/b', bytes(2))),
+    'closeAll()': (fs, disk) => {
+      fs.closeAll();
+      const closing = disk.closing();
+      if (!closing) throw new Error('closeAll handed the store no barrier');
+      return closing;
+    },
+  };
+
+  for (const [name, barrier] of Object.entries(barriers)) {
+    it(`${name} admits every op before it at once and resolves only once they are committed`, async () => {
+      const disk = replicaDisk();
+      const fs = new OpfsFsSync(root(), surface, { replica: disk.sink });
+      fs.writeFileSync('/a', bytes(1));
+      const done = barrier(fs, disk);
+      // No clock advance: the batch is in flight now.
+      expect(disk.commits).toHaveLength(1);
+      expect(disk.commits[0]?.paths).toContain('/a');
+      expect(await settle(done)).toBe('pending');
+      disk.commits[0]?.open();
+      await disk.commits[0]?.landed;
+      expect(await settle(done)).toBe('resolved');
+      expect(tree(disk.reopen())['/a']).toBe('1');
+    });
+  }
 });

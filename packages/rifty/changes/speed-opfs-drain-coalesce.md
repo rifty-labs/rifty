@@ -1,1 +1,1 @@
-- OPFS storage commits writes in far fewer replica batches (ADR-0630); a write no barrier covered reaches OPFS at most 100 ms after it is made, plus the commits running then — `dispose()`/`restart()` inside that window loses it (README).
+- OPFS storage commits writes in far fewer replica batches (ADR-0630); a write no barrier covered (a running resident bin's, `runtime.writeFile`'s) is admitted into a commit at most 100 ms after it is made — `dispose()`/`restart()` before it lands loses it without a report; `restart().unflushedWrites` reports SDK operations (README).
