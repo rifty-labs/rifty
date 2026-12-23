@@ -328,6 +328,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       return entryFailed(error, 'uncaughtException');
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
+    if (options.imports.length > 0) {
+      try {
+        await importPreloads(runner.loader, opts.cwd);
+      } catch (error) {
+        return entryFailed(error, 'unhandledRejection');
+      }
+    }
     if (options.check) {
       return checkNodeSyntax({ module }, given).catch((error: unknown) =>
         entryFailed(error, 'uncaughtException'),
@@ -416,6 +423,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   };
   try {
     requirePreloads(loader, opts.cwd);
+    if (options.imports.length > 0) {
+      origin = 'unhandledRejection';
+      await importPreloads(loader, opts.cwd);
+      origin = 'uncaughtException';
+    }
     if (options.check) {
       if (options.inputType !== undefined) onEsm();
       const { id: path } = loader.resolver.resolve(opts.entryPath, {
@@ -490,6 +502,12 @@ async function runNodeEvalModule(
 /** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. */
 function requirePreloads(loader: ModuleLoader, cwd: string): void {
   for (const preload of nodeStartupOptions().preloads) requirePreload(loader, preload, cwd);
+}
+
+/** Node `runEntryPointWithESMLoader`: `--import` modules, one after another, from the cwd's URL. */
+async function importPreloads(loader: ModuleLoader, cwd: string): Promise<void> {
+  const from = cwd === '/' ? cwd : `${cwd}/`;
+  for (const specifier of nodeStartupOptions().imports) await loader.import(specifier, from);
 }
 
 /** Node's `Module._preloadModules`: a miss names the synthetic `internal/preload` parent. */

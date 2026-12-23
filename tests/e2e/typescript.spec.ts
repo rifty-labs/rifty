@@ -144,9 +144,19 @@ const TSX_RUNS = {
     'after ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
   ],
   'node run.cjs': ['require 42', 'hooked red'],
+  'node --import tsx main.ts --name=api': [
+    'api info box red 16 [3,"cjs",true,"undefined"] 42 --import tsx',
+  ],
+  'NODE_OPTIONS="--import tsx" node main.ts --name=env': [
+    'env info box red 16 [3,"cjs",true,"undefined"] 42',
+  ],
+  'node --import tsx main.cts': ['.cts red true'],
+  'node --import tsx -p "const x: number = 1; [x, require(\'./lib/color\').Color.Red].join()"': [
+    '1,red',
+  ],
 };
 
-test("tsx's API runs TypeScript Node refuses, through module.registerHooks()", async ({
+test("tsx's API and node --import tsx run TypeScript Node refuses, through module.registerHooks()", async ({
   page,
   browserName,
 }, testInfo) => {

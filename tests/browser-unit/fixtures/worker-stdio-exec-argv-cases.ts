@@ -95,6 +95,24 @@ child.on('exit', (code) => console.log('SX|outer exit ' + code));
     command: `node -e "${EVAL_FORK}"`,
     nodeArgv: ['-e', EVAL_FORK],
   },
+  {
+    name: 'import-preload-inherit',
+    files: {
+      'track.mjs': `import { isMainThread } from 'node:worker_threads';
+await new Promise((resolve) => setTimeout(resolve, 5));
+globalThis.tracked = [isMainThread, process.argv.slice(2), process.execArgv].map((x) => JSON.stringify(x)).join(' ');
+`,
+      'main.cjs': `const { Worker, isMainThread } = require('node:worker_threads');
+console.log('SX|' + tracked);
+if (isMainThread && process.argv[2] === undefined) {
+  const next = () => require('node:child_process').fork(__filename, ['forked']);
+  new Worker(__filename).on('exit', next);
+}
+`,
+    },
+    command: 'node --import ./track.mjs main.cjs',
+    nodeArgv: ['--import', './track.mjs', 'main.cjs'],
+  },
   { name: 'vitest-threads-shape', files: { ...STARTUP_FILES, 'main.cjs': threadVitestShape.code } },
   { name: 'vitest-forks-shape', files: { ...STARTUP_FILES, 'main.cjs': forkVitestShape.code } },
 ];

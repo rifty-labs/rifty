@@ -4,7 +4,7 @@
 registry (`registry.ts`, ADR-0325), CommonJS (`cjs*.ts`) and ES module jobs (`esm*.ts`), their
 interop and `require(esm)` (`interop.ts`, `cjs-interop-authority.ts`),
 `module.registerHooks()` (`module-hooks.ts`: the chains; `hooked-loading.ts`: Node's own loading
-steps, taken once a program has registered a hook),
+steps, taken once a program has registered a hook), which loader takes the main program (`main-routing.ts`),
 `import.meta`, source maps, and the source rewrites module code runs through: `import()`
 routing, `Function`-constructor routing and the realm's `Function` (`function-*.ts`, `direct-eval-import.ts`,
 `realm-function.ts`; ADR-0171, ADR-0641).

@@ -34,8 +34,8 @@ test('node takes its command line as Node does on a terminal line', async ({ pag
       expect.soft(stdinProgramResult(line, exit, own)).toEqual(expected[index]);
       expect.soft(told, line).toEqual(UNDELIVERED_LINES.get(line) ?? []);
     }
-    const refused = await execLine(page, 'node --import ./instrument.js app.js');
-    expect.soft(refused.out).toContain('Not implemented: node.option.--import');
+    const refused = await execLine(page, 'node --watch app.js');
+    expect.soft(refused.out).toContain('Not implemented: node.option.--watch');
     expect.soft(refused.exit).toBe(1);
   } finally {
     await closeOwner(page);

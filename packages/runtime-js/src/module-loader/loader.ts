@@ -1,7 +1,6 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
-import { linkView } from '@riftydev/vfs/internal';
+import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
@@ -35,6 +34,13 @@ import { createHookedLoading, filenameToUrl, requireFormatByName } from './hooke
 import { importAttributesOf } from './import-attributes.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import type { ModuleLoader, ModuleLoaderOptions } from './loader-types.ts';
+import {
+  importsEveryMain,
+  importsMain,
+  locateMain,
+  markDirectMain,
+  readImportedMain,
+} from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
 import { type ImportAttributes, ModuleHookChains } from './module-hooks.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
@@ -53,8 +59,7 @@ import {
   moduleUrl,
 } from './resolved-module-read.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
-import type { ResolvedModule } from './resolver.ts';
-import { createResolver } from './resolver.ts';
+import { type ResolvedModule, createResolver } from './resolver.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import { TypeScriptSources } from './typescript-source.ts';
 
@@ -129,13 +134,6 @@ function installNodeEvalCjsBindings(
   }
 }
 
-/** Whether Node gives the ES module loader this main: by name and package type alone. */
-const importsMain = ({ id, kind, packageType }: ResolvedModule): boolean =>
-  kind === 'wasm' ||
-  (packageType === 'module'
-    ? !stringEndsWith(id, '.cjs') && !stringEndsWith(id, '.cts')
-    : stringEndsWith(id, '.mjs') || stringEndsWith(id, '.mts'));
-
 function createModuleLoaderCore(
   store: FsSync,
   opts: ModuleLoaderOptions = {},
@@ -151,7 +149,10 @@ function createModuleLoaderCore(
   // The claimed main's own file. Guest code can rewrite `module.filename`.
   let mainId: string | undefined;
   let mainEsm: string | undefined;
-  let pendingMain: { readonly id: string; onMain(module: CjsModule): void } | undefined;
+  // `imported`: by the ES module loader, to which it is a module as any other.
+  let pendingMain:
+    | { readonly id: string; readonly imported?: boolean; onMain(module: CjsModule): void }
+    | undefined;
   // Node's replaceable `.js` translator publishes a CJS `require.cache`
   // projection even when the same file already has an independent ESM job.
   // Keeping that projection separate prevents import-first ESM records from
@@ -290,7 +291,7 @@ function createModuleLoaderCore(
       }
       // The ES module loader refuses an extension it does not know.
       if (!importsMain(main)) return false;
-      void runEsmMain(() => importMain(() => importedMain(main), publishMainModule));
+      void runEsmMain(() => importMain(() => importedMain(main.id), publishMainModule, true));
       return true;
     },
     importCompiledMain: (module, compiled) => {
@@ -355,9 +356,7 @@ function createModuleLoaderCore(
         ),
     },
   });
-  /** Under hooks, a main the ES module loader takes: Node imports its URL. */
-  const importedMain = (main: ResolvedModule): ResolvedModule =>
-    hooks.active ? hooked.import(filenameToUrl(main.id), undefined) : main;
+  const importedMain = (id: string) => readImportedMain(id, cwd, resolver, hooks.active && hooked);
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
     if (pendingResolved?.id === filename) {
@@ -501,7 +500,7 @@ function createModuleLoaderCore(
       return (module) => {
         mainModule = module;
         mainId = id;
-        (module as { id: string }).id = '.';
+        if (!claim.imported) markDirectMain(module);
         claim.onMain(module);
       };
     },
@@ -678,20 +677,22 @@ function createModuleLoaderCore(
   function importMain(
     resolve: () => ResolvedModule,
     onMain: (module: CjsModule) => void,
+    imported = false,
     onEsm?: () => void,
   ): Promise<NamespaceBox> {
     importStarted();
     try {
+      if (imported) onEsm?.();
       const main = resolve();
       const resolved =
-        main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
+        !imported && main.typescript && main.kind !== 'esm' && hasGuestHook(main.id, deps)
           ? { ...main, kind: 'cjs' as const, typescript: false }
-          : typeScript.read(main, main.kind === 'esm' ? 'import' : 'require');
+          : typeScript.read(main, imported || main.kind === 'esm' ? 'import' : 'require');
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain };
+      pendingMain = { id: resolved.id, imported, onMain };
       if (resolved.kind === 'esm') {
         mainEsm = resolved.id;
-        onEsm?.();
+        if (!imported) onEsm?.();
       }
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
@@ -713,9 +714,9 @@ function createModuleLoaderCore(
   }
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     const read = () => resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
-    if (!hooks.active) return importMain(read, onMain, onEsm);
-    const main = read();
-    if (importsMain(main)) return importMain(() => importedMain(main), onMain, onEsm);
+    if (!hooks.active && !importsEveryMain()) return importMain(read, onMain, false, onEsm);
+    const main = locateMain(specifier, read);
+    if (importsMain(main)) return importMain(() => importedMain(main.id), onMain, true, onEsm);
     return new Promise((resolve) => {
       const locate = hooked.locateFrom(main.id);
       resolve(boxNamespace({ default: hooked.require(main.id, undefined, locate, onMain) }));

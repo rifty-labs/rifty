@@ -122,7 +122,7 @@ const NAMES: Record<NodeOptionType, string> = {
     title^* tls-keylog cpu-prof-name. run!^ experimental-sea-config!^ eval!*
     build-snapshot-config! experimental-config-file!`,
   list: `test-skip-pattern test-coverage-exclude experimental-loader allow-fs-read allow-fs-write
-    conditions* test-coverage-include import test-reporter-destination watch-path
+    conditions* test-coverage-include import* test-reporter-destination watch-path
     test-name-pattern test-reporter require* disable-warning* security-revert!^ env-file!*
     env-file-if-exists!*`,
   v8: `perf-prof-unwinding-info^. expose-gc^ enable-etw-stack-walking^. perf-basic-prof^

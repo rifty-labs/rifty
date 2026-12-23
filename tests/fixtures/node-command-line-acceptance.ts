@@ -15,6 +15,10 @@ console.log(PORT, NAME, LOG, globalThis.instrumented, process.execArgv.join(' ')
   'prod.js': "module.exports = 'prod';\n",
   'broken.js': "const http = require('http');\nconst port = ;\n",
   'open.js': 'function serve() {\n  if (process.env.PORT) {\n}\n',
+  'tracing.mjs': `import { hostname } from 'node:os';
+await new Promise((resolve) => setTimeout(resolve, 5));
+globalThis.instrumented = typeof hostname();
+`,
   'old.js': "require('util').deprecate(() => console.log('ran'), 'old call', 'DEP0998')();\n",
   'warn.js': `process.emitWarning('old call', 'DeprecationWarning', 'DEP0999');
 console.log(process.noDeprecation, process.listenerCount('warning'));
@@ -74,6 +78,10 @@ export const COMMAND_LINES: readonly string[] = [
   'NODE_OPTIONS=--bogus node app.js',
   'node -r ./instrument.js --max-old-space-size=4096 --no-warnings app.js',
   'node -C development db.js',
+  'node --import ./tracing.mjs --env-file=.env app.js',
+  'NODE_OPTIONS="--import ./tracing.mjs" node app.js',
+  'node --import=./tracing.mjs -p instrumented',
+  'node --import ./tracing.js app.js',
   'node db.js',
   'node --check app.js && echo compiles',
   'node --check broken.js',

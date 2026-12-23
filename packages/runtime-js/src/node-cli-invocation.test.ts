@@ -347,7 +347,7 @@ describe('classifyNodeInvocation', () => {
 
   it('an option Node does not know is its usage error; one rifty cannot deliver is named', () => {
     expect(classifyNodeInvocation(['--frobnicate', 'main.js'])).toEqual(badOption('--frobnicate'));
-    for (const option of ['-i', '--inspect-brk', '--import=./hook.mjs', '--watch', '--test']) {
+    for (const option of ['-i', '--inspect-brk', '--loader=./hook.mjs', '--watch', '--test']) {
       expect(() => classifyNodeInvocation([option, 'main.js'])).toThrow(
         `node.option.${option === '-i' ? '-i' : option.split('=')[0]}`,
       );

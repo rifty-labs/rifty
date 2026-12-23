@@ -366,7 +366,7 @@ export function executeCjs(
 
   const record = existing ?? registry.getOrCreate(resolved.id, resolved.kind);
   const asMain = deps.claimMain?.(resolved.id);
-  const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
+  const moduleObject = initialiseCjsRecord(record, deps, parent);
   if (cache !== undefined) cache[resolved.id] = moduleObject;
   asMain?.(moduleObject);
   record.state = 'loading';

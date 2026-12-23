@@ -9,6 +9,8 @@ import type { NodeCommandLine } from './node-command-line.ts';
 export interface NodeStartupOptions {
   /** `--require` operands in order, resolved from the program's cwd. */
   readonly preloads: readonly string[];
+  /** `--import` operands in order, imported from the program's cwd after `preloads`. */
+  readonly imports: readonly string[];
   /** User conditions, added to Node's defaults for every resolution. */
   readonly conditions: readonly string[];
   /** `--experimental-import-meta-resolve`: `import.meta.resolve` honours its parent. */
@@ -24,13 +26,14 @@ export interface NodeStartupOptions {
   readonly toldUndelivered: Set<string>;
 }
 
-const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v3');
+const RECORD = Symbol.for('rifty.runtime-js.node-startup-options.v4');
 
 function compile(values: NodeCommandLine['values']): NodeStartupOptions {
   const list = (name: string) =>
     Object.freeze([...((values.get(name) as readonly string[] | undefined) ?? [])]);
   return Object.freeze({
     preloads: list('--require'),
+    imports: list('--import'),
     conditions: list('--conditions'),
     importMetaResolve: values.get('--experimental-import-meta-resolve') === true,
     check: values.get('--check') === true,

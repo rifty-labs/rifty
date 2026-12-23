@@ -1,0 +1,1 @@
+- `node --import <module>` loads its modules before the program, an eval, stdin, `--check` or a Worker, as Node v24.16.0: `node --import tsx app.ts` runs.
