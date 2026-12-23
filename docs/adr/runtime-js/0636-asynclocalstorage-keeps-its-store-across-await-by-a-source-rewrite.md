@@ -107,5 +107,6 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
 - (-) The remainder is silent, not loud: rifty cannot tell a lost frame from an empty one. Compat
   `modules.md` `AsyncLocalStorage` lists it; `backlog/runtime-js/async-local-storage-await-context`
   owns it.
-- Guard: parity `async_hooks/*`, `http/async-local-storage`; unit `async-context-rewrite.test.ts`;
+- Guard: parity `async_hooks/*`, `http/async-local-storage*`; unit `async-context-rewrite.test.ts`; opt-in
+  `integration/async-context-rewrite` (random programs and test262, with and without the rewrite);
   Chromium `e2e/async-local-storage`, `no-coi/no-coi-async-local-storage`.
