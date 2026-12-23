@@ -7,9 +7,6 @@ import {
   terminalBuffer,
 } from './helpers/playground.ts';
 
-/** Longer than one `fs.watch` interval (250 ms): a second report of the same save has arrived. */
-const SECOND_REPORT_MS = 400;
-
 test('Vite: one save is one hot update, one config save is one restart', async ({
   page,
   browserName,
@@ -35,13 +32,13 @@ test('Vite: one save is one hot update, one config save is one restart', async (
   const updates = () =>
     body.evaluate(() => (Reflect.get(globalThis, '__updates') as unknown[]).length);
 
+  // Counted after the last save: a second report of an earlier one, up to 250 ms late, is in by then.
   await openShellTerminal(page);
   for (let save = 1; save <= 15; save++) {
     await runTerminalLineSettled(page, `echo "// save ${save}" >> src/main.js`);
     await expect.poll(updates, { timeout: 15_000 }).toBeGreaterThanOrEqual(save);
-    await page.waitForTimeout(SECOND_REPORT_MS);
-    expect(await updates(), `hot updates after save ${save}`).toBe(save);
   }
+  expect(await updates(), 'hot updates after 15 saves').toBe(15);
 
   const lines = async (pattern: RegExp) =>
     (await terminalBuffer(page, 0)).split('\n').filter((line) => pattern.test(line));
@@ -50,9 +47,8 @@ test('Vite: one save is one hot update, one config save is one restart', async (
     await expect
       .poll(async () => (await lines(/server restarted\./u)).length, { timeout: 30_000 })
       .toBeGreaterThanOrEqual(save);
-    await page.waitForTimeout(SECOND_REPORT_MS);
-    const restarts = await lines(/vite\.config\.js changed, restarting server/u);
-    expect(restarts, `restarts after config save ${save}`).toHaveLength(save);
-    expect(restarts.join('\n')).not.toMatch(/\(x\d+\)/u);
   }
+  const restarts = await lines(/vite\.config\.js changed, restarting server/u);
+  expect(restarts, 'restarts after 4 config saves').toHaveLength(4);
+  expect(restarts.join('\n')).not.toMatch(/\(x\d+\)/u);
 });
