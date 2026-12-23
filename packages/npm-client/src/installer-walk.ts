@@ -134,6 +134,8 @@ export interface ResolveContext {
   /** Only a request issued by the registry's same-version companion declaration. */
   readonly companionTrigger?: { readonly name: string; readonly version: string };
   readonly lockfilePathTranslations: readonly LockfilePathTranslation[];
+  /** The version `node_modules/<name>` holds so far. TODO(backlog: npm-client/compatible-root-transitive-reuse) */
+  readonly versionAtRoot?: (name: string) => string | undefined;
 }
 
 /**
@@ -248,9 +250,8 @@ export function registryOwnsIncrementalMiss(
 }
 
 /**
- * "No-constraint" ranges that match every version. Mirrors `matchesRange`'s
- * special-cases so the `dist-tags.latest` fallback in `createRegistrySource`
- * stays symmetric with the matcher.
+ * "No-constraint" ranges, which any installed version satisfies, as in `matchesRange`.
+ * A fresh pick is narrower (`pickPackumentVersion`).
  */
 export function rangeIsUnconstrained(range: string | null | undefined): boolean {
   return !range || range === '*' || range === 'latest' || range === '';
@@ -517,6 +518,7 @@ export async function walkAndPin(
                 { recordedPrefix: pin.installPath, actualPrefix: installPath },
               ]
             : ctx.lockfilePathTranslations,
+        versionAtRoot: (installed) => flatByName.get(installed)?.version,
       };
       const requiredDependencies = traversedDependencyEntries(pin, pin.dependencies);
       prefetchDependencyEntries(requiredDependencies, childContext);

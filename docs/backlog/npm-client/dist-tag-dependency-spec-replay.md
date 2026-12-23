@@ -24,6 +24,10 @@ ceiling: `NotImplementedError('npm-client.dependency-spec.dist-tag')` after the
 packument read, before any tarball or lock write, for plain and `npm:` specs
 alike — carrier `installer-dist-tag.parity.test.ts`, compat ❌ row.
 
+Named install over an existing `optionalDependencies` entry (PR #1166 review, 2026-12-23): `npm install
+pkg@<tag>` with a tag the registry lacks. npm 11.21.3 exits 1 with `ETARGET` and leaves `package.json`;
+rifty takes the refusal for a skipped optional, exits 0 and saves `npm:null@*`.
+
 ## Next
 
 Owner npm-client (`installer-sources`/`installer-walk`/`installer-lockfile-reader`,

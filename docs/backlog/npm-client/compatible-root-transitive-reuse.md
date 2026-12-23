@@ -20,6 +20,25 @@ An ordinary visible npm override forces rootversion throughout this test's
 workload; bothRifty return2180 and retain all original byte-parity assertions.
 This fixes the test input; general resolver placement is not repaired.
 
+Deprecated versions widen the case (PR #1166 review, 2026-12-23, npm 11.21.3): root pins the deprecated
+`pkg@1.1.0`, a dependency asks `pkg@*`, 1.0.0 is healthy. npm keeps the one 1.1.0; rifty nests 1.0.0.
+Likewise `npm install user pkg`, `user` asking `^1.1.0`: npm one 1.1.0, rifty 1.0.0 plus a nested 1.1.0.
+With `user` asking the tag `latest`, npm keeps one 1.0.0, rifty nests 1.1.0 beside it.
+The everyday form is a prerelease in the project: `pkg@1.1.0-rc.1` with `latest` 1.0.0, a dependency on
+`pkg@*`. npm keeps one 1.1.0-rc.1; rifty nests 1.0.0, so a React release candidate runs beside a second React.
+
+Order decides too when nothing answers `pkg@*` afresh (prereleases only, no usable `latest`): rifty then
+takes the root copy it has placed so far, walking depth-first; npm queues by depth and path. Root `a`, `b`:
+
+| graph | npm | rifty |
+|---|---|---|
+| `a > c > pkg@*`, `b > pkg@1.1.0-rc.1` | one rc.1 | refuses |
+| `a > c > pkg@1.1.0-rc.1`, `b > pkg@*` | ETARGET | installs rc.1 |
+| `a > pkg@*`, `b > pkg@1.1.0-rc.1`, `b` listed first | ETARGET | installs rc.1 (listed second: refuses) |
+
+A root alias under the name (`pkg` = `npm:other@3.0.0`, a dependency on `pkg@*`): npm keeps `other`; rifty
+reads the root version as one of `pkg`: refuses, or nests the real `pkg` when the numbers coincide.
+
 Dedup:existing npm-11-peer-placement-authority owns four peer graphs; this
 observed ordinary compatible-root case has no peer premise. No same draft or
 declined concept found in npm-client backlog/ADR index. Not an obligation of
