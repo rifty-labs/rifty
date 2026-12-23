@@ -2913,7 +2913,6 @@ async function runGit(
     const target = args.slice(1).find((arg) => !arg.startsWith('-'));
     if (target !== undefined && isUrlLike(target)) return doLsRemote(undefined, args, ctx);
   }
-
   // Every other known verb needs a repository. Real git verifies one governs the
   // cwd FIRST (else `fatal: not a git repository`) — we mirror that so a non-repo
   // never silently false-succeeds (e.g. `status` reporting a clean tree).
