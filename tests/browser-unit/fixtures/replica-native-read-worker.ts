@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { NotImplementedError } from '@riftydev/vfs';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
-import { settleOpfsSetup } from './opfs-setup.ts';
+import { openPastDeadline, settleOpfsSetup } from './opfs-setup.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 interface Input {
@@ -13,10 +13,11 @@ async function run(input: Input) {
     crypto.randomUUID(),
     { create: true },
   );
-  const pair =
+  const pair = await openPastDeadline(50, (ioReportTimeoutMs) =>
     input.mode === 'replica'
-      ? await installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs: 50 })
-      : await installOpfsFs(root, { ioReportTimeoutMs: 50 });
+      ? installOpfsFs(root, { layout: 'replica', ioReportTimeoutMs })
+      : installOpfsFs(root, { ioReportTimeoutMs }),
+  );
   const fs = pair.fsSync;
   fs.mkdirSync('/dir');
   fs.writeFileSync('/dir/a', new TextEncoder().encode('stable'));
