@@ -27,6 +27,7 @@ import {
   type EddyRequestBody,
   bundleUrlFor,
   canonicalEddyRequestKey,
+  eddyRequestFromPackageJson,
 } from './eddy-request.ts';
 import {
   bundleCompletenessGapForPaths,
@@ -441,6 +442,16 @@ async function consumeEddyResponse(
         manifest?.tarballs ?? [],
       );
       if (gap) return gap;
+      // `latest` and `*` admit any version, so coverage alone would take a bundle made for
+      // another range: a template's `^1` for the user's `pkg@latest`.
+      const madeFor = eddyRequestFromPackageJson(JSON.stringify(parsed.packages['']));
+      if (
+        madeFor === null ||
+        canonicalEddyRequestKey(madeFor) !==
+          canonicalEddyRequestKey({ dependencies, optionalDependencies })
+      ) {
+        return 'bundle was made for other dependencies';
+      }
       lockfile = parsed;
       shadowPlan = requestAnalysis.shadowPlan;
       continue;

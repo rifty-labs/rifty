@@ -143,7 +143,11 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
     },
   );
 
-  it("a named install does not take the template bundle's version for `latest`", async () => {
+  it.each([
+    ['npm install pkg@latest', { dependencies: { pkg: '^1' } }],
+    ['npm install', { dependencies: { pkg: 'latest' } }],
+    ['npm install', { dependencies: { pkg: '^1' }, overrides: { pkg: 'latest' } }],
+  ])("%s over %j does not take the template bundle's version", async (line, project) => {
     const fetchPkg = async (url: string) => {
       const tarball = /pkg-(.+)\.tgz$/.exec(url)?.[1];
       if (tarball) return new Response((await makePackageTarball('pkg', tarball)) as BodyInit);
@@ -162,16 +166,15 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
     const server = createEddyServer(source);
     await server.listen(0);
     const resolverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const dependencies = { pkg: '^1' };
     const template = await fetch(resolverUrl, {
       method: 'POST',
-      body: JSON.stringify({ dependencies }),
+      body: JSON.stringify({ dependencies: { pkg: '^1' } }),
     });
     const templatePin = unpackEddyBundle(new Uint8Array(await template.arrayBuffer())).manifest.asOf
       .closureHash;
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    await vfs.writeFile('/proj/package.json', JSON.stringify({ name: 'demo', dependencies }));
+    await vfs.writeFile('/proj/package.json', JSON.stringify({ name: 'demo', ...project }));
     const shell = new Shell({ cwd: '/proj' });
     shell.registerCommand(
       'npm',
@@ -183,13 +186,10 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
       }),
     );
     try {
-      const { exitCode, out } = await runShell(shell, 'npm install pkg@latest');
+      const { exitCode, out } = await runShell(shell, line);
       expect(exitCode).toBe(0);
       expect(out).toContain('via eddy (fast)');
       expect(await vfs.readFileText('/proj/node_modules/pkg/package.json')).toContain('2.0.0');
-      expect(JSON.parse(await vfs.readFileText('/proj/package.json')).dependencies).toEqual({
-        pkg: '^2.0.0',
-      });
     } finally {
       await shell.dispose();
       await server.close();

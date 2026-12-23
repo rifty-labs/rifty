@@ -23,6 +23,7 @@ This fixes the test input; general resolver placement is not repaired.
 Deprecated versions widen the case (PR #1166 review, 2026-12-23, npm 11.21.3): root pins the deprecated
 `pkg@1.1.0`, a dependency asks `pkg@*`, 1.0.0 is healthy. npm keeps the one 1.1.0; rifty nests 1.0.0.
 Likewise `npm install user pkg`, `user` asking `^1.1.0`: npm one 1.1.0, rifty 1.0.0 plus a nested 1.1.0.
+With `user` asking the tag `latest`, npm keeps one 1.0.0, rifty nests 1.1.0 beside it.
 
 Dedup:existing npm-11-peer-placement-authority owns four peer graphs; this
 observed ordinary compatible-root case has no peer premise. No same draft or

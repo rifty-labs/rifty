@@ -1,2 +1,2 @@
 - `npm install <pkg>` without a version no longer takes a deprecated `latest` when the package has another release, as in npm: `npm install @types/uuid` installs 10.0.0, not the 11.0.0 stub. `<pkg>@latest` still does.
-- `npm install <pkg>@latest` in a template that is not installed yet takes the newest version, not the one in the template's prepared bundle.
+- A template whose deploy pins an Eddy bundle (`VITE_RIFTY_EDDY_PINS`): the first install no longer takes the bundle's version when the request is not the template's own, as `npm install <pkg>@latest` or an edited `package.json`.
