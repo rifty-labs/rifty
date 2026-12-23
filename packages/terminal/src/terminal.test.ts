@@ -164,7 +164,7 @@ beforeEach(() => {
 
 interface Recorder {
   lines: string[];
-  signals: 'SIGINT'[];
+  signals: ('SIGINT' | 'SIGQUIT')[];
   // Resolves the next `onInput` call to simulate a long-running command.
   resolveNextInput: (() => void) | null;
 }
@@ -1375,6 +1375,26 @@ describe('RiftyTerminal — Ctrl+C', () => {
     // Unblock the command so the test doesn't leak a promise.
     slot.resolve?.();
     await enterPromise;
+  });
+
+  it('Ctrl+\\ is SIGQUIT for a busy run and nothing at the prompt', async () => {
+    const { term, rec } = createTerminal();
+    await term.handleInput('\x1c');
+    expect(rec.signals).toEqual([]);
+    let finish = (_code: number): void => {};
+    const running = term.executeLine(
+      'serve',
+      () =>
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await vi.waitFor(async () => {
+      await term.handleInput('\x1c');
+      expect(rec.signals).toContain('SIGQUIT');
+    });
+    finish(131);
+    await running;
   });
 
   it('does not add a blank row after the Ctrl+C echo when a busy command resolves', async () => {

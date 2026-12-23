@@ -31,7 +31,7 @@ export type TerminalCommandPresenter = (
   ) => Promise<number>,
 ) => Promise<number>;
 
-type ActiveRun = Pick<ProjectTerminalRun, 'exited' | 'stop' | 'close'>;
+type ActiveRun = Pick<ProjectTerminalRun, 'exited' | 'signal' | 'stop' | 'close'>;
 
 interface UiTerminal {
   readonly id: string;
@@ -94,6 +94,8 @@ export interface PlaygroundTerminalUi {
   complete(id: string, line: string, cursor: number): Promise<TerminalCompletionResult | null>;
   write(id: string, data: TerminalRawInput): Promise<void>;
   resize(id: string, cols: number, rows: number): Promise<void>;
+  /** Ctrl-C or Ctrl-\ for the tab's run: its programs decide. */
+  signal(id: string, signal: 'SIGINT' | 'SIGQUIT'): void;
   stop(id: string): Promise<ProcessExit | undefined>;
   closeSession(id: string): Promise<void>;
   dispose(): Promise<void>;
@@ -349,6 +351,10 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     resize: (id, cols, rows) =>
       get(id).terminal.resize(positiveDimension(cols, 'cols'), positiveDimension(rows, 'rows')),
+
+    signal(id, signal) {
+      get(id).activeRun?.signal(signal);
+    },
 
     stop(id) {
       const run = get(id).activeRun;

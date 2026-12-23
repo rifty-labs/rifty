@@ -47,6 +47,7 @@ export type {
   ShellCommandResult,
   StdinReader,
   TerminalInput,
+  ForegroundSignals,
   TerminalResizeSource,
   TerminalSize,
   Writer,

@@ -109,6 +109,10 @@ class ResizeRejectingDevChild extends EventEmitter implements DevServerChildHand
     queueMicrotask(() => this.emit('exit', null, 'SIGTERM'));
     return true;
   }
+
+  signalTree(): boolean {
+    return this.kill();
+  }
 }
 
 function completionResults(out: readonly OwnerToPageFrame[]): readonly PtyCompleteResult[] {
@@ -503,7 +507,7 @@ describe('pty-server', () => {
     const ownerRun = Promise.resolve(server.handleFrame(pageFrames.shift()!));
     expect(starts).toEqual([exec.rid]);
 
-    client.signal('s1', exec.rid);
+    client.signal('s1', exec.rid, 'SIGINT');
     await server.handleFrame(pageFrames.shift()!);
     await ownerRun;
     await expect(run).resolves.toBe(130);
@@ -960,6 +964,7 @@ describe('pty-server', () => {
       },
       resize: () => !rejectResize,
       kill,
+      signalTree: kill,
     };
     const server = createPtyServer({
       send: (frame) => out.push(frame),
@@ -1283,7 +1288,7 @@ describe('pty-server', () => {
         endStdin: (sid, rid) => client.endStdin(sid, rid),
         resizeSession: (sid, cols, rows) => client.resizeSession(sid, cols, rows),
         resize: (sid, rid, cols, rows) => client.resize(sid, rid, cols, rows),
-        signal: (sid, rid) => client.signal(sid, rid),
+        signal: (sid, rid, signal) => client.signal(sid, rid, signal),
         closeSession: (sid, cancellation) => client.closeSession(sid, cancellation),
       },
     });
@@ -1560,6 +1565,7 @@ describe('pty-server', () => {
             },
             resize: () => true,
             kill,
+            signalTree: kill,
           };
           started.resolve();
           return runForegroundChild(child, ctx);
@@ -1582,7 +1588,7 @@ describe('pty-server', () => {
     const close = Promise.resolve(
       server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-physical' }),
     );
-    await vi.waitFor(() => expect(kill).toHaveBeenCalledWith('SIGTERM'));
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledWith('SIGHUP'));
     const beforePhysicalExit = await settledOr(
       close.then(() => 'settled' as const),
       'pending',

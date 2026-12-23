@@ -253,6 +253,7 @@ export function createWorkbenchProjectRuntime(
             boot: (ctx, origin) =>
               child.boot({
                 signal: ctx.signal,
+                foreground: ctx.foreground,
                 log: (chunk, stream) => ctx[stream].write(chunk),
                 params: {
                   cfg: childCfg,

@@ -25,6 +25,7 @@ import { type Command, type LineOptions, parseLine } from './script-syntax.ts';
 import { runFile } from './sh-file.ts';
 import type {
   CommandContext,
+  ForegroundSignals,
   ProcessExit,
   ShellCommand,
   ShellCommandResult,
@@ -138,6 +139,8 @@ export interface RunOptions {
   readonly stdin?: CommandContext['stdin'];
   /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
   readonly terminalInput?: TerminalInput;
+  /** The terminal's signals to this run's foreground programs. */
+  readonly foreground?: ForegroundSignals;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */
   readonly hostRun?: unknown;
 }
@@ -439,7 +442,7 @@ export class Shell {
     const abort = abortRace(controller.signal);
     const scope: Scope = {
       source,
-      options: { ...options, awaitAbortSettlement: true },
+      options: { ...options, foreground: undefined, awaitAbortSettlement: true },
       display,
       signal: controller.signal,
       aborted: abort.promise,
@@ -493,6 +496,7 @@ export class Shell {
         stdin: ctx.stdin,
         ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
         terminal: ctx.terminal,
+        foreground: ctx.foreground,
         hostRun: ctx.hostRun,
         awaitAbortSettlement: true,
       });
@@ -564,6 +568,7 @@ export class Shell {
       stdin: stdin?.reader,
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
+      foreground: options.foreground,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,

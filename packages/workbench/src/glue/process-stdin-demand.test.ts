@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function guestOnTerminal({ installed = true } = {}) {
-  const tty = new TerminalLineDiscipline({ echo: () => {}, interrupt: () => {}, refuse: () => {} });
+  const tty = new TerminalLineDiscipline({ echo: () => {}, signal: () => {}, refuse: () => {} });
   const channel = new MessageChannel();
   const input = new WorkerInput(() => channel.port2.postMessage({ kind: 'stdin:ready' }));
   input.attach(tty, (error) => {

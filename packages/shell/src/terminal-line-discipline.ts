@@ -10,8 +10,8 @@ import type { StdinReader } from './types.ts';
 export interface TerminalLineDisciplineHooks {
   /** Echo to the terminal itself, never to a redirected stdout. */
   echo(text: string): void;
-  /** INTR with ISIG: SIGINT for the foreground job. */
-  interrupt(): void;
+  /** INTR or QUIT with ISIG: the signal for the foreground programs. */
+  signal(signal: 'SIGINT' | 'SIGQUIT'): void;
   /** A special character rifty does not implement; the byte is consumed. */
   refuse(message: string): void;
 }
@@ -43,7 +43,6 @@ const INPUT_BOUND = 65_536;
 const READ_SIZE = 65_536;
 
 const UNSUPPORTED: Readonly<Record<number, string>> = {
-  [QUIT]: '^\\ (SIGQUIT)',
   [SUSP]: '^Z (job control)',
   [STOP]: '^S (output flow control)',
 };
@@ -352,10 +351,10 @@ export class TerminalLineDiscipline implements StdinReader {
         this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[byte]} is not supported\r\n`);
         return;
       case INTR:
-        this.#signal();
-        this.#hooks.interrupt();
-        return;
       case QUIT:
+        this.#signal(byte);
+        this.#hooks.signal(byte === INTR ? 'SIGINT' : 'SIGQUIT');
+        return;
       case SUSP:
         // No signal is sent, so typed input is kept.
         this.#echoChar(byte);
@@ -401,7 +400,7 @@ export class TerminalLineDiscipline implements StdinReader {
   }
 
   /** n_tty `isig` (no NOFLSH): drop unflushed echo and pending input, then echo. */
-  #signal(): void {
+  #signal(byte: number): void {
     this.#echoed = [];
     this.#column = this.#flushedColumn;
     this.#canonColumn = this.#flushedCanonColumn;
@@ -410,7 +409,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#ready.length = 0;
     this.#readySlots = 0;
     this.#settle();
-    this.#echoChar(INTR);
+    this.#echoChar(byte);
     this.#flushEcho();
   }
 

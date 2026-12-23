@@ -3,6 +3,7 @@
  * terminal I/O and forwards listening IPC; recursive execSync captures exact
  * stdout/stderr bytes. Physical project roots stay in bootstrap config.
  */
+import type { SignalName } from '@riftydev/io';
 import {
   type ProcessTerminalEventSource,
   type SpawnWorkerSpec,
@@ -288,6 +289,7 @@ export interface NodeChildHandle {
   send(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
+  signalTree(signal: SignalName): unknown;
 }
 
 export interface NodeRunHooks {

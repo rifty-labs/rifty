@@ -8,6 +8,7 @@ import type {
   PageToOwnerFrame,
   PtyPreview,
   PtyPreviewReq,
+  PtySignalName,
 } from '../glue/pty-protocol.ts';
 import {
   boolean,
@@ -25,6 +26,8 @@ import {
   record,
   string,
 } from './owner-protocol-inspect.ts';
+
+const PTY_SIGNALS: ReadonlySet<unknown> = new Set<PtySignalName>(['SIGINT', 'SIGQUIT', 'SIGTERM']);
 
 export type PageProjectPtyFrame = Exclude<PageToOwnerFrame, PtyPreviewReq>;
 export type OwnerProjectPtyFrame = Exclude<OwnerToPageFrame, PtyPreview>;
@@ -77,7 +80,7 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
       exact(frame, ['type', 'sid', 'rid', 'signal'], 'pty:signal frame');
       nonEmptyString(frame.sid, 'pty:signal sid');
       nonEmptyString(frame.rid, 'pty:signal rid');
-      if (frame.signal !== 'SIGINT') throw invalid('pty:signal signal');
+      if (!PTY_SIGNALS.has(frame.signal)) throw invalid('pty:signal signal');
       break;
     case 'pty:resize':
       exact(frame, ['type', 'sid', 'rid', 'opId', 'cols', 'rows'], 'pty:resize frame');

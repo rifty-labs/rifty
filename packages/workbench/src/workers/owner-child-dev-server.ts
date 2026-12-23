@@ -1,3 +1,4 @@
+import type { SignalName } from '@riftydev/io';
 /**
  * Owner-realm supervised dev-server child (ADR-0150 P6b): the dev server runs in
  * a serve:true child worker reading+writing the owner store over fs.* sync-RPC
@@ -12,13 +13,14 @@ import {
 } from '@riftydev/kernel';
 import type { NodeEntryRuntimeBinding } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { preparePackageServerEnvironment } from '@riftydev/shadow-registry/runtime/common';
-import type { ProcessExit } from '@riftydev/shell';
+import type { ForegroundSignals, ProcessExit } from '@riftydev/shell';
 import {
   type ChildTerminalContext,
   bindChildTerminalResize,
   childTerminalBootstrap,
 } from '../glue/child-terminal.ts';
 import { type DevServerChildMessage, isDevServerChildMessage } from '../glue/dev-server-ipc.ts';
+import { endProgram } from '../glue/foreground-programs.ts';
 import { processExitFromChildEvent } from '../glue/process-exit.ts';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import { buildDevServerChildEntry } from './dev-server-child-config.ts';
@@ -95,10 +97,12 @@ export interface DevServerChildHandle {
   off(event: 'exit' | 'peererror', listener: (...args: unknown[]) => void): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
+  signalTree(signal: SignalName): unknown;
 }
 
 export interface DevServerChildBootOpts {
   readonly signal: AbortSignal;
+  readonly foreground?: ForegroundSignals;
   readonly log: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly params: DevServerChildSpawnParams;
   /** Owner re-publishes its snapshot when the child reports its store changed. */
@@ -127,6 +131,10 @@ export interface OwnerChildDevServer {
 const decoder = new TextDecoder();
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function diedOf(signal: unknown): string | null {
+  return typeof signal === 'string' ? signal : null;
 }
 
 function decodeChunk(chunk: unknown): string {
@@ -196,6 +204,7 @@ export function createOwnerChildDevServer(
           };
 
           let childExited = false;
+          let leaveForeground: ((diedOf: string | null) => void) | undefined;
           let bootFault: Error | undefined;
           let stopRequested = false;
           let failureReported = false;
@@ -230,7 +239,7 @@ export function createOwnerChildDevServer(
           let resizeAbortBound = false;
           const onResizeAbort = (): void => {
             if (!listening && !childExited) {
-              failChild(new Error('dev-server boot aborted before ready'));
+              failChild(new Error('dev-server boot aborted before ready'), stopProgram);
               return;
             }
             try {
@@ -249,7 +258,18 @@ export function createOwnerChildDevServer(
             cleanup();
           };
           let failingChild = false;
-          const failChild = (error: unknown): Error => {
+          let ending: ReturnType<typeof endProgram> | undefined;
+          // Output stays open: a listener's last lines belong to the terminal.
+          const stopProgram = (): boolean => {
+            ending ??= endProgram(handle, opts.foreground?.ending ?? 'SIGTERM');
+            if (childExited) ending.cancel();
+            return ending.accepted;
+          };
+          const cutProgram = (): boolean => {
+            outputClosed = true;
+            return handle.kill('SIGTERM') !== false;
+          };
+          const failChild = (error: unknown, end = cutProgram): Error => {
             if (bootFault) return bootFault;
             failingChild = true;
             const cause = asError(error);
@@ -262,9 +282,8 @@ export function createOwnerChildDevServer(
             bootFault = cleanupError
               ? new AggregateError([cause, cleanupError], 'dev-server child lifecycle failed')
               : cause;
-            outputClosed = true;
             try {
-              if (handle.kill('SIGTERM') === false) {
+              if (!end()) {
                 failPhysicalExit(new Error('dev-server child closed without an exit event'));
                 finish(() => reject(bootFault!));
               }
@@ -290,7 +309,6 @@ export function createOwnerChildDevServer(
               stop() {
                 if (stopPromise) return stopPromise;
                 stopRequested = true;
-                outputClosed = true;
                 stopPromise = (async () => {
                   let cleanupError: Error | undefined;
                   try {
@@ -300,7 +318,7 @@ export function createOwnerChildDevServer(
                   }
                   if (!childExited) {
                     try {
-                      if (handle.kill('SIGTERM') === false && !childExited) {
+                      if (!stopProgram() && !childExited) {
                         failPhysicalExit(
                           new Error('dev-server child closed without an exit event'),
                         );
@@ -360,6 +378,8 @@ export function createOwnerChildDevServer(
           observeProcessTerminalOutcome(handle, (outcome) => {
             childExited = true;
             outputClosed = true;
+            ending?.cancel();
+            leaveForeground?.(outcome.kind === 'exit' ? diedOf(outcome.signal) : null);
             let exit: ProcessExit | undefined;
             let terminalError: Error | undefined;
             let peerError: Error | undefined;
@@ -438,6 +458,8 @@ export function createOwnerChildDevServer(
             });
           });
 
+          if (!childExited)
+            leaveForeground = opts.foreground?.join((signal) => handle.signalTree(signal));
           if (!opts.signal.aborted) {
             resizeAbortBound = true;
             opts.signal.addEventListener('abort', onResizeAbort, { once: true });
