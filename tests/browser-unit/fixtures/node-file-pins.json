@@ -1964,7 +1964,7 @@
     "function-helper-escaped-name": "node",
     "throw-in-shorthand-function": {
       "stdout": "",
-      "stderr": "Error: x\n    at eval (eval at <anonymous>, <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at [eval]:1:240\n\nNode.js v24.0.0\n",
+      "stderr": "Error: x\n    at eval (eval at <anonymous> (<root>/main.js), <anonymous>:3:7)\n    at Object.<anonymous> (<root>/main.js:1:63)\n    at [eval]:1:240\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
     "throw-in-direct-eval": {
