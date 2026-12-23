@@ -46,6 +46,8 @@ const FIXTURE_FILES = {
 } as const;
 
 type PhysicalNodeInvocation = Omit<NodeCliEvalInvocation, 'cwd'> & {
+  /** No source in the argv: the terminal line gives the host run's empty stdin (a TTY is the REPL). */
+  readonly programOnStdin?: boolean;
   readonly cwd: '/fixtures/a' | '/fixtures/b';
 };
 
@@ -179,7 +181,8 @@ function hostNodeOracleEnv(): NodeJS.ProcessEnv {
 }
 
 function workbenchLine(invocation: PhysicalNodeInvocation): string {
-  return `cd ${shellWord(guestPath(invocation.cwd))} && node ${invocation.nodeArgv.map(shellWord).join(' ')}`;
+  const stdin = invocation.programOnStdin ? 'true | ' : '';
+  return `cd ${shellWord(guestPath(invocation.cwd))} && ${stdin}node ${invocation.nodeArgv.map(shellWord).join(' ')}`;
 }
 
 function settledCommandOutput(buffer: string, line: string): string {
@@ -329,6 +332,10 @@ function lineFrames(stream: NodeCliEvalFrame['stream'], text: string): readonly 
     .slice(0, -1)
     .split('\n')
     .map((line) => ({ stream, text: `${line}\n` }));
+}
+
+function readsProgramFromStdin({ expected }: SourceTerminatorCase): boolean {
+  return expected.kind === 'accepted' && expected.source === '' && expected.execArgv.length === 1;
 }
 
 function sourceTerminatorOracle(testCase: SourceTerminatorCase): NodeCliEvalRawOutcome {
@@ -646,6 +653,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
           label: testCase.label,
           cwd: '/fixtures/a',
           nodeArgv: testCase.nodeArgv,
+          programOnStdin: readsProgramFromStdin(testCase),
         } as const satisfies PhysicalNodeInvocation;
         const expected = sourceTerminatorOracle(testCase);
         const native = await runHostInvocation(fixture, invocation);
@@ -690,6 +698,7 @@ test.describe('CLI report template through the worker lifecycle', () => {
       label: 'print-empty-after-terminator',
       cwd: '/fixtures/a',
       nodeArgv: ['--print=not-the-source', '--', '', 'alpha', '-x'],
+      programOnStdin: true,
     } as const satisfies PhysicalNodeInvocation;
     const programInvocation = {
       label: 'print-program-after-terminator',

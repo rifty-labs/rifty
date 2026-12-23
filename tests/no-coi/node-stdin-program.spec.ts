@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test';
+import {
+  STDIN_PROGRAM_FILES,
+  STDIN_PROGRAM_LINES,
+  nodeStdinProgramResults,
+  stdinProgramResult,
+} from '../fixtures/node-stdin-program-acceptance.ts';
+
+// No-COI project command: the program runs in the toolchain Worker (`parent.cjs`'s child in its own).
+test('no-COI: node runs the program on stdin as Node does', async ({ page }) => {
+  test.setTimeout(180_000);
+  const expected = nodeStdinProgramResults();
+  const root = process.cwd().replaceAll('\\', '/');
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const base = '/stdin-program';
+      try {
+        await sandbox.fs.mkdir(base, { recursive: true });
+        for (const [name, body] of Object.entries(files))
+          await sandbox.fs.writeFile(`${base}/${name}`, body);
+        const project = sandbox.project({ root: base });
+        const out: { code: number | null; out: string; status: string }[] = [];
+        for (const line of lines) {
+          const end = await project.run(line).completion;
+          out.push({ code: end.exitCode, out: end.stdout + end.stderr, status: end.status });
+        }
+        return out;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, files: STDIN_PROGRAM_FILES, lines: STDIN_PROGRAM_LINES },
+  );
+  for (const [index, line] of STDIN_PROGRAM_LINES.entries()) {
+    const { code, out, status } = observed[index] as (typeof observed)[number];
+    expect.soft(status, line).toBe('exited');
+    expect.soft(stdinProgramResult(line, code, out)).toEqual(expected[index]);
+  }
+});

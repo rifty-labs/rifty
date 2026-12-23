@@ -613,6 +613,17 @@ export const timersPromises = {
   },
 };
 
+const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
+/** Node: `util.promisify(setTimeout)` and `(setImmediate)` are `timers/promises`' own functions. */
+function definePromisified(timer: object, member: 'setTimeout' | 'setImmediate'): void {
+  Object.defineProperty(timer, promisifyCustom, {
+    enumerable: true,
+    get: () => timersPromises[member],
+  });
+}
+definePromisified(setTimeout, 'setTimeout');
+definePromisified(setImmediate, 'setImmediate');
+
 /** Install setImmediate / clearImmediate + keepalive-wrapped setTimeout/setInterval on globalThis. */
 export function installTimerGlobals(): void {
   const g = globalThis as unknown as Record<string, unknown>;
