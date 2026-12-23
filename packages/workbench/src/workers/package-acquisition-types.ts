@@ -75,8 +75,6 @@ export interface EnsurePackagesCommand {
   readonly fallback?: 'install' | 'snapshot-only';
   /** Adapter-owned foreign-tree clear/reseed, after durable demotion. */
   readonly replaceTreeOnMiss?: boolean;
-  /** A prior config at this exact registration slot named different manifest bytes. */
-  readonly replaceTrustedTree?: boolean;
   readonly onPromotion?: (result: InstallStampPromotionResult) => void;
   readonly requireTrustedSnapshot?: boolean;
 }
@@ -125,7 +123,7 @@ export interface ProjectSwitchCommand {
 export interface ActivateAndEnsurePackagesCommand {
   readonly type: 'activate-and-ensure';
   /** Bind adapter-owned config at the FIFO head before any active-project observation. */
-  readonly register: () => { readonly manifestChanged: boolean };
+  readonly register: () => void;
   /** Resolve at the FIFO head so back-to-back activations observe the actual predecessor. */
   readonly from: PackageAcquisitionProject | null | (() => PackageAcquisitionProject | null);
   readonly to: PackageAcquisitionProject;

@@ -622,7 +622,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         await this.#adapter.switchProject(command);
         return;
       case 'activate-and-ensure': {
-        const registration = command.register();
+        command.register();
         const from = typeof command.from === 'function' ? command.from() : command.from;
         if (from) this.#rememberProject(from);
         this.#rememberProject(command.to);
@@ -634,7 +634,6 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
             packageJsonText: command.packageJsonText,
             fallback: 'install',
             ...(command.replaceTreeOnMiss ? { replaceTreeOnMiss: true } : {}),
-            ...(registration.manifestChanged ? { replaceTrustedTree: true } : {}),
             ...(command.onPromotion ? { onPromotion: command.onPromotion } : {}),
           });
         } catch (error) {
@@ -915,9 +914,7 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
   }
 
   async #ensure(command: EnsurePackagesCommand): Promise<AcquisitionProvenance> {
-    const existing = command.replaceTrustedTree
-      ? null
-      : await this.#trustedProvenance(command.project, command.packageJsonText);
+    const existing = await this.#trustedProvenance(command.project, command.packageJsonText);
     if (existing !== null) return existing;
 
     const snapshotOnly =

@@ -624,4 +624,24 @@ describe('an open writes no file of the user', () => {
     expect(packageRestoreFailure(await project.open())).toBeDefined();
     expect(userFiles(project)).toEqual(before);
   });
+
+  it.each(['a file', 'a link'])(
+    'reopened after npm install <pkg>, the lock being %s: that install is on record',
+    async (lock) => {
+      const project = await savedProject();
+      const { authority, write } = project;
+      if (lock === 'a link') {
+        write('/src/lock.json', decode(authority.readFileBytesSync(`${ROOT}/package-lock.json`)));
+        link('/package-lock.json', 'src/lock.json')(project);
+      }
+      expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      expect((await project.shell.run('npm install ms@2.0.0')).exitCode).toBe(0);
+      await project.state.quiesce();
+      const before = userFiles(project);
+
+      expect(await project.open()).toMatchObject({ outcome: 'existing' });
+      expect(userFiles(project)).toEqual(before);
+      expect(project.claimsInstall()).toBe(true);
+    },
+  );
 });
