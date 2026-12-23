@@ -179,23 +179,13 @@ const WELL_KNOWN_SYMBOL_NAMES = [
   'unscopables',
 ] as const;
 
-/**
- * A sandbox accessor as its context reads it: Node has no such global while the getter throws (a
- * bare name is this error; `typeof name` and `window.name` are undefined there, compat), and
- * ignores a write without a setter, strict code included.
- */
-function globalAccessor(key: string, { get, set, enumerable }: PropertyDescriptor) {
-  return {
-    get(this: unknown) {
-      try {
-        return get && Reflect.apply(get, this, []);
-      } catch {
-        throw new ReferenceError(`${key} is not defined`);
-      }
-    },
-    set: set ?? (() => {}),
-    enumerable,
-  };
+/** Links a copied object may be away from its root. No program's data; Node has no limit. */
+const MAX_SEED_DEPTH = 100_000;
+
+interface UnfilledSeed {
+  readonly seed: QuickJSHandle;
+  readonly value: object;
+  readonly depth: number;
 }
 
 const DISPOSAL_KEYS = [
@@ -315,14 +305,12 @@ export class Membrane {
   // A running script needs the seeded keys for delete reflection. Between calls
   // retain only its distinct disposable roots, never the context object.
   #boundary: { keys?: readonly string[]; receivers?: readonly object[] } = {};
-  /** The global's keys after the last sweep: one the host deleted since leaves the global too. */
-  #sweptKeys: readonly string[] = [];
-  /** The context object: weak, its collection tears this membrane down. */
+  /** The context object; weak, for its collection tears this membrane down. */
   readonly #contexts = new WeakSet<object>();
-  /** The context object's accessors, as the guest global has them. */
-  readonly #accessors = new Map<string, PropertyDescriptor>();
-  /** Seeds whose properties are still to be copied; a queue, so a cycle or a long chain costs no stack. */
-  #unfilled: { seed: QuickJSHandle; value: object }[] | undefined;
+  /** Seeds whose properties are still to be copied: a cycle or a long chain costs no stack. */
+  #unfilled: UnfilledSeed[] | undefined;
+  /** Links from the first seed of this copy to the one being filled. */
+  #depth = 0;
 
   constructor(ctx: QuickJSContext, host: MembraneHost) {
     this.#ctx = ctx;
@@ -502,26 +490,34 @@ export class Membrane {
     this.#hostOrigins.set(this.#idOf(seed), value);
     this.#inboundGuest.set(value, entry);
     this.#rebrandGuestGeneric(seed, isArray ? 'Array' : 'Object');
-    if (this.#unfilled) this.#unfilled.push({ seed, value });
-    else this.#fillSeeds(seed, value);
+    const unfilled = { seed, value, depth: this.#depth + 1 };
+    if (this.#unfilled) this.#unfilled.push(unfilled);
+    else this.#fillSeeds(unfilled);
     return seed.dup();
   }
 
-  #fillSeeds(seed: QuickJSHandle, value: object): void {
-    const queue = [{ seed, value }];
+  #fillSeeds(first: UnfilledSeed): void {
+    const queue = [first];
+    const taken: UnfilledSeed[] = [];
     this.#unfilled = queue;
     try {
-      // `for…of` sees what a step appends.
-      for (const next of queue) this.#populateSeed(next.seed, next.value);
+      // Deepest first: a getter that makes a new object on each read ends at the limit.
+      for (let next = queue.pop(); next; next = queue.pop()) {
+        taken.push(next);
+        if (next.depth > MAX_SEED_DEPTH) throw new RangeError('Maximum call stack size exceeded');
+        this.#depth = next.depth;
+        this.#populateSeed(next.seed, next.value);
+      }
     } catch (error) {
-      // A Proxy trap threw: a later run copies these again, whole.
-      for (const next of queue) {
-        this.#inboundGuest.delete(next.value);
-        this.#hostOrigins.delete(this.#idOf(next.seed));
+      // A getter or a Proxy trap threw: a later run copies these again, whole.
+      for (const { seed, value } of [...taken, ...queue]) {
+        this.#inboundGuest.delete(value);
+        this.#hostOrigins.delete(this.#idOf(seed));
       }
       throw error;
     } finally {
       this.#unfilled = undefined;
+      this.#depth = 0;
     }
   }
 
@@ -597,7 +593,7 @@ export class Membrane {
     return guestFn.dup();
   }
 
-  /** Set each own enumerable host key onto the guest seed; an accessor stays one. */
+  /** Set each own enumerable host key onto the guest seed; `#fillSeeds` does the objects among them. */
   #populateSeed(seed: QuickJSHandle, value: object): void {
     const ctx = this.#ctx;
     if (Array.isArray(value)) {
@@ -612,11 +608,6 @@ export class Membrane {
       return;
     }
     for (const key of Object.keys(value as Record<string, unknown>)) {
-      const own = this.#host.primordials.ObjectGetOwnPropertyDescriptor(value, key);
-      if (own && !('value' in own)) {
-        this.#defineHostAccessor(seed, key, own, () => value);
-        continue;
-      }
       const elem = this.marshalHostToGuest((value as Record<string, unknown>)[key]);
       try {
         ctx.setProp(seed, key, elem);
@@ -624,21 +615,6 @@ export class Membrane {
         if (!this.#isContextConstant(elem)) elem.dispose();
       }
     }
-  }
-
-  /** The guest reads and writes `key` through the host's own accessor, each time, as in Node. */
-  #defineHostAccessor(
-    guest: QuickJSHandle,
-    key: string,
-    { get, set, enumerable }: PropertyDescriptor,
-    owner: () => object | undefined,
-  ): void {
-    this.#reflectDefine(guest, key, {
-      get: get && (() => Reflect.apply(get, owner(), [])),
-      set: set && ((value: unknown) => Reflect.apply(set, owner(), [value])),
-      enumerable,
-      configurable: true,
-    });
   }
 
   /**
@@ -676,27 +652,8 @@ export class Membrane {
     const keys = Object.keys(context);
     this.#boundary = { keys };
     this.#contexts.add(context);
-    // Weak: a closure the guest holds must not keep the context object.
-    const self = new WeakRef(context);
-    for (const key of this.#sweptKeys) {
-      if (key in context) continue;
-      this.#reflectDelete(ctx.global, key);
-      this.#accessors.delete(key);
-    }
     const seen = new Set<object>();
     for (const key of keys) {
-      const own = this.#host.primordials.ObjectGetOwnPropertyDescriptor(context, key);
-      const known = this.#accessors.get(key);
-      if (own && !('value' in own)) {
-        if (known?.get === own.get && known?.set === own.set) continue;
-        this.#defineHostAccessor(ctx.global, key, globalAccessor(key, own), () => self.deref());
-        this.#accessors.set(key, own);
-        continue;
-      }
-      if (known) {
-        this.#reflectDelete(ctx.global, key);
-        this.#accessors.delete(key);
-      }
       const value = context[key];
       const host = value && typeof value === 'object' ? value : undefined;
       const cached = host && this.#inboundGuest.get(host);
@@ -750,10 +707,9 @@ export class Membrane {
     const receivers = new Set<object>();
     const swept = new Set<object>();
     for (const key of guestKeys) {
-      if (this.#isHostAccessor(context, key)) continue;
       const guestVal = ctx.getProp(ctx.global, key);
       try {
-        if (this.#isOwnGlobal(guestVal, context[key])) continue;
+        if (this.#isOwnGlobal(guestVal, context, key)) continue;
         const origin = this.#originOf(guestVal);
         if (origin !== undefined) {
           this.#sweepInto(guestVal, origin, swept);
@@ -771,12 +727,12 @@ export class Membrane {
     // guest global's enumerable keys → drop it from the sandbox too (Node's live
     // contextified object reflects the delete). Only pre-run seeded keys are
     // considered, so a NEW global is never spuriously deleted.
-    const present = new Set(guestKeys);
+    // `sandbox.globalThis = sandbox`: a built-in's name stays non-enumerable, so ask for all names.
+    const present = new Set(this.#ownKeys(ctx.global, 'names', ctx.getString));
     for (const key of this.#boundary.keys ?? []) {
       if (!present.has(key) && key in context) delete context[key];
     }
     this.#boundary = { receivers: [...receivers] };
-    this.#sweptKeys = guestKeys;
   }
 
   /**
@@ -817,10 +773,9 @@ export class Membrane {
         const target = next.host as Record<string, unknown>;
         try {
           for (const key of this.#ownEnumerableKeys(next.seed)) {
-            if (this.#isHostAccessor(target, key)) continue;
             const childH = ctx.getProp(next.seed, key);
             try {
-              if (this.#isOwnGlobal(childH, target[key])) continue;
+              if (this.#isOwnGlobal(childH, target, key)) continue;
               const origin = this.#originOf(childH);
               if (origin !== undefined && !swept.has(origin)) {
                 swept.add(origin);
@@ -840,20 +795,11 @@ export class Membrane {
     }
   }
 
-  /** The guest wrote it through the host's setter already. */
-  #isHostAccessor(host: object, key: string): boolean {
-    const own = this.#host.primordials.ObjectGetOwnPropertyDescriptor(host, key);
-    return own !== undefined && !('value' in own);
-  }
-
   /** A slot that holds the context object, read back as the global it crossed as. */
-  #isOwnGlobal(guest: QuickJSHandle, host: unknown): boolean {
-    return (
-      typeof host === 'object' &&
-      host !== null &&
-      this.#contexts.has(host) &&
-      this.#ctx.eq(guest, this.#ctx.global)
-    );
+  #isOwnGlobal(guest: QuickJSHandle, host: Record<string, unknown>, key: string): boolean {
+    if (!this.#ctx.eq(guest, this.#ctx.global)) return false;
+    const held = host[key];
+    return typeof held === 'object' && held !== null && this.#contexts.has(held);
   }
 
   /**
@@ -1298,7 +1244,6 @@ export class Membrane {
     protoFor: () => object | null,
     key?: string | symbol,
   ): void {
-    const _ctx = this.#ctx;
     const keys: (string | symbol)[] =
       key !== undefined ? [key] : this.#ownKeys(guest, 'names', this.#ctx.getString);
     for (const k of keys) {

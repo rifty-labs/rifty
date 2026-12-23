@@ -13,6 +13,7 @@ const windowed = (w = {}) => { w.window = w; ctx(w); return w; };
 show('self', () => { const w = windowed(); return [run(w, '1+1'), w.window === w, Object.keys(w)]; });
 show('self live', () => { const w = windowed({ n: 1 }); return [run(w, 'window.n'), run(w, 'window.x = 5; x'), w.x, run(w, 'y = 6; window.y'), run(w, 'var z = 7; window.z'), run(w, 'window.window === window')]; });
 show('self is the global', () => run(windowed(), "[window === globalThis, window === this, 'Array' in window, window instanceof Object, Object.keys(window)].join()"));
+show('self as globalThis', () => { const w = {}; w.globalThis = w; w.global = w; ctx(w); return [run(w, 'globalThis.p = 1; global.p'), w.p, w.globalThis === w, Object.keys(w)]; });
 show('self delete', () => { const w = windowed({ a: 1 }); return [run(w, 'delete window.a; typeof a'), 'a' in w]; });
 show('self out', () => { const w = windowed(); w.is = (x) => x === w; return [run(w, 'window') === w, run(w, '({ in: window })').in === w, run(w, 'is(window)')]; });
 show('self kept', () => { const w = windowed(); run(w, 'kept = globalThis; nested = { g: globalThis }'); return [w.window === w, w.kept === w, w.nested.g === w]; });

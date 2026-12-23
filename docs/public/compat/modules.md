@@ -182,23 +182,22 @@ offsets — `backlog/runtime-js/vm-run-in-new-context-options`.
 Gap (❌, both engines by code reading, `backlog/runtime-js/vm-context-arg-validation`): a non-object or
 non-contextified context arg throws a `TypeError` without Node's `ERR_INVALID_ARG_TYPE` code, and
 `runInNewContext`/`createContext` with a primitive throw `Object.defineProperty called on non-object`.
-QuickJS: a context object may refer to itself at any depth, and accessors in it and in objects it
-holds run on each use, as in Node (parity `vm/quickjs-context-cycles`, `vm/quickjs-context-accessors`;
+QuickJS: a context object may refer to itself at any depth (parity `vm/quickjs-context-cycles`;
 happy-dom's `new Window()` in the terminal, `e2e/happy-dom`). Differences:
 
 - The context object read off a nested object is the context's global (`a.up === globalThis`; Node:
   the object itself).
-- A context accessor that throws is a `ReferenceError` everywhere; Node throws that for the bare name
-  and reads `undefined` for `typeof name` and `globalThis.name`.
+- ❌ An accessor in a context object, or in an object it holds, is read once before the run and its value
+  assigned back after it: without a setter the run ends in `TypeError`
+  (`backlog/runtime-js/vm-context-accessors-read-once`). A getter that returns a new object with such a
+  getter on every read is a `RangeError`, as is data more than 100,000 links deep.
 - ❌ Only own enumerable string keys cross. A context object's inherited, non-enumerable or
   symbol-keyed members are no globals, and `this.Array = globalThis.Array` in a context does not reach
   the object, so a happy-dom `Window` has no `window.Array` or `window.eval`
   (`backlog/runtime-js/vm-context-own-enumerable-keys-only`).
-- A global the context created stays there in Node when the host deletes it from the context object; here it goes.
 - A context object reachable from a value it holds (`w.a.up = w`, a closure over `w`) is not collected
   before the process ends.
-- `rewrite`: cycles and accessors work, but the object read off itself is not `globalThis`, an accessor's
-  own error comes through, and a write to an accessor without a setter throws `TypeError`.
+- `rewrite`: cycles work, but the object read off itself is not `globalThis`.
 
 QuickJS contexts share both disposal symbols with the outer runtime, including
 registry keys on Chromium 108 and unique preloads. Passed plain objects carry own

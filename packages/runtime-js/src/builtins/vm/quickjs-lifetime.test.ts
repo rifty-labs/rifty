@@ -415,6 +415,29 @@ it('an object whose copy failed half way is copied whole by the next run', () =>
   }
 });
 
+it('a getter that makes a new object on each read ends the copy, and the context still works', () => {
+  let endless = true;
+  const make = (): object => ({
+    get next() {
+      return endless ? make() : 0;
+    },
+    set next(_value) {},
+    get other() {
+      return endless ? make() : 0;
+    },
+    set other(_value) {},
+    v: 1,
+  });
+  const context = { made: make() };
+  try {
+    expect(() => quickjsEngine.runInContext('made.v', context)).toThrow(RangeError);
+    endless = false;
+    expect(quickjsEngine.runInContext('made.v', context)).toBe(1);
+  } finally {
+    quickjsEngine.disposeContext(context);
+  }
+});
+
 it('a context made before the engine memory grew reads keys and lengths after it', () => {
   const before: Record<string, unknown> = { a: 1 };
   const read = (code: string) => quickjsEngine.runInContext(code, before);

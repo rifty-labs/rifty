@@ -1,2 +1,2 @@
-- `vm.createContext(obj)` accepts an object that refers to itself at any depth (`w.window = w`): it ended in `RangeError: Maximum call stack size exceeded`. An accessor in the object runs on each use, as in Node, instead of a `TypeError` after the run. happy-dom's `new Window()` works.
+- `vm.createContext(obj)` accepts an object that refers to itself at any depth (`w.window = w`): it ended in `RangeError: Maximum call stack size exceeded`. `sandbox.globalThis = sandbox` stays on the object after a run. happy-dom's `new Window()` works.
 - A `vm` context keeps working after the contexts of a program take more than 16 MB: its next run ended in `RuntimeError: memory access out of bounds`, and so did every run after it.
