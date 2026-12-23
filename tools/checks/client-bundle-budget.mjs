@@ -37,21 +37,22 @@
  * 2026-12-23, down (ADR-0640): `zlib.wasm` left the bundle for a file. Packed run, this change over
  * main f9aae8cad: generic 1430382/457492 (was 1563459/500625 at main 00da53665, before #1015, #1026
  * and #1052), toolchain start set + runner 1580037/518949; over main 07a9ef608 (#1024 in, about +5.2 KB
- * gzip): 1448300/462668 and 1597969/524529. The ×1.5 rule stops for these two: it would let the 35 KB
- * be spent unseen. Caps = the last measure + about 4.5 KB gzip: 1463000/467000 and 1613000/529000.
- * A PR that adds more raises them here with its own number. The start set's own cap is unchanged.
+ * gzip): 1448300/462668 and 1597969/524529; the start set alone 213673/71847. The ×1.5 rule stops for
+ * these three: it would let the 35 KB be spent unseen. Caps, the manager's decision 2026-12-23:
+ * generic 1518000/485000 and start set + runner 1676000/550000 leave room for PRs in work (#1042
+ * about +12 KB gzip, #1065 about +14 KB); the start set 257000/87000, its size plus 20 %.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
   main: { min: 76_000, gzip: 26_000 },
   sw: { min: 27_000, gzip: 10_000 },
-  generic: { min: 1_463_000, gzip: 467_000 },
-  toolchain: { min: 720_000, gzip: 226_000 },
+  generic: { min: 1_518_000, gzip: 485_000 },
+  toolchain: { min: 257_000, gzip: 87_000 },
 };
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_613_000, gzip: 529_000 },
+  toolchain: { min: 1_676_000, gzip: 550_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

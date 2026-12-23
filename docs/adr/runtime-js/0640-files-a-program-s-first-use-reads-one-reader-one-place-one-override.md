@@ -32,7 +32,7 @@ never do. ADR-0573 §2 chose inline bytes when no file mechanism existed.
 5. The isolate guest has no file to read and keeps the base64 module (`zlib-engine/index.ts`);
    `generate-zlib-wasm.mjs` writes both forms from one build, `--check` holds them equal.
 6. An inlined `zlib.wasm` in a Workbench asset fails `check:esbuild-legacy-retirement`; the client
-   bundle caps go down by what left.
+   bundle caps go down (`client-bundle-budget.mjs`).
 
 Rejected: a promise-based load before a program starts (its cost returns to every start); passing a
 compiled `Module` between workers (a channel for a sub-millisecond compile).
