@@ -27,9 +27,11 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    `executable-file.ts`, which the typed shell uses too, so a typed name and `spawn` cannot disagree on what
    a file is. The typed shell also searches `PATH`, before its upward `node_modules/.bin`. A command of
    the shell (`git`, `ls`, `cat`) in a program dir runs as a program: its argv literal, no sh between.
-   Two such git processes share a repository, so a verb that rewrites the index or the config holds
-   git's lock file (`_git-lock.ts`). Not the owner's mutation guard: it lives in the owner and orders
-   single calls, a child's verb is many.
+   Two such git processes share a repository, so a verb that writes holds a Web Lock on it
+   (`_git-lock.ts`). Not the owner's mutation guard: it orders single calls, a child's verb is many.
+   Not git's `.git/index.lock`: a realm ends without a chance to remove the file, and the owner
+   would publish it as a project change. Inside the owner's queue a verb never waits for the lock:
+   it leaves the queue first, because the holder's writes go through it.
 3. **Process shape.** A found program is a kernel same-realm process in the caller's realm, child of the
    caller. Its own children (`node`, the runtime's `ps`/`kill`) start through `io.spawn` under its pid, on
    the tier's normal `node` route, so killing `sh` ends its tree.

@@ -1,39 +1,48 @@
 /**
- * git's own lock between its processes: `.git/index.lock`, `.git/config.lock`, held for a whole
- * verb that rewrites the file. Two children of a program, or a child and the terminal, read and
- * write it across several filesystem calls; the owner's mutation guard orders single calls only.
- * As in git, a second writer is refused, and a killed one leaves its lock to remove.
+ * One git writes a repository at a time. A verb reads the index or the config and writes it back
+ * over many filesystem calls, and two children of a program, or a child and the terminal, do it at
+ * once; the owner's mutation guard orders single calls only. git's own answer is `.git/index.lock`,
+ * a file: here a realm ends without a chance to remove it, and the owner would publish it as a
+ * change of the project. A Web Lock spans the realms of a page and goes with its realm.
+ *
+ * The next verb waits, as if it had been started later, where git refuses it at once. The name is the
+ * origin's, so two tabs with a repository at one path take turns too, needlessly but harmlessly.
  */
-import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
-import { commandFileSystem } from './_shared.ts';
+
+/** Past Chromium's 2 s for a terminated Worker, whose lock is held until it is gone. */
+const WAIT_MS = 5000;
+
+const lockName = (root: string): string => `rifty:git:${root}`;
+
+/**
+ * For a verb inside the owner's mutation queue: null when another git writes. Waiting there would
+ * hold up the very writes the other one needs to end.
+ */
+export async function ifRepoFree(root: string, run: () => Promise<number>): Promise<number | null> {
+  return await navigator.locks.request(lockName(root), { ifAvailable: true }, async (lock) =>
+    lock === null ? null : run(),
+  );
+}
 
 export async function withRepoLock(
-  file: 'index' | 'config',
-  verb: string,
   root: string,
   ctx: CommandContext,
   run: () => Promise<number>,
 ): Promise<number> {
-  const fs = commandFileSystem(ctx);
-  const lock = joinPath(root, '.git', `${file}.lock`);
+  const late = AbortSignal.timeout(WAIT_MS);
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, late]) : late;
+  let started = false;
   try {
-    // The namespace's one exclusive create of a plain entry (`O_EXCL`), atomic at the owner.
-    fs.symlinkSync(file, lock);
+    return await navigator.locks.request(lockName(root), { signal }, () => {
+      started = true;
+      return run();
+    });
   } catch (error) {
-    if (!(error instanceof VfsError) || error.code !== 'EEXIST') throw error;
-    if (file === 'config') {
-      ctx.stderr.write('error: could not lock config file .git/config: File exists\n');
-      return verb === 'config' ? 255 : 128;
-    }
+    if (started || !late.aborted || ctx.signal?.aborted) throw error;
     ctx.stderr.write(
-      `fatal: Unable to create '${lock}': File exists.\n\nAnother git process seems to be running in this repository, or the lock file may be stale:\nremove the file manually to continue.\n`,
+      `fatal: another git process has been writing '${root}/.git' for ${WAIT_MS / 1000} s; try again when it ends\n`,
     );
     return 128;
-  }
-  try {
-    return await run();
-  } finally {
-    fs.rmSync(lock, { force: true });
   }
 }

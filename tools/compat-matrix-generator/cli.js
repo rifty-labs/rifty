@@ -656,9 +656,9 @@ const matrices = [
       ],
       ['gc / repack / prune / reflog / bisect / blame', '❌', 'Out of the v1 subset'],
       [
-        'Two writers at once (`.git/index.lock`, `.git/config.lock`)',
+        'Two writers at once',
         '⚠️',
-        "As git: the second is refused, status 128 (`config` 255) and git's message; a lock left by a killed process stays until its file is removed. Refs are not locked. Browser spec `child-process-commands`, `git-lock.fault.test.ts`",
+        'The second waits for the first, then runs; after 5 s it is refused, status 128. git refuses it at once by `.git/index.lock` or `.git/config.lock`: rifty makes no such files and does not read them. `fetch` and `push` do not wait. A killed verb writes nothing more. Browser spec `child-process-commands`, `git-lock.fault.test.ts`',
       ],
       [
         'Hooks (`.git/hooks`, `core.hooksPath`, husky)',

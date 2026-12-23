@@ -90,8 +90,10 @@ const git = (...args) => run('git', args, {
   // The repository a linked cwd is in: the one that holds its target.
   await run('git', ['init'], { cwd: 'nested' });
   await run('git', ['config', 'link.owner', 'nested'], { cwd: 'linked' });
+  await run('sh', ['-c', 'cd linked && git config link.sh nested']);
   show('repository through a link', [
     (await run('git', ['config', 'link.owner'], { cwd: 'nested' })).out, (await git('config', 'link.owner')).out,
+    (await run('git', ['config', 'link.sh'], { cwd: 'nested' })).out, (await git('config', 'link.sh')).out,
   ]);
   show('through sh', await run('sh', ['-c', 'git log --format=%s && git config core.hooksPath']));
 })();

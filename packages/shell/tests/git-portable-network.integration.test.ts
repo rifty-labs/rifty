@@ -314,11 +314,15 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
         expect((await shell.run(line)).exitCode, line).toBe(0);
       await shell.run(`git remote add origin http://localhost:${port}/sink.git`);
       fs.mkdirSync('/repo/.git/hooks', { recursive: true });
-      fs.writeFileSync('/repo/.git/hooks/pre-push', new TextEncoder().encode('#!/bin/sh\n'));
-      fs.chmodSync('/repo/.git/hooks/pre-push', 0o755);
+      for (const hook of ['pre-push', 'reference-transaction']) {
+        fs.writeFileSync(`/repo/.git/hooks/${hook}`, new TextEncoder().encode('#!/bin/sh\n'));
+        fs.chmodSync(`/repo/.git/hooks/${hook}`, 0o755);
+      }
       const pushed = await shell.run('git push origin main');
       expect(pushed.exitCode, pushed.stderr).toBe(0);
-      expect(pushed.stderr).toContain('git hooks do not run in rifty: skipped pre-push');
+      expect(pushed.stderr).toContain(
+        'git hooks do not run in rifty: skipped pre-push, reference-transaction',
+      );
       expect(host('-C', 'sink.git', 'log', '--format=%s', 'main')).toBe('sent\n');
       expect(stdin.faults).toEqual([]);
     } finally {
