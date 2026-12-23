@@ -83,6 +83,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { openFilePrograms } from './open-file-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -393,6 +394,7 @@ console.log(JSON.stringify({
 export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
   ...nextTickNodeFilePrograms,
+  ...openFilePrograms,
   {
     name: 'fs-write-read-buffer-ownership',
     files: { 'main.js': writeReadBufferOwnershipCase.code },

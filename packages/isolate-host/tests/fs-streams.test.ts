@@ -418,10 +418,10 @@ describe('repros', () => {
   );
 
   // PR #437's parity case and PR #434's two, their programs with no clock (`<row>: <events>`).
-  for (const [id, lines, pins] of [
-    ['read-stream', 21, []],
-    ['read-stream-close', 42, []],
-    ['write-stream-close', 27, []],
+  for (const [id, lines] of [
+    ['read-stream', 21],
+    ['read-stream-close', 42],
+    ['write-stream-close', 27],
   ] as const)
     it(`PR #434/#437: ${id}`, { timeout: 120_000 }, async () => {
       const node = await inNode(fixture(id));
@@ -431,7 +431,7 @@ describe('repros', () => {
       const [a, b] = [node.stdout.trimEnd().split('\n'), guest.stdout.trimEnd().split('\n')];
       expect(a).toHaveLength(lines);
       const diff = a.flatMap((line, i) => (line === b[i] ? [] : [{ node: line, here: b[i] }]));
-      expect([b.length, diff]).toEqual([lines, pins.map((p) => ({ node: p.node, here: p.here }))]);
+      expect([b.length, diff]).toEqual([lines, []]);
     });
 
   it('every parity case over an fs stream outside cases/stream', { timeout: 180_000 }, async () => {
