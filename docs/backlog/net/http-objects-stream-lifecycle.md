@@ -20,9 +20,10 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | `pipeline(src, ClientRequest)`, then the response | `finish`, `close` | as Node (since `t3/http-client-response-shape`) |
 | `Readable.pipe(res)` | `finish`, `close` | `finish`, no `'close'` |
 | a GET `req` nobody reads, after `res.end()` | `end`, `close` (Node dumps it) | no `'end'`/`'close'`; `finished(req)` never calls back |
-| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: no events, `finished` never calls back; client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
+| `req.socket` (`PortRegistrySocket`), client `req.socket`/`res.socket` (`ClientSocket`, an `EventEmitter`) | `finish`/`close`, `finished` → `ERR_STREAM_PREMATURE_CLOSE` | server: as Node without `finish` (ADR-0631); client: `'close'`/`'free'` as Node (client teardown matrix, PR #726), `finished` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`) |
 | `addAbortSignal` + abort on `res` | `destroyed=true`, `close`, client `ECONNRESET` | uncaught `TypeError: stream.destroy is not a function`; client `200` |
-| `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | uncaught `NotImplementedError` `http.IncomingMessage.socket.destroy` |
+| `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | as Node (ADR-0631) |
+| `http.ServerResponse.call(this, req)` (light-my-request: `fastify.inject()`, fastify 5.12.10) | runs: a constructor function | `TypeError: Class constructor ServerResponse cannot be invoked without 'new'` |
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | client as Node (since `t3/http-client-response-shape`); server sees nothing |
 | server `res.destroy()` / `res.destroy(err)` (2026-12-09, PR #726 review) | socket destroyed, `'close'` | `ServerResponse` has no `destroy` (`TypeError`) |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
@@ -41,14 +42,12 @@ The client request's missing Writable/Stream members (`closed`, `cork`, `errored
 
 PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
 in-process vs live Node v24.16.0):
-- `http.createServer() res.socket` is `undefined` (`ServerResponse` has no `.socket` property; Node: `net.Socket` === `req.socket`).
 - `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
 
 The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw HTTP
 socket writes and end still throw `NotImplementedError` (fetch owns the
-wire). The server request socket still cannot tear down its transport.
-See `net/ws-bridge-close` for upgrade teardown.
+wire). See `net/ws-bridge-close` for upgrade teardown.
 
 The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
 - GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.
@@ -70,7 +69,7 @@ beat shutdown on both hosts when the submitting turn runs long.
 2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
 `addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
 `g-http*` and the stream-object matrix. The server now discards unread GET and POST
-bodies on finish. The missing `res.socket`, outgoing message class chain
+bodies on finish. The outgoing message class chain
 and socket rows remain here.
 
 Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).

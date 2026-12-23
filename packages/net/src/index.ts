@@ -27,6 +27,7 @@ export {
   getHandler,
   isPortRegisteredBy,
   listPorts,
+  portsHoldLoop,
   dispatchToPort,
   onRegistryChange,
 } from './registry.ts';

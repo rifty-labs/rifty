@@ -56,7 +56,7 @@
   "http.createServer() req": "core",
   "http.createServer() req.socket": "core",
   "http.createServer() res": "other ServerResponse",
-  "http.createServer() res.socket": "absent undefined",
+  "http.createServer() res.socket": "core",
   "http.request() req.socket": "core",
   "http.request() res": "core",
   "http.request() res.socket": "core",

@@ -38,8 +38,9 @@ export function registerPort(
   port: number,
   handler: PortHandler,
   owner?: PortRegistrationOwner,
+  holdsLoop?: () => boolean,
 ): void {
-  registrations.set(port, owner === undefined ? { handler } : { handler, owner });
+  registrations.set(port, { handler, holdsLoop, ...(owner === undefined ? {} : { owner }) });
   events.dispatchEvent(new CustomEvent('register', { detail: { port, owner } }));
 }
 
@@ -89,6 +90,12 @@ export function addrInUseError(address: string, port: number): Error {
 
 export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
+}
+
+/** A listening server holds its process's event loop, unless the program called `unref()` on it. */
+export function portsHoldLoop(): boolean {
+  for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
+  return false;
 }
 
 // IANA dynamic/private port range — what a real OS draws ephemeral ports from.

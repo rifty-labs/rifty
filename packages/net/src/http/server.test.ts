@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NotImplementedError } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
+import net from '../net.ts';
 import { dispatchToPort, listPorts, unregisterPort } from '../registry.ts';
 import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
@@ -213,8 +214,30 @@ describe('createServer — options plus request listener', () => {
     s.close();
   });
 
-  it('throws NotImplementedError for non-empty ServerOptions instead of silently ignoring them', () => {
-    expect(() => createServer({ keepAliveTimeout: 1234 }, () => {})).toThrow(NotImplementedError);
+  it.each(['shouldUpgradeCallback', 'optimizeEmptyRequests'])(
+    'throws by name for %s, whose effect is not delivered',
+    (name) => {
+      const value = name === 'optimizeEmptyRequests' ? true : () => true;
+      expect(() => createServer({ [name]: value })).toThrow(
+        new NotImplementedError(`http.createServer.options.${name}`),
+      );
+    },
+  );
+
+  it.each(['pauseOnConnect', 'blockList'])('net.createServer throws by name for %s', (name) => {
+    expect(() => net.createServer({ [name]: true })).toThrow(`net.createServer.options.${name}`);
+  });
+
+  it.each([
+    [{ path: '/tmp/s' }, 'path'],
+    ['/tmp/s', 'path'],
+    [{ fd: 3 }, 'fd'],
+  ])('listen(%j) throws by name', (target, name) => {
+    expect(() => createServer().listen(target as never)).toThrow(`net.Server.listen.${name}`);
+  });
+
+  it('refuses a socket the program supplies: there is no HTTP parser for it', () => {
+    expect(() => createServer().emit('connection', {})).toThrow('http.Server.connection');
   });
 });
 

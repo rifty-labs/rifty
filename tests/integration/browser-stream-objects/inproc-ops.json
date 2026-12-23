@@ -86,7 +86,7 @@
   },
   "addAbortSignal req.socket": {
     "node": "same=true [error ABORT_ERR; close]",
-    "today": "same=true [uncaught NotImplementedError http.IncomingMessage.socket.destroy]",
+    "today": "same=true [error ABORT_ERR; close]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "addAbortSignal stream/web.CompressionStream": {
@@ -662,7 +662,7 @@
   },
   "composeIntoEnd req.socket": {
     "node": "cb null",
-    "today": "threw NotImplementedError http.IncomingMessage.socket.destroy",
+    "today": "cb null [error NotImplementedError http.socket.write]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd stream/web.CompressionStream": {
@@ -2272,7 +2272,7 @@
   },
   "pipeInto req.socket": {
     "node": "source ended",
-    "today": "source ended [uncaught NotImplementedError http.IncomingMessage.socket.destroy]",
+    "today": "source ended [uncaught NotImplementedError http.socket.write]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipeInto stream/web.CompressionStream": {
@@ -2502,7 +2502,7 @@
   },
   "pipelineInto req.socket": {
     "node": "cb undefined",
-    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.IncomingMessage.socket.destroy; uncaught NotImplementedError http.socket.end]",
+    "today": "cb NotImplementedError http.socket.write [uncaught NotImplementedError http.socket.end]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipelineInto stream/web.CompressionStream": {

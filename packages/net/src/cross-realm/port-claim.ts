@@ -72,6 +72,16 @@ function startOwnerAnswerer(port: number, channel: BroadcastChannel): void {
   owned.set(port, channel);
 }
 
+const claiming = new Map<number, Promise<boolean>>();
+
+/**
+ * Node binds inside `listen()`: a request made right after it finds the server. Here it waits
+ * for this realm's open claim. `false`: none is open, or it was lost.
+ */
+export async function claimWon(port: number): Promise<boolean> {
+  return (await claiming.get(port)) ?? false;
+}
+
 /**
  * Broadcast a bind-claim for `port` and resolve `true` (won — this realm now
  * owns the port and answers future claims) or `false` (an existing owner denied,
@@ -86,7 +96,7 @@ export function claimPort(
   const channel = openHostBroadcastChannel(channelNameFor(previewPortChannelUrl(port)));
   const myId = nextClaimId();
 
-  return new Promise<boolean>((resolve) => {
+  const claim = new Promise<boolean>((resolve) => {
     let settled = false;
 
     const finish = (won: boolean): void => {
@@ -119,6 +129,11 @@ export function claimPort(
       id: myId,
     } satisfies PreviewPortFrame);
   });
+  claiming.set(port, claim);
+  void claim.then(() => {
+    if (claiming.get(port) === claim) claiming.delete(port);
+  });
+  return claim;
 }
 
 /**

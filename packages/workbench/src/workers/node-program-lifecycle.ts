@@ -19,6 +19,8 @@ export interface NodeLifecycleDeps {
   readonly runEntry: () => Promise<void>;
   /** Ports the entry registered via listen() (net registry listPorts). */
   readonly listPorts: () => number[];
+  /** Whether a listening server still holds the process (net registry `portsHoldLoop`). */
+  readonly portsHoldLoop: () => boolean;
   /** Subscribe to net-registry port changes (onRegistryChange); returns unsubscribe. */
   readonly onPortsChange: (cb: () => void) => () => void;
   /** Await event-loop drain (keepalive awaitDrain). */
@@ -144,7 +146,7 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
 
     if (outcome?.kind === 'returned' || deps.drainFromLaunch) {
       startDrain();
-      if (ports.length === 0 && currentDrainOutcome().kind === 'resolved') {
+      if (!deps.portsHoldLoop() && currentDrainOutcome().kind === 'resolved') {
         cleanup();
         // Natural exit: `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6;
         // ADR-0157 D4). A tail THROW maps to exit 1 above.

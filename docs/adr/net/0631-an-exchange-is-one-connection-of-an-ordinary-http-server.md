@@ -1,0 +1,37 @@
+# ADR 0631: An exchange is one connection of an ordinary http.Server
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: `http.Server` is Node's emitter over `net.Server`; each registry exchange is one connection with its own socket, and an option is honoured, accepted without effect, or refused by name.
+
+## Context
+
+Fastify, NestJS, Apollo Server and socket.io read the server object before serving: timeouts, `ref`/`unref`,
+`listeners('request')`, `req.connection`, `instanceof https.Server`. rifty kept the handler private and threw on
+any option. The port registry has requests, not TCP connections.
+
+## Decision
+
+1. `net.Server`, `http.Server`, `https.Server` are constructor functions as in Node (`http.Server(app)`,
+   `Server.call(this)`, `class extends`). The handler is a `'request'` listener; `emit('request')` is the only dispatch.
+2. An exchange is one connection: `ServerSocket` opens with the request and closes once the reply is out and the
+   upload read. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
+   `closeAllConnections`, `req.socket.destroy()`, `close()` waiting. No keep-alive: a connection is never idle.
+3. Options are validated as Node's. Delivered: message classes, `requestTimeout`, `highWaterMark`, `uniqueHeaders`,
+   `rejectNonStandardBodyWrites`. Kept and readable, no effect, because the transport owns the matter: keep-alive,
+   head parsing and TCP settings. Refused: `optimizeEmptyRequests`, `shouldUpgradeCallback`, `pauseOnConnect`,
+   `blockList`. Unknown keys are ignored. The table is `docs/public/compat/http.md`.
+4. `listen` takes every Node form (promotes Q-2026-05-30-101, `listen({ port, host })`); a pipe path, `fd` or
+   `handle` throws by name — before, a path bound a port nobody asked for.
+5. A server holds the process while referenced or while a connection is open (`portsHoldLoop`). In no-COI a server
+   left listening at the program's end retires the realm.
+6. A request to a port this realm is still claiming (ADR-0186) waits for the claim: in Node `listen()` has bound.
+7. `https.Server` exists for `instanceof` and `extends`; constructing it is the TLS ceiling (ADR-0010).
+
+## Consequences
+
+- A connection-scoped feature needs no second mechanism: it acts on `ServerSocket`.
+- `emit('connection', socket)` with a program's own socket throws `http.Server.connection`: there is no parser.
+- `ServerResponse` is still a class outside Node's stream chain (`net/http-objects-stream-lifecycle`), so
+  `fastify.inject()` (`http.ServerResponse.call(this)`) does not run.

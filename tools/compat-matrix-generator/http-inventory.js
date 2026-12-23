@@ -4,7 +4,16 @@ export const httpMatrix = {
   title: 'Compatibility matrix — `node:http` / `node:https`',
   intro: 'Public claim surface for rifty HTTP servers and browser-local loopback.',
   rows: [
-    ['`http.createServer`', '✅', 'Request handler, `listen(port)`, registered port dispatch'],
+    [
+      '`http.createServer` / `http.Server`',
+      '✅',
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0631). A port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`. `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+    ],
+    [
+      '`createServer` options and server timeouts',
+      '⚠️',
+      "Validated and readable as in Node; unknown keys ignored. Work: `IncomingMessage`, `ServerResponse`, `requestTimeout` (408 or `'clientError'`), `connectionsCheckingInterval`, `highWaterMark`, `uniqueHeaders`, `rejectNonStandardBodyWrites`, `server.setTimeout`/`timeout`, `closeAllConnections`. No effect, the browser transport owns it: `keepAliveTimeout`, `keepAliveTimeoutBuffer`, `maxRequestsPerSocket`, `closeIdleConnections` (one request per connection); `headersTimeout`, `maxHeaderSize`, `maxHeadersCount`, `insecureHTTPParser`, `requireHostHeader`, `joinDuplicateHeaders` (heads arrive parsed and joined); `noDelay`, `keepAlive`, `keepAliveInitialDelay`. Throw `NotImplementedError`: `optimizeEmptyRequests`, `shouldUpgradeCallback`; `net.createServer` `pauseOnConnect`, `blockList`",
+    ],
     [
       "`server.on('upgrade')` WebSocket",
       '⚠️',
@@ -38,7 +47,11 @@ export const httpMatrix = {
     ],
     ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
     ['Length-less bodied request framing', '✅', 'Adds Node-shaped body framing for body parsers'],
-    ['`server.close()`', '✅', 'Unregisters port and callback fires'],
+    [
+      '`server.close()`',
+      '✅',
+      'Frees the port at once; `close` and the callback wait for replies in flight',
+    ],
     [
       '`listen` on a bound port',
       '✅',
@@ -56,8 +69,8 @@ export const httpMatrix = {
     ],
     [
       '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
-      '❌',
-      "Absent: `typeof` is `undefined`, a call is `TypeError: server.unref is not a function` (Node: returns the server). @pnpm/wasm 12.30.1's lock registry calls `unref()` in its listen callback. `backlog/net/server-ref-unref`",
+      '✅',
+      'An `unref()`ed server does not keep the process alive, an open connection still does (`http-server-frameworks`, no-COI `unref-server`)',
     ],
     ['Missing port dispatch', '✅', 'Returns 502 through registry dispatch'],
     ['`http.get` loopback', '✅', 'Client request to own registered port'],
@@ -119,9 +132,9 @@ export const httpMatrix = {
       'Shape-compatible request headers, but `rawHeaders` is derived from Fetch-normalized headers; raw casing/order/duplicates are not claimed',
     ],
     [
-      '`IncomingMessage.socket` attachment surface',
+      '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      'Duplex stream with virtual loopback addresses. `destroy()` is a loud gap because no per-request TCP transport exists',
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw `write`/`end` throw",
     ],
     [
       'Response header introspection',
@@ -147,7 +160,7 @@ export const httpMatrix = {
     [
       '`https` TLS server / socket surface',
       '❌',
-      "`createServer` throws `NotImplementedError`; TLS/socket options `tls.connect` reads in Node (`cert`/`key`/`ca`/`rejectUnauthorized:false`/`minVersion`/…, on the request or its `https.Agent`; row `http.Agent` / `https.Agent`) and a TLS connection to a loopback host (`node:https.loopback`; also an `https.Agent` on an `http:` request, Node speaks TLS there) are the request's `'error'` `NotImplementedError`, where Node connects — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181, ADR-0600)",
+      "`https.Server` can be checked with `instanceof` and extended; constructing one, `createServer` included, throws `NotImplementedError`; TLS/socket options `tls.connect` reads in Node (`cert`/`key`/`ca`/`rejectUnauthorized:false`/`minVersion`/…, on the request or its `https.Agent`; row `http.Agent` / `https.Agent`) and a TLS connection to a loopback host (`node:https.loopback`; also an `https.Agent` on an `http:` request, Node speaks TLS there) are the request's `'error'` `NotImplementedError`, where Node connects — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181, ADR-0600)",
     ],
     [
       '`http.Agent` / `https.Agent`',
@@ -227,7 +240,7 @@ export const httpMatrix = {
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain. A server request socket cannot tear down its shared transport. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
+      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain; `http.ServerResponse.call(this)` is a `TypeError`, so `fastify.inject()` (light-my-request) fails. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',

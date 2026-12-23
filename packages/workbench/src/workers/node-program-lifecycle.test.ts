@@ -26,6 +26,7 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
   const d: NodeLifecycleDeps = {
     runEntry: vi.fn(async () => {}),
     listPorts: reg.listPorts,
+    portsHoldLoop: () => reg.listPorts().length > 0,
     onPortsChange: reg.onPortsChange,
     awaitDrain: vi.fn(async () => {}),
     drainFromLaunch: false,
@@ -164,6 +165,18 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
     expect(d.exitNaturally).not.toHaveBeenCalled();
+  });
+
+  it('an unref()ed server is served, and the drained process exits', async () => {
+    const teardown = vi.fn();
+    const { d } = deps(
+      { portsHoldLoop: () => false, servePreview: vi.fn(() => teardown) },
+      fakeRegistry([3000]),
+    );
+    await runNodeProgramLifecycle(d);
+    expect(d.postListening).toHaveBeenCalledWith([3000]);
+    expect(teardown).toHaveBeenCalledOnce();
+    expect(d.exitNaturally).toHaveBeenCalledOnce();
   });
 
   it('a listened server stays alive (no exit)', async () => {

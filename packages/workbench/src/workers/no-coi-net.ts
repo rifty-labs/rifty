@@ -7,13 +7,14 @@ import {
   dispatchToPort,
   installHttpRegistry,
   listPorts,
+  portsHoldLoop,
   serveCrossRealmPreview,
 } from '@riftydev/net';
 import type { RunNodeEntryOptions, ToolchainRequest } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = { installHttpRegistry, listPorts, startBin };
+export const noCoiNet = { installHttpRegistry, listPorts, portsHoldLoop, startBin };
 
 export type NoCoiNet = typeof noCoiNet;
 
