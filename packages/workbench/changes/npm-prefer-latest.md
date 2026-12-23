@@ -1,1 +1,2 @@
 - `npm install <pkg>` without a version no longer takes a deprecated `latest` when the package has another release, as in npm: `npm install @types/uuid` installs 10.0.0, not the 11.0.0 stub. `<pkg>@latest` still does.
+- `npm install <pkg>@latest` in a template that is not installed yet takes the newest version, not the one in the template's prepared bundle.

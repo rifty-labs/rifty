@@ -249,9 +249,8 @@ export function registryOwnsIncrementalMiss(
 }
 
 /**
- * "No-constraint" ranges that match every version. Mirrors `matchesRange`'s
- * special-cases so the `dist-tags.latest` fallback in `createRegistrySource`
- * stays symmetric with the matcher.
+ * "No-constraint" ranges, which any installed version satisfies, as in `matchesRange`.
+ * A fresh pick is narrower (`pickPackumentVersion`).
  */
 export function rangeIsUnconstrained(range: string | null | undefined): boolean {
   return !range || range === '*' || range === 'latest' || range === '';

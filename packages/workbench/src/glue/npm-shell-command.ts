@@ -664,16 +664,17 @@ export async function executeNpmInstallOperation(
   // Documented inert without `resolverUrl` — so the getters must not even RUN
   // (a throwing/warning pin store or prefetch handle must not touch an
   // eddy-disabled install).
-  const envPin = deps.resolverUrl ? deps.resolverClosureHash?.() : undefined;
+  // The template's bundle holds what the template asked for: `npm install <pkg>@latest` would
+  // take its version, which any lock check admits for `latest`.
+  const envPin =
+    deps.resolverUrl && pkgSpecs.length === 0 ? deps.resolverClosureHash?.() : undefined;
   const prefetchCandidate = deps.resolverUrl ? deps.resolverPrefetch?.() : undefined;
   // Pin selection (ADR-0194). requestKey is the EXACT post-merge dep set —
   // computed AFTER the package.json write above, so `npm i kleur` keys {…+kleur},
   // not the stale file. A learned pin, keyed on that exact request, is the CORRECT
   // closure for this set, so it WINS over the coarse template env pin
-  // (`VITE_RIFTY_EDDY_PINS`) — the env pin only matches the pristine preset; after
-  // `npm install <pkg>` it no longer describes the request (it would just cost a
-  // coverage-cancelled GET before POST). Env pin stays the fallback that seeds the
-  // FIRST install of a set (no learned pin yet). This keeps the ADR-0194 promise:
+  // (`VITE_RIFTY_EDDY_PINS`) — the env pin only matches the pristine preset. Env pin
+  // stays the fallback that seeds the FIRST install of a set (no learned pin yet). This keeps the ADR-0194 promise:
   // a repeat of the same dep set — modified or not — rides a cacheable learned GET.
   const eddyRequest = deps.resolverUrl ? await installEddyRequest(deps.vfs, packageJsonPath) : null;
   const learnedPin =

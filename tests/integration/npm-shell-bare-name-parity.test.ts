@@ -12,20 +12,21 @@ import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-she
 import { cli, manifest, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
 /** `!` marks a deprecated version. */
-function registryOf(versions: readonly string[], latest?: string): RequestListener {
+function registryOf(name: string, versions: readonly string[], latest?: string): RequestListener {
   return async (request, response) => {
-    const tarball = /pkg-(.+)\.tgz$/.exec(request.url ?? '')?.[1];
-    if (tarball) return response.end(await makePackageTarball('pkg', tarball));
-    if (request.url !== '/pkg') return response.writeHead(404).end('{}');
+    const url = decodeURIComponent(request.url ?? '');
+    const tarball = /pkg-(.+)\.tgz$/.exec(url)?.[1];
+    if (tarball) return response.end(await makePackageTarball(name, tarball));
+    if (url !== `/${name}`) return response.writeHead(404).end('{}');
     const entries = versions.map((entry) => {
       const version = entry.replace('!', '');
       const dist = { tarball: `http://${request.headers.host}/pkg-${version}.tgz` };
       const deprecated = entry.endsWith('!') ? { deprecated: 'a stub' } : {};
-      return [version, { name: 'pkg', version, ...deprecated, dist }];
+      return [version, { name, version, ...deprecated, dist }];
     });
     const tags = latest === undefined ? {} : { latest };
     const versionMap = Object.fromEntries(entries);
-    response.end(JSON.stringify({ name: 'pkg', 'dist-tags': tags, versions: versionMap }));
+    response.end(JSON.stringify({ name, 'dist-tags': tags, versions: versionMap }));
   };
 }
 
@@ -34,18 +35,21 @@ it.each([
   ['pkg', ...STUB, '^1.0.0'],
   ['pkg@', ...STUB, '^1.0.0'],
   ['pkg@latest', ...STUB, '^1.1.0'],
+  ['@s/pkg', ...STUB, '^1.0.0'],
+  ['@s/pkg@', ...STUB, '^1.0.0'],
   ['pkg', ['1.0.0', '2.0.0-rc.1'], '2.0.0-rc.1', '^2.0.0-rc.1'],
   ['pkg', ['1.0.0', '1.1.0'], undefined, '^1.1.0'],
   ['pkg@latest', ['1.0.0', '1.1.0'], undefined, null],
   ['pkg@latest', ['1.0.0', '1.1.0'], '1.2.0', null],
 ] as const)('npm install %s of %j, latest %s', async (spec, versions, latest, saved) => {
-  await withRegistry(registryOf(versions, latest), async (dir, origin, node) => {
+  const name = spec.startsWith('@s/') ? '@s/pkg' : 'pkg';
+  await withRegistry(registryOf(name, versions, latest), async (dir, origin, node) => {
     const outcome = (code: number, read: (path: string) => string) => ({
       code,
-      saved: JSON.parse(read('package.json')).dependencies?.pkg ?? null,
+      saved: JSON.parse(read('package.json')).dependencies?.[name] ?? null,
       version:
         code === 0
-          ? JSON.parse(read('package-lock.json')).packages['node_modules/pkg'].version
+          ? JSON.parse(read('package-lock.json')).packages[`node_modules/${name}`].version
           : null,
     });
     const code = await node([cli, 'install', spec]).then(

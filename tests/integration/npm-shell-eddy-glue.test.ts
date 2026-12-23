@@ -19,6 +19,7 @@ import {
 import { type CommandContext, Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import {
   LEARNED_PIN_TTL_MS,
   readLearnedPin,
@@ -141,6 +142,59 @@ describe('npm shell command → REAL install → real eddy (stub-drift tripwire)
       }
     },
   );
+
+  it("a named install does not take the template bundle's version for `latest`", async () => {
+    const fetchPkg = async (url: string) => {
+      const tarball = /pkg-(.+)\.tgz$/.exec(url)?.[1];
+      if (tarball) return new Response((await makePackageTarball('pkg', tarball)) as BodyInit);
+      const entry = (version: string) => ({
+        name: 'pkg',
+        version,
+        dist: { tarball: `http://registry.invalid/pkg-${version}.tgz` },
+      });
+      return Response.json({
+        name: 'pkg',
+        'dist-tags': { latest: '2.0.0' },
+        versions: { '1.0.0': entry('1.0.0'), '2.0.0': entry('2.0.0') },
+      });
+    };
+    const source = { registryBaseUrl: 'http://registry.invalid', fetch: fetchPkg };
+    const server = createEddyServer(source);
+    await server.listen(0);
+    const resolverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const dependencies = { pkg: '^1' };
+    const template = await fetch(resolverUrl, {
+      method: 'POST',
+      body: JSON.stringify({ dependencies }),
+    });
+    const templatePin = unpackEddyBundle(new Uint8Array(await template.arrayBuffer())).manifest.asOf
+      .closureHash;
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', JSON.stringify({ name: 'demo', dependencies }));
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand(
+      'npm',
+      createIntegrationNpmShellCommand({
+        vfs,
+        registry: new RegistryClient({ baseUrl: source.registryBaseUrl, fetch: fetchPkg }),
+        resolverUrl,
+        resolverClosureHash: () => templatePin,
+      }),
+    );
+    try {
+      const { exitCode, out } = await runShell(shell, 'npm install pkg@latest');
+      expect(exitCode).toBe(0);
+      expect(out).toContain('via eddy (fast)');
+      expect(await vfs.readFileText('/proj/node_modules/pkg/package.json')).toContain('2.0.0');
+      expect(JSON.parse(await vfs.readFileText('/proj/package.json')).dependencies).toEqual({
+        pkg: '^2.0.0',
+      });
+    } finally {
+      await shell.dispose();
+      await server.close();
+    }
+  });
 
   it('prints asynchronous learned-pin write failure without failing the real Eddy install', async () => {
     const vfs = new MemoryVfs();

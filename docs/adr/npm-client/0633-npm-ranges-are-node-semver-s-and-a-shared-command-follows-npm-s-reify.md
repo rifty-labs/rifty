@@ -24,7 +24,8 @@ Oracle: npm 11.21.3 / Node 24.16.0,
 
 - `semver.ts` wraps `semver` 7.8.4 (runtime-js and workbench pin the same), always
   `loose`, as npm does; npm 11.21.3 bundles 7.8.6, the corpus reads the same. No
-  range, `*` and `latest` still admit every version.
+  range, `*` and `latest` admit every version already in a lock; a fresh pick
+  leaves prereleases out unless `latest` is one.
 - `latest` wins over a higher version when the range admits it, and a deprecated
   version loses to any other (npm-pick-manifest). Not taken over: npm's preference
   for versions `engines` admits (`backlog/npm-client/version-pick-engines`).

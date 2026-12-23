@@ -73,6 +73,7 @@ describe('the version a range takes, against npm-pick-manifest of npm 11.21.3', 
     ['latest deprecated, any version', ['1.0.0', '1.1.0!'], '1.1.0', '*'],
     ['the `latest` tag itself, deprecated', ['1.0.0', '1.1.0!'], '1.1.0', 'latest'],
     ['all deprecated', ['1.0.0!', '1.1.0!', '2.0.0'], '2.0.0', '^1'],
+    ['all deprecated, a higher one beside `latest`', ['1.0.0!', '1.1.0!'], '1.0.0', '*'],
     ['exact deprecated', ['1.0.0', '1.1.0!'], '1.0.0', '1.1.0'],
     ['no `latest`, any version', ['1.0.0', '1.1.0', '2.0.0-rc.1'], undefined, '*'],
     ['`latest` is a prerelease, any version', ['1.0.0', '2.0.0-rc.1'], '2.0.0-rc.1', '*'],
@@ -86,5 +87,11 @@ describe('the version a range takes, against npm-pick-manifest of npm 11.21.3', 
     const pack = packument(['1.0.0-rc.1']);
     expect(() => npmPick(pack, '*')).toThrow(/No matching version/);
     await expect(installed(pack, '*')).rejects.toThrow(/No matching version/);
+  });
+
+  it('`latest` naming an unpublished version is no match either', async () => {
+    const pack = packument(['1.0.0'], '1.1.0');
+    expect(() => npmPick(pack, 'latest')).toThrow(/No matching version/);
+    await expect(installed(pack, 'latest')).rejects.toThrow(/No matching version/);
   });
 });
