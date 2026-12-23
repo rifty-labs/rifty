@@ -554,9 +554,7 @@ function createModuleLoaderCore(
 
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
   // warnings and 13; the entry is a pending import until it settles, as before.
-  const importEntry = (resolved: ResolvedModule): Promise<NamespaceBox> => {
-    const loaded = deps.loadAsyncResolved(resolved);
-    if (resolved.kind !== 'esm') return loaded;
+  const trackEsmEntry = (resolved: ResolvedModule, loaded: Promise<NamespaceBox>): void => {
     const settled = trackEntryEvaluation(() => {
       const record = registry.get(resolved.id);
       const job = record === undefined ? undefined : currentJob(record, deps);
@@ -568,7 +566,6 @@ function createModuleLoaderCore(
       settled();
       return box.namespace;
     }, settled);
-    return loaded;
   };
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
@@ -580,8 +577,9 @@ function createModuleLoaderCore(
         mainEsm = resolved.id;
         onEsm?.();
       }
-      const loaded = importEntry(resolved);
+      const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
+      if (resolved.kind === 'esm') trackEsmEntry(resolved, loaded);
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
@@ -612,14 +610,17 @@ function createModuleLoaderCore(
     importNodeEvalModule(source) {
       importStarted();
       // Not the process's main: `import.meta.main` is false, as Node's.
-      return importEntry({
+      const resolved: ResolvedModule = {
         id: joinPath(cwd, '[eval1]'),
         // Node resolves the name against the directory's URL: its brackets stay.
         url: `${fileURLFromResolvedPath(joinPath(cwd, '-')).href.slice(0, -1)}[eval1]`,
         kind: 'esm',
         source: source.replace(/^#!.*/, ''),
         packageRoot: null,
-      }).finally(importSettled);
+      };
+      const loaded = deps.loadAsyncResolved(resolved);
+      trackEsmEntry(resolved, loaded);
+      return loaded.finally(importSettled);
     },
   };
 }
