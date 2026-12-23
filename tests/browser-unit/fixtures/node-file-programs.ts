@@ -83,7 +83,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
-import { openFilePrograms } from './open-file-programs.ts';
+import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import { unsettledTlaPrograms } from './unsettled-tla-programs.ts';
 import { workerDataPrograms } from './worker-data-programs.ts';
 import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
@@ -690,6 +690,7 @@ setTimeout(() => console.log('done'), 10);
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
+  ...openFileCoiPrograms,
   ...workerErrorPrograms,
   ...workerPostMessagePrograms,
   ...workerDataPrograms,

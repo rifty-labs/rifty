@@ -4,8 +4,8 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 
 const FIXTURE = '../../../packages/isolate-host/tests/fixtures/fs-streams/open-file.cjs';
 
-/** The file changed by another process (its own realm in COI) while this one holds it; then a holder that dies. */
-const OTHER_PROCESS = `const fs = require('node:fs');
+/** The file changed by another process while this one holds it; then a holder that dies. */
+export const OTHER_PROCESS = `const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const run = (code) => {
   fs.writeFileSync('child.js', "const fs = require('node:fs');" + code);
@@ -48,13 +48,27 @@ const CHANGES = {
 })();
 `;
 
+// The fixture learns from 'beforeExit' that nothing is in flight; rifty emits none and counts turns
+// (backlog runtime-js/process-before-exit-event).
+const MAIN = `process.argv[2] = typeof WorkerGlobalScope === 'undefined' ? '0' : '50';
+require('./open-file.cjs');
+`;
+
 export const openFilePrograms: readonly NodeFileProgram[] = [
   {
     // 272 rows: a file changed in 16 ways, and in none, under a descriptor, at 16 moments.
     name: 'fs-open-file',
-    files: { 'main.cjs': readFileSync(new URL(FIXTURE, import.meta.url), 'utf8') },
-    argv: ['main.cjs', '0'],
+    files: {
+      'main.cjs': MAIN,
+      'open-file.cjs': readFileSync(new URL(FIXTURE, import.meta.url), 'utf8'),
+    },
+    argv: ['main.cjs'],
   },
+  // no-COI pin: `fsyncSync`/`fdatasyncSync` refused in the realm that owns the store (compat fs.md), the rest Node's.
   { name: 'fs-open-file-calls', files: { 'main.js': openFileCase.code }, argv: ['main.js'] },
+];
+
+/** no-COI children need the Service Worker: `tests/no-coi/no-coi-child-processes.spec.ts` runs it there. */
+export const openFileCoiPrograms: readonly NodeFileProgram[] = [
   { name: 'fs-open-file-other-process', files: { 'main.js': OTHER_PROCESS }, argv: ['main.js'] },
 ];

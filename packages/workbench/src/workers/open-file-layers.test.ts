@@ -130,6 +130,14 @@ describe('the guest’s namespace', () => {
     expect(at(inner, '/cache/pkg/x')).toBe('x');
   });
 
+  it('an error of a file with no name keeps its code', () => {
+    const { inner, fs } = guest();
+    inner.mkdirSync('/scratch/d', {});
+    const d = fs.openFileSync('/home/project/d');
+    fs.rmSync('/home/project/d', { recursive: true });
+    expect(() => d.readRangeSync(0, 1)).toThrow(code('EISDIR'));
+  });
+
   it('a directory only the namespace shows opens and stats', () => {
     const { fs } = guest();
     const d = fs.openFileSync('/home');

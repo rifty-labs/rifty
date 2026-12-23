@@ -42,7 +42,8 @@ function namespaceError(layout: GuestLayout, error: unknown): unknown {
     return new ShellCommandLifecycleError(guestMessage(layout, error.message), { cause: error });
   }
   if (error instanceof VfsError) {
-    const path = ownerToGuestPath(layout, error.path) ?? error.path;
+    // An open file with no name left has no path in its errors.
+    const path = (error.path && ownerToGuestPath(layout, error.path)) ?? error.path;
     return new VfsError(error.code, path, guestMessage(layout, error.message), { cause: error });
   }
   if (error instanceof Error) {

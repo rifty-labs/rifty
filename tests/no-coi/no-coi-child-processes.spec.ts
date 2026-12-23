@@ -46,6 +46,7 @@ const cases: {
     'close-authority.cjs',
     'snapshot.cjs',
     'unref-pipes.cjs',
+    'open-file.cjs',
   ].map((entry) => ({ entry, persistence: 'preferred' as const })),
   ...['deep-signal.cjs', 'ended-parent.cjs'].map((entry) => ({
     entry,
