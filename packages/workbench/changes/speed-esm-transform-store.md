@@ -1,0 +1,1 @@
+- The second pnpm process of a Workbench session runs pnpm.mjs (11.5 MB) from the first one's transform plan instead of transforming it again; its worker_threads reuse worker.js's (ADR-0631). The store lives in memory while the project is open, holds at most 16 MiB and serves only modules at paths a guest of the project can write.

@@ -99,14 +99,79 @@ function planWithHelperNames(
 }
 
 /**
- * Transforms an ESM source into an async-function body.
+ * What `transformEsm` decides about a source: everything but the rendered body. Plain data (a
+ * transform store carries it between Workers, `esm-plan-record.ts`); `renderEsmTransform` over the
+ * same source makes the same body and line map.
  */
-/** `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry). */
+export interface EsmTransformPlan {
+  /** `applyEdits` producers, outermost rank first: declarations, `onParsed`, references, TLA sites. */
+  readonly producers: readonly (readonly EsmEdit[])[];
+  readonly staticImports: readonly string[];
+  readonly hasTopLevelAwait: boolean;
+  readonly linkedExports: LinkedExports;
+  readonly instantiationBody: string;
+  readonly needsGeneratorInstantiation: boolean;
+  readonly helpers: TransformHelperNames;
+}
+
+function planParsed(
+  program: Program,
+  source: string,
+  markTopLevelAwaits: boolean,
+  onParsed: TransformEsmOnParsed | undefined,
+): EsmTransformPlan {
+  const helperNames = createSourceHelperNames(source);
+  const extraEdits = onParsed?.(program, helperNames) ?? [];
+  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
+  const references = collectImportReferenceRewrites(
+    program,
+    source,
+    declarationPlan.importedBindings,
+    helpers,
+  );
+  const awaitSites =
+    declarationPlan.hasTopLevelAwait && markTopLevelAwaits
+      ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
+      : [];
+  return {
+    // At an equal range the declaration plan's wrap is outermost, then guard wraps.
+    producers: [declarationPlan.edits, extraEdits, references, awaitSites],
+    staticImports: declarationPlan.staticImports,
+    hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
+    linkedExports: declarationPlan.linkedExports,
+    instantiationBody: declarationPlan.instantiationBody,
+    needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
+    helpers,
+  };
+}
+
+/** The plan's body over `source` (the source it was planned from). */
+export function renderEsmTransform(source: string, plan: EsmTransformPlan): TransformResult {
+  const applied = applyEdits(source, plan.producers);
+  return {
+    body: `${plan.helpers.rebuildExports}();\n${applied.body}`,
+    lineMap: [0, ...applied.lineMap],
+    staticImports: plan.staticImports,
+    hasTopLevelAwait: plan.hasTopLevelAwait,
+    linkedExports: plan.linkedExports,
+    instantiationBody: plan.instantiationBody,
+    needsGeneratorInstantiation: plan.needsGeneratorInstantiation,
+    helpers: plan.helpers,
+  };
+}
+
+/**
+ * Transforms an ESM source into an async-function body. Parse failures throw here
+ * (`ModuleLoadError` `SYNTAX_ERROR`): this frame is in the error's stack, as before the split.
+ * `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry).
+ * `onPlanned` receives the plan the result is rendered from.
+ */
 export function transformEsm(
   source: string,
   id: string,
   markTopLevelAwaits = true,
   onParsed?: TransformEsmOnParsed,
+  onPlanned?: (plan: EsmTransformPlan) => void,
 ): TransformResult {
   let program: Program;
   try {
@@ -127,31 +192,7 @@ export function transformEsm(
       id,
     );
   }
-
-  const helperNames = createSourceHelperNames(source);
-  const extraEdits = onParsed?.(program, helperNames) ?? [];
-  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
-  const references = collectImportReferenceRewrites(
-    program,
-    source,
-    declarationPlan.importedBindings,
-    helpers,
-  );
-  const awaitSites =
-    declarationPlan.hasTopLevelAwait && markTopLevelAwaits
-      ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
-      : [];
-  // At an equal range the declaration plan's wrap is outermost, then guard wraps.
-  const applied = applyEdits(source, [declarationPlan.edits, extraEdits, references, awaitSites]);
-  const body = `${helpers.rebuildExports}();\n${applied.body}`;
-  return {
-    body,
-    lineMap: [0, ...applied.lineMap],
-    staticImports: declarationPlan.staticImports,
-    hasTopLevelAwait: declarationPlan.hasTopLevelAwait,
-    linkedExports: declarationPlan.linkedExports,
-    instantiationBody: declarationPlan.instantiationBody,
-    needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
-    helpers,
-  };
+  const plan = planParsed(program, source, markTopLevelAwaits, onParsed);
+  onPlanned?.(plan);
+  return renderEsmTransform(source, plan);
 }

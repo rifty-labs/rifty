@@ -51,6 +51,7 @@ import {
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
+import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { createProjectNpm } from './owner-npm-image.ts';
@@ -659,6 +660,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         authority,
         acquisition,
       );
+      const closeEsmTransformStore = installProjectEsmTransformStore(getKernelDispatcher());
       return Object.freeze({
         playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
@@ -669,6 +671,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         async close() {
           const failures: unknown[] = [];
           npm?.close();
+          closeEsmTransformStore();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {

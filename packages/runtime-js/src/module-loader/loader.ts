@@ -23,7 +23,7 @@ import {
   usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { transformEsm } from './esm-ast.ts';
+import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
 import { currentJob, hasEsmJob } from './esm-job-state.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
@@ -33,6 +33,7 @@ import {
   isRefusedRequire,
   requireEsm,
 } from './esm-job.ts';
+import type { EsmTransformStore } from './esm-transform-store.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
@@ -80,6 +81,8 @@ export interface ModuleLoaderOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Plans other realms made of the same source (`esm-transform-store.ts`, ADR-0631). */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface ModuleLoader {
@@ -328,17 +331,57 @@ function createModuleLoaderCore(
     string,
     { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
+  const transformStore = opts.esmTransformStore;
   const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    let globalKeyCheck = '';
-    let functionHelper = '';
-    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
-      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
-      functionHelper = helperNames.sameLength('Function'.length);
-      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
-    });
-    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
+    const markTopLevelAwaits = !isSharedRealm();
+    const stored = transformStore?.get(id, source, markTopLevelAwaits);
+    let prepared: PreparedEsmTransform | undefined;
+    if (stored !== undefined) {
+      try {
+        const transformed = renderEsmTransform(source, stored.plan);
+        prepared = {
+          transformed,
+          globalKeyCheck: stored.globalKeyCheck,
+          functionHelper: stored.functionHelper,
+        };
+      } catch {
+        // A stored plan that does not render over this source is a miss.
+      }
+    }
+    if (prepared === undefined) {
+      let globalKeyCheck = '';
+      let functionHelper = '';
+      let plan: EsmTransformPlan | undefined;
+      const transformed = transformEsm(
+        source,
+        id,
+        markTopLevelAwaits,
+        (program, helperNames) => {
+          globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+          functionHelper = helperNames.sameLength('Function'.length);
+          return collectEsmFunctionRoutingEdits(
+            source,
+            program,
+            id,
+            globalKeyCheck,
+            functionHelper,
+          );
+        },
+        transformStore &&
+          ((planned) => {
+            plan = planned;
+          }),
+      );
+      prepared = { transformed, globalKeyCheck, functionHelper };
+      if (plan !== undefined)
+        transformStore?.put(id, source, markTopLevelAwaits, {
+          plan,
+          globalKeyCheck,
+          functionHelper,
+        });
+    }
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };

@@ -24,6 +24,7 @@ import { registerNodeEvalDrainLifecycle } from '../internal/event-loop-keepalive
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
   createModuleLoader,
@@ -216,10 +217,16 @@ export interface RunNodeProgramEntryOptions {
   /** Loader factory seam (tests inject; production uses the real loader). */
   readonly createLoader?: (
     vfs: FsSync,
-    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
+    opts: {
+      cwd: string;
+      twinSubstitution?: TwinSubstitution;
+      esmTransformStore?: EsmTransformStore;
+    },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The session's ESM transform store (ADR-0631); absent = every realm transforms alone. */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -329,6 +336,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.esmTransformStore === undefined ? {} : { esmTransformStore: opts.esmTransformStore }),
   });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';

@@ -138,6 +138,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0621 | An uncomposed Node module imports and throws by name on use |
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
+| 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
 
 ### runtime-wasi
 
