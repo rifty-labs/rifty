@@ -99,6 +99,7 @@ export function sendNodeIpc(end: IpcEnd, args: readonly unknown[]): boolean {
     const payload = serialization === null ? message : encodeNodeIpcMessage(message, serialization);
     if (handle) refuseHandle(end.owner, handle);
     if (end.peerClosed) {
+      if ((options as { swallowErrors?: unknown } | undefined)?.swallowErrors) return true;
       const error = Object.assign(new Error('write EPIPE'), {
         errno: -32,
         code: 'EPIPE',

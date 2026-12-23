@@ -27,6 +27,8 @@ const modes = {
   async busy() { process.once('message', (m) => log('message', m)); process.channel.unref(); await wait(60); },
   async polls() { for (let i = 0; i < 8 && process.connected; i++) await wait(25); log(process.connected); },
   replies() { process.send(1); process.send(2); process.once('message', (m) => { log(m); process.exit(0); }); },
+  leaves() { process.send('a'); process.send('b'); process.exit(0); },
+  swallows() { process.send(1, null, { swallowErrors: true }); process.send(1, null, { swallowErrors: true }, () => log('called')); },
   twice() {
     process.on('error', (error) => log('error', error.code, error.message));
     process.on('disconnect', () => log('disconnect'));
@@ -77,6 +79,14 @@ const pair = (c) => { c.send(1); c.send(2); };
     console.log(first.length, first[0]);
     setTimeout(() => c.once('message', (m) => { console.log(m); c.send('ack'); }), 60);
   }), 'reader.cjs');
+  // Its replies wait for listeners a promise later, past its exit.
+  await run('leaves', (c) => {
+    const next = () => new Promise((resolve) => c.once('message', resolve));
+    (async () => { console.log(await next()); console.log(await next()); })();
+    c.on('disconnect', () => console.log('closed'));
+    c.on('exit', () => console.log('exited'));
+  }, 'reader.cjs');
+  await run('swallows', (c) => c.disconnect(), 'reader.cjs');
   await run('idle', (c) => {
     c.on('error', (error) => console.log('error', error.code, error.message));
     c.on('disconnect', () => console.log('closed', c.connected));

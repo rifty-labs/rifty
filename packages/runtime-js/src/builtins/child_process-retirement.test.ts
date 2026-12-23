@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
-import { setImmediate as turn } from 'node:timers/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { globalProcessManager } from '@riftydev/kernel';
 import { afterEach, expect, it, vi } from 'vitest';
 import './index.ts';
@@ -16,6 +16,9 @@ import {
 import { beginNodeProcessNaturalExit } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
 import { installTimerGlobals } from './timers.ts';
+
+/** Past the host turns a fork's last messages, its channel's end and its exit take. */
+const turn = () => sleep(20);
 
 const original = {
   setTimeout,
@@ -378,16 +381,21 @@ it('the real deadline and signal remain live through disconnect and retire befor
     timeout: 60000,
     signal: ctl.signal,
   });
-  const seen: unknown[] = [];
+  const seen: [string, number][] = [];
+  const held: number[] = [];
   for (const event of ['disconnect', 'exit'])
     c.once(event, () => {
-      seen.push([event, activeRefs() - refs, getEventListeners(ctl.signal, 'abort').length]);
+      held.push(activeRefs());
+      seen.push([event, getEventListeners(ctl.signal, 'abort').length]);
     });
   await new Promise((resolve) => c.once('close', resolve));
   expect(seen).toEqual([
-    ['disconnect', 1, 1],
-    ['exit', 0, 0],
+    ['disconnect', 1],
+    ['exit', 0],
   ]);
+  // The child holds its parent until 'close'; the deadline's own ref goes before 'exit'.
+  expect((held[0] as number) - (held[1] as number)).toBe(1);
+  expect(activeRefs()).toBe(refs);
 });
 
 it('a deadline expiring during disconnect reaches the child before exit', async () => {

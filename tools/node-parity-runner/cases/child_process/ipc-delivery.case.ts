@@ -6,5 +6,5 @@ export default {
   cwd: '/project',
   code: deliveryProgram(['reader.cjs', 'reader.mjs']),
   kind: 'child-worker',
-  expectedPhysicalWorkers: 19,
+  expectedPhysicalWorkers: 21,
 } satisfies ParityCase;

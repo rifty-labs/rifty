@@ -38,6 +38,8 @@ import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { enqueueTick } from './process.ts';
 
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
  * child, not the caller's: only the program's own ChildProcess holds the
@@ -48,7 +50,9 @@ export let releaseOwnerLoop: (child: ChildProcess) => void;
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
 export let sameRealmChild: (
   child: object,
-) => { receiver: SameRealmParent; handle: ProcessHandle } | undefined;
+) =>
+  | { receiver: SameRealmParent; handle: ProcessHandle; reported(run: () => void): void }
+  | undefined;
 /** A shell command has a same-realm handle too, without a logical Node receiver. */
 export let retiredParentCleanup: (child: object) => ((release: () => void) => void) | undefined;
 
@@ -82,7 +86,7 @@ export class ChildProcess extends EventEmitter {
   /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
   #status: { readonly code: number | null; readonly signal: string | null } | null = null;
   /** Bus the child's script subscribes to for parent-sent `'childMessage'`
-   * events; a same-realm child answers by `'parentMessage'`. */
+   * events; a same-realm child answers by `'parentMessage'`. `'reported'`: its end reached the parent. */
   readonly inboundIpc: EventEmitter = new EventEmitter();
 
   constructor(
@@ -219,21 +223,21 @@ export class ChildProcess extends EventEmitter {
         deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
       } else inline(run);
     };
-    // Node hears the end of the channel first, behind the ticks of the messages it read.
+    // The end of the channel and the exit are loop events of their own, in this order. A Worker's end
+    // arrives on a turn; a same-realm child ends inside the one that sent its last messages.
     const behindChannel = (run: () => void, deferEvent = false): void => {
-      const last = () => terminal(run, deferEvent);
+      const report = () => terminal(run, deferEvent);
       if (ipc === null) {
-        last();
+        report();
         return;
       }
-      const behindTicks = (next: () => void) =>
-        parentEnded() ? next() : deferTask(next, this.ownerProcess);
-      terminal(() =>
-        behindTicks(() => {
-          this.finishIpc();
-          behindTicks(last);
-        }),
-      );
+      const end = () => {
+        this.finishIpc();
+        if (parentEnded()) report();
+        else hostSetTimeout(report, 0);
+      };
+      if (receiver && !parentEnded()) hostSetTimeout(end, 0);
+      else end();
     };
     handle.on('exit', (code, signal) => {
       behindChannel(() => exit(code, signal), this.#killing);
@@ -258,8 +262,11 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     handle.on('close', (code, signal) => {
-      this.#releaseKeepalive();
-      behindChannel(() => close(code, signal));
+      behindChannel(() => {
+        this.#releaseKeepalive();
+        close(code, signal);
+        this.inboundIpc.emit('reported');
+      });
     });
     handle.on('peererror', (error) => {
       inline(() =>
@@ -375,7 +382,12 @@ export class ChildProcess extends EventEmitter {
   static {
     sameRealmChild = (child) => {
       if (!(#receiver in child) || !child.#receiver || !child.handle) return undefined;
-      return { receiver: child.#receiver, handle: child.handle };
+      const { inboundIpc, handle } = child;
+      return {
+        receiver: child.#receiver,
+        handle,
+        reported: (run) => void inboundIpc.once('reported', run),
+      };
     };
     retiredParentCleanup = (child) => {
       if (!(#receiver in child) || child.handle?.kind !== 'same-realm') return undefined;

@@ -554,7 +554,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ownedChildren.add(identity);
       const done = () => release(identity);
       const nested = event === 'close' ? sameRealmChild(identity) : undefined;
-      if (nested?.receiver.owner) nested.handle.once('close', done);
+      if (nested?.receiver.owner) nested.reported(done);
       else candidate.once(event, done);
       lifecycleWake();
       return value;
