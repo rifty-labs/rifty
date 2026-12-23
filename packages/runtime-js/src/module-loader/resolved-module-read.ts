@@ -197,7 +197,7 @@ export function hasUnmappedExtension(filePath: string): boolean {
 }
 
 /** Node `esm/get_format.js` `extname`: from the last basename dot; none for a leading one. */
-function nodeExtname(filePath: string): string {
+export function nodeExtname(filePath: string): string {
   const charAt = (index: number) => safeReflectApply(stringCharCodeAt, filePath, [index]) as number;
   for (let index = filePath.length - 1; index > 0; index -= 1) {
     const code = charAt(index);

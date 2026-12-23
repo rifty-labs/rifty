@@ -50,6 +50,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0542 | Share worker stdin between synchronous descriptors and streams |
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
+| 0634 | A pid names a live process of the project, and is not used again in a stored one |
 
 ### runtime-js
 
@@ -135,6 +136,8 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 | 0629 | A guest sees at most four CPUs unless the embedder sets maxCpus |
 | 0630 | `node:crypto` keys and signatures are Node's own over OpenSSL, one file read on first use |
+| 0631 | A process reuses the session's ESM transform plan for the same bytes at a guest-writable path |
+| 0632 | One node command line, driven by Node's own option table; the child applies it |
 | 0640 | Files a program's first use reads: one reader, one place, one override |
 | 0641 | A guest realm has rifty's own Function |
 | 0643 | TypeScript runs as Node 24 runs it: types stripped by amaro |

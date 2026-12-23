@@ -62,7 +62,7 @@ export const bakedOverrides: OverrideMap = {
  * Install-time internals shim (ADR-0188). Applied by `@riftydev/npm-client`
  * whenever the KEY package installs at a version inside `range`; outside the
  * range the installer loud-throws `NotImplementedError('shadow-registry.<publicName>@<version>')`
- * — never a stale shim silently applied.
+ * — never a stale shim silently applied — unless the version names no native build (rollup before 4).
  */
 export interface InternalsShim {
   /** Semver range of installed trigger versions the files are proven against. */

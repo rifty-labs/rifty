@@ -1,5 +1,7 @@
 // Process control wire frame codec, shared by the kernel manager and the runtime-js process shim.
 
+import { type SignalName, isSignalName } from '@riftydev/io';
+
 /** Chunks one stream may commit; a kernel Worker's drain counts them in a 32-bit word. */
 export const MAX_CHUNKS = 0x7fffffff;
 export const TOTAL_CHUNK_CEILING = MAX_CHUNKS * 2;
@@ -32,8 +34,12 @@ export type IpcFrame =
   | { readonly kind: 'ipc:error'; readonly payload: unknown }
   | { readonly kind: 'ipc:tty-resize'; readonly cols: number; readonly rows: number }
   | { readonly kind: 'ipc:disconnect' }
-  | { readonly kind: 'control:signal'; readonly signal: string }
-  | { readonly kind: 'control:self-signal'; readonly signal: string }
+  /** For the receiving process, or for descendant `pid` its realm hosts. */
+  | { readonly kind: 'control:signal'; readonly signal: SignalName; readonly pid?: number }
+  /** The process has no listener for a signal that ends it: end it. */
+  | { readonly kind: 'control:self-signal'; readonly signal: SignalName }
+  /** The signals the process has a listener for, as `signalBit`s; others get the default action. */
+  | { readonly kind: 'control:caught-signals'; readonly mask: number }
   | { readonly kind: 'control:self-exit'; readonly code: number }
   | { readonly kind: 'control:peer-closing' }
   | {
@@ -94,6 +100,11 @@ export function controlSignal(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new TypeError('process control signal must be a non-empty string');
   }
+  return value;
+}
+
+function signalOf(value: unknown): SignalName {
+  if (!isSignalName(value)) throw new TypeError('process control signal must name a signal');
   return value;
 }
 
@@ -203,10 +214,22 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
     case 'control:peer-closing':
       fields([]);
       return { kind };
-    case 'control:signal':
-    case 'control:self-signal': {
-      const record = fields(['signal']);
-      return { kind, signal: controlSignal(record.signal) };
+    case 'control:signal': {
+      const relayed = Object.prototype.hasOwnProperty.call(value, 'pid');
+      const record = fields(relayed ? ['signal', 'pid'] : ['signal']);
+      const signal = signalOf(record.signal);
+      return relayed
+        ? { kind, signal, pid: positivePid(record.pid, 'process control signal pid') }
+        : { kind, signal };
+    }
+    case 'control:self-signal':
+      return { kind, signal: signalOf(fields(['signal']).signal) };
+    case 'control:caught-signals': {
+      const { mask } = fields(['mask']);
+      if (!Number.isInteger(mask) || (mask as number) < 0 || (mask as number) > 0x7fffffff) {
+        throw new RangeError('process control caught signals must be a 31-bit mask');
+      }
+      return { kind, mask: mask as number };
     }
     case 'control:self-exit': {
       const record = fields(['code']);

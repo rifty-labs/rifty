@@ -61,11 +61,6 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **A regular `#!…node` file in `.bin`, typed** (E3 typed): the Workbench hands a file inside
   `node_modules/.bin` to its launcher, which refuses one that is no link or launcher shim
   (`runtime-js.bin-launcher`); Linux runs it as node (pinned `runtime-js/src/builtins/node-entry.test.ts`).
-- **Node options on a `#!` line** (`env -S node --no-warnings` M5, `-S node -C prod` N1): a spawn
-  refuses those other than `-r`/`-C` by name (`child_process.spawn.node-option`, compat process.md);
-  typed, the Workbench's node keeps its named gaps for any (`workbench.node.preload-context`, `node:
-  bad option`, 9; pinned workbench-project-runtime.test.ts «typed node file with node options in its
-  #! line»); Node runs them.
 - **A node file named `-v` found on `PATH` `:…`** (K1): Linux execs node with `-v` as written and
   node prints its version (v24.16.0). A spawn: node takes it as its option, as Node, printing rifty's
   node version (v24.0.0, `process-identity.ts`); typed and in a `sh -c` line the file runs (main

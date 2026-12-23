@@ -282,10 +282,6 @@ example, with semver 7.8.4 installed, a package script containing `semver 1.2.3`
 
 Other limits:
 
-- A package command whose `#!` line passes options to Node
-  (`#!/usr/bin/env -S node --no-warnings`) does not run, with or without
-  `preferSymlinkedExecutables`
-  ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
 - pnpm copies files that Node hard-links from its store
   ([hard links](../../docs/backlog/runtime-js/fs-hard-links.md)). Contents match.
 - `pnpm approve-builds` exits 1: interactive prompts are not supported yet.

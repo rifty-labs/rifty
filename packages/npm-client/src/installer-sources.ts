@@ -10,6 +10,7 @@ import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-rep
 import {
   REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
   assertNoLifecycleScripts,
+  requiredDependencyEdges,
 } from './installer-request.ts';
 import {
   type ResolutionSource,
@@ -580,7 +581,7 @@ function createRegistrySource(
         integrity: expectedIntegrity,
         dependencies:
           shadowProjection === undefined
-            ? (manifest.dependencies ?? {})
+            ? requiredDependencyEdges(manifest.dependencies, manifest.optionalDependencies)
             : { ...shadowProjection.dependencies },
         bin: manifest.bin,
         peerDependencies:

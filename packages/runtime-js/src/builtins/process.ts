@@ -9,13 +9,13 @@
  * `Promise.prototype.then` in the realm so every then-callback drains pending
  * nextTicks before firing — gated to Node workers at the pre-entry seam (WASI
  * realms leave `then` native).
- * Limitation: code that captured the original `.then` before our patch (via
- * `bind`/closure on boot) bypasses the drain. Acceptable for M3; revisit if a
- * real package breaks.
+ * Code that captured the original `.then` before our patch bypasses the drain.
  */
+import type { SignalName } from '@riftydev/io';
 import {
   type IpcFrame,
   type KernelProcessSpec,
+  type SignalOutcome,
   decodeIpcFrame,
   globalProcessManager,
   hasSpawnedWorker,
@@ -36,6 +36,7 @@ import {
 import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
+import { envFileLoader } from './dotenv.ts';
 import { EventEmitter } from './events.ts';
 import { cpuUsage, memoryUsage } from './loud-members.ts';
 import {
@@ -56,6 +57,7 @@ import { coerceExitCode } from './process-exit-code.ts';
 import { processFeatures } from './process-features.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
+import { ProcessSignals } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -109,6 +111,8 @@ let currentCwd = '/workspace';
 
 export interface NodeProcessDescendantAuthority {
   kill(pid: number, signal: string, realmEnding: boolean): boolean;
+  signal(pid: number, signal: SignalName | null): SignalOutcome;
+  signalHosted(pid: number, signal: SignalName): void;
   snapshot(): readonly { readonly pid: number }[];
 }
 
@@ -365,6 +369,7 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   memoryUsage = memoryUsage; // Named-loud, as the next (ADR-0443): every call throws.
   cpuUsage = cpuUsage;
+  loadEnvFile = envFileLoader(this);
   // The account os.userInfo() reports (account.ts).
   getuid = getuid;
   geteuid = geteuid;
@@ -505,6 +510,7 @@ export class NodeProcess extends EventEmitter {
         this.on('removeListener', this.#ipcReleaseHook);
       }
       markTty(this, terminal, (frame) => this.#postControl(frame));
+      if (!this.#workerThread) this.#signals.watchListeners();
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -528,15 +534,18 @@ export class NodeProcess extends EventEmitter {
   exit: (code?: unknown) => never = (...args: unknown[]): never =>
     this.#exit.exit(args.length !== 0, args[0]) as never;
 
-  kill = (pid: number, signal = 'SIGTERM'): boolean => {
-    if (pid !== this.pid || signal !== 'SIGUSR2') {
-      throw new NotImplementedError(
-        'process.kill',
-        'only process.kill(process.pid, "SIGUSR2") is implemented',
-      );
-    }
-    return this.#postControl({ kind: 'control:self-signal', signal });
-  };
+  readonly #signals = new ProcessSignals({
+    process: this,
+    isThread: () => this.#workerThread,
+    post: (frame) => this.#postControl(frame),
+    table: () => this.#descendantAuthority ?? globalProcessManager,
+    end: (status) => this.#exit.reallyExit(status),
+    park: () => {
+      this.#sealOutput?.();
+      if (!hasSpawnedWorker()) this.#awaitTermination?.();
+    },
+  });
+  kill = this.#signals.kill;
 
   /** Host bridge: deliver terminal/process stdin into this realm's process. */
   pushStdin(data: string | Uint8Array): void {
@@ -562,16 +571,10 @@ export class NodeProcess extends EventEmitter {
         } else {
           this.emit('message', payload);
         }
-      } else if (frame.kind === 'ipc:tty-resize') {
-        this.#resizeTty(frame.cols, frame.rows);
       } else if (frame.kind === 'ipc:disconnect') {
         this.#disconnectIpc();
-      } else if (frame.kind === 'control:signal') {
-        this.#receiveSignal(frame.signal);
-      } else if (frame.kind === 'control:kill-tree') {
-        this.#killDescendant(frame.pid, frame.signal, frame.cascade);
       } else {
-        this.#rejectControlFrame();
+        this.#receiveProcessControl(frame);
       }
     };
     port.start();
@@ -621,16 +624,7 @@ export class NodeProcess extends EventEmitter {
     this.#ipcPort = port;
     port.onmessage = (event: MessageEvent): void => {
       const frame = this.#receiveControlFrame(event.data);
-      if (frame === null) return;
-      if (frame.kind === 'ipc:tty-resize') {
-        this.#resizeTty(frame.cols, frame.rows);
-      } else if (frame.kind === 'control:signal') {
-        this.#receiveSignal(frame.signal);
-      } else if (frame.kind === 'control:kill-tree') {
-        this.#killDescendant(frame.pid, frame.signal, frame.cascade);
-      } else {
-        this.#rejectControlFrame();
-      }
+      if (frame !== null) this.#receiveProcessControl(frame);
     };
     port.start();
   }
@@ -647,14 +641,8 @@ export class NodeProcess extends EventEmitter {
         else {
           for (const listener of [...this.#workerMessageListeners]) listener(frame.payload);
         }
-      } else if (frame.kind === 'ipc:tty-resize') {
-        this.#resizeTty(frame.cols, frame.rows);
-      } else if (frame.kind === 'control:signal') {
-        this.#receiveSignal(frame.signal);
-      } else if (frame.kind === 'control:kill-tree') {
-        this.#killDescendant(frame.pid, frame.signal, frame.cascade);
       } else {
-        this.#rejectControlFrame();
+        this.#receiveProcessControl(frame);
       }
     };
     port.start();
@@ -668,15 +656,12 @@ export class NodeProcess extends EventEmitter {
     return true;
   }
 
-  #receiveSignal(signal: string): void {
-    if (signal !== 'SIGUSR2') {
-      throw new NotImplementedError('process.signal', `signal ${signal} is not implemented`);
-    }
-    if (this.listenerCount(signal) === 0) {
-      this.#postControl({ kind: 'control:self-signal', signal });
-      return;
-    }
-    this.emit(signal);
+  #receiveProcessControl(frame: IpcFrame): void {
+    if (frame.kind === 'ipc:tty-resize') this.#resizeTty(frame.cols, frame.rows);
+    else if (frame.kind === 'control:kill-tree')
+      this.#killDescendant(frame.pid, frame.signal, frame.cascade);
+    else if (frame.kind !== 'control:signal') this.#rejectControlFrame();
+    else this.#signals.receive(frame.signal, frame.pid);
   }
 
   /** A closed or failing control channel drops the frame (and closes): `false`. */
@@ -737,13 +722,20 @@ export class NodeProcess extends EventEmitter {
       throw new TypeError('process descendant authority must be an object');
     }
     const kill = Reflect.get(authority, 'kill');
+    const signal = Reflect.get(authority, 'signal');
+    const signalHosted = Reflect.get(authority, 'signalHosted');
     const snapshot = Reflect.get(authority, 'snapshot');
-    if (typeof kill !== 'function' || typeof snapshot !== 'function') {
-      throw new TypeError('process descendant authority requires kill() and snapshot()');
+    if ([kill, signal, signalHosted, snapshot].some((method) => typeof method !== 'function')) {
+      throw new TypeError('process descendant authority must be a process manager');
     }
     this.#descendantAuthority = Object.freeze({
       kill: (pid: number, signal: string, realmEnding: boolean): boolean =>
         Reflect.apply(kill, authority, [pid, signal, realmEnding]) as boolean,
+      signal: (pid: number, name: SignalName | null) =>
+        Reflect.apply(signal, authority, [pid, name]) as SignalOutcome,
+      signalHosted: (pid: number, name: SignalName) => {
+        Reflect.apply(signalHosted, authority, [pid, name]);
+      },
       snapshot: (): readonly { readonly pid: number }[] =>
         Reflect.apply(snapshot, authority, []) as readonly { readonly pid: number }[],
     });

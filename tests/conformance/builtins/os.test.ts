@@ -14,6 +14,7 @@ describe('node:os constants', () => {
       SIGILL: 4,
       SIGTRAP: 5,
       SIGABRT: 6,
+      SIGIOT: 6,
       SIGBUS: 7,
       SIGFPE: 8,
       SIGKILL: 9,
@@ -24,6 +25,7 @@ describe('node:os constants', () => {
       SIGALRM: 14,
       SIGTERM: 15,
       SIGCHLD: 17,
+      SIGSTKFLT: 16,
       SIGCONT: 18,
       SIGSTOP: 19,
       SIGTSTP: 20,
@@ -36,6 +38,7 @@ describe('node:os constants', () => {
       SIGPROF: 27,
       SIGWINCH: 28,
       SIGIO: 29,
+      SIGPOLL: 29,
       SIGPWR: 30,
       SIGSYS: 31,
     });
