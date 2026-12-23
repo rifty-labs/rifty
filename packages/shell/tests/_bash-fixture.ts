@@ -67,5 +67,16 @@ export function expectation({ id, bash }: BashCase): Expectation {
   return /syntax error|unexpected EOF/u.test(bash.stderr) ? 'syntax-error' : 'conform';
 }
 
+/** `differs-*` rows: rifty's stdout and status, declared in backlog/shell/bash-line-differences. */
+export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>> = {
+  'differs-write-to-closed': { stdout: 'success\n', exit: 0 },
+  'differs-moved-while-open': { stdout: 'a\n', exit: 0 },
+  'differs-redirect-word-stderr': { stdout: 'hi\n', exit: 0 },
+  'differs-redirect-word-status': { stdout: '0\n', exit: 0 },
+  'differs-delimiter-dollar': { stdout: 'hello\n$E\n', exit: 0 },
+  'differs-spaced-subscript': { stdout: '127\n', exit: 0 },
+  'differs-cd-dash': { stdout: '1\n', exit: 0 },
+};
+
 /** `bash -c` names a line, a prompt does not; rifty's `command not found` carries no shell name. */
 export const plainStderr = (text: string): string => text.replace(/^bash: /gmu, '');

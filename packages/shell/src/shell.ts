@@ -21,7 +21,13 @@ import { Display, type Fds, NULL_FD, type OutputStream, writerOf } from './fds.t
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type Call, Exit, Runner, type RunnerHost, State } from './runner.ts';
-import { type Command, type LineOptions, parseLine } from './script-syntax.ts';
+import {
+  type Command,
+  type LineOptions,
+  type Program,
+  literalText,
+  parseLine,
+} from './script-syntax.ts';
 import { runFile } from './sh-file.ts';
 import type {
   CommandContext,
@@ -138,6 +144,8 @@ export interface RunOptions {
   readonly stdin?: CommandContext['stdin'];
   /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
   readonly terminalInput?: TerminalInput;
+  /** The host's own mark of this run, handed to its commands as is, however late they start. */
+  readonly hostRun?: unknown;
 }
 
 interface BackgroundJob {
@@ -401,7 +409,9 @@ export class Shell {
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) => this.execute(call, scope),
       background: (job, state, fds, main) => this.startJob(job, state, fds, main, scope),
-      wait: (jobs) => Promise.race([Promise.all(jobs), aborted]),
+      wait: async (jobs) => {
+        if ((await Promise.race([Promise.all(jobs), aborted])) === ABORTED) throw new Interrupted();
+      },
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -456,7 +466,7 @@ export class Shell {
         display.flush();
         notify();
       });
-    for (const { held } of new Set(fds.values())) held?.push(job.done);
+    for (const { held } of new Set(jobHolds(body, fds).values())) held?.push(job.done);
   }
 
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
@@ -474,6 +484,7 @@ export class Shell {
         stdin: ctx.stdin,
         ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
         terminal: ctx.terminal,
+        hostRun: ctx.hostRun,
         awaitAbortSettlement: true,
       });
       return result.exit;
@@ -544,6 +555,7 @@ export class Shell {
       stdin: stdin?.reader,
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
+      hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
@@ -598,10 +610,7 @@ export class Shell {
         case 'directory':
           return failed(126, `${cmd}: is a directory\n`);
       }
-      if (MISSING_BUILTIN_NAMES.has(cmd))
-        return async () => {
-          throw new NotImplementedError('shell.builtin', cmd);
-        };
+      if (MISSING_BUILTIN_NAMES.has(cmd)) throw new NotImplementedError('shell.builtin', cmd);
       // A recognized package manager → a directed npm nudge INSTEAD of the
       // generic miss + a wrong `Did you mean 'npm'?`.
       const nudge = packageManagerNudge(cmd);
@@ -640,6 +649,18 @@ const formatJob = ({
   status,
   command,
 }: Pick<BackgroundJob, 'id' | 'status' | 'command'>): string => `[${id}] ${status} ${command}\n`;
+
+/** What a job's process holds of `fds`: a lone command's redirects are made in that process. */
+function jobHolds(body: Program, fds: Fds): Fds {
+  const holds = new Map(fds);
+  const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
+  for (const { op, fd, target } of lone?.redirects ?? []) {
+    const same = /^[<>]&$/u.test(op) ? holds.get(Number(literalText(target))) : undefined;
+    if (same) holds.set(fd, same);
+    else holds.delete(fd);
+  }
+  return holds;
+}
 
 /** The run's own descriptors: its input and the display. */
 function rootFds(display: Display, options: RunOptions): Fds {

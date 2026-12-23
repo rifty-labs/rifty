@@ -280,16 +280,22 @@ class Parser {
       let body = '';
       let closed = false;
       while (this.i < this.source.length) {
+        const from = this.i;
         let text = line(strip);
-        // A continuation joins lines before the delimiter is looked for.
+        // bash: `$(cat <<EOF … EOF)`, the delimiter's line goes on after the substitution.
+        if (this.substituting && this.dialect === 'bash' && text.startsWith(`${delimiter})`)) {
+          this.i = this.source.indexOf(delimiter, from) + delimiter.length;
+          break;
+        }
+        // A continuation joins lines, tabs kept, before the delimiter is looked for.
         while (!literal && /(?<!\\)(?:\\\\)*\\$/u.test(text) && this.i < this.source.length)
-          text = text.slice(0, -1) + line(strip);
+          text = text.slice(0, -1) + line(false);
         closed = text === delimiter;
         if (closed) break;
         body += this.dialect === 'bash' || this.source[this.i - 1] === '\n' ? `${text}\n` : text;
       }
       if (!closed) {
-        this.unfinished = true;
+        this.unfinished ||= !this.char;
         if (this.dialect === 'bash')
           this.warnings.push(
             `warning: here-document at line ${this.line(at)} delimited by end-of-file (wanted \`${delimiter}')`,
@@ -355,8 +361,11 @@ class Parser {
         this.continuations();
         if (this.source[this.i] === '(') this.gap('arithmetic', '$((', start);
         this.substituting++;
+        // The bodies asked for before it start after it, at the next newline outside.
+        const outer = this.heredocs.splice(0);
         const body = this.list([')'], true);
         this.need(')');
+        this.heredocs.unshift(...outer);
         this.substituting--;
         parts.push({ kind: 'substitution', quoted: double, body });
       } else if (c === '$' && !double && this.dialect === 'bash' && this.char === "'") {

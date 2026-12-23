@@ -123,3 +123,39 @@ test('`2>&1` shows output as the program writes it, and Ctrl+C ends the line', a
   await runTerminalLineSettled(page, 'echo "status $?"');
   await shows(page, 'status 130');
 });
+
+test('servers started with `&`, their output in a file, answer the lines after', async ({
+  page,
+}) => {
+  await promptInput(page).focus();
+  await paste(
+    page,
+    `echo '{"scripts":{"serve":"node serve.js 4602"}}' > package.json
+cat > serve.js <<'EOF'
+const port = Number(process.argv[2]);
+require('http').createServer((_, res) => res.end('from ' + port)).listen(port, () => console.log('up ' + port));
+EOF
+cat > get.js <<'EOF'
+const get = (port, tries) =>
+  require('http')
+    .get('http://localhost:' + port, (res) => res.on('data', (d) => console.log(String(d))))
+    .on('error', (e) => (tries ? setTimeout(get, 200, port, tries - 1) : console.log(e.message)));
+get(process.argv[2], 50);
+EOF`,
+  );
+  await page.keyboard.press('Enter');
+  await idle(page);
+  for (const line of ['node serve.js 4601 > 1.log 2>&1 &', 'npm run serve > 2.log 2>&1 &'])
+    await runTerminalLineSettled(page, line);
+  await runTerminalLineSettled(page, 'node get.js 4601; node get.js 4602; tail -n 1 1.log 2.log');
+  await shows(
+    page,
+    'from 4601',
+    'from 4602',
+    '==> 1.log <==',
+    'up 4601',
+    '',
+    '==> 2.log <==',
+    'up 4602',
+  );
+});

@@ -130,6 +130,10 @@ describe('Shell — builtins', () => {
         message: expect.stringContaining(`\`${name}\``),
       });
     }
+    // Reached by an expansion: no `||` branch takes the refusal for the command's answer.
+    await expect(sh.run('C=test; $C 1 = 1 || echo wrong')).rejects.toMatchObject({
+      feature: 'shell.builtin',
+    });
     await expect(sh.run('echo $$')).rejects.toMatchObject({ feature: 'shell.special-parameter' });
     expect((await sh.run("echo '$?' $ a$")).stdout).toBe('$? $ a$\n');
     // A word in argument or redirect-target position is no command name.
