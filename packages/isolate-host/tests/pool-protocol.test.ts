@@ -22,11 +22,13 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const LEDGER = join(work, 'calls.ledger');
 const FORGER_PID = join(work, 'forger.pid');
+const HOLDER_PID = join(work, 'holder.pid');
 
 /**
  * A package copy whose worker runs each request's `code` with `call`,
- * `f(kind, call, bytes)`, `text(s)` and `others()` — the call ids every other
- * hostile worker of this consumer received (a shared ledger file).
+ * `f(kind, call, bytes)`, `leave()` (the call's end and `gone` in one write, as a real
+ * worker's), `text(s)` and `others()` — the call ids every other hostile worker of this
+ * consumer received (a shared ledger file).
  */
 function hostileWorkerPackage(): string {
   const dir = join(work, 'pkg');
@@ -39,18 +41,20 @@ function hostileWorkerPackage(): string {
      const LEDGER = ${JSON.stringify(LEDGER)}, FORGER_PID = ${JSON.stringify(FORGER_PID)};
      const others = () => readFileSync(LEDGER, 'utf8').trim().split('\\n').map((l) => l.split(' ').map(Number))
        .filter(([pid]) => pid !== process.pid).map(([, call]) => call);
-     const f = (kind, call, payload) => {
+     const frame = (kind, call, payload) => {
        const b = Uint8Array.from(payload);
        const h = new Uint8Array(9); const v = new DataView(h.buffer);
        v.setUint32(0, b.length); h[4] = kind; v.setUint32(5, call);
-       writeSync(3, Uint8Array.from([...h, ...b]));
+       return [...h, ...b];
      };
+     const f = (kind, call, payload) => writeSync(3, Uint8Array.from(frame(kind, call, payload)));
      const text = (s) => [...Buffer.from(s)];
      ${FAKE_WORKER_REQUESTS}
      onRequests((req) => {
          if (req.type !== 'run') return;
          appendFileSync(LEDGER, process.pid + ' ' + req.call + '\\n');
-         new Function('call', 'f', 'text', 'others', 'writeFileSync', 'FORGER_PID', req.code)(req.call, f, text, others, writeFileSync, FORGER_PID);
+         const leave = () => writeSync(3, Uint8Array.from([...frame(2, req.call, [0]), ...frame(8, req.call, [])]));
+         new Function('call', 'f', 'leave', 'text', 'others', 'writeFileSync', 'FORGER_PID', req.code)(req.call, f, leave, text, others, writeFileSync, FORGER_PID);
      });
      // Like a real worker, gone when its consumer is (stdin end): no orphan per test run.
      process.stdin.on('end', () => process.exit(0));
@@ -141,22 +145,27 @@ describe('call-addressed frames from a hostile worker (ADR-0563 §3)', () => {
     async () => {
       writeFileSync(LEDGER, '');
       // The first call ends and leaves, then its worker, idle, exits while a grandchild keeps
-      // fd 3 open for 3 s: 'exit' has fired, 'close' has not.
+      // fd 3 open until the consumer ends it: 'exit' has fired, 'close' has not.
       const { value } = await consumer(
-        `await settle(runCode(${JSON.stringify(
-          'f(2, call, [0]); f(8, call, []); import("node:child_process").then(({ spawn }) => { spawn("sleep", ["3"], { stdio: ["ignore", "ignore", "ignore", 3], detached: true }).unref(); setTimeout(() => process.exit(0), 50) })',
+        `const first = await settle(runCode(${JSON.stringify(
+          `leave(); import("node:child_process").then(({ spawn }) => { const holder = spawn("sleep", ["30"], { stdio: ["ignore", "ignore", "ignore", 3], detached: true }); holder.unref(); writeFileSync(${JSON.stringify(HOLDER_PID)}, String(holder.pid)); setTimeout(() => process.exit(0), 50) })`,
         )}, { timeoutMs: 10000 }));
        // The consumer reaps the worker and hears its 'exit' in one step: from then on its pid is free.
        const pid = Number(readFileSync(${JSON.stringify(LEDGER)}, 'utf8').split(' ')[0]);
        await until(() => { try { process.kill(pid, 0); return undefined; } catch { return true; } });
        const t0 = now();
        const next = await settle(runCode(${JSON.stringify('setTimeout(() => f(2, call, [0]), 100)')}, { timeoutMs: 10000 }));
-       out({ next, ms: now() - t0 });`,
+       const ms = now() - t0;
+       // Throws if the holder is gone: the channel was open all through the second call.
+       kill(Number(readFileSync(${JSON.stringify(HOLDER_PID)}, 'utf8')));
+       out({ first, next, ms, reruns: poolReruns() });`,
         { entry },
       );
-      const v = value as { next: unknown; ms: number };
-      expect(v.next).toEqual({ stdout: '', stderr: '', exitCode: 0 });
-      // Placed on the exited worker it would wait for 'close' (3 s), then rerun.
+      const v = value as { ms: number };
+      const ended = { stdout: '', stderr: '', exitCode: 0 };
+      // No rerun: the ledger's first worker is the one that ended the first call and exited.
+      expect(value).toEqual({ first: ended, next: ended, ms: expect.any(Number), reruns: 0 });
+      // Placed on the exited worker it would wait for its deadline (10 s).
       expect(v.ms).toBeLessThan(2000);
     },
   );
