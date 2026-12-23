@@ -226,15 +226,31 @@ function maybeRewriteLiteral(
   if (!isStringLiteral(value) || isProtocolSpecifier(value.value)) return;
   if (isBrowserResolvableSpecifier(value.value) && hasExplicitFileExtension(value.value)) return;
   const { path, suffix } = splitSpecifierSuffix(value.value);
-  const resolved = loader.resolver.resolve(path.startsWith('/') ? `.${path}` : path, {
-    fromFile: path.startsWith('/') ? joinPath(root, 'index.js') : filePath,
-    esm: true,
-  });
+  const id =
+    resolveExtensionless(path, filePath, root) ??
+    loader.resolver.resolve(path.startsWith('/') ? `.${path}` : path, {
+      fromFile: path.startsWith('/') ? joinPath(root, 'index.js') : filePath,
+      esm: true,
+    }).id;
   replacements.push({
     start: value.start,
     end: value.end,
-    value: `${filePathToServedUrl(root, resolved.id)}${suffix}`,
+    value: `${filePathToServedUrl(root, id)}${suffix}`,
   });
+}
+
+/** Vite's `resolve.extensions`: a dev server's own rule, Node's `import` tries none. */
+const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+
+function resolveExtensionless(path: string, filePath: string, root: string): string | undefined {
+  if (!/^\.{0,2}\//.test(path)) return undefined;
+  const base = path.startsWith('/')
+    ? resolveRoot(root, path)
+    : joinPath(filePath.slice(0, filePath.lastIndexOf('/')), path);
+  const vfs = syncMirror();
+  return ['', '/index']
+    .flatMap((stem) => EXTENSIONS.map((extension) => `${base}${stem}${extension}`))
+    .find((file) => vfs.existsSync(file));
 }
 
 function isStringLiteral(value: unknown): value is LiteralNode & { readonly value: string } {
