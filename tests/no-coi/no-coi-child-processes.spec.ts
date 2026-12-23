@@ -42,6 +42,7 @@ const cases: {
     'send-disconnect.cjs',
     'signal.cjs',
     'process-kill.cjs',
+    'deep-signal.cjs',
     'close-authority.cjs',
     'snapshot.cjs',
     'unref-pipes.cjs',

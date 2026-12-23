@@ -50,3 +50,8 @@ export function isSignalName(value: unknown): value is SignalName {
 export function signalName(number: number): SignalName | undefined {
   return NAMES[number];
 }
+
+/** Every name of a signal: `SIGABRT` is `SIGIOT` too, `SIGIO` is `SIGPOLL`. */
+export function signalNames(signal: SignalName): SignalName[] {
+  return (Object.keys(SIGNALS) as SignalName[]).filter((name) => SIGNALS[name] === SIGNALS[signal]);
+}

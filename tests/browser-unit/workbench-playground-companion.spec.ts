@@ -1225,7 +1225,8 @@ test('real instant Vite preset keeps port 5174 and closes its open session throu
     bytes: 13_918_738,
     sha256: '9d99d51a13469befdcfca172855f62724b87bdfc0c87a6a0729ddbb455d0fa3b',
   });
-  expect(result.closeExit).toEqual({ code: null, signal: 'SIGTERM' });
+  // Vite's own SIGTERM listener exits with 143, as under Node.
+  expect(result.closeExit).toEqual({ code: 143, signal: null });
   expect(result.output).not.toContain('npm: installing');
   expect(registryRequests.map((url) => new URL(url).pathname)).toEqual([]);
   expect(snapshotRequests).toHaveLength(1);

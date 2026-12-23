@@ -559,12 +559,15 @@ export class ProcessManager {
    * the reply says only that the signal was sent.
    */
   signal(pid: number, signal: SignalName | null): SignalOutcome {
+    const record = this.table.get(pid);
+    const { exitCode = null, signalCode = null } = record?.handle ?? {};
+    // Its `'exit'` event is running, the root may not know yet: Node has reaped it.
+    if ((exitCode ?? signalCode) !== null || this.settlingPids.has(pid)) return 'ESRCH';
     const upstream = readKernelSyncApi();
     if (upstream !== null && !this[HAS_LOCAL_AUTHORITY]()) {
       return upstream.call(PROCESS_SIGNAL_RPC, { pid, signal }) as SignalOutcome;
     }
     if (pid === 1) return signal === null ? 'ok' : 'EPERM';
-    const record = this.table.get(pid);
     if (record === undefined) return this.pendingRemote.has(pid) ? 'ok' : 'ESRCH';
     if (record.hostOwned) return 'EPERM';
     if (signal !== null) this.signals.one(record, signal);
@@ -585,7 +588,10 @@ export class ProcessManager {
       const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
       owner?.controlSignal?.(pid, signal, dying);
     } else if (dying && pid === readKernelProcessSpec()?.pid) this.realmEnding = true;
-    // Else it ended meanwhile.
+    else {
+      // A no-COI realm's children report to the root past it: the process, if it lives, is below.
+      for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
+    }
   }
 
   /** An ancestor's kill, or a signal this process did not catch, ends this realm: its guest is gone. */

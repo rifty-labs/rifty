@@ -21,7 +21,8 @@ Vite tells the two apart by `/proc/<pid>/stat`, on Linux only when it can read i
 2. Delivery is Node's: the listener runs, else the default action, which ends the process with its
    descendants. A process publishes the set of signals it listens for on its control port, before the
    output and messages that follow. So the owner ends a busy process that has no listener, and never
-   ends one that has, but for SIGKILL.
+   ends one that has, but for SIGKILL. A signal taken as caught stays caught: a listener that goes before
+   its turn leaves nothing to run, as in libuv.
 3. `ProcessManager.startPidsAt(now)`: the first pid is the count of 100 ms ticks since 2026-01-01, in
    the int32 range from 2. The Workbench owner calls it once at its start. Every later number is one
    more. The host stays pid 1.
