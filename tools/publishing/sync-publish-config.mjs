@@ -123,8 +123,7 @@ const SPEC = {
         published: './dist/node-crypto.wasm',
       },
     },
-    build:
-      "tsup && node -e \"fs.copyFileSync('src/node-crypto/generated/node-crypto.wasm', 'dist/node-crypto.wasm')\"",
+    build: 'tsup && node ../../tools/publishing/copy-node-crypto.mjs',
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
     // dispatcher (calls spawnWorker) registers the 'execSync' handler here so
     // kernel-spawned guests run execSync end-to-end (e.g. the COI-Worker e2e

@@ -9,7 +9,7 @@ import { Buffer } from '../builtins/buffer.ts';
 import { constants } from '../builtins/crypto-constants.ts';
 import { publicNodeProcess } from '../builtins/process-public.ts';
 import { queueIoCompletion } from '../builtins/timers.ts';
-import * as types from '../builtins/util-types.ts';
+import { types } from '../builtins/util-types.ts';
 import { format, inspect } from '../builtins/util.ts';
 import { nodeCryptoAssetUrl } from './generated/asset-url.ts';
 import { type NodeCrypto, loadedNodeCrypto, setLoadedNodeCrypto } from './loaded.ts';
@@ -50,8 +50,8 @@ const HostTextDecoder = TextDecoder;
 const HostURL = URL;
 const platformCrypto = globalThis.crypto;
 
-/** Whether this realm can read the asset at all: not in the isolate guest, which has no file or network. */
-export const nodeCryptoAvailable = HostXhr !== undefined || readNodeFile !== undefined;
+/** False in the isolate guest, whose build replaces this module: it has no file or network. */
+export const nodeCryptoAvailable: boolean = true;
 
 function assetUrl(): string {
   const configured = (globalThis as Record<string, unknown>)[NODE_CRYPTO_WASM_URL_ENV];

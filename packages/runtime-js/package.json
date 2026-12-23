@@ -200,7 +200,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "tsup && node -e \"fs.copyFileSync('src/node-crypto/generated/node-crypto.wasm', 'dist/node-crypto.wasm')\""
+    "build": "tsup && node ../../tools/publishing/copy-node-crypto.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
