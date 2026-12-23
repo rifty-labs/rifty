@@ -87,19 +87,23 @@ microtask flags) schedule events, not persistence: nothing to reuse.
    reported by the failure ledger and not retried (ADR-0425, unchanged): a
    later commit can land without it, so after a reported failure HEAD is not a
    prefix — the dirty `flush()` report is the signal.
-5. **The replica drain's timers are the realm's own**, captured when the
-   drain opens: gather deadline and batch watchdog (the files layout keeps
-   its lanes' timer source). The no-COI owner's realm gets Node's
-   keepalive-counting timers after ready (ADR-0620); a gather timer armed
-   there would hold a guest program open up to 100 ms after its last write,
-   and a watchdog armed inside a guest invocation died with its scope
-   (`clearTimersSince`), parking `flush()` on a wedged commit — delayed
-   admission made such arming routine.
+5. **The replica drain's timers are the realm's own**, taken when the vfs
+   module loads — before any runtime installs Node's, whichever order it
+   then opens storage in: gather deadline and batch watchdog (the files
+   layout keeps its lanes' timer source). Guest timers break the drain in
+   every replica host: the no-COI owner installs them after opening
+   (ADR-0620) — they would hold a guest program open up to 100 ms, and a
+   watchdog armed inside a guest invocation died with its scope
+   (`clearTimersSince`), parking `flush()` on a wedged commit; a runtime
+   Worker with OPFS storage installs them before opening — their dispatch
+   drops callbacks once the guest process exits, so a later
+   `runtime.writeFile` would gather forever. Tests supply a clock through
+   the drain's `timers` seam.
 6. **A command's end admits.** When a Workbench terminal command ends (PTY
    `beforeExit`, before `pty:exit` reaches the prompt) the owner admits what
    gathered, not waiting for it: the command end stays non-durable
-   (ADR-0261), and the prompt leaves at most the commit in flight, as on
-   main. The no-COI SDK already awaits a flush at the end of a command,
+   (ADR-0261): back at the prompt its writes are in the commit in flight or
+   queued right behind it, as on main. The no-COI SDK already awaits a flush at the end of a command,
    `runBin` and install. Nothing else: page hide/unload cannot be seen by a
    Worker and a kick there cannot be guaranteed to land; `restart()`/
    `dispose()` keep their behavior (no flush) — the deadline bounds that
@@ -123,9 +127,10 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   one in flight.
 - Proof: `opfs-replica-gather.fault.test.ts` (supplied clock: deadline at
   exactly 100 ms, both caps, a 48 MiB idle burst, a held commit past both
-  caps, kill at every point → exact committed prefix, timers of the realm;
-  real clock: the deadline, admission behind a commit, both caps and the
-  byte de-duplication, every barrier, the realm's timers);
+  caps, kill at every point → exact committed prefix; real clock: a 1 s
+  stream across windows with 20 ms commits — commit count and per-write
+  lag —, admission behind a commit, both caps, the byte de-duplication,
+  every barrier, the realm's timers in either install order);
   `workbench-project-runtime.test.ts` (a writing command's `pty:exit` finds
   its write in a commit, which the command end does not wait for);
   `tests/browser-unit/replica-gather-reload.spec.ts` (real OPFS: reload mid

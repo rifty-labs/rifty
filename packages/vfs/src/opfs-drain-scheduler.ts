@@ -93,6 +93,22 @@ const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0630). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
+/** Timers a replica drain arms: its gather deadline and batch watchdog (ADR-0630). */
+export interface DrainTimers {
+  readonly setTimeout: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+/**
+ * The realm's own timers, taken when this module loads — before any runtime installs Node's, in
+ * whichever order it later opens storage (ADR-0630): a guest's timers hold its event loop open, die
+ * with its invocation scope (no-COI) and drop callbacks once its process exits (runtime Worker).
+ */
+const REALM_TIMERS: DrainTimers = {
+  setTimeout: globalThis.setTimeout.bind(globalThis),
+  clearTimeout: globalThis.clearTimeout.bind(globalThis),
+};
+
 /** Measured saturation of the per-origin OPFS backend (ADR-0358 Context). */
 const MAX_ACTIVE_PERSIST_LANES = 16;
 
@@ -265,18 +281,13 @@ export class OpfsDrainScheduler {
   /** Replica: the latest barrier's watermark — ready ops at or below it are due now. */
   private dueThrough = 0;
   readonly dirHandles = new DrainDirHandleCache();
-  /**
-   * Replica: gather timer and batch watchdog run on the realm's timers from when the drain opened: a
-   * shared guest realm installs Node's later (the no-COI owner, ADR-0620), whose timers would hold
-   * the guest's event loop open and die with its invocation scope — a retired watchdog parks flush().
-   */
-  private readonly setTimer = globalThis.setTimeout.bind(globalThis);
-  private readonly clearTimer = globalThis.clearTimeout.bind(globalThis);
 
   constructor(
     hooks: DrainSchedulerHooks,
     readonly reportTimeoutMs = PERSIST_OPERATION_REPORT_TIMEOUT_MS,
     private readonly batch?: (operations: readonly PersistOperation[]) => Promise<void>,
+    /** Replica timers: the realm's; a supplied clock only in tests (the OS boundary). */
+    private readonly timers: DrainTimers = REALM_TIMERS,
   ) {
     this.hooks = hooks;
   }
@@ -471,8 +482,8 @@ export class OpfsDrainScheduler {
   }
 
   private armRealmTimer(run: () => void, ms: number): { clear(): void } {
-    const id = this.setTimer(run, ms);
-    return { clear: () => this.clearTimer(id) };
+    const id = this.timers.setTimeout(run, ms);
+    return { clear: () => this.timers.clearTimeout(id) };
   }
 
   private admit(): void {

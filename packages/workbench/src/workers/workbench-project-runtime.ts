@@ -453,8 +453,8 @@ export function createWorkbenchProjectRuntime(
     send,
     makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
     prepareShell: options.npm?.prepare,
-    // A command's end admits what it gathered (ADR-0630), not waiting: the prompt leaves at most the
-    // commit in flight unpersisted, as before gathering.
+    // A command's end admits what it gathered (ADR-0630), not waiting: back at the prompt its writes
+    // are in the commit in flight or queued right behind it, as before gathering.
     beforeExit: () => options.publicationBarrier().finally(() => void options.authority.flush()),
     onPreviewReq: () => previews.publish(),
     onDevServerReq: () => previews.publishDev(),

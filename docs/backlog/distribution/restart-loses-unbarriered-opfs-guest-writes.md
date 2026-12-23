@@ -15,8 +15,8 @@ lines ~666-704) calls `current.dispose()` without a flush; `unflushedWrites` is 
 `pendingWrites` and `recordEffects`, i.e. SDK operations only. A write no barrier covers — a still
 running resident bin's, or `runtime.writeFile` (`host.ts` sends `load-fixture`, no flush on that
 path) — is on OPFS only when
-its replica commit lands: admitted at most 100 ms after it is made (ADR-0630; before: at once, so
-only the commit in flight was exposed). A `restart()`/`dispose()` before that loses it and reports
+its replica commit lands: admitted at most 100 ms after it is made, or when the commit then
+running lands if later (ADR-0630; before: when the commit then running landed). A `restart()`/`dispose()` before that loses it and reports
 `unflushedWrites: false`. The rifty README states this since PR #1083. Command, `runBin`
 (`no-coi-owner-core.ts` `await flushMirror()` after the run) and install ends already flush.
 Today's `restart()` does not wait on storage. Same class on ephemeral storage:
