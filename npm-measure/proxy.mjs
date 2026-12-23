@@ -6,8 +6,8 @@ const dir = process.argv[2];
 mkdirSync(dir, { recursive: true });
 const mem = new Map();
 const inflight = new Map();
-let hits = 0,
-  misses = 0;
+let hits = 0;
+let misses = 0;
 const load = async (req, body) => {
   const h = { accept: req.headers.accept ?? '*/*' };
   for (const k of ['content-type', 'content-encoding']) if (req.headers[k]) h[k] = req.headers[k];
@@ -23,7 +23,7 @@ const load = async (req, body) => {
   const f = `${dir}/${key}`;
   if (existsSync(f)) {
     hits++;
-    const r = { ...JSON.parse(readFileSync(f + '.json', 'utf8')), body: readFileSync(f) };
+    const r = { ...JSON.parse(readFileSync(`${f}.json`, 'utf8')), body: readFileSync(f) };
     mem.set(key, r);
     return r;
   }
@@ -33,7 +33,7 @@ const load = async (req, body) => {
     const { request } = await import('node:https');
     const r = await new Promise((ok, bad) => {
       const q = request(
-        'https://registry.npmjs.org' + req.url,
+        `https://registry.npmjs.org${req.url}`,
         { method: req.method, headers: { ...h, 'accept-encoding': enc } },
         (res) => {
           const c = [];
@@ -64,7 +64,7 @@ const load = async (req, body) => {
     });
     if (r.status === 200) {
       writeFileSync(f, r.body);
-      writeFileSync(f + '.json', JSON.stringify({ status: r.status, headers: r.headers }));
+      writeFileSync(`${f}.json`, JSON.stringify({ status: r.status, headers: r.headers }));
       mem.set(key, r);
     }
     return r;

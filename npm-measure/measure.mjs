@@ -10,11 +10,11 @@ import {
 import { createRequire } from 'node:module';
 import { loadavg } from 'node:os';
 import { profiler } from './profiler.mjs';
-const W = process.env.W,
-  require = createRequire(W + '/package.json');
+const W = process.env.W;
+const require = createRequire(`${W}/package.json`);
 const { chromium } = require('@playwright/test');
-const T = process.env.TMPDIR,
-  out = process.env.OUT;
+const T = process.env.TMPDIR;
+const out = process.env.OUT;
 const nest = JSON.parse(readFileSync(new URL('./nest.json', import.meta.url), 'utf8'));
 const { dependencies, devDependencies } = nest;
 const projects = {
@@ -28,7 +28,7 @@ const S = process.env.SCRIPTS === '1' ? '' : ' --ignore-scripts';
 const note = (r) => {
   r.load = loadavg()[0].toFixed(0);
   console.log(JSON.stringify(r));
-  appendFileSync(out, JSON.stringify(r) + '\n');
+  appendFileSync(out, `${JSON.stringify(r)}\n`);
 };
 const steps = (p) => [
   ['cold', p.cold],
@@ -36,11 +36,11 @@ const steps = (p) => [
   ['ci', 'ci', 'rm -rf node_modules'],
 ];
 function node(name) {
-  const p = projects[name],
-    root = mkdtempSync(T + '/node-'),
-    cwd = root + '/p';
+  const p = projects[name];
+  const root = mkdtempSync(`${T}/node-`);
+  const cwd = `${root}/p`;
   mkdirSync(cwd);
-  writeFileSync(cwd + '/package.json', JSON.stringify(p.pkg));
+  writeFileSync(`${cwd}/package.json`, JSON.stringify(p.pkg));
   for (const [step, cmd, before] of steps(p)) {
     if (before) spawnSync(before, { cwd, shell: true });
     const t = performance.now();
@@ -50,7 +50,7 @@ function node(name) {
         process.env.NPM_JS,
         ...(cmd + S).split(' '),
         '--cache',
-        root + '/cache',
+        `${root}/cache`,
         '--registry',
         'http://127.0.0.1:5861/',
       ],
@@ -89,8 +89,8 @@ function memory() {
 /** npm --timing of the last run, without the per-package timers. */
 const TIMERS = `node -e "const fs=require('fs'),d=process.env.HOME+'/.npm/_logs/';const f=fs.readdirSync(d).filter(f=>f.includes('timing')).sort().pop();const t=JSON.parse(fs.readFileSync(d+f,'utf8')).timers;console.log('TIMERS '+Object.entries(t).filter(([k])=>!/node_modules|command:|config:|npm:/.test(k)).map(([k,v])=>k+'='+Math.round(v)).join(' ')+' SNER')"`;
 async function guest(side, name) {
-  const p = projects[name],
-    port = side === 'ours' ? 5863 : 5864;
+  const p = projects[name];
+  const port = side === 'ours' ? 5863 : 5864;
   const b = await chromium.launch({
     headless: true,
     args: PROF ? ['--remote-debugging-port=9377'] : [],
@@ -107,7 +107,7 @@ async function guest(side, name) {
     );
     await page.getByRole('button', { name: 'New terminal' }).click();
     const slot = page.locator('.rf-terminal-slot[data-active="true"]');
-    const buf = slot.locator('[data-testid="terminal-buffer"]');
+    const _buf = slot.locator('[data-testid="terminal-buffer"]');
     await page.waitForTimeout(4000);
     let n = 0;
     const run = async (line, timeout = 600_000) => {
@@ -125,7 +125,7 @@ async function guest(side, name) {
                 '.rf-terminal-slot[data-active="true"] [data-testid="terminal-buffer"]',
               )
               ?.getAttribute('data-terminal-buffer') ?? '';
-          const m = new RegExp(tag + '(\\d+)E').exec(t);
+          const m = new RegExp(`${tag}(\\d+)E`).exec(t);
           return m && { exit: Number(m[1]), text: t.slice(-6000) };
         },
         tag,
@@ -152,7 +152,7 @@ async function guest(side, name) {
       if (stop) writeFileSync(`${PROF}/${side}-${name}-${step}.json`, JSON.stringify(await stop()));
       if (PROF && side === 'original') {
         const t = await run(TIMERS, 60_000);
-        note({ side, name, step, timers: /TIMERS ([^]*?) SNER/.exec(t.text)?.[1] ?? t.text });
+        note({ side, name, step, timers: /TIMERS (.*?) SNER/s.exec(t.text)?.[1] ?? t.text });
       }
       note({
         side,

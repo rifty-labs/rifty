@@ -9,7 +9,7 @@ export async function profiler(port) {
   await new Promise((r) => ws.once('open', r));
   let id = 0;
   const waits = new Map();
-  const send = (method, params = {}, sessionId) =>
+  const send = (method, params, sessionId) =>
     new Promise((r) => {
       waits.set(++id, r);
       ws.send(JSON.stringify({ id, method, params, sessionId }));
