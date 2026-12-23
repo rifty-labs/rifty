@@ -64,7 +64,8 @@ const facts = {};
 }
 
 // Fact 4: globalThis.reportError routes a rescued listener's throw to the worker's error channel
-// synchronously without swallowing it.
+// synchronously without swallowing it. A program has no reportError, as in Node (ADR-0634): the
+// Worker-realm rows (abort-signal-engine-facts.ts) read it on the engine.
 {
   const { addAbortListener } = require('node:events');
   const seen = [];
@@ -76,8 +77,7 @@ const facts = {};
     throw new Error('rescued-boom');
   });
   ac.abort();
-  facts.reportErrorRoutesRescuedThrow =
-    typeof globalThis.reportError === 'function' && seen.join(',') === 'rescued-boom';
+  facts.reportErrorRoutesRescuedThrow = seen.join(',') === 'rescued-boom';
 }
 
 console.log(JSON.stringify(facts));
