@@ -1,1 +1,0 @@
-- A Worker child's pull stdin can read a source (a terminal) on the child's own read demand: `WorkerProcessHandle.attachStdin(source, fail)` returns a detach; one source read in flight, at most the reader's length, withdrawn when the reader stops (`unwant`), exits or is detached. A blocked spawnSync parent shows no demand.

@@ -1,3 +1,4 @@
+import { HostFunction } from '../../internal/host-function.ts';
 import { runtimeProxy } from '../../internal/proxy-identity.ts';
 /**
  * `node:vm` AST-rewrite sandbox behind {@link VmEngine}.
@@ -5,9 +6,8 @@ import { runtimeProxy } from '../../internal/proxy-identity.ts';
  * function declarations are redirected onto the contextified object, then run in
  * the host realm under a `with (proxy) { eval(...) }` membrane.
  *
- * Rewrite-engine divergences (direct `eval`, global-object property attributes) are
- * recorded in ADR-0138 (superseded by ADR-0142) and
- * `docs/backlog/runtime-js/vm-context-global-object-fidelity`.
+ * Divergences (direct `eval`, global-object property attributes): ADR-0138 (superseded by
+ * ADR-0142), `docs/backlog/runtime-js/vm-context-global-object-fidelity`.
  */
 
 import type {
@@ -228,7 +228,7 @@ function registerContextVarBindings(context: ContextObject, names: readonly stri
 }
 
 function runContextScript(context: ContextProxy, source: string, helperName: string): unknown {
-  const runner = new Function(
+  const runner = new HostFunction(
     '__riftyVmContext',
     '__riftyVmSource',
     helperName,

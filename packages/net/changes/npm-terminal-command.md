@@ -1,2 +1,0 @@
-- Expose the HTTP loopback classifier for SDK registry validation.
-- Close registry sockets when an opted-in SDK command exits, including outstanding requests.

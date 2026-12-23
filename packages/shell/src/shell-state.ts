@@ -48,6 +48,11 @@ export class State {
     this.exit = { code, signal: null };
   }
 
+  /** `!`. */
+  negate(): void {
+    this.status = this.status === 0 ? 1 : 0;
+  }
+
   assign(name: string, value: string): void {
     this.vars.set(name, value);
     if (this.allexport) this.exported.add(name);

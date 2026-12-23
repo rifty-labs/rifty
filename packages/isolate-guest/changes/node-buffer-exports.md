@@ -1,1 +1,0 @@
-- The guest's Blob reads io's `kMaxLength` (one value with `node:buffer`'s).

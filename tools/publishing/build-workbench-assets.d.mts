@@ -20,7 +20,9 @@ export interface WorkbenchWorkerGraphResult {
     readonly outputFiles: readonly WorkbenchWorkerOutputFile[];
   };
   readonly entryOutputs: Readonly<Record<string, string>>;
-  readonly wasmSources: Readonly<Record<'quickjs.wasm' | 'sql-wasm.wasm', string>>;
+  readonly wasmSources: Readonly<
+    Record<'quickjs.wasm' | 'sql-wasm.wasm' | 'node-crypto.wasm', string>
+  >;
 }
 
 export function buildWorkbenchWorkerGraph(

@@ -1,1 +1,0 @@
-- Give each no-COI shell command fresh stdio streams. Forward redirected input, EOF and output write callbacks.

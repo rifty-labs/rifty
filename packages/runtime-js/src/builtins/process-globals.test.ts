@@ -41,6 +41,11 @@ describe('installProcessGlobals', () => {
     expect(loadBuiltin('node:process')).toBe(child);
   });
 
+  it('a process with no launch spec has execPath as argv[0]', () => {
+    const { argv, execPath } = new NodeProcess();
+    expect(argv[0]).toBe(execPath);
+  });
+
   it('installs the Node global alias for browser worker realms', () => {
     Reflect.deleteProperty(globalThis as GlobalWithNodeAlias, 'global');
 
@@ -126,6 +131,8 @@ describe('installProcessGlobals', () => {
     const authority = {
       kill: () => true,
       snapshot: () => [],
+      signal: () => 'ok' as const,
+      signalHosted: () => {},
     };
     setActiveNodeProcessBootstrap(process, true);
 
@@ -166,6 +173,8 @@ describe('installProcessGlobals', () => {
       freshProcessModule.adoptNodeProcessBootstrap(foreignBundleProcess, {
         kill: () => true,
         snapshot: () => [],
+        signal: () => 'ok' as const,
+        signalHosted: () => {},
       });
       Object.defineProperty(globalThis, 'process', {
         value: { pid: 76_543, ppid: 76_542 },
@@ -185,6 +194,8 @@ describe('installProcessGlobals', () => {
         freshProcessModule.adoptNodeProcessBootstrap(foreignBundleProcess, {
           kill: () => true,
           snapshot: () => [],
+          signal: () => 'ok' as const,
+          signalHosted: () => {},
         }),
       ).toThrow(/already bound/i);
     } finally {

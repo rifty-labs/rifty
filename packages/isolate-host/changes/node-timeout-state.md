@@ -1,1 +1,0 @@
-- Timer dispatch and natural exit survive a replaced array iterator. A throwing iterator can still change fatal report text.

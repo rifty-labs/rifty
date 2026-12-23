@@ -875,7 +875,7 @@ describe('createOwnerChildDevServer', () => {
   it.each([
     [0, 'SIGTERM'],
     [null, null],
-    [null, 'SIGKILL'],
+    [null, 'SIGNOPE'],
   ] as const)('rejects an invalid physical exit pair (%s, %s)', async (code, signal) => {
     const fake = new FakeHandle();
     const driver = createOwnerChildDevServer('blob:dev-url', NODE_WORKER_RUNTIME_ENV, () => fake);

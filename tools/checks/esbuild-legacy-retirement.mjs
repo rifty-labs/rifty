@@ -118,6 +118,13 @@ const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
     bytes: 3_002_493,
     sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
   },
+  // ADR-0630: the generated file, as `check:node-crypto-drift` pins it.
+  'node-crypto.wasm': JSON.parse(
+    readFileSync(
+      new URL('../../packages/runtime-js/src/node-crypto/generated/sources.json', import.meta.url),
+      'utf8',
+    ),
+  ).wasm,
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',

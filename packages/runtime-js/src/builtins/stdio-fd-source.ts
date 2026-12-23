@@ -6,6 +6,8 @@ import { TTY_FDS } from './tty-classes.ts';
 export const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 export interface StdinFdSource {
   readonly closed: boolean;
+  /** Input not here yet is being read (Node's loop waits for it): the stream, or an `fs.read(0)`. */
+  readonly awaited: boolean;
   readSync(length: number): Uint8Array;
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
   close(): void;
@@ -55,6 +57,12 @@ export function captureProcessStdio(process: Stdio, streams = process): () => vo
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+/** The process reads fd 0. The host's input holds no loop: whoever ends the process on it asks. */
+export function awaitsStdin(process: object): boolean {
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  return fds?.stdin?.awaited === true;
 }
 
 /**

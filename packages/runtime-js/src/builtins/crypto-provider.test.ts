@@ -1,10 +1,12 @@
-// ADR-0623: pnpm 11.25+ links `createPrivateKey, createPublicKey, KeyObject, sign, verify` from
-// `node:crypto` at load. Each links; one rifty lacks stays absent from the module object (presence
-// checks see what they saw before: node-forge, public-encrypt fall back to their JS) and its binding
-// reads `undefined`, as the property. `getFips()`/`getCurves()` are real values.
+// ADR-0623: a static import from `node:crypto` links every name Node has. One rifty lacks stays
+// absent from the module object (presence checks see what they saw before: node-forge, public-encrypt
+// fall back to their JS) and its binding reads `undefined`, as the property. pnpm 11.25+ links
+// `createPrivateKey, createPublicKey, KeyObject, sign, verify` at load and calls none: linking them
+// must not load `node-crypto.wasm` (ADR-0630).
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createModuleLoader } from '../module-loader/loader.ts';
+import { loadedNodeCrypto } from '../node-crypto/loaded.ts';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
 
 ensureRuntimeJsBuiltinsRegistered();
@@ -16,25 +18,24 @@ describe('node:crypto', () => {
     expect((crypto.getFips as () => number)()).toBe(0);
   });
 
-  // As `getCiphers()`: the list of what rifty implements (Node: OpenSSL's). openpgp 6.3.3 calls it
-  // at load and uses its own JS curves for any curve the list lacks.
-  it('getCurves() lists no curve: rifty has no ECDH/ECDSA', () => {
+  // openpgp 6.3.3 calls it at load and uses its own JS curves for any curve the list lacks.
+  it('getCurves() lists no curve: rifty has no ECDH', () => {
     expect((crypto.getCurves as () => string[])()).toEqual([]);
-    expect((crypto.getCiphers as () => string[])()).toEqual([]);
   });
 
-  it("pnpm 11.29.1's static import links; a name rifty lacks is undefined, as its property", async () => {
-    for (const name of ['createPrivateKey', 'KeyObject', 'pbkdf2Sync', 'generateKeyPairSync'])
+  it("pnpm 11.29.1's static import links and loads nothing; a name rifty lacks is undefined", async () => {
+    for (const name of ['createECDH', 'publicEncrypt'])
       expect(Object.hasOwn(crypto, name), name).toBe(false);
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/package.json': '{}',
       '/work/pnpr.mjs': `
-        import crypto, { createHash, createPrivateKey, createPublicKey, KeyObject, sign, verify } from 'node:crypto';
+        import crypto, { createPrivateKey, createPublicKey, KeyObject, sign, verify, createECDH } from 'node:crypto';
         import * as ns from 'node:crypto';
-        export const linked = [createHash, createPrivateKey, createPublicKey, KeyObject, sign, verify].map((f) => typeof f);
+        export const linked = [createPrivateKey, createPublicKey, KeyObject, sign, verify, createECDH].map((f) => typeof f);
         export const same = [createPrivateKey === crypto.createPrivateKey, ns.KeyObject === crypto.KeyObject];
         export const use = () => createPrivateKey('pem');
+        export const lacking = () => createECDH('P-256');
       `,
     });
     const loader = createModuleLoader(vfs, { cwd: '/work' });
@@ -42,9 +43,12 @@ describe('node:crypto', () => {
       linked: string[];
       same: boolean[];
       use: () => unknown;
+      lacking: () => unknown;
     };
-    expect(pnpr.linked).toEqual(['function', ...Array(5).fill('undefined')]);
+    expect(pnpr.linked).toEqual([...Array(5).fill('function'), 'undefined']);
     expect(pnpr.same).toEqual([true, true]);
-    expect(pnpr.use).toThrow(TypeError);
+    expect(loadedNodeCrypto()).toBeUndefined();
+    expect(pnpr.use).toThrow('error:1E08010C:DECODER routines::unsupported');
+    expect(pnpr.lacking).toThrow(TypeError);
   });
 });

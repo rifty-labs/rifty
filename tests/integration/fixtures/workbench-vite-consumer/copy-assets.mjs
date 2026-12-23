@@ -15,6 +15,7 @@ for (const name of [
   'sw.js',
   'quickjs.wasm',
   'sql-wasm.wasm',
+  'node-crypto.wasm',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

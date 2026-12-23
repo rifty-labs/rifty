@@ -19,6 +19,7 @@ import { installSymbolDisposePolyfill } from './internal/symbol-dispose-polyfill
 import { setRuntimeWorkerModuleInvalidation } from './internal/worker-fs-composition.ts';
 import { publishRuntimeGlobal } from './internal/worker-globals.ts';
 import { createModuleLoader } from './module-loader/loader.ts';
+import { installRealmFunction } from './module-loader/realm-function.ts';
 import type { EvalRequest, EvalResult, WorkerMessage } from './protocol.ts';
 import { installConsole } from './repl/console.ts';
 import { evalInRepl } from './repl/eval.ts';
@@ -56,6 +57,7 @@ export function installRuntimeGlobals(fetch: NodeFetch): void {
 export function createRuntimeProgram(): RuntimeProgram {
   // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
   // the one OPFS (or memory) tree for this realm.
+  installRealmFunction();
   const loader = createModuleLoader(syncMirror(), { cwd: '/' });
   setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
 

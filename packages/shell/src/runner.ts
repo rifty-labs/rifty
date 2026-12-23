@@ -12,6 +12,7 @@ import {
   type Fd,
   type Fds,
   deviceFd,
+  loneOutput,
   openInput,
   openOutput,
   pipe,
@@ -64,6 +65,8 @@ export interface RunnerHost {
   check(name: string, args: readonly string[], use: Use): void;
   checkRedirect?(op: string, fd: number, target: string): void;
   run(call: Call): Promise<ShellCommandResult>;
+  /** `call` runs the shell's own command of that name now. */
+  runsOwn?(call: Call): boolean;
   /** Starts `body &`; the shell goes on. */
   background?(
     job: Extract<Command, { kind: 'background' }>,
@@ -115,10 +118,10 @@ export class Runner {
         try {
           await this.testing(state, run);
         } catch (error) {
-          if (error instanceof Jump && negate && this.bash) invert(state);
+          if (error instanceof Jump && negate && this.bash) state.negate();
           throw error;
         }
-        if (negate) invert(state);
+        if (negate) state.negate();
         continue;
       }
       await run();
@@ -379,10 +382,23 @@ export class Runner {
     }
     // In bash a special builtin's assignments are its own; in dash they stay.
     if (name === undefined || (special && !this.bash)) keep();
+    // The command's environment and search path carry its assignments, a special builtin's too.
+    const [env, search] = [state.env(assignments), scope.vars.get('PATH')];
+    const assigned = new Map(assignments);
+    const callOn = (on: Fds): Call => {
+      const report = (message: string): void => this.report(on, at, message);
+      return { name: name!, args, state, fds: on, assigned, env, search, report };
+    };
+    // Behind a host guard; under `set -u` the text can end the line, the file opened.
+    const input =
+      name !== undefined && this.host.guard && !state.nounset
+        ? loneOutput(command.redirects, name, args)
+        : undefined;
+    const whole = input && (await this.whole(input, state, callOn, at));
     let redirected: Fds;
     try {
       redirected = command.redirects.length
-        ? await this.redirect(command.redirects, state, fds, at)
+        ? await this.redirect(command.redirects, state, fds, at, whole)
         : fds;
     } catch (error) {
       if (!(error instanceof RedirectFailed)) throw error;
@@ -394,15 +410,9 @@ export class Runner {
       state.status = track.status;
       return;
     }
-    // The command's environment and search path carry its assignments, a special builtin's too.
-    const env = state.env(assignments);
-    const search = scope.vars.get('PATH');
     try {
-      const report = (message: string): void => this.report(redirected, at, message);
-      const assigned = new Map(assignments);
-      const call = { name, args, state, fds: redirected, assigned, env, search, report };
-      const result = await this.host.run(call);
-      state.exit = exactExit(result);
+      if (whole) this.host.checkpoint?.();
+      state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
       await this.settle(redirected, state, name);
     }
@@ -417,16 +427,34 @@ export class Runner {
     return fields;
   }
 
+  /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */
+  private async whole(
+    input: readonly Redirect[],
+    state: State,
+    callOn: (fds: Fds) => Call,
+    at: number,
+  ): Promise<Uint8Array | undefined> {
+    const own = new Map(this.root);
+    await this.apply(input, own, state, own, at);
+    const out = pipe();
+    const err = pipe();
+    const call = callOn(own.set(1, out.output).set(2, err.output));
+    if (!this.host.runsOwn?.(call)) return undefined;
+    const result = await this.host.run(call);
+    return shellCommandExitCode(result) === 0 && err.bytes().length === 0 ? out.bytes() : undefined;
+  }
+
   /** Apply redirects in order, each target opened before the command starts. */
   private async redirect(
     redirects: readonly Redirect[],
     state: State,
     fds: Fds,
     at = redirects[0]!.target.at,
+    whole?: Uint8Array,
   ): Promise<Fds> {
     const own = new Map(fds);
     try {
-      await this.apply(redirects, own, state, fds, at);
+      await this.apply(redirects, own, state, fds, at, whole);
       this.host.redirected?.(redirects, own);
       return own;
     } catch (error) {
@@ -442,6 +470,7 @@ export class Runner {
     state: State,
     fds: Fds,
     at: number,
+    whole?: Uint8Array,
   ): Promise<void> {
     const fail = (message: string): never => {
       this.report(own, at, message);
@@ -451,10 +480,13 @@ export class Runner {
     const open = async (op: string, target: string): Promise<Fd> => {
       try {
         const device = deviceFd(target, own);
-        if (device) return device;
+        if (device) {
+          if (whole?.length) device.writer?.write(whole);
+          return device;
+        }
         return op === '<'
           ? openInput(access, target)
-          : await openOutput(access, target, op === '>>');
+          : await openOutput(access, target, op === '>>', whole);
       } catch (error) {
         return this.openFailed(own, op, target, error, fail);
       }
@@ -725,10 +757,6 @@ export class Runner {
     return decoder.decode(output.bytes()).replaceAll('\0', '').replace(/\n+$/u, '');
   }
 }
-
-const invert = (state: State): void => {
-  state.status = state.status === 0 ? 1 : 0;
-};
 
 const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
 

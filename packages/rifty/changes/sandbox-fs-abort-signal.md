@@ -1,2 +1,0 @@
-- `sandbox.fs` and `project.fs` methods take an optional `signal`: abort rejects the caller with Node's `AbortError` at once (or before sending, if already aborted) without terminating the Worker; an operation the Worker started still completes and may apply (#634).
-- `sandbox.fs`/`project.fs` `readFile(path, null | {} | { encoding: null })` reads bytes, as Node; a `project.fs` call aborted in the same tick sends nothing.
