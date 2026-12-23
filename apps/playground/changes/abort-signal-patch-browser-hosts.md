@@ -1,1 +1,0 @@
-- The browser-support page checks four Chromium abort dispatch assumptions after SDK boot. The Chromium 108 worker floor tests them independently of page boot.

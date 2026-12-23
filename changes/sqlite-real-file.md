@@ -1,1 +1,0 @@
-- Playground and packed Workbench use the same rebuilt SQLite binary. `pnpm sqlite-wasm:rebuild` checks byte reproducibility on Linux x64.

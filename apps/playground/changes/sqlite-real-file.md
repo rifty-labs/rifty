@@ -1,1 +1,0 @@
-- Playground loads the same SQLite wasm asset as packed Workbench on first use of `node:sqlite`.

@@ -1,5 +1,19 @@
 # Changelog — @riftydev/shadow-registry
 
+- **Breaking:** `runtime` and `runtime/common` no longer export `VITE_CONFIG_FILENAMES`, `DEFAULT_VITE8_CONFIG_PATH` and `DEFAULT_VITE8_CONFIG_JS`: Workbench adds no Vite config. The earlier config's bytes are in the Workbench changelog entry on the Vite 8 default.
+- Imports io's `internal/primitives` where nothing in the chunk takes a stream value, so bundlers keep io in one file per stage (ADR-0620). Unchanged behavior.
+- Take `@riftydev/vfs` values from `/internal`, which links no OPFS code: a no-COI owner without OPFS storage requests none.
+- `planToolchainInstallFiles` takes any reader with `existsSync` and `readFileBytesSync` (`InstalledFilesReader`); it never wrote.
+- Use exact-version esbuild browser twins, check fingerprints through 0.28.2 and admit newer 0.28 patches with a real CLI version check.
+- Share browser package and entry checks with SDK startup while preserving the installed Rollup shim.
+- Select the Rollup and Lightning CSS load-time rules for browser delivery and preserve the installed Rollup companion.
+- Export data-only load-time WebAssembly twin catalogue (`TWIN_CATALOGUE`) from `@riftydev/shadow-registry/twins` for `esbuild` (`>=0.21.5 <0.29.0` → `esbuild-wasm`), `rollup` (`^4.2.0` → `@rollup/wasm-node`), and `lightningcss` (`^1.23.0` → `lightningcss-wasm`).
+- `DEFAULT_VITE8_VERSION` is 8.4.1 (was 8.0.16). ADR-0592.
+- `check:snapshot-artifact-drift` expects a range recipe's shim (the COI `lightningcss` twin) at the version the snapshot's lock applied, so a COI-baked snapshot checks.
+- The `@napi-rs/wasm-runtime` 1.1.6 override (ADR-0336) is keyed on exact Vite 8.0.16, where it is proven, instead of on `DEFAULT_VITE8_VERSION`; today the same versions get it.
+- New COI recipe `rifty.shadow-substitution.lightningcss.wasm.v1` (requested range → upstream `lightningcss-wasm`, evidence set `lightningcss-verified.json`: 1.32.0, 1.33.0). `rifty.shadow-substitution.lightningcss.v2` is now tiered no-COI. The catalog digest changes.
+- Repo tooling: `tools/untrace-lockfile.ts` re-traces the repo's own traced locks after a catalog change. `tools/generate-lightningcss-native-oracle.ts` records the native lightningcss and Vite 8.4.1 oracles.
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
 - No-COI esbuild alias selects upstream Node entry; ordinary preparation has a client-free export. COI generated client retained.
 
 ## [Unreleased]

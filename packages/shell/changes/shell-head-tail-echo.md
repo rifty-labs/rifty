@@ -1,2 +1,0 @@
-- `head -5`, `tail -5`, `tail +5` and the attached, clustered and long forms (`-n5`, `-qn 5`, `-5c`, `--lines=5`, `-n 1k`, an option after the file) read as GNU coreutils 9.7; `tail -20f` and the other options of following are refused by name. Both print the file's own bytes (a BOM and bytes that are not UTF-8 stay).
-- `echo ---`, `echo "- item"`, `echo -x` print as typed, as bash; they were refused.
