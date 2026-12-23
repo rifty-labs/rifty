@@ -59,9 +59,9 @@ shows these differences:
     (`fs.read` throws a code-less `RangeError`); a length above 0 into an empty view is Node's
     `ERR_INVALID_ARG_VALUE`, rifty a code-less `RangeError`. `FileHandle.read([0, 0], 0, 2, 0)`: Node
     `ERR_INVALID_ARG_TYPE` (`"options"`), rifty reads into a fresh buffer.
-    A value that is no object in the place of the options (`fs.read(fd, b, 1, cb)`, `fs.read(fd, b, [], cb)`,
-    `fs.read(fd, [0, 0], cb)`, `fs.read(fd, 'text', cb)`): Node throws `ERR_INVALID_ARG_TYPE` (`"options"`),
-    rifty reads (`[0, 0]` and `'text'`: into a fresh buffer, their `length` long).
+    A value Node refuses as options: Node throws `ERR_INVALID_ARG_TYPE` (`"options"`), rifty calls back without
+    an error. `fs.read(fd, b, 1, cb)` fills `b`; `fs.read(fd, b, [], cb)` reads 0 bytes; `fs.read(fd, [0, 0], cb)`
+    and `fs.read(fd, 'text', cb)` read their `length` into a fresh buffer.
 
 Not decided: whether these are fixed as one validation pass (`fs-read-arguments.ts`, Node's
 `validateOffsetLengthRead`/`validateInteger`) or row by row.
