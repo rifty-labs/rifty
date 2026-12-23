@@ -420,7 +420,7 @@ describe('child_process lookup (execvp)', () => {
       kind: 'sh',
       argv: ['script.sh', 'a'],
     });
-    for (const args of [['-c', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
+    for (const args of [['-vc', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
       const lookup = commands.lookup('sh', args, at());
       expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
         /child_process\.sh\.invocation/,

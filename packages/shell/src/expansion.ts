@@ -93,8 +93,14 @@ export class Expansion {
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
-  async compute(expression: Word, from: Reading): Promise<bigint> {
-    return this.evaluate(expression, await this.read(expression, from), from);
+  async compute(
+    expression: Word,
+    from: Reading,
+    trace: (text: string) => Promise<void>,
+  ): Promise<bigint> {
+    const pieces = await this.read(expression, from);
+    if (from.state.xtrace) await trace(this.join(expression, pieces, from.state));
+    return this.evaluate(expression, pieces, from);
   }
 
   private pattern(word: Word, pieces: readonly Piece[], state: State): string {

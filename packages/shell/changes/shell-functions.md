@@ -1,0 +1,3 @@
+- Lines run functions (`f() { …; }`, bash's `function f { …; }`) with `return`, `local` and `shift`, and `eval`, `.`, `source` and `set -x`: typed lines as bash, `sh -c` and npm lines as dash. All were named refusals before.
+- `sh -c 'line' name a b` gives the line its `$0`, `$1`…; `sh -ec`, `-uc`, `-xc`, `-o pipefail -c` turn the options on.
+- `cd -`, `cd -P`, `pwd -P`, `command -p name` and `[ -o xtrace ]` answer as the shell's. `cd nope` in a `sh -c` line is status 2 in dash's words.

@@ -5,6 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import {
   type Flag,
   OPTIONS,
@@ -17,14 +18,18 @@ import {
   setLetters,
   spec,
 } from './builtin-options.ts';
-import { LINE_BUILTIN_NAMES } from './command-names.ts';
-import { exitStatus } from './exit-status.ts';
-import { writerOf } from './fds.ts';
+import { isLineBuiltin } from './command-names.ts';
+import { resolve, strerror } from './commands/_shared.ts';
+import { DEFAULT_PATH } from './executable-file.ts';
+import { dashNumber, exitStatus } from './exit-status.ts';
+import { deviceFd, openInput, writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
-import { Exit, Jump, type State } from './shell-state.ts';
+import type { Source } from './script-tree.ts';
+import { Exit, Jump, Return, type State } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import type { ShellCommandResult } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 
 export interface BuiltinHost {
   readonly bash: boolean;
@@ -40,8 +45,8 @@ export interface BuiltinHost {
 type Result = ShellCommandResult | Promise<ShellCommandResult>;
 type Builtin = (call: Call, host: BuiltinHost) => Result;
 
-export function lineBuiltin(name: string): Builtin | undefined {
-  return LINE_BUILTIN_NAMES.has(name) ? BUILTINS[name] : undefined;
+export function lineBuiltin(name: string, bash: boolean): Builtin | undefined {
+  return isLineBuiltin(name, bash) ? BUILTINS[name] : undefined;
 }
 
 /** The options read, or the status of a wrong one, its diagnostic written. */
@@ -62,7 +67,7 @@ function parse(
       report(
         `${name}: ${known ? 'No arg for' : 'Illegal option'} -${letter}${known ? ' option' : ''}`,
       );
-      if (name === 'export' || name === 'unset') throw new Exit(2);
+      if (name === 'export' || name === 'unset') throw new Exit(2, false);
       return 2;
     }
     report(`${name}: -${letter}: ${known ? 'option requires an argument' : 'invalid option'}`);
@@ -86,7 +91,7 @@ const exportCommand: Builtin = (call, { bash }) => {
     if (!NAME.test(name)) {
       if (!bash) {
         report(`export: ${name}: bad variable name`);
-        throw new Exit(2);
+        throw new Exit(2, false);
       }
       report(`export: \`${operand}': not a valid identifier`);
       status = 1;
@@ -107,12 +112,15 @@ const unset: Builtin = (call, { bash }) => {
   for (const name of parsed.rest) {
     if (!bash && !NAME.test(name)) {
       call.report(`unset: ${name}: bad variable name`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
-    // No functions to unset (`shell.compound-command`).
+    const { vars, exported, functions } = call.state;
+    // bash: a name that is no variable is a function's.
+    const lone = bash && !parsed.flags.has('v') && !vars.has(name);
+    if (parsed.flags.has('f') || lone) functions.delete(name);
     if (parsed.flags.has('f')) continue;
-    call.state.vars.delete(name);
-    call.state.exported.delete(name);
+    vars.delete(name);
+    exported.delete(name);
   }
   return 0;
 };
@@ -124,7 +132,7 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
     const option = `${on ? '-' : '+'}${word}`;
     if (!bash) {
       report(`set: Illegal option ${option}`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     report(`set: ${option}: invalid option`);
     writerOf(fds, 2).write(`set: usage: ${SET_USAGE}\n`);
@@ -142,10 +150,11 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
       return 2;
     }
   }
-  // `-` alone turns -x and -v off: they never are on.
   const operands = args.slice(rest);
   if (args[rest - 1] === '--') state.params = operands;
   else if (operands[0] === '-') {
+    // -v too, which never is on.
+    state.xtrace = false;
     if (operands.length > 1) state.params = operands.slice(1);
   } else if (operands.length > 0) state.params = operands;
   return 0;
@@ -164,7 +173,7 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
     const status = exitStatus(args, state.status);
     if (typeof status === 'number') throw new Exit(status);
     report(`exit: Illegal number: ${status.illegal}`);
-    throw new Exit(2);
+    throw new Exit(2, false);
   }
   const [word, more] = args[0] === '--' ? args.slice(1) : args;
   if (word === undefined) throw new Exit(state.status);
@@ -175,6 +184,168 @@ const exit: Builtin = ({ args, state, report }, { bash }) => {
     );
   // 5.3 goes on after a wrong number; 5.2 and dash end, as the line asks.
   throw new Exit(n === undefined ? 2 : more === undefined ? Number(BigInt.asUintN(8, n)) : 1);
+};
+
+/** The one number `return` and `shift` take; none: `otherwise`. */
+function numberOf<T>(
+  { name, args, report }: Call,
+  bash: boolean,
+  otherwise: T,
+): bigint | T | { readonly wrong: number } {
+  const [word, more] = bash && args[0] === '--' ? args.slice(1) : args;
+  if (word === undefined) return otherwise;
+  if (!bash) {
+    const n = dashNumber(word);
+    if (n !== undefined) return BigInt(n);
+    report(`${name}: Illegal number: ${word}`);
+    throw new Exit(2, false);
+  }
+  if (more !== undefined) {
+    report(`${name}: too many arguments`);
+    throw new Exit(1, false);
+  }
+  const n = bashNumber(word);
+  if (n !== undefined) return n;
+  report(`${name}: ${word}: numeric argument required`);
+  return { wrong: 2 };
+}
+
+const returnCommand: Builtin = (call, { bash }) => {
+  const { state, report } = call;
+  if (bash && state.returns === 0) {
+    report("return: can only `return' from a function or sourced script");
+    return 2;
+  }
+  const n = numberOf(call, bash, BigInt(state.status));
+  if (typeof n !== 'bigint') throw new Return(n.wrong);
+  throw new Return(Number(bash ? BigInt.asUintN(8, n) : n));
+};
+
+const shift: Builtin = (call, { bash }) => {
+  const { state, report } = call;
+  const n = numberOf(call, bash, 1n);
+  if (typeof n !== 'bigint') return n.wrong;
+  if (n < 0n) {
+    report(`shift: ${n}: shift count out of range`);
+    return 1;
+  }
+  if (n > BigInt(state.params.length)) {
+    if (bash) return 1;
+    report("shift: can't shift that many");
+    throw new Exit(2, false);
+  }
+  state.params = state.params.slice(Number(n));
+  return 0;
+};
+
+const local: Builtin = (call, { bash }) => {
+  const { state, report } = call;
+  if (!state.inFunction) {
+    report(`local: ${bash ? 'can only be used' : 'not'} in a function`);
+    if (bash) return 1;
+    throw new Exit(2, false);
+  }
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  let status = 0;
+  for (const operand of parsed.rest) {
+    if (operand === '-') {
+      state.localOptions();
+      continue;
+    }
+    const [, name, append, value] = /^([^=]*?)(\+?)(?:=(.*))?$/su.exec(operand)!;
+    if (!NAME.test(name!) || (append && (!bash || value === undefined))) {
+      if (!bash) {
+        report(`local: ${name}${append}: bad variable name`);
+        throw new Exit(2, false);
+      }
+      report(`local: \`${operand}': not a valid identifier`);
+      status = 1;
+      continue;
+    }
+    // bash starts it unset, dash with the outer value.
+    if (state.local(name!) && bash) state.vars.delete(name!);
+    if (value !== undefined)
+      state.assign(name!, (append ? (state.vars.get(name!) ?? '') : '') + value);
+  }
+  return status;
+};
+
+const evaluate: Builtin = async (call, { bash }) => {
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  return runText(call, bash, { text: parsed.rest.join(' ') });
+};
+
+/** The status of the text; one that is no syntax does not run, and ends a dash. */
+async function runText(call: Call, bash: boolean, source: Source): Promise<ShellCommandResult> {
+  try {
+    await call.evaluate(source);
+    return call.state.exit;
+  } catch (error) {
+    if (!(error instanceof ScriptSyntaxError)) throw error;
+    const why = error.message.replace(/^shell: /u, '');
+    if (source.file !== undefined && bash) writerOf(call.fds, 2).write(`${source.file}: ${why}\n`);
+    else call.report(`${source.file ?? 'eval'}: ${why}`);
+    if (bash) return 2;
+    throw new Exit(2, false);
+  }
+}
+
+/** `.`, bash's `source`. */
+const source: Builtin = async (call, { bash, fs }) => {
+  const { name, state, fds, search, report } = call;
+  const parsed = bash ? parse(call, bash) : { rest: call.args };
+  if (typeof parsed === 'number') return parsed;
+  const [file, ...params] = parsed.rest;
+  if (file === undefined) {
+    if (!bash) return 0;
+    report(`${name}: filename argument required`);
+    writerOf(fds, 2).write(`${name}: usage: ${OPTIONS[name]!.usage}\n`);
+    return 2;
+  }
+  const failed = (message: string): number => {
+    report(message);
+    if (bash) return 1;
+    throw new Exit(2, false);
+  };
+  // On `PATH` a name without a slash needs no `x`; bash looks in the current directory last.
+  const path = file.includes('/')
+    ? file
+    : (search ?? '')
+        .split(':')
+        .map((dir) => (dir === '' ? file : `${dir}/${file}`))
+        .concat(bash ? file : [])
+
+        .find((each) => file !== '' && fs.statSyncOrNull(resolve(state.cwd, each))?.isFile);
+  if (path === undefined)
+    return failed(bash ? `${file}: No such file or directory` : `.: ${file}: not found`);
+  let text = '';
+  try {
+    const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    for (let chunk = await reader?.read(); chunk; chunk = await reader?.read())
+      text += decoder.decode(chunk, { stream: true });
+    text += decoder.decode();
+  } catch (error) {
+    if (!(error instanceof VfsError)) throw error;
+    // dash reads a directory as an empty file.
+    if (error.code === 'EISDIR') return bash ? failed(`${name}: ${file}: is a directory`) : 0;
+    const absent = error.code === 'ENOENT' || error.code === 'ENOTDIR';
+    const why = absent && !bash ? 'No such file' : strerror(error);
+    return failed(bash ? `${file}: ${why}` : `.: cannot open ${file}: ${why}`);
+  }
+  const outer = state.params;
+  if (bash && params.length > 0) state.params = params;
+  try {
+    let status: ShellCommandResult = 0;
+    const run = async (): Promise<void> => {
+      status = await runText(call, bash, { text, file });
+    };
+    return (await state.returning(run)) ? state.exit : status;
+  } finally {
+    if (bash && params.length > 0) state.params = outer;
+  }
 };
 
 const jump =
@@ -188,15 +359,15 @@ const jump =
     const n = word === undefined ? 1n : bashNumber(word);
     if (!bash && (n === undefined || n <= 0n || n > 2_147_483_647n)) {
       report(`${kind}: Illegal number: ${word}`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     if (n === undefined) {
       report(`${kind}: ${word}: numeric argument required`);
-      throw new Exit(2);
+      throw new Exit(2, false);
     }
     if (bash && more !== undefined) {
       report(`${kind}: too many arguments`);
-      throw new Exit(1);
+      throw new Exit(1, false);
     }
     if (state.loops === 0) return 0;
     state.status = 0;
@@ -242,16 +413,26 @@ const read: Builtin = async (call, { bash, signal }) => {
   return ended ? 1 : 0;
 };
 
-const command: Builtin = (call, { bash, run, find }) => {
+const command: Builtin = async (call, { bash, run, find }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
   const [name, ...args] = parsed.rest;
   if (name === undefined) return 0;
-  if (!parsed.flags.has('v')) return run({ ...call, name, args });
+  // `-p`: the machine's own programs, whatever `PATH` is.
+  const from = parsed.flags.has('p') ? { ...call, search: DEFAULT_PATH } : call;
+  if (!parsed.flags.has('v')) {
+    try {
+      return await run({ ...from, name, args });
+    } catch (error) {
+      // An error of a special builtin does not end a dash then.
+      if (!bash && error instanceof Exit && !error.ends) return error.code;
+      throw error;
+    }
+  }
   let found = false;
   // dash looks at the first name only.
   for (const each of bash ? parsed.rest : [name]) {
-    const text = find(each, call);
+    const text = find(each, from);
     if (text !== undefined) writerOf(call.fds, 1).write(`${text}\n`);
     found ||= text !== undefined;
   }
@@ -278,15 +459,21 @@ const test: Builtin = ({ name, args, state, fds, report }, { bash, fs, program }
 };
 
 const BUILTINS: Readonly<Record<string, Builtin>> = {
+  '.': source,
   ':': () => 0,
   '[': test,
   break: jump('break'),
   command,
   continue: jump('continue'),
+  eval: evaluate,
   exit,
   export: exportCommand,
+  local,
   read,
+  return: returnCommand,
   set,
+  shift,
+  source,
   test,
   unset,
 };

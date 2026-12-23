@@ -6,11 +6,11 @@ import type { Dialect, Part, Program, Redirect, Word } from './script-tree.ts';
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
   compound: [
     'compound-command',
-    'select, functions, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
+    'select, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
   ],
   builtin: [
     'builtin',
-    'this shell builtin (source, eval, exec, trap, shift, wait, …) is not implemented yet — use a node script',
+    'this shell builtin (exec, trap, wait, alias, declare, …) is not implemented yet — use a node script',
   ],
   option: ['builtin-option', 'this use of a shell builtin is not implemented yet'],
   disown: ['builtin', 'leave it out — a job started with & already outlives its line'],

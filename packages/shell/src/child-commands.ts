@@ -22,7 +22,7 @@ import {
 import { physicalCwd } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { checkShFile, openShFile } from './sh-file.ts';
-import { parseShInvocation } from './sh-invocation.ts';
+import { type ShInvocation, parseShInvocation } from './sh-invocation.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 import { ScriptSyntaxError } from './word-syntax.ts';
 
@@ -69,8 +69,12 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio; `argv0` is `$0`. */
-function shellProgram(line: string | undefined, argv0: string, options: ShellChildCommandOptions) {
+/** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
+function shellProgram(
+  { line, ...sh }: Extract<ShInvocation, { kind: 'line' }>,
+  argv0: string,
+  options: ShellChildCommandOptions,
+) {
   const { fileSystem, externalNpx, assertCommand } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line === undefined) {
@@ -85,7 +89,8 @@ function shellProgram(line: string | undefined, argv0: string, options: ShellChi
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       binSh: true,
-      shName: argv0,
+      shName: sh.zero ?? argv0,
+      sh,
       externalNpx: externalNpx?.(),
       assertCommand,
       execBin: async (path, argv, ctx) => {
@@ -144,7 +149,7 @@ function shellLookup(
   return checked((): ChildCommandLookup => {
     const invocation = parseShInvocation(args);
     if (invocation.kind === 'line')
-      return { kind: 'program', run: shellProgram(invocation.line, name, options) };
+      return { kind: 'program', run: shellProgram(invocation, name, options) };
     const failed = openShFile(fs, name, invocation.file, at.cwd);
     if (failed === undefined) return { kind: 'sh', argv: [invocation.file, ...invocation.args] };
     return {

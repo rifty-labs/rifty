@@ -53,9 +53,16 @@ export type Command = { redirects: Redirect[] } & (
   | { kind: 'arithmetic'; expression: Word }
   | { kind: 'case'; subject: Word; arms: Arm[] }
   | { kind: 'subshell' | 'group'; body: Program }
+  /** Runs `body` each time its name is called; bash refuses a name with quotes or `$` then. */
+  | { kind: 'function'; name: Word; body: Command }
   /** `text`: the list as written, for the job notices. */
   | { kind: 'background'; body: Program; text: string }
 );
+/** A text that runs: where a diagnostic's line is counted; `file`: the one `.` read. */
+export interface Source {
+  readonly text: string;
+  readonly file?: string;
+}
 export type Join = ';' | '&&' | '||';
 export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
 

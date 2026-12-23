@@ -1,11 +1,11 @@
 /**
- * Random programs of loops, lists, subshells and `set` options, and lines of expansions, as live
- * bash 5 runs them typed and dash 0.5.12 by `sh -c`: output, diagnostics and status. A seed names its
- * programs again.
+ * Random programs of loops, lists, subshells, functions and `set` options, and lines of expansions,
+ * functions, `eval`, `.` and `set -x`, as live bash 5 runs them typed and dash 0.5.12 by `sh -c`:
+ * output, diagnostics and status. A seed names its programs again.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -25,6 +25,7 @@ const SIMPLE = [
   ...['set -e', 'set +e', 'set -o pipefail', 'set +o pipefail', 'set -u', 'echo "$NOPE"'],
   ...['X=1', 'export X=2', 'unset x', 'set -- p "q r"', 'set --', 'for a; do echo "$a"; done'],
   ...['echo z > nope/x', 'false | true', 'true | false', 'echo q | read x', 'command false'],
+  ...['return 2', 'return', 'local x=5', 'x=6', 'eval "x=$i; false"', 'shift; echo $1'],
   ...['x=$i false', 'nosuch 2>/dev/null', '{ false; } 2>/dev/null', '{ echo a; } > nope/x'],
 ];
 
@@ -39,7 +40,7 @@ function programs(seed: number, count: number): string[] {
     if (depth <= 0 || below(9) < 4) return pick(SIMPLE);
     const name = pick(['i', 'j']);
     const body = (): string => list(depth - 1);
-    switch (below(8)) {
+    switch (below(10)) {
       case 0:
       case 1:
         return `for ${name} in ${pick(['1 2 3', 'a b', '$x', '"$@"', ''])}; do ${body()}; done`;
@@ -54,6 +55,10 @@ function programs(seed: number, count: number): string[] {
         return `if ${body()}; then ${body()}; else ${body()}; fi`;
       case 6:
         return pick(['{', '(']) === '{' ? `{ ${body()}; }` : `( ${body()} )`;
+      // Named by its depth: none calls itself.
+      case 7:
+      case 8:
+        return `f${depth}() { ${body()}; }; ${pick(['', 'x=1 '])}f${depth} a "$i"`;
       default:
         return `{ ${body()}; } | cat`;
     }
@@ -72,6 +77,15 @@ function programs(seed: number, count: number): string[] {
 const rows = programs(SEED, COUNT).map((line) =>
   line.replaceAll('! ! ', '! ').replaceAll('! { echo a; } >', '{ echo a; } >'),
 );
+
+/** fixtures/function-lines.txt: its `## both` lines and that shell's own. */
+function functionLines(dash: boolean): string[] {
+  const text = readFileSync(new URL('../fixtures/function-lines.txt', import.meta.url), 'utf8');
+  const [, both, bash, posix] = text.split(/^## .*\n/mu);
+  const lines = `${both}${dash ? posix : bash}`.trim().split('\n');
+  // `<<<` is bash's.
+  return lines.filter((line) => !dash || !line.includes('<<<')).map((l) => l.replaceAll('⏎', '\n'));
+}
 
 interface Answer {
   readonly status: number | null;
@@ -94,6 +108,9 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
     const [status] = await once(run, 'close');
     const stderr = text.stderr
       .replace(/^bash: line \d+: /gmu, 'bash: ')
+      // rifty's names no shell, nor does its `cd`.
+      .replace(/^(?:bash|sh: \d+): cd: /gmu, 'cd: ')
+      .replace(/^(?:bash|sh: \d+): (.*?): (?:command )?not found$/gmu, '$1: command not found')
       // bash 5.2's words for it, CI's; rifty's are 5.3's.
       .replace(
         /: syntax error(?=: operand| in expr|: invalid arith)/gu,
@@ -145,6 +162,7 @@ for (const [name, path, present] of shells)
     const dash = name === 'dash';
     const flow = rows.filter((line) => !dash || pipefail || !line.includes('pipefail'));
     it(`seed ${SEED}: ${COUNT} programs`, () => compare(dash, path, flow), 60_000);
+    it('functions', () => compare(dash, path, functionLines(dash)), 60_000);
     it('expansions', () => compare(dash, path, written(dash)), 60_000);
     const lines = random(dash, SEED, COUNT);
     it(`seed ${SEED}: ${COUNT} random expansions`, () => compare(dash, path, lines), 60_000);

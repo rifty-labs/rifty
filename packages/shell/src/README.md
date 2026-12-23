@@ -7,7 +7,7 @@ The shell language and what a line of it runs (ADR-0618).
 - **Running**: `runner.ts` (the tree), `expansion.ts` (words) with `arithmetic.ts`, `pattern.ts`,
   `brace-expand.ts`, `glob-expand.ts`; `fds.ts` (descriptors), `shell-state.ts` (what a subshell copies).
 - **Commands that change the shell**: `line-builtins.ts`, `test-expression.ts`, `read-fields.ts`; the
-  options refused by name: `builtin-options.ts`. Every other command: one file in `commands/`.
+  options refused by name: `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
 - **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
   `program-dirs.ts`, `child-commands.ts`.
 - **sh files**, narrower: `sh-file.ts`, `script-execution.ts`, `script-commands.ts`.

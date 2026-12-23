@@ -22,9 +22,18 @@ import {
   writerOf,
 } from './fds.ts';
 import { ASSIGNMENT, type Use, assignment } from './script-commands.ts';
-import type { Command, Dialect, Program, Redirect, Word } from './script-tree.ts';
-import { Exit, Jump, type State } from './shell-state.ts';
+import {
+  type Command,
+  type Dialect,
+  type Program,
+  type Redirect,
+  type Source,
+  type Word,
+  literalText,
+} from './script-tree.ts';
+import { Exit, Jump, Return, type State } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
+import { Xtrace, quoteAssignment } from './xtrace.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
@@ -50,13 +59,16 @@ export interface Call {
   readonly search: string | undefined;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
+  /** `eval`, `.`: runs the text as if it stood here. */
+  evaluate(source: Source): Promise<void>;
 }
+/** One a program needs is far below; one that never ends would take the shell's memory. */
+const DEEPEST = 5000;
 
 export interface RunnerHost {
   readonly dialect: Dialect;
   /** `$0`, and the name in the shell's own diagnostics. */
   readonly name: string;
-  readonly source: string;
   readonly fs: FsSync;
   readonly guard?: VfsMutationGuard;
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
@@ -67,6 +79,8 @@ export interface RunnerHost {
   run(call: Call): Promise<ShellCommandResult>;
   /** `call` runs the shell's own command of that name now. */
   runsOwn?(call: Call): boolean;
+  /** Reads the text `eval` and `.` run. */
+  parse?(text: string): { readonly program: Program; readonly warnings: readonly string[] };
   /** Starts `body &`; the shell goes on. */
   background?(
     job: Extract<Command, { kind: 'background' }>,
@@ -74,6 +88,7 @@ export interface RunnerHost {
     fds: Fds,
     /** The shell itself started it, not a subshell or a pipeline's stage. */
     main: boolean,
+    source: Source,
   ): void;
   /** A command's redirects are made: `fds` is what it holds from here. */
   redirected?(redirects: readonly Redirect[], fds: Fds): void;
@@ -87,12 +102,14 @@ export class Runner {
   private readonly file: boolean;
   private readonly bash: boolean;
   private readonly expansion: Expansion;
+  private readonly xtrace: Xtrace;
   /** When a loop last let the host's events in. */
   private turned = performance.now();
   constructor(
     private readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
     private readonly root: Fds,
+    private readonly source: Source,
   ) {
     this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
@@ -104,13 +121,24 @@ export class Runner {
         throw new Exit(status, false);
       },
     });
+    this.xtrace = new Xtrace(host.dialect, this.expansion);
   }
 
-  /** The shell's own diagnostic: dash names the line. */
+  /** The shell's own diagnostic: dash names the line, bash a file's. */
   private report(fds: Fds, at: number, message: string): void {
-    const { name, source } = this.host;
-    const line = this.bash ? '' : ` ${source.slice(0, at).split('\n').length}:`;
-    writerOf(fds, 2).write(`${name}:${line} ${message}\n`);
+    const { name } = this.host;
+    const { text, file } = this.source;
+    const line = text.slice(0, at).split('\n').length;
+    const [bash, dash] =
+      file === undefined
+        ? [name, `${name}: ${line}`]
+        : [`${file}: line ${line}`, `${name}: ${line}: ${file}`];
+    writerOf(fds, 2).write(`${this.bash ? bash : dash}: ${message}\n`);
+  }
+
+  /** The one that runs what stands in `source`. */
+  private on(source: Source): Runner {
+    return source === this.source ? this : new Runner(this.host, this.root, source);
   }
 
   /** `main`: the program's own shell, not a subshell of it. */
@@ -189,9 +217,10 @@ export class Runner {
     const own = state.clone();
     try {
       await run(own);
-      return own.exit;
+      return own.ended;
     } catch (error) {
-      if (error instanceof Exit) return { code: error.code, signal: null };
+      if (error instanceof Exit || error instanceof Return)
+        return { code: error.code & 255, signal: null };
       if (error instanceof Jump) return own.exit;
       throw error;
     }
@@ -200,8 +229,19 @@ export class Runner {
   private async command(command: Command, state: State, fds: Fds, main: boolean): Promise<void> {
     if (command.kind === 'simple') return this.simple(command, state, fds, main);
     if (command.kind === 'background') {
-      this.host.background!(command, state, fds, main);
+      this.host.background!(command, state, fds, main, this.source);
       state.status = 0;
+      return;
+    }
+    if (command.kind === 'function') {
+      const name = literalText(command.name);
+      const valid = name === command.name.raw;
+      const { text } = this.source;
+      // A dash names a file only while `.` reads it.
+      const source = this.bash ? this.source : { text };
+      if (valid) state.functions.set(name, { body: command.body, source });
+      else this.report(fds, command.name.at, `\`${command.name.raw}': not a valid identifier`);
+      state.status = valid ? 0 : 1;
       return;
     }
     // A compound's redirects apply to all of it, its words too.
@@ -221,7 +261,7 @@ export class Runner {
   }
 
   private async compound(
-    command: Exclude<Command, { kind: 'simple' | 'background' }>,
+    command: Exclude<Command, { kind: 'simple' | 'background' | 'function' }>,
     state: State,
     own: Fds,
     main: boolean,
@@ -248,6 +288,11 @@ export class Runner {
       await this.loop(state, async () => {
         const { value, done } = words.next();
         if (done) return false;
+        if (this.bash) {
+          const written = command.words?.map(({ raw }) => raw).join(' ') ?? '"$@"';
+          const from = { state, fds: own, at: command.redirects[0]?.target.at ?? 0 };
+          await this.xtrace.line(`for ${command.name} in ${written}`, from);
+        }
         state.assign(command.name, value);
         await this.list(command.body, state, own, main);
         return true;
@@ -271,8 +316,11 @@ export class Runner {
       });
     } else if (command.kind === 'count') {
       const from = { state, fds: own, at: command.init.at };
-      const value = async (expression: Word): Promise<bigint | undefined> =>
-        expression.parts.length === 0 ? 1n : this.arithmetic(expression, from);
+      const value = async (expression: Word): Promise<bigint | undefined> => {
+        if (expression.parts.length > 0) return this.arithmetic(expression, from);
+        await this.xtrace.line('(( 1 ))', from);
+        return 1n;
+      };
       if ((await value(command.init)) === undefined) return;
       let started = false;
       let wrong = false;
@@ -296,7 +344,9 @@ export class Runner {
   /** `((…))`; `undefined`: an error, its diagnostic written. */
   private async arithmetic(expression: Word, from: Reading): Promise<bigint | undefined> {
     try {
-      return await this.expansion.compute(expression, from);
+      return await this.expansion.compute(expression, from, (text) =>
+        this.xtrace.line(`(( ${text} ))`, from),
+      );
     } catch (error) {
       if (!(error instanceof ArithmeticError)) throw error;
       this.report(from.fds, from.at, `((: ${error.message}`);
@@ -312,6 +362,12 @@ export class Runner {
     main: boolean,
   ): Promise<void> {
     const track = { status: 0 };
+    if (this.bash)
+      await this.xtrace.line(`case ${command.subject.raw} in`, {
+        state,
+        fds,
+        at: command.subject.at,
+      });
     const subject = await this.expansion.text(command.subject, {
       ...{ state, fds, at: command.subject.at, track },
     });
@@ -334,19 +390,22 @@ export class Runner {
     if (!ran) state.status = 0;
   }
 
+  /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
+  private async breathe(): Promise<void> {
+    this.host.checkpoint?.();
+    if (performance.now() - this.turned <= 50) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    this.turned = performance.now();
+    this.host.checkpoint?.();
+  }
+
   /** `turn` runs one body, or says the loop is over; `last`: how the body before it ended. */
   private async loop(state: State, turn: (last: ProcessExit) => Promise<boolean>): Promise<void> {
     let last: ProcessExit = { code: 0, signal: null };
     state.loops++;
     try {
       for (;;) {
-        this.host.checkpoint?.();
-        // Builtins alone never leave the microtask queue: Ctrl+C could not arrive.
-        if (performance.now() - this.turned > 50) {
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          this.turned = performance.now();
-          this.host.checkpoint?.();
-        }
+        await this.breathe();
         try {
           if (!(await turn(last))) break;
         } catch (error) {
@@ -410,7 +469,8 @@ export class Runner {
         for (const field of this.expansion.fields(word, pieces, state, tilde)) fields.push(field);
       else fields.push(this.expansion.join(word, pieces, state, true));
       // dash decides on the first field but `command`, however the words before it expanded.
-      declaration = (this.bash ? fields[0] : fields.find((f) => f !== 'command')) === 'export';
+      const declares = this.bash ? fields[0] : fields.find((f) => f !== 'command');
+      declaration = declares === 'export' || declares === 'local';
     }
     // Each assignment sees the ones before it.
     const scope = state.clone();
@@ -429,13 +489,22 @@ export class Runner {
       ];
       scope.vars.set(...pair);
       assignments.push(pair);
+      if (!this.bash || !state.xtrace) continue;
+      const alone = append && fields.length === 0;
+      await this.xtrace.line(
+        alone
+          ? quoteAssignment(`${name}+`, value.slice(value.indexOf('=') + 1))
+          : quoteAssignment(...pair),
+        from,
+      );
     }
     const keep = (): void => {
       for (const [name, value] of assignments) state.assign(name, value);
     };
     const [name, ...args] = fields;
-    const special = name !== undefined && this.host.special(name);
-    if (name !== undefined) {
+    const called = name === undefined ? undefined : state.functions.get(name);
+    const special = name !== undefined && !called && this.host.special(name);
+    if (name !== undefined && !called) {
       const own = command.redirects.length > 0;
       this.host.check(name, args, {
         top: main,
@@ -444,6 +513,7 @@ export class Runner {
         own,
       });
     }
+    if (state.xtrace) await this.xtrace.command(fields, assignments, from);
     // In bash a special builtin's assignments are its own; in dash they stay.
     if (name === undefined || (special && !this.bash)) keep();
     // The command's environment and search path carry its assignments, a special builtin's too.
@@ -451,11 +521,15 @@ export class Runner {
     const assigned = new Map(assignments);
     const callOn = (on: Fds): Call => {
       const report = (message: string): void => this.report(on, at, message);
-      return { name: name!, args, state, fds: on, assigned, env, search, report };
+      const text = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
+      const evaluate = this.bash
+        ? (source: Source): Promise<void> => state.with(assignments, () => text(source))
+        : text;
+      return { name: name!, args, state, fds: on, assigned, env, search, report, evaluate };
     };
     // Behind a host guard; under `set -u` the text can end the line, the file opened.
     const input =
-      name !== undefined && this.host.guard && !state.nounset
+      name !== undefined && !called && this.host.guard && !state.nounset
         ? loneOutput(command.redirects, name, args)
         : undefined;
     const whole = input && (await this.whole(input, state, callOn, at));
@@ -476,10 +550,53 @@ export class Runner {
     }
     try {
       if (whole) this.host.checkpoint?.();
+      if (called) {
+        const { body, source } = called;
+        const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);
+        return await this.deeper(name, state, redirected, at, () =>
+          state.call(args, assigned, run),
+        );
+      }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
     } finally {
       await this.settle(redirected, state, name);
     }
+  }
+
+  /** A call inside a call: its depth has a bound. */
+  private async deeper(
+    name: string,
+    state: State,
+    fds: Fds,
+    at: number,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    await this.breathe();
+    if (state.depth >= DEEPEST) {
+      this.report(fds, at, `${name}: maximum function nesting level exceeded (${DEEPEST})`);
+      throw new Exit(1, false);
+    }
+    state.depth++;
+    try {
+      await run();
+    } finally {
+      state.depth--;
+    }
+  }
+
+  private async evaluate(source: Source, state: State, fds: Fds, main: boolean): Promise<void> {
+    const { program, warnings } = this.host.parse!(source.text);
+    for (const warning of warnings) this.report(fds, 0, warning);
+    if (program.length === 0) state.status = 0;
+    else
+      await this.deeper(source.file ?? 'eval', state, fds, 0, async () => {
+        state.level++;
+        try {
+          await this.on(source).list(program, state, fds, main);
+        } finally {
+          state.level--;
+        }
+      });
   }
 
   /** The fields of a `for`'s words. */
@@ -627,6 +744,7 @@ export class Runner {
       // bash starts it without `set -e`; dash without the test around it.
       if (this.bash) own.errexit = false;
       else own.tested = false;
+      own.level++;
       const inner = new Map(fds).set(1, output.output);
       if (!reads) return this.list(body, own, inner, false);
       const chunk = await (await this.redirect(only.redirects, own, inner)).get(0)?.reader?.read();

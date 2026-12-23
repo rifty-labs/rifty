@@ -39,14 +39,16 @@ const unsupported = names('for while until { !');
 /** A line's reserved words this shell refuses. */
 const COMPOUND: Readonly<Record<'sh' | 'bash', ReadonlySet<string>>> = {
   sh: names('time'),
-  bash: names('select function time coproc [['),
+  bash: names('select time coproc [['),
 };
 /** Reserved as a literal first word of a typed command. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set([
   ...endings,
   ...COMPOUND.bash,
-  ...names('if case for while until { ! ]]'),
+  ...names('if case for while until function { ! ]]'),
 ]);
+/** What a function's body starts with in bash; in dash any command does. */
+const compounds = names('{ ( if case for while until select [[');
 // dash rejects special builtins as function names, including its own local.
 const specialBuiltins = new Set(
   'break continue eval exec exit export local readonly return set shift times trap unset'.split(
@@ -72,6 +74,11 @@ export function parseLine(
 ): { readonly program: Program; readonly warnings: readonly string[] } {
   const parser = new Parser(source, '', 0, options.dialect, options.background);
   return { program: parser.parse(), warnings: parser.warnings };
+}
+
+/** `PS4`: text with expansions, read each time it is printed. */
+export function parsePrompt(text: string, dialect: Dialect): Word {
+  return new Parser(text, '', 0, dialect).expansions(text);
 }
 
 /** What a typed line is so far: `commands` are the offsets of its command names. */
@@ -206,7 +213,7 @@ class Parser extends WordSyntax {
   }
 
   /** A whole here-document body: more input cannot end what it leaves open. */
-  private expansions(body: string): Word {
+  expansions(body: string): Word {
     try {
       return this.nested(body, 0).word({ kind: 'body', quoted: true, stops: '' });
     } catch (error) {
@@ -352,6 +359,14 @@ class Parser extends WordSyntax {
       const condition = this.list(['do']);
       return { kind: t.raw, condition, body: this.loopBody(), redirects: this.redirects() };
     }
+    if (this.dialect === 'bash' && this.eat('function')) {
+      const name = this.readWord();
+      if (this.peek().raw === '(' && /^[ \t]*\)/u.test(this.source.slice(this.i))) {
+        this.take();
+        this.need(')');
+      }
+      return this.definition(name);
+    }
     if (this.eat('case')) {
       const subject = this.readWord();
       this.lines();
@@ -418,7 +433,10 @@ class Parser extends WordSyntax {
         if (words.length !== 1 || assignments.length || redirects.length) this.unexpected('');
         this.take();
         this.need(')');
-        this.gap('compound', `${first.raw}()`, first.at);
+        const { raw } = first;
+        if (this.dialect === 'sh' && (specialBuiltins.has(raw) || !/^[a-zA-Z_]\w*$/u.test(raw)))
+          throw new ScriptSyntaxError('shell: syntax error: Bad function name');
+        return this.definition(first);
       }
       if (this.eat('(')) {
         if (
@@ -443,6 +461,16 @@ class Parser extends WordSyntax {
       this.checkBuiltin(words);
     }
     return { kind: 'simple', words, assignments, redirects };
+  }
+
+  /** A function's body, after its name. */
+  private definition(name: Word): Command {
+    this.lines();
+    if (this.dialect === 'bash' && !compounds.has(this.peek().raw)) this.unexpected('');
+    if (++this.depth > 128) this.gap('nesting', 'more than 128 nested functions', name.at);
+    const body = this.command();
+    this.depth--;
+    return { kind: 'function', name, body, redirects: [] };
   }
 
   private forLoop(): Command {
@@ -518,7 +546,8 @@ class Parser extends WordSyntax {
         if (isMissingBuiltin(name, bash)) this.gap(name === 'disown' ? name : 'builtin', name, at);
         const missing = missingOption(name, texts.slice(index + 1), bash);
         if (missing) this.gap('option', missing, at);
-        if (name !== 'command' || texts[index + 1]?.startsWith('-v')) return;
+        if (name !== 'command' || /^-p*v/u.test(texts[index + 1] ?? '')) return;
+        while (/^-p+$/u.test(texts[index + 1] ?? '')) index++;
         if (texts[index + 1] === '--') index++;
       }
     }

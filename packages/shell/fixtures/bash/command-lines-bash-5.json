@@ -3069,7 +3069,94 @@
       }
     },
     {
-      "id": "gap-source",
+      "id": "gap-command-builtin",
+      "command": "echo pre > pre.txt; command exec echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-builtin-in-function",
+      "command": "echo pre > pre.txt; f() { trap - EXIT; }; echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-verbose",
+      "command": "echo pre > pre.txt; set -v; echo a",
+      "setup": {},
+      "bash": {
+        "stdout": "a\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "gap-local-readonly",
+      "command": "echo pre > pre.txt; f() { local -r a=1; echo $a; }; f",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "pre.txt": "pre\n"
+        }
+      }
+    },
+    {
+      "id": "function-local",
+      "command": "f() { local a=$1; a=$a$a; echo $a; }; a=0; f x; echo $a",
+      "setup": {},
+      "bash": {
+        "stdout": "xx\n0\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "function-return",
+      "command": "f() { [ \"$1\" = a ] && return 3; echo b; }; f a; echo $?; f c",
+      "setup": {},
+      "bash": {
+        "stdout": "3\nb\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {}
+      }
+    },
+    {
+      "id": "eval",
+      "command": "eval 'X=1; echo $X' > out; cat out",
+      "setup": {},
+      "bash": {
+        "stdout": "1\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "out": "1\n"
+        }
+      }
+    },
+    {
+      "id": "source-file",
       "command": "echo X=1 > env.sh; . ./env.sh; echo $X",
       "setup": {},
       "bash": {
@@ -3082,28 +3169,40 @@
       }
     },
     {
-      "id": "gap-command-builtin",
-      "command": "echo pre > pre.txt; command eval echo a",
+      "id": "source-missing",
+      "command": "source ./env.sh; echo $?",
       "setup": {},
       "bash": {
-        "stdout": "a\n",
-        "stderr": "",
+        "stdout": "1\n",
+        "stderr": "bash: ./env.sh: No such file or directory\n",
         "exit": 0,
-        "files": {
-          "pre.txt": "pre\n"
-        }
+        "files": {}
       }
     },
     {
-      "id": "gap-xtrace",
-      "command": "echo pre > pre.txt; set -ex; echo a",
+      "id": "xtrace",
+      "command": "set -ex; X=\"a b\"; echo $X; false; echo no",
       "setup": {},
       "bash": {
-        "stdout": "a\n",
-        "stderr": "+ echo a\n",
+        "stdout": "a b\n",
+        "stderr": "+ X='a b'\n+ echo a b\n+ false\n",
+        "exit": 1,
+        "files": {}
+      }
+    },
+    {
+      "id": "cd-dash",
+      "command": "cd sub; cd - > /dev/null; ls",
+      "setup": {
+        "sub/in": ""
+      },
+      "bash": {
+        "stdout": "sub\n",
+        "stderr": "",
         "exit": 0,
         "files": {
-          "pre.txt": "pre\n"
+          "sub/": "",
+          "sub/in": ""
         }
       }
     },
@@ -4512,6 +4611,53 @@
       }
     },
     {
+      "id": "program-function",
+      "command": "log() { echo \"[$1] $2\"; }; check() { node \"$1\" || { log bad \"$1\"; return 1; }; log ok \"$1\"; }; check a.js && check b.js || echo stop",
+      "setup": {
+        "a.js": "console.log(1);\n",
+        "b.js": "process.exit(5);\n"
+      },
+      "bash": {
+        "stdout": "1\n[ok] a.js\n[bad] b.js\nstop\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "a.js": "console.log(1);\n",
+          "b.js": "process.exit(5);\n"
+        }
+      }
+    },
+    {
+      "id": "program-dotenv",
+      "command": "set -a; . ./.env; set +a; node -p \"process.env.PORT + process.env.NAME\"",
+      "setup": {
+        ".env": "# local\nPORT=3000\nNAME=\"a b\"\n"
+      },
+      "bash": {
+        "stdout": "3000a b\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          ".env": "# local\nPORT=3000\nNAME=\"a b\"\n"
+        }
+      }
+    },
+    {
+      "id": "program-npm-function",
+      "command": "npm run --silent all -- x",
+      "setup": {
+        "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"all\":\"run() { local n=$1; shift; node -p \\\"process.argv.slice(1).join()\\\" \\\"$n\\\" \\\"$@\\\"; }; run a b\"}}"
+      },
+      "bash": {
+        "stdout": "a,b,x\n",
+        "stderr": "",
+        "exit": 0,
+        "files": {
+          "package.json": "{\"name\":\"app\",\"version\":\"1.0.0\",\"scripts\":{\"all\":\"run() { local n=$1; shift; node -p \\\"process.argv.slice(1).join()\\\" \\\"$n\\\" \\\"$@\\\"; }; run a b\"}}"
+        }
+      }
+    },
+    {
       "id": "program-subshell-cwd",
       "command": "(cd sub && node -p \"2 + 2\") && ls",
       "setup": {
@@ -4688,22 +4834,6 @@
       },
       "bash": {
         "stdout": "2\n",
-        "stderr": "",
-        "exit": 0,
-        "files": {
-          "sub/": "",
-          "sub/in": ""
-        }
-      }
-    },
-    {
-      "id": "differs-cd-dash",
-      "command": "cd sub; cd - > /dev/null; echo $?",
-      "setup": {
-        "sub/in": ""
-      },
-      "bash": {
-        "stdout": "0\n",
         "stderr": "",
         "exit": 0,
         "files": {

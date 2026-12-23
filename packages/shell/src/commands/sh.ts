@@ -5,7 +5,7 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { openShFile } from '../sh-file.ts';
-import { parseShInvocation } from '../sh-invocation.ts';
+import { type ShLine, parseShInvocation } from '../sh-invocation.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 type Run = (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;
@@ -13,12 +13,12 @@ type Run = (path: string, args: string[], ctx: CommandContext) => Promise<ShellC
 export function shCmd(
   execSh: Run,
   fileSystem: () => FsSync,
-  runLine: (line: string, ctx: CommandContext) => Promise<ShellCommandResult>,
+  runLine: (line: string, sh: ShLine, ctx: CommandContext) => Promise<ShellCommandResult>,
 ): ShellCommand {
   return async (args, ctx) => {
     const invocation = parseShInvocation(args);
     if (invocation.kind === 'line') {
-      if (invocation.line !== undefined) return runLine(invocation.line, ctx);
+      if (invocation.line !== undefined) return runLine(invocation.line, invocation, ctx);
       ctx.stderr.write('sh: 0: -c requires an argument\n');
       return 2;
     }

@@ -21,7 +21,14 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   names it. `differs-delimiter-dollar`.
 - **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
   `differs-spaced-subscript`.
-- **`cd -`**: a directory named `-`. `differs-cd-dash`. `cd ""` stays put, 0, as bash 5.2; 5.3: `null directory`.
+- **`cd ""`** stays put, 0, as bash 5.2; 5.3: `null directory`.
+- **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
+- **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
+  the file's then).
+- **`unset x` in a function called from the one whose `local x` it is** leaves it unset; bash shows
+  the variable outside.
+- **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
+  the outer value.
 - **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
 - **`> /dev/stdout`** (and `/dev/fd/N`) shares the open file; Linux opens it again, truncated.
   `differs-dev-stdout-reopens`.

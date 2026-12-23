@@ -1,5 +1,7 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import type { Flag } from './builtin-options.ts';
+import type { Command, Source } from './script-tree.ts';
 import type { ProcessExit } from './types.ts';
 
 /** `exit`, or an error that ends the (sub)shell. */
@@ -19,18 +21,47 @@ export class Jump {
   ) {}
 }
 
+/** `return`: leaves the function or the file `.` reads, else its subshell. */
+export class Return {
+  constructor(readonly code: number) {}
+}
+
+export interface ShellFunction {
+  readonly body: Command;
+  readonly source: Source;
+}
+/** Variables as they were outside. */
+type Saved = Map<string, { readonly value: string | undefined; readonly exported: boolean }>;
+/** What a running function made its own. */
+interface Frame {
+  readonly locals: Saved;
+  /** `local -`. */
+  options?: Options;
+}
+type Options = Pick<State, Flag>;
+
 export class State {
   exit: ProcessExit = { code: 0, signal: null };
-  /** `set -e`, `-u`, `-a`, `-f`, `-o pipefail`. */
+  /** `set -e`, `-u`, `-a`, `-f`, `-x`, `-o pipefail`. */
   errexit = false;
   nounset = false;
   allexport = false;
   noglob = false;
+  xtrace = false;
   pipefail = false;
   /** Under a condition, `!` or a list's left side: `set -e` waits. */
   tested = false;
   /** Loops around the running command. */
   loops = 0;
+  readonly functions = new Map<string, ShellFunction>();
+  /** The running function's. */
+  private frame?: Frame;
+  /** Functions, and files `.` reads, around the running command. */
+  returns = 0;
+  /** What `set -x` in bash repeats `PS4`'s first character by: substitutions, `eval`s, files. */
+  level = 1;
+  /** Calls, files and `eval`s, each inside the one before. */
+  depth = 0;
   /** A subshell, not the shell itself. */
   inner = false;
   /** The shell whose assignment is being read: what `${x:=…}` and `$((x = …))` set there stays. */
@@ -50,6 +81,12 @@ export class State {
     this.exit = { code, signal: null };
   }
 
+  /** How the (sub)shell ends: dash keeps a `return 256` whole until then. */
+  get ended(): ProcessExit {
+    const { code } = this.exit;
+    return code !== null && code > 255 ? { code: code & 255, signal: null } : this.exit;
+  }
+
   /** `!`. */
   negate(): void {
     this.status = this.status === 0 ? 1 : 0;
@@ -61,11 +98,100 @@ export class State {
     if (this.allexport) this.exported.add(name);
   }
 
+  get inFunction(): boolean {
+    return this.frame !== undefined;
+  }
+
+  /** Makes the variable the running function's own; false: it is already. */
+  local(name: string): boolean {
+    return this.save(this.frame!.locals, name);
+  }
+
+  private save(to: Saved, name: string): boolean {
+    if (to.has(name)) return false;
+    to.set(name, { value: this.vars.get(name), exported: this.exported.has(name) });
+    return true;
+  }
+
+  /** `X=1 f`: the assignments hold, exported, until `run` ended; `saved` returns to what it was. */
+  private async scoped(
+    assigned: Iterable<readonly [string, string]>,
+    run: () => Promise<void>,
+    saved: Saved,
+  ): Promise<void> {
+    for (const [name, value] of assigned) {
+      this.save(saved, name);
+      this.vars.set(name, value);
+      this.exported.add(name);
+    }
+    try {
+      await run();
+    } finally {
+      for (const [name, { value, exported }] of saved) {
+        if (value === undefined) this.vars.delete(name);
+        else this.vars.set(name, value);
+        if (exported) this.exported.add(name);
+        else this.exported.delete(name);
+      }
+    }
+  }
+
+  /** bash's `X=1 eval …`, `X=1 . file`. */
+  with(assigned: Iterable<readonly [string, string]>, run: () => Promise<void>): Promise<void> {
+    return this.scoped(assigned, run, new Map());
+  }
+
+  /** `local -`: the options too. */
+  localOptions(): void {
+    this.frame!.options ??= this.options;
+  }
+
+  private get options(): Options {
+    const { errexit, nounset, allexport, noglob, xtrace, pipefail } = this;
+    return { errexit, nounset, allexport, noglob, xtrace, pipefail };
+  }
+
+  /** A function's call. */
+  async call(
+    params: readonly string[],
+    assigned: Iterable<readonly [string, string]>,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    const { params: outer, loops, frame } = this;
+    const own: Frame = { locals: new Map() };
+    Object.assign(this, { params, loops: 0, frame: own });
+    try {
+      await this.scoped(assigned, async () => void (await this.returning(run)), own.locals);
+    } finally {
+      Object.assign(this, { params: outer, loops, frame }, own.options);
+    }
+  }
+
+  /** `return` ends `run`: true if one did. */
+  async returning(run: () => Promise<void>): Promise<boolean> {
+    this.returns++;
+    try {
+      await run();
+      return false;
+    } catch (error) {
+      if (!(error instanceof Return)) throw error;
+      this.status = error.code;
+      return true;
+    } finally {
+      this.returns--;
+    }
+  }
+
   clone(): State {
     const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
-    const { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops } = this;
-    const flags = { exit, errexit, nounset, allexport, noglob, pipefail, tested, loops };
-    return Object.assign(own, flags, { inner: true });
+    for (const [name, each] of this.functions) own.functions.set(name, each);
+    const { exit, tested, loops, returns, depth, level, options } = this;
+    const frame = this.frame && { ...this.frame, locals: new Map(this.frame.locals) };
+    return Object.assign(
+      own,
+      { exit, tested, loops, returns, depth, level, frame, inner: true },
+      options,
+    );
   }
 
   env(extra: Iterable<readonly [string, string]> = []): Record<string, string> {

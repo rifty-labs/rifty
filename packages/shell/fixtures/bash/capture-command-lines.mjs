@@ -303,9 +303,17 @@ const CASES = [
   ['gap-ansi-c', "echo $'a\\tb'"],
   ['gap-array', 'a=(1 2); echo ${a[1]}'],
   ['gap-array-element', 'a[0]=1; echo ${a[0]}'],
-  ['gap-source', 'echo X=1 > env.sh; . ./env.sh; echo $X'],
-  ['gap-command-builtin', 'echo pre > pre.txt; command eval echo a'],
-  ['gap-xtrace', 'echo pre > pre.txt; set -ex; echo a'],
+  ['gap-command-builtin', 'echo pre > pre.txt; command exec echo a'],
+  ['gap-builtin-in-function', 'echo pre > pre.txt; f() { trap - EXIT; }; echo a'],
+  ['gap-verbose', 'echo pre > pre.txt; set -v; echo a'],
+  ['gap-local-readonly', 'echo pre > pre.txt; f() { local -r a=1; echo $a; }; f'],
+  ['function-local', 'f() { local a=$1; a=$a$a; echo $a; }; a=0; f x; echo $a'],
+  ['function-return', 'f() { [ "$1" = a ] && return 3; echo b; }; f a; echo $?; f c'],
+  ['eval', "eval 'X=1; echo $X' > out; cat out"],
+  ['source-file', 'echo X=1 > env.sh; . ./env.sh; echo $X'],
+  ['source-missing', 'source ./env.sh; echo $?'],
+  ['xtrace', 'set -ex; X="a b"; echo $X; false; echo no'],
+  ['cd-dash', 'cd sub; cd - > /dev/null; ls', { 'sub/in': '' }],
   ['gap-export-list', 'echo pre > pre.txt; export > /dev/null'],
   ['gap-read-keys', 'echo pre > pre.txt; read -n 1 x'],
   ['gap-shopt', 'shopt -s globstar; echo **/*'],
@@ -559,6 +567,29 @@ const CASES = [
       }),
     },
   ],
+  [
+    'program-function',
+    'log() { echo "[$1] $2"; }; check() { node "$1" || { log bad "$1"; return 1; }; log ok "$1"; }; check a.js && check b.js || echo stop',
+    { 'a.js': 'console.log(1);\n', 'b.js': 'process.exit(5);\n' },
+  ],
+  [
+    'program-dotenv',
+    'set -a; . ./.env; set +a; node -p "process.env.PORT + process.env.NAME"',
+    { '.env': '# local\nPORT=3000\nNAME="a b"\n' },
+  ],
+  [
+    'program-npm-function',
+    'npm run --silent all -- x',
+    {
+      'package.json': JSON.stringify({
+        name: 'app',
+        version: '1.0.0',
+        scripts: {
+          all: 'run() { local n=$1; shift; node -p "process.argv.slice(1).join()" "$n" "$@"; }; run a b',
+        },
+      }),
+    },
+  ],
   ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
   // `differs-*`: rifty answers otherwise, declared: backlog/shell/bash-line-differences.
   ['differs-write-to-closed', 'echo ok >&- && echo success'],
@@ -575,7 +606,6 @@ const CASES = [
   ['differs-legacy-arithmetic', 'echo $[1+2]'],
   ['differs-empty-substitution', 'false; a=$( ); echo $?'],
   ['differs-exported-pwd', 'cd sub; env | grep -c PWD', { 'sub/in': '' }],
-  ['differs-cd-dash', 'cd sub; cd - > /dev/null; echo $?', { 'sub/in': '' }],
   // `>` of a command that reads no file, and its neighbours.
   ['whole-printf', "printf 'new\\n' > f", { f: 'old text\n' }],
   ['whole-echo', 'echo new > f; echo $?', { f: 'old text\n' }],
