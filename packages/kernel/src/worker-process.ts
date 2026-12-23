@@ -660,6 +660,8 @@ export function startWorkerProcess(
               );
       attempt(() => manager.retireOwnerDescendants(record, reason));
       attempt(() => this._closeOutputPorts());
+      // Known to a listener of 'disconnect': a signal ends the child inside the sender's call.
+      if (outcome.kind === 'signal') this.signalCode = outcome.signal;
       // The channel ends ahead of the pipes: a listener of their 'end' sees it closed.
       attempt(() => this._closeControl());
       attempt(() => this._signalEof());
@@ -674,7 +676,6 @@ export function startWorkerProcess(
         return;
       }
       if (outcome.kind === 'signal') {
-        this.signalCode = outcome.signal;
         this.exitCode = null;
         attempt(() => this.emit('exit', null, outcome.signal));
         this._retireAndScheduleTerminalClose(

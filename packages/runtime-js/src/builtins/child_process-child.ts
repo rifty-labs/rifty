@@ -310,7 +310,10 @@ export class ChildProcess extends EventEmitter {
           this.emit('error', ipcDisconnected());
           return;
         }
-        this.#ipcClosedByParent = true;
+        // An ended child's pipes can end ahead of its channel: Node has read that end by then.
+        this.#ipcClosedByParent =
+          (handle.exitCode ?? handle.signalCode) === null ||
+          !pipes.some((pipe) => pipe._readableState.endEmitted);
         if (handle.kind === 'worker') handle.disconnect();
         // Behind the messages `send` accepted.
         else queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
@@ -321,8 +324,10 @@ export class ChildProcess extends EventEmitter {
       };
       handle.on('message', receive);
       this.inboundIpc.on('parentMessage', receive);
-      // A kill ends it inside the call: read once that returned, still ahead of the pipes' end.
-      handle.on('disconnect', () => tick(() => this.finishIpc()));
+      handle.on('disconnect', () => {
+        // Ended inside the sender's call: read with the exit, behind the sender's ticks and promises.
+        if (handle.signalCode === null) inline(() => this.finishIpc());
+      });
     }
   }
 

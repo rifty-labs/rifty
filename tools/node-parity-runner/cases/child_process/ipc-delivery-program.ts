@@ -5,6 +5,8 @@ const log = (...args) => process.stdout.write([mode, ...args.map(String)].join('
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const next = () => new Promise((resolve) => process.once('message', resolve));
 const tried = (error) => log(error === null ? 'sent' : [error.code, error.errno, error.syscall, error.message].join());
+// The parent has closed its end by now, however slow the machine; this one has not read that yet.
+const parentLeft = () => { for (const start = Date.now(); Date.now() - start < 100;); };
 // A message that never arrives must not hold the child for good.
 setTimeout(() => { log('stuck'); process.exit(4); }, 2500).unref();
 const modes = {
@@ -18,17 +20,18 @@ const modes = {
   },
   async closed() {
     process.on('error', (error) => log('error', error.code));
+    parentLeft();
     log(process.connected, process.send('ready', tried));
     process.send('again');
     await wait(60);
     log(process.connected, process.send('late', tried));
   },
-  unhandled() { process.send('ready'); },
+  unhandled() { parentLeft(); process.send('ready'); },
   async busy() { process.once('message', (m) => log('message', m)); process.channel.unref(); await wait(60); },
   async polls() { for (let i = 0; i < 8 && process.connected; i++) await wait(25); log(process.connected); },
   replies() { process.send(1); process.send(2); process.once('message', (m) => { log(m); process.exit(0); }); },
   leaves() { process.send('a'); process.send('b'); process.exit(0); },
-  swallows() { process.send(1, null, { swallowErrors: true }); process.send(1, null, { swallowErrors: true }, () => log('called')); },
+  swallows() { parentLeft(); process.send(1, null, { swallowErrors: true }); process.send(1, null, { swallowErrors: true }, () => log('called')); },
   twice() {
     process.on('error', (error) => log('error', error.code, error.message));
     process.on('disconnect', () => log('disconnect'));
@@ -116,17 +119,35 @@ const pair = (c) => { c.send(1); c.send(2); };
 })();
 `;
 
-/** Worker routes: the channel's end is read before the pipes'. Their order against 'close' varies. */
-export const KILLED_PIPE = `
+/** A disconnect from a pipe's end does not cost an ended child its 'close'. */
+export const PIPE_ENDS = `
   for (const mode of ['listens', 'replies']) for (const event of ['end', 'close']) {
     await run(mode, async (c) => {
       if (mode === 'listens') c.once('message', () => c.kill());
       else c.send('exit');
       const closed = new Promise((resolve) => c.once('close', resolve));
       c.stdout.once(event, () => {
-        console.log(event, c.connected);
+        // Not logged: the channel can be open still (compat process.md).
         if (c.connected) c.disconnect();
         closed.then(() => console.log('finished'));
+      });
+    }, 'reader.cjs');
+  }
+`;
+
+/** Worker routes: a killed child's channel is open for the ticks and promises behind the signal. */
+export const AFTER_KILL = `
+  for (const how of ['kill', 'pid']) for (const act of ['disconnect', 'send']) {
+    await run('listens', (c) => {
+      c.on('error', (error) => console.log('error', error.code));
+      for (const event of ['disconnect', 'exit']) c.on(event, () => console.log(event));
+      const stop = async () => { if (how === 'kill') c.kill(); else process.kill(c.pid); };
+      c.once('message', async () => {
+        await stop();
+        for (let i = 0; i < 10; i++) await null;
+        if (act === 'disconnect') c.disconnect();
+        else console.log(c.send('z', (error) => console.log('sent', error?.code !== 'ERR_IPC_CHANNEL_CLOSED')));
+        console.log('stopped');
       });
     }, 'reader.cjs');
   }

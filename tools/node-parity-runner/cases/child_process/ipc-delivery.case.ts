@@ -1,10 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
-import { DELIVERY_FILES, KILLED_PIPE, deliveryProgram } from './ipc-delivery-program.ts';
+import { AFTER_KILL, DELIVERY_FILES, PIPE_ENDS, deliveryProgram } from './ipc-delivery-program.ts';
 
 export default {
   setup: { files: DELIVERY_FILES },
   cwd: '/project',
-  code: deliveryProgram(['reader.cjs', 'reader.mjs'], KILLED_PIPE),
+  code: deliveryProgram(['reader.cjs', 'reader.mjs'], PIPE_ENDS + AFTER_KILL),
   kind: 'child-worker',
-  expectedPhysicalWorkers: 27,
+  expectedPhysicalWorkers: 31,
 } satisfies ParityCase;
