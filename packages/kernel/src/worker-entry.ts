@@ -153,6 +153,11 @@ export interface WorkerSpawnSpec {
   /** This process's guest caller also owns its physical Worker (ADR-0548). */
   readonly directGuestChild?: boolean;
   /**
+   * `syncRing` is served by a realm not marked as a sync-request root (`markSyncRequestRoot`): a
+   * guest realm whose loop relays every request (ADR-0631). Stamped where the ring is attached.
+   */
+  readonly relayed: boolean;
+  /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
    * port close, and `self.close()`, leaving the realm alive (its open ports /
@@ -234,6 +239,7 @@ function publishProcessSpec(spec: WorkerSpawnSpec): void {
     },
     pid: spec.pid,
     ppid: spec.ppid,
+    relayed: spec.relayed,
     argv: spec.argv,
     env: spec.env,
     cwd: spec.cwd,

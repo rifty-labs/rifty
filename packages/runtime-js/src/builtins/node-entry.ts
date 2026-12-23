@@ -27,6 +27,7 @@ import {
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';
+import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
   type NodeEvalScriptRunner,
@@ -223,10 +224,16 @@ export interface RunNodeProgramEntryOptions {
   /** Loader factory seam (tests inject; production uses the real loader). */
   readonly createLoader?: (
     vfs: FsSync,
-    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
+    opts: {
+      cwd: string;
+      twinSubstitution?: TwinSubstitution;
+      esmTransformStore?: EsmTransformStore;
+    },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** The session's ESM transform store (ADR-0631); absent = every realm transforms alone. */
+  readonly esmTransformStore?: EsmTransformStore;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -422,7 +429,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const loader =
     opts.kind === 'worker-eval'
       ? (evalRunner as NodeEvalScriptRunner).loader
-      : (opts.createLoader ?? createModuleLoader)(opts.vfs, loaderOptions);
+      : (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+          ...loaderOptions,
+          // Not an eval Worker's: its source is at no path a guest can write (ADR-0631 §3).
+          ...(opts.esmTransformStore === undefined
+            ? {}
+            : { esmTransformStore: opts.esmTransformStore }),
+        });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   let origin: UncaughtOrigin = 'uncaughtException';
   const onEsm = () => {

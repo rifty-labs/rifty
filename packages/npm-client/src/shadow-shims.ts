@@ -19,6 +19,7 @@ import { matchesRange } from './semver.ts';
 export interface ShimTargetPackage {
   readonly name: string;
   readonly version: string;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
   /** Project-root-relative install path; absent → flat `node_modules/<name>`. */
   readonly installPath?: string;
 }
@@ -31,11 +32,18 @@ function publicName(name: string, shim: InternalsShim): string {
 /**
  * Loud range gate: a version of a shimmed package outside the proven range
  * must never get a stale shim silently (backlog contract). No-op for
- * packages without a registered shim.
+ * packages without a registered shim, and for a version that ships no native
+ * build (rollup before 4): there is nothing to replace.
  */
-export function assertShimSupported(name: string, version: string): void {
+export function assertShimSupported({
+  name,
+  version,
+  optionalDependencies = {},
+}: ShimTargetPackage): void {
   const shim = internalsShims[name];
   if (!shim || matchesRange(version, shim.range)) return;
+  const native = (dependency: string) => dependency.startsWith(`@${name}/${name}-`);
+  if (!shim.into && !Object.keys(optionalDependencies).some(native)) return;
   throw new NotImplementedError(
     `shadow-registry.${publicName(name, shim)}@${version}`,
     `internals shim is proven for ${name}@${shim.range} only — see docs/public/compat/incompatible-packages.md`,
@@ -51,8 +59,7 @@ export function assertShimSupported(name: string, version: string): void {
  */
 export function companionRequestsFor(name: string, version: string): Record<string, string> {
   const shim = internalsShims[name];
-  if (!shim?.companions?.length) return {};
-  assertShimSupported(name, version);
+  if (!shim?.companions?.length || !matchesRange(version, shim.range)) return {};
   const out: Record<string, string> = {};
   for (const companion of shim.companions) out[companion] = version;
   return out;
@@ -93,7 +100,8 @@ export async function applyInternalsShims(
     checkpoint();
     const shim = internalsShims[pkg.name];
     if (!shim) continue;
-    assertShimSupported(pkg.name, pkg.version);
+    assertShimSupported(pkg);
+    if (!matchesRange(pkg.version, shim.range)) continue;
     for (const companion of shim.companions ?? []) {
       // Fresh installs pin this by construction (the walk injects it); only a
       // replayed lockfile can drift. Loud, per "authoritative or error".

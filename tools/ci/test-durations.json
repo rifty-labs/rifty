@@ -152,7 +152,6 @@
     "[chromium-light] › manual-vite-install.spec.ts": 0,
     "[chromium-light] › markdown-ssg.spec.ts": 5.3,
     "[chromium-light] › node-command.spec.ts": 45.1,
-    "[chromium-light] › npm-bin-collision-diagnostic.spec.ts": 6.3,
     "[chromium-light] › owner-editor-write-exec-read.spec.ts": 10.1,
     "[chromium-light] › owner-explorer-coherence.spec.ts": 10.7,
     "[chromium-light] › owner-persistence-reload.spec.ts": 65,

@@ -5,7 +5,7 @@
  * needs OS state (uptime over the OS, real network interfaces, etc.) throws
  * NotImplementedError so callers see the gap.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, SIGNALS } from '@riftydev/io';
 import { RIFTY_ACCOUNT } from './account.ts';
 import { Buffer } from './buffer.ts';
 import { guestCpuCount } from './guest-cpus.ts';
@@ -135,38 +135,7 @@ export function userInfo(options?: unknown): {
 }
 
 export const constants = {
-  signals: {
-    SIGHUP: 1,
-    SIGINT: 2,
-    SIGQUIT: 3,
-    SIGILL: 4,
-    SIGTRAP: 5,
-    SIGABRT: 6,
-    SIGBUS: 7,
-    SIGFPE: 8,
-    SIGKILL: 9,
-    SIGUSR1: 10,
-    SIGSEGV: 11,
-    SIGUSR2: 12,
-    SIGPIPE: 13,
-    SIGALRM: 14,
-    SIGTERM: 15,
-    SIGCHLD: 17,
-    SIGCONT: 18,
-    SIGSTOP: 19,
-    SIGTSTP: 20,
-    SIGTTIN: 21,
-    SIGTTOU: 22,
-    SIGURG: 23,
-    SIGXCPU: 24,
-    SIGXFSZ: 25,
-    SIGVTALRM: 26,
-    SIGPROF: 27,
-    SIGWINCH: 28,
-    SIGIO: 29,
-    SIGPWR: 30,
-    SIGSYS: 31,
-  },
+  signals: { ...SIGNALS },
   errno: {
     EPERM: 1,
     ENOENT: 2,
