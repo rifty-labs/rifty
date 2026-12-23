@@ -1,0 +1,151 @@
+import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { type Page, expect, test } from './fixtures/test.ts';
+
+/**
+ * `zlib.wasm` is read by the first operation that needs it (ADR-0640): on the headerless host, in a
+ * program and in a child process, as real Node (`worker_threads`: `e2e/compressed-server.spec.ts`); a program that only loads the
+ * module reads nothing; a file that does not come fails that call by name, whatever kept it.
+ */
+const root = process.cwd().replaceAll('\\', '/');
+const ASSET = '**/zlib.wasm';
+// Playwright shows and routes a worker's requests on Chromium only.
+const ROUTE_ONLY_CHROMIUM = 'route() does not see worker requests on this engine';
+
+const files = {
+  'load.cjs': `
+const zlib = require('node:zlib');
+zlib.createGzip();
+console.log(zlib.constants.Z_BEST_COMPRESSION, typeof zlib.gzipSync);
+`,
+  'use.cjs': `
+const zlib = require('node:zlib');
+const { pipeline } = require('node:stream/promises');
+const text = 'payload '.repeat(500);
+const show = (name, bytes) => console.log(name, bytes.length, bytes.toString('base64'));
+show('gzipSync', zlib.gzipSync(text));
+zlib.deflate(text, async (error, bytes) => {
+  show('deflate', bytes);
+  const chunks = [];
+  await pipeline([Buffer.from(text)], zlib.createGzip(), zlib.createGunzip(), async (source) => {
+    for await (const chunk of source) chunks.push(chunk);
+  });
+  console.log(Buffer.concat(chunks).toString() === text, zlib.crc32(text));
+});
+`,
+  'child.cjs': `
+const child = require('node:child_process').fork('./use.cjs', [], { silent: true });
+child.stdout.on('data', (chunk) => process.stdout.write(chunk));
+child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+child.on('close', (code) => console.log('child-close', code));
+`,
+  'missing.cjs': `
+const zlib = require('node:zlib');
+for (const call of [() => zlib.gzipSync('a'), () => zlib.gunzip(Buffer.from('a'), () => {})]) {
+  try { call(); console.log('no throw'); } catch (error) { console.log(error.message); }
+}
+`,
+};
+
+async function nodeStdout(name: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-zlib-'));
+  try {
+    for (const [file, source] of Object.entries(files)) writeFileSync(join(dir, file), source);
+    const env = { ...process.env, FORCE_COLOR: '0' };
+    return (await promisify(execFile)(process.execPath, [name], { cwd: dir, env })).stdout;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function openSandbox(page: Page): Promise<string[]> {
+  const requests: string[] = [];
+  page.context().on('request', (request) => {
+    if (request.url().endsWith('/zlib.wasm')) requests.push(request.url());
+  });
+  await page.goto('/no-coi-harness.html');
+  await page.evaluate(
+    async ({ root, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      Reflect.set(globalThis, 'zlibSandbox', sandbox);
+      for (const [name, source] of Object.entries(files))
+        await sandbox.fs.writeFile(`/app/${name}`, source);
+    },
+    { root, files },
+  );
+  return requests;
+}
+
+const run = (page: Page, command: string) =>
+  page.evaluate(
+    (command) =>
+      Reflect.get(globalThis, 'zlibSandbox').project({ root: '/app' }).run(command).completion,
+    command,
+  );
+
+test.afterEach(({ page }) =>
+  page.evaluate(() => Reflect.get(globalThis, 'zlibSandbox')?.dispose()),
+);
+
+for (const first of ['use.cjs', 'child.cjs']) {
+  test(`the first compression comes from ${first}: as Node; loading the module reads no file`, async ({
+    page,
+    browserName,
+  }) => {
+    const requests = await openSandbox(page);
+    expect(await run(page, 'node load.cjs')).toMatchObject({
+      exitCode: 0,
+      stdout: await nodeStdout('load.cjs'),
+    });
+    expect(requests).toEqual([]);
+    expect(await run(page, `node ${first}`)).toMatchObject({
+      exitCode: 0,
+      stdout: await nodeStdout(first),
+    });
+    if (browserName === 'chromium') expect(requests.length).toBe(1);
+  });
+}
+
+for (const [name, reason, block] of [
+  ['the host does not serve', 'HTTP 404', { status: 404, body: 'none' }],
+  ['answered by a page', 'WebAssembly.Module(): ', { status: 200, body: '<!doctype html>' }],
+  ['the browser does not get (offline, CSP)', 'no answer (offline, or a CSP', undefined],
+] as const) {
+  test(`a file ${name} fails the call by name; the next program reads again`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+    await page
+      .context()
+      .route(ASSET, (route) => (block === undefined ? route.abort() : route.fulfill(block)));
+    await openSandbox(page);
+    const missing = await run(page, 'node missing.cjs');
+    expect(missing).toMatchObject({ exitCode: 0 });
+    const lines = missing.stdout.trimEnd().split('\n');
+    expect(lines.length).toBe(2);
+    for (const line of lines) {
+      expect(line).toMatch(
+        /^rifty: node:zlib could not load zlib\.wasm \(http:\S+\/zlib\.wasm\): /u,
+      );
+      expect(line).toContain(reason);
+      expect(line).toContain('Serve @riftydev/runtime-js/zlib.wasm there, or set');
+    }
+    await page.context().unroute(ASSET);
+    expect(await run(page, 'node use.cjs')).toMatchObject({
+      exitCode: 0,
+      stdout: await nodeStdout('use.cjs'),
+    });
+  });
+}

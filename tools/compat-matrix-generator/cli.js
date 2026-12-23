@@ -234,7 +234,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation reads `zlib.wasm` (Node's `deps/zlib`, 63 KB, a file beside the worker's own, ADR-0640) and compiles it once per realm; a host that does not serve it gets an error naming the file. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',

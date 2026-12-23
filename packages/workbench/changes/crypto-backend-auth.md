@@ -1,1 +1,1 @@
-- New asset `node-crypto.wasm` beside the worker chunks: serve it with them (`connect-src` under a CSP). A program's first `createPrivateKey`/`sign`/`verify` reads it; one that is not served fails that call by name and URL. `globalThis.__RIFTY_NODE_CRYPTO_WASM_URL` names another place.
+- New asset `node-crypto.wasm` beside the worker chunks: serve it with them (`connect-src` under a CSP). A program's first `createPrivateKey`/`sign`/`verify` reads it; one that is not served fails that call by name and URL. `globalThis.__RIFTY_ASSETS_URL` names another directory.
