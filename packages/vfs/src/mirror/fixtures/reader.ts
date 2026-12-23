@@ -33,6 +33,10 @@ while (Atomics.load(shared, 1) === 0 && errors.length < 5) {
       const first = names[0] as number;
       if (names.some((name, i) => name !== first + i)) errors.push(`torn listing ${names}`);
     }
+    // A file in a subtree that comes and goes: absent, or whole.
+    const big = client.statSyncOrNull('/r/big/a/f0');
+    if (big != null && big.size !== 1)
+      errors.push(`half-written /r/big/a/f0: ${JSON.stringify(big)}`);
     const moved = client.readdirSync('/r/s')?.map((entry) => entry.name);
     if (moved !== undefined) {
       listed++;

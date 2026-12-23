@@ -69,6 +69,7 @@ export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../i
 export { guardVfsMutations } from '../mutation-intent.ts';
 
 export { mirrorReads } from '../mirror/client.ts';
+export { mirrorBuffer, mirrorSupported } from '../mirror/layout.ts';
 export { ShmMirrorPublisher } from '../mirror/publisher.ts';
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';

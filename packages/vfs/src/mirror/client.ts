@@ -1,252 +1,344 @@
 /**
- * Worker side of the VFS mirror (ADR-0628): answers the store's metadata calls from the owner's
- * log, as the owner's store would (its walk: a miss names the nearest entry above it — a link is
- * `ELINK`, a file `ENOTDIR`). `undefined` = ask the owner: the log is off or being rewritten, or
- * the path is not a normalized one inside the mirrored root.
+ * Worker side of the VFS mirror (ADR-0628): answers the store's metadata calls by looking the path
+ * up in the owner's shared index, as the owner's store would (its walk: a miss names the nearest
+ * entry above it — a link is `ELINK`, a file `ENOTDIR`). Each call is one section: `VER` even
+ * before, the same after, or the answer is dropped (one retry, then the owner). Nothing carries
+ * over between calls. `undefined` = ask the owner.
  */
 import { VfsError, linkAt } from '../errors.ts';
 import type { FsSync } from '../fs-sync.ts';
-import { dirnameNormalized, normalizePath } from '../path.ts';
 import type { FsStat } from '../stat-metadata.ts';
 import type { VfsDirent } from '../types.ts';
 import {
+  CAP,
+  ENTRY_WORDS,
+  E_FIRST,
+  E_KIND,
+  E_NAME,
+  E_NAME_LEN,
+  E_NEXT,
+  E_NUMS,
+  E_PARENT,
+  E_TARGET,
+  E_TARGET_LEN,
+  E_TMPL,
+  E_TMPL_LEN,
   GEN,
-  HEAD,
-  HEADER_BYTES,
+  HEADER_WORDS,
   KIND_DIR,
   KIND_LINK,
-  OP_DEL,
-  OP_PUT,
-  OP_ROOT,
-  RECORD_BYTES,
+  MARK,
+  MAX_NUMS,
+  MAX_TEXT,
+  ROOT,
+  ROOT_PATH,
+  ROOT_PATH_LEN,
   STATE,
-  within,
-} from './log.ts';
+  TABLE,
+  TOMB,
+  VER,
+  hashName,
+  loadNumber,
+  loadText,
+  sameText,
+} from './layout.ts';
 
-interface MirrorNode {
-  kind: number;
-  stat: string;
-  target: string;
-  children: Set<string> | null;
-  names: string[] | null;
+/** Names of `path` from `start` on are neither empty nor `.`/`..` (as `normalizePath` keeps them). */
+function normalizedFrom(path: string, start: number): boolean {
+  for (let at = start; ; ) {
+    let end = path.indexOf('/', at);
+    if (end < 0) end = path.length;
+    const dot = path.charCodeAt(at) === 46;
+    if (
+      end === at ||
+      (dot && (end === at + 1 || (end === at + 2 && path.charCodeAt(at + 1) === 46)))
+    )
+      return false;
+    if (end === path.length) return true;
+    at = end + 1;
+  }
 }
 
-// A link target may start with U+FEFF: keep it (the default decoder drops a leading BOM).
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-const join = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+/** A section read something no consistent index holds: drop it. */
+const TORN = Symbol('torn');
+/** The owner answers this call. */
+const ASK = Symbol('ask');
+
+type Miss = { readonly miss: 'ENOENT' | 'ENOTDIR' } | { readonly link: string };
+interface Found {
+  readonly kind: number;
+  readonly entry: number;
+}
 
 export class ShmMirrorClient {
-  readonly #ctrl: Int32Array;
-  readonly #bytes: Uint8Array;
+  readonly #buffer: SharedArrayBuffer;
+  #view: Int32Array;
+  #units = new Uint16Array(256);
+  /** Template pieces by offset, for generation `#gen` (immutable within it). */
+  #pieces = new Map<number, string[]>();
   #gen = -1;
-  #head = HEADER_BYTES;
-  #on = false;
-  #root = '/';
-  #index = new Map<string, MirrorNode>();
+  /** Pieces read in the current section, kept only if it validates. */
+  #fresh: { gen: number; at: number; pieces: string[] } | null = null;
 
   constructor(buffer: SharedArrayBuffer) {
-    this.#ctrl = new Int32Array(buffer, 0, HEADER_BYTES >> 2);
-    this.#bytes = new Uint8Array(buffer);
+    this.#buffer = buffer;
+    this.#view = new Int32Array(buffer, 0, buffer.byteLength >> 2);
   }
 
-  /** Catch up with the committed log; `false` = ask the owner for this call. */
-  #sync(): boolean {
-    const ctrl = this.#ctrl;
-    const gen = Atomics.load(ctrl, GEN);
-    if (gen === this.#gen) {
-      if (!this.#on) return false;
-      const head = Atomics.load(ctrl, HEAD);
-      // A rewrite in between may end at the same HEAD: only an unchanged GEN makes it ours.
-      if (head === this.#head) return Atomics.load(ctrl, GEN) === gen;
-      const chunk = this.#bytes.slice(this.#head, head);
-      if (Atomics.load(ctrl, GEN) !== gen) return false;
-      this.#head = head;
-      return this.#replay(chunk);
-    }
-    if ((gen & 1) !== 0) return false;
-    const on = Atomics.load(ctrl, STATE) === 1;
-    const head = Atomics.load(ctrl, HEAD);
-    const chunk = on ? this.#bytes.slice(HEADER_BYTES, head) : null;
-    if (Atomics.load(ctrl, GEN) !== gen) return false;
-    this.#gen = gen;
-    this.#head = head;
-    this.#index = new Map();
-    this.#on = on;
-    return chunk !== null && this.#replay(chunk);
-  }
-
-  #replay(chunk: Uint8Array): boolean {
-    try {
-      const data = new DataView(chunk.buffer);
-      for (let at = 0; at < chunk.byteLength; ) {
-        const op = data.getUint8(at);
-        const a = data.getUint32(at + 4, true);
-        const b = data.getUint32(at + 8, true);
-        const c = data.getUint32(at + 12, true);
-        const start = at + RECORD_BYTES;
-        const path = decoder.decode(chunk.subarray(start, start + a));
-        if (op === OP_ROOT) this.#root = path;
-        else if (op === OP_DEL) this.#remove(path);
-        else if (op === OP_PUT) {
-          const stat = decoder.decode(chunk.subarray(start + a, start + a + b));
-          const target = decoder.decode(chunk.subarray(start + a + b, start + a + b + c));
-          this.#put(path, data.getUint8(at + 1), stat, target);
-        } else throw new Error(`mirror log: op ${op}`);
-        at = start + a + b + c;
+  /** `read` inside one section; `undefined` when the owner answers. */
+  #section<T>(read: (view: Int32Array) => T | typeof ASK): T | undefined {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // The buffer grew: a fixed-length view over all of it (length-tracking views are slow).
+      if (this.#buffer.byteLength >> 2 !== this.#view.length) {
+        this.#view = new Int32Array(this.#buffer, 0, this.#buffer.byteLength >> 2);
       }
-      return true;
-    } catch {
-      // A log this client cannot follow: the owner answers until the next generation.
-      this.#on = false;
-      return false;
+      const view = this.#view;
+      // Not a mirror buffer (shorter than its header): off.
+      if (view.length < HEADER_WORDS) return undefined;
+      const ver = Atomics.load(view, VER);
+      if ((ver & 1) !== 0 || Atomics.load(view, STATE) !== 1) return undefined;
+      let result: T | typeof ASK | typeof TORN;
+      this.#fresh = null;
+      try {
+        result = read(view);
+      } catch {
+        result = TORN;
+      }
+      if (Atomics.load(view, VER) !== ver) continue;
+      const fresh = this.#fresh as { gen: number; at: number; pieces: string[] } | null;
+      if (fresh !== null && result !== TORN) {
+        if (fresh.gen !== this.#gen) {
+          this.#pieces = new Map();
+          this.#gen = fresh.gen;
+        }
+        this.#pieces.set(fresh.at, fresh.pieces);
+      }
+      return result === TORN || result === ASK ? undefined : result;
+    }
+    return undefined;
+  }
+
+  #text(view: Int32Array, at: number, length: number): string {
+    if (length < 0 || length > MAX_TEXT) throw TORN;
+    if (this.#units.length < length + 2) this.#units = new Uint16Array(length * 2 + 2);
+    return loadText(view, at, length, this.#units);
+  }
+
+  /** Entry for (`parent`, `path[start, end)`), 0 when absent. */
+  #child(view: Int32Array, parent: number, path: string, start: number, end: number): number {
+    const table = Atomics.load(view, TABLE);
+    const cap = Atomics.load(view, CAP);
+    if (cap <= 0 || cap * 2 > view.length) throw TORN;
+    const mask = cap - 1;
+    const hash = hashName(parent, path, start, end);
+    for (let n = 0, i = hash & mask; n < cap; n++, i = (i + 1) & mask) {
+      const entry = Atomics.load(view, table + 2 * i + 1);
+      if (entry === 0) return 0;
+      if (
+        entry !== TOMB &&
+        Atomics.load(view, table + 2 * i) === hash &&
+        Atomics.load(view, entry + E_PARENT) === parent &&
+        sameText(
+          view,
+          Atomics.load(view, entry + E_NAME),
+          Atomics.load(view, entry + E_NAME_LEN),
+          path,
+          start,
+          end,
+        )
+      )
+        return entry;
+    }
+    return 0;
+  }
+
+  /**
+   * The store's walk to `path`: the entry there, a miss (named by the nearest entry above), or
+   * `ASK` — outside the root, or not normalized.
+   */
+  #walk(view: Int32Array, path: string): Found | Miss | typeof ASK {
+    const rootAt = Atomics.load(view, ROOT_PATH);
+    const rootLength = Atomics.load(view, ROOT_PATH_LEN);
+    if (rootLength < 1 || rootLength > path.length) return ASK;
+    if (!sameText(view, rootAt, rootLength, path, 0, rootLength)) return ASK;
+    let entry = Atomics.load(view, ROOT);
+    let kind = KIND_DIR;
+    if (rootLength === path.length) return { kind, entry };
+    // Root `/` ends in the separator; any other root is followed by one.
+    let start = rootLength === 1 ? 1 : rootLength + 1;
+    if (rootLength > 1 && path.charCodeAt(rootLength) !== 47) return ASK;
+    if (!normalizedFrom(path, start)) return ASK;
+    for (;;) {
+      if (kind === KIND_LINK) return { link: path.slice(0, start - 1) };
+      if (kind !== KIND_DIR) return { miss: 'ENOTDIR' };
+      let end = path.indexOf('/', start);
+      if (end < 0) end = path.length;
+      const child = this.#child(view, entry, path, start, end);
+      if (child === 0) return { miss: 'ENOENT' };
+      entry = child;
+      kind = Atomics.load(view, entry + E_KIND);
+      if (end === path.length) return { kind, entry };
+      start = end + 1;
     }
   }
 
-  #put(path: string, kind: number, stat: string, target: string): void {
-    const prior = this.#index.get(path);
-    if (prior?.kind === KIND_DIR && kind === KIND_DIR) {
-      prior.stat = stat;
-      return;
+  /** The entry's `lstat` (parsed here: a torn template throws inside the section), `ASK` if opaque. */
+  #stat(view: Int32Array, entry: number): FsStat | typeof ASK {
+    const blob = Atomics.load(view, entry + E_TMPL);
+    if (blob === 0) return ASK;
+    const gen = Atomics.load(view, GEN);
+    let pieces = gen === this.#gen ? this.#pieces.get(blob) : undefined;
+    if (pieces === undefined) {
+      pieces = this.#text(view, blob, Atomics.load(view, entry + E_TMPL_LEN)).split(MARK);
+      this.#fresh = { gen, at: blob, pieces };
     }
-    if (prior) this.#drop(path, prior);
-    const children = kind === KIND_DIR ? new Set<string>() : null;
-    this.#index.set(path, { kind, stat, target, children, names: null });
-    if (path === this.#root) return;
-    const parent = this.#index.get(dirnameNormalized(path));
-    if (parent?.children == null) throw new Error(`mirror log: no parent of ${path}`);
-    parent.children.add(nameOf(path));
-    parent.names = null;
+    if (pieces.length - 1 > MAX_NUMS) throw TORN;
+    let text = pieces[0] as string;
+    for (let i = 1; i < pieces.length; i++) {
+      text += String(loadNumber(view, entry + E_NUMS + 2 * (i - 1))) + (pieces[i] as string);
+    }
+    return JSON.parse(text) as FsStat;
   }
 
-  #remove(path: string): void {
-    const node = this.#index.get(path);
-    if (!node) return;
-    this.#drop(path, node);
-    const parent = this.#index.get(dirnameNormalized(path));
-    if (parent?.children) {
-      parent.children.delete(nameOf(path));
-      parent.names = null;
+  /**
+   * `path` is a well-formed, `\0`-free string; `#walk` hands back what is not normalized. A lone
+   * surrogate is the owner's: a binary request carries the path as UTF-8 (it arrives as U+FFFD).
+   */
+  #plain(path: string): boolean {
+    if (typeof path !== 'string') return false;
+    for (let i = 0; i < path.length; i++) {
+      const unit = path.charCodeAt(i);
+      if (unit === 0) return false;
+      if (unit < 0xd800 || unit > 0xdfff) continue;
+      const next = path.charCodeAt(i + 1);
+      if (unit > 0xdbff || !(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
     }
+    return true;
   }
 
-  #drop(path: string, node: MirrorNode): void {
-    this.#index.delete(path);
-    for (const name of node.children ?? []) {
-      const child = this.#index.get(join(path, name));
-      if (child) this.#drop(join(path, name), child);
-    }
+  #lookup<T>(
+    path: string,
+    answer: (view: Int32Array, found: Found) => T | typeof ASK,
+  ): { found: T } | Miss | undefined {
+    if (!this.#plain(path)) return undefined;
+    return this.#section((view) => {
+      const at = this.#walk(view, path);
+      if (at === ASK) return ASK;
+      if (!('entry' in at)) return at;
+      const value = answer(view, at);
+      return value === ASK ? ASK : { found: value };
+    });
   }
 
-  /** The node at `path`, `null` for a miss, `undefined` when the owner answers. */
-  #at(path: string): MirrorNode | null | undefined {
-    if (typeof path !== 'string' || !this.#sync()) return undefined;
-    if (!within(this.#root, path) || path.includes('\0') || normalizePath(path) !== path)
-      return undefined;
-    const node = this.#index.get(path);
-    if (node) return node;
-    // A view may show entries under the root its listing omits (an overlay's virtual parent):
-    // a miss with nothing published between it and the root is the owner's to answer.
-    let at = path;
-    do at = dirnameNormalized(at);
-    while (at !== this.#root && !this.#index.has(at));
-    return at === this.#root ? undefined : null;
+  /** A miss as the store throws it. */
+  #throw(path: string, miss: Miss): never {
+    if ('link' in miss) throw linkAt(miss.link);
+    throw new VfsError(miss.miss, path);
   }
 
-  /** A miss: the nearest entry above names it (the root is always one). */
-  #miss(path: string): void {
-    for (let at = path; at !== this.#root; ) {
-      at = dirnameNormalized(at);
-      const node = this.#index.get(at);
-      if (!node) continue;
-      if (node.kind === KIND_LINK) throw linkAt(at);
-      if (node.kind !== KIND_DIR) throw new VfsError('ENOTDIR', path);
-      return;
-    }
-  }
-
-  /** The entry a following call acts on: a final link is `ELINK`, a miss `ENOENT`. */
-  #followed(path: string): MirrorNode | undefined {
-    const node = this.#at(path);
-    if (node === undefined) return undefined;
-    if (node?.kind === KIND_LINK) throw linkAt(path);
-    if (node === null) {
-      this.#miss(path);
-      throw new VfsError('ENOENT', path);
-    }
-    return node;
-  }
-
-  /** The entry a probe (`exists`, `statOrNull`) sees: a final link is `ELINK`, a miss `null`. */
-  #probed(path: string): MirrorNode | null | undefined {
-    const node = this.#at(path);
-    if (node === undefined) return undefined;
-    if (node?.kind === KIND_LINK) throw linkAt(path);
-    if (node !== null) return node;
-    try {
-      this.#miss(path);
-    } catch (error) {
-      if ((error as VfsError).code === 'ELINK') throw error;
-    }
-    return null;
+  /** `lstat`-like: the entry's stat (a link's own); `link` = what a final link answers. */
+  #statOf(path: string, follow: boolean): { stat: FsStat | null } | Miss | undefined {
+    const result = this.#lookup(path, (view, found) => {
+      if (follow && found.kind === KIND_LINK) return { stat: null };
+      const stat = this.#stat(view, found.entry);
+      return stat === ASK ? ASK : { stat };
+    });
+    return result && 'found' in result ? result.found : result;
   }
 
   existsSync(path: string): boolean | undefined {
-    const node = this.#probed(path);
-    return node === undefined ? undefined : node !== null;
+    const result = this.#lookup(path, (_view, found) => found.kind);
+    if (result === undefined) return undefined;
+    if ('found' in result) {
+      if (result.found === KIND_LINK) throw linkAt(path);
+      return true;
+    }
+    if ('link' in result) this.#throw(path, result);
+    return false;
   }
 
   statSync(path: string): FsStat | undefined {
-    const node = this.#followed(path);
-    return node && (JSON.parse(node.stat) as FsStat);
+    const result = this.#statOf(path, true);
+    if (result === undefined) return undefined;
+    if (!('stat' in result)) this.#throw(path, result);
+    if (result.stat === null) throw linkAt(path);
+    return result.stat;
   }
 
-  /** One look at the log: a write between an `exists` and a `stat` would split the answer. */
+  /** One section: a write between an `exists` and a `stat` would split the answer. */
   statSyncOrNull(path: string): FsStat | null | undefined {
-    const node = this.#probed(path);
-    return node && (JSON.parse(node.stat) as FsStat);
+    const result = this.#statOf(path, true);
+    if (result === undefined) return undefined;
+    if (!('stat' in result)) {
+      if ('link' in result) this.#throw(path, result);
+      return null;
+    }
+    if (result.stat === null) throw linkAt(path);
+    return result.stat;
   }
 
   lstatSync(path: string): FsStat | undefined {
-    const node = this.#at(path);
-    if (node === undefined) return undefined;
-    if (node === null) {
-      this.#miss(path);
-      throw new VfsError('ENOENT', path);
-    }
-    return JSON.parse(node.stat) as FsStat;
+    const result = this.#statOf(path, false);
+    if (result === undefined) return undefined;
+    if (!('stat' in result)) this.#throw(path, result);
+    return result.stat as FsStat;
   }
 
   readlinkSync(path: string): string | undefined {
-    const node = this.#at(path);
-    if (node === undefined) return undefined;
-    if (node === null) {
-      this.#miss(path);
-      throw new VfsError('ENOENT', path);
-    }
-    if (node.kind !== KIND_LINK) throw new VfsError('EINVAL', path);
-    return node.target;
+    const result = this.#lookup(path, (view, found) =>
+      found.kind === KIND_LINK
+        ? this.#text(
+            view,
+            Atomics.load(view, found.entry + E_TARGET),
+            Atomics.load(view, found.entry + E_TARGET_LEN),
+          )
+        : null,
+    );
+    if (result === undefined) return undefined;
+    if (!('found' in result)) this.#throw(path, result);
+    if (result.found === null) throw new VfsError('EINVAL', path);
+    return result.found;
   }
 
   realpathSync(path: string): string | undefined {
-    return this.#followed(path) && path;
+    const result = this.#lookup(path, (_view, found) => found.kind);
+    if (result === undefined) return undefined;
+    if (!('found' in result)) this.#throw(path, result);
+    if (result.found === KIND_LINK) throw linkAt(path);
+    return path;
   }
 
   readdirSync(path: string): VfsDirent[] | undefined {
-    const node = this.#followed(path);
-    // The root's own listing is the owner's (see #at).
-    if (node === undefined || path === this.#root) return undefined;
-    if (node.kind !== KIND_DIR || node.children === null) throw new VfsError('ENOTDIR', path);
-    node.names ??= [...node.children].sort();
-    return node.names.map((name) => {
-      const kind = this.#index.get(join(path, name))?.kind;
-      return {
-        name,
-        isFile: kind !== KIND_DIR && kind !== KIND_LINK,
-        isDirectory: kind === KIND_DIR,
-        isSymbolicLink: kind === KIND_LINK,
-      };
+    const result = this.#lookup(path, (view, found) => {
+      if (found.kind !== KIND_DIR) return { kind: found.kind, children: [] };
+      const children: Array<[string, number]> = [];
+      const limit = view.length / ENTRY_WORDS;
+      for (let at = Atomics.load(view, found.entry + E_FIRST); at !== 0; ) {
+        if (children.length > limit) throw TORN;
+        const name = this.#text(
+          view,
+          Atomics.load(view, at + E_NAME),
+          Atomics.load(view, at + E_NAME_LEN),
+        );
+        children.push([name, Atomics.load(view, at + E_KIND)]);
+        at = Atomics.load(view, at + E_NEXT);
+      }
+      return { kind: found.kind, children };
     });
+    if (result === undefined) return undefined;
+    if (!('found' in result)) this.#throw(path, result);
+    const { kind, children } = result.found;
+    if (kind === KIND_LINK) throw linkAt(path);
+    if (kind !== KIND_DIR) throw new VfsError('ENOTDIR', path);
+    // Every store lists by UTF-16 code unit order.
+    children.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return children.map(([name, child]) => ({
+      name,
+      isFile: child !== KIND_DIR && child !== KIND_LINK,
+      isDirectory: child === KIND_DIR,
+      isSymbolicLink: child === KIND_LINK,
+    }));
   }
 }
 
@@ -263,18 +355,42 @@ export const MIRRORED_CALLS = [
 
 /**
  * `inner` (the RPC view of the owner's store) with its metadata calls answered from the
- * owner's mirror in `buffer` when it can (ADR-0628). The client lives only in this closure.
+ * owner's mirror in `buffer` when it can (ADR-0628). Every other method and accessor of `inner`
+ * runs on `inner` itself (its `#private` state stays its own); its own enumerable properties stay
+ * enumerable. The client lives only here.
  */
 export function mirrorReads<T extends FsSync>(inner: T, buffer: SharedArrayBuffer): T {
   const client = new ShmMirrorClient(buffer);
-  const view = Object.create(inner) as Record<string, unknown>;
+  const owner = inner as unknown as Record<PropertyKey, unknown>;
+  const view = Object.create(inner) as Record<PropertyKey, unknown>;
+  const listed = (key: PropertyKey) => Object.getOwnPropertyDescriptor(inner, key)?.enumerable;
   for (const call of MIRRORED_CALLS) {
-    const local = client[call].bind(client) as (path: string) => unknown;
-    const owner = inner[call].bind(inner) as (path: string) => unknown;
-    view[call] = (path: string) => {
-      const answer = local(path);
-      return answer === undefined ? owner(path) : answer;
+    const answer = (path: string) => {
+      const local = client[call](path);
+      return local === undefined ? inner[call](path) : local;
     };
+    Object.defineProperty(view, call, { value: answer, enumerable: listed(call) === true });
+  }
+  for (let at: object | null = inner; at !== null && at !== Object.prototype; ) {
+    for (const key of Reflect.ownKeys(at)) {
+      if (key === 'constructor' || Object.hasOwn(view, key)) continue;
+      const member = Object.getOwnPropertyDescriptor(at, key) as PropertyDescriptor;
+      const enumerable = at === inner && member.enumerable === true;
+      if (typeof member.value === 'function') {
+        const call = (...args: unknown[]) =>
+          (owner[key] as (...args: unknown[]) => unknown).apply(inner, args);
+        Object.defineProperty(view, key, { value: call, enumerable });
+      } else if (member.get !== undefined || member.set !== undefined || at === inner) {
+        Object.defineProperty(view, key, {
+          get: () => owner[key],
+          set: (value: unknown) => {
+            owner[key] = value;
+          },
+          enumerable,
+        });
+      }
+    }
+    at = Object.getPrototypeOf(at) as object | null;
   }
   return view as T;
 }
