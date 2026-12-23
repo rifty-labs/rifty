@@ -289,8 +289,10 @@ const STREAM_STACK = {
 /** Node's builtin export names and the absence groups, each by a string only it has in io's `dist`. */
 const NAMES_AND_ABSENCES = {
   'generated/node-builtin-exports.ts': /AssertionError CallTracker ok fail/u,
-  // The stand-in factory's template: other packages refuse in plain words, never `node:${…}`.
-  'absent-builtins.ts': /node:\$\{[\w$]+\} is not in this sandbox/u,
+  // Every group's refusal: the factory's template (eight groups), `fetchAbsent`'s own words. Other
+  // packages refuse in plain words of their own, never these.
+  'absent-builtins.ts':
+    /node:\$\{[\w$]+\} is not in this sandbox|Node's fetch is not in this sandbox/u,
 };
 
 /**
