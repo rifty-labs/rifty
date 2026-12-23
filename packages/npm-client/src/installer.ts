@@ -105,6 +105,8 @@ export interface InstallOptions {
   updateNames?: readonly string[];
   /** npm `--ignore-scripts`: install packages without running their scripts or the project's. */
   ignoreScripts?: boolean;
+  /** `npm uninstall`: the project's scripts do not run, and no resolver re-picks what stays. */
+  uninstall?: boolean;
   /**
    * `npm ci`: the lock must exist and cover package.json (`EUSAGE`), `node_modules` is replaced
    * whole, and the lock is not rewritten — except to record a recipe substitution (esbuild) it does
@@ -379,6 +381,7 @@ export async function install(
     opts.frozenLockfile !== true &&
     // Eddy resolves without this option: it leaves out optional packages with install scripts.
     opts.ignoreScripts !== true &&
+    opts.uninstall !== true &&
     !(priorLockfile && opts.updateNames?.length) &&
     !directEffectiveNameCollision &&
     !existingLockfilePreemptsEddy(

@@ -8,6 +8,12 @@ import {
   serializeProjectPackageJson,
   writePackageJson,
 } from './npm-package-json.ts';
+import {
+  UNINSTALL_ALIASES,
+  dropFromLockRoot,
+  uninstallArgumentError,
+  withoutPackages,
+} from './npm-uninstall.ts';
 /**
  * Shell npm commands use the existing installer and package mutation authority.
  * Without a registry, explicit install retains local replay; network misses fail.
@@ -280,7 +286,7 @@ export function createNpmShellCommand(deps: NpmShellCommandDeps): ShellCommand {
   );
 }
 
-export type NpmInstallCommand = 'install' | 'ci';
+export type NpmInstallCommand = 'install' | 'ci' | 'uninstall';
 export type NpmInstallHandler = (
   args: string[],
   ctx: CommandContext,
@@ -334,6 +340,7 @@ function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): She
       return install(args.slice(1), ctx, 'install');
     }
     if (sub === 'ci' || sub === 'clean-install') return install(args.slice(1), ctx, 'ci');
+    if (UNINSTALL_ALIASES.has(sub)) return install(args.slice(1), ctx, 'uninstall');
     if (sub === 'run' || sub === 'run-script') {
       return runPackageScript(args.slice(1), ctx, deps);
     }
@@ -354,6 +361,7 @@ function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandler): She
 const NPM_COMMANDS: ReadonlyArray<{ usage: string; summary: string }> = [
   { usage: 'npm install [<pkg>…]', summary: 'install dependencies (aliases: i, add)' },
   { usage: 'npm ci', summary: 'install exactly what package-lock.json records' },
+  { usage: 'npm uninstall <pkg>…', summary: 'remove dependencies (aliases: rm, remove, un, r)' },
   { usage: 'npm run <script>', summary: 'run a package.json script' },
   { usage: 'npm test', summary: 'run the "test" script' },
   { usage: 'npm start', summary: 'run the "start" script' },
@@ -473,6 +481,8 @@ function installFlagKind(
 export interface ParsedNpmInstallRequest {
   /** `npm ci`: replay the lock, never resolve or save; npm ignores its positional arguments. */
   readonly ci?: true;
+  /** `npm uninstall`: `packageSpecs` leave package.json. */
+  readonly uninstall?: true;
   readonly ignoreScripts?: boolean;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
@@ -518,6 +528,8 @@ export function parseNpmInstallRequest(
     }
     pkgSpecs.push(spec);
   }
+  const refusal = command === 'uninstall' ? uninstallArgumentError(pkgSpecs) : null;
+  if (refusal !== null) return { status: 'rejected', message: refusal };
   return {
     status: 'ready',
     request: {
@@ -526,6 +538,7 @@ export function parseNpmInstallRequest(
       ...(prefer ? { prefer } : {}),
       ...(ignoreScripts === undefined ? {} : { ignoreScripts }),
       ...(command === 'ci' ? { ci: true as const } : {}),
+      ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       packageSpecs: command === 'ci' ? [] : pkgSpecs,
     },
   };
@@ -623,7 +636,8 @@ export async function executeNpmInstallOperation(
     });
   }
 
-  const pkg = await readPackageJson(deps.vfs, ctx.cwd);
+  const original = await readPackageJson(deps.vfs, ctx.cwd);
+  const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;
   const hadPackageJson = await deps.vfs.exists(packageJsonPath);
   const previousPackageJson = hadPackageJson ? await deps.vfs.readFile(packageJsonPath) : null;
@@ -636,7 +650,7 @@ export async function executeNpmInstallOperation(
   if (pkgSpecs.length > 0) {
     for (const name of Object.keys(optionalDependencies)) delete dependencies[name];
   }
-  for (const spec of pkgSpecs) {
+  for (const spec of request.uninstall ? [] : pkgSpecs) {
     const parsed = parseSpec(spec);
     const { name } = parsed;
     if (!name) throw new Error(`malformed package spec '${spec}'`);
@@ -699,7 +713,7 @@ export async function executeNpmInstallOperation(
     pkgSpecs.length > 0
       ? pkgSpecs.join(' ')
       : `all from ${request.ci ? 'package-lock.json' : 'package.json'}`;
-  ctx.stdout.write(`npm: installing ${requested}…\n`);
+  ctx.stdout.write(`npm: ${request.uninstall ? 'removing' : 'installing'} ${requested}…\n`);
   const start = performance.now();
 
   const installFn = deps.install ?? realInstall;
@@ -743,6 +757,7 @@ export async function executeNpmInstallOperation(
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ignoreScripts ? { ignoreScripts } : {}),
       ...(request.ci ? { frozenLockfile: true } : {}),
+      ...(request.uninstall ? { uninstall: true } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
@@ -764,6 +779,7 @@ export async function executeNpmInstallOperation(
     const elapsedMs = Math.round(performance.now() - start);
 
     if (ctx.signal?.aborted) throw ctx.signal.reason;
+    if (request.uninstall) await dropFromLockRoot(deps.vfs, ctx.cwd, pkg);
     if (
       additions.length > 0 &&
       (await deps.vfs.readFileText(packageJsonPath).catch(() => null)) === packageJsonTextAtInstall
@@ -869,7 +885,7 @@ export async function executeNpmInstallOperation(
     }
     const via = result.source === 'eddy' ? ' via eddy (fast)' : '';
     ctx.stdout.write(
-      `npm: installed ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
+      `npm: ${request.uninstall ? `removed ${requested}, left` : 'installed'} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {

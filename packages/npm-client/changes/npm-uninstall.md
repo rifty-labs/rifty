@@ -1,0 +1,1 @@
+- `InstallOptions.uninstall`: an install after names left `package.json`. The project's scripts do not run, and Eddy does not pick new versions for what stays.

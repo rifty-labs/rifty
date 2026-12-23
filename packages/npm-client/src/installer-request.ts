@@ -56,7 +56,11 @@ export async function normalizeInstallArgs(
     throw new TypeError('Eddy acquisition requires a registry');
 
   if (shouldReadPackageJson) {
-    const manifest = await readRootPackageJson(opts.vfs, opts.cwd, opts.ignoreScripts === true);
+    const manifest = await readRootPackageJson(
+      opts.vfs,
+      opts.cwd,
+      opts.ignoreScripts === true || opts.uninstall === true,
+    );
     rootName = rootName ?? manifest.name ?? 'root';
     normalizedRootVersion = normalizedRootVersion ?? manifest.version ?? '0.0.0';
     const rootDependencies = { ...manifest.dependencies };

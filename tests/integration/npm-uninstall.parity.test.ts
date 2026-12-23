@@ -1,0 +1,362 @@
+/**
+ * `npm uninstall` by the host's npm and by rifty's npm over one local registry: package.json,
+ * package-lock.json, what is left in node_modules, and the host's `npm ci` over rifty's lock.
+ */
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { type Server, createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RegistryClient, type VersionManifest, computeIntegrity } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
+import { MemoryVfs } from '@riftydev/vfs';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import {
+  TAR_TRAILER,
+  buildHeader,
+  concat,
+  gzip,
+  padToBlock,
+} from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
+import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
+import { createEddyServer } from '../../services/eddy/src/index.ts';
+
+// A row spawns the host's npm three times; each spawn has its own 30 s limit.
+vi.setConfig({ testTimeout: 60_000 });
+
+type Published = Omit<Partial<VersionManifest>, 'dist'> & { name: string; version: string };
+const PUBLISHED: readonly Published[] = [
+  { name: 'leaf', version: '1.0.0' },
+  { name: 'leaf', version: '1.1.0' },
+  { name: 'branch', version: '1.0.0', dependencies: { leaf: '^1.0.0' } },
+  { name: 'exact', version: '1.0.0', dependencies: { leaf: '1.1.0' } },
+  { name: '@scope/tool', version: '1.0.0', dependencies: { branch: '1.0.0' } },
+  { name: 'platformed', version: '1.0.0', optionalDependencies: { 'platformed-aix': '1.0.0' } },
+  { name: 'platformed-aix', version: '1.0.0', os: ['aix'] },
+];
+
+let server: Server;
+let origin = '';
+let scratch = '';
+
+beforeAll(async () => {
+  const tarballs = new Map<string, Uint8Array>();
+  const packuments = new Map<string, Record<string, unknown>>();
+  for (const manifest of PUBLISHED) {
+    const bytes = new TextEncoder().encode(JSON.stringify(manifest));
+    const tarball = await gzip(
+      concat(buildHeader('package/package.json', bytes.length), padToBlock(bytes), TAR_TRAILER),
+    );
+    const path = `/${manifest.name}/-/${manifest.version}.tgz`;
+    tarballs.set(path, tarball);
+    packuments.set(manifest.name, {
+      ...packuments.get(manifest.name),
+      [manifest.version]: {
+        ...manifest,
+        dist: { path, integrity: await computeIntegrity(tarball) },
+      },
+    });
+  }
+  server = createServer((request, response) => {
+    const path = decodeURIComponent(request.url ?? '/');
+    const tarball = tarballs.get(path);
+    if (tarball) return response.end(tarball);
+    const name = path.slice(1);
+    const versions = packuments.get(name);
+    if (versions === undefined) return response.writeHead(404).end('{}');
+    response.setHeader('content-type', 'application/json');
+    return response.end(
+      JSON.stringify({
+        name,
+        'dist-tags': { latest: Object.keys(versions).at(-1) },
+        versions,
+      }).replace(/"path":"/g, `"tarball":"${origin}`),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('no registry address');
+  origin = `http://127.0.0.1:${address.port}`;
+  scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-uninstall-'));
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  await rm(scratch, { recursive: true, force: true });
+});
+
+function npm(cwd: string, line: string): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      '/bin/sh',
+      ['-c', `${line} --no-audit --no-fund`],
+      {
+        cwd,
+        timeout: 30_000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: scratch,
+          npm_config_registry: origin,
+          npm_config_cache: join(scratch, 'cache'),
+          npm_config_update_notifier: 'false',
+          npm_config_fetch_retries: '0',
+        },
+      },
+      (error, stdout, stderr) => resolve({ ok: error === null, output: `${stdout}${stderr}` }),
+    );
+  });
+}
+
+/** `node_modules/a/node_modules/b` → version, from the package.json files on disk. */
+async function tree(
+  list: (path: string) => Promise<readonly string[]>,
+  read: (path: string) => Promise<string>,
+  at = 'node_modules',
+): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  for (const name of await list(at)) {
+    if (name.startsWith('.')) continue;
+    const path = `${at}/${name}`;
+    if (name.startsWith('@')) {
+      Object.assign(found, await tree(list, read, path));
+      continue;
+    }
+    found[path] = JSON.parse(await read(`${path}/package.json`)).version;
+    Object.assign(found, await tree(list, read, `${path}/node_modules`));
+  }
+  return found;
+}
+
+const text = (value: object) => `${JSON.stringify(value, null, 2)}\n`;
+let run = 0;
+
+/** The project after npm installed `installed` and package.json became `manifest`. */
+async function project(manifest: object, installed: object = manifest): Promise<string> {
+  const cwd = join(scratch, String(run++));
+  await mkdir(cwd);
+  for (const step of [installed, manifest]) {
+    await writeFile(join(cwd, 'package.json'), text(step));
+    const { ok, output } = await npm(cwd, 'npm install --ignore-scripts');
+    expect(ok, output).toBe(true);
+  }
+  return cwd;
+}
+
+/**
+ * The line in a copy of the project: by the host's npm, and by rifty from npm's files. `edited` is
+ * the package.json the user leaves between the install and the line.
+ */
+async function both(
+  cwd: string,
+  line: string,
+  { resolverUrl, edited }: { readonly resolverUrl?: string; readonly edited?: object } = {},
+) {
+  const files = ['package.json', 'package-lock.json'] as const;
+  const native = `${cwd}-npm`;
+  await cp(cwd, native, { recursive: true });
+  if (edited) await writeFile(join(native, 'package.json'), text(edited));
+  const node = await npm(native, line);
+
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/project', { recursive: true });
+  for (const file of files)
+    await vfs.writeFile(`/project/${file}`, await readFile(join(cwd, file), 'utf8'));
+  const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+  const deps = { vfs, registry, ...(resolverUrl === undefined ? {} : { resolverUrl }) };
+  const shell = new Shell({ cwd: '/project' });
+  shell.registerCommand(
+    'npm',
+    createNpmShellCommand({
+      ...deps,
+      packageAcquisitionAuthority: createTestNpmPackageAcquisitionAuthority(deps),
+    }),
+  );
+  const list = async (path: string) =>
+    (await vfs.exists(`/project/${path}`))
+      ? (await vfs.readdir(`/project/${path}`)).map((entry) =>
+          typeof entry === 'string' ? entry : entry.name,
+        )
+      : [];
+  try {
+    const installed = await shell.run('npm install --ignore-scripts');
+    expect(installed.exitCode, installed.stderr).toBe(0);
+    if (edited) await vfs.writeFile('/project/package.json', text(edited));
+    const ours = await shell.run(line);
+    return {
+      npm: {
+        ...node,
+        manifest: await readFile(join(native, files[0]), 'utf8'),
+        lock: JSON.parse(await readFile(join(native, files[1]), 'utf8')).packages,
+        tree: await tree(
+          (path) => readdir(join(native, path)).catch(() => []),
+          (path) => readFile(join(native, path), 'utf8'),
+        ),
+      },
+      rifty: {
+        ok: ours.exitCode === 0,
+        output: `${ours.stdout}${ours.stderr}`,
+        manifest: await vfs.readFileText(`/project/${files[0]}`),
+        lock: JSON.parse(await vfs.readFileText(`/project/${files[1]}`)).packages,
+        tree: await tree(list, (path) => vfs.readFileText(`/project/${path}`)),
+      },
+      lockText: await vfs.readFileText(`/project/${files[1]}`),
+    };
+  } finally {
+    await shell.dispose();
+  }
+}
+
+const app = { name: 'app', version: '1.0.0' };
+const ROWS: readonly {
+  readonly name: string;
+  readonly line: string;
+  readonly manifest: object;
+  /** What the lock was written for, where it holds other versions than a fresh install. */
+  readonly installed?: object;
+  /** Stated, so a broken oracle cannot pass. */
+  readonly left: Readonly<Record<string, string>>;
+}[] = [
+  {
+    name: 'a package and what only it needed',
+    line: 'npm uninstall @scope/tool',
+    manifest: { ...app, dependencies: { '@scope/tool': '^1.0.0', leaf: '^1.0.0' } },
+    left: { 'node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'a package another one still needs stays installed',
+    line: 'npm rm leaf',
+    manifest: { ...app, dependencies: { branch: '^1.0.0', leaf: '^1.0.0' } },
+    left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'the versions the lock holds do not move',
+    line: 'npm remove platformed',
+    manifest: { ...app, dependencies: { branch: '^1.0.0', leaf: '^1.0.0', platformed: '^1.0.0' } },
+    installed: { ...app, dependencies: { branch: '1.0.0', leaf: '1.0.0', platformed: '1.0.0' } },
+    left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.0.0' },
+  },
+  {
+    name: 'a nested copy leaves with its owner',
+    line: 'npm un exact',
+    manifest: { ...app, dependencies: { exact: '1.0.0', leaf: '1.0.0' } },
+    left: { 'node_modules/leaf': '1.0.0' },
+  },
+  {
+    name: 'the root copy leaves, the nested one of another package stays',
+    line: 'npm r leaf',
+    manifest: { ...app, dependencies: { exact: '1.0.0', leaf: '1.0.0' } },
+    left: { 'node_modules/exact': '1.0.0', 'node_modules/exact/node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'platform entries of the packages that stay are kept',
+    line: 'npm uninstall leaf',
+    manifest: { ...app, dependencies: { leaf: '^1.0.0', platformed: '^1.0.0' } },
+    left: { 'node_modules/platformed': '1.0.0' },
+  },
+  {
+    name: 'every section, whatever the save flag says; several names',
+    line: 'npm unlink --save-dev leaf exact platformed',
+    manifest: {
+      ...app,
+      dependencies: { branch: '1.0.0', leaf: '1.1.0' },
+      devDependencies: { exact: '1.0.0' },
+      optionalDependencies: { platformed: '1.0.0' },
+      peerDependencies: { leaf: '^1.0.0' },
+      bundleDependencies: ['leaf', 'branch'],
+    },
+    left: { 'node_modules/branch': '1.0.0', 'node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: 'the last dependency',
+    line: 'npm uninstall branch',
+    manifest: { ...app, dependencies: { branch: '^1.0.0' } },
+    left: {},
+  },
+  {
+    name: 'a name package.json does not have',
+    line: 'npm uninstall missing',
+    manifest: { ...app, dependencies: { leaf: '^1.0.0' } },
+    left: { 'node_modules/leaf': '1.1.0' },
+  },
+  {
+    name: "the project's scripts do not run",
+    line: 'npm uninstall leaf',
+    manifest: {
+      ...app,
+      scripts: { prepare: 'exit 1', postinstall: 'exit 1', postuninstall: 'exit 1' },
+      dependencies: { exact: '1.0.0', leaf: '1.1.0' },
+    },
+    left: { 'node_modules/exact': '1.0.0', 'node_modules/leaf': '1.1.0' },
+  },
+];
+
+it.each(ROWS)('$name', async ({ line, manifest, installed, left }) => {
+  const cwd = await project(manifest, installed);
+  const { npm: node, rifty, lockText } = await both(cwd, line);
+  expect(node.ok, node.output).toBe(true);
+  expect(node.tree).toEqual(left);
+  expect(rifty.ok, rifty.output).toBe(true);
+  expect(rifty.manifest).toBe(node.manifest);
+  expect(rifty.lock).toEqual(node.lock);
+  expect(rifty.tree).toEqual(node.tree);
+  await writeFile(join(cwd, 'package.json'), rifty.manifest);
+  await writeFile(join(cwd, 'package-lock.json'), lockText);
+  const ci = await npm(cwd, 'npm ci --ignore-scripts');
+  expect(ci.ok, ci.output).toBe(true);
+});
+
+it.each([
+  ['npm uninstall', 'Must provide a package name to remove'],
+  ['npm uninstall leaf@1', 'Remove arguments must only contain package names'],
+  ['npm uninstall ./leaf', 'Remove arguments must only contain package names'],
+])('%s is refused as npm refuses it, nothing changes', async (line, message) => {
+  const cwd = await project({ ...app, dependencies: { leaf: '^1.0.0' } });
+  const before = await readFile(join(cwd, 'package.json'), 'utf8');
+  const { npm: node, rifty } = await both(cwd, line);
+  for (const outcome of [node, rifty]) {
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain(message);
+    expect(outcome.manifest).toBe(before);
+    expect(outcome.tree).toEqual({ 'node_modules/leaf': '1.1.0' });
+  }
+  expect(rifty.lock).toEqual(node.lock);
+});
+
+it('with an Eddy resolver the versions that stay do not move either', async () => {
+  const resolved: string[] = [];
+  const eddy = createEddyServer({
+    registryBaseUrl: origin,
+    fetch: (input, init) => {
+      resolved.push(String(input));
+      return fetch(input, init);
+    },
+  });
+  await eddy.listen(0);
+  try {
+    const address = eddy.address();
+    if (!address || typeof address === 'string') throw new Error('no Eddy address');
+    // `platformed` is in package.json and not in the lock: the lock alone does not cover it.
+    const cwd = await project(
+      { ...app, dependencies: { branch: '^1.0.0', leaf: '^1.0.0' } },
+      { ...app, dependencies: { branch: '1.0.0', leaf: '1.0.0' } },
+    );
+    const { npm: node, rifty } = await both(cwd, 'npm uninstall branch', {
+      resolverUrl: `http://127.0.0.1:${address.port}`,
+      edited: {
+        ...app,
+        dependencies: { branch: '^1.0.0', leaf: '^1.0.0', platformed: '1.0.0' },
+      },
+    });
+    expect(rifty.ok, rifty.output).toBe(true);
+    expect(node.tree).toEqual({
+      'node_modules/leaf': '1.0.0',
+      'node_modules/platformed': '1.0.0',
+    });
+    expect(rifty.tree).toEqual(node.tree);
+    expect(resolved).toEqual([]);
+  } finally {
+    await eddy.close();
+  }
+});

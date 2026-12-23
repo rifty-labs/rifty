@@ -1,0 +1,1 @@
+- Terminal npm: `npm uninstall <pkg>…` (also `rm`, `remove`, `un`, `r`, `unlink`) takes packages out of `package.json`, `package-lock.json` and `node_modules`, as npm 11 does. A package that owns a command (`eslint`) is still refused with `npm-client.bin-collision-reify`.
