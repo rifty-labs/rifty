@@ -55,18 +55,24 @@ thrown('zlib', function guest() {
 thrown('parseArgs', function guest() {
   util.parseArgs({ args: ['--nope'], options: {} });
 });
+// `lazyDOMException`: the realm's class, not what a guest put on `globalThis` before its first throw.
+const { DOMException } = globalThis;
+globalThis.DOMException = class Guest {};
+try {
+  require('node:perf_hooks').performance.measure('m', 'missing');
+} catch (e) {
+  console.log('perf', e.constructor === DOMException, e.name, e.message, e.code);
+}
+globalThis.DOMException = DOMException;
 
 (async () => {
   const signal = AbortSignal.abort('why');
-  const never = async function* () {
-    await new Promise(() => {});
-  };
   const aborts = {
     once: () => events.once(new events(), 'x', { signal }),
     on: () => events.on(new events(), 'x', { signal }).next(),
     addAbortSignal: () =>
       new Promise((_, no) => stream.addAbortSignal(signal, input()).on('error', no)),
-    pipeline: () => stream.promises.pipeline(never, input(), { signal }),
+    pipeline: () => stream.promises.pipeline(input(), input(), { signal }),
     readFile: () => fs.promises.readFile('main.js', { signal }),
     question: () => readline.promises.createInterface({ input: input() }).question('?', { signal }),
     timers: () => sleep(1, undefined, { signal }),
@@ -87,5 +93,6 @@ thrown('parseArgs', function guest() {
       e instanceof first,
     );
   }
+  console.log('done');
   process.exit(0);
 })();

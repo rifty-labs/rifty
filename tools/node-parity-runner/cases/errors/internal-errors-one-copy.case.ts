@@ -78,6 +78,10 @@ const c: ParityCase = {
       await settle('stream/promises', (signal) => stream.promises.finished(new stream.PassThrough(), { signal }));
       await settle('readline', (signal) => require('node:readline/promises').createInterface({ input: new stream.PassThrough() }).question('?', { signal }));
       await settle('fs/promises', () => fs.promises.readFile('missing', { signal: AbortSignal.abort(why) }));
+      const timers = require('node:timers/promises');
+      await settle('timers setTimeout', (signal) => timers.setTimeout(1e6, 0, { signal }));
+      await settle('timers setImmediate', (signal) => timers.setImmediate(0, { signal }));
+      await settle('timers setInterval', (signal) => timers.setInterval(1e6, 0, { signal }).next());
       console.log('one AbortError', new Set(Object.values(classes)).size, Object.values(classes)[0].name);
       const ac = new AbortController();
       ac.abort();

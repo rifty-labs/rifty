@@ -237,8 +237,7 @@ const gap = (feature: string): never => {
 };
 const INTERNAL_BINDINGS: Readonly<Record<string, (host: Host) => unknown>> = {
   __proto__: null as never,
-  // Read at `lazyDOMException`'s first call; the isolate installs its class after io's load.
-  messaging: (host) => ({ DOMException: host.DOMException ?? globalThis.DOMException }),
+  messaging: (host) => ({ DOMException: host.DOMException }),
   types: () => ({ isNativeError, isPromise }),
   uv: () => ({ errname: () => gap('uv.errname'), getErrorMap: () => gap('uv.getErrorMap') }),
 };

@@ -289,6 +289,18 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
     });
   }
   if (p.gap) Object.assign(forms, gapForms(p.gap[0], p.gap[1]));
+  // One binding over rifty's `inspect`/`format` (`utilBinding`): the public one in its place.
+  if (key.startsWith('bind(internal/util/inspect).'))
+    Object.assign(forms, {
+      public: val(() => readPath(ctx, ['util', member])),
+      noop: val((o) => shaped(() => undefined, o)),
+      undefined: val(() => undefined),
+    });
+  if (member === 'DOMException')
+    Object.assign(forms, {
+      Error: val(() => Error),
+      undefined: val(() => undefined),
+    });
   if (p.brand) Object.assign(forms, brandForms(member));
   if (p.symbol)
     Object.assign(forms, {
@@ -467,7 +479,7 @@ type Edit = readonly [string, string];
 /**
  * Regressions no module-level substitution can express: the host's classes captured at load (review
  * round 4, S3: killed by its own throw, the probe's host installs them after load); captured again by a
- * later call (round 6, N2); an absent host global or rifty member captured as `undefined` (round 5, N6).
+ * later call (round 6, N2); an absent host global or `Buffer` species captured as `undefined` (round 5, N6).
  * The core's primordials are no binding and no parameter (round 5, S3): the generated file imports
  * them, held by the drift check.
  */
@@ -490,16 +502,13 @@ const SOURCE: Record<string, readonly Edit[]> = {
     ],
   ],
   'source~absent-host-global-undefined': [['present(g[name], name)', 'g[name]']],
-  'source~absent-rifty-member-undefined': [
-    ['present(rifty(id)[key], `${id}.${key}`)', 'rifty(id)[key]'],
-  ],
   'source~absent-species-undefined': [
     [
       `present(
-        (member('buffer', 'Buffer') as Record<symbol, unknown>)[SymbolSpecies],
+        (Buffer as unknown as Record<symbol, unknown>)[P.SymbolSpecies],
         'buffer.Buffer[Symbol.species]',
       )`,
-      "(member('buffer', 'Buffer') as Record<symbol, unknown>)[SymbolSpecies]",
+      '(Buffer as unknown as Record<symbol, unknown>)[P.SymbolSpecies]',
     ],
   ],
 };

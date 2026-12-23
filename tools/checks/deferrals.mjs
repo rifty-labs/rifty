@@ -51,8 +51,13 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/events/bindings.ts',
-    4,
-    'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
+    1,
+    'Node’s `task_queues.queueMicrotask` handed to its generated source',
+  ],
+  [
+    'packages/io/src/internals/bindings.ts',
+    3,
+    '`nextTick` of Node’s generated sources with no registered `process`',
   ],
   [
     'packages/io/src/streams/node/bindings.ts',

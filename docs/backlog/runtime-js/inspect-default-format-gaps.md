@@ -74,7 +74,7 @@ With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
 
-MaxListeners emitter names (PR #482, ADR-0580; `emitterName` in io's `events/bindings.ts`): Node prints
+MaxListeners emitter names (PR #482, ADR-0580; `emitterName` in io's `internals/bindings.ts`): Node prints
 `inspect(emitter, { depth: -1 })`, rifty the constructor's name. Node / rifty, isolate, v24.16.0, pinned
 (`DECLARED_ROWS['max-listeners-emitter-forms']`): a class with `Symbol.toStringTag` `[A [Tag]]` / `[A]`;
 RegExp `/x/` / `[RegExp]`; Map, Set, Promise subclasses `[M2 [Map]]` / `[M2]`; Buffer `<Buffer …>` /
