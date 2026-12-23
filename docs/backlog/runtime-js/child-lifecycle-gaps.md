@@ -26,11 +26,10 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
 | `spawn('node', …)`: a reader of `child.stdout` finishing (`'end'`, the pipeline callback, a readline `'close'`) | SDK (no-COI child) | 8b | before `'close'` of the child | fixed by PR #729: `'close'` after each pipe's `'end'` and close on every route (parity `child_process/child-stdio-end`); 8b rows `setEncoding`, readline, missing cwd/command equal Node on both browser hosts (pins moved) |
 | `spawn('no-such-command')` called from a `setImmediate` callback; `'end'`/`'close'` of each pipe logged | in-process | probe (2 of 2 runs per side, 2026-12-10, PR sh-shared-stdin-order) | `error ENOENT stdin:close stdout:end stderr:end stderr:close close:-2 stdout:close` (called from main script, a timer or a tick: `stdin:close` last) | `stdin:close` last whatever the caller's phase |
-| `spawn('kill', ['-USR2', String(process.pid)])` | Workbench, SDK | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal |
+| `spawn('kill', ['-USR2', String(process.pid)])` | SDK (Workbench: as Node since ADR-0634) | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal: the program is pid 1, which is the host's |
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
-(`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
-listener and terminates it. Node invokes the listener.
+(`child_process-retirement.test.ts`):
 
 On main and PR #803, a parent's `child.disconnect()` emits inside the call.
 A listener throw reaches the caller. Node queues the event. Revisit delivery

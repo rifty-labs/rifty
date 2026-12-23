@@ -517,10 +517,10 @@ function runKill(args: readonly string[]): void {
       `unsupported kill form: kill ${args.join(' ')}`,
     );
   }
-  if (globalProcessManager.signal(Number(args[1]), 'SIGUSR2') === 'ESRCH') {
-    throw Object.assign(new Error(`kill: (${String(args[1])}) - No such process`), {
-      code: 'ESRCH',
-    });
+  const code = globalProcessManager.signal(Number(args[1]), 'SIGUSR2');
+  if (code !== 'ok') {
+    const reason = code === 'ESRCH' ? 'No such process' : 'Operation not permitted';
+    throw Object.assign(new Error(`kill: (${String(args[1])}) - ${reason}`), { code });
   }
 }
 
