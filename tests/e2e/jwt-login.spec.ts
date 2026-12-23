@@ -9,6 +9,7 @@ import {
   bootShell,
   expectTerminalContains,
   openShellTerminal,
+  runTerminalLine,
   runTerminalLineSettled,
   terminalBuffer,
   terminalHistoryExitCode,
@@ -17,20 +18,34 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const KEYS = '../../packages/runtime-js/tests/fixtures/node-crypto/test/fixtures/keys';
-const FILES = [
-  path('../registry-locks/e2e-jwt-login/package.json'),
-  path('../fixtures/jwt-login/server.mjs'),
-  path(`${KEYS}/rsa_private_2048.pem`),
-  path(`${KEYS}/ec_p256_private.pem`),
+const LOGINS = [
+  {
+    name: 'npm-installed express, jsonwebtoken and jose serve a sign-in',
+    scenario: 'e2e-jwt-login',
+    files: [
+      path('../fixtures/jwt-login/server.mjs'),
+      path(`${KEYS}/rsa_private_2048.pem`),
+      path(`${KEYS}/ec_p256_private.pem`),
+    ],
+    installed: 'npm: + jsonwebtoken@',
+    lines: 14,
+  },
+  {
+    name: 'npm-installed passport-local, @hapi/iron and jose 4 hash passwords and seal a session',
+    scenario: 'e2e-password-login',
+    files: [path('../fixtures/password-login/server.mjs')],
+    installed: 'npm: + passport-local@',
+    lines: 11,
+  },
 ];
 
 /** The same files under real Node and npm. */
-function nodeOutput(registry: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rifty-jwt-login-'));
+function nodeOutput(registry: string, scenario: string, files: string[]): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-login-'));
   try {
-    for (const file of FILES) copyFileSync(file, join(dir, basename(file)));
-    const locked = registryLock('e2e-jwt-login') !== undefined;
-    if (locked) cpSync(path('../registry-locks/e2e-jwt-login'), dir, { recursive: true });
+    for (const file of files) copyFileSync(file, join(dir, basename(file)));
+    const locked = registryLock(scenario) !== undefined;
+    if (locked) cpSync(path(`../registry-locks/${scenario}`), dir, { recursive: true });
     const install = [locked ? 'ci' : 'install', '--ignore-scripts', '--no-audit', '--no-fund'];
     const npm = spawnSync('npm', locked ? [...install, '--registry', registry] : install, {
       cwd: dir,
@@ -51,45 +66,81 @@ function nodeOutput(registry: string): string {
   }
 }
 
-test('npm-installed express, jsonwebtoken and jose serve a sign-in from the terminal, as Node', async ({
-  page,
-  baseURL,
-  browserName,
-}, testInfo) => {
-  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
-  test.setTimeout(300_000);
-  const expected = nodeOutput(`${baseURL}/npm-registry/`);
-  expect(expected.split('\n').length).toBeGreaterThan(14);
-  const requests: string[] = [];
-  page.context().on('request', (request) => {
-    if (request.url().includes('node-crypto.wasm')) requests.push(request.url());
+for (const { name, scenario, files: sources, installed, lines } of LOGINS)
+  test(`${name} from the terminal, as Node`, async ({ page, baseURL, browserName }, testInfo) => {
+    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+    test.setTimeout(300_000);
+    const files = [path(`../registry-locks/${scenario}/package.json`), ...sources];
+    const expected = nodeOutput(`${baseURL}/npm-registry/`, scenario, files);
+    expect(expected.split('\n').length).toBeGreaterThan(lines);
+    const requests: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.url().includes('node-crypto.wasm')) requests.push(request.url());
+    });
+
+    await bootShell(page);
+    await openShellTerminal(page);
+    // Vite serves JSON as it is; a module it would transform, a `.pem` it refuses.
+    const seedFile = testInfo.outputPath('files.json');
+    writeFileSync(
+      seedFile,
+      JSON.stringify(Object.fromEntries(files.map((f) => [basename(f), readFileSync(f, 'utf8')]))),
+    );
+    const seed = `node -e "fetch('${new URL(page.url()).origin}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{for(const f in files)require('fs').writeFileSync(f,files[f]);console.log('SEEDED')})"`;
+    await runTerminalLineSettled(page, seed, 60_000);
+    expect(await terminalHistoryExitCode(page, seed)).toBe(0);
+    await seedRegistryScenario(page, scenario);
+    await runTerminalLineSettled(page, 'npm install', 180_000);
+    await expectTerminalContains(page, installed, 10_000);
+    // Hashes and a string-keyed HMAC are the base runtime's: nothing is fetched for them.
+    const hash = `node -p "require('crypto').createHmac('sha256','k').update('a').digest('hex')"`;
+    await runTerminalLineSettled(page, hash, 60_000);
+    expect(requests).toEqual([]);
+
+    const line = 'node server.mjs';
+    await runTerminalLineSettled(page, line, 120_000);
+    const buffer = await terminalBuffer(page);
+    const output = buffer.slice(buffer.lastIndexOf(`> ${line}`) + line.length + 2);
+    // The terminal wraps a token at its width.
+    expect(output.replaceAll(/\s+/gu, '')).toContain(expected.replaceAll(/\s+/gu, ''));
+    expect(await terminalHistoryExitCode(page, line)).toBe(0);
+    expect(requests.length).toBe(1);
   });
 
+// A generation holds the program's thread for seconds: what ends the program is outside that thread.
+test('Ctrl+C and kill() end a program in the middle of a 4096-bit RSA key generation', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+  test.setTimeout(120_000);
+  const files = {
+    'busy.cjs': `const { generateKeyPairSync } = require("node:crypto");
+const make = (modulusLength) => generateKeyPairSync("rsa", { modulusLength });
+make(1024);
+console.log("busy");
+setTimeout(() => { for (;;) make(4096); }, 50);`,
+    'parent.cjs': `const child = require("node:child_process").spawn("node", ["busy.cjs"]);
+child.stdout.on("data", () => setTimeout(() => child.kill(), 500));
+child.on("close", (code, signal) => console.log("closed", code, signal));`,
+  };
   await bootShell(page);
   await openShellTerminal(page);
-  // Vite serves JSON as it is; a module it would transform, a `.pem` it refuses.
-  const seedFile = testInfo.outputPath('files.json');
-  writeFileSync(
-    seedFile,
-    JSON.stringify(Object.fromEntries(FILES.map((f) => [basename(f), readFileSync(f, 'utf8')]))),
-  );
-  const seed = `node -e "fetch('${new URL(page.url()).origin}/@fs${seedFile}').then((r)=>r.json()).then((files)=>{for(const f in files)require('fs').writeFileSync(f,files[f]);console.log('SEEDED')})"`;
-  await runTerminalLineSettled(page, seed, 60_000);
-  expect(await terminalHistoryExitCode(page, seed)).toBe(0);
-  await seedRegistryScenario(page, 'e2e-jwt-login');
-  await runTerminalLineSettled(page, 'npm install', 180_000);
-  await expectTerminalContains(page, 'npm: + jsonwebtoken@', 10_000);
-  // Hashes and a string-keyed HMAC are the base runtime's: nothing is fetched for them.
-  const hash = `node -p "require('crypto').createHmac('sha256','k').update('a').digest('hex')"`;
-  await runTerminalLineSettled(page, hash, 60_000);
-  expect(requests).toEqual([]);
+  for (const [name, source] of Object.entries(files))
+    await runTerminalLineSettled(page, `echo '${source.replaceAll('\n', ' ')}' > ${name}`);
 
-  const line = 'node server.mjs';
-  await runTerminalLineSettled(page, line, 120_000);
-  const buffer = await terminalBuffer(page);
-  const output = buffer.slice(buffer.lastIndexOf(`> ${line}`) + line.length + 2);
-  // The terminal wraps a token at its width.
-  expect(output.replaceAll(/\s+/gu, '')).toContain(expected.replaceAll(/\s+/gu, ''));
-  expect(await terminalHistoryExitCode(page, line)).toBe(0);
-  expect(requests.length).toBe(1);
+  await runTerminalLineSettled(page, 'node parent.cjs', 60_000);
+  await expectTerminalContains(page, 'closed null SIGTERM', 10_000);
+
+  const line = 'node busy.cjs';
+  await runTerminalLine(page, line);
+  await expect.poll(() => terminalBuffer(page), { timeout: 30_000 }).toMatch(/^busy$/mu);
+  await page.waitForTimeout(500); // past the 50 ms: in a generation
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('.rf-terminal-tab[data-active="true"]')).toHaveAttribute(
+    'data-running',
+    'false',
+    { timeout: 10_000 },
+  );
+  expect(await terminalHistoryExitCode(page, line)).toBe(130);
 });
