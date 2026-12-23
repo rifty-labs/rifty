@@ -62,9 +62,14 @@ async function extract(archive: Uint8Array) {
   const archivePath = join(root, 'snapshot.tar.gz');
   await writeFile(archivePath, archive);
   execFileSync('tar', ['-xzf', archivePath, '-C', root]);
-  const lock = JSON.parse(
+  const written = JSON.parse(
     await readFile(join(root, 'payload/package-lock.json'), 'utf8'),
   ) as Lockfile;
+  // Over npm's lock the producer writes what rifty adds to `rifty.packages` (ADR-0639).
+  const lock = {
+    ...written,
+    packages: { ...written.packages, ...written.rifty?.packages },
+  };
   return { root, lock };
 }
 

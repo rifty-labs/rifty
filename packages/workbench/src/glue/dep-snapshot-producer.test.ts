@@ -308,11 +308,15 @@ describe('public caller-pinned dependency snapshot producer', () => {
     execFileSync('tar', ['-xzf', join(root, 'snapshot.tar.gz'), '-C', root]);
     const restoredLock = JSON.parse(
       await readFile(join(root, 'payload/package-lock.json'), 'utf8'),
-    ) as { packages: Record<string, { version: string; inBundle?: boolean }> };
-    expect(restoredLock.packages['node_modules/lightningcss-wasm']?.version).toBe('1.32.0');
-    expect(
-      restoredLock.packages['node_modules/lightningcss-wasm/node_modules/napi-wasm']?.inBundle,
-    ).toBe(true);
+    ) as {
+      packages: Record<string, unknown>;
+      rifty: { packages: Record<string, { version: string; inBundle?: boolean }> };
+    };
+    // Over npm's lock the producer writes what rifty adds to `rifty.packages` (ADR-0639).
+    expect(restoredLock.packages).toEqual(lock.packages);
+    const own = restoredLock.rifty.packages;
+    expect(own['node_modules/lightningcss-wasm']?.version).toBe('1.32.0');
+    expect(own['node_modules/lightningcss-wasm/node_modules/napi-wasm']?.inBundle).toBe(true);
     expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarball]);
     const expected = execFileSync('tar', [
       '-xzOf',

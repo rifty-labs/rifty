@@ -55,6 +55,7 @@ import {
   materializeRegistryShadowSubstitutions,
   planShadowSubstitutionsFromLockfile,
   planTrustedAppliedShadowSubstitutions,
+  withRecipePackages,
 } from './internal/shadow/planner.ts';
 import {
   createSubstitutionReporter,
@@ -343,7 +344,8 @@ export async function install(
     opts.runtimeTier,
   );
 
-  const priorLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  const writtenLockfile = await readExistingLockfile(opts.vfs, opts.cwd);
+  const priorLockfile = writtenLockfile && withRecipePackages(writtenLockfile);
   if (opts.frozenLockfile === true && priorLockfile === null)
     throw Object.assign(
       new Error(
@@ -409,6 +411,7 @@ export async function install(
 
   const packumentCache = opts.packumentCache ?? new Map<string, Packument>();
   const plan = chooseSource(
+    writtenLockfile,
     existingLockfile,
     existingShadowPlan,
     dependencies,
@@ -521,7 +524,7 @@ export async function install(
   // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
   if (fullLockfileReplay)
     assertLockfileReplayCoverage(
-      existingLockfile!,
+      source === 'eddy' ? existingLockfile! : writtenLockfile!,
       new Set(preparedPackages.map(({ relativePath }) => relativePath)),
     );
   throwIfAborted(opts.signal);
@@ -561,10 +564,10 @@ export async function install(
     rootLockfileDependencyMaps,
   );
   const lockfile =
-    priorLockfile === null
+    writtenLockfile === null
       ? installed
       : updateSourceLockfile(
-          priorLockfile,
+          writtenLockfile,
           installed,
           plan.coveredPaths,
           opts.frozenLockfile === true,
@@ -576,7 +579,7 @@ export async function install(
   substitutions.flush();
   const result: InstallResult = {
     packages,
-    lockfile,
+    lockfile: withRecipePackages(lockfile),
     conflicts: [],
     ...(Object.keys(resolved.skippedOptionalDependencies).length === 0
       ? {}

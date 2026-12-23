@@ -154,7 +154,8 @@ describe('declared companion source frontier from real npm locks', () => {
     expect(JSON.parse(await vfs.readFileText('/project/package-lock.json'))).toEqual(lock);
   });
 
-  it('[fault: sibling-drift] lets Eddy attempt the same policy frontier, then verifies registry fallback', async () => {
+  // ADR-0639: a lock package.json still matches outranks a fresh bundle; Eddy was asked here before.
+  it('[fault: sibling-drift] acquires a missing companion of a covering lock without asking Eddy', async () => {
     const { vfs, registry } = await prepare('root');
     const eddyCalls: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -170,10 +171,10 @@ describe('declared companion source frontier from real npm locks', () => {
       (result) => ({ result }),
       (error: unknown) => ({ error }),
     );
-    expect(eddyCalls).toEqual(['POST https://companion-eddy.test/resolve']);
+    expect(eddyCalls).toEqual([]);
     expect(outcome).not.toHaveProperty('error');
-    if (!('result' in outcome)) throw new Error('Expected verified registry fallback');
-    expect(outcome.result.provenance.eddyFallback?.reason).toContain('fixture Eddy unavailable');
+    if (!('result' in outcome)) throw new Error('Expected a registry install');
+    expect(outcome.result.source).toBe('standard');
     expect(outcome.result.lockfile.packages[companion]?.version).toBe('4.63.1');
   });
 

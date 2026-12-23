@@ -89,11 +89,12 @@ function committedPins(url: string): CommittedPins {
  * recipe ids, not the strict trace reader: after a catalog change (untrace) the trace is stale by design.
  */
 function pinsRuntimeTier(id: string, lockfile: string): ShadowRuntimeTier | undefined {
-  const entries = (
-    JSON.parse(lockfile) as {
-      packages: Record<string, { readonly version?: string; readonly riftyShadowRecipe?: string }>;
-    }
-  ).packages;
+  type Entries = Record<string, { readonly version?: string; readonly riftyShadowRecipe?: string }>;
+  const { packages, rifty } = JSON.parse(lockfile) as {
+    packages: Entries;
+    rifty?: { packages?: Entries };
+  };
+  const entries = { ...packages, ...rifty?.packages };
   const tiers = new Set<ShadowRuntimeTier>();
   for (const { version, riftyShadowRecipe } of Object.values(entries)) {
     if (riftyShadowRecipe === undefined) continue;

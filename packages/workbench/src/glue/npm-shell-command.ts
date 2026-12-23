@@ -791,7 +791,9 @@ export async function executeNpmInstallOperation(
       const savedPackage = changedPackage();
       intendedSave = serializeProjectPackageJson(savedPackage);
       await writePackageJson(deps.vfs, ctx.cwd, savedPackage);
-      const root = result.lockfile.packages[''];
+      const lockPath = `${ctx.cwd}/package-lock.json`;
+      const lockfile = JSON.parse(await deps.vfs.readFileText(lockPath)) as typeof result.lockfile;
+      const root = lockfile.packages[''];
       if (root === undefined) throw new Error('Installed lock has no project root');
       const lockMaps = { ...maps, dependencies: { ...dependencies } };
       // npm retains the compatibility prod edge only for named optional additions.
@@ -803,10 +805,7 @@ export async function executeNpmInstallOperation(
         if (Object.keys(lockMaps[section]).length > 0) root[section] = { ...lockMaps[section] };
         else delete root[section];
       }
-      await deps.vfs.writeFile(
-        `${ctx.cwd}/package-lock.json`,
-        `${JSON.stringify(result.lockfile, null, 2)}\n`,
-      );
+      await deps.vfs.writeFile(lockPath, `${JSON.stringify(lockfile, null, 2)}\n`);
       packageJsonTextAtInstall = intendedSave;
     }
     // A STALE pin actually served this install (SWR): the tree came from a

@@ -4,4 +4,5 @@
 - `bcrypt` installs: `bcryptjs@3.0.3` at `node_modules/bcrypt`; `InstallResult.substitutedVersions` carries the version to save. A project's own alias for `bcrypt` is kept.
 - Optional packages for another `os` (`fsevents`) are skipped.
 - A locked package that `node_modules` does not have owns no launcher (`npm-client.bin-collision-reify`).
-- An install over an existing lock keeps every entry it did not resolve anew, as it was: skipped optional packages, a substituted package's own dependencies (`@esbuild/*`), a pinned `bcrypt`, `license`/`engines`/`funding`. Real `npm ci` still takes the lock and the packages run on Node.
+- **Lock format:** an install over an existing lock keeps `packages` as npm writes it; the substitutes rifty installs (`esbuild-wasm`, `@rollup/wasm-node`, …) are in the new `rifty.packages`. Locks with them inside `packages` still install and move over with their first change. An older rifty refuses the new form with `EBROKENLOCK`. ADR-0639.
+- A lock that matches `package.json` outranks Eddy also when it lacks only a substitute or companion of rifty's.

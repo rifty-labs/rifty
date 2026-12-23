@@ -34,7 +34,7 @@ import {
 } from './installer-lockfile-reader.ts';
 import { hasEffectiveTopLevelNameCollision, hasParentScopedOverride } from './installer-peers.ts';
 import { requiredDependencyEdges } from './installer-request.ts';
-import { lockedTriggerPin } from './installer-sources.ts';
+import { substitutesLockedPackage } from './installer-sources.ts';
 import {
   type ResolveContext,
   lockfileReuseDecision,
@@ -563,9 +563,9 @@ function analyzeLockfileRequest(
       recordOwnership(
         !registryOwnsIncrementalMiss(decision, ctx)
           ? 'broken'
-          : lockedTriggerPin(lockfile, name, range, ctx, { overrides, runtimeTier }) === undefined
-            ? 'metadata'
-            : 'pinned',
+          : substitutesLockedPackage(lockfile, name, range, ctx, { overrides, runtimeTier })
+            ? 'pinned'
+            : 'metadata',
       );
       return;
     }

@@ -862,13 +862,7 @@ export function registryShadowEmbeddedSourcesFromLockfile(
         acquisitionEntry.optionalDependencies,
         `lockfile package ${acquisitionInstallPath} optionalDependencies`,
       );
-      if (
-        !matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies) &&
-        !matchesStringRecord(acquisitionOptionalDependencies, {
-          ...projection.optionalDependencies,
-          ...projection.omittedOptionalDependencies,
-        })
-      )
+      if (!matchesStringRecord(acquisitionOptionalDependencies, projection.optionalDependencies))
         throw brokenShadowTrace(
           `registry shadow substitution ${substitution.substitutionId} optional dependency projection drifted`,
         );
@@ -1002,8 +996,18 @@ function validateLockfileEntryProvenance(
   }
 }
 
+/** The lock of what is in `node_modules`: npm's `packages` under the recipes' own. */
+export function withRecipePackages<T extends object>(lockfile: T): T {
+  const { packages, rifty } = lockfile as { packages?: object; rifty?: { packages?: object } };
+  if (!rifty?.packages) return lockfile;
+  const { packages: own, ...trace } = rifty;
+  const merged = { ...lockfile, packages: { ...packages, ...own }, rifty: trace };
+  if (Object.keys(trace).length === 0) Reflect.deleteProperty(merged, 'rifty');
+  return merged;
+}
+
 export function planShadowSubstitutionsFromLockfile(value: unknown): ShadowSubstitutionPlan {
-  const lockfile = plain(value, 'lockfile');
+  const lockfile = withRecipePackages(plain(value, 'lockfile'));
   if (lockfile.lockfileVersion !== 3)
     throw new TypeError('shadow substitution replay requires lockfile v3');
   const packages = plain(lockfile.packages, 'lockfile packages');

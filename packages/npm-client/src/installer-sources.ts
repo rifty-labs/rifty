@@ -58,6 +58,7 @@ export interface SourcePlan {
 
 /** Pick per-edge lockfile replay or fresh metadata resolution. */
 export function chooseSource(
+  writtenLockfile: Lockfile | null,
   existingLockfile: Lockfile | null,
   existingShadowPlan: ShadowSubstitutionPlan | null,
   dependencies: Record<string, string>,
@@ -68,6 +69,7 @@ export function chooseSource(
   if (existingLockfile) {
     if (!existingShadowPlan) throw new TypeError('decoded lockfile shadow plan is missing');
     const incremental = createIncrementalSource(
+      writtenLockfile,
       existingLockfile,
       existingShadowPlan,
       opts,
@@ -92,6 +94,7 @@ export function chooseSource(
 
 /** Covered edges replay; only uncovered or policy-drifted frontiers use metadata. */
 function createIncrementalSource(
+  writtenLockfile: Lockfile | null,
   lockfile: Lockfile,
   shadowPlan: ShadowSubstitutionPlan,
   opts: InstallOptions,
@@ -104,6 +107,21 @@ function createIncrementalSource(
   const useRegistry = (name: string, range: string | null, ctx: ResolveContext): boolean => {
     if (!opts.frozenLockfile && ctx.parentOrigin === 'root' && opts.updateNames?.includes(name))
       return true;
+    const { override } = resolveEffectivePackageRequest(
+      name,
+      range,
+      ctx.parentName,
+      opts.overrides,
+      opts.runtimeTier,
+    );
+    if (
+      writtenLockfile !== null &&
+      override?.source === 'baked' &&
+      substitutesLockedPackage(writtenLockfile, name, range, ctx, opts)
+    )
+      coveredPaths.add(
+        pinnedEntryForParent(writtenLockfile, name, ctx.parentLockfilePath)!.installPath,
+      );
     const decision = lockfileReuseDecision(
       lockfile,
       shadowPlan,
@@ -114,12 +132,8 @@ function createIncrementalSource(
       opts.runtimeTier,
     );
     if (decision.kind !== 'miss') return false;
-    if (substitutesLockedPackage(lockfile, name, range, ctx, opts)) {
-      const pinned = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath);
-      if (pinned !== undefined && isPlainBakedRedirect(name, range ?? '*', ctx.parentName, opts))
-        coveredPaths.add(pinned.installPath);
-      // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
-    } else if (opts.frozenLockfile === true)
+    // `npm ci` never re-resolves: only a substitution the lock does not record reads metadata.
+    if (opts.frozenLockfile && !substitutesLockedPackage(lockfile, name, range, ctx, opts))
       throw lockfileOutOfSync(lockfile, name, range, ctx, decision.reason, opts.overrides);
     return registryOwnsIncrementalMiss(decision, ctx);
   };
@@ -156,12 +170,12 @@ function createIncrementalSource(
 }
 
 /** rifty's own substitution over a request npm's lock does cover, or a companion it adds itself. */
-function substitutesLockedPackage(
+export function substitutesLockedPackage(
   lockfile: Lockfile,
   name: string,
   range: string | null,
   ctx: ResolveContext,
-  opts: InstallOptions,
+  opts: Pick<InstallOptions, 'overrides' | 'runtimeTier'>,
 ): boolean {
   if (ctx.companionTriggerVersion !== undefined) return true;
   const entry = pinnedEntryForParent(lockfile, name, ctx.parentLockfilePath)?.entry;
@@ -382,12 +396,7 @@ function createLockfileSource(
         dependencies,
         bin: entry.bin,
         peerDependencies,
-        // A recipe's projection leaves out optionals (sass: `@parcel/watcher`) its lock entry keeps.
-        optionalDependencies:
-          shadowRecipe?.acquisition.kind === 'registry'
-            ? (shadowRecipe.acquisition.dependencyProjection?.optionalDependencies ??
-              optionalDependencies)
-            : optionalDependencies,
+        optionalDependencies,
         ...(entry.hasInstallScript === true ? { hasInstallScript: true as const } : {}),
         ...(cpu === undefined ? {} : { cpu }),
         ...(os === undefined ? {} : { os }),
@@ -430,7 +439,7 @@ function createLockfileSource(
  * `resolved`/`integrity` come from its own packument. Eddy's analysis asks the same question, so a
  * pinned lock preempts a fresh bundle.
  */
-export function lockedTriggerPin(
+function lockedTriggerPin(
   lockfile: Lockfile,
   name: string,
   range: string | null,

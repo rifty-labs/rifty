@@ -336,6 +336,8 @@ export interface Lockfile {
   packages: Record<string, LockfileEntry>;
   readonly rifty?: Readonly<{
     shadowSubstitutions: ShadowSubstitutionLockfileTrace;
+    /** Over npm's lock: what a recipe installs beside or instead of npm's `packages`. */
+    packages?: Lockfile['packages'];
   }>;
 }
 

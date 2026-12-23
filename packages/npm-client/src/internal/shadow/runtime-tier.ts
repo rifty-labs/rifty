@@ -13,11 +13,13 @@ import {
   planAppliedShadowSubstitutions,
   planShadowSubstitutionsFromLockfile,
   registryAcquisitionInstallPath,
+  withRecipePackages,
 } from './planner.ts';
 import { assertRegistryShadowProjection } from './registry-projection.ts';
 
 /** Select another host policy over verified current-catalog acquisition facts. */
-export function reprojectShadowLockfile(lockfile: Lockfile, runtimeTier: ShadowRuntimeTier) {
+export function reprojectShadowLockfile(written: Lockfile, runtimeTier: ShadowRuntimeTier) {
+  const lockfile = withRecipePackages(written);
   const prior = planShadowSubstitutionsFromLockfile(lockfile);
   const replacements: Array<{
     readonly installPath: string;
@@ -59,12 +61,23 @@ export function reprojectShadowLockfile(lockfile: Lockfile, runtimeTier: ShadowR
       acquisition: fact.acquisition,
     });
   });
-  if (replacements.length === 0) return { lockfile, replacements };
+  if (replacements.length === 0) return { lockfile: written, replacements };
   const plan = planAppliedShadowSubstitutions(facts);
   const projected = recordShadowSubstitutionPlan(structuredClone(lockfile), plan);
   // The ordinary strict reader remains the authority for the derived receipt.
   planShadowSubstitutionsFromLockfile(projected);
-  return { lockfile: projected, replacements };
+  if (!written.rifty?.packages) return { lockfile: projected, replacements };
+  const packages = { ...projected.packages };
+  const own: Lockfile['packages'] = {};
+  for (const path of Object.keys(written.rifty.packages)) {
+    own[path] = packages[path]!;
+    if (written.packages[path]) packages[path] = written.packages[path];
+    else delete packages[path];
+  }
+  return {
+    lockfile: { ...projected, packages, rifty: { ...projected.rifty!, packages: own } },
+    replacements,
+  };
 }
 
 /** One receipt writer for installs and current-catalog tier projection. */

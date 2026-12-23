@@ -57,12 +57,24 @@ const PUBLISHED: readonly Published[] = [
   // fsevents' shape: `os` alone, and an install script.
   { name: 'watcher', version: '1.0.0', optionalDependencies: { 'aix-only': '1.0.0' } },
   { name: 'aix-only', version: '1.0.0', os: ['aix'], scripts: { install: 'exit 1' } },
+  { name: 'aix-only', version: '1.1.0', os: ['aix'] },
+  { name: 'nester', version: '1.0.0', optionalDependencies: { 'aix-only': '^1.1.0' } },
+  { name: 'nester', version: '1.1.0', optionalDependencies: { 'aix-only': '^1.1.0' } },
   {
     name: 'maybe-peer',
     version: '1.0.0',
     peerDependencies: { scripted: '1.0.0' },
     peerDependenciesMeta: { scripted: { optional: true } },
   } as Published,
+  ...['1.0.0', '2.0.0'].flatMap((version): Published[] => [
+    { name: 'peered', version },
+    {
+      name: 'peered-dom',
+      version,
+      dependencies: { plain: version === '1.0.0' ? '1.0.0' : '1.1.0' },
+      peerDependencies: { peered: `^${version}` },
+    },
+  ]),
   { name: 'scripted', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
   { name: 'opt-scripted', version: '1.0.0', optionalDependencies: { scripted: '1.0.0' } },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
@@ -741,9 +753,9 @@ it("a project checked out with npm's own lock installs bcryptjs for its bcrypt a
   }
 });
 
-/** What a recipe adds to npm's lock; every other path and field is npm's. */
+/** The packages rifty installs beside or instead of npm's: only `rifty` in the lock names them. */
 const RECIPE_ENTRIES: Readonly<Record<string, readonly string[]>> = {
-  vite7: ['node_modules/esbuild', 'node_modules/esbuild-wasm', 'node_modules/@rollup/wasm-node'],
+  vite7: ['node_modules/@rollup/wasm-node', 'node_modules/esbuild', 'node_modules/esbuild-wasm'],
   vite8: [
     'node_modules/lightningcss',
     'node_modules/lightningcss-wasm',
@@ -755,25 +767,35 @@ const RECIPE_ENTRIES: Readonly<Record<string, readonly string[]>> = {
     'node_modules/lightningcss-wasm',
     'node_modules/lightningcss-wasm/node_modules/napi-wasm',
   ],
-  'sass-embedded': ['node_modules/sass-embedded'],
+  'sass-embedded': ['node_modules/sass', 'node_modules/sass-embedded'],
   alias: [],
   nodemon: [],
 };
 
 it.each(Object.keys(RECIPE_ENTRIES))(
-  "npm's lock of %s stays npm's through ci, install, install <name> and its removal",
+  "npm's lock of %s stays npm's through ci, install, install <name> and removals",
   async (name) => {
-    const recipe = RECIPE_ENTRIES[name] as readonly string[];
     const { lock, packageJson } = realLock(name);
     let node = { 'package.json': packageJson, 'package-lock.json': lock };
     let ours = node;
-    for (const line of ['npm ci', 'npm install', 'npm install plain', 'npm uninstall plain']) {
+    const [first] = Object.keys({
+      ...JSON.parse(packageJson).dependencies,
+      ...JSON.parse(packageJson).devDependencies,
+    });
+    for (const line of [
+      'ci',
+      'install',
+      'install plain',
+      'uninstall plain',
+      `uninstall ${first}`,
+    ]) {
       // The built-in npm has no `uninstall`: the project drops the dependency and installs.
-      const removes = line === 'npm uninstall plain';
+      const removes = line.startsWith('uninstall');
       // Real `npm ci` never writes the lock.
-      if (line !== 'npm ci') {
-        const theirs = await npm(node, `${line} --ignore-scripts --package-lock-only`);
+      if (line !== 'ci') {
+        const theirs = await npm(node, `npm ${line} --ignore-scripts --package-lock-only`);
         expect(theirs.ok, theirs.output).toBe(true);
+        if (line === 'install') expect(JSON.parse(theirs.lock as string)).toEqual(JSON.parse(lock));
         node = {
           'package.json': JSON.stringify(theirs.manifest),
           'package-lock.json': theirs.lock as string,
@@ -781,7 +803,7 @@ it.each(Object.keys(RECIPE_ENTRIES))(
       }
       const got = await rifty(
         removes ? { ...ours, 'package.json': node['package.json'] } : ours,
-        `${removes ? 'npm install' : line} --ignore-scripts`,
+        `npm ${removes ? 'install' : line} --ignore-scripts`,
         {},
         undefined,
         'coi',
@@ -792,22 +814,13 @@ it.each(Object.keys(RECIPE_ENTRIES))(
         'package.json': JSON.stringify(got.manifest),
         'package-lock.json': got.lock as string,
       };
-      const { packages: expected, ...npmFields } = JSON.parse(node['package-lock.json']);
-      const { packages: actual, rifty: _trace, ...riftyFields } = JSON.parse(got.lock as string);
-      expect(riftyFields).toEqual(npmFields);
-      for (const path of recipe) {
-        expect(actual).toHaveProperty([path]);
-        if (path in expected) {
-          // rifty's bytes under npm's record: only their address and hash go.
-          const { riftyShadowRecipe, ...entry } = actual[path];
-          const { resolved: _resolved, integrity: _integrity, ...record } = expected[path];
-          expect(riftyShadowRecipe).toContain('rifty.shadow-substitution.');
-          expect(entry).toEqual(record);
-          delete expected[path];
-        }
-        delete actual[path];
-      }
-      expect(actual, line).toEqual(expected);
+      const { rifty: own, ...npms } = JSON.parse(got.lock as string);
+      expect(npms, line).toEqual(JSON.parse(node['package-lock.json']));
+      expect(Object.keys(own?.packages ?? {}).sort(), line).toEqual(
+        line === `uninstall ${first}` ? [] : RECIPE_ENTRIES[name],
+      );
+      const real = await npm(ours, 'npm ci --ignore-scripts');
+      expect(real.ok, `${line}: ${real.output}`).toBe(true);
     }
   },
 );
@@ -846,15 +859,141 @@ it('npm install <name> moves dev and optional marks in the lock as npm does', as
   expect(JSON.parse(ours.lock as string)).toEqual(node);
 });
 
-it('npm ci that records a recipe leaves the root entry of the lock as it was', async () => {
+it('npm ci that records a recipe adds nothing to the lock but its `rifty`', async () => {
   const { lock, packageJson } = realLock('esbuild');
   const moved = packageJson.replace('"0.28.0"', '"^0.28.0"');
   expect(moved).not.toBe(packageJson);
   const files = { 'package.json': moved, 'package-lock.json': lock };
   const ours = await rifty(files, 'npm ci --ignore-scripts', {}, undefined, 'coi');
   expect(ours.ok, ours.output).toBe(true);
-  expect(ours.lock).toContain('riftyShadowRecipe');
-  expect(JSON.parse(ours.lock as string).packages['']).toEqual(JSON.parse(lock).packages['']);
+  const { rifty: own, ...npms } = JSON.parse(ours.lock as string);
+  expect(own.packages['node_modules/esbuild']).toHaveProperty('riftyShadowRecipe');
+  expect(npms).toEqual(JSON.parse(lock));
+});
+
+it("no-COI's fixed lightningcss 1.32.0 leaves npm's record of 1.33.0 in the lock", async () => {
+  const { lock, packageJson } = realLock('vite8');
+  const files = { 'package.json': packageJson, 'package-lock.json': lock };
+  for (const line of ['npm install --ignore-scripts', 'npm ci --ignore-scripts']) {
+    const ours = await rifty(files, line, {}, undefined, 'no-coi');
+    expect(ours.ok, ours.output).toBe(true);
+    const { rifty: own, ...npms } = JSON.parse(ours.lock as string);
+    expect(npms).toEqual(JSON.parse(lock));
+    expect(own.packages['node_modules/lightningcss'].version).toBe('1.32.0');
+    const again = await rifty(
+      { ...files, 'package-lock.json': ours.lock as string },
+      line,
+      {},
+      undefined,
+      'no-coi',
+    );
+    expect(again.ok, again.output).toBe(true);
+    expect(again.lock).toBe(ours.lock);
+  }
+});
+
+it('an upgraded package keeps the lock entry of its own copy of a skipped optional', async () => {
+  const optionalDependencies = { 'aix-only': '1.0.0' };
+  const before = manifest({ dependencies: { nester: '1.0.0' }, optionalDependencies });
+  const { lock } = await npm({ 'package.json': before }, 'npm install --ignore-scripts');
+  expect(lock).toContain('node_modules/nester/node_modules/aix-only');
+  const files = {
+    'package.json': manifest({ dependencies: { nester: '1.1.0' }, optionalDependencies }),
+    'package-lock.json': lock as string,
+  };
+  const node = await npm(files, 'npm install --ignore-scripts');
+  const ours = await rifty(files, 'npm install --ignore-scripts');
+  expect(ours.ok, ours.output).toBe(true);
+  expect(JSON.parse(ours.lock as string)).toEqual(JSON.parse(node.lock as string));
+});
+
+it("npm install with Eddy configured keeps npm's lock of a bcrypt project", async () => {
+  const eddy = createEddyServer({ registryBaseUrl: origin, fetch });
+  await eddy.listen(0);
+  try {
+    const address = eddy.address();
+    if (!address || typeof address === 'string') throw new Error('no Eddy address');
+    const url = `http://127.0.0.1:${address.port}`;
+    const before = { 'package.json': manifest({ dependencies: { bcrypt: '^6.0.0' } }) };
+    const { lock } = await npm(before, 'npm install --ignore-scripts');
+    const same = { ...before, 'package-lock.json': lock as string };
+    const ours = await rifty(same, 'npm install', {}, url);
+    expect(ours.ok, ours.output).toBe(true);
+    expect(ours.lock).toBe(lock);
+    // A package.json that moved on resolves through Eddy; npm's record of bcrypt still holds.
+    const moved = {
+      ...same,
+      'package.json': manifest({ dependencies: { bcrypt: '^6.0.0', plain: '1.1.0' } }),
+    };
+    const node = await npm(moved, 'npm install --ignore-scripts');
+    const again = await rifty(moved, 'npm install', {}, url);
+    expect(again.ok, again.output).toBe(true);
+    expect(Object.keys(JSON.parse(again.lock as string).packages)).toEqual(
+      Object.keys(JSON.parse(node.lock as string).packages),
+    );
+  } finally {
+    await eddy.close();
+  }
+});
+
+it('npm ci after a recipe package left package.json keeps a lock the next install reads', async () => {
+  // A lock rifty wrote from scratch names the recipe in `packages` too.
+  const before = { 'package.json': manifest({ dependencies: { esbuild: '0.28.0' } }) };
+  const { lock } = await rifty(before, 'npm install --ignore-scripts', {}, undefined, 'coi');
+  expect(lock).toContain('riftyShadowRecipe');
+  const files = { 'package.json': manifest({}), 'package-lock.json': lock as string };
+  const ci = await rifty(files, 'npm ci', {}, undefined, 'coi');
+  expect(ci.ok, ci.output).toBe(true);
+  expect(ci.installed).toEqual([]);
+  expect(ci.lock).toBe(lock);
+  const again = await rifty(files, 'npm install', {}, undefined, 'coi');
+  expect(again.ok, again.output).toBe(true);
+  expect(JSON.parse(again.lock as string).packages).toEqual({ '': { version: '1.0.0' } });
+});
+
+it.each(['coi', 'no-coi'] as const)(
+  'a lock with a recipe inside `packages` (rifty before `rifty.packages`) installs as it is: %s',
+  async (tier) => {
+    const go = (files: Files, line: string) => rifty(files, line, {}, undefined, tier);
+    const dependencies = { esbuild: '0.28.0' };
+    const before = { 'package.json': manifest({ dependencies }) };
+    const lock = (await go(before, 'npm install --ignore-scripts')).lock as string;
+    expect(JSON.parse(lock).packages).toHaveProperty(['node_modules/esbuild-wasm']);
+    expect(JSON.parse(lock).rifty).not.toHaveProperty('packages');
+    const old = { ...before, 'package-lock.json': lock };
+    for (const line of ['npm install --ignore-scripts', 'npm ci --ignore-scripts']) {
+      const same = await go(old, line);
+      expect(same.ok, same.output).toBe(true);
+      expect(same.lock).toBe(lock);
+    }
+    const added = await go(old, 'npm install --ignore-scripts plain');
+    expect(added.ok, added.output).toBe(true);
+    const next = JSON.parse(added.lock as string);
+    expect(Object.keys(next.packages)).toEqual(['', 'node_modules/esbuild', 'node_modules/plain']);
+    expect(Object.keys(next.rifty.packages)).toEqual(['node_modules/esbuild-wasm']);
+    const project = {
+      'package.json': JSON.stringify(added.manifest),
+      'package-lock.json': added.lock as string,
+    };
+    const ci = await go(project, 'npm ci --ignore-scripts');
+    expect(ci.ok, ci.output).toBe(true);
+    expect(ci.installed).toContain('node_modules/esbuild-wasm');
+    expect(ci.lock).toBe(added.lock);
+  },
+);
+
+it("react and react-dom raised together replace the lock's old pair, as npm does", async () => {
+  // react-dom's shape: an exact-major peer beside an ordinary dependency.
+  const pair = (version: string) =>
+    manifest({ dependencies: { peered: version, 'peered-dom': version } });
+  const { lock } = await npm({ 'package.json': pair('^1.0.0') }, 'npm install');
+  const files = { 'package.json': pair('^2.0.0'), 'package-lock.json': lock as string };
+  const node = await npm(files, 'npm install');
+  const ours = await rifty(files, 'npm install');
+  expect(ours.ok, ours.output).toBe(true);
+  const theirs = JSON.parse(node.lock as string);
+  expect(theirs.packages['node_modules/peered'].version).toBe('2.0.0');
+  expect(JSON.parse(ours.lock as string)).toEqual(theirs);
 });
 
 it('a new override drops from the lock what only the replaced package needed', async () => {

@@ -303,3 +303,28 @@ it('selects a policy for an empty snapshot without inventing a lock', async () =
     new TextDecoder().decode(target.fsSync.readFileBytesSync('/target/package-lock.json')),
   ).toBe('');
 });
+
+it("a snapshot over npm's lock keeps npm's `packages` in either tier", async () => {
+  const snapshot = legacySnapshot();
+  const { packages, rifty, ...lock } = JSON.parse(snapshot.lockfile);
+  const own = Object.fromEntries(
+    ['node_modules/esbuild', 'node_modules/esbuild-wasm'].map((path) => [path, packages[path]]),
+  );
+  const { 'node_modules/esbuild-wasm': _twin, ...npms } = packages;
+  npms['node_modules/esbuild'] = {
+    version: own['node_modules/esbuild'].version,
+    resolved: 'https://registry.npmjs.org/esbuild/-/esbuild-0.28.0.tgz',
+    integrity: 'sha512-npm',
+    hasInstallScript: true,
+  };
+  const written = { ...lock, packages: npms, rifty: { ...rifty, packages: own } };
+  const recorded = { ...snapshot, lockfile: JSON.stringify(written) };
+  expect((await apply(recorded, 'no-coi')).lock).toEqual(written);
+  const { lock: projected } = await apply(recorded, 'coi');
+  expect(projected.packages).toEqual(npms);
+  const ofPlain = (await apply(snapshot, 'coi')).lock;
+  expect(projected.rifty).toEqual({
+    ...ofPlain.rifty,
+    packages: Object.fromEntries(Object.keys(own).map((path) => [path, ofPlain.packages[path]])),
+  });
+}, 30_000);

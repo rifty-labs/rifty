@@ -1,6 +1,8 @@
 import { lockfilePathBareName, pinnedEntryForParent } from './installer-lockfile-reader.ts';
+import { withRecipePackages } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, RootLockfileDependencyMaps } from './linker.ts';
 import type { VersionManifest } from './registry.ts';
+import { matchesRange } from './semver.ts';
 
 export interface LockfilePathTranslation {
   readonly recordedPrefix: string;
@@ -91,10 +93,11 @@ export function assertLockfileReplayCoverage(
 }
 
 /**
- * The lock after an install over `source`: an entry of `source` stays as it is unless this install
- * resolved the package anew or removed its last parent. `installed` is the lock of what is in
+ * The lock after an install over `source`, as written: `packages` is npm's record, which changes
+ * only where this install resolved a package anew or removed its last parent; what a recipe
+ * installs beside or instead of it goes to `rifty.packages`. `installed` is the lock of what is in
  * `node_modules`; at `coveredPaths` that is a substitute for the package `source` pins. `npm ci`
- * (`frozen`) only adds what a recipe needs.
+ * (`frozen`) only adds a recipe `source` does not name.
  */
 export function updateSourceLockfile(
   source: Lockfile,
@@ -103,36 +106,66 @@ export function updateSourceLockfile(
   frozen: boolean,
   manifestOf: (name: string, version: string) => VersionManifest | undefined,
 ): Lockfile {
+  const recorded = withRecipePackages(source).packages;
+  const isRecorded = ([path, entry]: [string, LockfileEntry]) =>
+    recorded[path]?.riftyShadowRecipe === entry.riftyShadowRecipe && path in recorded;
+  if (frozen && Object.entries(installed.packages).every(isRecorded)) return source;
+
   const packages = { ...source.packages };
+  const own: Lockfile['packages'] = {};
   // npm records no version for a project that has none.
   const version = source.version && installed.version;
   const root = { ...NO_EDGES, ...installed.packages[''], version };
-  let changed = version !== source.version || !lockfileRootMatchesRequest(source, root);
+  const rootChanged =
+    version !== source.version || !lockfileRootMatchesRequest(source, installed.packages['']!);
+  if (!frozen && rootChanged) packages[''] = { ...source.packages[''], ...root };
   for (const [path, entry] of Object.entries(installed.packages)) {
     const before = source.packages[path];
-    if (path === '' || coveredPaths.has(path)) continue;
-    if (entry.inBundle) {
-      packages[path] = entry; // A recipe's trace reads this exact form.
-    } else if (before?.version === entry.version && entry.riftyShadowRecipe !== undefined) {
-      // The bytes at this path are rifty's: npm's `resolved`/`integrity` would forge them.
-      packages[path] = { ...before, resolved: undefined, integrity: undefined, ...entry };
-    } else if (!before || !samePackage(before, entry)) {
-      for (const nested of Object.keys(packages))
-        if (
-          nested.startsWith(`${path}/node_modules/`) &&
-          !Object.hasOwn(installed.packages, nested)
-        )
-          delete packages[nested];
-      const name = entry.name ?? lockfilePathBareName(path);
-      packages[path] = withNpmFacts(entry, manifestOf(name, entry.version));
-      changed = true;
+    const covered = coveredPaths.has(path);
+    // A plain redirect (bcrypt) is planned anew each time; a recipe's trace needs its entry.
+    if (path === '' || (covered && !entry.riftyShadowRecipe)) continue;
+    if (before && (covered || samePackage(before, entry))) {
+      // A recipe installs the package without the optional ones npm records.
+      if (
+        before.riftyShadowRecipe !== entry.riftyShadowRecipe ||
+        !sameStringRecord(before.optionalDependencies, entry.optionalDependencies)
+      )
+        own[path] = entry;
+      continue;
+    }
+    packages[path] = withNpmFacts(
+      entry,
+      manifestOf(entry.name ?? lockfilePathBareName(path), entry.version),
+    );
+    for (const [name, range] of Object.entries({
+      ...entry.optionalDependencies,
+      ...entry.dependencies,
+    })) {
+      // The old copy stays only as a skipped optional's record.
+      const nested = `${path}/node_modules/${name}`;
+      const pin = installed.packages[nested] ? undefined : packages[nested]?.version;
+      if (pin && (entry.dependencies?.[name] !== undefined || !matchesRange(pin, range)))
+        delete packages[nested];
     }
   }
-  const lockfile = { ...source, packages, rifty: installed.rifty };
-  if (frozen || !changed) return asWritten(lockfile);
-
-  packages[''] = { ...source.packages[''], ...root };
+  const lockfile = { ...source, packages };
   const reachable = reachableLockfilePaths(lockfile);
+  const changed = Object.keys(packages).some(
+    (path) => reachable.has(path) && packages[path] !== source.packages[path],
+  );
+  for (const [path, entry] of Object.entries(installed.packages)) {
+    if (!(path in packages) || reachable.has(path)) continue;
+    // A lock an earlier rifty wrote has it here until the lock changes.
+    if (path in source.packages && !changed) continue;
+    own[path] = entry;
+    delete packages[path];
+  }
+  // Without a trace when a companion is all rifty added.
+  const rifty = (
+    Object.keys(own).length > 0 ? { ...installed.rifty, packages: own } : installed.rifty
+  ) as Lockfile['rifty'];
+  if (!changed) return asWritten({ ...source, packages, rifty });
+
   const without = (...kinds: EdgeKind[]) => reachableLockfilePaths(lockfile, kinds);
   const [notDev, notOptional, notPeer] = [without('dev'), without('optional'), without('peer')];
   const production = without('dev', 'optional');
@@ -151,19 +184,21 @@ export function updateSourceLockfile(
       peer: !notPeer.has(path) || undefined,
     };
   }
-  return asWritten({ ...lockfile, version });
+  return asWritten({ ...lockfile, version, rifty });
 }
 
 /** A field set to `undefined` above is an absent one. */
 const asWritten = (lockfile: Lockfile): Lockfile => JSON.parse(JSON.stringify(lockfile));
 
-/** `resolved` included: a recipe's trace names the address its substitute came from. */
-function samePackage(left: LockfileEntry, right: LockfileEntry): boolean {
+/** `resolved` included: a recipe's trace names the address its substitute came from. The files of
+ * a recipe's own entry have none. */
+function samePackage(before: LockfileEntry, entry: LockfileEntry): boolean {
+  if (before.version !== entry.version || entry.riftyShadowRecipe)
+    return before.version === entry.version;
   return (
-    left.name === right.name &&
-    left.version === right.version &&
-    left.resolved === right.resolved &&
-    (!left.integrity || !right.integrity || left.integrity === right.integrity)
+    before.name === entry.name &&
+    before.resolved === entry.resolved &&
+    (!before.integrity || !entry.integrity || before.integrity === entry.integrity)
   );
 }
 
