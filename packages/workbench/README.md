@@ -296,7 +296,8 @@ Other limits:
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.
 Omit registryUrl and Eddy configuration. Fresh projects require a compatible
 snapshot; a needed missing/corrupt snapshot rejects with its reason before
-startup. Valid saved projects still ignore unused new snapshots. Explicit
+startup (a core `openWorkbench` project opens without its packages instead, ADR-0635).
+Valid saved projects still ignore unused new snapshots. Explicit
 `npm install` can replay available lock/cache bytes; required missing bytes fail
 without registry/Eddy requests. Local scripts and installed bins remain usable.
 Snapshot replay cache carries substitution acquisitions; full npm installs may
@@ -455,6 +456,25 @@ installed project with a lockfile throws. In original npm mode, open refuses
 a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. Without
 that marker, open only creates a missing lock or reuses byte-identical input.
 It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
+
+## Projects whose packages are not restored
+
+`openProject` resolves when the project's files are readable. If its packages cannot
+be restored, the files, `package.json`, `package-lock.json` and any old `node_modules`
+stay as saved, and `workbench.health` says why:
+
+```js
+const issue = workbench.health.snapshot().issues.find(({ scope }) => scope === 'packages');
+if (issue) showNotice(issue.summary);
+```
+
+Causes: a lock written by a rifty with another substitution catalog (usual after an
+upgrade), a broken lock or manifest, an unreachable registry, a range no version
+satisfies, storage that refuses the write. The summary names the way out, for a lock
+from another catalog `rm package-lock.json && npm install` in a project terminal;
+installed versions may change, so the Workbench never does it by itself. The issue
+clears when an `npm install` completes. Until the project is reopened, `project.run()`
+runs `npm install` before the dev server, in the run terminal (ADR-0635).
 
 ## Opening progress
 

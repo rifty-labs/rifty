@@ -373,7 +373,10 @@ export interface PackageAcquisitionAuthority {
   /** Hold trusted package-tree ancestry across readiness capture and physical child spawn. */
   reserveChildAdmission(root: string): Promise<PackageFifoReservation<PackageTreeAdmission>>;
   dispatch(command: EnsurePackagesCommand): Promise<AcquisitionProvenance>;
-  dispatch(command: ActivateAndEnsurePackagesCommand): Promise<AcquisitionProvenance>;
+  /** An unrestorable tree is an `install` plan carrying its `failure`, never a rejection (ADR-0635). */
+  dispatch(
+    command: ActivateAndEnsurePackagesCommand,
+  ): Promise<AcquisitionProvenance | ProjectAcquisitionPlan>;
   dispatch(command: PrepareFirstMaterializationPackagesCommand): Promise<ProjectAcquisitionPlan>;
   dispatch(command: TerminalInstallCommand): Promise<AcquisitionProvenance | undefined>;
   dispatch(command: PackageJsonEditCommand): Promise<void>;

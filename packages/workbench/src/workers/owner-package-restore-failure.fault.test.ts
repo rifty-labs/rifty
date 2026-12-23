@@ -1,0 +1,244 @@
+/** ADR-0635: whatever keeps an open from restoring packages, the project opens and is not touched. */
+import { readFileSync } from 'node:fs';
+import { type InstallOptions, install } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
+import type { PersistFailureReport } from '@riftydev/vfs';
+import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installStampPath } from '../glue/install-stamp.ts';
+import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { packageRestoreFailure } from '../workbench/project-materialization.ts';
+import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
+import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
+import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
+
+const ROOT = '/projects/saved';
+const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const encode = (text: string) => new TextEncoder().encode(text);
+const manifest = (dependencies: Record<string, string>) =>
+  `${JSON.stringify({ name: 'saved', version: '1.0.0', dependencies }, null, 2)}\n`;
+const KLEUR = manifest({ kleur: '4.1.5' });
+const savedBy = (version: string) =>
+  readFileSync(
+    new URL(
+      `../../../../tests/e2e/fixtures/saved-by-0.12.0/vite-${version}/package-lock.json`,
+      import.meta.url,
+    ),
+    'utf8',
+  );
+
+afterEach(resetSyncMirror);
+
+/** A project saved with kleur installed, real installer and packages; `flush` and network can fail. */
+async function savedProject() {
+  const pair = createMemoryFs();
+  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
+    ownerEpoch: 'owner-package-restore-failure',
+    initialRoots: ['/'],
+  });
+  setSyncMirror(authority, { async: pair.vfs });
+  const faults: { offline: boolean; flush: PersistFailureReport | undefined } = {
+    offline: false,
+    flush: undefined,
+  };
+  const onPackagesRestored = vi.fn();
+  const state = createOwnerPackageState({
+    vfs: new SyncMirrorVfs(),
+    fsSync: authority,
+    installStampClaims,
+    flush: async () => faults.flush ?? { failures: [], total: 0 },
+    nodeWorkerRuntimeEnv: {},
+    log: () => {},
+    registry: vendoredRegistry(undefined, () => faults.offline),
+    install: (options) => install(options as InstallOptions),
+    onPackagesRestored,
+    resolverUrl: () => undefined,
+    resolverBundleBaseUrl: () => undefined,
+    resolverPin: () => undefined,
+  });
+  const write = (path: string, text: string) =>
+    authority.writeFileSync(`${ROOT}${path}`, encode(text));
+  const open = (packageJson = KLEUR) => {
+    const config: OwnerPackageConfig = {
+      cfg: {
+        runtime: 'vite',
+        root: ROOT,
+        port: 5173,
+        entryPath: `${ROOT}/src/main.js`,
+        packageName: 'saved',
+        packageVersion: '1.0.0',
+        installDeps: {},
+        packageJson,
+        seedFiles: {},
+      },
+      templateId: 'workbench-vite',
+      slug: 'saved',
+      fromScratch: true,
+    };
+    return state.activateAndEnsure(config);
+  };
+  const tree = () => {
+    const files: Record<string, string> = {};
+    const walk = (dir: string) => {
+      for (const { name, isDirectory } of authority.readdirSync(dir)) {
+        const path = `${dir}/${name}`;
+        if (path === installStampPath(ROOT)) continue;
+        if (isDirectory) walk(path);
+        else files[path.slice(ROOT.length)] = decode(authority.readFileBytesSync(path));
+      }
+    };
+    walk(ROOT);
+    return files;
+  };
+  const shell = new Shell({ cwd: ROOT });
+  shell.registerCommand(
+    'npm',
+    state.createNpmCommand(async () => 0),
+  );
+  const claimsInstall = () => authority.existsSync(installStampPath(ROOT));
+  authority.mkdirSync(`${ROOT}/src`, { recursive: true });
+  write('/package.json', KLEUR);
+  write('/src/main.js', 'user source\n');
+  expect(await open()).toMatchObject({ outcome: 'installed' });
+  await state.quiesce();
+  expect(claimsInstall()).toBe(true);
+  return { authority, claimsInstall, faults, onPackagesRestored, open, shell, state, tree, write };
+}
+
+type Saved = Awaited<ReturnType<typeof savedProject>>;
+
+const FAILURES: readonly {
+  readonly name: string;
+  readonly damage: (project: Saved) => void;
+  /** The config the owner derives from the disk; an unreadable manifest leaves the definition's. */
+  readonly packageJson?: string;
+  readonly says: RegExp;
+  readonly fix: (project: Saved) => void;
+}[] = [
+  ...['8.0.16', '7.3.6'].map((version) => ({
+    name: `a lock 0.12.0 wrote for Vite ${version}`,
+    damage: ({ write }: Saved) => {
+      write('/package.json', manifest({ vite: version }));
+      write('/package-lock.json', savedBy(version));
+    },
+    packageJson: manifest({ vite: version }),
+    says: /^EBROKENLOCK: .*no longer replays.*Delete package-lock\.json and run install again.*versions may change\.$/,
+    fix: ({ authority, write }: Saved) => {
+      authority.rmSync(`${ROOT}/package-lock.json`, { force: true });
+      write('/package.json', KLEUR);
+    },
+  })),
+  {
+    name: 'a lock that is not JSON',
+    damage: ({ write }) => write('/package-lock.json', '<<<<<<< HEAD\n'),
+    says: /^package-lock\.json is not valid JSON and was left as it is\..*versions may change\.$/,
+    fix: () => {},
+  },
+  {
+    name: 'a lock of an unsupported version',
+    damage: ({ write }) => write('/package-lock.json', '{"lockfileVersion":1}\n'),
+    says: /npm-client\.lockfile\.v1\. Run npm install in the terminal once that is fixed\.$/,
+    fix: ({ authority }) => authority.rmSync(`${ROOT}/package-lock.json`, { force: true }),
+  },
+  {
+    name: 'an unreachable registry',
+    damage: ({ faults, write }) => {
+      write('/package.json', manifest({ kleur: '4.1.5', ms: '2.0.0' }));
+      faults.offline = true;
+    },
+    packageJson: manifest({ kleur: '4.1.5', ms: '2.0.0' }),
+    says: /^Failed to fetch packument ms: 503\. Run npm install in the terminal once that is fixed\.$/,
+    fix: ({ faults }) => {
+      faults.offline = false;
+    },
+  },
+  {
+    name: 'a range no version satisfies',
+    damage: ({ write }) => write('/package.json', manifest({ kleur: '^99.0.0' })),
+    packageJson: manifest({ kleur: '^99.0.0' }),
+    says: /No matching version for kleur@\^99\.0\.0/,
+    fix: ({ write }) => write('/package.json', KLEUR),
+  },
+  {
+    name: 'a package.json that is not JSON',
+    damage: ({ write }) => write('/package.json', '{ "name": '),
+    says: /package\.json at \/package\.json is not valid JSON/,
+    fix: ({ write }) => write('/package.json', KLEUR),
+  },
+  {
+    name: 'a deleted package.json',
+    damage: ({ authority }) => authority.rmSync(`${ROOT}/package.json`, { force: true }),
+    says: /^package\.json is missing\./,
+    fix: ({ write }) => write('/package.json', KLEUR),
+  },
+];
+
+describe('a saved project whose packages cannot be restored', () => {
+  it.each(FAILURES)(
+    '$name: opens untouched, unclaimed, and npm install repairs it',
+    async (row) => {
+      const project = await savedProject();
+      row.damage(project);
+      project.write('/node_modules/kleur/stale.js', 'of the old tree\n');
+      const before = project.tree();
+
+      const acquired = await project.open(row.packageJson);
+      await project.state.quiesce();
+
+      expect(packageRestoreFailure(acquired)).toMatch(row.says);
+      expect(packageRestoreFailure(acquired)).not.toContain(ROOT);
+      expect(project.tree()).toEqual(before);
+      expect(project.claimsInstall()).toBe(false);
+      expect(project.onPackagesRestored).not.toHaveBeenCalled();
+
+      row.fix(project);
+      expect((await project.shell.run('npm install')).exitCode).toBe(0);
+      await project.state.quiesce();
+
+      const repaired = project.tree();
+      expect(repaired['/src/main.js']).toBe('user source\n');
+      expect(repaired['/node_modules/kleur/package.json']).toBeDefined();
+      expect(repaired['/node_modules/kleur/stale.js']).toBeUndefined();
+      expect(project.claimsInstall()).toBe(true);
+      expect(project.onPackagesRestored).toHaveBeenCalledTimes(1);
+      expect(packageRestoreFailure(await project.open(repaired['/package.json']))).toBeUndefined();
+    },
+  );
+
+  it('a failed npm install in the terminal keeps the old tree too', async () => {
+    const project = await savedProject();
+    const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
+    project.write('/package.json', wanted);
+    project.faults.offline = true;
+    await project.open(wanted);
+    const before = project.tree();
+
+    expect((await project.shell.run('npm install')).exitCode).not.toBe(0);
+    await project.state.quiesce();
+
+    expect(project.tree()).toEqual(before);
+    expect(project.claimsInstall()).toBe(false);
+    expect(project.onPackagesRestored).not.toHaveBeenCalled();
+  });
+
+  it('storage that cannot take the claim: opens, says so, writes nothing', async () => {
+    const project = await savedProject();
+    const wanted = manifest({ kleur: '4.1.5', ms: '2.0.0' });
+    project.write('/package.json', wanted);
+    project.faults.flush = {
+      failures: [
+        { path: installStampPath(ROOT), op: 'write', message: 'QuotaExceededError: no space' },
+      ],
+      total: 1,
+    };
+    const before = project.tree();
+
+    const acquired = await project.open(wanted);
+
+    expect(packageRestoreFailure(acquired)).toMatch(
+      /^Storage did not take the install record: .*not durable\. Run npm install/,
+    );
+    expect(project.tree()).toEqual(before);
+    expect(project.onPackagesRestored).not.toHaveBeenCalled();
+  });
+});

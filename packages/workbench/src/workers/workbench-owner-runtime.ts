@@ -76,6 +76,7 @@ import {
 } from './workbench-owner-controller.ts';
 import { installWorkbenchOwnerStorageAuthority } from './workbench-owner-storage.ts';
 import {
+  currentWorkbenchPackageConfig,
   workbenchFirstMaterializationPackageConfig,
   workbenchPackageConfig,
 } from './workbench-package-config.ts';
@@ -350,6 +351,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     async () => assertCleanDurability(await authority.flush()),
   );
   let projectOpenOperation: string | undefined;
+  let packagesRestored = (): void => {};
   const packageState = createOwnerPackageState({
     captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
@@ -365,6 +367,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ...(config.playgroundUrlContext === undefined
       ? {}
       : { finalizeFirstInstall: playgroundInitialInstallFinalizer(amendGeneratedBaseline) }),
+    onPackagesRestored: () => packagesRestored(),
     nodeWorkerRuntimeEnv,
     log: (line) => globalThis.process.stdout.write(line),
     ...(acquisition.mode === 'snapshot-only'
@@ -390,9 +393,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       owner: projectStore,
       acquisition: {
         ensure: async (request) => {
-          const project = workbenchPackageConfig(request.definition, request.projectRoot, {
-            packageJsonBytes: authority.readFileBytesSync(`${request.projectRoot}/package.json`),
-          });
+          const project = currentWorkbenchPackageConfig(
+            request.definition,
+            request.projectRoot,
+            authority,
+          );
           // Original npm installs in the terminal at run time, as in the companion.
           return npmImageUrl
             ? packageState.activateAndEnsure({
@@ -538,6 +543,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         throw new Error('Workbench owner already has an active project runtime');
       }
       activeProjectRoot = projectRoot;
+      packagesRestored = () => input.emit({ type: 'packages-restored' });
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
       try {
@@ -563,13 +569,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             createWorkbenchProjectRuntime({
               projectRoot,
               publicRoot,
-              packageConfig: workbenchPackageConfig(input.definition, projectRoot, {
-                packageJsonBytes:
-                  (input.materialized.acquisition as { kind?: string } | undefined)?.kind ===
-                  'saved'
-                    ? (input.definition.files['/package.json'] as Uint8Array)
-                    : authority.readFileBytesSync(`${projectRoot}/package.json`),
-              }),
+              packageConfig:
+                (input.materialized.acquisition as { kind?: string } | undefined)?.kind === 'saved'
+                  ? workbenchPackageConfig(input.definition, projectRoot, {
+                      packageJsonBytes: input.definition.files['/package.json'] as Uint8Array,
+                    })
+                  : currentWorkbenchPackageConfig(input.definition, projectRoot, authority),
               authority,
               npm,
               packageState,

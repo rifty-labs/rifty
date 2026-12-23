@@ -1,0 +1,1 @@
+- `InstallOptions.beforeLink`: called once when every package is resolved, fetched and checked, right before the first tree write. A host that replaces `node_modules` clears it there, so an install that cannot complete keeps the old tree (ADR-0635).

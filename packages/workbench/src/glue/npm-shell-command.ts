@@ -87,6 +87,8 @@ export interface NpmShellCommandDeps {
       readonly priorSlug?: string;
     },
   ) => Promise<void>;
+  /** The installer's `beforeLink`: replaces a stale tree once nothing but writes is left. */
+  readonly beforeLink?: () => void;
   /** Prune a prior tree for an exact empty manifest, inside the acquisition FIFO.
    * The real installer then materializes the canonical empty lock/tree shape. */
   readonly prepareEmptyInstall?: (ctx: CommandContext) => Promise<void>;
@@ -704,6 +706,7 @@ export async function executeNpmInstallOperation(
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
+      ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
       ...(deps.resolverUrl ? { resolverUrl: deps.resolverUrl } : {}),
       ...(prefer ? { prefer } : {}),
       ...(resolverClosureHash ? { resolverClosureHash } : {}),

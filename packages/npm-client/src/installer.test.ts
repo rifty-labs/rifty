@@ -534,6 +534,31 @@ describe('install — package ingress preflight (ADR-0261)', () => {
     expect(await vfs.exists('/proj/node_modules')).toBe(false);
   });
 
+  it('beforeLink: once, after every fetch and check; never for an install that cannot complete', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    const good = await makeEntry('good', '1.0.0', {}, {}, { 'ok.js': 'ok' });
+    const registry = new FakeRegistry(new Map([['good', new Map([['1.0.0', good]])]]));
+    const seen: string[] = [];
+    const options = { vfs, cwd: '/proj', registry, beforeLink: () => seen.push('link') };
+
+    await expect(
+      install('root', '1.0.0', { good: '1.0.0', gone: '1.0.0' }, options),
+    ).rejects.toThrow();
+    expect(seen).toEqual([]);
+
+    await install(
+      'root',
+      '1.0.0',
+      { good: '1.0.0' },
+      {
+        ...options,
+        assertPortablePaths: () => seen.push('preflight'),
+      },
+    );
+    expect(seen).toEqual(['preflight', 'link']);
+  });
+
   it('contains and preflights package targets when the install root is /', async () => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set(

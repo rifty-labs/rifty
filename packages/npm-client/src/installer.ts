@@ -127,6 +127,12 @@ export interface InstallOptions {
    */
   assertPortablePaths?: (paths: readonly string[]) => void;
   /**
+   * Called once when every package is resolved, fetched and checked, right before the first
+   * write to the tree: a host that replaces `node_modules` clears it here, so an install that
+   * cannot complete leaves the old tree (ADR-0635).
+   */
+  beforeLink?: () => void;
+  /**
    * Opt-in eddy fast path (ADR-0182). When set, and no covering lockfile
    * already gives the zero-network fast path, the client POSTs the dep-set to
    * this resolver, verifies the returned `EddyBundleV1` (bytes vs the bundle's
@@ -497,6 +503,7 @@ export async function install(
     );
   }
   throwIfAborted(opts.signal);
+  opts.beforeLink?.();
   try {
     const checkpoint = () => throwIfAborted(opts.signal);
     await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);

@@ -39,6 +39,7 @@ import {
   type ProjectAcquisitionPlan,
   type ProjectSnapshotAdmission,
   normalizeProjectSnapshotApplication,
+  packageRestoreFailure,
 } from '../workbench/project-materialization.ts';
 import { guestPrivateRoot } from './guest-layout.ts';
 import { assertFreshSandbox } from './install-claim-guard.ts';
@@ -113,6 +114,32 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
   }
 }
 
+/** A manifest that does not parse, or is gone, is the user's: an open never writes over it. */
+function isReadableJson(authority: OwnerVfsAuthority, path: string): boolean {
+  try {
+    JSON.parse(new TextDecoder().decode(authority.readFileBytesSync(path)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** npm reads both of these as "nothing to go by" and carries on; an open does not decide that. */
+function assertRestorableInputs(authority: OwnerVfsAuthority, root: string): void {
+  if (!authority.existsSync(`${root}/package.json`)) throw new Error('package.json is missing');
+  try {
+    packageLockValue(authority, root);
+  } catch (cause) {
+    throw Object.assign(
+      new Error(
+        'package-lock.json is not valid JSON and was left as it is. Repair it to keep its versions, or run npm install in the terminal: that re-resolves and replaces it, and installed versions may change.',
+        { cause },
+      ),
+      { code: 'EBROKENLOCK' },
+    );
+  }
+}
+
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
   const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
@@ -129,6 +156,10 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config.templateNodeModulesFiles ?? config.cfg.seedFiles;
   let configured = options.initial;
   let activeProject = options.initial ? packageProject(options.initial) : null;
+  /** Projects that opened without their packages; an install that completes takes them out. */
+  const unrestored = new Set<string>();
+  /** Trees the next install replaces, not merges into: cleared at `beforeLink`, kept if it fails. */
+  const staleTrees = new Set<string>();
   const firstMaterializationPhases = new Map<string, 'preparing' | 'deferred' | 'consuming'>();
   if (options.initial) {
     configs.set(configKey(options.initial.cfg.root, options.initial.slug), options.initial);
@@ -297,12 +328,19 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           );
           return;
         }
+        const keepTree = command.fallback === 'install';
         prepareProjectInstallTree(options.fsSync, command.project.root, {
-          packageJsonText: command.packageJsonText,
+          keepTree,
+          ...(isReadableJson(options.fsSync, `${command.project.root}/package.json`)
+            ? { packageJsonText: command.packageJsonText }
+            : {}),
           currentSlug: command.project.slug,
           ...(execution.claim.priorSlug ? { priorSlug: execution.claim.priorSlug } : {}),
           priorTrustedTree: false,
         });
+        if (!keepTree) return;
+        staleTrees.add(command.project.root);
+        assertRestorableInputs(options.fsSync, command.project.root);
       },
       planSnapshotRestore: async ({ project, snapshot }) => {
         const payload = snapshot.payload as DepSnapshot | undefined;
@@ -352,10 +390,15 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           request.type === 'terminal-install' ? request.argv : [],
         );
         if (parsed.status === 'rejected') throw new Error(parsed.message.trimEnd());
-        const config = configs.get(configKey(request.project.root, request.project.slug));
+        const { root } = request.project;
+        const config = configs.get(configKey(root, request.project.slug));
         const operationBase: NpmShellCommandDeps = {
           ...baseNpmDeps,
           prepareEmptyInstall: async (ctx) => clearProjectTree(options.fsSync, ctx.cwd),
+          beforeLink: () => {
+            if (staleTrees.delete(root))
+              options.fsSync.rmSync(`${root}/node_modules`, { recursive: true, force: true });
+          },
           packageAcquisitionAuthority: packages,
         };
         const operationDeps: NpmShellCommandDeps = config
@@ -370,7 +413,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
                   (info.priorSessionSlug !== undefined &&
                     info.priorSessionSlug !== request.project.slug) ||
                   (info.priorSlug !== undefined && info.priorSlug !== request.project.slug);
+                staleTrees.add(root);
                 prepareProjectInstallTree(options.fsSync, request.project.root, {
+                  keepTree: true,
                   ...(manifestIsForeign ? { packageJsonText: config.cfg.packageJson } : {}),
                   currentSlug: request.project.slug,
                   ...(info.priorSlug ? { priorSlug: info.priorSlug } : {}),
@@ -477,6 +522,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
             if (request.type === 'terminal-install') request.onInitialInstall?.(finalized);
             firstMaterializationPhases.delete(firstMaterializationKey);
           }
+          if (unrestored.delete(root)) options.onPackagesRestored?.();
           if ('status' in installed) return installed;
           return {
             ...installed,
@@ -581,20 +627,29 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: FirstMaterializationOwnerPackageConfig,
     snapshotAdmission?: ProjectSnapshotAdmission,
   ): Promise<ProjectAcquisitionPlan>;
-  function activateAndEnsure(config: OwnerPackageConfig): Promise<AcquisitionProvenance>;
+  function activateAndEnsure(
+    config: OwnerPackageConfig,
+  ): Promise<AcquisitionProvenance | ProjectAcquisitionPlan>;
   function activateAndEnsure(
     config: OwnerPackageConfig,
     snapshotAdmission?: ProjectSnapshotAdmission,
   ): Promise<ProjectAcquisitionPlan | AcquisitionProvenance> {
     if (!hasFirstMaterialization(config)) {
-      return packages.dispatch({
-        type: 'activate-and-ensure',
-        register: () => registerActivation(config),
-        from: () => activeProject,
-        to: packageProject(config),
-        packageJsonText: config.cfg.packageJson,
-        replaceTreeOnMiss: true,
-      });
+      const { root } = config.cfg;
+      return packages
+        .dispatch({
+          type: 'activate-and-ensure',
+          register: () => registerActivation(config),
+          from: () => activeProject,
+          to: packageProject(config),
+          packageJsonText: config.cfg.packageJson,
+          replaceTreeOnMiss: true,
+        })
+        .then((acquired) => {
+          if (packageRestoreFailure(acquired) === undefined) unrestored.delete(root);
+          else unrestored.add(root);
+          return acquired;
+        });
     }
 
     const materialization = config.firstMaterialization;
