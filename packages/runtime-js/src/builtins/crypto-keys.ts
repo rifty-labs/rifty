@@ -14,8 +14,10 @@ function asset(): NodeCrypto {
   const known = loadedNodeCrypto();
   if (known !== undefined) return known;
   const real = nodeCrypto();
-  // `Sign`, `Verify` (functions): Node's members move onto the prototype a program may hold already.
+  // Node's classes that are functions: its members move onto the prototype a program may hold already.
   for (const [mine, theirs] of [
+    [Cipheriv, real.Cipheriv],
+    [Decipheriv, real.Decipheriv],
     [Sign, real.Sign],
     [Verify, real.Verify],
   ] as unknown as [Class, Class][]) {
@@ -35,7 +37,7 @@ function asset(): NodeCrypto {
 
 /** A call, or `new` (a subclass's too), of Node's class. */
 function classCall(
-  name: 'KeyObject' | 'Sign' | 'Verify',
+  name: 'Cipheriv' | 'Decipheriv' | 'KeyObject' | 'Sign' | 'Verify',
   args: unknown[],
   target: unknown,
 ): object {
@@ -55,9 +57,27 @@ export function Sign(this: unknown, algorithm: unknown, options: unknown): objec
 export function Verify(this: unknown, algorithm: unknown, options: unknown): object {
   return classCall('Verify', [algorithm, options], new.target);
 }
+export function Cipheriv(
+  this: unknown,
+  cipher: unknown,
+  key: unknown,
+  iv: unknown,
+  options: unknown,
+): object {
+  return classCall('Cipheriv', [cipher, key, iv, options], new.target);
+}
+export function Decipheriv(
+  this: unknown,
+  cipher: unknown,
+  key: unknown,
+  iv: unknown,
+  options: unknown,
+): object {
+  return classCall('Decipheriv', [cipher, key, iv, options], new.target);
+}
 
 /** Calls the asset's `name`, loading it first. */
-const call = (name: keyof NodeCrypto, args: unknown[]): unknown =>
+export const call = (name: keyof NodeCrypto, args: unknown[]): unknown =>
   (asset()[name] as Callable)(...args);
 
 function createPrivateKey(key: unknown): unknown {

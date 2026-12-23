@@ -282,7 +282,8 @@ export function createCryptoBinding(module: WebAssembly.Module, deps: NodeCrypto
         rethrow();
       });
     },
-    deprecate: (message: number, code: number) => deps.deprecate(text(message), text(code)),
+    deprecate: (message: number, code: number) =>
+      deps.emitWarning(text(message), 'DeprecationWarning', text(code)),
     fail(what: number, file: number, line: number): never {
       throw new Error(`rifty: node:crypto assertion failed: ${text(what)} (${text(file)}:${line})`);
     },

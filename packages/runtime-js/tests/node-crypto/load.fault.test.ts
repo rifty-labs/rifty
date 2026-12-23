@@ -49,9 +49,12 @@ describe('node-crypto.wasm', () => {
     crypto.createHmac('sha256', 'k').update('a').digest();
     crypto.timingSafeEqual(crypto.randomBytes(8), crypto.randomBytes(8));
     expect(() => crypto.createHmac('sha256', {} as never)).toThrow(/"key" argument/);
+    // openpgp (in pnpm) asks for the ciphers at load.
+    const ciphers = crypto.getCiphers();
     expect(loaded()).toBe(false);
     crypto.createSecretKey(Buffer.from('k'));
     expect(loaded()).toBe(true);
+    expect(ciphers).toEqual((load.loadedNodeCrypto() as unknown as Crypto).getCiphers());
   });
 
   it('a missing file fails the call by URL, and the next call reads again', () => {

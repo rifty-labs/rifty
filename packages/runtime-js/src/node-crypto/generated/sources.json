@@ -101,39 +101,52 @@
     "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
   },
   "wasm": {
-    "bytes": 1736718,
-    "sha256": "1cd9f7fec135d4882c5790b317b626ae4468a672b7803b80f906f4217a1d1cfa"
+    "bytes": 1754980,
+    "sha256": "6b38ce1c61abf22bbe5b9059ab437a32de79ff5ebc5ed1c97bfe879e4d3dc6f2"
   },
   "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
   "lib": {
     "esbuild": "0.28.0",
     "sources": {
+      "lib/internal/crypto/cipher.js": "89fdcb80b7a19c0787e831b56cd591513e2362ac04bb12700a396e66cbc20a31",
       "lib/internal/crypto/keys.js": "ce44b651659f0a32a75eb61255be74866aebd1f6c81a85e5c44dbc5ed3c58d70",
       "lib/internal/crypto/util.js": "b7df8cea93cfdc3ab2e168163ce2f76b7807731a5c4a5aca0c2eef80754637ec",
       "lib/internal/crypto/hashnames.js": "ed7278f15c582de1d17ea6e9d71fdeb2b4340dc2884a747452aa3d8af327a7b4",
+      "lib/internal/streams/lazy_transform.js": "a2b7749bc9c31e31677907a96235a9e0b37f43bc429753e448a02ca681935b68",
       "lib/internal/crypto/sig.js": "27aaccaba5ebe9e5c8c5a234ca1559b099ef0d8fd12d166ce007cd9749515648",
       "lib/crypto.js": "5398618275f5d575ffe26329a80aab5920f060c58856aaccb84b995a1748bcc8",
+      "lib/internal/crypto/hkdf.js": "910d3ea5c9ab87f23766e303f1770a8bb6e12ef9274fbf1e73bdaea994de225f",
+      "lib/internal/crypto/keygen.js": "32fd4ead3800169cad914daa15e997df72c5a1abadfeeb29ab55a59687ba32b8",
+      "lib/internal/crypto/pbkdf2.js": "0ef2656fd93f394277f9f3687615b44dd5517bdd621d9c85153adbd251b4c7d9",
+      "lib/internal/crypto/scrypt.js": "b96d20226a71aaf67379d6a070c78df6797ca801b536fdde5b4c141111cbb522",
+      "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
       "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
       "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
       "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
-      "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37",
-      "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807"
+      "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37"
     },
     "modules": {
       "crypto": "selected",
       "internal/assert": "whole",
+      "internal/crypto/cipher": "whole",
       "internal/crypto/hashnames": "whole",
+      "internal/crypto/hkdf": "selected",
+      "internal/crypto/keygen": "selected",
       "internal/crypto/keys": "whole",
+      "internal/crypto/pbkdf2": "selected",
+      "internal/crypto/scrypt": "selected",
       "internal/crypto/sig": "whole",
       "internal/crypto/util": "whole",
       "internal/errors": "selected",
+      "internal/streams/lazy_transform": "whole",
       "internal/util": "selected",
       "internal/util/inspect": "selected",
       "internal/validators": "selected"
     },
     "bindings": {
       "buffer": [
-        "Buffer"
+        "Buffer",
+        "kMaxLength"
       ],
       "internal/crypto/aes": [
         "aesImportKey"
@@ -168,7 +181,9 @@
       "internal/util/types": [
         "isAnyArrayBuffer",
         "isArrayBufferView",
-        "isDataView"
+        "isAsyncFunction",
+        "isDataView",
+        "isRegExp"
       ],
       "internal/v8/startup_snapshot": [
         "namespace"
@@ -182,7 +197,11 @@
         "kIsNodeError"
       ],
       "stream": [
+        "Transform",
         "Writable"
+      ],
+      "string_decoder": [
+        "StringDecoder"
       ],
       "util": [
         "format",
