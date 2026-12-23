@@ -19,7 +19,7 @@ that message (`ProjectTerminalRun.exited`), and the project's close then fails r
 refused before it runs). A `sh -c` line's `exit` (npm scripts, `child_process`, a typed `sh -c`) runs as
 dash's since that PR. Interactive bash/dash: `exit [n]` ends the session, status `n` or the last
 status. Dedup: no item covers it (`terminal/ctrl-d-eof-line-discipline` is the line editor's EOF;
-ADR-0642's hang-up is the reverse direction).
+ADR-0651's hang-up is the reverse direction).
 
 ## Question
 

@@ -1,3 +1,3 @@
-- A program that died of a signal while its children still handle theirs does nothing more: its calls to `fs`, `process.stdout`, `child_process`, `process.kill`, `process.send`, `process.exit` and `fetch` do not return, and its uncaught errors are not reported (ADR-0642).
+- A program that died of a signal while its children still handle theirs does nothing more: its calls to `fs`, `process.stdout`, `child_process`, `process.kill`, `process.send`, `process.exit` and `fetch` do not return, and its uncaught errors are not reported (ADR-0651).
 - `spawn` with `process.stdout` or `process.stderr` as a child's stdio gives the child the descriptor, not the stream: a replaced `write` does not see the child's output, as in Node.
 - A child whose parent died of a signal gets `'disconnect'` and the end of its piped stdin, as in Node.

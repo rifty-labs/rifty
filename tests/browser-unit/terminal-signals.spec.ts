@@ -1,5 +1,5 @@
 /**
- * Ctrl-C and Ctrl-\ in the Workbench terminal reach the programs, which decide (ADR-0642).
+ * Ctrl-C and Ctrl-\ in the Workbench terminal reach the programs, which decide (ADR-0651).
  * Readings: Node 24.16.0 and the same lines typed into interactive bash 5.3 on a PTY, 2026-12-23.
  */
 import { readFileSync, readdirSync } from 'node:fs';

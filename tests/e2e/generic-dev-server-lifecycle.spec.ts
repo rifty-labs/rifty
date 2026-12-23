@@ -143,7 +143,7 @@ test.describe('generic dev-server lifecycle — non-vite fork', () => {
  * that never comes — the switch used to spin forever on it.
  */
 test.describe('generic dev-server lifecycle — dual-server preset switch', () => {
-  test('Ctrl-\\ ends the server the playground started itself (ADR-0642)', async ({
+  test('Ctrl-\\ ends the server the playground started itself (ADR-0651)', async ({
     page,
     browserName,
   }) => {

@@ -406,7 +406,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 205 → 206 (ADR-0628): workers/guest-vfs-mirror.ts, the metadata mirror a guest realm adopts.
     // 206 → 207 (ADR-0628): workers/owner-npm-image.ts, the npm image mount and its mirror publisher.
     // 207 → 206 (ADR-0592): workbench/internal/vite-project-policy.ts gone, one re-export was left in it.
-    // 206 → 208 (ADR-0642): glue/foreground-programs.ts, the programs a terminal's keys signal;
+    // 206 → 208 (ADR-0651): glue/foreground-programs.ts, the programs a terminal's keys signal;
     // workbench/project-terminal-port.ts, out of project-terminal.ts (≤ 800).
     expect(packageProductionFiles).toHaveLength(208);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);

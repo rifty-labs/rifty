@@ -1,4 +1,4 @@
-# ADR 0642: A terminal's signals go to the programs in its foreground, which decide how the line ends
+# ADR 0651: A terminal's signals go to the programs in its foreground, which decide how the line ends
 
 Status: Accepted
 Date: 2026-12-23

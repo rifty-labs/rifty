@@ -336,7 +336,7 @@ interface GuestDeath {
 
 /**
  * Realm-wide, like {@link realmExit}: the program of this realm's own process died of a signal, and
- * the realm goes on for its live descendants (ADR-0642). Its code may still be resumed (an engine's
+ * the realm goes on for its live descendants (ADR-0651). Its code may still be resumed (an engine's
  * promise), so the border is on the program's side: whatever it does outward asks
  * {@link assertGuestAlive}; the realm's work for a descendant (its fs calls, its inherited output)
  * takes the same channels and never asks.
