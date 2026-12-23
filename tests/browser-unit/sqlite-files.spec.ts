@@ -217,7 +217,10 @@ renameSync('work.txt','done.txt');
 if(readFileSync('done.txt','utf8')!=='x'||!readdirSync('.').includes('done.txt'))throw Error('work');
 rmSync('done.txt');
 if(existsSync('done.txt'))throw Error('work left');
+// So must a module load: an ES module large enough to ask the session's ESM transform store (ADR-0631).
+if((await import('./big.mjs')).pad.length!==70000)throw Error('big');
 db.exec('COMMIT');db.close();`;
+const waitBig = `export const pad='${'x'.repeat(70_000)}';\n`;
 const waitRelay = `
 import {Worker,parentPort,workerData} from 'node:worker_threads';
 const w=new Worker(new URL('./writer.mjs',import.meta.url),{workerData});
@@ -253,12 +256,17 @@ for(const script of ['./writer.mjs','./relay.mjs']){
 }
 db.close();`;
 
-test('SQLite busy wait relays child and grandchild storage within the Node timeout', async ({
+test('SQLite busy wait relays child and grandchild storage and module loads within the Node timeout', async ({
   page,
 }) => {
   const cwd = mkdtempSync(join(tmpdir(), 'sqlite-busy-'));
   try {
-    const files = { 'writer.mjs': waitWriter, 'relay.mjs': waitRelay, 'parent.mjs': waitParent };
+    const files = {
+      'writer.mjs': waitWriter,
+      'relay.mjs': waitRelay,
+      'parent.mjs': waitParent,
+      'big.mjs': waitBig,
+    };
     for (const [name, source] of Object.entries(files)) writeFileSync(join(cwd, name), source);
     const expected = execFileSync(process.execPath, ['parent.mjs'], {
       cwd,

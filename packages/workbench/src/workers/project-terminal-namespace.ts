@@ -19,6 +19,7 @@ import {
   guestPrivateRoot,
   guestText,
   ownerToGuestPath,
+  projectReserved,
   resolveGuestPath,
 } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
@@ -87,9 +88,7 @@ function assertNoCollision(layout: GuestLayout, inner: FsSync, mount: GuestMount
 /** The project's top-level `.rifty` stays reserved (ADR-0280), wherever the project is mounted. */
 function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
   if (resolved.kind !== 'mount' || resolved.mount.area !== 'project') return;
-  const relative =
-    resolved.mount.guest === '/' ? guestPath : guestPath.slice(resolved.mount.guest.length);
-  if (relative === '/.rifty' || relative.startsWith('/.rifty/')) {
+  if (projectReserved(resolved.mount, guestPath)) {
     throw new TypeError(`Invalid project path: ${guestPath}`);
   }
 }

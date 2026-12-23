@@ -30,13 +30,14 @@
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { existingLockfilePreemptsEddy, tryEddyFastPath } from './eddy-fast-path.ts';
 import type { EddyPrefetchHandle } from './eddy-prefetch.ts';
 import type { FetchAndUnpackCtx } from './fetch-and-unpack.ts';
 import {
   installPackageBinSources,
-  lockfilePackageBinSources,
   packageLinkTargets,
+  settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
 import {
@@ -67,7 +68,6 @@ import {
   buildPreparedInstallLockfile,
   linkInstallPackageBins,
   linkInstallPackageFiles,
-  preflightPackageBins,
   preflightPackageInstallPaths,
 } from './linker.ts';
 import type { OverrideMap } from './overrides.ts';
@@ -475,18 +475,7 @@ export async function install(
     shadowPlan,
     resolved.companionOnlyBinInstallPaths,
   );
-  const binClaims = preflightPackageBins(
-    currentBinSources,
-    lockfilePackageBinSources(
-      priorLockfile,
-      priorShadowPlan,
-      resolved.companionOnlyBinInstallPaths,
-      currentBinSources,
-      preparedPackages,
-    ),
-  );
-  // Unreached-entry gate AFTER the bin-claim preflight (continuity ceilings
-  // outrank the orphan refusal), BEFORE any mutation/linking/lock rewrite.
+  // Refuses BEFORE any mutation/linking/lock rewrite.
   if (fullLockfileReplay) {
     expandReplaySkipClosure(existingLockfile!, resolved.replayAccounting);
     assertLockfileReplayCoverage(
@@ -496,32 +485,6 @@ export async function install(
       existingShadowPlan!,
     );
   }
-  throwIfAborted(opts.signal);
-  try {
-    const checkpoint = () => throwIfAborted(opts.signal);
-    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
-    await materializeRegistryShadowSubstitutions(
-      opts.vfs,
-      opts.cwd,
-      shadowPlan,
-      substitutions.line,
-      checkpoint,
-    );
-    await linkInstallPackageBins(opts.vfs, opts.cwd, binClaims, checkpoint);
-    // ADR-0188: install-time internals shims into the actual installed dirs —
-    // AFTER package files, aliases, and bins. Both paths (+ eddy).
-    await applyInternalsShims(
-      opts.vfs,
-      opts.cwd,
-      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
-      substitutions.line,
-      checkpoint,
-    );
-  } catch (error) {
-    throwIfAborted(opts.signal);
-    throw error;
-  }
-  throwIfAborted(opts.signal);
   const lockfile = buildPreparedInstallLockfile(
     rootName,
     normalizedRootVersion,
@@ -537,6 +500,44 @@ export async function install(
       resolved.replayAccounting.skippedLockfilePaths,
     );
   }
+  const bins = await settlePackageBins(
+    opts.vfs,
+    opts.cwd,
+    currentBinSources,
+    priorLockfile,
+    lockfile,
+  );
+  throwIfAborted(opts.signal);
+  try {
+    const checkpoint = () => throwIfAborted(opts.signal);
+    await linkInstallPackageFiles(opts.vfs, opts.cwd, preparedPackages, checkpoint);
+    await materializeRegistryShadowSubstitutions(
+      opts.vfs,
+      opts.cwd,
+      shadowPlan,
+      substitutions.line,
+      checkpoint,
+    );
+    await linkInstallPackageBins(opts.vfs, opts.cwd, bins.links, checkpoint);
+    // ADR-0188: install-time internals shims into the actual installed dirs —
+    // AFTER package files, aliases, and bins. Both paths (+ eddy).
+    await applyInternalsShims(
+      opts.vfs,
+      opts.cwd,
+      packages.filter((pkg) => !pinnedShadowSubstitutions.has(pkg)),
+      substitutions.line,
+      checkpoint,
+    );
+    // Last: an install that fails above keeps every launcher it found.
+    for (const path of bins.removed) {
+      checkpoint();
+      await opts.vfs.rm(joinPath(opts.cwd, path), { force: true });
+    }
+  } catch (error) {
+    throwIfAborted(opts.signal);
+    throw error;
+  }
+  throwIfAborted(opts.signal);
   // Diff-before-write preserves user-visible mtime on a no-op install (ADR-0023).
   await writeLockfileIfChanged(opts.vfs, opts.cwd, lockfile);
   throwIfAborted(opts.signal);
