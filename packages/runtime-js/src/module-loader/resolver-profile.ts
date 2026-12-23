@@ -90,7 +90,7 @@ export function detectJavaScriptKind(
   return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
 }
 
-function stripLeadingHashbang(source: string): string {
+export function stripLeadingHashbang(source: string): string {
   if (source.length < 2 || source[0] !== '#' || source[1] !== '!') return source;
   for (let i = 2; i < source.length; i += 1) {
     const ch = source[i];

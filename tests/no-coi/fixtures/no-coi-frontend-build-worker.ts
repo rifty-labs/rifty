@@ -20,11 +20,11 @@ declare const self: DedicatedWorkerGlobalScope;
 // Before any import, so the realm's Resource Timing buffer holds every request it makes: the dev
 // server serves one module per source file, past the default 250 entries.
 performance.setResourceTimingBufferSize(1_000_000);
-// Fetched beside the module that lists it: no request waits for another. io's primitives, not its root:
-// an `import()` of the root is a chunk of the stream stack alone (one more file).
+// Fetched beside the module that lists it: no request waits for another. io's root, as the program and
+// child modules import it: the absences come with what runs a program, never in the start graph.
 const zlib =
   new URL(self.location.href).searchParams.get('zlib') === 'none'
-    ? async () => (await import('../../../packages/io/src/primitives.ts')).zlibAbsent
+    ? async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent
     : async () =>
         (await import('../../../packages/runtime-js/src/builtins/groups/zlib.ts')).zlibBuiltins;
 if (self.name === 'rifty-no-coi-node-child/v1') {

@@ -37,6 +37,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.write{U}IntLE/BE(value, offset, byteLength)` | ✅ | 1–6 byte; returns offset+byteLength |
 | `buf.readBig{U}Int64{BE,LE}` | ✅ | |
 | `buf.writeBig{U}Int64{BE,LE}` | ✅ | |
+| `buf.latin1Slice` / `utf8Slice` / `asciiSlice` / `ucs2Slice` / `hexSlice` / `base64Slice` / `base64urlSlice` and the same names with `Write` | ✅ | Node's undocumented codec members (busboy, so multer and Nest uploads); any view as `this`. Parity `buffer/raw-codec-members`, Chromium `express-upload.spec.ts` |
 | `buf.toJSON()` | ✅ | `{ type: 'Buffer', data: [...] }` round-trip |
 | `Buffer.copyBytesFrom(view, offset?, length?)` | ✅ | Explicit byte-window copy (elements) of a TypedArray; a pool slice under `Buffer.poolSize >>> 1` bytes, as Node (offset, 8-byte alignment, shared `.buffer`; parity `buffer/pool-slices`) |
 | `buf.readFloat{BE,LE}` / `buf.writeFloat{BE,LE}` | ✅ | |

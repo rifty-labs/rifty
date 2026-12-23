@@ -60,7 +60,7 @@ function warning(job: EsmJob, site: number): string {
   let lineEnd = lineStart;
   while (lineEnd < source.length && !isLineTerminator(source.charCodeAt(lineEnd))) lineEnd++;
   const sourceLine = source.slice(lineStart, lineEnd);
-  const url = fileURLFromResolvedPath(job.resolved.id).href;
+  const url = job.resolved.url ?? fileURLFromResolvedPath(job.resolved.id).href;
   return `Warning: Detected unsettled top-level await at ${url}:${line}\n${sourceLine}\n${underline(sourceLine, position - lineStart)}\n\n\n`;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyNodeInvocation } from './node-cli-invocation.ts';
+import { classifyNodeInvocation, nodeEvalEntryOptions } from './node-cli-invocation.ts';
 
 const TERMINATED_SEPARATED_EVAL_SPELLINGS = [
   {
@@ -70,13 +70,13 @@ const INPUT_TYPE_EMPTY_MANDATORY_SOURCE_CASES = [
     inputType: '--input-type=module',
     option: '-e',
     print: false,
-    expectedKind: 'evalModule',
+    expectedKind: 'eval',
   },
   {
     inputType: '--input-type=module',
     option: '--eval',
     print: false,
-    expectedKind: 'evalModule',
+    expectedKind: 'eval',
   },
   {
     inputType: '--input-type=module',
@@ -378,7 +378,7 @@ describe('classifyNodeInvocation', () => {
       print: true,
       fromStdin: true,
       execArgv: ['-p'],
-      scriptArgs: ['3'],
+      scriptArgs: ['-', '3'],
     });
   });
 
@@ -485,7 +485,6 @@ describe('classifyNodeInvocation', () => {
       arg: '-dash.js',
       scriptArgs: ['a'],
     });
-    expect(classifyNodeInvocation(['--'])).toEqual({ kind: 'missing' });
   });
 
   it.each([
@@ -602,10 +601,14 @@ describe('classifyNodeInvocation', () => {
     },
   );
 
-  it('splits ESM eval gaps from Node-invalid ESM print forms', () => {
-    for (const option of ['-e', '--eval', '--eval=1']) {
+  it('splits ESM eval from Node-invalid ESM print forms', () => {
+    for (const option of ['-e', '--eval']) {
       expect(classifyNodeInvocation(['--input-type=module', option, '1'])).toEqual({
-        kind: 'evalModule',
+        kind: 'eval',
+        source: '1',
+        print: false,
+        execArgv: ['--input-type=module', option, '1'],
+        scriptArgs: [],
       });
     }
     for (const option of ['-p', '--print', '--print=ignored', '-pe']) {
@@ -710,8 +713,76 @@ describe('classifyNodeInvocation', () => {
     });
   });
 
-  it('no args → missing (bare REPL stays the documented ceiling)', () => {
-    expect(classifyNodeInvocation([])).toEqual({ kind: 'missing' });
-    expect(classifyNodeInvocation([''])).toEqual({ kind: 'missing' });
+  // process.argv.slice(1) and process.execArgv: parity `child_process/node-stdin-program`.
+  it.each([
+    [[], [], []],
+    [[''], [], ['']],
+    [['-', 'a', '--b'], [], ['-', 'a', '--b']],
+    [['--'], [], []],
+    [['--', '-', 'a'], [], ['-', 'a']],
+    [['--input-type=module'], ['--input-type=module'], []],
+    [['--input-type=commonjs', '-', 'a'], ['--input-type=commonjs'], ['-', 'a']],
+    [
+      ['--input-type', 'module', '--', '-', 'a'],
+      ['--input-type', 'module'],
+      ['-', 'a'],
+    ],
+  ])('no file: the program is on stdin: %j', (args, execArgv, scriptArgs) => {
+    expect(classifyNodeInvocation(args)).toEqual({
+      kind: 'eval',
+      source: '',
+      print: false,
+      fromStdin: true,
+      execArgv,
+      scriptArgs,
+    });
+  });
+
+  // Node 24.16.0: the option is read anywhere before the script args, the last one wins.
+  it.each([
+    [['-e', '1', '--input-type=module', 'a'], 'always', ['a']],
+    [['--eval=1', '--input-type', 'module', '--', 'a'], 'always', ['a']],
+    [['--input-type=module', '-e', '1', '--input-type=commonjs'], 'never', []],
+    [['-e', '', '--input-type=module'], 'always', []],
+    [['-e', '1', '--', '--input-type=module'], 'detect', ['--input-type=module']],
+    [['--input-type=foo', '--input-type=commonjs', '-'], 'never', ['-']],
+  ])('--input-type among the options: %j', (args, esModule, scriptArgs) => {
+    const invocation = classifyNodeInvocation(args);
+    if (invocation.kind !== 'eval') throw new Error(invocation.kind);
+    expect(invocation.scriptArgs).toEqual(scriptArgs);
+    expect(nodeEvalEntryOptions(invocation).esModule).toBe(esModule);
+  });
+
+  it.each([
+    [['--input-type'], '--input-type requires an argument'],
+    [['-e', '--input-type=module'], '-e requires an argument'],
+    [['-e', '--input-type=module', '7'], '-e requires an argument'],
+    [['--input-type='], '--input-type= requires an argument'],
+    [['--input-type', '-e', '1'], '--input-type requires an argument'],
+    [
+      ['--input-type=foo', '-'],
+      '--input-type must be "module","commonjs", "module-typescript" or "commonjs-typescript"',
+    ],
+  ])('--input-type usage: %j', (args, message) => {
+    expect(classifyNodeInvocation(args)).toEqual({
+      kind: 'usageError',
+      message: `node: ${message}\n`,
+    });
+  });
+
+  // Node takes the word for a file, not for the source of `-p`.
+  it.each([
+    [['-p', '--input-type=commonjs', '6*7']],
+    [['--print', '--input-type', 'commonjs', 'dep.cjs']],
+  ])('a print option and a file after --input-type: %j', (args) => {
+    expect(classifyNodeInvocation(args)).toEqual({ kind: 'printProgram' });
+  });
+
+  // A declared gap (compat process.md): Node runs the file and ignores the option.
+  it('--input-type with a file is refused', () => {
+    expect(classifyNodeInvocation(['--input-type=module', 'main.js'])).toEqual({
+      kind: 'badOption',
+      flag: '--input-type=module',
+    });
   });
 });
