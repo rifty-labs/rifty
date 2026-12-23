@@ -30,9 +30,10 @@
  * (#735) → 500579 (#998, main 86267d24c; 421 B left), largest steps #828 node:zlib +38572, #814
  * Node streams +31212, #848 web streams +25961, #923 readline +21343 (after #894 −15868), #845
  * +10490, #733 +9562, #778 +6698, #955 +5995, #732 +5789, #729 +4583; the rest ≤ 2.4 KB each.
- * Packed run (`--surface-only --check-budgets`) here: main 1563255/500579, t3/speed-sha512-wasm
- * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141). Toolchain, boot
- * caps unchanged.
+ * Packed run (`--surface-only --check-budgets`): main 86267d24c 1563255/500579, #1005
+ * @02e9ba148 (sha512 wasm core, pure-JS core removed) 1563686/500720 (+431/+141); main 00da53665
+ * (#1002, #1001 in; merge queue) 1563459/500625 (375 B left), #1005 merged with it @26ee258bb
+ * 1563910/500724 (+451/+99). Toolchain, boot caps unchanged.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
