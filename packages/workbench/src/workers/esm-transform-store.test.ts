@@ -12,6 +12,7 @@ import {
   encodeEsmStorePut,
 } from '@riftydev/runtime-js/internal';
 import { afterEach, describe, expect, it } from 'vitest';
+import { guestEsmTransformStore } from './guest-esm-transform-store.ts';
 import {
   ESM_STORE_MAX_BYTES,
   type OwnerEsmTransformStore,
@@ -422,6 +423,33 @@ describe('ESM transform store client keys (ADR-0631)', () => {
       'get answers no bytes': ['esmStore.get'],
       'put throws': ['esmStore.get', 'esmStore.put'],
     });
+  }, 60_000);
+
+  it('only a realm stamped direct gets a client: relayed or unstamped realms never ask, even warm', async () => {
+    const { o, source, record } = await filled();
+    const asked: Record<string, string[] | 'no client'> = {};
+    for (const relayed of [true, undefined, false]) {
+      const methods: string[] = [];
+      const client = guestEsmTransformStore(
+        (method, payload) => {
+          methods.push(method);
+          return o.dispatcher.dispatch({ method, payload });
+        },
+        (method, payload) => {
+          methods.push(method);
+          return o.dispatcher.dispatch({ binary: true, method, payload });
+        },
+        { relayed, remoteFsRoot: '/owner/project', publicRoot: P, originalNpm: true },
+      );
+      if (client === undefined) {
+        asked[String(relayed)] = 'no client';
+        continue;
+      }
+      expect(client.get(`${P}/m.mjs`, source, true)).toStrictEqual(record);
+      asked[String(relayed)] = methods;
+    }
+    expect(asked).toEqual({ true: 'no client', undefined: 'no client', false: ['esmStore.get'] });
+    expect(o.counts).toMatchObject({ hits: 1, misses: 0 });
   }, 60_000);
 
   it('the top-level-await marking (shared realm or not) is part of the key', async () => {

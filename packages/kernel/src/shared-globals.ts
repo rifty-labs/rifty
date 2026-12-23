@@ -80,7 +80,7 @@ export interface KernelProcessStdioPorts {
 export interface KernelProcessSpec {
   readonly pid: number;
   readonly ppid: number;
-  /** Sync requests are relayed by a guest realm (`WorkerSpawnSpec.relayed`); absent in-process. */
+  /** Served by a realm not marked a sync-request root (`WorkerSpawnSpec.relayed`); absent in-process. */
   readonly relayed?: boolean;
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;

@@ -116,6 +116,8 @@ const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   clearKernelDispatcher();
+  // `runWorkbenchOwner` marked this realm a sync-request root (kernel `markSyncRequestRoot`).
+  Reflect.deleteProperty(globalThis, '__riftySyncRequestRoot__');
   vi.useRealTimers();
 });
 async function boot(budget?: number, silence?: number) {
