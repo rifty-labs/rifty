@@ -1,0 +1,4 @@
+- `node`, `node -` and `node -p` with no file run the program on stdin, as Node 24.16.0 does (`[stdin]` identity, argv, exit status, error report); `spawn('node', ['-'])` with a written stdin included. On a terminal stdin `spawn` throws `NotImplementedError('child_process.spawn.node-repl')`.
+- ES module source runs in `node -e` and in a stdin program: `--input-type=module` or detected module syntax. The isolate host keeps its named gap.
+- `import()` in `node -e`/`-p` and stdin script source loads from the cwd through rifty's loader; it went to the browser's own `import()` and could end silently with exit 0. `--input-type` is read anywhere among the options, `--input-type <value>` included.
+- No-COI: `process.argv[0]` of a `node` command, a bin and a spawned child is `process.execPath`, as in Node (it was `'node'`).

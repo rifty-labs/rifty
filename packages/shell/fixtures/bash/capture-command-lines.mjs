@@ -340,6 +340,14 @@ const CASES = [
   ],
   ['program-stdin-heredoc', 'node read.js <<EOF\nline "one"\nEOF', { 'read.js': READ }],
   ['program-stdin-here-string', 'node read.js <<< "x  y"', { 'read.js': READ }],
+  [
+    'program-source-heredoc',
+    "node <<'EOF'\nconst fs = require('fs');\nconst [a, b] = [1, 2];\nfs.writeFileSync('sum.txt', `${a + b}\\n`);\nEOF\ncat sum.txt",
+  ],
+  [
+    'program-source-dash',
+    'W=there; node - x "y z" <<EOF 2>&1 | cat\nconsole.log("hi $W", process.argv.slice(2).length);\nEOF',
+  ],
   ['program-env', 'X=1 node -p "process.env.X" | cat'],
   ['program-subshell-cwd', '(cd sub && node -p "2 + 2") && ls', { 'sub/in': '' }],
   // `differs-*`: rifty answers otherwise, declared: backlog/shell/bash-line-differences.

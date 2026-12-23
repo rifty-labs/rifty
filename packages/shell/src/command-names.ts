@@ -93,7 +93,7 @@ export const MISSING_BUILTIN_NAMES: ReadonlySet<string> = new Set([
 
 /** Bash's own on top, missing on a typed line only: to dash they are programs. */
 const MISSING_BASH_BUILTIN_NAMES: ReadonlySet<string> = new Set(
-  'bg builtin caller compgen complete compopt declare dirs disown enable fc fg history let logout mapfile popd pushd readarray shopt suspend typeset'.split(
+  'bg bind builtin caller compgen complete compopt declare dirs disown enable fc fg history let logout mapfile popd pushd readarray shopt suspend typeset'.split(
     ' ',
   ),
 );

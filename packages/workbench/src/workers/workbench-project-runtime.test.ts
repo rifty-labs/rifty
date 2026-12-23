@@ -1689,9 +1689,26 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
       execArgv: ['--input-type=commonjs', option],
       scriptArgs: ['', 'gamma'],
     })),
+    {
+      line: "node --input-type=module -e '1' alpha",
+      source: '1',
+      print: false,
+      execArgv: ['--input-type=module', '-e', '1'],
+      scriptArgs: ['alpha'],
+    },
+    // Stdin is no terminal: the child reads its program there.
+    { line: 'node', source: '', fromStdin: true, print: false, execArgv: [], scriptArgs: [] },
+    {
+      line: 'echo 1 | node --input-type=module - a',
+      source: '',
+      fromStdin: true,
+      print: false,
+      execArgv: ['--input-type=module'],
+      scriptArgs: ['-', 'a'],
+    },
   ])(
-    'preserves explicit CommonJS eval identity through one admitted child: $line',
-    async ({ line, source, print, execArgv, scriptArgs }) => {
+    'preserves explicit eval identity through one admitted child: $line',
+    async ({ line, source, print, execArgv, scriptArgs, ...stdin }) => {
       const workers = installRealKernelWorkerBoundary();
       const h = await harness(undefined, nodeCliPackageConfig);
       h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-commonjs-eval' });
@@ -1721,6 +1738,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
                 launch: {
                   kind: 'eval',
                   source,
+                  ...stdin,
                   print,
                   execArgv,
                 },
@@ -2289,45 +2307,43 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     },
   );
 
-  it.each([
-    "node --input-type=module -e '1'",
-    "node --input-type=module --eval '1'",
-    "node --input-type=module --eval='1'",
-    "node --input-type=module -e ''",
-    "node --input-type=module --eval ''",
-  ])('keeps ESM eval as its named no-child context gap: %s', async (line) => {
-    const processesBefore = globalProcessManager.snapshot();
-    const workers = installRealKernelWorkerBoundary();
-    const h = await harness(undefined, nodeCliPackageConfig);
-    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-esm-eval' });
+  it.each(['node', 'node -', 'node -p', 'node -- - a', 'node --input-type=module'])(
+    'refuses the REPL by name, without a child, when stdin is the terminal: %s',
+    async (line) => {
+      const processesBefore = globalProcessManager.snapshot();
+      const workers = installRealKernelWorkerBoundary();
+      const h = await harness(undefined, nodeCliPackageConfig);
+      h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-node-repl' });
 
-    await h.runtime.handlePtyFrame({
-      type: 'pty:exec',
-      sid: 'terminal-node-esm-eval',
-      rid: 'run-node-esm-eval',
-      line,
-      cols: 80,
-      rows: 24,
-      isTTY: true,
-    });
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'terminal-node-repl',
+        rid: 'run-node-repl',
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+        stdinIsTTY: true,
+      });
 
-    const stderr = h.frames
-      .filter(
-        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
-          frame.type === 'pty:chunk' &&
-          frame.rid === 'run-node-esm-eval' &&
-          frame.stream === 'stderr',
-      )
-      .map((frame) => new TextDecoder().decode(frame.data))
-      .join('');
-    expect(stderr).toContain('Not implemented: workbench.node.eval-module-context');
-    expect(workers).toHaveLength(0);
-    expect(globalProcessManager.snapshot()).toEqual(processesBefore);
-    expect(h.frames).toContainEqual(
-      expect.objectContaining({ type: 'pty:exit', rid: 'run-node-esm-eval', code: 1 }),
-    );
-    await h.runtime.close();
-  });
+      const stderr = h.frames
+        .filter(
+          (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+            frame.type === 'pty:chunk' &&
+            frame.rid === 'run-node-repl' &&
+            frame.stream === 'stderr',
+        )
+        .map((frame) => new TextDecoder().decode(frame.data))
+        .join('');
+      expect(stderr).toContain('Not implemented: workbench.node.repl');
+      expect(workers).toHaveLength(0);
+      expect(globalProcessManager.snapshot()).toEqual(processesBefore);
+      expect(h.frames).toContainEqual(
+        expect.objectContaining({ type: 'pty:exit', rid: 'run-node-repl', code: 1 }),
+      );
+      await h.runtime.close();
+    },
+  );
 
   it.each([
     "node --input-type=module -p '1'",

@@ -46,8 +46,8 @@ to completion: exit 0 with effects Node never produces.
    toolchain realm (project command, toolchain bin) keeps `main`'s sequential drain, the entry's
    evaluation first (§7): a drain that ends the run (an `exit()`) while the evaluation is
    suspended would let it resume in a later run (review round 3). `-e` keeps its sequential
-   drain: its ESM form (top-level await) is a
-   loud gap of its own (`node-cli-esm-eval-context`); its CommonJS `import()` holds nothing now.
+   drain; its ESM form drains from launch
+   like a file entry (2026-12-23, ADR-0339; the isolate still refuses it); its CommonJS `import()` holds nothing now.
 5. **Host work found unheld once the job's hold went** (sweep below) now holds as Node's pool
    request does: zlib one-shot calls until their callback, a `Gzip` stream's final block,
    `fs.createReadStream` over an async VFS (no-COI owner realm on OPFS) from open to end.

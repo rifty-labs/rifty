@@ -208,6 +208,7 @@ export function createOwnerExecSyncRunner(
 export interface OwnerNodeEvalExecution {
   readonly kind: 'eval';
   readonly source: string;
+  readonly fromStdin?: true;
   readonly print: boolean;
   readonly execArgv: readonly string[];
 }
@@ -255,10 +256,7 @@ export function buildNodeChildSpawnSpec(
           nodeServe: true,
         }
       : {
-          kind: 'eval',
-          source: execution.source,
-          print: execution.print,
-          execArgv: execution.execArgv,
+          ...execution,
           ...common,
         };
   const workerEntry = buildNodeEntryWorkerEntry(nodeEntryUrl, nodeWorkerRuntimeEnv, launch);

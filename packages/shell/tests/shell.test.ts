@@ -124,6 +124,7 @@ describe('Shell — builtins', () => {
       ['echo x > out.txt && . ./env.sh', '.'],
       ['A="1 2" test x = x && echo yes || echo no', 'test'],
       ['"exit" 4', 'exit'],
+      ['npm run dev > dev.log 2>&1 & disown', 'disown'],
     ] as const) {
       await expect(sh.run(line)).rejects.toMatchObject({
         feature: 'shell.builtin',

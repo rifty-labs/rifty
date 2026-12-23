@@ -1293,10 +1293,6 @@ export function readRootProcessSnapshot(): ProcessSnapshot[] {
 
 export function installProcessFederation(manager: ProcessManager): void {
   const handlers = getKernelHandlers();
-  const relayOptional = (method: string, payload: unknown): unknown => {
-    const upstream = readKernelSyncApi();
-    return upstream?.call(method, payload);
-  };
   const relayKnown = (
     method: string,
     payload: unknown,
@@ -1454,7 +1450,7 @@ export function installProcessFederation(manager: ProcessManager): void {
     rpcRecord(payload, [], PROCESS_SNAPSHOT_RPC);
     const relayed = manager[HAS_LOCAL_AUTHORITY]()
       ? undefined
-      : relayOptional(PROCESS_SNAPSHOT_RPC, payload);
+      : readKernelSyncApi()?.call(PROCESS_SNAPSHOT_RPC, payload);
     return relayed === undefined ? manager.snapshot() : relayed;
   });
 }

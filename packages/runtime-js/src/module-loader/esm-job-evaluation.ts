@@ -346,7 +346,7 @@ function factoryArguments(
     job.record.slots,
     importStatic,
     () => rebuildExports(job.record),
-    fileURLFromResolvedPath(resolved.id).href,
+    resolved.url ?? fileURLFromResolvedPath(resolved.id).href,
     dirname(resolved.id),
     resolved.id,
     deps.isNodeMain?.(resolved.id) === true,
