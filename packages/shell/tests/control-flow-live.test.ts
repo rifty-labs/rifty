@@ -42,7 +42,8 @@ function programs(seed: number, count: number): string[] {
       case 1:
         return `for ${name} in ${pick(['1 2 3', 'a b', '$x', '"$@"', ''])}; do ${body()}; done`;
       case 2:
-        return `printf "1\\n2\\n3\\n" | while read ${name}; do ${body()}; done`;
+        // One write: bash's `printf` writes a line at a time, and `break` can close the pipe (141).
+        return `cat h | while read ${name}; do ${body()}; done`;
       case 3:
         return `while read ${name}; do ${body()}; done < g`;
       // Counted in the condition: `continue` ends it too.
@@ -106,6 +107,7 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
   try {
     writeFileSync(join(cwd, 'f'), 'x');
     writeFileSync(join(cwd, 'g'), '1\n2\n');
+    writeFileSync(join(cwd, 'h'), '1\n2\n3\n');
     mkdirSync(join(cwd, 'd'));
     const run = spawn(path, ['-c', line], { argv0, cwd, env: ENV, timeout: 10_000 });
     run.stdin.end();
@@ -127,6 +129,7 @@ async function own(dash: boolean, line: string): Promise<Answer> {
   const enc = new TextEncoder();
   fileSystem.writeFileSync('/w/f', enc.encode('x'));
   fileSystem.writeFileSync('/w/g', enc.encode('1\n2\n'));
+  fileSystem.writeFileSync('/w/h', enc.encode('1\n2\n3\n'));
   fileSystem.mkdirSync('/w/d', { recursive: true });
   const shell = new Shell({ cwd: '/w', env: ENV, fileSystem, ...(dash ? { shName: 'sh' } : {}) });
   const signal = AbortSignal.timeout(2000);
