@@ -56,6 +56,8 @@ export class SignalDelivery {
     if (record.terminationRequested && signal !== 'SIGKILL') return true;
     // The same when it dies of it below: npm and concurrently pass the terminal's signal on.
     if (record.dyingOf === signal) return true;
+    // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
+    if (record.remoteOwnerPid !== undefined) return record.catchSignal?.(signal) === true;
     if (!deliver(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
     return true;
   }
