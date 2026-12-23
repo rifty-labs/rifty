@@ -329,7 +329,7 @@ function excluded(rules: readonly NameRule[], name: string, operand: boolean): b
       if (name[i] === '/' && name[i + 1] !== '/') names.push(name.slice(i + 1));
     }
   }
-  const rule = rules.findLast(({ matches }) => names.some(matches));
+  const rule = rules.filter(({ matches }) => names.some(matches)).pop();
   return rule === undefined ? rules[0]!.include : !rule.include;
 }
 
