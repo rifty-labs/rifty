@@ -88,8 +88,6 @@ for (let k = 0; k < CORPUS_SLICES; k++) {
   );
 }
 
-const BEFORE_EXIT_OWNER =
-  'backlog runtime-js/process-before-exit-event; compat process.md "`\'beforeExit\'` event"';
 const DIVERGENCE_OWNER =
   'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"';
 
@@ -1189,16 +1187,6 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: BEFORE_EXIT_OWNER,
-      node: { stdout: 'be\nafter\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout: '',
-        stderr:
-          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
-        exitCode: 13,
-      },
-    },
   },
   // Entries without a known extension (Node 24 `run_main.js`: the ES module loader under
   // `"type": "module"`, else the CommonJS loader with syntax detection). `import`/`require` of such

@@ -46,6 +46,16 @@ let settle;
 process.on('beforeExit', (c) => { out('beforeExit', c); settle(); });
 await new Promise((resolve) => { settle = resolve; });
 out('after');`,
+  'code-set.cjs': `${EXIT_ROW}
+process.on('beforeExit', (c) => { out('beforeExit', c); process.exitCode = 5; });
+process.on('beforeExit', (c) => out('second', c, process.exitCode));`,
+  'server-closed.cjs': `${EXIT_ROW}
+let n = 0;
+const server = require('node:net').createServer();
+process.on('beforeExit', (c) => {
+  out('beforeExit', ++n, c);
+  if (n === 1) server.listen(0, () => setTimeout(() => server.close(() => out('closed')), 1));
+});`,
   'code-string.cjs': `${EXIT_ROW}
 process.on('beforeExit', (c) => out('beforeExit', c, typeof c));
 process.exitCode = '7';`,

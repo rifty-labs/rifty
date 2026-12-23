@@ -392,10 +392,10 @@ const BEFORE_EXIT_TURNS = 64;
 
 /**
  * `'beforeExit'` on a drained loop; false = nothing heard it, so the process ends. `alive` is called
- * if the loop holds something once the listeners and their microtasks ran, as Node's
- * `uv_loop_alive`: the event is due again when that is done.
+ * if the loop is `held` once the listeners and their microtasks ran, as Node's `uv_loop_alive`: the
+ * event is due again when that is done.
  */
-function beforeExitTurn(alive: () => void): boolean {
+function beforeExitTurn(held: () => boolean, alive: () => void): boolean {
   try {
     if (!emitProcessBeforeExit()) return false;
   } catch (error) {
@@ -408,7 +408,7 @@ function beforeExitTurn(alive: () => void): boolean {
   let turns = BEFORE_EXIT_TURNS;
   const sample = (): void => {
     if (turns-- > 0) queueMicrotaskPrimordial(sample);
-    else if (keepaliveState().refCount > 0) alive();
+    else if (held()) alive();
   };
   sample();
   return true;
@@ -497,6 +497,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         reject,
       ]);
     };
+    const held = (): boolean => keepaliveState().refCount > 0 || opts.hasRef?.() === true;
     const tick = (): void => {
       const state = keepaliveState();
       if (nodeEvalDrainLease !== null && state.nodeEvalDrainOwner !== nodeEvalDrainLease) {
@@ -521,7 +522,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         finish({ kind: 'rejected', reason: exited, origin: 'explicit-exit' });
         return;
       }
-      if (state.refCount <= 0 && !opts.hasRef?.()) {
+      if (!held()) {
         // ADR-0445 rule 7: Chromium queues `unhandledrejection` as its own task,
         // possibly behind this sample — settle only when the next host task
         // still sees zero refs and no rejection.
@@ -532,7 +533,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
             const alive = (): void => {
               beforeExitDue = true;
             };
-            if (beforeExitTurn(alive)) {
+            if (beforeExitTurn(held, alive)) {
               schedule(tick);
               return;
             }

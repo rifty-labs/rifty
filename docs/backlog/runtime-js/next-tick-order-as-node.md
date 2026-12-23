@@ -164,8 +164,8 @@ E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before)
 Not this item's (rows marked —): the rejection against a queued callback is
 `runtime-js/late-unhandled-rejection-drain` (browser hosts) and
 `runtime-js/node-eval-unhandled-rejection-timing` (isolate, `node -e`; E races: Node's order 10/10
-once, the immediate first 5/5 another time); `beforeExit` is never emitted
-(`runtime-js/process-before-exit-event`); the two handled-throw rows are Node races (declared, not
+once, the immediate first 5/5 another time); `beforeExit` was never emitted then (it is since 2026-12-23);
+the two handled-throw rows are Node races (declared, not
 pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
 after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
 (`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a

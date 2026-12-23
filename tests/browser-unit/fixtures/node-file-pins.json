@@ -447,6 +447,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": {
@@ -1245,6 +1246,7 @@
       "exitCode": 1
     },
     "fs-callback-turn-order": "node",
+    "process-before-exit": "node",
     "fs-callback-chain-lifecycle": "node",
     "fs-promises-esm-await-loop": "node",
     "fs-exit-completes-submitted": "node",
