@@ -1,4 +1,5 @@
-import { holdLoop } from '../registry.ts';
+import { openHostBroadcastChannel } from '@riftydev/io';
+import { connectionClosed, holdLoop } from '../registry.ts';
 import { onRealmDeath } from './realm-life.ts';
 
 /**
@@ -34,25 +35,35 @@ export function answerUntilDrained(
 }
 
 /** One request of a client in another realm, as its answer sees it. */
-export interface ClientExchange {
+export interface Client {
   /** Aborts once the client left: its `cancel` frame, or the death of its realm. */
   readonly signal: AbortSignal;
-  /** The program's answer, once there is one. */
-  response?: Response;
+  /** The program's answer to `request`. */
+  run(dispatch: (request: Request) => Promise<Response>, request: Request): Promise<Response>;
 }
 
 /**
- * Runs `answer` for one request. An answer not read to its end (the client left, the bridge refused
- * it) is cancelled: its connection ends on the server's side too.
+ * Runs `answer` for one request and hears its client until the request's connection closed. An
+ * answer not read to its end (the client left, the bridge refused it) is cancelled.
  */
 export async function answerClient(
   channel: BroadcastChannel,
   request: { readonly requestId: string; readonly realm?: string },
-  answer: (exchange: ClientExchange) => Promise<void>,
+  answer: (exchange: Client) => Promise<void>,
 ): Promise<void> {
   const client = new AbortController();
   const over = new AbortController();
-  const exchange: ClientExchange = { signal: client.signal };
+  let response: Response | undefined;
+  let closed: Promise<void> | undefined;
+  const exchange: Client = {
+    signal: client.signal,
+    async run(dispatch, asked) {
+      const reply = dispatch(asked);
+      closed = connectionClosed.get(asked);
+      response = await reply;
+      return response;
+    },
+  };
   const left = (): void => client.abort();
   const onMessage = ({ data }: MessageEvent): void => {
     if (data.type === 'cancel' && data.requestId === request.requestId) left();
@@ -63,9 +74,27 @@ export async function answerClient(
   try {
     await answer(exchange);
   } finally {
+    // Rejects for a body that failed: it has ended.
+    await response?.body?.cancel().catch(() => {});
+    await closed;
     over.abort();
     channel.removeEventListener('message', onMessage);
-    // Rejects for a body that failed: it has ended.
-    await exchange.response?.body?.cancel().catch(() => {});
   }
+}
+
+/**
+ * Client side, after an answer without a body: its connection may still be open, a head can go out
+ * alone, and ends with the client's socket.
+ */
+export function cancelLate(
+  socket: AbortSignal | undefined,
+  channelName: string,
+  requestId: string,
+): void {
+  const cancel = (): void => {
+    const channel = openHostBroadcastChannel(channelName);
+    channel.postMessage({ type: 'cancel', requestId });
+    channel.close();
+  };
+  socket?.addEventListener('abort', cancel, { once: true });
 }

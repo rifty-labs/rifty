@@ -30,10 +30,10 @@ async function listen(server: Pick<HttpServer, 'listen' | 'address'>): Promise<n
 const closed = (server: Pick<HttpServer, 'close'>): Promise<void> =>
   new Promise((resolve) => server.close(() => resolve()));
 
-const ask = (port: number, signal?: AbortSignal): Promise<Response | null> =>
+const ask = (port: number, signal?: AbortSignal, method = 'GET'): Promise<Response | null> =>
   dispatchCrossRealmLoopback(
     port,
-    { url: `http://localhost:${port}/`, method: 'GET', headers: {}, body: null },
+    { url: `http://localhost:${port}/`, method, headers: {}, body: null },
     signal && { signal },
   );
 
@@ -99,6 +99,21 @@ describe('a client of another realm that leaves ends its connection', () => {
     teardowns.push(preview.dispose);
     expect((await preview(new Request(`http://localhost:${port}/`))).status).toBe(502);
     await closed(server);
+  });
+
+  it.each([
+    ['HEAD', 200],
+    ['GET', 204],
+  ])('a %s %i whose answer the program has not ended', async (method, status) => {
+    const client = new AbortController();
+    const server = createServer((_req, res) => {
+      res.writeHead(status).flushHeaders();
+    });
+    const port = await listen(server);
+    expect((await ask(port, client.signal, method))?.status).toBe(status);
+    const over = closed(server);
+    client.abort();
+    await over;
   });
 
   it('a client of a net.Server', async () => {
@@ -173,6 +188,31 @@ describe('a client whose realm dies', () => {
     };
     const worker = client(channelNameFor(previewPortChannelUrl(port)), request);
     await left;
+    await closed(server);
+  });
+
+  it('ends its request after an answer without a body', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(204).flushHeaders();
+    });
+    const port = await listen(server);
+    const url = `http://localhost:${port}/`;
+    const name = channelNameFor(previewPortChannelUrl(port));
+    const request = {
+      type: 'request',
+      requestId: 'r',
+      method: 'GET',
+      url,
+      headers: {},
+      body: null,
+    };
+    const answers = new BroadcastChannel(name);
+    const worker = client(name, request);
+    await new Promise<void>((resolve) => {
+      answers.onmessage = ({ data }: MessageEvent) => data.type === 'reply' && resolve();
+    });
+    answers.close();
+    void kill(worker);
     await closed(server);
   });
 

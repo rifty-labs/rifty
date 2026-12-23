@@ -21,6 +21,7 @@ import { BridgedWebSocket } from '../ws/bridge.ts';
 import { portChannelNameForPort } from '../ws/channel.ts';
 import httpDefault from './index.ts';
 import type { ServerResponse } from './response.ts';
+import type { ServerSocket } from './server-socket.ts';
 import { createServer } from './server.ts';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -254,6 +255,35 @@ describe('createServer — options plus request listener', () => {
  * proving the `emit('request')` path for the no-arg-constructor Effect form
  * with NONE of the streaming gaps (drain/pipe) in play.
  */
+describe('HttpServer — raw bytes in the middle of a response', () => {
+  const raw = 'HTTP/1.1 408 Request Timeout\r\n\r\n';
+
+  it('are refused by name', async () => {
+    const server = createServer((req, res) => {
+      res.write('x');
+      expect(() => (req.socket as ServerSocket).write(raw)).toThrow('http.socket.write');
+      res.end();
+    }).listen(0);
+    const { port } = server.address() as { port: number };
+    expect(
+      await (await dispatchToPort(port, new Request(`http://localhost:${port}/`))).text(),
+    ).toBe('x');
+    server.close();
+  });
+
+  it("break it from a 'clientError' handler, and the connection closes", async () => {
+    const server = createServer((_req, res) => {
+      res.write('x');
+      setTimeout(() => res.socket?.emit('error', new Error('broken')), 0);
+    }).listen(0);
+    server.on('clientError', (_err, socket) => (socket as ServerSocket).write(raw));
+    const { port } = server.address() as { port: number };
+    const response = await dispatchToPort(port, new Request(`http://localhost:${port}/`));
+    await expect(response.text()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
 describe('HttpServer — no-handler createServer + on(request) buffered (P3 first-light)', () => {
   it('no-handler createServer + on(request) buffered end(body) dispatches 200 JSON', async () => {
     const port = 4100;

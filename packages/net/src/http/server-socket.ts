@@ -20,7 +20,10 @@ import { WebSocketUpgradeSocket } from './upgrade-socket.ts';
 /** How the socket reaches the response it carries (`ServerResponse.tie`). */
 export interface ServerExchange {
   readonly req: IncomingMessage;
-  /** The peer is gone: request aborted, response closed. */
+  /** Aborts once the client left. */
+  readonly signal: AbortSignal;
+  readonly left: () => void;
+  /** The connection is gone: request aborted, response closed. */
   reset(): void;
   /** Answer in the program's place, if nothing was sent. */
   answer(response: Response): void;
@@ -45,6 +48,12 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   /** Outlives the exchange while its upload still arrives. */
   #req: IncomingMessage | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Stops hearing the client. */
+  #unwatch: (() => void) | undefined;
+  /** In a `'clientError'` listener. */
+  #failing = false;
+  /** Its raw reply came in the middle of a response. */
+  #broken = false;
 
   constructor(localPort: number, highWaterMark: number, closed: (socket: ServerSocket) => void) {
     const options = { allowHalfOpen: true, emitClose: false, highWaterMark };
@@ -56,7 +65,8 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   override _read(): void {}
 
   // Before a response starts, bytes are the reply in its place (`'clientError'` handlers); it goes
-  // out when the program ends or destroys the socket. After a whole response the client hears none.
+  // out when the program ends or destroys the socket. After a whole response the client hears none;
+  // in the middle of one a `'clientError'` handler's bytes break it, here with the connection.
   override write(...args: unknown[]): boolean {
     this.#assertRaw();
     return Reflect.apply(super.write, this, args);
@@ -69,7 +79,9 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
 
   #assertRaw(): void {
     if (this.#req && !this._httpMessage?.headersSent) return;
-    throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+    if (!this.#failing)
+      throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+    this.#broken = true;
   }
 
   override _write(chunk: Uint8Array, _encoding: string, cb: () => void): void {
@@ -87,6 +99,10 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   static carry(socket: ServerSocket, exchange: ServerExchange): void {
     socket.#exchange = exchange;
     socket.#req = exchange.req;
+    const { signal, left } = exchange;
+    socket.#unwatch = () => signal.removeEventListener('abort', left);
+    if (signal.aborted) left();
+    else signal.addEventListener('abort', left, { once: true });
   }
 
   /** The response is closed. An upload still arriving keeps the connection, as Node's keep-alive. */
@@ -100,6 +116,7 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     clearTimeout(this.#timer);
+    this.#unwatch?.();
     const exchange = this.#exchange;
     this.#exchange = undefined;
     if (this.#raw.length > 0)
@@ -172,7 +189,10 @@ export class ServerSocket extends Duplex implements IncomingMessageSocket {
   readonly #onError = (err: Error & { code?: string }): void => {
     this.removeListener('error', this.#onError as never);
     if (this.listenerCount('error') === 0) this.on('error', () => {});
-    if (this.server.emit('clientError', err, this)) return;
+    this.#failing = true;
+    const heard = this.server.emit('clientError', err, this);
+    this.#failing = false;
+    if (heard) return void (this.#broken && this.destroy());
     if (!this.destroyed) {
       const [status, statusText] =
         err.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? [408, 'Request Timeout'] : [400, 'Bad Request'];

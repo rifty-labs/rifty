@@ -246,7 +246,7 @@ function bind(server: Server, requested: number): void {
     void server.emit('error', addrInUseError('127.0.0.1', requested) as never);
   if (requested !== 0 && isPortBound(requested)) return void deferTick(refuse);
   // In Node the earlier `listen` has bound: its outcome comes first.
-  if (isPortClaimed(requested)) return void claimWon(requested).then(refuse);
+  if (isPortClaimed(requested)) return void claimWon(requested).then(() => deferTick(refuse));
   const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
   const open = (): void => {
@@ -266,18 +266,33 @@ function bind(server: Server, requested: number): void {
     });
     return;
   }
-  void claimPort(requested).then((won) => {
+  const claimed = (won: boolean): void => {
     if (server._handle !== handle) {
       if (won) releasePort(requested);
-      return;
-    }
-    if (!won) {
+    } else if (won) {
+      open();
+      server.emit('listening');
+    } else {
       server._handle = null;
-      return refuse();
+      refuse();
     }
-    open();
-    server.emit('listening');
-  });
+  };
+  // Out of the promise: what a listener throws is the program's `uncaughtException`.
+  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
+}
+
+/** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */
+export function emitConnection(server: ServerEmitter, socket: Duplex, next: () => void): void {
+  try {
+    server.emit('connection', socket);
+  } catch (err) {
+    deferTick(() => {
+      throw err;
+    });
+    deferTick(next);
+    return;
+  }
+  next();
 }
 
 /**
@@ -466,18 +481,19 @@ function defineServer(): ServerConstructor {
       socket.once('close', settle);
     });
     try {
-      try {
-        this.emit('connection', socket);
-      } catch (err) {
-        // Node's `onconnection`: the program's `uncaughtException`, the connection stays open.
-        deferTick(() => {
-          throw err;
-        });
-      }
+      await new Promise<void>((resolve) => emitConnection(this, socket, resolve));
       // Feed raw request bytes through the socket for the HTTP server to parse.
       const headers: string[] = [];
       for (const [k, v] of request.headers) headers.push(`${k}: ${v}`);
-      const body = new Uint8Array(await request.arrayBuffer());
+      let body: Uint8Array;
+      try {
+        body = new Uint8Array(await request.arrayBuffer());
+      } catch (err) {
+        // The client left in the middle of its upload.
+        peerEOF(socket);
+        await response;
+        throw err;
+      }
       const u = new URL(request.url);
       const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
       socket.push(UTF8_ENCODER.encode(head));

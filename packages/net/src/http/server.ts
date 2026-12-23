@@ -19,18 +19,22 @@ import { REALM, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
   Server as NetServer,
   type ServerOptions,
+  emitConnection,
   inheritServer,
   openConnection,
   portChanged,
   serveRequest,
 } from '../net.ts';
+import { connectionClosed } from '../registry.ts';
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
+import { connResetException } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { IncomingMessage, receive } from './request.ts';
 import { ServerResponse, connectionReset } from './response.ts';
 import { ServerSocket, refuseForeignSocket } from './server-socket.ts';
 import {
+  HANDSHAKE_REFUSALS,
   type WebSocketBridgeFrame,
   WebSocketClientSocket,
   WebSocketUpgradeSocket,
@@ -229,37 +233,50 @@ function defineHttpServer(): HttpServerConstructor {
     }
     const port = this._handle?.port ?? 0;
     const connection = openConnection(this, port);
+    let closed = (): void => {};
+    connectionClosed.set(
+      request,
+      new Promise((resolve) => {
+        closed = resolve;
+      }),
+    );
     const socket = new ServerSocket(port, this.highWaterMark, () => {
       this[kConnections].delete(socket);
       connection.close();
+      closed();
     });
     // Strong: an open connection keeps even a listener-only handler's exchange alive in Node.
     this[kConnections].add(socket);
     ServerSocket.serve(socket, this);
     if (this.timeout) socket.setTimeout(this.timeout);
     const { IncomingMessage, ServerResponse, uniqueHeaders } = this[kMessages];
-    let res: InstanceType<typeof ServerResponse> | undefined;
-    try {
-      this.emit('connection', socket);
-      if (!socket.destroyed) {
-        const req = new IncomingMessage(socket);
-        req[receive](request, () => ServerSocket.activity(socket));
-        res = new ServerResponse(req, {
-          highWaterMark: this.highWaterMark,
-          rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
+    const exchange = async (): Promise<Response> => {
+      let res: InstanceType<typeof ServerResponse> | undefined;
+      try {
+        if (!socket.destroyed) {
+          const req = new IncomingMessage(socket);
+          req[receive](request, {
+            arrived: () => ServerSocket.activity(socket),
+            broke: () => socket.destroy(),
+          });
+          res = new ServerResponse(req, {
+            highWaterMark: this.highWaterMark,
+            rejectNonStandardBodyWrites: this.rejectNonStandardBodyWrites,
+          });
+          ServerResponse.tie(res, request, req, socket, uniqueHeaders);
+          this.emit('request', req, res);
+        }
+      } catch (err) {
+        // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
+        deferTick(() => {
+          throw err;
         });
-        ServerResponse.tie(res, request, req, socket, uniqueHeaders);
-        this.emit('request', req, res);
       }
-    } catch (err) {
-      // Node's parser callback: the program's `uncaughtException`, a tied exchange stays open.
-      deferTick(() => {
-        throw err;
-      });
-    }
-    if (res) return ServerResponse.toResponse(res);
-    socket.destroy();
-    throw connectionReset();
+      if (res) return ServerResponse.toResponse(res);
+      socket.destroy();
+      throw connectionReset();
+    };
+    return new Promise((resolve) => emitConnection(this, socket, () => resolve(exchange())));
   };
 
   return Server as unknown as HttpServerConstructor;
@@ -362,22 +379,23 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
       connection.close();
     });
     Object.assign(socket, { server });
-    server.emit('connection', socket);
-    if (socket.destroyed) return;
-    const req = new server[kMessages].IncomingMessage(socket);
-    req[receive]({
-      method: 'GET',
-      url: `http://${url.host}${url.pathname}${url.search}`,
-      headers: createWebSocketUpgradeHeaders({
-        host: url.host,
-        ...(typeof frame.origin === 'string' ? { origin: frame.origin } : {}),
-        key,
-        protocols,
-      }),
-      body: null,
-      upgrade: true,
+    emitConnection(server, socket, () => {
+      if (socket.destroyed) return;
+      const req = new server[kMessages].IncomingMessage(socket);
+      req[receive]({
+        method: 'GET',
+        url: `http://${url.host}${url.pathname}${url.search}`,
+        headers: createWebSocketUpgradeHeaders({
+          host: url.host,
+          ...(typeof frame.origin === 'string' ? { origin: frame.origin } : {}),
+          key,
+          protocols,
+        }),
+        body: null,
+        upgrade: true,
+      });
+      server.emit('upgrade', req, socket, Buffer.alloc(0));
     });
-    server.emit('upgrade', req, socket, Buffer.alloc(0));
   };
 
   return () => {
@@ -527,7 +545,10 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
       if (!opened) {
         cleanup();
         const reason = frame.reason || 'websocket upgrade rejected';
-        opts.onFailure(Object.assign(new Error(reason), { code: 'ECONNRESET' }));
+        // The bridge carries no refusal's status: no error code of Node's fits one.
+        opts.onFailure(
+          HANDSHAKE_REFUSALS.has(reason) ? new Error(reason) : connResetException(reason),
+        );
         return;
       }
       WebSocketClientSocket.receiveClose(socket, frame.code ?? 1000, frame.reason ?? '');

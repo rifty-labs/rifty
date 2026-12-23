@@ -92,6 +92,9 @@ export function listPorts(): number[] {
   return [...registrations.keys()].sort((a, b) => a - b);
 }
 
+/** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
+export const connectionClosed = new WeakMap<Request, Promise<void>>();
+
 let holds = 0;
 
 /** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */

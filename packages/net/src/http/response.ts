@@ -23,7 +23,6 @@ import {
 import { responseTick } from './client-socket.ts';
 import {
   type IncomingMessage,
-  abortResponse,
   demand,
   dumpUnreadRequest,
   responseAbortedError,
@@ -95,7 +94,10 @@ export class ServerResponse extends EventEmitter {
           // A pull also runs on start and when only *some* space opened.
           if (this.#needDrain && this.writableLength === 0) this.#scheduleFlush();
         },
-        cancel: this.#disconnect,
+        cancel: () => {
+          if (this.#exchange) this.#exchange.socket.destroy();
+          else this.#reset(canceled());
+        },
       },
       new ByteLengthQueuingStrategy({ highWaterMark: this.#queueSize }),
     );
@@ -105,10 +107,6 @@ export class ServerResponse extends EventEmitter {
     this.once('finish', this.#scheduleClose);
   }
 
-  #disconnect = (): void => {
-    this.#reset('client', canceled());
-  };
-
   /** Tie a response to the request it answers and its connection. */
   static tie(
     res: ServerResponse,
@@ -117,23 +115,22 @@ export class ServerResponse extends EventEmitter {
     socket: ServerSocket,
     uniqueHeaders?: ReadonlySet<string>,
   ): void {
-    const signal = request.signal;
+    const { signal } = request;
     res.#exchange = { req, request, socket };
     res.#uniqueHeaders = uniqueHeaders;
     res.socket = socket;
     socket._httpMessage = res;
     ServerSocket.carry(socket, {
       req,
-      reset: () => res.#reset('client'),
+      signal,
+      left: () => {
+        // A parked upload observes the reset at its next read or reply.
+        if (req[demand] && !res.#sent) req.once('close', () => socket.destroy());
+        else socket.destroy();
+      },
+      reset: () => res.#reset(),
       answer: (response) => res.#resolve(response),
     });
-    req[abortResponse] = (err) =>
-      signal.aborted ? res.#disconnect() : res.#reset('request', err ?? undefined);
-    const disconnect = (): void => {
-      // A parked upload observes the reset at its next read or reply.
-      if (req[demand] && !res.#sent) req.once('close', res.#disconnect);
-      else res.#disconnect();
-    };
     // `resOnFinish`: an unread upload is dumped, the socket is the connection's again.
     const dump = (): void => {
       dumpUnreadRequest(req);
@@ -141,15 +138,11 @@ export class ServerResponse extends EventEmitter {
     };
     res.once('finish', dump);
     res.#detach = () => {
-      signal.removeEventListener('abort', disconnect);
-      req.removeListener('close', res.#disconnect);
       res.removeListener('finish', dump);
-      delete req[abortResponse];
       res.#exchange = undefined;
       ServerSocket.release(socket);
     };
-    signal.addEventListener('abort', disconnect, { once: true });
-    if (signal.aborted) disconnect();
+    res.emit('socket', socket);
   }
 
   // A zero Node HWM still needs the empty-queue notification from the web stream.
@@ -359,10 +352,14 @@ export class ServerResponse extends EventEmitter {
 
   #sendHead(writeCallback?: WriteCallback): void {
     if (this.#sent || this.destroyed || this.#cut) return;
-    if (this.#exchange?.request.signal.aborted) {
-      if (writeCallback) deferTick(() => writeCallback(connectionReset()));
-      this.#disconnect();
-      return;
+    if (this.#exchange) {
+      const { request, socket } = this.#exchange;
+      if (request.signal.aborted) {
+        if (writeCallback) deferTick(() => writeCallback(connectionReset()));
+        socket.destroy();
+        return;
+      }
+      ServerSocket.activity(socket);
     }
     this.#sent = true;
     this.#resolve(new Response(this.#noBody ? null : this.#body, this.#head));
@@ -533,14 +530,20 @@ export class ServerResponse extends EventEmitter {
     return this;
   }
 
+  /** `OutgoingMessage#destroy`: the connection's end, with the error; the rest comes from it. */
   destroy(error?: Error): this {
-    this.#reset('response', error);
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    if (this.socket) this.socket.destroy(error);
+    else if (!this.#exchange) this.#reset(error);
     return this;
   }
 
-  // On explicit server destroy, close the initiating side first.
-  #reset(from: 'request' | 'response' | 'client', error?: Error): void {
-    if (this.destroyed) return;
+  /** The connection is gone. A body that is out keeps its `'finish'` and the close after it. */
+  #reset(cause?: Error): void {
+    const { request, socket } = this.#exchange ?? {};
+    const left = request?.signal.aborted ? canceled() : undefined;
+    const error = cause ?? left ?? socket?._writableState.errored;
     this.destroyed = true;
     if (this.#flushed) return;
     this.removeListener('finish', this.#scheduleClose);
@@ -550,15 +553,13 @@ export class ServerResponse extends EventEmitter {
     const callbacks = this.#callbacks;
     this.#callbacks = [];
     deferTick(() => {
-      // A refused write in the server's destroy turn still calls back before close.
-      if (from !== 'client') this.#scheduleClose();
       const req = this.#exchange?.req;
-      if (from !== 'request' && req && !req.readableEnded) req.destroy(responseAbortedError());
+      if (req && !req.readableEnded) req.destroy(responseAbortedError());
       for (const callback of callbacks) callback(error ?? writeDestroyed());
+      // Without a connection a write refused in the turn of `destroy` calls back first.
+      if (!socket) this.#scheduleClose();
     });
-    if (from === 'client') this.#scheduleClose();
-    // `OutgoingMessage#destroy`, `IncomingMessage#_destroy`: the connection goes, with the error.
-    else this.#exchange?.socket.destroy(error);
+    if (socket) this.#scheduleClose();
   }
 
   #scheduleClose(): void {

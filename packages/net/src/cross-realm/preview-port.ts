@@ -25,7 +25,7 @@ import {
 } from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
-import { type ClientExchange, answerClient, answerUntilDrained } from './answer-until-drained.ts';
+import * as exchanges from './answer-until-drained.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
 import { REALM, holdRealm } from './realm-life.ts';
 
@@ -296,7 +296,7 @@ export function serveCrossRealmPreview(
 
   const answer = async (
     frame: PreviewPortFrame & { type: 'request' },
-    exchange: ClientExchange,
+    exchange: exchanges.Client,
   ): Promise<void> => {
     const live = frame.live === true;
     if (
@@ -332,8 +332,7 @@ export function serveCrossRealmPreview(
       previewPrefix = normalizePreviewPrefix(
         frame.previewPrefix === undefined ? DEFAULT_PREVIEW_PREFIX : frame.previewPrefix,
       );
-      response = await dispatch(new Request(frame.url, requestInit));
-      exchange.response = response;
+      response = await exchange.run(dispatch, new Request(frame.url, requestInit));
     } catch (err) {
       // Report on the legacy (version-unvalidated) `error` frame so even a
       // pre-ADR-0048 page understands it.
@@ -565,10 +564,10 @@ export function serveCrossRealmPreview(
     }
   };
 
-  return answerUntilDrained(channel, (data) => {
+  return exchanges.answerUntilDrained(channel, (data) => {
     const frame = data as PreviewPortFrame;
     if (frame.type !== 'request') return undefined;
-    return answerClient(channel, frame, (client) => answer(frame, client));
+    return exchanges.answerClient(channel, frame, (client) => answer(frame, client));
   });
 }
 
@@ -960,6 +959,7 @@ export function dispatchCrossRealmLoopback(
         case 'reply':
           settleWith(bufferedResponse(frame));
           teardown();
+          if (frame.body === null) exchanges.cancelLate(opts.signal, channel.name, requestId);
           return;
         case 'error':
           if (streamController) {

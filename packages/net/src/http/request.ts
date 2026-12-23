@@ -270,13 +270,22 @@ async function pipeBodyStream(
   }
 }
 
-export const abortResponse = Symbol('abortResponse');
+/** What an arriving body tells its connection. */
+export interface UploadConnection {
+  /** Bytes or the end came. `false`: the connection is gone. */
+  readonly arrived: () => boolean;
+  /** The upload broke off. */
+  readonly broke: () => void;
+}
+
 /** Fill a message with the request that arrived: Node's parser does it after construction. */
 export const receive = Symbol('receive');
 
 export class IncomingMessage extends Readable {
-  declare [abortResponse]?: (err: Error | null) => void;
-  declare [receive]: (request: Request | IncomingMessageInit, arrived?: () => boolean) => void;
+  declare [receive]: (
+    request: Request | IncomingMessageInit,
+    connection?: UploadConnection,
+  ) => void;
 
   // Node's empty message, until a request is received.
   method: string = null as never;
@@ -311,7 +320,8 @@ export class IncomingMessage extends Readable {
   _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     destroyIncoming(this, err, null, done);
     // pipeline's destroyer detaches the socket so its callback can still reply.
-    if (this.aborted && this.socket) this[abortResponse]?.(err);
+    if (this.aborted && this.socket && !this.socket.destroyed)
+      this.socket.destroy(err ?? undefined);
   }
 
   /** Node's constructor takes the socket (a subclass or an adapter passes its own). */
@@ -344,7 +354,7 @@ export class IncomingMessage extends Readable {
     return this;
   }
 
-  #receive(request: Request | IncomingMessageInit, arrived?: () => boolean): void {
+  #receive(request: Request | IncomingMessageInit, connection?: UploadConnection): void {
     const u = new URL(request.url, 'http://localhost/');
     this.method = request.method;
     this.url = u.pathname + u.search;
@@ -368,10 +378,14 @@ export class IncomingMessage extends Readable {
       complete: () => {
         this.complete = true;
       },
-      arrived,
-      // The client's connection is gone (`_http_server.js` `abortIncoming`): the
-      // error is Node's `'aborted'` and reaches only a listener.
-      failure: responseAbortedError,
+      arrived: connection?.arrived,
+      // The client is gone: its connection ends and then this message (`_http_server.js`
+      // `abortIncoming`). The error is Node's `'aborted'` and reaches only a listener.
+      failure: () => {
+        if (!connection) return responseAbortedError();
+        connection.broke();
+        return null;
+      },
     });
   }
 }

@@ -18,10 +18,11 @@ any option. The port registry has requests, not TCP connections.
 2. An exchange is one connection: `ServerSocket` opens with the request and closes once the reply is out and the
    upload read. Node's per-connection parts act on it: `'connection'`, `setTimeout`, `requestTimeout`, `maxConnections`,
    `closeAllConnections`, `req.socket.destroy()`, `close()` waiting. No keep-alive: a connection is never idle.
-   The socket alone ends it: `req.destroy()` and `res.destroy()` destroy it, nothing is read or written after, and
-   its error is `'clientError'`. Raw bytes written before a response starts are the
-   reply (that handler's documented use); after it, a raw write throws. `net.Server` and upgraded sockets go through
-   the same `openConnection` and `'connection'`.
+   The socket alone ends it, and only it knows whether it lives: `req.destroy()`, `res.destroy()` and a client that
+   leaves destroy it, also after the response closed; response and request follow from its close. Its error is
+   `'clientError'`. Raw bytes written before a response starts are the reply (that handler's documented use); after
+   it, a raw write throws, except in a `'clientError'` handler, where it breaks the reply and the connection closes.
+   `net.Server` and upgraded sockets go through the same `openConnection` and `emitConnection`.
 3. Options are validated as Node's. Delivered: message classes, `requestTimeout`, `highWaterMark`, `uniqueHeaders`,
    `rejectNonStandardBodyWrites`. Kept and readable, no effect, because the transport owns the matter: keep-alive,
    head parsing and TCP settings. Refused: `optimizeEmptyRequests`, `shouldUpgradeCallback`, `pauseOnConnect`,
@@ -32,7 +33,7 @@ any option. The port registry has requests, not TCP connections.
    another realm, holds it past `close()` too (`holdLoop`, `portsHoldLoop`). In no-COI a server left listening at the program's end retires
    the realm.
 6. A client in another realm leaves as a TCP peer does, and its connection ends. While its realm lives it says so
-   (`cancel`, a WebSocket `close`). A killed process or a closed page cannot: each realm holds one Web Lock for life
+   (`cancel`, a WebSocket `close`), until the connection closed, not the answer: a head can go out alone. A killed process or a closed page cannot: each realm holds one Web Lock for life
    and the server waits for it (`realm-life.ts`). An idle timer would cut a quiet stream; a lock per exchange would
    tell both, at a lock for every request. A bridge that refuses a reply cancels it.
 7. A `node:http` request to a port this realm is still claiming (ADR-0186) waits for the claim, a second `listen` on

@@ -39,6 +39,10 @@ export interface WebSocketClientSocketOptions {
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const DEFAULT_MAX_PAYLOAD = 100 * 1024 * 1024;
 const MESSAGE_TOO_BIG_REASON = 'websocket message too big';
+const NOT_AN_UPGRADE = 'invalid websocket upgrade response';
+const UNKNOWN_PROTOCOL = 'server selected an unknown websocket protocol';
+/** The server answered the upgrade, with something else than a WebSocket. */
+export const HANDSHAKE_REFUSALS: ReadonlySet<string> = new Set([NOT_AN_UPGRADE, UNKNOWN_PROTOCOL]);
 const textEncoder = new TextEncoder();
 
 type ParsedFrame =
@@ -229,12 +233,12 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       !connectionHasUpgrade(response.headers.connection) ||
       (expectedAccept !== null && response.headers['sec-websocket-accept'] !== expectedAccept)
     ) {
-      this.#failHandshake('invalid websocket upgrade response');
+      this.#failHandshake(NOT_AN_UPGRADE);
       return;
     }
     const protocol = response.headers['sec-websocket-protocol'] ?? '';
     if (protocol !== '' && !this.#protocols.includes(protocol)) {
-      this.#failHandshake('server selected an unknown websocket protocol');
+      this.#failHandshake(UNKNOWN_PROTOCOL);
       return;
     }
     this.#selectedProtocol = protocol;

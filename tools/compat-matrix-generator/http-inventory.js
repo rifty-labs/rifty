@@ -32,7 +32,7 @@ export const httpMatrix = {
     [
       'Framed net.Server disconnection',
       '⚠️',
-      'Destroying the request does not notify the framed server. If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
+      'If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
     ],
     [
       'Raw writes on an HTTP client socket',
@@ -134,7 +134,7 @@ export const httpMatrix = {
     [
       '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply, sent when the socket ends or is destroyed (not by its `Content-Length`, not de-chunked); once it started `write` throws, after its end they are dropped. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Raw bytes written before a response starts are the reply, sent when the socket ends or is destroyed (not by its `Content-Length`, not de-chunked); once it started `write` throws, after its end they are dropped. A `'clientError'` handler may write then too (Fastify's 408): the bytes are dropped and the connection closes, so the client gets `ECONNRESET` where Node's parser gives `HPE_INVALID_CHUNK_SIZE`, and in Node a connection the handler leaves open stays. Absent: `address()`, `bytesRead`, `bytesWritten`, `destroySoon`",
     ],
     [
       'Response header introspection',
