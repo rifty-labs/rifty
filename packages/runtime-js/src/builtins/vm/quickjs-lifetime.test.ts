@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
+import { quickjsEngine } from './quickjs-realm.ts';
 
 beforeAll(async () => {
   await ensureVmEngineReady();
@@ -390,4 +391,26 @@ describe('bidirectional callables (T9)', () => {
     membrane.lifetime.releaseWrapper(stored as object);
     expect(membrane.lifetime.disposed).toBe(true);
   });
+});
+
+it('an object whose copy failed half way is copied whole by the next run', () => {
+  let fail = true;
+  const trapped = new Proxy({ last: 3 } as Record<string, number>, {
+    ownKeys(target) {
+      if (fail) throw new Error('trap');
+      return Reflect.ownKeys(target);
+    },
+  });
+  const tree: Record<string, unknown> = { first: { v: 1 }, trapped, after: { v: 2 } };
+  tree.self = tree;
+  const context = { tree };
+  const read =
+    'JSON.stringify([tree.first.v, tree.trapped.last, tree.after.v, tree.self === tree])';
+  try {
+    expect(() => quickjsEngine.runInContext(read, context)).toThrow('trap');
+    fail = false;
+    expect(quickjsEngine.runInContext(read, context)).toBe('[1,3,2,true]');
+  } finally {
+    quickjsEngine.disposeContext(context);
+  }
 });

@@ -121,8 +121,7 @@ it('preserves disposal method identity, dynamic receivers and writes, including 
   }
   const expected = observe(true);
   expect(expected.reads).toBe(0);
-  // The existing string seed reads an enumerable getter once. Disposal adds no reads.
-  expect(observe(false)).toEqual({ ...expected, reads: 1 });
+  expect(observe(false)).toEqual(expected);
 });
 
 it('refreshes removed and replaced own disposal methods without traversing accessors', () => {
@@ -244,7 +243,7 @@ it('keeps guest additions and writes through same-run re-exposure without reread
       result: '[8,3,true]',
       count: 8,
       added: 3,
-      reads: 1,
+      reads: 0,
     });
   } finally {
     quickjsEngine.disposeContext(context);

@@ -1,0 +1,1 @@
+- `vm.createContext(obj)` accepts an object that refers to itself at any depth (`w.window = w`): it ended in `RangeError: Maximum call stack size exceeded`. An accessor in the object runs on each use, as in Node, instead of a `TypeError` after the run. happy-dom's `new Window()` works.
