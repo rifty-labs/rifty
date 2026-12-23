@@ -905,8 +905,7 @@ export function dispatchCrossRealmLoopback(
     let left = false; // Without the owner's whole answer.
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
     let nextSeq = 0;
-    // One timer across two phases: the bounded ownership probe (no accept →
-    // refuse) and, once accepted, the no-progress idle timer (re-armed per frame).
+    // The ownership probe; once accepted, the no-progress timer (re-armed per frame).
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const teardown = (): void => {
