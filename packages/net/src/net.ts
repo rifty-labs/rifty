@@ -505,8 +505,7 @@ function defineServer(): ServerConstructor {
       socket.on('write', (chunk) => {
         writes.push(chunk as Uint8Array);
         // One given by `end(data)` goes out with its 'finish'.
-        if (isWhole(chunk as Uint8Array))
-          queueMicrotask(() => socket.writableEnded || resolve(writes));
+        if (isWhole(chunk as Uint8Array)) deferTick(() => socket.writableEnded || resolve(writes));
       });
       socket.once('response', (res) => resolve(res as Response));
       // end(data) submitted its bytes even if destroy cancelled finish.

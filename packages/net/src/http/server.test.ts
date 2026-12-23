@@ -1033,9 +1033,8 @@ it.each([
   req.on('error', () => {});
   req.write('part');
   await left;
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(events).toEqual(heard);
   await new Promise((resolve) => server.close(resolve));
+  await vi.waitFor(() => expect(events).toEqual(heard));
 });
 
 it.each([200, 404])(
