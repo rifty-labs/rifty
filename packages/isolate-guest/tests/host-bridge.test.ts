@@ -22,6 +22,7 @@ interface Functions {
   subtleStart(op: unknown, argsBytes: unknown): number;
   subtleRelease(keyId: unknown): void;
   subtleSupports(argsBytes: unknown): Uint8Array;
+  memoryUsage(): Float64Array | undefined;
 }
 interface Export {
   createHostBridge(hooks: {
@@ -30,6 +31,7 @@ interface Export {
     exhausted?(): void;
     call?(index: number, bytes: Uint8Array): number;
     subtleSettle?(id: number, ok: boolean, bytes: Uint8Array): unknown;
+    memoryUsage?(): Record<string, number>;
   }): {
     functions: Functions;
     timeOrigin: number;
@@ -507,6 +509,24 @@ describe('per-guest host resources (ADR-0563 §7)', () => {
     await waitFired(3, 2000);
     expect(fired).toBe(3);
     close();
+  });
+
+  it('memoryUsage is the hook’s reading in Node’s field order; none without the hook; a throw is guest-safe', async () => {
+    const { createHostBridge } = await load();
+    const read = (memoryUsage?: () => Record<string, number>) =>
+      createHostBridge({
+        write: () => {},
+        fire: () => {},
+        ...(memoryUsage && { memoryUsage }),
+      }).functions.memoryUsage();
+    const usage = { arrayBuffers: 5, external: 4, heapUsed: 3, heapTotal: 2, rss: 1 };
+    expect(read(() => usage)).toEqual(Float64Array.of(1, 2, 3, 4, 5));
+    expect(read()).toBeUndefined();
+    expect(() =>
+      read(() => {
+        throw new Error('/host/path');
+      }),
+    ).toThrow(/^isolate-host bridge: memoryUsage failed$/);
   });
 
   carrier(

@@ -110,10 +110,12 @@ export {
   validateGuestMaxCpus,
 } from './guest-max-cpus.ts';
 export {
-  inheritPageHeapSizeLimit,
-  inheritedPageHeapSizeLimit,
-  pageHeapSizeLimitForWorker,
-} from './host-heap-limit.ts';
+  type PageMemory,
+  inheritPageMemory,
+  inheritedPageMemory,
+  pageMemoryForWorker,
+} from './page-memory.ts';
+export { type TabMemory, readTabMemory } from './tab-memory.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,

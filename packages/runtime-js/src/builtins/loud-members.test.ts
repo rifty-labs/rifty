@@ -1,15 +1,12 @@
 /**
- * Rifty ceiling contract, not Node parity (Node returns host disk/heap/child
+ * Rifty ceiling contract, not Node parity (Node returns host disk/child
  * values the browser realm cannot supply): the Node-own members vitest 4.1.11
- * links or binds at load — `fs.statfsSync`, `process.memoryUsage` with its
- * own `rss` — throw a named
- * `NotImplementedError` when called, never a fabricated value. Their shape is
+ * links at load — `fs.statfsSync` — throw a named `NotImplementedError` when called, never a fabricated value. Their shape is
  * parity-pinned by `modules/builtin-loud-members-link` and
  * `child_process/pool-worker-loud-members`.
  */
 import { describe, expect, it } from 'vitest';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from './index.ts';
-import { NodeProcess } from './process.ts';
 
 type Callable = (...args: unknown[]) => unknown;
 
@@ -57,24 +54,5 @@ describe('browser-unsuppliable Node members are named loud throws', () => {
         name: 'NotImplementedError',
         feature: `fs.${name}`,
       });
-  });
-
-  it('process.memoryUsage and its bound form throw NotImplementedError("process.memoryUsage")', () => {
-    const process = loadBuiltin('node:process');
-    const memoryUsage = member(process, 'memoryUsage');
-    expectNamedThrow(() => memoryUsage(), 'process.memoryUsage');
-    // vitest 4.1.11 worker init: `const memoryUsage = process.memoryUsage.bind(process)`.
-    const bound = memoryUsage.bind(process);
-    expectNamedThrow(() => bound(), 'process.memoryUsage');
-  });
-
-  it('process.memoryUsage.rss throws NotImplementedError("process.memoryUsage.rss")', () => {
-    const rss = member(member(loadBuiltin('node:process'), 'memoryUsage'), 'rss');
-    expectNamedThrow(() => rss(), 'process.memoryUsage.rss');
-  });
-
-  it('a kernel-seeded NodeProcess carries the same loud member', () => {
-    const memoryUsage = member(new NodeProcess(), 'memoryUsage');
-    expectNamedThrow(() => memoryUsage(), 'process.memoryUsage');
   });
 });

@@ -1,0 +1,48 @@
+import { type TabMemoryBuffer, pageTabMemory } from './tab-memory.ts';
+
+/** What a page reads about memory for its Workers, which have no such API. */
+export interface PageMemory {
+  readonly heapSizeLimit?: number;
+  readonly tab?: TabMemoryBuffer;
+}
+
+// A Worker bootstrap and its entry can contain separate copies of io.
+const PAGE_MEMORY = Symbol.for('rifty.host.page-memory.v1');
+
+function validLimit(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/** A raw Worker can also be started by an external host. */
+export function inheritPageMemory(memory: unknown): void {
+  if (typeof memory !== 'object' || memory === null || Object.hasOwn(globalThis, PAGE_MEMORY))
+    return;
+  const { heapSizeLimit, tab } = memory as { [K in keyof PageMemory]: unknown };
+  const value: PageMemory = {
+    ...(validLimit(heapSizeLimit) ? { heapSizeLimit } : {}),
+    ...(typeof SharedArrayBuffer !== 'undefined' && tab instanceof SharedArrayBuffer
+      ? { tab }
+      : {}),
+  };
+  Object.defineProperty(globalThis, PAGE_MEMORY, { value });
+}
+
+export function inheritedPageMemory(): PageMemory | undefined {
+  return (globalThis as { [PAGE_MEMORY]?: PageMemory })[PAGE_MEMORY];
+}
+
+/** Forward the page's reading, never the spawning realm's explicit engine reader. */
+export function pageMemoryForWorker(): PageMemory | undefined {
+  const inherited = inheritedPageMemory();
+  if (inherited !== undefined || typeof WorkerGlobalScope !== 'undefined') return inherited;
+  const performance = globalThis.performance as
+    | { memory?: { jsHeapSizeLimit?: unknown } }
+    | undefined;
+  const heapSizeLimit = performance?.memory?.jsHeapSizeLimit;
+  const tab = pageTabMemory();
+  if (!validLimit(heapSizeLimit) && tab === undefined) return undefined;
+  return {
+    ...(validLimit(heapSizeLimit) ? { heapSizeLimit } : {}),
+    ...(tab === undefined ? {} : { tab }),
+  };
+}

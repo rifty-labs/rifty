@@ -37,7 +37,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { getegid, geteuid, getgid, getgroups, getuid } from './account.ts';
 import { EventEmitter } from './events.ts';
-import { memoryUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import {
   type NodeEntryLaunch,
   type NodeEntryTerminalBootstrap,

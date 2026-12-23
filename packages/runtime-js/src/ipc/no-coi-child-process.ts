@@ -2,7 +2,7 @@ import {
   EventEmitter,
   type Readable,
   type Writable,
-  inheritedPageHeapSizeLimit,
+  inheritedPageMemory,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
@@ -133,7 +133,7 @@ export function spawnNoCoiChild(
               worker.postMessage(
                 {
                   type: 'no-coi-child-init',
-                  pageHeapSizeLimit: inheritedPageHeapSizeLimit(),
+                  pageMemory: inheritedPageMemory(),
                   transport,
                   pid: handle.pid,
                   ppid: parent.pid,
