@@ -8,3 +8,4 @@
 - Loops, `case`, functions, `[[ … ]]`, arithmetic, `${X:-y}`, arrays and `$'…'` refuse the line by name before anything runs.
 - `RunOptions.hostRun` / `CommandContext.hostRun`: an opaque host value a line hands to every command it starts, background jobs and nested `sh -c` lines included.
 - `cd a b` on a typed line is `too many arguments`, as bash (it went to `a`). Tab completes a command name after `(` and `$(`.
+- `shopt`, `declare`, `pushd`, `popd`, `let`, `mapfile` and bash's other own builtins refuse a typed line by name before anything runs (they were `command not found`, and `pushd app; rm -rf dist` went on in the wrong directory).

@@ -110,6 +110,8 @@ export interface RunnerHost {
     /** The shell itself started it, not a subshell or a pipeline's stage. */
     main: boolean,
   ): void;
+  /** A command's redirects are made: `fds` is what it holds from here. */
+  redirected?(redirects: readonly Redirect[], fds: Fds): void;
   /** A pipe is read once the jobs writing to it ended too. Throws once the run is cancelled. */
   wait?(jobs: readonly Promise<void>[]): Promise<unknown>;
   /** Throws once the run is cancelled. */
@@ -347,6 +349,7 @@ export class Runner {
     const own = new Map(fds);
     try {
       await this.apply(redirects, own, state, fds, at);
+      this.host.redirected?.(redirects, own);
       return own;
     } catch (error) {
       // A diagnostic can be in a file this list opened.
@@ -589,7 +592,8 @@ export class Runner {
       only?.kind === 'simple' &&
       only.words.length + only.assignments.length === 0 &&
       only.redirects.length === 1 &&
-      only.redirects[0]!.op === '<';
+      only.redirects[0]!.op === '<' &&
+      only.redirects[0]!.fd === 0;
     const output = pipe();
     const exit = await this.subshell(async (own) => {
       const inner = new Map(fds).set(1, output.output);

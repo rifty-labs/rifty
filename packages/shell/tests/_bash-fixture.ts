@@ -53,6 +53,8 @@ const GAPS: Readonly<Record<string, string>> = {
   'gap-test': 'shell.builtin',
   'gap-exit': 'shell.builtin',
   'gap-set': 'shell.builtin',
+  'gap-shopt': 'shell.builtin',
+  'gap-pushd': 'shell.builtin',
   'gap-read': 'shell.builtin',
 };
 
@@ -75,6 +77,8 @@ export const DIFFERS: Readonly<Record<string, { stdout: string; exit: number }>>
   'differs-redirect-word-status': { stdout: '0\n', exit: 0 },
   'differs-delimiter-dollar': { stdout: 'hello\n$E\n', exit: 0 },
   'differs-spaced-subscript': { stdout: '127\n', exit: 0 },
+  'differs-job-stdin': { stdout: '', exit: 0 },
+  'differs-shell-variables': { stdout: '[]\n', exit: 0 },
   'differs-bang-compound-redirect': { stdout: '0\n', exit: 0 },
   'differs-glob-after-substitution': { stdout: '*.js\n', exit: 0 },
   'differs-dev-stdout-reopens': { stdout: 'x\ny\n', exit: 0 },

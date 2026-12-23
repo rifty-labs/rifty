@@ -100,19 +100,28 @@ describe('output reaches where it goes as the program writes it', () => {
 
   it('a job that redirected the pipe away does not hold its reader', async () => {
     const { shell, started, finish } = running();
-    const run = shell.run('echo "$(prog > log 2>&1 & echo ready)"');
+    const run = shell.run('echo "$(F=log; prog $(cat /dev/null) > "$F" 2>&1 & echo ready)"');
     await started;
     expect((await run).stdout).toBe('ready\n');
     finish();
     await shell.dispose();
   });
 
-  it('a job whose `>&` names its descriptor by a variable holds it', async () => {
-    const { shell } = running();
-    shell.registerCommand('tick', () => new Promise((resolve) => setTimeout(resolve, 1, 0)));
-    const line = '{ fd=1; (tick; echo ready) >&$fd & } | cat';
-    expect((await shell.run(line)).stdout).toBe('ready\n');
-  });
+  it.each([
+    '{ fd=1; (tick; echo ready) >&$fd & } | cat',
+    '{ fd=1; (tick; echo ready >&2) 2>&$fd >/dev/null & } | cat',
+    '{ (tick; echo ready) > /dev/stdout & } | cat',
+    'echo "$( { tick; echo ready; } 2>/dev/null & )"',
+    'echo "$(F=log; tick > "$F" $(cat < in) & echo ready)"',
+  ])(
+    'a job holds the pipes its descriptors are, as its redirects made them: `%s`',
+    async (line) => {
+      const { shell } = running();
+      shell.registerCommand('tick', () => new Promise((resolve) => setTimeout(resolve, 1, 0)));
+      await shell.run('echo > in');
+      expect((await shell.run(line)).stdout).toBe('ready\n');
+    },
+  );
 
   it('a job another job started holds the pipe too', async () => {
     const { shell } = running();

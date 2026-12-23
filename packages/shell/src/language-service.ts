@@ -39,7 +39,7 @@ const STRING = '#c4f042';
 const OPERATOR = '#98a1b6';
 
 function isWhitespace(ch: string | undefined): boolean {
-  return ch === ' ' || ch === '\t';
+  return ch === ' ' || ch === '\t' || ch === '\n';
 }
 
 function isOperatorAt(line: string, index: number): 1 | 2 | 0 {
@@ -153,6 +153,7 @@ export function shellLineHighlightSpans(line: string): readonly ShellHighlightSp
   while (i < line.length) {
     const ch = line[i];
     if (isWhitespace(ch)) {
+      expectCommand ||= ch === '\n';
       i++;
       continue;
     }

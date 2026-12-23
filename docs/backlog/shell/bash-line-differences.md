@@ -27,6 +27,16 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
+- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
+  empty; `~+` and `~user` stay text. `differs-shell-variables`.
+- **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).
+  `differs-job-stdin`.
+- **`$(…)` drops NUL bytes** without bash's warning.
+- **`cmd >> f 2>> f`** (two opens of one file) where the host guards writes asynchronously: each
+  stream keeps its order, the two may interleave otherwise. `2>&1` keeps one order.
+- **`X=$(false) < f`** keeps status 1 (bash 0).
+- **A line refused at its first Enter** takes no here-document body: the lines after are commands, as
+  after bash's own syntax error.
 - **`$[1+2]`**, bash's old arithmetic, stays text. `differs-legacy-arithmetic`.
 - **An empty `$( )`** keeps the status before it. `differs-empty-substitution`.
 - **`! { …; } > nodir/x`**: 0, as of a simple command; bash skips the `!`.

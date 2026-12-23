@@ -4,7 +4,7 @@
  * refused by name before anything runs.
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES, isMissingBuiltin } from './command-names.ts';
 
 /** `file`: a sh file (dash, narrower tables); `sh`: a `sh -c` line (dash); `bash`: a typed line. */
 export type Dialect = 'file' | 'sh' | 'bash';
@@ -667,7 +667,8 @@ class Parser {
       // Quotes do not hide a builtin; a `sh -c` line runs `exit`.
       const name = literalText(words[0]!);
       const runs = name === 'exit' && this.dialect === 'sh';
-      if (name && MISSING_BUILTIN_NAMES.has(name) && !runs) this.gap('builtin', name, words[0]!.at);
+      if (name && isMissingBuiltin(name, this.dialect === 'bash') && !runs)
+        this.gap('builtin', name, words[0]!.at);
       return;
     }
     const literal = (word: Word | undefined) =>
