@@ -375,8 +375,7 @@ export class NodeProcess extends EventEmitter {
   umask = wrappedUmask;
   memoryUsage = memoryUsage;
   cpuUsage = cpuUsage;
-  // The account os.userInfo() reports (account.ts).
-  getuid = getuid;
+  getuid = getuid; // The account os.userInfo() reports (account.ts).
   geteuid = geteuid;
   getgid = getgid;
   getegid = getegid;
