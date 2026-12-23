@@ -1,1 +1,0 @@
-- perf(runtime-js): hit CJS require.cache before re-reading source bytes and eliminate first-load double reads in default `.js`/`.json` hooks

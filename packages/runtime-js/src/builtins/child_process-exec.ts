@@ -13,6 +13,8 @@ import {
   type Duplex,
   EventEmitter,
   NotImplementedError,
+  SIGNALS,
+  type SignalName,
   type Writable,
   bytesToString,
   isBuiltinSpecifier,
@@ -20,8 +22,9 @@ import {
   primordials,
   unpooledCopy,
 } from '@riftydev/io';
-import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
+import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
+import { HostFunction } from '../internal/host-function.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -34,6 +37,7 @@ import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { cpuUsage, memoryUsage } from './loud-members.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -42,6 +46,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -61,6 +66,7 @@ import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
+import utilModule, { childUtilModule } from './util.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -306,7 +312,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       disconnect?: () => void;
       connected?: boolean;
       channel?: ReturnType<typeof nodeIpcChannel> | null;
-      kill(pid: number, signal?: string): boolean;
+      kill: ReturnType<typeof createKill>;
       exit(code?: number): undefined;
     };
     const withChildProcess = <T>(run: () => T): T =>
@@ -359,13 +365,25 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const onChildMessage = (message: unknown): void => {
       invokeGuest(() => childProcess.emit('message', message));
     };
-    const onSignal = (signal: unknown): void => {
-      invokeGuest(() => {
-        if (!childProcess.emit(String(signal))) a.ownHandle.kill(String(signal));
-      });
+    const holdsLoop = (): boolean =>
+      !retired() &&
+      (timers.refs > 0 ||
+        immediates.size > 0 ||
+        ownedChildren.size > 0 ||
+        a.stdinPipe.isActive() ||
+        submitted.size > 0 ||
+        (childProcess.connected === true && childProcess.listenerCount('message') > 0));
+    const catchSignal = (signal: SignalName): boolean => {
+      if (!catches(childProcess, signal)) return false;
+      hostSetTimeout(() => {
+        // As in Node, the loop does not wait for it: an idle process ends first.
+        if (!holdsLoop()) return;
+        invokeGuest(() => emitSignal(childProcess, signal));
+      }, 0);
+      return true;
     };
+    a.io.onSignal(catchSignal);
     a.inboundIpc.on('childMessage', onChildMessage);
-    a.inboundIpc.on('signal', onSignal);
     let stop!: () => void;
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
@@ -374,7 +392,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'abort',
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
-        a.inboundIpc.off('signal', onSignal);
         a.stdinPipe.detach();
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
@@ -389,7 +406,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const deferStdio = (callback: Listener, ...args: unknown[]) =>
       enqueueTick(callback, args, childProcess, invokeGuest);
     childProcess = Object.assign(new EventEmitter(), {
-      argv: ['rifty', scriptPath, ...a.args.slice(1)],
+      argv: [NODE_PROCESS_IDENTITY.execPath, scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
       platform: NODE_PROCESS_IDENTITY.platform,
       arch: NODE_PROCESS_IDENTITY.arch,
@@ -398,8 +415,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
+      memoryUsage,
+      cpuUsage,
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
+      execPath: NODE_PROCESS_IDENTITY.execPath,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
         1,
@@ -415,15 +435,15 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         deferStdio,
       ),
       cwd: () => childCwd,
-      kill(pid: number, signal = 'SIGTERM') {
-        if (pid !== a.ownHandle.pid || signal !== 'SIGUSR2') {
-          throw new NotImplementedError(
-            'process.kill',
-            'same-realm child supports only process.kill(process.pid, "SIGUSR2")',
-          );
-        }
-        return a.ownHandle.kill(signal);
-      },
+      kill: createKill({
+        ownPid: () => a.ownHandle.pid,
+        raise: (signal) => {
+          a.ownHandle.signal(signal);
+          // It ended: unwind the program, as its `exit()` does.
+          if (retired()) life.reallyExit(128 + SIGNALS[signal]);
+        },
+        send: (pid, signal) => globalProcessManager.signal(pid, signal),
+      }),
       exit(...args: unknown[]) {
         return life.exit(args.length > 0, args[0]);
       },
@@ -531,7 +551,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
-    const perf = createPerfHooks(localSetImmediate, childProcess);
+    const perf = createPerfHooks(localSetImmediate, localSetInterval, childProcess);
     // Without the zlib group: the registry's (its absence, ADR-0621), as the loader gives it.
     const zlibGroup = groupHooks.zlib;
     let zlib: Record<string, unknown> | undefined;
@@ -555,6 +575,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
+      if (loadBuiltin('util') === utilModule)
+        overrides.set('node:util', childUtilModule(childProcess));
       if (loadBuiltin('timers') === timersModule)
         overrides.set('node:timers', {
           setTimeout: localSetTimeout,
@@ -640,7 +662,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         },
       });
     }
-    const validatedFunction = new Function(
+    const validatedFunction = new HostFunction(
       '__stdout_write',
       '__stderr_write',
       '__process',
@@ -657,7 +679,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       'require',
       `${code}\n//# sourceURL=${scriptPath}`,
     ) as (...args: unknown[]) => unknown;
-    const createChildFunction = new Function(
+    const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,
@@ -693,15 +715,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const drainGuestMicrotasks = (): Promise<void> =>
       new Promise((resolve) => hostSetTimeout(resolve, 0));
     await drainGuestMicrotasks();
-    while (
-      !retired() &&
-      (timers.refs > 0 ||
-        immediates.size > 0 ||
-        ownedChildren.size > 0 ||
-        a.stdinPipe.isActive() ||
-        submitted.size > 0 ||
-        (childProcess.connected && childProcess.listenerCount('message') > 0))
-    ) {
+    while (holdsLoop()) {
       await new Promise<void>((resolve) => {
         wakeLifecycle = resolve;
       });

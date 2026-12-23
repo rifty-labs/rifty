@@ -29,3 +29,4 @@ A developer runs `npm install lodash` in an already saved snapshot-created Vite 
 - 2026-09-10 — original npm clause: "A developer runs `npm install` in a vite preset and closes the tab before it finishes: reopening shows no stamp, install re-runs to completion (npm parity — rerun just works)." Ordinary metadata/Git/save guarantees are not weakened by the npm amendment.
 
 - 2026-09-10 — PR #323 delivers saved-open access, interrupted npm retry and live Vite preview; reuse `tests/browser-unit/saved-project-interrupted-install.spec.ts` and `docs/backlog/playground/reference/pr323-final-green.json`. Remaining Git/save/storage-consumer obligations above are unchanged.
+- 2026-12-23 — the principle holds for the core SDK too: a package restore that fails (lock of an older catalog, broken lock or manifest, unreachable registry, unsatisfiable range, storage refusing the claim) opens the project with its files and an honest cause, never a rejection (ADR-0635).

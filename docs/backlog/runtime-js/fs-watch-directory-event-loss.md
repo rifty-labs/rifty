@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: fs.watch loses directory events before its first poll and reports changes to grandchildren
+title: fs.watch loses directory events before its first poll
 created: 2026-12-16
-why: A short-lived watcher can miss every change. A nonrecursive watcher can report a child directory when only its contents changed.
+why: A short-lived watcher can miss every change.
 sources: [PR #811, docs/public/compat/fs.md, docs/backlog/playground/vite8-vfs-file-watch-non-editor.md]
 code: [packages/runtime-js/src/builtins/fs-watch.ts, packages/runtime-js/src/ipc/fs-handlers.ts, packages/workbench/src/workers/owner-vfs-authority.ts, packages/workbench/src/workers/owner-vfs-applied-journal.ts]
 ---
@@ -12,14 +12,14 @@ code: [packages/runtime-js/src/builtins/fs-watch.ts, packages/runtime-js/src/ipc
 
 Linux x64, Node 24.16.0 vs rifty `2673b8888` (parity runner, direct case also COI Workbench).
 `fs.watch` compares directory snapshots every 250 ms by default. A snapshot loses event
-order and multiplicity. A directory's mtime changes when an entry is added beneath it.
+order and multiplicity. A child directory's times are not compared (they follow its entries):
+`utimes` on it gives nothing, Node `rename:<name>`.
 
 - Close 5, 50, 100 or 200 ms after creating a file and directory. Node gave
   `rename:a.txt change:a.txt rename:.vite` (3/3), rifty nothing. At 300 ms rifty gave
   `rename:.vite rename:a.txt`, losing the write after create. At 0 ms Node varied.
 - Create `node_modules/.vite`. Node reported only `child:rename:.vite` at 5, 50
-  and 300 ms. Rifty missed both early windows. At 300 ms it also emitted
-  `parent:change:node_modules` on the nonrecursive parent.
+  and 300 ms. Rifty missed both early windows.
 - The playground item tracks browser proof of preview updates from non-editor writes.
   These failures need neither Vite nor Git. `fs.watchFile` is a separate polling API.
 

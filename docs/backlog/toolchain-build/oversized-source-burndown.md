@@ -21,11 +21,9 @@ output is capped at ~10 000 tokens no matter what the caller requests, so any
 file over roughly 1100 lines can never arrive whole.
 
 Worst remaining (lines at pin time): `shell/src/commands/git.ts` 3064,
-`runtime-js/src/module-loader/function-import-routing.ts` 2806,
 `workbench/src/workers/playground-project-authority.ts` 2697,
 `kernel/src/process-manager.ts` 2392, `tools/node-parity-runner/src/run-in-rifty.ts`
-2069, `runtime-js/src/builtins/vm/membrane.ts` 2058,
-`runtime-js/src/module-loader/cjs.ts` 2052. Full list: `tools/checks/file-size.mjs`
+2069, `runtime-js/src/builtins/vm/membrane.ts` 2058. Full list: `tools/checks/file-size.mjs`
 `BASELINE`.
 
 The largest file is already cut: `npm-client/installer-decomposition.md` (ready)

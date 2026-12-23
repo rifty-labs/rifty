@@ -114,8 +114,8 @@ Hazards found on the way:
   io splits into one more file per stage) and on the served graph (set spec, packed proof). The
   generated esbuild runtime keeps the root import (its bytes are install-artifact identity; moving it is a
   ~49.8 MB re-bake): the workbench worker build resolves that one import to primitives, same binding,
-  so no realm splits io. Both move at the next identity regeneration
-  (`distribution/coi-realms-io-one-file-at-rebake`).
+  so no realm splits io. Moved with the next identity regeneration (rollup 5, 2026-12-23): the
+  runtime imports primitives itself, the resolve is gone.
 - 2026-12-23 (cut S2, PR #1039): `internal/primitives` no longer re-exports `nodeBuiltinExports` and the
   `*Absent` groups; the root exports them, same values. Their readers, the module loader and a host's
   builtin list, run with a program. The re-export tied them to the start: in io's `dist` tsup put both

@@ -115,7 +115,10 @@ export function topLevelAwaitEdits(sites: readonly TopLevelAwaitSite[], helper: 
   sites.forEach((site, index) => {
     const { node } = site;
     if (node.type === 'AwaitExpression') {
-      wrap(node.argument as Node, `${helper}(${index},(`, '))');
+      const argument = node.argument as Node;
+      // `await(0,f)()`, ``await`x` ``, `await[1]`: nothing else keeps the helper's name off `await`.
+      const gap = argument.start === node.start + 'await'.length ? ' ' : '';
+      wrap(argument, `${gap}${helper}(${index},(`, '))');
       return;
     }
     // Around the loop's body wrap below (same end): a block, so any statement position takes it.

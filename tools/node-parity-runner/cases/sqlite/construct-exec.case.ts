@@ -12,7 +12,7 @@ import type { ParityCase } from '../../src/types.ts';
  * (the shim lives in `@riftydev/net`, like `node:http`). The `'sqlite'` mode does
  * two things the default modes don't (mirroring how `'http'` registers
  * `node:net`/`node:http`): it imports `@riftydev/net/sqlite/register-builtins` so
- * `require('node:sqlite')` resolves, and it AWAITS `initSqliteEngine()` so the
+ * `require('node:sqlite')` resolves, and it runs `initSqliteEngineSync()` so the
  * synchronous `DatabaseSync` constructor has its sql.js handle ready before the
  * case `code` runs (the WASM bring-up is the one async step the synchronous
  * surface depends on — Q-2026-05-31-303 / ADR-0065 D1).

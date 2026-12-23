@@ -1,60 +1,6 @@
 {
   "note": "rifty's rows where they differ from linux.json (declared: backlog vfs/one-path-walk-for-consumers); a fix reds its row \u2014 delete it then",
   "cells": {
-    "> | echo x > dir/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > dir/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > /t/dir/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > chain/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > chain/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > /t/chain/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > abs/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > abs/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > /t/abs/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
     "> | echo x > dangling/": {
       "ok": true,
       "stdout": "",
@@ -76,19 +22,7 @@
     "> | echo x > loop/": {
       "ok": false,
       "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > loop/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "> | echo x > /t/loop/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
+      "errno": "Too many levels of symbolic links",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     "> | echo x > tofile/": {
@@ -145,60 +79,6 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop nothere=\"x\\n\" tofile@f"
     },
-    ">> | echo x >> dir/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> dir/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> /t/dir/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> chain/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> chain/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> /t/chain/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> abs/": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> abs/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> /t/abs/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
     ">> | echo x >> dangling/": {
       "ok": true,
       "stdout": "",
@@ -220,19 +100,7 @@
     ">> | echo x >> loop/": {
       "ok": false,
       "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> loop/.": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    ">> | echo x >> /t/loop/./": {
-      "ok": false,
-      "stdout": "",
-      "errno": "other",
+      "errno": "Too many levels of symbolic links",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
     ">> | echo x >> tofile/": {

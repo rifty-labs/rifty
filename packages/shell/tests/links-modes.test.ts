@@ -11,14 +11,11 @@
  * are compared in that order.
  */
 
-import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { walk } from '../src/commands/_walk.ts';
-import { find } from '../src/commands/find.ts';
 import { permString } from '../src/commands/ls.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
-import { makeCtx } from './_ctx.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -42,17 +39,8 @@ function shell(fs = tree(), execBin?: BinExecutor): { fs: MemoryFsSync; sh: Shel
 describe('walk', () => {
   it('yields links as links and never descends one (no loop)', () => {
     const fs = tree();
-    const seen = [...walk('/d', { includeDirs: true }, fs)].map(
-      (e) => `${e.path}:${e.isSymbolicLink ? 'l' : e.isDirectory ? 'd' : 'f'}`,
-    );
-    expect(seen).toEqual([
-      '/d/dangling:l',
-      '/d/f:f',
-      '/d/ld:l',
-      '/d/lf:l',
-      '/d/sub:d',
-      '/d/sub/up:l',
-    ]);
+    const seen = [...walk('/d', {}, fs)].map((e) => `${e.path}:${e.isSymbolicLink ? 'l' : 'f'}`);
+    expect(seen).toEqual(['/d/dangling:l', '/d/f:f', '/d/ld:l', '/d/lf:l', '/d/sub/up:l']);
   });
 });
 
@@ -138,7 +126,6 @@ describe('find', () => {
     expect(r.exitCode).toBe(1);
     expect(r.stderr).toContain('shell.find.-L');
     expect((await sh.run('find -H d')).stderr).toContain('shell.find.-H');
-    await expect(find(['-L', '/d'], makeCtx().ctx)).rejects.toBeInstanceOf(NotImplementedError);
   });
 });
 

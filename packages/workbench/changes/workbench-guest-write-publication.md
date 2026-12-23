@@ -1,1 +1,0 @@
-- Workbench guest writes to one visible file can now update Files without resending unrelated files. Each write still publishes before its reply. Files subscribers receive the complete listing, and SCM refresh behavior is unchanged (ADR-0611).

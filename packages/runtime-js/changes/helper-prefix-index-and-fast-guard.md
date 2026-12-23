@@ -1,1 +1,0 @@
-- perf(runtime-js): index digit-suffixed helper prefixes once per source and gate Function-routing guard walks on call/new/tagged-template sites with lazy scope sets

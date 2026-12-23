@@ -1,1 +1,0 @@
-- `Git.statusSkips(path)` returns true only for a canonical repo-relative path that `status()` provably prunes. A linked `.git` or `gitdir:` file returns false.

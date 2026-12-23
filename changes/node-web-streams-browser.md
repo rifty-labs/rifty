@@ -1,1 +1,0 @@
-- Browser guest web streams now support Node completion, piping and local transfer (ADR-0613).

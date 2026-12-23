@@ -53,7 +53,9 @@
     "./internal/worker-realm": "./src/worker-realm.ts",
     "./internal/twin-substitution": "./src/module-loader/twin-substitution.ts",
     "./internal/builtins/zlib": "./src/builtins/groups/zlib.ts",
-    "./internal/builtins/readline": "./src/builtins/groups/readline.ts"
+    "./internal/builtins/readline": "./src/builtins/groups/readline.ts",
+    "./node-crypto.wasm": "./src/node-crypto/generated/node-crypto.wasm",
+    "./zlib.wasm": "./src/zlib-engine/generated/zlib.wasm"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -193,12 +195,14 @@
       "./internal/builtins/readline": {
         "types": "./dist/internal/builtins/readline.d.ts",
         "import": "./dist/internal/builtins/readline.js"
-      }
+      },
+      "./node-crypto.wasm": "./dist/node-crypto.wasm",
+      "./zlib.wasm": "./dist/zlib.wasm"
     }
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "tsup"
+    "build": "tsup && node ../../tools/publishing/copy-runtime-files.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",

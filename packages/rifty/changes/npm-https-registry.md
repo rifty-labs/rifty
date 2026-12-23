@@ -1,1 +1,0 @@
-- Add optional `toolchain.registryOrigin` for public guest registry access through the no-COI toolchain registry URL.

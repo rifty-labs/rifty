@@ -3,8 +3,9 @@
  * in-memory VFS, harvest the lockfile + the compressed tarballs it cached, and
  * pack them into one `EddyBundleV1`. ONE algorithm — eddy IMPORTS
  * `@riftydev/npm-client`, never reimplements — so the bundle's lockfile equals a
- * client live-resolve by construction, and the ADR-0051 native gate + the
- * non-registry-spec loud-throws ride for free (caught here → typed decline).
+ * client live-resolve by construction (plus the request's `overrides` in its root),
+ * and the ADR-0051 native gate + the non-registry-spec loud-throws ride for free
+ * (caught here → typed decline).
  */
 import {
   EDDY_BUNDLE_FORMAT,
@@ -15,6 +16,7 @@ import {
   RegistryClient,
   type TarballCache,
   VfsTarballCache,
+  bundleLockfile,
   closureHashOf,
   install,
   packEddyBundle,
@@ -141,7 +143,8 @@ export async function resolveBundle(
   }
 
   throwIfAborted(deps.signal);
-  const closureHash = await closureHashOf(result.lockfile);
+  const lockfile = bundleLockfile(result.lockfile, req.overrides);
+  const closureHash = await closureHashOf(lockfile);
   throwIfAborted(deps.signal);
   const manifest: EddyBundleManifestV1 = {
     format: EDDY_BUNDLE_FORMAT,
@@ -155,7 +158,7 @@ export async function resolveBundle(
   };
   const bytes = packEddyBundle({
     manifest,
-    lockfileText: JSON.stringify(result.lockfile, null, 2),
+    lockfileText: JSON.stringify(lockfile, null, 2),
     tarballs,
   });
   return { kind: 'bundle', bytes, manifest };

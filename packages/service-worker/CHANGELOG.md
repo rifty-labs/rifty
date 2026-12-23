@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `connectSyncFsBridge` takes an optional registration: with it the bridge talks to `registration.active` (followed across SW updates) instead of requiring a controlling SW (#914). Every answer of the child filesystem route carries `Rifty-Sync-Fs: v1`, and the handshake endpoint carries `answers=marked`.
+- Breaks a page that answers previews by other means: once this version's `setupPreviewBridge` ran on a page, a live preview served on that page by an older copy whose routing version matches the Service Worker's (0.7.0 to 0.12.0 with a current `sw.js`) or by the page's own `rifty:preview:request` listener gets 503 unless it replies in the task that delivered the request (synchronously or in a microtask); a later reply wins only if it lands before the page's zero-delay timer, which nothing guarantees; on the page, serve previews only through `setupPreviewBridge` of one `@riftydev/*` version. In return a preview request the Service Worker sends to a page that has called `setupPreviewBridge` and that no bridge takes gets 503 `No client to serve preview port <port>`, also when it meets a closing or closed server. Not covered: a page that closes or navigates after the request was sent, a bridge handler that never settles, and requests routed directly to a Worker owner. Before, a request sent before the Service Worker read the goodbye, or to a page that came up with another port, waited forever (ADR-0271 §Correction).
+- Tests only. Main-thread preview handshake tests check messages delivered through port closure, including silence for an unclaimed port. A busy event loop could previously run the 5 ms check before delivery.
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
 - Relay no-COI child sync-FS requests through explicit Window/sandbox routes and private reply ports, without SW-owned filesystem state (ADR-0539).
 
 - Static SW captures `__rifty_preview_prefix` from its script URL for routing and PONG;

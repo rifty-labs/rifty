@@ -273,7 +273,8 @@ it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) 
   expect([out, status]).toEqual(mode === 'flowing' ? ['end', [3, null]] : ['', [0, null]]);
 });
 
-// Self SIGUSR2 and synchronous disconnect still differ from Node 24.16.
+// Synchronous disconnect still differs from Node 24.16. Self SIGUSR2 is Node's: a signal an
+// otherwise idle process sends itself is never delivered.
 it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   const source = `
     const {loadBuiltin}=await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
@@ -313,7 +314,7 @@ it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
     { encoding: 'utf8', timeout: 10000 },
   );
   expect(JSON.parse(output)).toEqual([
-    ['', null, 'SIGUSR2'],
+    ['', 0, null],
     ['sync disconnect', 0, null],
     ['middle readclosed', 0, null],
     ['middle writeclosed', 0, null],

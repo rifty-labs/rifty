@@ -9,7 +9,12 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Lockfile } from '../../../packages/npm-client/src/index.ts';
+import {
+  lockfilePathBareName,
+  pinnedEntryForParent,
+} from '../../../packages/npm-client/src/installer-lockfile-reader.ts';
 import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
+import { companionRequestsFor } from '../../../packages/npm-client/src/shadow-shims.ts';
 import { lockTier, registryLock } from '../../../tests/registry-locks/locks.ts';
 import { writeLock } from '../../../tests/registry-locks/write-locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
@@ -34,10 +39,20 @@ const locks = LANE_LOCK_ROOTS.flatMap(locksUnder).map((file) => ({
   file: relative(REPO_ROOT, file),
   lock: JSON.parse(lockText(file)) as Lockfile & { rifty?: unknown },
 }));
+/**
+ * A companion comes only with versions its shim covers (rollup 2 and 3 replay as published), and a
+ * lock rifty wrote has it: that rollup reads no packument, with or without a `rifty` section.
+ */
 const triggersOf = (lock: Lockfile) =>
-  Object.keys(lock.packages).filter((key) =>
-    TRIGGERS.has(key.slice(key.lastIndexOf('node_modules/') + 13)),
-  );
+  Object.entries(lock.packages).filter(([key, { name = lockfilePathBareName(key), version }]) => {
+    if (key === '' || !TRIGGERS.has(name)) return false;
+    return (
+      internalsShims[name]?.companions === undefined ||
+      Object.entries(companionRequestsFor(name, version)).some(
+        ([companion, pin]) => pinnedEntryForParent(lock, companion, key)?.entry.version !== pin,
+      )
+    );
+  });
 const declaredNpmLocks = new Set(
   [...readAllowlistEntries().values()].flatMap((entry) => entry.locks),
 );
@@ -45,6 +60,15 @@ const declaredNpmLocks = new Set(
 describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () => {
   it('the trigger set is the catalog’s (no silent empty)', () => {
     expect([...TRIGGERS].sort()).toEqual(['esbuild', 'lightningcss', 'rollup', 'sass-embedded']);
+  });
+
+  it('a rollup is a trigger under any directory name, until its own companion is in the lock', () => {
+    const triggers = (packages: object) => triggersOf({ packages } as Lockfile).map(([key]) => key);
+    const r = { name: 'rollup', version: '5.2.1' };
+    const wasm = 'node_modules/@rollup/wasm-node';
+    expect(triggers({ 'node_modules/r': r })).toEqual(['node_modules/r']);
+    expect(triggers({ 'node_modules/r': r, [wasm]: { version: '5.0.0' } })).toHaveLength(1);
+    expect(triggers({ 'node_modules/r': r, [wasm]: { version: '5.2.1' } })).toEqual([]);
   });
 
   it('every npm-written lock naming a trigger is an allowlist entry’s declared subject, and only those', () => {
