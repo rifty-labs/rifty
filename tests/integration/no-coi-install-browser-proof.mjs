@@ -334,7 +334,8 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     };
     const plain = await saved.run(exec, { command: 'node bin.js', registryUrl });
     assert.equal(plain.exitCode, 7, plain.output);
-    assert.deepEqual(saved.fetched(), ['npmCommand', 'semver'], 'a command that installs nothing');
+    // `npm run` and the table live in npm-scripts.ts: a shell without an install asks for no installer.
+    assert.deepEqual(saved.fetched(), ['semver'], 'a command that installs nothing');
     const command = await saved.run(exec, { command: 'npm install', registryUrl });
     assert.equal(command.exitCode, 0, command.output);
     assert.deepEqual(
