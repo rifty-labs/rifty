@@ -80,3 +80,7 @@ ADR-0267, ADR-0326, ADR-0325, ADR-0332, and ADR-0334.
 ## Corrections (active)
 
 2026-09-10 — ADR-0416: Node entry now uses v4 for optional SQLite host configuration; eval semantics unchanged.
+
+2026-12-23 — the eval launch carries the program on stdin (`node`, `node -`, `node -p`): `fromStdin`, source `''`. The child reads its own stdin to EOF, then runs the text as `[stdin]`; the parent never buffers it. One mechanism on the kernel Worker, the no-COI child and the no-COI project command. A terminal stdin is the REPL: refused by name before a child starts.
+
+2026-12-23 — an ES module source (`--input-type=module`, or module syntax Node detects) runs as module `<cwd>/[eval1]` instead of `workbench.node.eval-module-context`, draining from launch as a file entry (ADR-0594 §4). The isolate host keeps `isolate-host.node-eval-esm`. `import()` in script source loads through the eval's own loader (it was the host Worker's `import()`): the call is rewritten to a same-length global helper; the isolate host keeps `isolate-host.dynamic-import`.
