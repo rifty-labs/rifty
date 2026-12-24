@@ -41,6 +41,7 @@ import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { isRefName } from './ref-name.ts';
 import { getSetting, removeRemote, setSetting } from './repo-config.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
@@ -641,7 +642,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     return { op: 'restore', restored };
   }
 
-  /** Where to: the address given, or the one of the remote, that isomorphic-git would take itself. */
+  /** The address, given or of the remote, and the remote whose refs are written. */
   const placeOf = async ({ url, remote, ref }: FetchArgs | PushArgs, push = false) => {
     const first = async (...paths: (string | false)[]): Promise<string | undefined> => {
       for (const path of paths) {
@@ -650,8 +651,12 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       }
       return undefined;
     };
-    if (url) return { url: escapedLogin(url), remote };
     const name = remote || (await first(`branch.${ref || (await curBranch())}.remote`)) || 'origin';
+    // The config may name an address or `.` there, and isomorphic-git writes refs by that name.
+    if (url) {
+      const kept = isRefName(`refs/remotes/${name}`) ? name : 'origin';
+      return { url: escapedLogin(url), remote: kept };
+    }
     const found = await first(push && `remote.${name}.pushurl`, `remote.${name}.url`);
     return { url: found && escapedLogin(found), remote: name };
   };

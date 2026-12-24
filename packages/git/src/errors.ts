@@ -251,12 +251,17 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
 /**
  * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
  * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
- * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or another.
+ * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or the one
+ * before it.
  */
 export function escapedLogin(url: string): string {
   if (/^\s*https?:\/{2,}[^/?#]*[?#][^/]*@/i.test(url)) {
     throw new Error('a `?` or a `#` in the login of an address must be written `%3F` or `%23`');
   }
+  return withEscapes(url);
+}
+
+function withEscapes(url: string): string {
   const login = /^\s*https?:\/{2,}([^/?#]*[\\%][^/?#]*)@/i.exec(url)?.[1];
   return login
     ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
@@ -265,8 +270,10 @@ export function escapedLogin(url: string): string {
 
 /** `text` naming these addresses as git shows them: without the name and the password. */
 export function withoutLogins(text: string, addresses: readonly string[]): string {
-  // The same address as `fetch` may write it.
-  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  // The same address as isomorphic-git gets it, and as `fetch` may write it.
+  const written = addresses
+    .flatMap((address) => [address, withEscapes(address)])
+    .flatMap((address) => [address, URL.parse(address)?.href ?? address]);
   const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
   // The longest first: one may begin another.
   logins.sort((a, b) => b.length - a.length);

@@ -649,4 +649,26 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await g.resolveRef('refs/remotes/far/main')).toBe(mine);
     expect(await g.resolveRef('refs/remotes/origin/main')).toBe(expectedSha);
   });
+
+  it.each([
+    ['remote.pushDefault', 'an address'],
+    ['branch.main.pushRemote', 'an address'],
+    ['branch.main.remote', '.'],
+  ])('push and fetch <url> where %s is %s', async (key, value) => {
+    const bare = `${key}.git`;
+    execFileSync('git', ['clone', '-q', '--bare', 'repo.git', bare], { cwd: reposDir });
+    execFileSync('git', ['-C', bare, 'config', 'http.receivepack', 'true'], { cwd: reposDir });
+    const url = `http://127.0.0.1:${port}/${bare}`;
+    const g = makeGit({ fs: gitFsOf(memoryVfs()), dir: '/p', http: HTTP, corsProxy: '' });
+    await g.clone({ url });
+    await g.setConfig(key, value === '.' ? value : url);
+    const mine = await g.commit({ message: 'mine', author: AUTHOR });
+    await expect(g.push({ url, ref: 'main' })).resolves.toEqual(['refs/heads/main']);
+    const there = execFileSync('git', ['-C', bare, 'rev-parse', 'main'], { cwd: reposDir });
+    expect(there.toString().trim()).toBe(mine);
+    await g.push({ url, ref: 'main', remoteRef: 'x' });
+    await g.push({ url, remoteRef: 'x', delete: true });
+    await g.fetch({ url });
+    expect(await g.resolveRef('refs/remotes/origin/main')).toBe(mine);
+  });
 });

@@ -232,6 +232,17 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(error.message).toBe(text);
   });
 
+  // isomorphic-git gets `%5C` and `%25` there, and names the address in the refusal of its scheme.
+  it.each(['me:s3\\cret', 'me:s3%=cret'])(
+    'goes with %s as isomorphic-git gets it',
+    async (login) => {
+      const git = await freshGit();
+      await git.init();
+      await git.addRemote('origin', `HTTP://${login}@host/x.git`);
+      await expect(git.fetch()).rejects.toThrow('Git remote "HTTP://host/x.git" uses');
+    },
+  );
+
   it.each(['me:s3?cret', 'me:s3#cret', 'me:p@ss#cret', 'u\\v:p?cret', 'to?cret'])(
     'a bare `?` or `#` is refused before a request: %s',
     async (login) => {
