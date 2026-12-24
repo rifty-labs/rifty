@@ -29,6 +29,7 @@ code: [packages/shell/src/commands/_git-status.ts]
   counted wrong), a short `branch.x.merge` (`dev`, rifty says gone), a ref outside `refs/heads` and
   `refs/remotes` (`other/main`, rifty `refs/other/main`). A local upstream `up` beside
   `refs/remotes/up/HEAD`: rifty `heads/up` (`git branch -vv` is right there).
+- `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.
 - More than 5 commits dated before the whole history (`SLOP` in `left-behind.ts`): ahead or behind
   comes out too large, also in `git branch -vv`.
 - `status a/`, `a` a file: git nothing, rifty ` M a`. `status u/ u/x`: git `u/`, rifty `u/x`.

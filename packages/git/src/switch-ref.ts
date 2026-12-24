@@ -146,7 +146,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
 
 export type Repo = Pick<SwitchRepo, 'fs' | 'dir'>;
 
-export const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undefined> => {
+const configOf = async ({ fs, dir }: Repo, path: string): Promise<string | undefined> => {
   const value: unknown = await git.getConfig({ fs, dir, path });
   return value === undefined ? undefined : String(value);
 };
