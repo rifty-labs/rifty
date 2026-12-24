@@ -251,6 +251,11 @@ it('[fault: provenance-lie] leaving a detached HEAD: a commit of main that canno
   vi.restoreAllMocks();
   expect(outcome).toEqual({ rejected: true, value: failure });
   expect(await snapshotRepo(vfs)).toEqual(before);
+
+  await vfs.writeFile(failure.path as string, 'garbage');
+  const damaged = await snapshotRepo(vfs);
+  expect(await run(['checkout', 'main'])).toBe(128);
+  expect(await snapshotRepo(vfs)).toEqual(damaged);
 });
 
 it('[fault: quota-perm-fail] checkout -b <name> <start> that cannot write a file leaves HEAD and creates no branch', async () => {

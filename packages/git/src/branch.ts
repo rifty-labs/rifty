@@ -292,7 +292,7 @@ export async function listBranchEntries(
   }
   if (!verbose) return entries;
   const shortOf = (ref: string) => {
-    const short = ref.replace(/^refs\/(heads|remotes|tags)\//, '');
+    const short = ref.replace(/^refs\/((heads|remotes|tags)\/)?/, '');
     return refsNamed(refs, short).length > 1 ? ref.slice('refs/'.length) : short;
   };
   // One after another: a commit is read once for all of them.

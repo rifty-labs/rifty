@@ -429,6 +429,11 @@ const HISTORIES: Record<string, (r: Repo) => void> = {
     history({ a: [1], b: [2, 'a'] }, 'b', 'a')(r);
     r.git('tag', '-m', 'x', 'v1', 'topic').git('config', 'branch.topic.merge', 'refs/tags/v1');
   },
+  'upstream is an annotated tag outside refs/tags': (r) => {
+    history({ a: [1], b: [2, 'a'] }, 'b', 'a')(r);
+    r.git('tag', '-m', 'x', 'v1', 'topic').git('update-ref', 'refs/keep/x', 'v1');
+    r.git('config', 'branch.topic.merge', 'refs/keep/x');
+  },
   'a commit from the future under both': history(
     { a: [1], f: [9e8, 'a'], ...line('f', 100, 9), x: [200, 'f'] },
     'x',
