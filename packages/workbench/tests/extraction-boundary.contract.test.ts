@@ -409,7 +409,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 206 → 207 (ADR-0635): workbench/internal/deferred.ts, out of the ratcheted workbench-browser-owner.ts.
     // 207 → 209 (ADR-0631): workers/owner-esm-transform-store.ts, the project's ESM transform store;
     // workers/guest-esm-transform-store.ts, a direct guest realm's client.
-    // 209 → 210: glue/npm-ignore-scripts.ts, npm's `ignore-scripts` from the environment and `.npmrc`.
+    // 209 → 210: glue/npm-ignore-scripts.ts, npm's `--ignore-scripts` flag.
     expect(packageProductionFiles).toHaveLength(210);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });

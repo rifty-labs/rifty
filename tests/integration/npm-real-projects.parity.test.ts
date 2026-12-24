@@ -1,6 +1,6 @@
 /**
  * What an ordinary project asks of `npm install`, run by the host's npm and by rifty's npm over one
- * local registry: names in both dependency maps, packages for another OS, a package that is optional
+ * local registry: names in both dependency maps, a package that is optional
  * for one owner and required by another, `--ignore-scripts`, and `bcrypt`.
  */
 import { execFile } from 'node:child_process';
@@ -72,6 +72,15 @@ const PUBLISHED: readonly Published[] = [
     peerDependencies: { 'needs-scripted': '1.0.0' },
     peerDependenciesMeta: { 'needs-scripted': { optional: true } },
   },
+  // A plugin whose peer the project has in another version, and that version cannot be installed.
+  { name: 'host', version: '1.0.0', scripts: { postinstall: 'exit 1' } },
+  { name: 'host', version: '2.0.0' },
+  { name: 'plug', version: '1.0.0', peerDependencies: { host: '^1.0.0' } },
+  { name: 'a-tries-plug', version: '1.0.0', optionalDependencies: { plug: '1.0.0' } },
+  { name: 'b-plug', version: '1.0.0', dependencies: { plug: '1.0.0' } },
+  // For another OS, with no install script to refuse it.
+  { name: 'tries-aix-plain', version: '1.0.0', optionalDependencies: { 'aix-plain': '1.0.0' } },
+  { name: 'aix-plain', version: '1.0.0', os: ['aix'] },
   { name: 'bcrypt', version: '5.1.1', scripts: { install: 'exit 1' } },
   {
     name: 'bcrypt',
@@ -292,12 +301,6 @@ const INSTALLS: readonly {
     installed: ['plain'],
   },
   {
-    name: 'an optional package for another OS, by `os` alone',
-    files: { 'package.json': manifest({ dependencies: { watcher: '1.0.0' } }) },
-    line: 'npm install --ignore-scripts',
-    installed: ['watcher'],
-  },
-  {
     name: '--ignore-scripts over package and project scripts',
     files: { 'package.json': manifest({ scripts: failing, dependencies: { scripted: '1.0.0' } }) },
     line: 'npm install --ignore-scripts',
@@ -426,6 +429,36 @@ it('an optional package left incomplete stays so where another package names it 
       };
     }
   }
+});
+
+it('a peer an optional package goes without stays so when the package is required too', async () => {
+  const dependencies = { 'a-tries-plug': '1.0.0', 'b-plug': '1.0.0', host: '^2.0.0' };
+  for (const line of ['npm install', 'npm install && npm install plain']) {
+    let files: Files = { 'package.json': manifest({ dependencies }) };
+    for (const step of ['npm install', line]) {
+      const ours = await rifty(files, step);
+      expect(ours.ok, `${step}: ${ours.output}`).toBe(true);
+      files = {
+        'package.json': JSON.stringify(ours.manifest),
+        'package-lock.json': ours.lock as string,
+      };
+    }
+  }
+});
+
+it('real npm ci takes the lock of a project with an optional package for another OS', async () => {
+  const dependencies = { 'tries-aix-plain': '1.0.0', watcher: '1.0.0' };
+  const ours = await rifty(
+    { 'package.json': manifest({ dependencies }) },
+    'npm install --ignore-scripts',
+  );
+  expect(ours.ok, ours.output).toBe(true);
+  const project = {
+    'package.json': JSON.stringify(ours.manifest),
+    'package-lock.json': ours.lock as string,
+  };
+  const node = await npm(project, 'npm ci');
+  expect(node.ok, node.output).toBe(true);
 });
 
 it('--ignore-scripts with Eddy configured installs the optional package Eddy leaves out', async () => {

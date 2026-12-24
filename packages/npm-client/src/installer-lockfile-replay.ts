@@ -253,13 +253,6 @@ export function warnOptional(desc: OptionalEdge, err: unknown): void {
     );
     return;
   }
-  if (code === 'EBADPLATFORM') {
-    const os = (err as { os?: unknown }).os;
-    console.warn(
-      `npm: skipped optional dependency ${desc.depName}@${desc.depRange} (os: ${JSON.stringify(os)})`,
-    );
-    return;
-  }
   const message = err instanceof Error ? err.message : String(err);
   console.warn(
     `optional dependency ${desc.depName}@${desc.depRange} of ${desc.parentName} could not be installed: ${message}`,
