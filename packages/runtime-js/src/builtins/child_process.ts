@@ -131,7 +131,7 @@ function spawnProcess(
   }
   if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
   // A number is its text in the child's argv; `spawnargs` keeps what was given.
-  const argv = args.map(String);
+  const argv = Array.from(args, String);
   const fork = opts.__fork === true;
   const execArgv = opts.__execArgv ?? [];
   const invocation = classifyNodeInvocation(fork ? [...execArgv, ...argv] : argv);
@@ -172,11 +172,11 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  const argv = args.map(String);
+  const argv = Array.from(args, String);
   const found = handed.get(opts) ?? lookupChildCommand(file, argv, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
-      return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
+      return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, argv, {
         ...taken,
       });
     }
@@ -489,7 +489,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     } = normalizeSpawnCall(file, argsOrOptions, maybeOptions);
     const lifetime = spawnLifetime(opts);
     const child = spawnProcess(launch, executable, args, opts);
-    Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
+    const spawnargs = [executable, ...(opts.__execArgv ?? []), ...args];
+    Object.assign(child, { spawnfile: executable, spawnargs });
     lifetime(child);
     return child;
   }
@@ -532,8 +533,9 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     }
 
     const normalized = normalizeExecFileArguments(argsOrOptions, optionsOrCallback, callback);
-    for (let index = 0; index < normalized.args.length; index++) {
-      validateExecFileString(normalized.args[index], `args[${index}]`);
+    for (const [index, arg] of normalized.args.entries()) {
+      // Node's: only a NUL is refused; a number is its text.
+      if (typeof arg === 'string') validateExecFileString(arg, `args[${index}]`);
     }
     validateExecFilePlatformOptions(normalized.options);
     const buffered = normalizeBufferedExecutionOptions(normalized.options);

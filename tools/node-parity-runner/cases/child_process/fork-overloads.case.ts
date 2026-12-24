@@ -24,6 +24,7 @@ const run = (name, ...args) => new Promise((resolve) => {
   await run('null', 'argv.cjs', null, options);
   await run('undefined', 'argv.cjs', undefined, options);
   await run('arguments', 'argv.cjs', ['a', 1], options);
+  await run('execArgv', 'argv.cjs', ['a'], { ...options, execArgv: ['--no-warnings'] });
   await run('url', pathToFileURL(process.cwd() + '/argv.cjs'), options);
   await run('string', 'argv.cjs', 'abc', options);
   await run('number', 'argv.cjs', 5);
@@ -35,5 +36,5 @@ const run = (name, ...args) => new Promise((resolve) => {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 6,
+  expectedPhysicalWorkers: 7,
 } satisfies ParityCase;

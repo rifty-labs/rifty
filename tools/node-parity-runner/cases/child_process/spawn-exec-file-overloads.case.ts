@@ -38,6 +38,10 @@ const filed = (name, ...args) => new Promise((resolve) => {
   await spawned('spawn string args', './bin/tool', 'a');
   await spawned('spawn number args', './bin/tool', ['a', 5]);
   await spawned('spawn missing number args', './bin/none', ['a', 5]);
+  let read = 0;
+  await spawned('spawn argument read once', 'node', ['-p', { toString: () => String(++read) }]);
+  await filed('execFile number args', './bin/tool', ['a', 5, true], { env }, 'CB');
+  await filed('execFile missing number args', './bin/none', [5], 'CB');
   await spawned('spawn null options', './bin/tool', ['a'], null);
   await spawned('spawn string options', './bin/tool', ['a'], 'x');
   await spawned('spawn options twice', './bin/tool', { env }, { env: {} });
@@ -64,5 +68,5 @@ const filed = (name, ...args) => new Promise((resolve) => {
 })();
 `,
   kind: 'child-worker',
-  expectedPhysicalWorkers: 15,
+  expectedPhysicalWorkers: 17,
 } satisfies ParityCase;
