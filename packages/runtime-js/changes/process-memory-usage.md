@@ -1,0 +1,1 @@
+- `process.memoryUsage()` and `memoryUsage.rss()` return the tab's measured memory on a cross-origin isolated Chromium page (approximate, first measurement after 10–20 s, `external` and `arrayBuffers` are `NaN`); elsewhere the named throw says why (ADR-0639). New: `installEngineMemoryUsage(read)` for a host with its own reading.

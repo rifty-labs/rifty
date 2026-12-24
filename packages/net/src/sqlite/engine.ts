@@ -20,7 +20,8 @@
  */
 import { hostBuiltinModule } from '@riftydev/io/internal';
 import initSqlJs from 'sql.js';
-import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
+import { CustomFunctions } from './custom-functions.ts';
 import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
 export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
@@ -31,6 +32,9 @@ let openFile: ReturnType<typeof registerFileVfs> | undefined;
 export function setSqliteFileHost(host: SqliteFileHost): void {
   fileHost = host;
 }
+
+/** Without a host every database is a private memory one, whatever its path. */
+export const hasSqliteFiles = (): boolean => fileHost !== undefined;
 
 export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
   const sql = getSqliteEngine();
@@ -44,6 +48,13 @@ export function openSqliteDatabase(path: string, timeout: number, readOnly: bool
   const db = openFile(path, readOnly);
   if (timeout > 0) db.run(`PRAGMA busy_timeout = ${timeout}`);
   return db;
+}
+
+/** The JavaScript functions of `database`; they read the engine's memory, which only the sync bring-up hands over. */
+export function customFunctions(database: Database): CustomFunctions {
+  const memory = wasm && Object.values(wasm).find((item) => item instanceof WebAssembly.Memory);
+  if (!memory) throw Error('SQLite functions require the synchronous engine');
+  return new CustomFunctions(getSqliteEngine(), memory, database);
 }
 
 /**

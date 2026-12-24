@@ -37,6 +37,9 @@ over a Transform instance misses the prototype `_write` (and `_transform` unless
 (`function once22(type2, …)` in `guest.js`) and V8 names `EventEmitterAsyncResource2` in
 "Class constructor … cannot be invoked without 'new'" (`bundle-public-names.test.ts` pins it).
 
+Minified builds (playground production, a consumer's minifier) rename on top of this, frames
+included: `runtime-js/minified-builds-rename-guest-visible-names`.
+
 Owner: runtime-js with isolate-guest (bundle). Trigger: a package or agent
 reading a builtin's `name` (feature detection, logging), or the
 `guest-builtin-names` unit's by-construction check landing.

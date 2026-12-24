@@ -39,7 +39,8 @@ import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import { cpuUsage, memoryUsage } from './loud-members.ts';
+import { cpuUsage } from './loud-members.ts';
+import { memoryUsage } from './memory-usage.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
