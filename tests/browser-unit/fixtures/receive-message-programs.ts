@@ -194,6 +194,20 @@ if (what === 'stream') {
   send(0); send(1); up();
   for (let i = 2; i < 12; i++) { Atomics.wait(cell, 1, i - 2); send(i); up(); }
 }
+if (what === 'ports') {
+  const { port1, port2 } = new (require('node:worker_threads').MessageChannel)();
+  for (const m of [1, 2, 3, 4]) port.postMessage(m);
+  port.postMessage({ inner: port2 }, [port2]);
+  port.onmessage = () => { port.postMessage('last'); };
+  up();
+}
+if (what === 'passes on') {
+  const { Worker } = require('node:worker_threads');
+  port.onmessage = () => {};
+  const third = new Worker("require('node:worker_threads').parentPort.once('message', (port) => { port.onmessage = ({ data }) => console.log('third got', data); port.postMessage('hello'); port.unref(); setTimeout(() => {}, 300); })", { eval: true });
+  third.postMessage(port, [port]);
+}
+if (what === 'replaced') { port.onmessage = () => {}; port.unref(); port.onmessage = answer; }
 if (what === 'getter') { port.postMessage('after'); up(); }
 if (what === 'lists') {
   for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
@@ -233,7 +247,10 @@ const here = async (name, act) => {
   for (let i = 1; i < 4; i++) port2.postMessage(i);
   await act(port1);
   await turn();
-  console.log('here:', name, seen.join());
+  const first = seen.splice(0).join();
+  if (act.length < 2) port1.on('message', (v) => seen.push(v)); // what is left, if it is open
+  await turn();
+  console.log('here:', name, first, 'then', seen.filter((v) => typeof v === 'number').join());
   port1.close();
 };
 const both = async (name, act) => { await kept(name, act); await here(name, act); };
@@ -248,8 +265,30 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   await both('once, then once', async (p) => { p.once('message', f); await turn(); p.once('message', g); });
   await both('aborted', (p) => { const stop = new AbortController(); p.addEventListener('message', f, { signal: stop.signal }); stop.abort(); });
   await both('off, the other stays', async (p) => { p.addEventListener('message', g); p.on('message', f); p.off('message', f); });
-  await here('once, then on and close', async (p) => { p.once('message', f); await turn(); p.on('message', g); p.close(); });
-  for (const what of ['onmessage', 'addEventListener', 'one left']) {
+  await here('once, then on and close', async (p, _closes) => { p.once('message', f); await turn(); p.on('message', g); p.close(); });
+  {
+    // Held messages: one a turn, a synchronous read first, new ones behind them, ports kept.
+    seen = [];
+    const t = start('ports');
+    t.wait(0);
+    console.log('read', read(t.port));
+    await turn();
+    t.port.addEventListener('message', async ({ data, ports }) => {
+      const name = data.inner ? 'port ' + (data.inner === ports[0]) : data;
+      for (let i = 0; i < 4; i++) { seen.push(name + ' ' + i); await null; }
+      if (data === 'last') t.port.close();
+    });
+    await null;
+    console.log('read before the turn', read(t.port));
+    t.port.postMessage('go');
+    console.log(await t.end, seen.join());
+  }
+  {
+    const t = start('passes on');
+    t.port.on('message', (v) => { console.log('by the third thread:', v); t.port.close(); });
+    console.log(await t.end);
+  }
+  for (const what of ['onmessage', 'addEventListener', 'one left', 'replaced']) {
     const t = start(what);
     await turn(500);
     const answers = [];
@@ -271,7 +310,7 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   const marks = [read(t.port)[0]];
   for (let i = 1; i < 11; i++) { Atomics.add(t.cell, 1, 1); Atomics.notify(t.cell, 1); t.wait(i); marks.push(read(t.port)[0]); }
   t.port.close();
-  console.log('108 MB, 18 unread at most', marks);
+  console.log('108 MB, 18 unread at most', marks.join());
   t = start('getter', (port) => { port.postMessage('before'); return 1; });
   t.wait(0);
   t.port.on('message', f);

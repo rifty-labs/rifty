@@ -350,7 +350,8 @@ export function installMessagePortReference(
         if (isObject(item) && sync.leaving(item)) setOwn(synced, synced.length, item);
         const record = records.get(read.list[i] as object);
         if (record === undefined) continue;
-        if (record.referenced || record.peer.referenced) {
+        // One that came by `adopt` is its own peer here: it moves on, and lets go.
+        if (record.peer.port !== record.port && (record.referenced || record.peer.referenced)) {
           throw new NotImplementedError(
             'MessagePort.transfer.referenced',
             'a referenced MessagePort pair cannot be transferred in rifty (ADR-0447)',

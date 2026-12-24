@@ -8,6 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import { PortLogReader, PortLogWriter } from './message-port-log.ts';
 import { invalidArgType } from './node-received.ts';
 
@@ -66,13 +67,16 @@ interface AddOptions {
   readonly signal?: AbortSignal;
 }
 
+const addOptions = (options: unknown): AddOptions =>
+  typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
+
 interface PortState {
   /** `on`'s listeners, and `addEventListener`'s of `'message'`: one list, as in Node. */
   readonly added: Added[];
-  /** A held message goes to the listeners: `arrive` lets it pass. */
-  replaying: boolean;
   /** Messages that arrived while nobody listened, for the next listener or synchronous read. */
-  readonly held: unknown[];
+  readonly held: MessageEvent[];
+  /** The first of them has its turn coming. */
+  due: boolean;
   inbox: Inbox | null;
   /** In the thread: what its kept end's `close()` looks like, and what it does. */
   end: { readonly closed: string; release(): void } | null;
@@ -127,8 +131,8 @@ export function installMessagePortSync(
     if (state !== undefined) return state;
     const created: PortState = {
       added: [],
-      replaying: false,
       held: [],
+      due: false,
       inbox: null,
       end: null,
     };
@@ -136,7 +140,7 @@ export function installMessagePortSync(
     // Capture runs first at the target too: before every guest listener.
     const arrive = (event: Event): void => {
       const { inbox, end } = created;
-      if (created.replaying) return;
+      if (!event.isTrusted) return; // the program's own, or a held one's turn
       if (end !== null && (event as MessageEvent).data === end.closed) {
         event.stopImmediatePropagation();
         end.release();
@@ -150,20 +154,37 @@ export function installMessagePortSync(
         }
         inbox.reader.skip();
       }
-      if (!listened(port, created)) created.held.push((event as MessageEvent).data);
+      if (listened(port, created) && created.held.length === 0) return;
+      event.stopImmediatePropagation();
+      created.held.push(event as MessageEvent);
     };
     addEventListener.call(port, 'message', arrive, { capture: true });
     states.set(port, created);
     return created;
   };
 
-  /** The messages a stopped port held, one a turn of its own, while somebody listens. */
+  const turns = new MessageChannel();
+  const waiting: (() => void)[] = [];
+  turns.port1.onmessage = () => waiting.shift()?.();
+
+  /** The messages a stopped port held, each in a task of its own, while somebody listens. */
   const replay = (port: MessagePort, state: PortState): void => {
-    if (state.held.length === 0 || realm.detached(port) || !listened(port, state)) return;
-    state.replaying = true;
-    dispatchEvent.call(port, new MessageEvent('message', { data: state.held.shift() }));
-    state.replaying = false;
-    queueMicrotask(() => replay(port, state));
+    if (state.due || state.held.length === 0) return;
+    state.due = true;
+    keepaliveRef();
+    waiting.push(() => {
+      state.due = false;
+      keepaliveUnref();
+      if (realm.detached(port) || !listened(port, state)) return;
+      const held = state.held.shift();
+      if (held !== undefined)
+        dispatchEvent.call(
+          port,
+          new MessageEvent('message', { data: held.data, ports: [...held.ports] }),
+        );
+      replay(port, state);
+    });
+    turns.port2.postMessage(null);
   };
 
   /** Runs `change`; the first `'message'` listener starts the port, in a thread it holds it too. */
@@ -176,7 +197,7 @@ export function installMessagePortSync(
     if (state.end !== null) (port as RefPort)[after ? 'ref' : 'unref']();
     if (!after) return;
     start.call(port);
-    queueMicrotask(() => replay(port, state));
+    replay(port, state);
   };
 
   const add = (
@@ -189,7 +210,9 @@ export function installMessagePortSync(
     const state = stateOf(port);
     const same = (one: Added) =>
       one.type === type && one.listener === listener && one.capture === capture;
-    if (signal?.aborted || state.added.some(same)) return;
+    if (signal?.aborted) return;
+    signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
+    if (state.added.some(same)) return;
     const native = (event: Event): void => {
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof MessageEvent ? event.data : event;
@@ -200,11 +223,11 @@ export function installMessagePortSync(
       addEventListener.call(port, type, native, { capture });
       state.added.push({ type, listener, capture, native });
     });
-    signal?.addEventListener('abort', () => remove(port, type, listener, capture), { once: true });
   };
 
-  const remove = (port: MessagePort, type: string, listener: unknown, capture: boolean): void => {
+  const remove = (port: MessagePort, type: string, listener: unknown, options: unknown): void => {
     const state = states.get(port);
+    const capture = Boolean(addOptions(options).capture);
     const at = state?.added.findIndex(
       (one) => one.type === type && one.listener === listener && one.capture === capture,
     );
@@ -224,13 +247,6 @@ export function installMessagePortSync(
     add(port, type, listener, { once }, false);
     return port;
   };
-  const off = (port: MessagePort, type: string, listener: Listener): MessagePort => {
-    remove(port, type, listener, false);
-    return port;
-  };
-  const captures = (options: unknown): AddOptions =>
-    typeof options === 'object' && options !== null ? options : { capture: Boolean(options) };
-
   const methods: Record<string, (this: MessagePort, ...args: never[]) => unknown> = {
     on(this: MessagePort, type: string, listener: Listener) {
       return on(this, `${type}`, listener, false);
@@ -241,21 +257,23 @@ export function installMessagePortSync(
     once(this: MessagePort, type: string, listener: Listener) {
       return on(this, `${type}`, listener, true);
     },
-    off(this: MessagePort, type: string, listener: Listener, _options?: unknown) {
-      return off(this, `${type}`, listener);
+    off(this: MessagePort, type: string, listener: Listener, options?: unknown) {
+      remove(this, `${type}`, listener, options);
+      return this;
     },
-    removeListener(this: MessagePort, type: string, listener: Listener, _options?: unknown) {
-      return off(this, `${type}`, listener);
+    removeListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
+      remove(this, `${type}`, listener, options);
+      return this;
     },
     addEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       const kind = typeof listener;
       if (`${type}` !== 'message' || !listener || (kind !== 'function' && kind !== 'object'))
         return addEventListener.call(this, type, listener as EventListener, options as AddOptions);
-      add(this, 'message', listener, captures(options), true);
+      add(this, 'message', listener, addOptions(options), true);
     },
     removeEventListener(this: MessagePort, type: string, listener: Listener, options?: unknown) {
       removeEventListener.call(this, type, listener as EventListener, options as AddOptions);
-      remove(this, `${type}`, listener, Boolean(captures(options).capture));
+      remove(this, `${type}`, listener, options);
     },
   };
   for (const [name, length] of ABSENT) {
@@ -279,9 +297,10 @@ export function installMessagePortSync(
   Object.defineProperty(Port.prototype, 'onmessage', {
     ...onmessage,
     set(this: MessagePort, value: unknown) {
-      const state = states.get(this);
-      if (state === undefined) onmessage.set.call(this, value);
-      else changing(this, state, () => onmessage.set.call(this, value));
+      const state = stateOf(this);
+      // Node replaces a handler in two steps: the port is referenced again.
+      changing(this, state, () => onmessage.set.call(this, null));
+      changing(this, state, () => onmessage.set.call(this, value));
     },
   });
 
@@ -308,7 +327,7 @@ export function installMessagePortSync(
           RECEIVE,
           "it reads a port whose other end, never posted on before, went into a Worker by the constructor's transferList",
         );
-      if (state.held.length > 0) return { value: state.held.shift() };
+      if (state.held.length > 0) return { value: state.held.shift()?.data };
       // The port has its own copy of what is read here: started, it lets go of it.
       start.call(port);
       const read = state.inbox.reader.take();
@@ -344,7 +363,7 @@ export function installMessagePortSync(
     closing(port) {
       const inbox = states.get(port)?.inbox;
       if (inbox && !realm.detached(port)) {
-        postMessage.call(port as MessagePort, inbox.closed);
+        if (!inbox.reader.closed) postMessage.call(port as MessagePort, inbox.closed);
         inbox.reader.close();
       }
       outboxes.delete(port);

@@ -15,7 +15,7 @@ const TAKEN = 1;
 const READ = 2;
 /** The first message with no record (1-based; 0 = none): the ones after it have none either. */
 const GAP = 3;
-/** The reader left. */
+/** The reader left, or the writer's port did: nobody reads the other's word any more. */
 const CLOSED = 4;
 const HEADER_BYTES = 20;
 const MAX_BYTES = HEADER_BYTES + (1 << 26);
@@ -75,6 +75,7 @@ export class PortLogWriter {
   /** The port moves on to another thread: what it posts there has no record. */
   end(): void {
     Atomics.compareExchange(this.#head, GAP, 0, Atomics.load(this.#head, POSTED) + 1);
+    Atomics.store(this.#head, CLOSED, 1);
   }
 
   #write(bytes: Uint8Array | null): boolean {
@@ -118,6 +119,10 @@ export class PortLogReader {
 
   get taken(): number {
     return Atomics.load(this.#head, TAKEN);
+  }
+
+  get closed(): boolean {
+    return Atomics.load(this.#head, CLOSED) === 1;
   }
 
   /** The oldest unread message; it is consumed only if its bytes are here. */
