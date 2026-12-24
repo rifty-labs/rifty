@@ -11,6 +11,8 @@ const atStop = (run) => {
 };
 if (!isMainThread) atStop(() => fs.writeSync(1, 'thread lives\n'));
 else if (process.argv[2] === 'worker') {
+  // Its supervisor is gone, or is about to be: Node says so of a message it could not send.
+  process.on('error', () => {});
   process.on('SIGINT', () => {
     fs.writeFileSync('stopping.txt', '');
     process.send('stopping');
