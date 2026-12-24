@@ -390,14 +390,14 @@ const matrices = [
         'Every verb but `init`/`clone` verifies a VALID repo governs the cwd first — real git discovery (walking up) requiring `.git/HEAD`, so a bare/empty/partial `.git` is rejected. NON-repo → `fatal: not a git repository (or any of the parent directories): .git` (exit 128) — never a silent false-success',
       ],
       [
-        '`commit` / `commit -a` / `commit --amend`',
-        '✅',
-        "Canonical git objects — **identical 40-hex SHA-1 to real git** for identical inputs (author+committer identity/timestamp/tz explicit); parity-pinned. `-a`/`-am` stage tracked modifications+deletions (`git add -u`); repeated `-m` join as paragraphs; an empty `-m ''` → `Aborting commit due to empty commit message.` (exit 1). REFUSES an empty commit (real git exit 1, `nothing to commit…`), never fabricates one. Unknown `commit` flag → `NotImplementedError('git.commit.<flag>')` (exit 128). `--amend` replaces HEAD (reuses prior message when no `-m`)",
+        '`commit` / `-m` / `-F` / `-a` / `-q` / `--amend` / `--allow-empty` / `--author` / `-i`·`-o` / `<path…>`',
+        '⚠️',
+        "Canonical git objects: **the 40-hex SHA-1 of real git** for the same inputs. Output, refusals, index and commits compared with git 2.53 on the same repository; with nothing to commit rifty prints the last line of git's status. `<path…>` commits those files as they are on the disk and leaves the staged rest staged. A refused commit leaves the index as it was. Without `-m` or `-F` there is no editor: `--amend` keeps the message, a new commit is refused. ⚠️ In the summary a rename is a deletion and an addition, and ` rewrite …` is not named; the line counts are those of a shortest edit, git counted a little more in 45 of 5000 changed files of this repository. A change of mode alone is seen once staged, not by `-a`. `--dry-run`, `-n`, `-s`, `--date`, `-c`/`-C`, `--fixup`/`--squash`, `--reset-author`, `--trailer`, `-v`, `-p`, `--short`/`--porcelain`, `--pathspec-from-file` and pathspecs with globs or magic are refused by name (backlog `shell/git-commit-other-forms`).",
       ],
       [
         'Author identity from config',
         '✅',
-        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
+        '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x. The committer and the tagger likewise from `GIT_COMMITTER_*`, `committer.*`, `user.*`. `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`: the forms of `git help commit` (`<seconds> <zone>`, ISO 8601, RFC 2822, `YYYY.MM.DD`, `MM/DD/YYYY`, `DD.MM.YYYY`), compared with git 2.53; other spellings, `EST` and `10:04 PM` among them, are refused as invalid where git guesses. The local zone is UTC',
       ],
       [
         '`status --porcelain`',

@@ -17,6 +17,15 @@ import git, {
 } from 'isomorphic-git';
 import { addPath } from './add.ts';
 import { changeBranch, listBranchEntries } from './branch.ts';
+import {
+  type FileStat,
+  type NextTree,
+  type NextTreeInput,
+  type StagedForCommit,
+  commitStat,
+  nextTree,
+  stageForCommit,
+} from './commit-tree.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   NotCommitError,
@@ -32,6 +41,7 @@ import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
+import { isBinary } from './line-count.ts';
 import { lineDiff } from './line-diff.ts';
 import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
@@ -75,18 +85,13 @@ export interface CommitArgs {
   parents?: string[];
   /** Replace HEAD instead of adding a child (parent preserved). For `commit --amend`. */
   amend?: boolean;
+  /** The tree to commit in place of the index's. */
+  tree?: string;
 }
 
 interface WorktreePlan {
   current: string[];
   target: BlobRef[];
-}
-
-/** git's binary heuristic: a NUL byte in the first 8000 bytes ⇒ binary. */
-function isBinary(bytes: Uint8Array): boolean {
-  const n = Math.min(bytes.length, 8000);
-  for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
-  return false;
 }
 
 /** The facade surface returned by {@link makeGit}. */
@@ -96,6 +101,12 @@ export interface Git {
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
+  /** Stages what a commit takes; the answer puts the index back as it was. */
+  stageForCommit(take: StagedForCommit): Promise<() => Promise<void>>;
+  /** Writes the tree the next commit has with the index as it is; no commit is made yet. */
+  nextTree(input: NextTreeInput): Promise<NextTree>;
+  /** The files a commit changed since its first parent. */
+  commitStat(oid: string): Promise<FileStat[]>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
   getConfig(path: string): Promise<string | undefined>;
@@ -643,7 +654,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           : { kind: 'unsupported', filepath, rawStatusMatrixCode };
       });
     },
-    async commit({ message, author, committer, parents, amend }) {
+    async commit({ message, author, committer, parents, amend, tree }) {
       return git.commit({
         fs,
         dir,
@@ -652,8 +663,12 @@ export function makeGit(opts: MakeGitOptions): Git {
         committer: committer ?? author,
         ...(parents ? { parent: parents } : {}),
         ...(amend ? { amend } : {}),
+        ...(tree ? { tree } : {}),
       });
     },
+    stageForCommit: (take) => stageForCommit(carrier.fs, dir, take),
+    nextTree: (input) => nextTree(carrier.fs, dir, input),
+    commitStat: (oid) => commitStat(carrier.fs, dir, oid),
     getConfig(path) {
       return getSetting(carrier.fs, dir, path);
     },

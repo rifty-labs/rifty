@@ -19,6 +19,8 @@ export {
   StashRefusal,
   UnmergedIndexError,
 } from './errors.ts';
+export { DateFormatError, type GitDate, parseDate } from './date.ts';
+export type { FileStat, NextTree, NextTreeInput, StagedForCommit } from './commit-tree.ts';
 export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';

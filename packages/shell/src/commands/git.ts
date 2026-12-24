@@ -11,11 +11,9 @@
  * {@link porcelainStatusLines}.
  */
 import {
-  EMPTY_COMMIT_MESSAGE_ERROR,
   StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
-  commitRefusal,
   makeGit,
   pathspecMatch,
   porcelainStatusLines,
@@ -49,9 +47,11 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
+import { doCommit, parseCommit } from './_git-commit.ts';
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { authorFrom, committerFrom } from './_git-identity.ts';
 import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
@@ -121,9 +121,6 @@ async function assertRepoPaths(
   await assertion(absolute);
 }
 
-const DEFAULT_AUTHOR_NAME = 'rifty';
-const DEFAULT_AUTHOR_EMAIL = 'rifty@localhost';
-
 /** Short (7-char) oid, git's default abbreviation length. */
 function short(oid: string): string {
   return oid.slice(0, 7);
@@ -158,36 +155,6 @@ function renderStatusSummary(
   return `${lines.join('\n')}\n`;
 }
 
-/** Author/committer identity — timestamp seconds, offset minutes (git canon). */
-interface Identity {
-  name: string;
-  email: string;
-  timestamp: number;
-  timezoneOffset: number;
-}
-
-/**
- * Resolve author identity + timestamp. Name/email precedence: `GIT_AUTHOR_*` env
- * → git config (`user.name`/`user.email`) → built-in default. (This is the real
- * payoff: `git config user.email x` then `git commit` with no env authors as x.)
- */
-async function identityFrom(g: Git, env: Record<string, string>): Promise<Identity> {
-  const name = env.GIT_AUTHOR_NAME ?? (await g.getConfig('user.name')) ?? DEFAULT_AUTHOR_NAME;
-  const email = env.GIT_AUTHOR_EMAIL ?? (await g.getConfig('user.email')) ?? DEFAULT_AUTHOR_EMAIL;
-  const date = env.GIT_AUTHOR_DATE;
-  const timestamp =
-    date !== undefined && /^\d+$/.test(date) ? Number(date) : Math.floor(Date.now() / 1000);
-  return { name, email, timestamp, timezoneOffset: 0 };
-}
-
-function committerFrom(env: Record<string, string>, author: Identity): Identity {
-  const name = env.GIT_COMMITTER_NAME ?? author.name;
-  const email = env.GIT_COMMITTER_EMAIL ?? author.email;
-  const date = env.GIT_COMMITTER_DATE;
-  const timestamp = date !== undefined && /^\d+$/.test(date) ? Number(date) : author.timestamp;
-  return { name, email, timestamp, timezoneOffset: 0 };
-}
-
 // Index membership includes a force-added file before its first commit.
 function isIndexed(e: SupportedStatusEntry): boolean {
   return e.status[2] !== '0';
@@ -207,82 +174,6 @@ async function stageStatusEntries(
     if (e.status[1] === '0') await g.remove(e.filepath);
     else await g.add(e.filepath, opts);
   }
-}
-
-/** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
-interface CommitPlan {
-  amend: boolean;
-  all: boolean;
-  messages: string[];
-}
-
-/**
- * Join repeated `-m` values the way git does: each is a paragraph, blank-line
- * separated, and empty values are dropped. Returns `null` if no `-m` was given,
- * `''` if every `-m` was empty (→ "Aborting commit due to empty commit message.").
- */
-function joinCommitMessages(messages: string[]): string | null {
-  if (messages.length === 0) return null;
-  const nonEmpty = messages.filter((m) => m !== '');
-  return nonEmpty.length === 0 ? '' : nonEmpty.join('\n\n');
-}
-
-/**
- * Expand combined short-flag clusters (`-am` → `-a -m`), honoring that `-m` is
- * value-taking: the remainder of its cluster (or the next token) is its value
- * (`-mMSG`/`-amMSG` → `-m MSG`; `-ma` → `-m a`).
- */
-function expandShortFlags(tokens: string[]): string[] {
-  const out: string[] = [];
-  for (const t of tokens) {
-    if (t.length < 2 || t[0] !== '-' || t[1] === '-') {
-      out.push(t);
-      continue;
-    }
-    for (let j = 1; j < t.length; j++) {
-      if (t[j] === 'm') {
-        out.push('-m');
-        const inline = t.slice(j + 1);
-        if (inline) out.push(inline);
-        break;
-      }
-      out.push(`-${t[j]}`);
-    }
-  }
-  return out;
-}
-
-/**
- * Parse `git commit` flags. Recognizes `--amend`, `-a`/`--all`, and the message
- * forms (`-m MSG`/`-mMSG`/`--message MSG`/`--message=MSG`). ANY other flag (or a
- * positional pathspec) is a loud {@link NotImplementedError} (exit 128) — never
- * silently ignored, matching the checkout/switch/restore flag discipline.
- */
-function parseCommit(args: string[]): CommitPlan {
-  const rest = expandShortFlags(args.slice(1));
-  let amend = false;
-  let all = false;
-  const messages: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const t = rest[i] as string;
-    if (t === '--amend') {
-      amend = true;
-    } else if (t === '-a' || t === '--all') {
-      all = true;
-    } else if (t === '-m' || t === '--message') {
-      messages.push(rest[++i] ?? '');
-    } else if (t.startsWith('--message=')) {
-      messages.push(t.slice('--message='.length));
-    } else if (t.startsWith('-')) {
-      throw new NotImplementedError(`git.commit.${t.replace(/^-+/, '')}`);
-    } else {
-      throw new NotImplementedError(
-        'git.commit.pathspec',
-        'commit with explicit paths is unsupported',
-      );
-    }
-  }
-  return { amend, all, messages };
 }
 
 async function doStatus(g: Git, args: string[], ctx: CommandContext): Promise<number> {
@@ -503,73 +394,6 @@ async function doAdd(
       await g.add(spec, { force: plan.force });
     }
   }
-  return 0;
-}
-
-async function doCommit(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  root: string,
-): Promise<number> {
-  let plan: CommitPlan;
-  try {
-    plan = parseCommit(args);
-  } catch (e) {
-    return renderCheckoutError(e, ctx); // unknown flag / pathspec → loud exit 128
-  }
-
-  // `-a`/`--all`: stage tracked modifications + deletions BEFORE the empty-check.
-  if (plan.all) await stageTrackedChanges(g);
-
-  let message = joinCommitMessages(plan.messages);
-  // An explicit empty `-m ''` is git's `Aborting commit due to empty commit
-  // message.` (exit 1) — not a leaked iso-git MissingParameterError. `--amend`
-  // with an empty `-m` still aborts; with no `-m` it reuses the prior message.
-  if (message === '' && !plan.amend) {
-    ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
-    return 1;
-  }
-  if (plan.amend) {
-    // `--amend` reads the prior commit defensively: an UNBORN HEAD (fresh repo,
-    // no commit) makes g.log() throw "Could not find HEAD" → real git's
-    // "fatal: You have nothing to amend." (exit 128), never a leaked exit-1.
-    const prior = (await g.log().catch(storageFailureOr([])))[0];
-    if (prior === undefined) {
-      ctx.stderr.write('fatal: You have nothing to amend.\n');
-      return 128;
-    }
-    if (message === '') {
-      ctx.stderr.write(`${EMPTY_COMMIT_MESSAGE_ERROR}\n`);
-      return 1;
-    }
-    // `--amend` with no `-m` reuses the previous commit's message.
-    if (message === null) message = prior.message;
-  } else {
-    // Never fabricate an empty commit — real git refuses (exit 1, summary to stdout).
-    const refusal = await commitRefusal(g);
-    if (refusal !== null) {
-      ctx.stdout.write(`${refusal}\n`);
-      return 1;
-    }
-  }
-  if (message === null) {
-    ctx.stderr.write('git: commit requires -m <message>\n');
-    return 1;
-  }
-  const author = await identityFrom(g, ctx.env);
-  const committer = committerFrom(ctx.env, author);
-  const oid = await g.commit({
-    message,
-    author,
-    committer,
-    ...(plan.amend ? { amend: true } : {}),
-  });
-  await warnSkippedHooks(plan.amend ? 'amend' : 'commit', g, root, ctx);
-  const branch = (await g.currentBranch()) ?? 'HEAD';
-  // git's one-line summary shows only the first line of the message.
-  const subject = message.split('\n', 1)[0] ?? '';
-  ctx.stdout.write(`[${branch} ${short(oid)}] ${subject}\n`);
   return 0;
 }
 
@@ -1127,7 +951,7 @@ async function doTag(g: Git, args: string[], ctx: CommandContext): Promise<numbe
       annotated,
       ...(positionals[1] !== undefined ? { object: positionals[1] } : {}),
       ...(message !== undefined ? { message } : {}),
-      tagger: await identityFrom(g, ctx.env),
+      tagger: await committerFrom(g, ctx.env),
       ...(force ? { force: true } : {}),
     });
     return 0;
@@ -1363,8 +1187,8 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   const theirs = operands[0];
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
-    const author = await identityFrom(g, ctx.env);
-    const committer = committerFrom(ctx.env, author);
+    const author = await authorFrom(g, ctx.env);
+    const committer = await committerFrom(g, ctx.env);
     const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
@@ -1392,7 +1216,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const oid = await g.resolveRevision(rev);
     const newOid = await g.cherryPick({
       oid,
-      committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      committer: await committerFrom(g, ctx.env),
       cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
@@ -1499,6 +1323,8 @@ async function doRevert(
   }
 
   try {
+    const author = await authorFrom(g, ctx.env);
+    const committer = await committerFrom(g, ctx.env);
     await assertCleanForRevert(g);
     const oid = await g.resolveRevision(plan.rev);
     const object = await g.show(oid);
@@ -1523,8 +1349,7 @@ async function doRevert(
 
     const subject = object.commit.message.split('\n', 1)[0] ?? '';
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
-    const author = await identityFrom(g, ctx.env);
-    const newOid = await g.commit({ message, author, committer: committerFrom(ctx.env, author) });
+    const newOid = await g.commit({ message, author, committer });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     ctx.stdout.write(`[${branch} ${short(newOid)}] Revert "${subject}"\n`);
     return 0;
@@ -2027,7 +1852,7 @@ async function doStash(g: Git, args: string[], ctx: CommandContext, root: string
     }
     let client = g;
     if (op === 'push' || op === 'create') {
-      const ident = await identityFrom(g, ctx.env);
+      const ident = await authorFrom(g, ctx.env);
       client = makeShellGit(root, ctx, withStashAuthor(gitFs(ctx), root, ident)).client;
     }
     const result = await client.stash(op as Parameters<Git['stash']>[0], message, refIdx);
@@ -2261,7 +2086,7 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
+        await g.pull({ ...target, author: await authorFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
         const forced = force ? { force: true } : {};
@@ -2566,10 +2391,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'commit') {
     try {
-      const plan = parseCommit(args);
-      return plan.all || plan.amend || plan.messages.length > 0
-        ? { kind: 'metadata', path: 'git' }
-        : null;
+      parseCommit(args);
+      return { kind: 'metadata', path: 'git' };
     } catch {
       return null;
     }
@@ -2871,7 +2694,7 @@ async function runGit(
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':
-        return doCommit(g, args, ctx, root);
+        return doCommit(g, args, ctx, root, mapPathspec);
       case 'log':
         return doLog(g, args, ctx, mapPathspec);
       case 'diff':

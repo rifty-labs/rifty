@@ -59,6 +59,8 @@ const git = require('simple-git')();
   console.log(JSON.stringify(await git.diff(['--cached', '--name-only'])));
   await git.raw('config', 'user.name', 'T');
   console.log(JSON.stringify(await git.raw('config', 'user.name')));
+  const said = await git.raw('commit', '-m', 'one path', '.npmrc');
+  console.log(JSON.stringify(said.replace(/ \\w{7}\\]/, ' …]')));
 })();
 `,
   };
@@ -72,11 +74,11 @@ const git = require('simple-git')();
       await writeOwnerFile(page, `/scratch/${name}`, text);
     await run('npm install --ignore-scripts');
     expect(await run('node simple.cjs')).toBe(
-      `${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\n')}\n${JSON.stringify('T\n')}\n`,
+      `${JSON.stringify('.gitignore\n.npmrc\npackage.json\nsimple.cjs\n')}\n${JSON.stringify('T\n')}\n${JSON.stringify('[main …] one path\n 1 file changed, 3 insertions(+)\n create mode 100644 .npmrc\n')}\n`,
     );
-    // The template's own first commit holds package.json.
+    // The template's own first commit holds package.json; the commit of one path left the rest staged.
     expect(await run('npm run --silent changed')).toBe(
-      'A  .gitignore\nA  .npmrc\nM  package.json\nA  simple.cjs\n',
+      'A  .gitignore\nM  package.json\nA  simple.cjs\n',
     );
     await writeOwnerFile(page, '/scratch/program/note one.txt', 'note\n');
     await writeOwnerFile(page, '/scratch/program/program.cjs', GIT_PROGRAM);

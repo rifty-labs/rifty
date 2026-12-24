@@ -587,14 +587,13 @@ it('commit -am <msg> (combined short flags) behaves as -a -m', async () => {
   expect(log.out()).toMatch(/ combined$/m);
 });
 
-it('commit with an unknown flag → exit 128, loud (never silently ignored)', async () => {
+it('commit with an unknown flag → git refuses it with 129', async () => {
   await seedCommittedRepo();
   await writeFile('/repo/a.txt', 'edited3\n');
   await git(['add', 'a.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
   const { ctx, err } = makeCtx({ cwd: '/repo', env: ENV });
-  // `--bogus` is a genuinely-unknown flag (NOT a real git flag like -z/-q/-v).
-  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(128);
-  expect(err()).toContain('git.commit.bogus');
+  expect(await git(['commit', '--bogus', '-m', 'x'], ctx)).toBe(129);
+  expect(err()).toContain("error: unknown option `bogus'\nusage: git commit ");
 });
 
 it('commit -m one -m two joins paragraphs (does not drop the first)', async () => {
