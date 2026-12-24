@@ -21,10 +21,13 @@ export class OpfsPreloadError extends Error {
 }
 
 export interface IndexEntry {
-  /** Set by the first open, kept by a rename. */
-  path?: string;
+  /**
+   * Set by the first open, kept by a rename. It and `unlinked` are own fields from the start: assigning
+   * one the entry lacks would run a program's setter on `Object.prototype`.
+   */
+  path: string | undefined;
   /** An opened entry with no name left: the file itself (`open-file/opfs.ts`). */
-  unlinked?: OpenFile;
+  unlinked: OpenFile | undefined;
   readonly metadata: StatMetadata;
   readonly kind: 'file' | 'dir' | 'link';
   /** Permission bits (a link's: 0o777). */
@@ -56,6 +59,8 @@ export async function walkOpfsTree(
 ): Promise<Map<string, IndexEntry>> {
   const out = new Map<string, IndexEntry>();
   out.set('/', {
+    path: undefined,
+    unlinked: undefined,
     kind: 'dir',
     size: 0,
     mode: DEFAULT_DIR_MODE,
@@ -73,6 +78,8 @@ export async function walkOpfsTree(
       if (handle.kind === 'file') {
         const file = await (handle as FileSystemFileHandle).getFile();
         out.set(path, {
+          path: undefined,
+          unlinked: undefined,
           kind: 'file',
           size: file.size,
           mode: DEFAULT_FILE_MODE,
@@ -81,6 +88,8 @@ export async function walkOpfsTree(
         if (content) content.set(path, new Uint8Array(await file.arrayBuffer()));
       } else if (handle.kind === 'directory') {
         out.set(path, {
+          path: undefined,
+          unlinked: undefined,
           kind: 'dir',
           size: 0,
           mode: DEFAULT_DIR_MODE,

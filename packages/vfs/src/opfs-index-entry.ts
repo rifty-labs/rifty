@@ -13,6 +13,8 @@ import {
 const encoder = new TextEncoder();
 
 export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'dir',
   size: 0,
   mode: mode & PERMISSION_BITS,
@@ -22,6 +24,8 @@ export const dirEntry = (mode = DEFAULT_DIR_MODE): IndexEntry => ({
 
 /** `at`: the entry's times; 0 = read back from the disk. */
 export const fileEntry = (size: number, mode = DEFAULT_FILE_MODE, at = 0): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'file',
   size,
   mode: mode & PERMISSION_BITS,
@@ -29,6 +33,8 @@ export const fileEntry = (size: number, mode = DEFAULT_FILE_MODE, at = 0): Index
 });
 
 export const linkEntry = (target: string): IndexEntry => ({
+  path: undefined,
+  unlinked: undefined,
   kind: 'link',
   size: encoder.encode(target).byteLength,
   mode: LINK_MODE,

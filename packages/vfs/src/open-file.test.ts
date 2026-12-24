@@ -227,6 +227,24 @@ describe.each(STORES)('an open file, %s', (_name, make) => {
     expect(all(f)).toBe('AAAA');
   });
 
+  it.each(['path', 'unlinked'])(
+    'loses nothing to a program’s setter `%s` on Object.prototype',
+    (key) => {
+      const fs = make();
+      let read: string[] = [];
+      Object.defineProperty(Object.prototype, key, { configurable: true, get() {}, set() {} });
+      try {
+        const f = fs.openFileSync('/t/a');
+        read = [all(f)];
+        fs.rmSync('/t/a', {});
+        read.push(all(f));
+      } finally {
+        Reflect.deleteProperty(Object.prototype, key);
+      }
+      expect(read).toEqual(['AAAA', 'AAAA']);
+    },
+  );
+
   it('a directory: its stat and times, no bytes', () => {
     const fs = make();
     const d = fs.openFileSync('/t');
