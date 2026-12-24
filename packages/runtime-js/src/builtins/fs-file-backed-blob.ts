@@ -2,6 +2,7 @@ import { rejected } from './fs-io-turn.ts';
 /** `fs.openAsBlob`'s blob: Node reads it from the file, on the pool, so a realm can tell it apart. */
 import { type PathLike, followedPath } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
+import { storeByteLength, storeBytesSliceCopy } from './view-bytes.ts';
 
 const PromisePrimordial = Promise;
 
@@ -13,11 +14,14 @@ export function setFileBackedBlobScope(next: typeof scope): void {
 
 /**
  * Copied into a fresh ArrayBuffer-backed view: the VFS bytes may be SharedArrayBuffer-backed
- * (OPFS mode), which `Blob` cannot hold (Blob copies the bytes regardless). `globalThis.`: an
+ * (OPFS mode), which `Blob` cannot hold (Blob copies the bytes regardless). Uses load-time
+ * primordials so `Symbol.iterator` / `set` hooks cannot observe store bytes. `globalThis.`: an
  * unbound `Blob` makes esbuild rename the isolate guest's `class Blob` (ADR-0578).
  */
-export const fileBackedBlob = (bytes: Uint8Array, type: string): Blob =>
-  scope(() => new globalThis.Blob([new Uint8Array(bytes)], { type }));
+export const fileBackedBlob = (bytes: Uint8Array, type: string): Blob => {
+  const copy = storeBytesSliceCopy(bytes, 0, storeByteLength(bytes));
+  return scope(() => new globalThis.Blob([copy], { type }));
+};
 
 /**
  * `fs.openAsBlob(path[, options])` (v19.8): a path Node cannot open throws at the call. Eager read: not

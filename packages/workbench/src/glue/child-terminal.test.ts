@@ -26,6 +26,12 @@ describe('child terminal contract', () => {
     }
   });
 
+  it('a redirected stderr is no terminal', () => {
+    expect(
+      childTerminalBootstrap({ isTTY: true, stdinIsTTY: true, stderrIsTTY: false }),
+    ).toMatchObject({ stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: false });
+  });
+
   it('forwards current and live size, then unsubscribes exactly once', () => {
     const resize = vi.fn(() => true);
     const unsubscribe = vi.fn();

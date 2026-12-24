@@ -91,6 +91,7 @@ export function createOwnerChildBinExecutor(
         cwd: ctx.cwd,
         isTTY: ctx.isTTY === true,
         ...(ctx.terminalInput ? { stdinIsTTY: true } : {}),
+        ...(ctx.stderrIsTTY === undefined ? {} : { stderrIsTTY: ctx.stderrIsTTY }),
         ...(ctx.stdoutIsFile === undefined ? {} : { stdoutIsFile: ctx.stdoutIsFile }),
         cols: ctx.cols,
         rows: ctx.rows,

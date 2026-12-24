@@ -60,6 +60,9 @@ import {
 } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
+  link,
+  linkOperation,
+  linkSync,
   lstatImpl,
   lstatSync,
   realpathNative as nativeRealpath,
@@ -91,13 +94,13 @@ import {
   writePositionOf,
 } from './fs-read-arguments.ts';
 import { readdirRecursive } from './fs-readdir.ts';
-import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
+import { STORE_BYTES, calledBack, ownedBuffer, poolBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { type BigIntStats, Dirent, Stats, shapeStats } from './fs-stats.ts';
 import { readStdin } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
-import { link, linkSync, statfsSync } from './loud-members.ts';
+import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isAnyArrayBuffer, isView, jsViewBytes } from './view-bytes.ts';
@@ -187,14 +190,7 @@ function isUtf8Name(encoding: Encoding | null): boolean {
 function poolRead(bytes: Uint8Array, encoding: Encoding | null): Uint8Array | string {
   if (encoding === STORE_BYTES) return bytes;
   if (encoding !== null && isUtf8Name(encoding)) return bytesToString(bytes, 'utf8');
-  let buffer: Buffer;
-  if (bytes.length === 0) {
-    Buffer.allocUnsafe(8192);
-    buffer = Buffer.concat([], 0);
-  } else {
-    buffer = Buffer.allocUnsafe(bytes.length);
-    buffer.set(bytes);
-  }
+  const buffer = poolBuffer(bytes);
   return encoding ? buffer.toString(encoding) : buffer;
 }
 
@@ -562,9 +558,7 @@ export const promises = {
     op.stat(at.stat(path, options, true, true)),
   ),
   symlink: promiseSymlink,
-  async link(...args: unknown[]): Promise<never> {
-    return link(...args);
-  },
+  link: promised((existing: unknown, path: unknown) => linkOperation(existing, path)),
   readlink: promised((path: unknown, options?: unknown) =>
     (
       (r) => () =>
@@ -1015,6 +1009,7 @@ for (const [target, lengths] of [
       utimes: 3,
       lutimes: 3,
       symlink: 3,
+      link: 2,
       chmod: 2,
       lchmod: 2,
     },

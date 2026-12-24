@@ -101,8 +101,8 @@
     "code": "adea14438a49b962d629ccf6c60fc059900c27c2d03723c2dc95f83713444cb8"
   },
   "wasm": {
-    "bytes": 1794901,
-    "sha256": "1b54c585c9d066b925bc4d66666877ba47785d7dc91750e89ee46765711c6a72"
+    "bytes": 1813128,
+    "sha256": "53332eef18b76f93527333cf27a879e6849762fa977421960fdb3745d4e8bd31"
   },
   "licence": "87da842ab521fec7a00ec621c6c4433488d0778048f3f226af2b508eb4d905e8",
   "lib": {
@@ -113,6 +113,8 @@
       "lib/internal/crypto/util.js": "b7df8cea93cfdc3ab2e168163ce2f76b7807731a5c4a5aca0c2eef80754637ec",
       "lib/internal/crypto/hashnames.js": "ed7278f15c582de1d17ea6e9d71fdeb2b4340dc2884a747452aa3d8af327a7b4",
       "lib/internal/streams/lazy_transform.js": "a2b7749bc9c31e31677907a96235a9e0b37f43bc429753e448a02ca681935b68",
+      "lib/internal/crypto/diffiehellman.js": "fd40ef3eaaa5223d0e3bcbe9f34fd2b55a642ee9919165e44d9be92ec8aa8f37",
+      "lib/internal/crypto/hash.js": "e6d39c40df86b5bfea2a220bb6ce67bd350921e4b7485ac3d0f1f694456cd05d",
       "lib/internal/crypto/sig.js": "27aaccaba5ebe9e5c8c5a234ca1559b099ef0d8fd12d166ce007cd9749515648",
       "lib/crypto.js": "5398618275f5d575ffe26329a80aab5920f060c58856aaccb84b995a1748bcc8",
       "lib/internal/crypto/hkdf.js": "910d3ea5c9ab87f23766e303f1770a8bb6e12ef9274fbf1e73bdaea994de225f",
@@ -130,6 +132,8 @@
       "crypto": "selected",
       "internal/assert": "whole",
       "internal/crypto/cipher": "whole",
+      "internal/crypto/diffiehellman": "whole",
+      "internal/crypto/hash": "whole",
       "internal/crypto/hashnames": "whole",
       "internal/crypto/hkdf": "selected",
       "internal/crypto/keygen": "selected",
@@ -178,6 +182,9 @@
       ],
       "internal/options": [
         "getOptionValue"
+      ],
+      "internal/process/warning": [
+        "emitWarningSync"
       ],
       "internal/util/types": [
         "isAnyArrayBuffer",

@@ -8,6 +8,7 @@ import { AsyncResource, asyncLocalStorage } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { getHeapSpaceStatistics } from './loud-members.ts';
 import { getHeapStatistics } from './v8-heap-statistics.ts';
+import { createSerdes } from './v8-serdes/index.ts';
 
 function loudProxy(name: string): Record<string, unknown> {
   return runtimeProxy(
@@ -25,16 +26,11 @@ function loudProxy(name: string): Record<string, unknown> {
   );
 }
 
-export const v8 = {
-  getHeapStatistics,
-  getHeapSpaceStatistics,
-  serialize(_value: unknown): never {
-    throw new NotImplementedError('v8.serialize');
-  },
-  deserialize(_buf: Uint8Array): never {
-    throw new NotImplementedError('v8.deserialize');
-  },
-};
+let v8: Record<string, unknown> | undefined;
+export function v8Module(): Record<string, unknown> {
+  v8 ??= { getHeapStatistics, getHeapSpaceStatistics, ...createSerdes() };
+  return v8;
+}
 
 export const async_hooks = {
   createHook(_handlers: unknown): { enable(): void; disable(): void } {

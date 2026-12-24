@@ -1,13 +1,53 @@
-/** Session-local identity and creation/change clocks owned by a VFS entry. */
+/**
+ * Session-local identity and creation/change clocks owned by a VFS entry.
+ *
+ * Checked statically by `tools/checks/primordials-only.mjs`: every VFS inode
+ * metadata record is a fast-mode null-prototype instance so guest accessors on
+ * `Object.prototype` can never intercept `ino`, `birthtime`, or `ctime`.
+ */
 export interface StatMetadata {
   readonly ino: number;
   readonly birthtime: number;
   ctime: number;
 }
 
+function capturePrimordials() {
+  const {
+    Date: { now: DateNow },
+    Object: { freeze: ObjectFreeze, setPrototypeOf: ObjectSetPrototypeOf },
+  } = globalThis;
+  return { DateNow, ObjectFreeze, ObjectSetPrototypeOf };
+}
+const P = capturePrimordials();
+
+class StatMeta implements StatMetadata {
+  #brand = true;
+  constructor(
+    readonly ino: number,
+    readonly birthtime: number,
+    public ctime: number,
+  ) {
+    void this.#brand;
+  }
+  static is(value: unknown): value is StatMeta {
+    return value !== null && typeof value === 'object' && #brand in value;
+  }
+}
+P.ObjectSetPrototypeOf(StatMeta.prototype, null);
+P.ObjectFreeze(StatMeta.prototype);
+const checkStatMeta = StatMeta.is;
+
+export function isStatMetadata(value: unknown): value is StatMetadata {
+  return checkStatMeta(value);
+}
+
 let nextInode = 1;
-export function createStatMetadata(now = Date.now()): StatMetadata {
-  return { ino: nextInode++, birthtime: now, ctime: now };
+export function createStatMetadata(now = P.DateNow()): StatMetadata {
+  return new StatMeta(nextInode++, now, now);
+}
+
+export function cloneStatMetadata(ino: number, birthtime: number, ctime: number): StatMetadata {
+  return new StatMeta(ino, birthtime, ctime);
 }
 
 /** Linux create modes under the default umask 0o022; a link is always 0o777. */

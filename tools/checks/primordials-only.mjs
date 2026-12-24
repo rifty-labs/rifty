@@ -1,22 +1,30 @@
 #!/usr/bin/env node
-// Primordials-only check (ADR-0580; PR #482 review round 2, S2/S3): rifty's code on the paths
-// Node's generated `events` reaches is written against the shared `primordials` object, so a guest
-// replacing an intrinsic after start changes nothing there. Over exactly `FILES`, with the
-// TypeScript checker, it refuses:
+// Primordials-only check (ADR-0580, ADR-0590, ADR-0626; PR #482 review round 2, S2/S3):
+// rifty's code on post-guest and Node-events paths is written against load-time captured
+// primordials so a guest replacing intrinsics after start cannot intercept, corrupt, or hang it.
+// Over `FILES`, with the TypeScript checker, it refuses:
 // - a read of a global builtin value (anything the default library declares: `Object`, `Map`,
 //   `String`, `Reflect`, `console`, `queueMicrotask`, `globalThis`, …);
 // - a call of a method the default library declares (`s.startsWith(…)`, `map.get(…)`,
 //   `arr.slice(…)`): it is reached through the value's prototype;
 // - a read of a prototype accessor (`size`, `description`, `byteLength`, …);
 // - `instanceof` (reads `Symbol.hasInstance`); a spread, `for…of` or array destructuring (the live
-//   array iterator); a template substitution or `+` operand that is not a primitive (coercion).
-// Allowed: inside the top-level declarations a file lists in `CAPTURES` (its load-time captures),
+//   array iterator); a template substitution or `+` operand that is not a primitive (coercion);
+// - even inside load-time `CAPTURES`: species-sensitive array/TypedArray/ArrayBuffer methods
+//   (`subarray`, `slice`, `map`, `filter`, `concat`, `splice`, `flat`, `flatMap` — these read
+//   `constructor` / `Symbol.species` at call time), `String.prototype.split` (dispatches
+//   `[Symbol.split]`), and `Object.prototype.isPrototypeOf` (walks the prototype chain into guest
+//   Proxies).
+// Allowed: load-time intrinsic captures inside the top-level declarations a file lists in `FILES`,
 // and type-only positions. `node tools/checks/primordials-only.mjs` exits 1 on a violation.
-// Limits: a lint over these four files, no proof. Known bypasses (PR #482 review round 3, S2): a late
-// destructuring (`const { slice } = s`), a computed member (`m['size']`), a method handed on
-// (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions by `+=`/`<`/`==`,
-// `yield*`, and every file not listed (what the four call: `process.nextTick`/`emitWarning`,
-// rifty's `util.inspect` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
+// Limits: static lint over the listed files, not a formal proof. Known bypasses (PR #482 review
+// round 3, S2): a late destructuring (`const { slice } = s`), a computed member (`m['size']`), a
+// method handed on (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions
+// by `+=`/`<`/`==`, `yield*`, dynamic dispatch through an uncaptured receiver property, and files
+// outside `FILES` (e.g. `process.nextTick`/`emitWarning`, rifty's `util.inspect`
+// — declared in `runtime-js/post-guest-paths-use-replaceable-intrinsics`). Runtime adversarial
+// suites (`sandbox-acceptance.test.ts`, `sandbox-faults.test.ts`, `snapshot-acceptance.test.ts`)
+// complement this gate by executing live guest attacks in real isolated-vm isolates.
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -76,6 +84,13 @@ export const FILES = {
     'Uint8ArrayCtor',
     'ModuleCtor',
   ],
+  // Sandbox end-state capture and its full import closure (`primordials-only.test.ts` derives both).
+  'packages/isolate-guest/src/guest/capture.ts': ['capturePrimordials'],
+  'packages/isolate-guest/src/snapshot-encode.ts': ['capturePrimordials'],
+  'packages/isolate-guest/src/template-layer-encode.ts': ['capturePrimordials'],
+  'packages/vfs/src/describe-tree.ts': [],
+  'packages/vfs/src/vfs-nodes.ts': ['capturePrimordials'],
+  'packages/vfs/src/stat-metadata.ts': ['capturePrimordials'],
 };
 
 const ACCESSORS = new Set([
@@ -89,6 +104,21 @@ const ACCESSORS = new Set([
   'source',
   '__proto__',
 ]);
+
+/** Methods that invoke `constructor` / `Symbol.species` at call time even when uncurried at load. */
+const SPECIES_METHODS = new Set([
+  'subarray',
+  'slice',
+  'map',
+  'filter',
+  'concat',
+  'splice',
+  'flat',
+  'flatMap',
+]);
+
+const SPECIES_RECEIVER =
+  /^(Readonly)?Array$|^ArrayBuffer$|^SharedArrayBuffer$|^(Big)?(Ui|I)nt(8|16|32|64)(Clamped)?Array$|^Float(16|32|64)Array$/;
 
 const TYPED_ARRAY = /^(Big)?(Ui|I)nt(8|16|32|64)(Clamped)?Array$|^Float(16|32|64)Array$/;
 
@@ -184,19 +214,74 @@ export function check(files = FILES, root = ROOT) {
       const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
       out.push(`${rel}:${line + 1}:${character + 1} ${message}`);
     };
+    const checkAlwaysDenied = (node) => {
+      if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+        return;
+      if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+      if (ts.isPropertyAccessExpression(node)) {
+        const name = node.name.text;
+        const sym = checker.getSymbolAtLocation(node.name);
+        if (name === 'isPrototypeOf' && fromLib(sym)) {
+          report(
+            node,
+            `isPrototypeOf walks the prototype chain into guest Proxies: ${node.getText(sf)}`,
+          );
+        } else if (name === 'split') {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && d.parent?.name?.text === 'String')) {
+            report(node, `String.prototype.split dispatches [Symbol.split]: ${node.getText(sf)}`);
+          }
+        } else if (SPECIES_METHODS.has(name)) {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && SPECIES_RECEIVER.test(d.parent?.name?.text ?? ''))) {
+            report(
+              node,
+              `species-sensitive method reads constructor / Symbol.species: ${node.getText(sf)}`,
+            );
+          }
+        }
+      }
+      ts.forEachChild(node, checkAlwaysDenied);
+    };
     const visit = (node) => {
-      // A load-time capture the file lists: its initializer may read intrinsics.
+      // A load-time capture the file lists: its initializer may read intrinsics,
+      // but species-sensitive methods and `isPrototypeOf` are still refused inside it.
       if (
         (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node)) &&
         node.parent === sf &&
         (ts.isFunctionDeclaration(node)
           ? captures.has(node.name?.text)
           : node.declarationList.declarations.every((d) => captures.has(d.name.getText(sf))))
-      )
+      ) {
+        checkAlwaysDenied(node);
         return;
+      }
       if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
         return;
       if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+      if (ts.isPropertyAccessExpression(node)) {
+        const name = node.name.text;
+        const sym = checker.getSymbolAtLocation(node.name);
+        if (name === 'isPrototypeOf' && fromLib(sym)) {
+          report(
+            node,
+            `isPrototypeOf walks the prototype chain into guest Proxies: ${node.getText(sf)}`,
+          );
+        } else if (name === 'split') {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && d.parent?.name?.text === 'String')) {
+            report(node, `String.prototype.split dispatches [Symbol.split]: ${node.getText(sf)}`);
+          }
+        } else if (SPECIES_METHODS.has(name)) {
+          const decls = sym?.declarations ?? [];
+          if (decls.some((d) => isLib(d) && SPECIES_RECEIVER.test(d.parent?.name?.text ?? ''))) {
+            report(
+              node,
+              `species-sensitive method reads constructor / Symbol.species: ${node.getText(sf)}`,
+            );
+          }
+        }
+      }
       if (
         ts.isIdentifier(node) &&
         isValueRead(node) &&

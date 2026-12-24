@@ -5,6 +5,9 @@ import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
+const reflectApply = Reflect.apply;
+const mapGet = Map.prototype.get;
+const mapSet = Map.prototype.set;
 type Factory = (...args: unknown[]) => unknown;
 /** Line-1 prefix length of the last shared-line factory compiled per filename. */
 const lineOnePrefix = new Map<string, number>();
@@ -14,7 +17,7 @@ const lineOnePrefix = new Map<string, number>();
  * source (the fatal report projects them back); undefined when not compiled.
  */
 export function cjsLineOnePrefix(filename: string): number | undefined {
-  return lineOnePrefix.get(filename);
+  return reflectApply(mapGet, lineOnePrefix, [filename]) as number | undefined;
 }
 
 /**
@@ -72,7 +75,7 @@ export function compileCjsFactory(
   ) as (...helperValues: unknown[]) => Factory;
   if (!multiline) {
     const prefixed = prefix.length + wrapper.length;
-    lineOnePrefix.set(filename, prefixed);
+    reflectApply(mapSet, lineOnePrefix, [filename, prefixed]);
     // Line 1 alone starts behind the prefix.
     setColumnShifts(
       filename,

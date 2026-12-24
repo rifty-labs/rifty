@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: sshpk 1.18.0 EC key parse/serialize fail an assert-plus buffer check in rifty
 created: 2026-12-20
-why: in one probe sshpk's EC Diffie-Hellman (pure-JS path, taken as `crypto.createECDH` is absent), pkcs8 serialization and PEM parse threw in rifty where Node succeeded
+why: in one probe sshpk's EC Diffie-Hellman (pure-JS path, taken while `crypto.createECDH` was absent; there since ADR-0630), pkcs8 serialization and PEM parse threw in rifty where Node succeeded
 user_story: As a developer using sshpk 1.18.0 (http-signature, request) with an ECDSA key in rifty, I want `parsePrivateKey(pem)` and `key.toString('pkcs8')` to work as in Node, but in the 2026-12-20 probe they threw `AssertionError: undefined (buffer) is required`
 sources: [parity-runner probe 2026-12-20 on t3/builtin-export-names-link (in-process rifty vs Node v24.16.0), sshpk 1.18.0 lib/dhe.js:19, ADR-0623]
 code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/builtins/buffer.ts]

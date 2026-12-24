@@ -11,19 +11,19 @@ import {
   type PreviewRegistry,
 } from './preview-registry.ts';
 
-export type ActivePtyAdmission = (ptySid: string) => OwnerPtyRunAdmission | null;
-export type PreviewOriginCapture = () => PreviewProducerOrigin;
+export type PreviewOriginCapture = (ctx: Pick<CommandContext, 'hostRun'>) => PreviewProducerOrigin;
 
-/** Bind trusted actor identity outside guest command state; invoke once at child launch. */
-export function createPreviewOriginCapture(
-  activeAdmission: ActivePtyAdmission,
-  ptySid?: string,
-): PreviewOriginCapture {
-  const capture = (): PreviewProducerOrigin => {
+/**
+ * The run a child belongs to: the one its command's line was admitted as (`ctx.hostRun`, set by
+ * the PTY actor outside guest state), not the session's active one, which a background job
+ * outlives. Invoke once at child launch.
+ */
+export function createPreviewOriginCapture(ptySid?: string): PreviewOriginCapture {
+  const capture: PreviewOriginCapture = ({ hostRun }) => {
     if (ptySid === undefined) return HOST_PREVIEW_ORIGIN;
-    const admission = activeAdmission(ptySid);
-    if (admission === null) {
-      throw new Error(`Preview producer has no active PTY admission for ${ptySid}`);
+    const admission = hostRun as OwnerPtyRunAdmission | undefined;
+    if (admission === undefined) {
+      throw new Error(`Preview producer has no PTY admission for ${ptySid}`);
     }
     if (admission.ptySid !== ptySid) {
       throw new Error(
@@ -42,7 +42,7 @@ export async function runPtyDevServerShellCommand(options: {
 }): Promise<ProcessExit> {
   let origin: PreviewProducerOrigin;
   try {
-    origin = options.captureOrigin();
+    origin = options.captureOrigin(options.ctx);
   } catch (error) {
     options.ctx.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     return { code: 1, signal: null };
@@ -69,7 +69,7 @@ export function createInstalledBinPreviewHooks(options: {
   const launches = new WeakMap<BinSpawnRequest, InstalledBinLaunch>();
   return {
     onStart(req, ctx) {
-      const origin = options.captureOrigin();
+      const origin = options.captureOrigin(ctx);
       launches.set(req, {
         sid: options.allocateSid(),
         origin,
@@ -104,16 +104,16 @@ export function createInstalledBinPreviewHooks(options: {
   };
 }
 
-/** Hooks used by the real node child executor; construction is the launch boundary. */
+/** Hooks used by the real node child executor; `origin` is captured at the launch. */
 export function createNodePreviewRunHooks(options: {
-  readonly captureOrigin: PreviewOriginCapture;
+  readonly origin: PreviewProducerOrigin;
   readonly previews: PreviewRegistry;
   readonly cwd: string;
   readonly sid: string;
   readonly previewScope: string;
   readonly guestRoots?: GuestRoots;
 }): NodeRunHooks {
-  const origin = options.captureOrigin();
+  const { origin } = options;
   return {
     sid: options.sid,
     previewScope: options.previewScope,

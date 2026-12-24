@@ -1,0 +1,10 @@
+{
+  "name": "push-uploads",
+  "private": true,
+  "dependencies": {
+    "http_ece": "1.2.1",
+    "object-hash": "3.0.0",
+    "ssri": "14.0.0",
+    "web-push": "4.0.0"
+  }
+}
