@@ -53,5 +53,11 @@
       "ts-jest": "^29",
       "typescript": "~5.8.3"
     }
+  ],
+  "Peers of Prisma 8": [
+    {
+      "@prisma/orm-postgres": "^8",
+      "@effect/platform-node": "^4"
+    }
   ]
 }
