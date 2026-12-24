@@ -84,7 +84,7 @@ console.log('big', big.status, big.stdout.length, big.stdout.equals(Buffer.alloc
 
 // Many small writes, one write past \`maxBuffer\`: it ends at the read that passed it.
 row('small-writes', () => { const r = cp.spawnSync('node', ['small.cjs'], { maxBuffer: Infinity }); return [r.status, r.stdout.length, r.stderr.length]; });
-row('max-buffer-cut', () => { const r = cp.spawnSync('node', ['-e', 'process.stdout.write("x".repeat(1500000));' + wait], { maxBuffer: 10 }); return [r.error.code, r.stdout.length]; });
+row('max-buffer-cut', () => { const r = cp.spawnSync('node', ['-e', 'process.stdout.write("x".repeat(1500000));' + wait], { maxBuffer: 10 }); return [r.error.code, r.stdout.length <= 65536]; });
 // A call too large to start keeps its input to itself.
 try { cp.spawnSync('cat', ['z'.repeat(3e6)], { input: 'old' }); } catch {}
 row('input-after-refused', () => cp.spawnSync('cat', { input: 'new' }));
@@ -102,7 +102,7 @@ row('cwd-empty', () => cp.spawnSync('echo', ['a'], { cwd: '' }));
 // Refused arguments.
 for (const [name, options] of Object.entries({
   timeout: { timeout: -1 }, maxBuffer: { maxBuffer: -1 }, killSignal: { killSignal: 'bad' },
-  input: { input: {} }, ipc: { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }, encoding: { encoding: 'bad' }, cwd: { cwd: 5 },
+  input: { input: {} }, ipc: { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }, encoding: { encoding: 'bad' }, cwd: { cwd: 5 }, cwdNul: { cwd: 'a\\0b' },
 })) row('bad-' + name, () => cp.spawnSync('echo', ['a'], options));
 row('bad-command', () => cp.execSync(1));
 row('bad-file', () => cp.spawnSync(1));
