@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VfsError } from '@riftydev/vfs';
+import { type MemoryVfs, VfsError } from '@riftydev/vfs';
 // `nodeHttp`: real-TCP node http client. Different structural shape from
 // rifty's GitHttp plugin (it's isomorphic-git's stock client) — cast at the
 // test boundary below; the facade only forwards it to git.clone, so the wire
@@ -31,6 +31,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import type { GitHttp } from '../src/http-plugin.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
+
+/** Every file under `dir` with its bytes. */
+async function snapshot(vfs: MemoryVfs, dir: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const { name, isDirectory } of await vfs.readdir(dir)) {
+    const path = `${dir}/${name}`;
+    if (isDirectory) Object.assign(files, await snapshot(vfs, path));
+    else files[path] = Buffer.from(await vfs.readFile(path)).toString('hex');
+  }
+  return files;
+}
 
 /** Real git + git-http-backend usable on this host? */
 function gitHttpBackendAvailable(): boolean {
@@ -332,16 +343,45 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     },
   );
 
-  // git: "destination path 'c' already exists and is not an empty directory."
-  it('[fault: torn-state] refuses to clone over a repository that has branches', async () => {
-    const { url, advance } = movingRemote('moving-over.git');
+  it('[fault: torn-state] a clone after one whose clean-up failed refuses, never takes the old commit', async () => {
+    const { url, advance } = movingRemote('moving-stuck.git');
     const vfs = memoryVfs();
-    const g = makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' });
+    const fs = gitFsOf(vfs);
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
+    const failure = new VfsError('EIO', '/c/.git/objects', 'injected');
+    const { readFile } = fs.promises;
+    vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+      if (!path?.startsWith(failure.path)) return readFile(path, opts);
+      vi.spyOn(fs.promises, 'unlink').mockRejectedValue(new VfsError('EACCES', '/c', 'stuck'));
+      throw failure;
+    });
+    await expect(g.clone({ url, singleBranch: true })).rejects.toBe(failure);
+    vi.restoreAllMocks();
+
+    advance();
+    await expect(g.clone({ url, singleBranch: true })).rejects.toThrow(
+      "destination path '/c' already exists and is not an empty directory.",
+    );
+  });
+
+  it('refuses to clone over a repository before any request or write', async () => {
+    const vfs = memoryVfs();
+    const fs = gitFsOf(vfs);
+    const url = `http://127.0.0.1:${port}/repo.git`;
+    const g = makeGit({ fs, dir: '/c', http: HTTP, corsProxy: '' });
     await g.init();
     await g.clone({ url, singleBranch: true });
-    advance();
+    await vfs.writeFile('/c/readme.txt', 'my work\n');
+
+    const request = vi.spyOn(nodeHttp, 'request');
+    const verbs = ['writeFile', 'unlink', 'mkdir', 'rmdir', 'symlink', 'chmod'] as const;
+    const writes = verbs.map((verb) => vi.spyOn(fs.promises, verb));
+    const before = await snapshot(vfs, '/c');
     await expect(g.clone({ url, singleBranch: true })).rejects.toThrow('already exists');
-    expect(await g.resolveRef('HEAD')).toBe(expectedSha);
+    expect(request).not.toHaveBeenCalled();
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(await snapshot(vfs, '/c')).toEqual(before);
+    vi.restoreAllMocks();
   });
 
   it('does not claim cleanup ownership of a pre-existing clone gitdir', async () => {
