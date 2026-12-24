@@ -88,6 +88,7 @@ const LINES = [
   'sleep 50 & kill $!; wait %1; jobs; echo end',
   'sleep 50 & kill $!; wait $!; wait $!; echo $?; jobs; jobs; wait $!; echo $?',
   '(exit 3) & wait $!; kill %1 2>/dev/null; sleep 50 & sleep 0.02; jobs | wc -l; kill $!',
+  'sleep 0.05 & wait $!; echo $?; sleep 50 & jobs | wc -l; kill $!',
   'sleep 50 & kill $!; wait; wait $!; echo $?; jobs',
   'for i in 1 2 3; do sleep 0.0$i & done; wait; echo "all $?"',
   'kill -USR1 $! 2>/dev/null; echo $?; sleep 50 & kill -USR1 $!; wait $!; echo $?',
@@ -99,6 +100,15 @@ const LINES = [
 const BASH = [
   'for i in 1 2 3; do sleep 50 & p="$p $!"; done; kill $p; wait $p; echo $?',
   'sleep 50 & kill %1; echo $?; wait %1; echo $?; jobs',
+  // A job waited for by pid is off the list at the next `&`: `%1` is the new one.
+  '(exit 7) & wait $!; jobs; sleep 50 & jobs; kill %1; wait $!; echo $?',
+  'sleep 50 & kill $!; wait $!; sleep 50 & kill %1; echo $?; wait %1; echo $?',
+  // `kill %1` of an ended job has nothing to do, and puts it back on the list.
+  'sleep 0.05 & wait $!; kill %1; echo $?; kill -9 %1; echo $?; jobs %1; wait %1; echo $?',
+  'false & wait $!; kill %1; sleep 50 & jobs; kill %2; echo $?',
+  'sleep 0.05 & sleep 0.3; kill %1; echo $?; jobs; kill %1; echo $?',
+  'sleep 50 & jobs %-; kill %-; echo $?; wait $!; echo $?',
+  'sleep 50 & sleep 51 & sleep 0.05 & sleep 0.3; sleep 52 & jobs; kill %1 %2 %4; echo $?',
   'sleep 50 & sleep 50 & kill %1 %2; echo $?; wait %1 %2; echo $?',
   'sleep 50 & sleep 60 & kill %sle; echo $?; kill %?60; echo $?; kill %-; echo $?; kill %7; echo $?',
   'sleep 50 & sleep 60 & jobs; kill %+; wait %+; echo $?; jobs; kill %%; echo $?',

@@ -107,9 +107,15 @@ const bashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
   for (const word of rest) {
     let pid: number;
     if (word[0] === '%') {
-      const job = state.jobs.find(word);
+      const job = state.jobs.find(word, true);
       if (typeof job === 'string') {
         refused(job === 'none' ? `${word}: no such job` : `${word.slice(1)}: ambiguous job spec`);
+        continue;
+      }
+      if (job.exit) {
+        // Nothing to signal, and it is on the list again.
+        job.told = false;
+        sent = true;
         continue;
       }
       pid = job.pid;
@@ -187,7 +193,7 @@ const dashKill = ({ args, state, fds, report }: Call, host: BuiltinHost): number
   for (const word of rest) {
     let error: string | undefined;
     if (word[0] === '%') {
-      const job = state.jobs.find(word);
+      const job = state.jobs.find(word, false);
       if (typeof job === 'string') return refused(noJob(word, job));
       // Without job control its jobs lead no group, and a group is what dash signals here.
       error = 'No such process';
@@ -252,7 +258,7 @@ export const wait: Builtin = async (call, host) => {
     else if (!bash && loud && by !== 'all') stderr.write(`${describe(exit.signal)}\n`);
     // Without a terminal a job waited for by pid stays on the list, as all of dash's do.
     if (bash && (host.notices || by !== 'pid')) jobs.drop(job, !host.notices && by === 'all');
-    else job.told = !bash || exit.signal !== null;
+    else job.told = true;
     return shellCommandExitCode(exit);
   };
   if (parsed.rest.length === 0) {
@@ -262,7 +268,7 @@ export const wait: Builtin = async (call, host) => {
   let status = 0;
   for (const word of parsed.rest) {
     if (word[0] === '%') {
-      const job = jobs.find(word);
+      const job = jobs.find(word, bash);
       if (typeof job !== 'string') status = await finished(job, '%');
       else if (!bash) {
         report(`wait: ${noJob(word, job)}`);
@@ -304,7 +310,7 @@ export const jobs: Builtin = (call, { bash }) => {
   const chosen: Job[] = [];
   let status = 0;
   for (const word of rest) {
-    const job = table.find(word[0] === '%' ? word : `%${word}`);
+    const job = table.find(word[0] === '%' ? word : `%${word}`, bash);
     if (typeof job !== 'string') chosen.push(job);
     else if (bash) {
       call.report(

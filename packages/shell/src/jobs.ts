@@ -78,8 +78,8 @@ export class Jobs {
   add(job: Job): number {
     for (const old of this.own()) if (old.told) this.drop(old);
     const id = Math.max(0, ...this.#jobs.keys()) + 1;
+    this.#previous = this.own().findLast((old) => !old.exit);
     this.#jobs.set(id, job);
-    this.#previous = this.#current;
     this.#current = job;
     this.last = job.pid;
     return id;
@@ -118,11 +118,11 @@ export class Jobs {
     return this.own().find((job) => job.pid === pid);
   }
 
-  /** `%n`, `%%`, `%+`, `%-`, `%name`, `%?text`. */
-  find(spec: string): Job | 'none' | 'ambiguous' {
+  /** `%n`, `%%`, `%+`, `%-` (bash: `%+` without a previous one), `%name`, `%?text`. */
+  find(spec: string, bash: boolean): Job | 'none' | 'ambiguous' {
     const text = spec.slice(1);
     if (text === '' || text === '%' || text === '+') return this.#current ?? 'none';
-    if (text === '-') return this.#previous ?? 'none';
+    if (text === '-') return this.#previous ?? (bash ? this.#current : undefined) ?? 'none';
     if (/^\d+$/u.test(text)) return this.#jobs.get(Number(text)) ?? 'none';
     const found = this.own().filter(({ command }) =>
       text[0] === '?' ? command.includes(text.slice(1)) : command.startsWith(text),
