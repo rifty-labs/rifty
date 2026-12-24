@@ -126,6 +126,25 @@ for (const hardReload of [false, true])
     });
   });
 
+test('generic mode after a hard reload: the service worker controls the page', async ({ page }) => {
+  await visit(page, '');
+  await reload(page, true);
+  const observed = await page.evaluate(async (root) => {
+    const controlledAtStart = navigator.serviceWorker.controller !== null;
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+    });
+    const deadline = performance.now() + 5_000;
+    while (navigator.serviceWorker.controller === null && performance.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    sandbox.dispose();
+    return { controlledAtStart, controlled: navigator.serviceWorker.controller !== null };
+  }, root);
+  expect(observed).toEqual({ controlledAtStart: false, controlled: true });
+});
+
 // The earlier service worker is from before `SW_CLAIM`.
 for (const deployed of [true, false])
   test(`[fault: observable-order] a hard reload beside an earlier service worker, ${deployed ? 'its replacement deployed: the sandbox works' : 'no replacement: the report says what is missing'}`, async ({

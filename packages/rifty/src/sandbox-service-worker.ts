@@ -122,7 +122,7 @@ export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | 
 /**
  * The capability row preview backs (`toolchain.dev-hmr`): throws where {@link previewRefusal} does;
  * on a page the registered service worker does not control the dev server runs and its preview does
- * not load. With `skipServiceWorker` any controller counts: the host took care of it.
+ * not load. Without a registration of ours (`skipServiceWorker`, `swError`) any controller counts.
  */
 export function previewCapability<T extends { readonly feature: string }>(
   sw: SandboxServiceWorker,

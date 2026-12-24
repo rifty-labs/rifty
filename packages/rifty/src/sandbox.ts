@@ -339,8 +339,8 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
-    const isHardReload = isHardReloaded(options);
-    const hardReloaded = isHardReload && (await isHardReload);
+    const lookup = isHardReloaded(options);
+    const hardReloaded = lookup && (await lookup);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
     const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.

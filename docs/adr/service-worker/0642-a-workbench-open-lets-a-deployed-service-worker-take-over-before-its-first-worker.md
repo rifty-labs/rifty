@@ -73,14 +73,16 @@ with a request every 400 ms. That is inside or after an open.
   the page's next `register()` waits for the answer. Without this ADR that happens
   when the server is silent for Chromium's own check after load (measured: blocked
   for over 8 s); now also when it falls silent between that and the page's first
-  open. Asked at every open it would hit any later one too: rejected.
+  open, and on a hard reload, where Chromium has no check of its own. Asked at every open it would hit any later one too: rejected.
 - A page of this version does not work under a service worker of 0.13.0 or earlier (`SW_ROUTING_VERSION` 7, no
   `SW_CLAIM`), so a replacement held beside one ends in an honest refusal, not a hang; beside one of the same
-  `SW_ROUTING_VERSION` that controls the page the open goes on under it. Workbench: 5 s here, then the control proof gets no valid PONG for `previewProbeTimeoutMs` (3 s by
-  default, 30 s in the playground) and the open rejects (`Service-worker control proof timed out …`); a
-  replacement that comes within the proof is still taken. SDK, hard reload: at most 5 s here and 3 s for the child
-  bridge beside the Worker's own start, then the sandbox opens, a child process throws `child_process.spawn.service-worker`, and
-  `capabilityReport` says `toolchain.dev-hmr: degraded`, until a service worker takes the page.
+  `SW_ROUTING_VERSION` that controls the page the open goes on under it. Workbench: 5 s here, then the
+  control proof gets no valid PONG for `previewProbeTimeoutMs` (3 s by default, 30 s in the playground) and
+  the open rejects (`Service-worker control proof timed out …`); a replacement that comes within the proof is
+  still taken. SDK, hard reload: at most 5 s here, the Worker's start, 3 s for the child bridge (measured:
+  8.2–8.8 s); then the sandbox opens, a child process throws `child_process.spawn.service-worker`, and
+  `capabilityReport` says `toolchain.dev-hmr: degraded`. Once a service worker takes the page preview works;
+  children come with the next `restart()` or `stopResident()`.
 - A deploy that lands after the page's first open and before Chromium's delayed
   check (seconds after load) can still take over under a second open in that
   time (seen: Worker asked for at 1.3 s, control changed at 2.4 s; no loss seen).
