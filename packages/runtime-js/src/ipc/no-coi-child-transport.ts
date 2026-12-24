@@ -73,6 +73,24 @@ export function noCoiChildTransport(): NoCoiChildTransport {
   return transport;
 }
 
+/**
+ * `token` answers as the caller `endpoint` names, until {@link dropNoCoiCaller}: a hosted child's own
+ * route, so its end refuses what it still asks (ADR-0673). `null`: that caller is gone, or the token
+ * is taken.
+ */
+export function aliasNoCoiCaller(endpoint: string, token: string): string | null {
+  const url = new globalThis.URL(endpoint);
+  const context = callers.get(url.searchParams.get('caller') ?? '');
+  if (context === undefined || callers.has(token)) return null;
+  callers.set(token, context);
+  url.searchParams.set('caller', token);
+  return url.href;
+}
+
+export function dropNoCoiCaller(token: string): void {
+  callers.delete(token);
+}
+
 let unbridged: string | undefined;
 /**
  * One value in the owner and its children, another in the next sandbox: the bridge's path. Without

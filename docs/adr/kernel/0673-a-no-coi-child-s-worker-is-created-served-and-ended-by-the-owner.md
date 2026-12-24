@@ -1,0 +1,52 @@
+# ADR 0673: A no-COI child's Worker is created, served and ended by the owner
+
+Status: Accepted
+Date: 2026-12-24
+
+> TL;DR: no-COI too has no guest realm that holds a Worker. The owner (the toolchain Worker)
+> constructs every child's Worker from the init its parent built, and ends it, with all it
+> started, on a sync call that returns before the parent hears of the end.
+
+## Context
+
+ADR-0666 §7 left no-COI children nested in their parent: Chromium drops a nested Worker's
+termination notice when its parent's realm ends just after, and keeps the parent until reload
+(ADR-0548). #1230: `nested.cjs` kept a Worker in about 1 of 40 runs, in CI too. A three-level tree
+whose middle exits on its leaf's `'exit'` (leaf with ~1e6 objects): 14 kept per 100 trees on main,
+none answering `evaluate`.
+
+## Decision
+
+1. The parent builds the whole init and asks by its host port (owner's realm: in place) with a token
+   it made, its child's ports and a lane for the Worker's error. The owner constructs the Worker,
+   posts the init on its `ready`, with the child's own host port and its own caller token for the
+   SW route (an alias of its parent's caller: process federation routes by that caller).
+2. End: `no-coi-child.end` with the token, a sync XHR like any child request (in place in the owner's
+   realm). The owner ends the Worker and those it started, drops its token, so a request still on its
+   way is refused, and closes its host port, so a start it sent is not served. The parent calls it
+   before `io.complete()` and on a kill before its `'exit'`: after `'close'` nothing of it lands.
+   Unanswered (no Service Worker, the XHR's 35 s timeout) the end goes by the host port instead,
+   never a throw into the parent's guest; a write of the child already queued at the owner can land
+   then. The owner ended: the parent, its Worker, ends with it. The parent ended during the call: no
+   code of it runs again, and the owner ends what it started.
+3. A token's end that comes before its start is kept; that start then starts nothing. A token taken,
+   a caller that is gone, a frame of another shape start nothing; an unknown or repeated end ends
+   nothing. Without its token no realm ends a child, and none sees another's.
+4. stdio, IPC, signals and kill-tree stay direct ports between parent and child, as before.
+
+Not one mechanism with ADR-0666's `hosted-worker.end`: that is keyed by the caller's context, and a
+no-COI caller context is shared by a whole subtree (federation), so ids keyed by it would mix
+siblings; and no-COI has no ring for the host's other duties (signals, stdin, a process table).
+
+## Consequences
+
+- Cost: a nested parent's start and child end wait for a free owner, as its `fs` does (ADR-0539);
+  the end is one sync round trip. A busy child is stopped by Chromium up to ~2 s later
+  (`backlog/kernel/busy-thread-runs-after-terminate`), with its route already refused.
+- Left: the page ends the owner right after the owner ended a child (dispose, retirement), the shape
+  root children have always had; support probe Worker
+  (`backlog/kernel/nested-worker-notice-drop-residuals`).
+- Proof: `no-coi-child-processes.spec.ts` rows `…, no Worker from a guest realm` (a child realm's
+  `Worker` throws: red on main), `killed-writer.cjs`, the leak assertion on every tree row; unit
+  `no-coi-child-host.fault`.
+- Kill condition: as ADR-0548.
