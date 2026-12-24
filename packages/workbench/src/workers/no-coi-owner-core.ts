@@ -1,9 +1,11 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal/rpc';
 import type { CommandContext } from '@riftydev/shell';
 import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
+import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
-import { NPM_MOUNT, type NpmMountReply } from './npm-process.ts';
+import { NPM_INSTALL, createNpmInstalls } from './npm-install-route.ts';
+import { NPM_MOUNT } from './npm-process.ts';
 /// <reference lib="webworker" />
 
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
@@ -24,6 +26,7 @@ import {
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   invalidateRuntimeWorkerModules,
+  noCoiCallerEnded,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
   releaseSandboxToolchainResidentTransition,
@@ -163,6 +166,7 @@ const retirement = { afterFlush: false };
 let activeCommand: {
   id: number;
   controller: AbortController;
+  installs: ReturnType<typeof createNpmInstalls>;
   allowedCommands?: readonly string[];
 } | null = null;
 
@@ -175,10 +179,11 @@ function projectFs() {
 let npmMounting: Promise<void> | undefined;
 function mountNpm(url: string, signal: AbortSignal): Promise<void> {
   npmMounting ??= (async () => {
-    const commands = noCoiNpmFallback() === undefined;
+    const beside = noCoiNpmFallback();
+    const commands = beside === undefined;
     const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
     if (commands) assertFreshSandbox(installContext.fs);
-    const image = await fetchNpmImage(url, signal, '', commands);
+    const image = await fetchNpmImage(url, signal, '', beside);
     projectContext.mount(npmMount(installContext.fs, image, '', commands));
   })().catch((error) => {
     npmMounting = undefined;
@@ -231,9 +236,11 @@ async function installManifest(
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
-    packageJsonText: new TextDecoder().decode(
-      syncMirror().readFileBytesSync(`${input.cwd}/package.json`),
-    ),
+    // `npm install <package>` makes the file; its text comes with the result.
+    packageJsonText:
+      npm && !syncMirror().existsSync(`${input.cwd}/package.json`)
+        ? ''
+        : new TextDecoder().decode(syncMirror().readFileBytesSync(`${input.cwd}/package.json`)),
   };
   const flush = flushProject;
   // Policy precedes privileged claim writes; actual installer IO uses the same owner.
@@ -468,9 +475,58 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
     const fallback = noCoiNpmFallback();
+    let lastInstall: Promise<unknown> = Promise.resolve();
+    const install = async (
+      args: readonly string[],
+      context: CommandContext,
+      command: NpmInstallCommand,
+    ): Promise<number> => {
+      if (composition.install === undefined) throw refusal('install');
+      const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
+      const parsed = parseNpmInstallRequest(args, command);
+      if (parsed.status === 'rejected') {
+        context.stderr.write(parsed.message);
+        return 1;
+      }
+      if (input.registryUrl === undefined)
+        throw Object.assign(
+          new Error(
+            'No registry is connected to this sandbox; configure toolchain.registryUrl to run npm install',
+          ),
+          { name: 'SandboxRegistryMissingError' },
+        );
+      const { registryUrl } = input;
+      const { signal } = context;
+      let waits = true;
+      // Programs start them side by side: one at a time, a stopped one until it has unwound.
+      const turn = lastInstall.then(() => {
+        signal?.throwIfAborted();
+        waits = false;
+        return installManifest(
+          { cwd: context.cwd, registryUrl },
+          { request: parsed.request, context },
+        );
+      });
+      lastInstall = turn.catch(() => {});
+      // One that has not begun has nothing to unwind.
+      await new Promise((resolve, reject) => {
+        turn.then(resolve, reject);
+        signal?.addEventListener('abort', () => waits && reject(signal.reason), { once: true });
+      });
+      return 0;
+    };
+    // `npm install` a program started (npm-install-route.ts).
+    const installs = createNpmInstalls(({ args, cwd, env }, write, signal) => {
+      const [command, ...specs] = args as [NpmInstallCommand, ...string[]];
+      const stdout = { write: (text: string) => write(1, text) };
+      const stderr = { write: (text: string) => write(2, text) };
+      return install(specs, { cwd, env: { ...env }, stdout, stderr, signal }, command);
+    });
+    controller.signal.addEventListener('abort', installs.stop, { once: true });
     activeCommand = {
       id: request.id,
       controller,
+      installs,
       allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
     };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
@@ -496,10 +552,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         ...(imageUrl === undefined || fallback === undefined
           ? {}
           : {
-              npmImage: {
-                registry: fallback.registry,
-                mount: () => mountNpm(imageUrl, controller.signal),
-              },
+              npmImage: { mount: () => mountNpm(imageUrl, controller.signal) },
             }),
         retirement,
         async prepareTwins(cwd, entry) {
@@ -510,31 +563,14 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
-        flush: () => checkedRuntimeFsFlush(flushProject),
+        async flush() {
+          // What a stopped one puts back is part of what is kept.
+          await installs.close();
+          return checkedRuntimeFsFlush(flushProject);
+        },
         effects: projectContext.effects,
         listPorts: net?.listPorts,
-        async install(args, context, command) {
-          if (composition.install === undefined) throw refusal('install');
-          const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
-          const parsed = parseNpmInstallRequest(args, command);
-          if (parsed.status === 'rejected') {
-            context.stderr.write(parsed.message);
-            return 1;
-          }
-          if (input.registryUrl === undefined)
-            throw Object.assign(
-              new Error(
-                'No registry is connected to this sandbox; configure toolchain.registryUrl to run npm install',
-              ),
-              { name: 'SandboxRegistryMissingError' },
-            );
-          context.signal?.throwIfAborted();
-          await installManifest(
-            { cwd: context.cwd, registryUrl: input.registryUrl },
-            { request: parsed.request, context },
-          );
-          return 0;
-        },
+        install,
       });
       if (command.requiresTermination) {
         unsettled = true;
@@ -548,6 +584,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
           : activationSnapshot(activationCwd ?? input.project.root, activationBindings);
       return { command, ...(state === undefined ? {} : { activationState: state }) };
     } finally {
+      await installs.close();
       if (!unsettled) {
         activeCommand = null;
         if (release !== undefined) {
@@ -648,7 +685,7 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   getKernelHandlers().register('twin.prepare', async (request, caller) =>
     (twins ?? (await ownerTwins())).child(request, caller),
   );
-  getKernelHandlers().register(NPM_MOUNT, async (): Promise<NpmMountReply | 'pending'> => {
+  getKernelHandlers().register(NPM_MOUNT, async (): Promise<null | 'pending'> => {
     const url = noCoiNpmImageUrl();
     if (url === undefined || activeCommand === null) throw new Error('no npm image to mount');
     // The Service Worker ends a call at 30 s (sync-fs-bridge.ts); the child asks again.
@@ -656,10 +693,13 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     const pending = new Promise<'pending'>((resolve) => {
       timer = hostSetTimeout(() => resolve('pending'), 20_000);
     });
-    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => ({
-      registry: noCoiNpmFallback()?.registry ?? null,
-    }));
+    const mounted = mountNpm(url, activeCommand.controller.signal).then(() => null);
     return Promise.race([mounted, pending]).finally(() => hostClearTimeout(timer));
+  });
+  getKernelHandlers().register(NPM_INSTALL, (call) => {
+    if (activeCommand === null) throw new Error('npm: no command is running');
+    const detached = noCoiCallerEnded((call as { caller: string }).caller);
+    return activeCommand.installs.handle(call, { detached });
   });
   closeToolchainWorker = installToolchainCloseSignal();
   setRuntimeWorkerFsComposition(() => {

@@ -207,7 +207,7 @@ export function formatInstallDuration(ms: number): string {
  *  or the freshness escape hatch. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'unknown' {
+): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
   if (flag === '-D' || flag === '--save-dev') return 'dev';
   if (flag === '-S' || flag === '--save') return 'prod';
   if (flag === '-E' || flag === '--save-exact') return 'exact';
@@ -215,6 +215,14 @@ function installFlagKind(
   // The stale-window escape hatch (ADR-0216): forces a fresh server-side
   // recompute AND bypasses pins/prefetch client-side (installer semantics).
   if (flag === '--prefer-online') return 'prefer-online';
+  // They turn off reports this npm never prints.
+  if (/^--(?:no-(?:audit|fund|progress)|(?:audit|fund|progress)=false)$/.test(flag)) return 'no-op';
+  // A hint: a package the cache holds is not fetched again without it either.
+  if (flag === '--prefer-offline') return 'no-op';
+  // It passes over a peer conflict, which this npm only warns of; a native package stays refused.
+  if (flag === '--force' || flag === '-f') return 'no-op';
+  // The one processor this npm installs for.
+  if (flag === '--cpu=wasm32') return 'no-op';
   return 'unknown';
 }
 
@@ -241,7 +249,12 @@ export function parseNpmInstallRequest(
   let saveExact = false;
   const pkgSpecs: string[] = [];
   const { ignoreScripts, rest } = takeIgnoreScripts(specs);
-  for (const spec of rest) {
+  // npm takes the value after `=` or as the next word.
+  const words = rest.flatMap((word, index) => {
+    if (rest[index - 1] === '--cpu') return [];
+    return word === '--cpu' ? [`--cpu=${rest[index + 1] ?? ''}`] : [word];
+  });
+  for (const spec of words) {
     if (command === 'uninstall' && UNINSTALL_SAVE_FLAG.test(spec)) continue;
     if (spec.startsWith('-')) {
       const kind = installFlagKind(spec);
@@ -376,6 +389,8 @@ export async function executeNpmInstallOperation(
     });
   }
 
+  // npm makes the directory of `--prefix` for the packages it is given, and leaves it when they fail.
+  if (pkgSpecs.length > 0) await deps.vfs.mkdir(ctx.cwd, { recursive: true });
   const original = await readPackageJson(deps.vfs, ctx.cwd);
   const pkg = request.uninstall ? withoutPackages(original, pkgSpecs) : original;
   const packageJsonPath = `${ctx.cwd}/package.json`;

@@ -2607,10 +2607,7 @@ describe('Workbench project runtime', () => {
       JSON.parse(
         new TextDecoder().decode(h.authority.readFileBytesSync(`${nestedRoot}/package.json`)),
       ),
-    ).toMatchObject({
-      name: 'rifty-project',
-      dependencies: { ms: '2.0.0' },
-    });
+    ).toEqual({ dependencies: { ms: '2.0.0' } });
     expect(h.authority.existsSync(`${nestedRoot}/node_modules/ms/package.json`)).toBe(true);
     expect(h.authority.existsSync(`${ROOT}/node_modules/ms/package.json`)).toBe(false);
     expect(h.frames).toContainEqual(

@@ -15,7 +15,7 @@ import {
 import { scriptWords } from './npm-script-arguments.ts';
 
 export type NpmRoute =
-  /** `args`: `--prefix` if only log level options came before it, the command by its name, the other words in order. */
+  /** `args`: `--prefix`, the command by its name, the other words in order. A script's `--prefix` has only log level options before it. */
   | { readonly by: 'rifty'; readonly args: readonly string[] }
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
@@ -174,6 +174,14 @@ function leadingPrefix(rest: readonly string[]): number {
   return takeLogLevel(rest.slice(0, Math.max(at, 0))).rest.length === 0 ? at : -1;
 }
 
+/** Where an install's `--prefix` is, else -1. */
+function installPrefix(rest: readonly string[]): number {
+  const end = rest.indexOf('--');
+  return rest
+    .slice(0, end < 0 ? rest.length : end)
+    .findIndex((word) => word === '-C' || word === '--prefix' || word.startsWith('--prefix='));
+}
+
 export function routeNpm(argv: readonly string[]): NpmRoute {
   const { remain, rest, usage, version } = parseNpmArguments(argv);
   // These print and stop, whatever the command.
@@ -183,8 +191,9 @@ export function routeNpm(argv: readonly string[]): NpmRoute {
   const refused = command === 'audit' && remain[1] === 'fix' ? 'audit fix' : command;
   if (Object.hasOwn(REFUSED, refused))
     return { by: 'refusal', command: refused, instead: REFUSED[refused]! };
-  const at = leadingPrefix(rest);
-  const prefix = at < 0 ? [] : rest.slice(at, at + (rest[at] === '--prefix' ? 2 : 1));
+  const at = INSTALLS.has(command) ? installPrefix(rest) : leadingPrefix(rest);
+  const inline = rest[at]?.startsWith('--prefix=');
+  const prefix = at < 0 ? [] : inline ? [rest[at]!] : ['--prefix', ...rest.slice(at + 1, at + 2)];
   const words = at < 0 ? rest : [...rest.slice(0, at), ...rest.slice(at + prefix.length)];
   if (!(SCRIPTS.has(command) ? plainScript(command, words) : INSTALLS.has(command)))
     return { by: 'original' };

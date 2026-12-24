@@ -92,9 +92,10 @@ export function spawnNoCoiChild(
               if (settled) return;
               settled = true;
               worker.terminate();
-              closePorts();
               io.signal.removeEventListener('abort', cleanup);
               resolve();
+              // Last: it calls the owner, which may not answer.
+              closePorts();
             };
             const finish = (code: number): void => {
               if (settled) return;

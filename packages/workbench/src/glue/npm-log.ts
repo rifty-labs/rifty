@@ -71,6 +71,10 @@ export async function atLogLevel(
   return leveled;
 }
 
+/** npm prints nothing of its own at this level. */
+export const isSilent = (env: CommandContext['env']): boolean =>
+  npmEnvValue(env, 'loglevel') === 'silent';
+
 export interface NpmLog {
   readonly silent: boolean;
   /** npm's own stdout: progress, summary, script banner. */
@@ -87,7 +91,7 @@ export function npmLog(ctx: Pick<CommandContext, 'env' | 'stdout' | 'stderr'>): 
     if (level >= LEVELS.indexOf(least)) stream.write(text);
   };
   return {
-    silent: level === 0,
+    silent: isSilent(ctx.env),
     output: from('error', ctx.stdout),
     warn: from('warn', ctx.stderr),
     error: from('error', ctx.stderr),

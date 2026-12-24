@@ -261,9 +261,9 @@ change the installed tree behind rifty's record of it (`ci`, `update`, `dedupe`,
 `rebuild`, `link`, `audit fix`) are refused by name, with what to run instead.
 
 A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
-There `install` and `uninstall` are refused for now
-([backlog](../../docs/backlog/npm-client/npm-install-from-a-program.md)). Omission is `'replace'`,
-the mode above. See ADR-0650.
+Its `npm install` and `uninstall` are the terminal's, in the program's directory, so
+`npx create-…` packages install what they make. Omission is `'replace'`, the mode above. See
+ADR-0650.
 
 ### Use pnpm in the terminal
 

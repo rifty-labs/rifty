@@ -3,8 +3,8 @@ area: npm-client
 status: draft
 title: Match native npm project initialization and descriptive lock metadata
 created: 2026-09-30
-why: existing npm glue invents metadata in an empty project and omits native descriptive lock fields
-user_story: As a developer consuming npm project files, I want npm-compatible metadata, but rifty creates different defaults and lock descriptions.
+why: existing npm glue writes no lock in an empty project and omits native descriptive lock fields
+user_story: As a developer consuming npm project files, I want npm-compatible metadata, but rifty's lock descriptions differ.
 sources: [docs/backlog/npm-client/reference/npm-project-metadata-output.json, docs/backlog/npm-client/reference/native-save-output.json, docs/backlog/npm-client/reference/native-empty-output.json]
 code: [packages/npm-client/src/linker.ts, packages/workbench/src/glue/npm-shell-command.ts, packages/workbench/src/glue/npm-package-json.ts]
 ---
@@ -18,9 +18,7 @@ scenario (Contract+RED records the boundary). Compat ❌:
 Native Node24.16/npm11.17 versus real rifty Shell/MemoryVfs/installer, same genuine
 ms tarballs/HTTP packuments: native root lock records name, package entry records
 license; rifty omits them. Bare npm install in an empty directory creates a lock
-and no manifest; rifty creates no lock. npm install ms in an empty directory
-creates only dependencies in package.json; existing rifty glue adds default
-name/version/private. I9's requested save ranges/sections are repaired separately.
+and no manifest; rifty creates no lock. I9's requested save ranges/sections are repaired separately.
 
 Reproduce from repo root:
 `node --import tsx docs/backlog/npm-client/reference/npm-project-metadata-probe.mts`;

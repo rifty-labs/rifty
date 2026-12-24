@@ -87,12 +87,12 @@ export function installNoCoiChildWorker(
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
       if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
-      setNoCoiChildTransport(init.transport);
+      const api = createNoCoiChildSyncApi(init.transport.endpoint);
+      setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,
       });
       setVmEngineOverride(init.vmEngine);
-      const api = createNoCoiChildSyncApi(init.transport.endpoint);
       publishKernelSyncApi(api);
       const vfs = installRemoteSyncFs(api.call, api.callBinary);
       const entry = buildNodeEntryWorkerEntry(

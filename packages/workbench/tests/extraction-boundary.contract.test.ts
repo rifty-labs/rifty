@@ -416,7 +416,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 214 → 220 (ADR-0650): glue/npm-route.ts and npm-names.ts, who answers an npm command;
     // glue/npm-image-mode.ts; glue/npm-scripts.ts, out of npm-shell-command.ts so that a guest's npm
     // loads no installer; workers/npm-process.ts and npm-process-run.ts, npm as a guest process.
-    expect(packageProductionFiles).toHaveLength(220);
+    // 220 → 221 (ADR-0650): workers/npm-install-route.ts, an install a program starts, both ends.
+    expect(packageProductionFiles).toHaveLength(221);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

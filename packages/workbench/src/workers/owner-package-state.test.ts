@@ -312,7 +312,13 @@ it('admits a known nested root with no bindings when its node_modules lacks an i
   nested.commit();
 });
 
-it.each(['npm install', 'npm --silent install', 'npm install --quiet'])(
+it.each([
+  'npm install',
+  'npm --silent install',
+  'npm install --quiet',
+  // As the owner gets one a program started.
+  `npm --prefix ${ROOT} install`,
+])(
   '%s: classifies first dependency arrival separately from user package manifest/lock edits',
   async (line) => {
     const { authority, amendGeneratedBaseline, recordMutation, shell } =

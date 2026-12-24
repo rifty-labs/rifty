@@ -1,6 +1,8 @@
 /** A project whose program starts npm, for real Node and for a rifty with `npmImageMode: 'fallback'`. */
 import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -36,7 +38,8 @@ export const FILES = {
   }),
   'node_modules/tool/tool.js': 'console.log(process.argv.slice(2).join());\n',
   'node_modules/.bin/tool': "#!/usr/bin/env node\nimport('../tool/tool.js');\n",
-  '.npmrc': 'update-notifier=false\nprogress=false\ncolor=false\n',
+  '.npmrc':
+    'update-notifier=false\nprogress=false\ncolor=false\nregistry=https://registry.example.test\n',
   'call.cjs': CALL,
 };
 
@@ -55,35 +58,71 @@ export const ORIGINAL = [
   'execFile pkg get name version',
   'execFile run',
   'exec --version',
-  'execFile config get registry',
+  // Next asks so; `.npmrc` goes before the registry rifty is connected to.
+  'execFile config get registry --no-workspaces',
+  'execFile config get registry --global',
   'exec nope',
   'execFile run hello --silent --if-present -- a b',
   'exec run absent --if-present',
 ];
 
-/** `node call.cjs <line>` on Node 24.16.0 with npm 11.21.3 as the `npm` on PATH. */
-export async function onNode(lines: readonly string[]): Promise<Call[]> {
+type Answer = { status: number; json?: unknown; body?: Buffer } | undefined;
+
+/** Node 24.16.0 with npm 11.21.3 as the `npm` on PATH, in a project of `files`. */
+export async function withNpm<T>(
+  files: Readonly<Record<string, string>>,
+  registry: ((path: string) => Answer) | undefined,
+  use: (node: (args: readonly string[]) => Promise<{ stdout: string }>) => Promise<T>,
+): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'npm-fallback-'));
+  const server = createServer((request, response) => {
+    const { origin } = new URL(`http://${request.headers.host}`);
+    const answer = registry?.(decodeURIComponent(request.url ?? '/'));
+    if (answer === undefined) return;
+    response.statusCode = answer.status;
+    if (answer.body) response.end(answer.body);
+    else
+      response.end(
+        JSON.stringify(answer.json).replace(/"tarball":"https:\/\/[^/]+/g, `"tarball":"${origin}`),
+      );
+  });
   try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     extractNpm(dir);
     const [app, bin] = [join(dir, 'app'), join(dir, 'bin')];
     for (const path of [app, bin]) mkdirSync(path);
-    for (const [name, text] of Object.entries(FILES)) {
+    for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(app, name)), { recursive: true });
       writeFileSync(join(app, name), text, { mode: 0o755 });
     }
     const npm = join(bin, 'npm');
-    writeFileSync(npm, `#!/bin/sh\nexec node ${dir}/package/bin/npm-cli.js "$@"\n`);
+    const cli = `${dir}/package/bin/npm-cli.js`;
+    writeFileSync(npm, `#!/bin/sh\nexec node ${cli} "$@"\n`);
     chmodSync(npm, 0o755);
-    const node = join(process.execPath, '..');
-    const env = { HOME: dir, PATH: `${bin}:${node}:/usr/bin:/bin` };
-    const calls = lines.map(async (line) => {
-      const args = ['call.cjs', ...line.split(' ')];
-      const run = promisify(execFile)(process.execPath, args, { cwd: app, env, timeout: 30_000 });
-      return JSON.parse((await run).stdout) as Call;
-    });
-    return await Promise.all(calls);
+    const env = {
+      HOME: dir,
+      NPM_CLI: cli,
+      PATH: `${bin}:${join(process.execPath, '..')}:/usr/bin:/bin`,
+      ...(registry && {
+        npm_config_registry: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+      }),
+    };
+    return await use((args) =>
+      promisify(execFile)(process.execPath, args, { cwd: app, env, timeout: 60_000 }),
+    );
   } finally {
+    server.close();
+    server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** `node call.cjs <line>` there. */
+export const onNode = (lines: readonly string[]): Promise<Call[]> =>
+  withNpm(FILES, undefined, (node) =>
+    Promise.all(
+      lines.map(
+        async (line) => JSON.parse((await node(['call.cjs', ...line.split(' ')])).stdout) as Call,
+      ),
+    ),
+  );

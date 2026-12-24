@@ -1,5 +1,6 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import * as install from '../browser-unit/fixtures/npm-fallback/install.ts';
 import {
   type Call,
   FILES,
@@ -26,6 +27,7 @@ async function runLines(
   page: Page,
   lines: readonly string[],
   image: (request: number) => Buffer | 'slow' | undefined,
+  files: Readonly<Record<string, string>> = FILES,
 ): Promise<{ results: (Result & { readonly fetched: number })[]; requests: number }> {
   let requests = 0;
   await page.goto('/no-coi-harness.html');
@@ -77,7 +79,7 @@ async function runLines(
     {
       root: process.cwd(),
       origin: new URL(registryUpstream({})).origin,
-      files: FILES,
+      files,
       lines: [...lines],
     },
   );
@@ -97,7 +99,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'node call.cjs execFile run hello -- a b',
     'node call.cjs execFile run fail',
     'node call.cjs exec update',
-    'node call.cjs execFile install ms',
     'node call.cjs inherit run hello -- a b',
     'npm run hello -- a b',
     'npm update',
@@ -110,25 +111,13 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     ...ORIGINAL.map((line) => `node call.cjs ${line}`),
     'npm pkg get name',
     'npx --version',
-    'npx -c "node call.cjs execpath install ms"',
+    'npx -c "node call.cjs execpath update"',
     'npm init -w packages/a -y',
     'ls node_modules',
   ];
   const { results } = await runLines(page, [...own, ...original], () => image);
-  const [
-    exec,
-    execFile,
-    fail,
-    update,
-    install,
-    inherit,
-    typed,
-    refused,
-    silent,
-    ci,
-    typedCi,
-    projectBin,
-  ] = results;
+  const [exec, execFile, fail, update, inherit, typed, refused, silent, ci, typedCi, projectBin] =
+    results;
   for (const ran of [exec!, execFile!].map(said)) {
     expect(ran).toMatchObject({ code: 0, stderr: '' });
     expect(ran.stdout).toMatch(/\na,b\n$/);
@@ -136,7 +125,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   expect(said(fail!).code).toBe(3);
   expect(said(update!)).toMatchObject({ code: 1, stdout: '' });
   expect(said(update!).stderr).toContain('npm.update (it changes the tree');
-  expect(said(install!).stderr).toContain('npm.install.from-program');
   expect(inherit!.stdout).toMatch(/\na,b\ncode 0\n$/);
   expect(typed!.stdout).toMatch(/\na,b\n$/);
   expect(refused!.status).not.toBe('completed');
@@ -155,7 +143,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   const [pkg, npx, execpath, init, tree] = answers.slice(ORIGINAL.length);
   expect(pkg).toMatchObject({ exitCode: 0, stdout: '"app"\n', stderr: '' });
   expect(npx).toMatchObject({ exitCode: 0, stdout: '11.21.3\n', stderr: '' });
-  expect(execpath!.stdout).toContain('npm.install.from-program');
+  expect(execpath!.stdout).toContain('npm.update (it changes the tree');
   // npm would link the workspace in and remove what package.json does not name.
   expect(init).toMatchObject({ exitCode: 0 });
   expect(tree!.stdout).toMatch(/\btool\b/);
@@ -191,4 +179,79 @@ test('a download longer than one Service Worker call is waited for', async ({ pa
   );
   expect(said(results[0]!)).toEqual({ code: 0, stdout: '"app"\n', stderr: '' });
   expect(requests).toBe(1);
+});
+
+test('a program installs, reinstalls and uninstalls as with npm', async ({ page }) => {
+  test.setTimeout(180_000);
+  const lines = [
+    'node make.cjs exec',
+    'node make.cjs execFile',
+    'npm run make',
+    'node inner.cjs',
+    'node pair.cjs',
+    'node stop.cjs SIGTERM',
+    'node stop.cjs SIGKILL',
+    'node deeper.cjs',
+    'node two.cjs',
+  ];
+  const node = install.onNode(
+    lines.map((line) => (line === 'npm run make' ? 'make.cjs inherit' : line.slice(5))),
+  );
+  await install.routeRegistry(page);
+  const { results, requests } = await runLines(page, lines, () => undefined, install.FILES);
+  const native = await node;
+  for (const [i, line] of lines.entries()) {
+    const { stdout, stderr, error } = results[i]!;
+    const what = `${line}: ${stderr}${error?.message ?? ''}`;
+    if (line.includes('make')) expect(install.made(stdout), what).toEqual(install.made(native[i]!));
+    else expect(stdout, what).toBe(native[i]);
+  }
+  expect(requests).toBe(0);
+});
+
+test('Stop ends the install of a program, and package.json is as before it', async ({ page }) => {
+  await install.routeRegistry(page);
+  await page.goto('/no-coi-harness.html');
+  const got = await page.evaluate(
+    async ({ root, origin }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const s = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { namespace: 'npm-stop', persistence: 'required' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          registryUrl: '/npm-registry',
+          registryOrigin: origin,
+        },
+      });
+      try {
+        const p = s.project({ root: '/app' });
+        await p.fs.writeFile('package.json', '{"name":"stopped"}');
+        await p.fs.writeFile(
+          'run.cjs',
+          "require('child_process').spawn('npm', ['install', 'never-answered'], { stdio: 'inherit' })",
+        );
+        const run = p.run('node run.cjs');
+        await new Promise<void>((resolve) =>
+          run.onOutput(({ chunk }: { chunk: string }) => {
+            if (chunk.includes('installing')) resolve();
+          }),
+        );
+        const { status, worker } = await run.stop();
+        const manifest = await p.fs.readFile('package.json', 'utf8');
+        const { exitCode } = await p.run('npm install ms').completion;
+        return { status, worker, manifest, next: exitCode };
+      } finally {
+        s.dispose();
+      }
+    },
+    { root: process.cwd(), origin: new URL(registryUpstream({})).origin },
+  );
+  expect(got).toEqual({
+    status: 'cancelled',
+    worker: 'retained',
+    manifest: '{"name":"stopped"}',
+    next: 0,
+  });
 });

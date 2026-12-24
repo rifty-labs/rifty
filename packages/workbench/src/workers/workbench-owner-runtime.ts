@@ -51,6 +51,7 @@ import {
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
+import { NPM_INSTALL, createNpmInstalls } from './npm-install-route.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { installProjectEsmTransformStore } from './owner-esm-transform-store.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
@@ -680,6 +681,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       activeProjectVfs = projectVfs;
       const closeNpm =
         npm?.mode === 'fallback' ? installNpmMount(getKernelDispatcher(), npm) : undefined;
+      const installs = createNpmInstalls(runtime.installForProgram);
+      getKernelDispatcher().register(NPM_INSTALL, (call, caller) => installs.handle(call, caller));
       const closeTwins = installProjectTwins(
         getKernelDispatcher(),
         projectRoot,
@@ -699,6 +702,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           npm?.close();
           closeEsmTransformStore();
           closeNpm?.();
+          getKernelDispatcher().unregister(NPM_INSTALL);
+          await installs.close();
           await closeTwins();
           if (playgroundTools !== undefined) {
             try {

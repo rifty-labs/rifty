@@ -14,6 +14,16 @@ const label = 'npm 11.21.3 image';
 const BIN = '/usr/local/bin';
 const MODULES = '/usr/local/lib/node_modules';
 
+function builtinConfig(registry: string | null): Uint8Array {
+  // As npm's own default is written: `npm config get registry` prints it.
+  const source =
+    registry === null
+      ? 'offline=true'
+      : `registry=${registry.endsWith('/') ? registry : `${registry}/`}`;
+  // `npm init` and `npm version` in a workspace rebuild node_modules, dropping what rifty put there.
+  return new TextEncoder().encode(`${source}\nworkspaces-update=false\n`);
+}
+
 /** The prefix with no npm in it: what a project shows until the image is needed. */
 export function emptyNpmImage(base = ''): FsSync {
   const fs = new MemoryFsSync();
@@ -21,12 +31,16 @@ export function emptyNpmImage(base = ''): FsSync {
   return fs;
 }
 
-/** `commands`: npm and npx are links in `/usr/local/bin`; without them only npm's own directory. */
+/**
+ * Whole, the image has npm and npx as links in `/usr/local/bin`. For `beside` rifty's own npm it is
+ * npm's directory alone, with the connected registry (`null`: none) in npm's builtin config: every
+ * other source of npm's settings, a project's `.npmrc` too, goes before it.
+ */
 export async function fetchNpmImage(
   url: string,
   signal: AbortSignal,
   base = '',
-  commands = true,
+  beside?: { readonly registry: string | null },
 ): Promise<FsSync> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
@@ -54,7 +68,7 @@ export async function fetchNpmImage(
     const fs = emptyNpmImage(base);
     let at = end + 1;
     for (const [guest, mode, value] of rows) {
-      if (!commands && guest.startsWith(`${BIN}/`)) continue;
+      if (beside && guest.startsWith(`${BIN}/`)) continue;
       const path = base + guest;
       fs.mkdirSync(dirname(path), { recursive: true });
       if (typeof value === 'string') fs.symlinkSync(value, path);
@@ -63,6 +77,7 @@ export async function fetchNpmImage(
         at += value;
       }
     }
+    if (beside) fs.writeFileSync(`${base}${MODULES}/npm/npmrc`, builtinConfig(beside.registry));
     return fs;
   } catch (error) {
     throw new Error(`${label}: ${signal.aborted ? 'aborted' : String(error)}`, { cause: error });

@@ -42,12 +42,12 @@ import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
-import { npmImageEnv, npmRefusal } from './npm-process.ts';
+import { npmRefusal } from './npm-process.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
   /** The npm image where rifty's own npm stays: mounted for a command it does not have. */
-  readonly npmImage?: { readonly registry: string | null; readonly mount: () => Promise<void> };
+  readonly npmImage?: { readonly mount: () => Promise<void> };
   cancelTwins?(): Promise<void>;
   prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
@@ -273,17 +273,15 @@ export async function runNoCoiProjectCommand(
     return settled.exitCode;
   };
 
-  /** npm's own file from the image, on the registry this sandbox is connected to. */
+  /** npm's own file from the image. */
   const runNpmFile = async (
     entryPath: string,
     args: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    const image = hooks.npmImage!;
-    await image.mount();
-    const env = { ...npmImageEnv(image.registry), ...ctx.env };
+    await hooks.npmImage!.mount();
     const entry = { vfs: hooks.fs, entryPath, cwd: ctx.cwd };
-    return executeNode(entry, [entryPath, ...args], [], { ...ctx, env });
+    return executeNode(entry, [entryPath, ...args], [], ctx);
   };
 
   const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
