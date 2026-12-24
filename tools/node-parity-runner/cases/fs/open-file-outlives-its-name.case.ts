@@ -90,6 +90,15 @@ const c: ParityCase = {
       const b = Buffer.alloc(4);
       fs.writeSync(w, 'abcdef');
       console.log(fs.readSync(r, b), b.toString(), fs.writeSync(w, 'gh'), fs.readSync(r, b), b.toString(), tree());
+
+      // The fd is looked up after the arguments are read: one of them may close it.
+      for (const call of ['readSync', 'writeSync']) {
+        fresh();
+        const fd = fs.openSync('x/d/f', 'r+');
+        const closes = { get offset() { fs.closeSync(fd); return 0; } };
+        console.log(call, show(() => fs[call](fd, b, closes)), tree());
+      }
+      console.log(show(() => fs.futimesSync(99999, {}, 1)));
     })();
   `,
 };

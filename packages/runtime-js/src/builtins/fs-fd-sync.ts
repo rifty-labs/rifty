@@ -419,13 +419,18 @@ export function writeSync(
   lengthOrEncoding?: number | Encoding,
   position?: number | null,
 ): number {
-  const record = fd === 0 || fd === 1 || fd === 2 ? null : getFd(fd, 'write');
+  validatedFd(fd);
+  // The fd is looked up at the write: reading the arguments may run a getter that closes it.
+  const write = (bytes: Uint8Array, pos: number | null) =>
+    fd === 0 || fd === 1 || fd === 2
+      ? writeStdio(fd, bytes, pos)
+      : writeBytesAt(getFd(fd, 'write'), bytes, pos);
   if (typeof data === 'string') {
     const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';
     // Node writes a string natively (`binding.writeString`): no pool.
     const bytes = unpooledFromString(data, enc);
-    return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
+    return write(bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
   let [offset, length, at] = [offsetOrPosition, lengthOrEncoding as unknown, position as unknown];
@@ -441,7 +446,7 @@ export function writeSync(
   const pos = writePositionOf(at);
   checkedSliceBounds(data, from, count);
   const bytes = bytesOf(data, from, count);
-  return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
+  return write(bytes, pos);
 }
 
 export function fstatSync(fd: number, options?: StatOptions): Stats | BigIntStats {
@@ -463,9 +468,8 @@ export function ftruncateSync(fd: number, len: unknown = 0): void {
 
 // `fs.futimesSync`. `EBADF` (syscall `futime`, matching Node) on an unknown fd.
 export function futimesSync(fd: number, atime: number | Date, mtime: number | Date): void {
-  const record = getFd(fd, 'futime');
-  const times = utimesArgs(atime, mtime);
-  onFdFile(record, 'futime', (file) => setTimes(file, times));
+  validatedFd(fd);
+  futimesAt(fd, utimesArgs(atime, mtime));
 }
 
 /** The async forms' I/O: times converted at their call (Node's `toUnixTimestamp`). */

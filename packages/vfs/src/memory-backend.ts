@@ -151,7 +151,8 @@ export function statOf(node: Node): MemoryStat {
 /** An open node: its handle holds it, the store does not, and nothing does once it is closed. */
 export interface Opened {
   node: FileNode | DirNode | undefined;
-  ref?: WeakRef<Opened>;
+  /** Its own field from the start: assigning one it lacks would reach a guest's setter. */
+  ref: WeakRef<Opened> | undefined;
 }
 
 export class MemoryBackend {
@@ -176,7 +177,7 @@ export class MemoryBackend {
   open(path: string): Opened {
     const node = this.followed(path);
     if (!node) throw new VfsError('ENOENT', path);
-    const opened: Opened = { node };
+    const opened: Opened = { node, ref: undefined };
     opened.ref = new VFS_P.WeakRef(opened);
     VFS_P.setAdd(this.#open, opened.ref);
     return opened;
@@ -184,7 +185,7 @@ export class MemoryBackend {
 
   close(opened: Opened): void {
     if (opened.ref) VFS_P.setDelete(this.#open, opened.ref);
-    opened.node = undefined;
+    opened.ref = opened.node = undefined;
   }
 
   /**

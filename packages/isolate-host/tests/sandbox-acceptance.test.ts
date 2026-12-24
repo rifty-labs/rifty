@@ -1034,10 +1034,18 @@ Map.prototype.get = function (k) {
   saw('get', v);
   return v;
 };
+for (const key of ['node', 'ref', 'parent'])
+  Object.defineProperty(Object.prototype, key, {
+    configurable: true,
+    set() {
+      nodes.push('setter ' + key);
+    },
+  });
 const fd = fs.openSync('a.txt', 'w+');
 fs.writeSync(fd, 'a');
 fs.unlinkSync('a.txt');
 fs.closeSync(fd);
+for (const key of ['node', 'ref', 'parent']) delete Object.prototype[key];
 Object.assign(Map.prototype, { get, set });
 console.log(opened > 0, JSON.stringify(nodes));`;
     const sb = await createSandbox();
