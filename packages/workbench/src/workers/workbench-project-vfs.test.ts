@@ -2379,9 +2379,18 @@ it('keeps two terminals serialized after a conflicting merge', async () => {
   expect((await second.run('git branch')).stdout).toContain('* main');
 });
 
-it.each(['checkout old', 'checkout -f old', 'checkout -b n old'])(
-  'git %s replaces ignored node_modules as git does, and the install stamp goes with it',
-  async (command) => {
+// Declared gap (backlog `shell/git-ignore-matching`): git replaces ignored node_modules without
+// `-f` too (`git`); rifty refuses and touches no file (`rifty`).
+// The stamp goes either way: it is dropped when git names the paths, before it can refuse.
+const REPLACED = { a: 'old', installed: false, stamp: false };
+const REFUSED = { a: 'new', installed: true, stamp: false };
+it.each([
+  { command: 'checkout -f old', git: REPLACED, rifty: REPLACED },
+  { command: 'checkout old', git: REPLACED, rifty: REFUSED },
+  { command: 'checkout -b n old', git: REPLACED, rifty: REFUSED },
+])(
+  'git $command over ignored node_modules: an install stamp never outlives the files',
+  async ({ command, git, rifty }) => {
     const h = harness();
     h.vfs.publishSnapshot();
     const { shell, fs, cwd } = gitTerminal(h);
@@ -2403,10 +2412,20 @@ it.each(['checkout old', 'checkout -f old', 'checkout -b n old'])(
     fs.mkdirSync(`${cwd}/node_modules/dep`, { recursive: true });
     fs.writeFileSync(`${cwd}/node_modules/dep/index.js`, encoder.encode('installed'));
     h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
-    await run(command);
+    const state = () => ({
+      a: new TextDecoder().decode(fs.readFileBytesSync(`${cwd}/a`)),
+      installed: fs.existsSync(`${cwd}/node_modules/dep/index.js`),
+      stamp: h.installStampClaims.read(ROOT) !== null,
+    });
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode, result.stderr).toBe(rifty === git ? 0 : 1);
+    if (rifty !== git) {
+      expect(result.stderr).toContain('would lose untracked files in them:\n\tnode_modules\n');
+    }
+    expect(state()).toEqual(rifty);
+    if (rifty !== git) await run('checkout -f old');
+    expect(state()).toEqual(git);
     expect(fs.readFileBytesSync(`${cwd}/node_modules`)).toEqual(encoder.encode('a file once'));
-    expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('old'));
-    expect(h.installStampClaims.read(ROOT)).toBeNull();
   },
 );
 

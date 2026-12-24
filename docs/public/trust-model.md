@@ -96,12 +96,15 @@ calls share a worker process — except a run given host functions, alone on its
   each retry reruns its worker's other calls: retry at most once, counted against that source's
   limit. Track Node point releases
   that patch V8. rifty does not orchestrate pods, hypervisors or deploys.
-- **Sandbox (`createSandbox`, ADR-0568).** Its files are rifty's in-memory FS: in the consumer's
-  memory between operations, restored into each run's fresh isolate, captured after it. The bytes
-  a run hands back were made in the guest's realm: the worker checks their type and size before
-  framing them, the consumer decodes them with the snapshot codec (ADR-0567) before they become
-  the sandbox's state, and any refusal is that run's own `stateRefused` — never a rejection that
-  reads as infrastructure. Host file ops resolve model-chosen paths inside the sandbox's own `/`
+- **Sandbox (`createSandbox`, ADR-0568, ADR-0626).** Its files are rifty's in-memory FS: in the consumer's
+  memory between operations, restored into each run's fresh isolate, captured after it. End-state
+  capture runs through load-time captured primordials over private, branded VFS closure state with
+  sealed errors (ADR-0626), so guest intrinsic/prototype replacements cannot forge, corrupt, or
+  hang capture. As defense in depth, the run deadline still bounds capture, the worker drops guest
+  output during capture and checks byte type and size before framing them, the consumer validates
+  and decodes every byte with the snapshot codec (ADR-0567) before it becomes the sandbox's state,
+  and any refusal is that run's own `stateRefused` — never a rejection that reads as infrastructure.
+  Host file ops resolve model-chosen paths inside the sandbox's own `/`
   and name only sandbox paths in errors (fields and `stack`). Sandboxes share no FS: each run restores its own. `ino`
   values come from the run's own fresh isolate (not kept by the snapshot), so they carry nothing
   from other sandboxes. Not protected: the consumer's memory holds every live sandbox's files and, per

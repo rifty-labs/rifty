@@ -19,6 +19,7 @@ code: [packages/git/src/switch-ref.ts, packages/git/src/left-behind.ts, packages
 | behind | `Your branch is behind 'origin/main' by 1 commit, and can be fast-forwarded.` + `  (use "git pull" to update your local branch)` | nothing |
 | upstream deleted | `Your branch is based on 'origin/main', but the upstream is gone.` + `  (use "git branch --unset-upstream" to fixup)` | nothing |
 | a carried-over file that became a link / got only another mode / has a non-ASCII name | `T`, `M`, the name quoted | `M`, no line, the name as is |
+| `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
 
 `git status` has the upstream lines too. Contract sketch: one count of commits on each side for both
 commands; RED rows go into the table test beside git.

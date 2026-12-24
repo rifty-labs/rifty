@@ -289,6 +289,41 @@ console.log(first.n, second.n, first === second, require.cache[key].exports === 
     argv: ['main.js'],
   },
   {
+    // `unrs-resolver` (jest's resolver) without its binding: the fallback package installs it, drops
+    // the still loading `index.js` from `require.cache` and requires it again.
+    name: 'require-cache-reload-while-loading',
+    files: {
+      'main.js': `const pkg = require('pkg');
+console.log(Object.keys(pkg).join(), typeof pkg.Resolver, pkg === require('pkg'));
+`,
+      'node_modules/pkg/package.json': '{"name":"pkg","main":"index.js"}',
+      'node_modules/pkg/index.js': `let binding = null;
+try {
+  binding = require('@pkg/binding');
+} catch (error) {
+  console.log(error.code);
+}
+if (!binding) binding = require('fallback')(require.resolve('./package.json'));
+module.exports = binding;
+module.exports.Resolver = binding.Resolver;
+`,
+      'node_modules/fallback/package.json': '{"name":"fallback","main":"index.js"}',
+      'node_modules/fallback/index.js': `const fs = require('fs');
+const path = require('path');
+module.exports = (manifest) => {
+  const root = path.dirname(manifest);
+  const target = path.join(root, 'node_modules/@pkg/binding');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'package.json'), '{"name":"@pkg/binding","main":"b.js"}');
+  fs.writeFileSync(path.join(target, 'b.js'), 'exports.Resolver = class Resolver {}; exports.sync = 1;');
+  delete require.cache[require.resolve(root)];
+  return require(root);
+};
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     // The wrapper must not change what a file's start means (N3 class).
     name: 'first-line-html-close',
     files: {

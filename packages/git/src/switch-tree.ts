@@ -1,17 +1,31 @@
 /**
  * The files' half of `git checkout` / `git switch`: git's two-tree merge (`unpack-trees.c`,
  * `twoway_merge`) of the commit left and the commit entered over the index and the worktree.
- * Every refusal is found before the first write. isomorphic-git's own checkout compares only the
+ *
+ * The rule: a path is written or removed only where the index has what the commit left has (or
+ * nothing, as it does) and the disk has what the index has, or nothing; any other path refuses
+ * the whole switch before the first write. `-f` lifts all of this except for the directory of
+ * the caller. A file is never deleted because a submodule entry goes away.
+ *
+ * What stands at a path is asked in one place, `at`. A link is itself, never what it points to: below
+ * a link nothing stands, and the link is what is in the way. Only a file the index has is also looked
+ * up through the link, as git does, to tell a link that took its place from a file that is gone.
+ *
+ * isomorphic-git's own checkout compares only the
  * index with the target: a staged edit is overwritten, a file that became a directory fails midway.
  */
 import { joinPath } from '@riftydev/vfs/internal';
 import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
-import { CheckoutConflictError, type CheckoutRefusal, UnmergedIndexError } from './errors.ts';
+import {
+  CallerDirectoryError,
+  CheckoutConflictError,
+  type CheckoutRefusal,
+  UnmergedIndexError,
+} from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { ignoredCollision } from './ignored-collision.ts';
 import { writeWorktreeEntry } from './worktree-entry.ts';
 
 interface Entry {
@@ -35,6 +49,7 @@ export interface SwitchTreeInput {
   readonly cwd: string | undefined;
 }
 
+type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
 const GITLINK = 0o160000;
 const same = (a: Entry | undefined, b: Entry | undefined): boolean =>
   a !== undefined && b !== undefined && a.oid === b.oid && a.mode === b.mode;
@@ -75,16 +90,19 @@ async function changedPaths(
   return changes;
 }
 
+export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
+  const dotgit = joinPath(dir, '.git');
+  // The adapter resolves relative gitdir pointers against the physical worktree.
+  return (await fs.promises.stat(dotgit)).isFile()
+    ? String(await fs.promises.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
+    : dotgit;
+}
+
 export async function switchTree(input: SwitchTreeInput): Promise<void> {
   const { fs, dir, force, cwd } = input;
   const io = fs.promises;
   const abs = (path: string): string => joinPath(dir, path);
-  const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
-  const dotgit = abs('.git');
-  // The adapter resolves relative gitdir pointers against the physical worktree.
-  const gitdir = (await io.stat(dotgit)).isFile()
-    ? String(await io.readFile(dotgit, 'utf8')).slice('gitdir: '.length)
-    : dotgit;
+  const gitdir = await gitdirOf(fs, dir);
   // One parse of the index and of each pack.
   const cache = {};
   const indexed = { fs: new FileSystem(fs), gitdir, cache };
@@ -98,32 +116,36 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   if (unmerged.length > 0 && !force) throw new UnmergedIndexError(unmerged);
   const fileMode = String(await git.getConfig({ fs, dir, path: 'core.filemode' })) !== 'false';
 
-  /** The nearest thing above `path` that is not a real directory. */
-  const obstacle = async (path: string): Promise<string | undefined> => {
+  const lstat = (path: string) => io.lstat(abs(path)).catch(absentOnProbe);
+  /** What stands at `path`; `above` is the file or link in the place of a directory over it. */
+  const at = async (path: string): Promise<{ above?: string; stat: Stat | false }> => {
     for (const parent of parentsOf(path)) {
       const stat = await lstat(parent);
-      if (!stat) return undefined;
-      if (!stat.isDirectory()) return parent;
+      if (!stat) return { stat };
+      if (!stat.isDirectory()) return { above: parent, stat: false };
     }
-    return undefined;
+    return { stat: await lstat(path) };
   };
-  /** Something is there, links followed. A link to itself counts. */
-  const stands = async (path: string): Promise<boolean> => {
+  /** A file of the index looked up through the link `above` it; `true`: something bars the way. */
+  const through = async (above: string, path: string): Promise<Stat | boolean> => {
+    if (!((await lstat(above)) as Stat).isSymbolicLink()) return true;
     try {
-      await io.stat(abs(path));
-      return true;
+      return await io.lstat(abs(path));
     } catch (error) {
-      return (error as { code?: unknown }).code === 'ELOOP' || absentOnProbe(error);
+      const { code } = error as { code?: unknown };
+      return code === 'ELOOP' || code === 'ENOTDIR' || absentOnProbe(error);
     }
   };
-  /** The file on disk is `entry`; `missing` answers for an absent one. */
-  const holds = async (path: string, entry: Entry, missing: boolean): Promise<boolean> => {
-    // A file or a link now stands where the directory was: not absence, but the user's change.
-    // Only a link to nowhere leaves the path absent, as in git.
-    const above = await obstacle(path);
-    if (above !== undefined) return missing && !(await stands(above));
-    const stat = await lstat(path);
-    if (!stat) return missing;
+  /**
+   * The disk has `entry`. Unforced, an absent file counts as it, and one behind a link does not: the
+   * link is the user's change. With `-f` it is the reverse: a link that gives the file stays (git
+   * keeps it if the file is the very one its index remembers, a copy it does not).
+   */
+  const holds = async (path: string, entry: Entry): Promise<boolean> => {
+    const { above, stat: own } = await at(path);
+    const stat = above === undefined ? own : await through(above, path);
+    if (!stat) return !force;
+    if (stat === true || (above !== undefined && !force)) return false;
     if (entry.mode === GITLINK) return stat.isDirectory();
     if (stat.isDirectory() || stat.isSymbolicLink() !== (entry.mode === 0o120000)) return false;
     if (stat.isSymbolicLink()) {
@@ -134,7 +156,6 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
     const object = (await io.readFile(abs(path))) as Uint8Array;
     return (await git.hashBlob({ object })).oid === entry.oid;
   };
-  const ignored = (path: string): Promise<boolean> => ignoredCollision({ fs, dir, gitdir }, path);
 
   const refused = new Map<CheckoutRefusal, string[]>();
   // A path in the way of two new files is listed twice, a changed file once: git's lists.
@@ -144,49 +165,66 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   };
   const write = new Map<string, Entry>();
   const remove = new Set<string>();
+  /** With `-f`: files of the target that a link in the place of their directory gives. */
+  const linked = new Map<string, { to: Entry; link: string }>();
 
   /** The directory at `path` holds nothing but what the index has. */
   const checkDirectory = async (path: string): Promise<void> => {
     for (const [name, entry] of staged) {
       if (!name.startsWith(`${path}/`)) continue;
-      if (!(await holds(name, entry, true))) return refuse('changed', name);
+      if (!(await holds(name, entry))) return refuse('changed', name);
     }
-    const untracked = async (at: string): Promise<boolean> => {
-      for (const name of await io.readdir(abs(at))) {
-        const child = `${at}/${name}`;
+    const untracked = async (inside: string): Promise<boolean> => {
+      for (const name of await io.readdir(abs(inside))) {
+        const child = `${inside}/${name}`;
         if (staged.has(child)) continue;
-        const stat = await lstat(child);
+        const { stat } = await at(child);
         // A repository inside is never ignored, whatever the rules say of its `.git`.
-        if (stat !== false && stat.isDirectory() && name !== '.git') {
-          if (await untracked(child)) return true;
-        } else if (name === '.git' || !(await ignored(child))) return true;
+        if (stat === false || !stat.isDirectory() || name === '.git') return true;
+        if (await untracked(child)) return true;
       }
       return false;
     };
     if (await untracked(path)) refuse('directory', path);
-    else if (cwd === path || cwd?.startsWith(`${path}/`)) refuse('cwd', cwd);
   };
-  /** Nothing the index does not know stands where `path` goes. */
+  /**
+   * Nothing the index does not know stands where `path` goes. git overwrites a file its ignore
+   * rules cover; here it is refused too, until those rules are read exactly as git reads them
+   * (backlog `shell/git-ignore-matching`).
+   */
   const absent = async (path: string, why: CheckoutRefusal): Promise<void> => {
-    const above = await obstacle(path);
-    const standing = above ?? path;
-    const stat = await lstat(standing);
-    if (!stat || (await ignored(standing))) return;
-    if (stat.isDirectory()) await checkDirectory(standing);
-    else if (above === undefined || !remove.has(above)) refuse(why, standing);
+    const { above, stat } = await at(path);
+    if (above === undefined && !stat) return;
+    if (stat !== false && stat.isDirectory()) {
+      await checkDirectory(path);
+      if (refused.get('directory')?.includes(path)) return;
+      // Nothing takes the place of a path that is only gone: git minds that directory alone.
+      const below = why === 'untracked-overwritten' && cwd?.startsWith(`${path}/`);
+      if (cwd !== undefined && (cwd === path || below)) refuse('cwd', cwd);
+      return;
+    }
+    if (above && (remove.has(above) || refused.get('staged')?.includes(above))) return;
+    refuse(why, above ?? path);
   };
 
   if (force) {
     const target = await changedPaths(input, cache, undefined, input.to);
+    if (cwd !== undefined) {
+      const [was, will] = [staged.get(cwd), target.get(cwd)?.to];
+      const stays = will?.mode === GITLINK && same(was, will);
+      if ((was || will) && !stays && (await at(cwd)).stat) throw new CallerDirectoryError(cwd);
+    }
     for (const path of staged.keys()) if (!target.has(path)) remove.add(path);
     for (const path of unmerged) {
       remove.add(path);
       staged.delete(path);
     }
     for (const [path, { to }] of target) {
-      if (!to || (same(staged.get(path), to) && (await holds(path, to, false)))) continue;
-      write.set(path, to);
-      if (path === cwd && (await lstat(path))) refuse('cwd', path);
+      if (!to) continue;
+      if (same(staged.get(path), to) && (await holds(path, to))) {
+        const { above } = await at(path);
+        if (above !== undefined) linked.set(path, { to, link: above });
+      } else write.set(path, to);
     }
   } else {
     const free: [path: string, why: CheckoutRefusal][] = [];
@@ -198,8 +236,12 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
         refuse('staged', path);
         continue;
       }
-      if (!current) free.push([path, to ? 'untracked-overwritten' : 'untracked-removed']);
-      else if (!(await holds(path, current, true))) refuse('changed', path);
+      // A submodule is its directory, whatever is in it.
+      const checkedOut = (to ?? from)?.mode === GITLINK && (await at(path)).stat;
+      const untouched = !current && checkedOut && checkedOut.isDirectory();
+      if (!current && !untouched)
+        free.push([path, to ? 'untracked-overwritten' : 'untracked-removed']);
+      if (current && !(await holds(path, current))) refuse('changed', path);
       if (to) write.set(path, to);
       else if (current) remove.add(path);
     }
@@ -217,46 +259,65 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       .get('changed')
       ?.filter((p) => !parentsOf(p).some((at) => taken.includes(at)));
     if (seen) refused.set('changed', seen);
+    if (refused.size > 0) throw new CheckoutConflictError(refused);
   }
-  if (refused.size > 0) throw new CheckoutConflictError(refused);
 
   // A missing object stops the switch here, not halfway.
   const blobs = new Map<string, Uint8Array>();
-  for (const { oid, mode } of write.values()) {
+  for (const { oid, mode } of [...write.values(), ...[...linked.values()].map(({ to }) => to)]) {
     if (mode === GITLINK || blobs.has(oid)) continue;
     blobs.set(oid, (await git.readBlob({ fs, dir, cache, oid })).blob);
   }
 
   const emptied = new Set<string>();
   for (const path of remove) {
-    if ((await obstacle(path)) !== undefined) continue;
-    const stat = await lstat(path);
-    if (stat && !stat.isDirectory()) await io.unlink(abs(path));
+    const { above, stat } = await at(path);
+    if (above !== undefined) continue;
+    if (staged.get(path)?.mode === GITLINK) emptied.add(path);
+    else if (stat && !stat.isDirectory()) await io.unlink(abs(path));
     for (const parent of parentsOf(path)) emptied.add(parent);
   }
   for (const path of [...emptied].sort((a, b) => b.length - a.length)) {
     if (path === cwd) continue;
-    const stat = await lstat(path);
+    const { stat } = await at(path);
     if (!stat || !stat.isDirectory()) continue;
     if ((await io.readdir(abs(path))).length === 0) await io.rmdir(abs(path));
   }
   const removeTree = async (path: string): Promise<void> => {
-    const stat = await lstat(path);
+    const { stat } = await at(path);
     if (!stat || !stat.isDirectory()) return stat ? io.unlink(abs(path)) : undefined;
     for (const name of await io.readdir(abs(path))) await removeTree(`${path}/${name}`);
     await io.rmdir(abs(path));
   };
-  for (const [path, { oid, mode }] of write) {
-    const above = await obstacle(path);
+  const place = async (path: string, { oid, mode }: Entry): Promise<void> => {
+    const { above } = await at(path);
     if (above !== undefined) await io.unlink(abs(above));
-    for (const parent of parentsOf(path)) if (!(await lstat(parent))) await io.mkdir(abs(parent));
-    const stat = await lstat(path);
+    for (const parent of parentsOf(path)) {
+      if (!(await at(parent)).stat) await io.mkdir(abs(parent));
+    }
+    const { stat } = await at(path);
     if (mode === GITLINK) {
-      if (!stat) await io.mkdir(abs(path));
-      continue;
+      if (stat && !stat.isDirectory()) await io.unlink(abs(path));
+      if (!stat || !stat.isDirectory()) await io.mkdir(abs(path));
+      return;
     }
     if (stat !== false && stat.isDirectory()) await removeTree(path);
     await writeWorktreeEntry(io, abs(path), mode, blobs.get(oid) as Uint8Array);
+  };
+  for (const [path, entry] of write) await place(path, entry);
+  // The switch may have replaced a link, or changed what it points to: a link that no longer gives
+  // every file goes, and all of them are written. That can change what another link gives.
+  for (let settled = false; !settled; ) {
+    settled = true;
+    for (const [path, { to, link }] of linked) {
+      if (write.has(path) || (await holds(path, to))) continue;
+      settled = false;
+      for (const [name, other] of linked) {
+        if (other.link !== link) continue;
+        await place(name, other.to);
+        write.set(name, other.to);
+      }
+    }
   }
   await GitIndexManager.acquire(indexed, async (index) => {
     for (const path of remove) if (index.has({ filepath: path })) index.delete({ filepath: path });
@@ -265,7 +326,7 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
       for (const above of parentsOf(path)) {
         if (index.has({ filepath: above })) index.delete({ filepath: above });
       }
-      index.insert({ filepath: path, oid, stats: { ...(await io.lstat(abs(path))), mode } });
+      index.insert({ filepath: path, oid, stats: { ...((await at(path)).stat as Stat), mode } });
     }
   });
 }

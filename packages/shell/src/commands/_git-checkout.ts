@@ -9,6 +9,7 @@
 import {
   BranchExistsError,
   BranchNameError,
+  CallerDirectoryError,
   CheckoutConflictError,
   type CheckoutResult,
   FileOrRemoteBranchError,
@@ -283,6 +284,10 @@ export function renderCheckoutError(e: unknown, ctx: CommandContext): number {
     ctx.stderr.write(`fatal: ${e.message}\n${advice}\n`);
     return 128;
   }
+  if (e instanceof CallerDirectoryError) {
+    ctx.stderr.write(`error: ${e.message}\n`);
+    return 128;
+  }
   if (e instanceof StartPointError) {
     ctx.stderr.write(`fatal: ${e.message}\n`);
     return 128;
@@ -500,7 +505,7 @@ export function parseCheckout(args: string[]): CheckoutPlan {
     }
     return { kind: 'create', name: createName, reset, startPoint, force };
   }
-  if (dashDash !== -1) {
+  if (positionals.length + afterDashDash.length > 0 && dashDash !== -1) {
     if (positionals.length > 1) throw new NotImplementedError('git.checkout.args');
     for (const p of afterDashDash) {
       if (hasGlobMeta(p)) throw new NotImplementedError('git.checkout.glob-pathspec');
@@ -575,7 +580,9 @@ export async function prepareCheckout(
   }
 
   const { positionals, force } = plan;
-  if (positionals.length === 0) return { kind: 'noop' };
+  if (positionals.length === 0) {
+    return force ? { kind: 'switch', ref: 'HEAD', force, create: false } : { kind: 'noop' };
+  }
   if (positionals.length === 1) {
     const arg = positionals[0] as string;
     if (await revisionExists(g, arg)) {

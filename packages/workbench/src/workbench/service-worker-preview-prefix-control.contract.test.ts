@@ -98,6 +98,7 @@ function pong(previewPrefix?: string) {
     from: 'service-worker',
     frameVersion: SW_FRAME_VERSION,
     routingVersion: SW_ROUTING_VERSION,
+    transportErrorToken: 'test-sw-token',
     ...(previewPrefix === undefined ? {} : { previewPrefix }),
   };
 }

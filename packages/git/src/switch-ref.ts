@@ -3,6 +3,7 @@
  * ({@link switchTree}), then the refs. A refusal leaves files, index and refs as they were.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import {
   BranchExistsError,
@@ -16,7 +17,7 @@ import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { commitsLeftBehind } from './left-behind.ts';
 import { statusMatrix } from './status.ts';
-import { switchTree } from './switch-tree.ts';
+import { gitdirOf, switchTree } from './switch-tree.ts';
 import type { CheckoutInput, CheckoutResult } from './types.ts';
 
 type SwitchInput = Extract<CheckoutInput, { op: 'switch' }>;
@@ -78,14 +79,17 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
       );
     }
   }
+  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   const upstream =
     create && startPoint !== undefined ? await remoteBranch(repo, ref, startPoint) : null;
 
   // `-b <name>` alone names the commit HEAD is on: git does not look at the files.
   const inPlace = create === true && startPoint === undefined && !force;
   let kept: SwitchResult['kept'] = [];
-  // Also when only refs move: a host may hold every write back until it has seen the paths.
+  // Also when only refs move: a host may hold every write back until it has seen the paths. Its
+  // refusal comes before git's own: moving a file out of the way would not help there.
   await repo.preflight([from, to].filter((oid) => oid !== undefined));
+  if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
     const root = `${dir}/`.replace(/\/+$/, '/');
     const cwd = input.cwd?.startsWith(root) ? input.cwd.slice(root.length) : undefined;
@@ -117,7 +121,6 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   }
 
   const after = await current();
-  const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   return {
     op: 'switch',
     target: after,
@@ -159,6 +162,18 @@ export async function guessRemoteBranch(
     throw new FileOrRemoteBranchError(name);
   }
   return `refs/remotes/${remote}/${name}`;
+}
+
+/** A deleted branch `x/y` leaves an empty directory where a branch `x` goes. */
+async function clearRefDirectory({ fs, dir }: SwitchRepo, name: string): Promise<void> {
+  const io = fs.promises;
+  const clear = async (path: string): Promise<void> => {
+    const stat = await io.lstat(path).catch(absentOnProbe);
+    if (!stat || !stat.isDirectory()) return;
+    for (const child of await io.readdir(path)) await clear(joinPath(path, child));
+    await io.rmdir(path);
+  };
+  await clear(joinPath(await gitdirOf(fs, dir), 'refs/heads', name));
 }
 
 /** The configured remote's branch a start point names: the new branch follows it. */
