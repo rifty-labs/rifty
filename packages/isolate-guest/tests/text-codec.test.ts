@@ -259,6 +259,10 @@ describe('guest UTF-8 decode of long ASCII runs vs Node', () => {
       for (const run of [2, 20, 63]) {
         const bytes = new TextEncoder().encode(`${'\u00e9'.repeat(before)}${'a'.repeat(run)}\u00e9`);
         expect(new GuestDecoder().decode(bytes)).toBe(new TextDecoder().decode(bytes));
+        const astral = new TextEncoder().encode(`${'é'.repeat(before)}${'a'.repeat(run)}😀`);
+        expect(new GuestDecoder('utf-8', { fatal: true }).decode(astral)).toBe(
+          new TextDecoder('utf-8', { fatal: true }).decode(astral),
+        );
       }
   });
 
