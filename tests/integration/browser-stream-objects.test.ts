@@ -586,6 +586,8 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     expect(ids).toHaveLength(3436);
     expect(Object.keys(repeat).sort()).toEqual(ids);
     expect(Object.keys(actual).sort()).toEqual(ids);
+    // The program's `staysOpen` cells, read after 300 ms; the rest waited for 'close'.
+    expect(ids.filter((id) => !actual[id]!.closed)).toHaveLength(1038);
     let exact = 0;
     let declared = 0;
     let unstable = 0;

@@ -39,6 +39,20 @@ function* cells() {
   }
 }
 
+// The cells a side leaves open — live Node's, and rifty's declared ones (`socket-edges.ts`: a framed
+// abort, no client FIN after an upgrade): nothing more arrives, so they are read after 300 ms. Every
+// other cell is read at its 'close', never by a clock (the test counts rifty's open cells).
+function staysOpen({ kind, edge, reader, action }) {
+  const [trigger, op] = action.split(':');
+  const idle = reader === 'none' || reader === 'paused';
+  if (kind === 'framed')
+    return edge === 'abort' || (idle && (trigger === 'none' || trigger === 'end' || op === 'end'));
+  if (kind !== 'client' && kind !== 'server') return false;
+  if (kind === 'server' && (edge === 'empty' || edge === 'bytes')) return true;
+  if (idle && (edge === 'close' || edge === 'deferred' || edge === 'bytes')) return true;
+  return kind === 'server' && edge === 'abort' && (trigger === 'none' || trigger === 'finish');
+}
+
 async function run({ kind, edge, reader, action }) {
   const [trigger, op, when] = action.split(':');
   let scheduled;
@@ -210,12 +224,14 @@ async function run({ kind, edge, reader, action }) {
     } else peer.write(frame(kind === 'client', true));
   }
   let timer;
-  await Promise.race([
-    done,
-    new Promise((resolve) => {
-      timer = setTimeout(resolve, 300);
-    }),
-  ]);
+  if (!staysOpen({ kind, edge, reader, action })) await done;
+  else
+    await Promise.race([
+      done,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 300);
+      }),
+    ]);
   clearTimeout(timer);
   await scheduled;
   await new Promise((resolve) => setImmediate(resolve));
@@ -230,13 +246,24 @@ async function run({ kind, edge, reader, action }) {
 (async () => {
   const queue = [...cells()];
   const table = {};
+  const pending = new Set();
+  // A cell that never closes, named, before the runner's 120 s kill.
+  const hung = setTimeout(() => {
+    console.error(`no close: ${[...pending].join(' ')}`);
+    console.log(`@@EDGES ${JSON.stringify(table)}`);
+    process.exit(1);
+  }, 100_000);
   async function worker() {
     while (queue.length) {
       const cell = queue.shift();
-      table[Object.values(cell).join('/')] = await run(cell);
+      const id = Object.values(cell).join('/');
+      pending.add(id);
+      table[id] = await run(cell);
+      pending.delete(id);
     }
   }
   await Promise.all(Array.from({ length: 20 }, worker));
+  clearTimeout(hung);
   console.log(`@@EDGES ${JSON.stringify(table)}`);
 })().catch((error) => {
   console.error(error);

@@ -29,20 +29,29 @@ const c: ParityCase = {
           const req = http.request({ port, method: 'PUT', path: '/early', agent });
           req.on('error', (x) => ev.push('req ' + errText(x)));
           req.on('finish', () => ev.push('finish'));
+          // Each step waits for the event that decides it, not a clock: the
+          // second write lands once the response has closed (keep-alive) or the
+          // request has (\`agent: false\`).
+          const print = () => {
+            console.log('early response', name, ev.join(', '), 'destroyed=' + req.destroyed);
+            done();
+          };
+          const second = () => {
+            const cb = (x) => {
+              ev.push('write2-cb ' + (x && x.code));
+              if (agent === false) print();
+            };
+            ev.push('write2 ' + req.write('b', cb));
+            req.end(() => ev.push('end-cb'));
+          };
           req.on('response', (res) => {
             ev.push('response ' + res.statusCode);
             res.resume();
             res.on('end', () => ev.push('end destroyed=' + req.destroyed));
+            if (agent !== false) res.on('close', second);
           });
+          req.on('close', agent === false ? second : print);
           req.write('a', (x) => ev.push('write1-cb ' + (x && x.code)));
-          setTimeout(() => {
-            ev.push('write2 ' + req.write('b', (x) => ev.push('write2-cb ' + (x && x.code))));
-            req.end(() => ev.push('end-cb'));
-            setTimeout(() => {
-              console.log('early response', name, ev.join(', '), 'destroyed=' + req.destroyed);
-              done();
-            }, 40);
-          }, 40);
         });
       }
 
