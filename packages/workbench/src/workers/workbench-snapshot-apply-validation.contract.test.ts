@@ -5,6 +5,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { RegistryClient, serializePackageJson } from '@riftydev/npm-client';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from '../../../npm-client/src/_test-fixtures/trigger-packument.mjs';
 import { produceDependencySnapshot } from '../glue/dep-snapshot-producer.ts';
 import {
   type DepSnapshot,
@@ -102,18 +103,20 @@ async function produceLightningSnapshot(
     await readFile(new URL('lightningcss-wasm-1.32.0.tgz', fixtureRoot)),
   );
   const tarballUrl = `${registryUrl}/lightningcss-wasm/-/lightningcss-wasm-1.32.0.tgz`;
+  const twin = {
+    name: metadata.name,
+    'dist-tags': { latest: metadata.version },
+    versions: {
+      [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
+    },
+  };
   const requests: string[] = [];
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     requests.push(url);
-    if (url === `${registryUrl}/lightningcss-wasm`)
-      return Response.json({
-        name: metadata.name,
-        'dist-tags': { latest: metadata.version },
-        versions: {
-          [metadata.version]: { ...metadata, dist: { ...metadata.dist, tarball: tarballUrl } },
-        },
-      });
+    if (url === `${registryUrl}/lightningcss-wasm`) return Response.json(twin);
+    if (url === `${registryUrl}/lightningcss`)
+      return Response.json(triggerPackument('lightningcss', twin));
     if (url === tarballUrl) return new Response(tarball.slice());
     throw new Error(`Unexpected producer network: ${url}`);
   });
@@ -135,7 +138,11 @@ async function produceLightningSnapshot(
     }),
     profile,
   });
-  expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarballUrl]);
+  expect(requests).toEqual([
+    `${registryUrl}/lightningcss`,
+    `${registryUrl}/lightningcss-wasm`,
+    tarballUrl,
+  ]);
   const payload = parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)));
   const descriptor = {
     snapshotId: produced.snapshotId,

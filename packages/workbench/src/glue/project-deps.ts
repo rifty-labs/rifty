@@ -7,9 +7,10 @@
  * configured; a failure opens the project without them, ADR-0635) and explicit npm install. No open path restores a snapshot on a
  * stamp miss (ADR-0415).
  */
-import type { VfsMutationIntent } from '@riftydev/vfs';
+import type { FsSync, VfsMutationIntent } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { isSegmentContained } from './project-seed-paths.ts';
+import { lstatOrNull } from './vfs-entries.ts';
 import type { WorkspaceArchiveFs } from './workspace-archive.ts';
 
 /** Drop a foreign/stale node_modules + lockfile so a from-scratch install starts
@@ -17,6 +18,20 @@ import type { WorkspaceArchiveFs } from './workspace-archive.ts';
 export function clearProjectTree(fsSync: WorkspaceArchiveFs, root: string): void {
   fsSync.rmSync(joinPath(root, 'node_modules'), { recursive: true, force: true });
   fsSync.rmSync(joinPath(root, 'package-lock.json'), { force: true });
+}
+
+/** Removes a tree the install replaces. Of this project's own one the dot entries stay, as npm
+ *  leaves them (`.cache`, `.prisma`), but for what an install writes; the claim is its writer's. */
+export function clearInstalledTree(fsSync: FsSync, root: string, isForeign: boolean): void {
+  const modules = joinPath(root, 'node_modules');
+  const isOwn = !isForeign && lstatOrNull(fsSync, modules)?.isDirectory === true;
+  const replaced = isOwn
+    ? fsSync
+        .readdirSync(modules)
+        .filter(({ name }) => !name.startsWith('.') || /^\.(?:bin|package-lock\.json)$/.test(name))
+        .map(({ name }) => joinPath(modules, name))
+    : [modules];
+  for (const path of replaced) fsSync.rmSync(path, { recursive: true, force: true });
 }
 
 export interface PrepareProjectInstallTreeOptions {

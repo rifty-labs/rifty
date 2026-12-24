@@ -1,0 +1,1 @@
+- Programs can run `npm install` themselves, as `create-…` packages do.

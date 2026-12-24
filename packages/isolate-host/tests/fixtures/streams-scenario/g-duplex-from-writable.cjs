@@ -130,10 +130,10 @@ row(
       out('file', JSON.stringify(fs.readFileSync('pair.txt', 'utf8')));
       end('end cb and the file');
     };
+    // Read at the callback: Node calls it after the write stream's 'close'.
     d.end('pair', (...a) => {
       out('end', `cb ${args(a)}`);
-      // The write stream's own close or, refused, what is there by then.
-      setTimeout(file, 100);
+      file();
     });
   },
 );

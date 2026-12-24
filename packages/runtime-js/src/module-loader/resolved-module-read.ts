@@ -11,7 +11,7 @@ const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 
-function safeEndsWith(value: string, suffix: string): boolean {
+export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
@@ -45,6 +45,10 @@ export interface ResolvedModule {
    * `"type": "module"`): Node keeps the two module instances apart.
    */
   readonly besideImport?: boolean;
+  /** The nearest package's `type`. */
+  readonly packageType?: string | undefined;
+  /** JavaScript a hook compiled, whatever its file's suffix: no source transform is due. */
+  readonly compiled?: boolean;
   /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
   readonly analysis?: CjsAnalysis;
 }
@@ -140,6 +144,7 @@ export function readResolvedModule(
       route === 'require' &&
       scope?.pkg.type === 'module' &&
       hasUnmappedExtension(filePath) && { besideImport: true }),
+    packageType: scope?.pkg.type,
   };
 }
 
@@ -228,4 +233,28 @@ export function nodeExtname(filePath: string): string {
 /** Node `getFormatOfExtensionlessFile`: the WebAssembly magic `\0asm`. */
 function isWasmBinary(bytes: Uint8Array): boolean {
   return bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+}
+
+/** The format Node's `.js` handler names to `_compile`; undefined: by the text's syntax. */
+export function formatOf({ id, packageType }: ResolvedModule): 'commonjs' | 'module' | undefined {
+  if (safeEndsWith(id, '.cjs')) return 'commonjs';
+  if (safeEndsWith(id, '.mjs')) return 'module';
+  if (!safeEndsWith(id, '.js')) return undefined;
+  return packageType === 'commonjs' || packageType === 'module' ? packageType : undefined;
+}
+
+/** `Module.runMain`: by name and package type alone, the ES module loader refuses an extension it does not know. */
+export function isEsmMain({ id, kind, packageType }: ResolvedModule): boolean {
+  if (kind === 'wasm') return true;
+  return packageType === 'module'
+    ? !safeEndsWith(id, '.cjs') && !safeEndsWith(id, '.cts')
+    : safeEndsWith(id, '.mjs');
+}
+
+/** A main whose hook gave ES module text, as Node's `import` then reads the file. */
+export function importedMain(main: ResolvedModule, compiled: ResolvedModule): ResolvedModule {
+  // Node strips a `.ts` itself; here only the hook reads it. It has no format for the other two.
+  if (main.kind === 'cjs' && safeEndsWith(compiled.id, '.ts')) return compiled;
+  const unknown = safeEndsWith(compiled.id, '.tsx') || safeEndsWith(compiled.id, '.jsx');
+  return unknown ? { ...main, kind: 'unknown' } : main;
 }

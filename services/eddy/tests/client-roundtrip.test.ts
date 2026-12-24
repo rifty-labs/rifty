@@ -1005,12 +1005,7 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
     }
   });
 
-  it('declines (source standard) when an override divergence would force chooseSource to live-resolve', async () => {
-    // A parent-scoped override forces `chooseSource` to live-resolve regardless
-    // of the lockfile (v3 flat lockfiles lose parent context). The eddy gate
-    // must mirror that condition: writing the bundle lockfile + claiming
-    // source:'eddy' here would be a provenance lie — the install would actually
-    // live-resolve. So eddy must DECLINE; provenance stays honest.
+  it('a parent-scoped override goes to eddy, and its lock answers it without a packument', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/app', { recursive: true });
     await vfs.writeFile(
@@ -1022,9 +1017,10 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
         overrides: { 'debug>ms': 'ms@2.0.0' },
       }),
     );
-    const { registry } = makeRegistry();
+    const { registry, calls } = makeRegistry();
     const result = await install({ vfs, cwd: '/app', registry, resolverUrl: eddyUrl });
-    expect(result.source).toBe('standard');
+    expect(result.source).toBe('eddy');
+    expect(calls.packument).toBe(0);
     // Tree is still correct — the override applied (debug's ms pinned to 2.0.0).
     expect(await vfs.exists('/app/node_modules/debug/package.json')).toBe(true);
     const ms = JSON.parse(await vfs.readFileText('/app/node_modules/ms/package.json')) as {
@@ -1236,10 +1232,11 @@ describe('eddy client opt-in — fast path + auto-fallback', () => {
             reason: (error as { reason?: unknown } | undefined)?.reason,
           })
           // A cold cache is not lock drift: its own reason (ADR-0547 2026-11-23).
-          .toEqual({
-            code: 'EBROKENLOCK',
-            reason: fault === 'unreachable' ? 'shadow-replay-cache-miss' : 'shadow-trace-drift',
-          });
+          .toEqual(
+            fault === 'unreachable'
+              ? { code: 'EBROKENLOCK', reason: 'shadow-replay-cache-miss' }
+              : { code: 'TAR_BAD_ARCHIVE', reason: undefined },
+          );
         if (fault === 'unreachable')
           expect.soft((error as Error | undefined)?.message).toBe(eddyRefusal);
         expect.soft(registry.packumentReads).toEqual([]);

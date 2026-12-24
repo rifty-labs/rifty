@@ -22,6 +22,8 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  uncountChild,
+  unlinkChild,
 } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
@@ -316,17 +318,10 @@ export class OpfsFsSync implements FsSync {
     this.stampDirectory(dirnameNormalized(path));
   }
 
-  /** Removes `path`'s basename from its parent's `children` set. Idempotent. */
+  /** `path`, still indexed, leaves its parent, whose mtime it changes. */
   private detachChild(path: string): void {
-    if (path === '/') return;
-    // `path` is always a normalized index key here (#10) — skip the re-normalize.
-    const parent = dirnameNormalized(path);
-    const parentEntry = this.index.get(parent);
-    if (parentEntry?.kind === 'dir' && parentEntry.children) {
-      parentEntry.children.delete(basenameNormalized(path));
-      parentEntry.sortedDirents = null; // child removed — invalidate dirent cache
-      this.stampDirectory(parent);
-    }
+    unlinkChild(this.index, path);
+    this.stampDirectory(dirnameNormalized(path));
   }
 
   /** Remove a cached subtree and release any native prewarm handles. */
@@ -340,6 +335,7 @@ export class OpfsFsSync implements FsSync {
         this.removeSubtree(childPath);
       }
     }
+    uncountChild(this.index, path);
     const handle = this.handles.get(path);
     if (handle) {
       try {
@@ -763,7 +759,7 @@ export class OpfsFsSync implements FsSync {
       throw new VfsError('ENOENT', path);
     }
     // OPFS exposes no native mtime to the sync surface (ADR-0029).
-    return opfsStat(entry, normalized, this.index, this.timesOf(normalized));
+    return opfsStat(entry, this.timesOf(normalized));
   }
 
   statSyncOrNull(path: string): FsStat | null {

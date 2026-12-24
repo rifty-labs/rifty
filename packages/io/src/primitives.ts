@@ -14,6 +14,7 @@ export { NotImplementedError } from './errors.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export type { StdinState } from './stdin-state.ts';
+export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,

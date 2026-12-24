@@ -181,7 +181,7 @@ is gone, not a stale view in the parent.
 In-process `node -e` (`RAW=1 inproc-probe.ts` on the generated `eval-tick-in-exit-listener`): stdout
 `exit\ntick-in-exit\n`, stderr empty, code 0. The node-file carrier with the stat row: no-COI `exit` /
 `exitCode: null` (3 runs), COI `exit,tick-in-exit` / 0 (2 runs). Findings filed:
-`distribution/no-coi-exit-listener-tick-crash`, `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24),
+`distribution/no-coi-exit-listener-tick-crash` (closed 2026-12-24), `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24),
 `distribution/no-coi-exit-microtask-dropped`.
 
 ## Round 4 (outside review round 3, 2026-11-29)

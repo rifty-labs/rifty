@@ -173,15 +173,19 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
   let room = Number.POSITIVE_INFINITY;
   let hold = 0;
   let left = 0;
+  let reader: Extract<Step, { readAtRefusal: string }> | null = null;
   let heldUntil = 0;
   let refused = 0;
   let written = 0;
+  const sizes = new Map<string, number>();
   const restore = faultNative(async (name, phase, data) => {
     if (phase !== 'write') return;
     const large = writeSize(data) > room;
     if (large || (performance.now() < heldUntil && writeSize(data) > left)) {
       refused++;
       if (large) heldUntil = performance.now() + hold;
+      if (reader && (name === 'HEAD') === (reader.of === 'HEAD'))
+        await pair.vfs.readFile(reader.readAtRefusal).catch(() => {});
       throw new DOMException('no-room', 'QuotaExceededError');
     }
     if (name !== 'HEAD') written += writeSize(data);
@@ -194,15 +198,31 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
     written = 0;
     let failed = 0;
     let unsaved = 0;
+    let most = { segments: 0, bytes: 0 };
     const commit = async () => {
       unsaved = (await fsSync.flush()).total;
       if (unsaved > 0) failed++;
+      const now = await listed();
+      let bytes = 0;
+      for (const id of now) {
+        const name = `segment-${id}.bin`;
+        const size =
+          sizes.get(name) ?? (await (await directory.getFileHandle(name)).getFile()).size;
+        sizes.set(name, size);
+        bytes += size;
+      }
+      most = {
+        segments: Math.max(most.segments, now.length),
+        bytes: Math.max(most.bytes, bytes),
+      };
     };
     if ('room' in step) {
       room = step.room;
       hold = step.hold ?? 0;
       left = step.left ?? 0;
-    } else if ('clock' in step) {
+      heldUntil = 0;
+    } else if ('readAtRefusal' in step) reader = step;
+    else if ('clock' in step) {
       const stopped = step.clock === 'stopped';
       performance.now = stopped ? () => 0 : clock.now;
       globalThis.setTimeout = stopped ? ((() => 0) as never) : clock.setTimeout;
@@ -227,7 +247,7 @@ async function runSteps(input: Input, pair: Awaited<ReturnType<typeof open>>) {
         fsSync.writeFileSync(step.save.replace('*', String(time)), data);
         await commit();
       }
-    results.push({ failed, unsaved, refused, written, segments: (await listed()).length });
+    results.push({ failed, unsaved, refused, written, segments: (await listed()).length, most });
   }
   restore();
   const expected = snapshot(fsSync);

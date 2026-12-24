@@ -61,7 +61,7 @@ Semver, RegistryClient, gzip+tar, linker, lockfile, shadow registry, nested inst
 open:
 - `docs/backlog/npm-client/chalk-express-integration-fixtures` — chalk + full express real-tarball fixtures.
 - `docs/backlog/npm-client/live-registry-roundtrip-smoke` — live `registry.npmjs.org` through the Vite proxy.
-- `docs/backlog/npm-client/postinstall-scripts` — postinstall via child_process.
+- `docs/backlog/npm-client/postinstall-scripts` — what install scripts still miss.
 
 ## M10 — Real Tooling
 

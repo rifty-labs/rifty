@@ -22,7 +22,7 @@ describe('ServerResponse — response body pressure', () => {
     expect(res.write('🌊', 'utf8', () => events.push('second'))).toBe(false);
     expect(res.write('more', () => events.push('third'))).toBe(false);
     expect(res.writableNeedDrain).toBe(true);
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual([]);
     expect((await reader.read()).value?.length).toBe(first.length);
@@ -41,7 +41,7 @@ describe('ServerResponse — response body pressure', () => {
   it('counts a large first write even with a read already waiting', async () => {
     const res = new ServerResponse();
     res.flushHeaders();
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     const pending = reader.read();
     expect(res.write(Buffer.alloc(65536))).toBe(false);
     const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
@@ -59,7 +59,7 @@ describe('ServerResponse — response body pressure', () => {
     res.end('ff', 'hex', () => events.push('end'));
     expect(res.writableEnded).toBe(true);
     expect(res.writableNeedDrain).toBe(false);
-    const bytes = new Uint8Array(await (await res.toResponse()).arrayBuffer());
+    const bytes = new Uint8Array(await (await ServerResponse.toResponse(res)).arrayBuffer());
     expect(bytes.length).toBe(65537);
     expect(bytes.at(-1)).toBe(255);
     await closed;
@@ -75,7 +75,7 @@ describe('ServerResponse — response body pressure', () => {
     expect(
       res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code)),
     ).toBe(false);
-    await (await res.toResponse()).body!.cancel();
+    await (await ServerResponse.toResponse(res)).body!.cancel();
     await closed;
     res.destroy();
     expect(res.writableFinished).toBe(false);
@@ -90,7 +90,7 @@ describe('ServerResponse — response body pressure', () => {
     const boom = new Error('boom');
     const errors: unknown[] = [];
     res.write(Buffer.alloc(65536), (e) => errors.push(e));
-    const reader = (await res.toResponse()).body!.getReader();
+    const reader = (await ServerResponse.toResponse(res)).body!.getReader();
     res.destroy(boom);
     await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
     expect(errors).toEqual([boom]);
@@ -104,7 +104,7 @@ describe('ServerResponse — response body pressure', () => {
     res.end((e) => events.push((e as NodeJS.ErrnoException)?.code));
     expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED']);
     res.destroy();
-    expect(await (await res.toResponse()).text()).toBe('ok');
+    expect(await (await ServerResponse.toResponse(res)).text()).toBe('ok');
     expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED', 'end']);
   });
 
@@ -125,7 +125,7 @@ describe('ServerResponse — response body pressure', () => {
     const events: unknown[] = [];
     res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code));
     res.destroy();
-    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ServerResponse.toResponse(res)).rejects.toMatchObject({ code: 'ECONNRESET' });
     expect(events).toEqual(['ERR_STREAM_DESTROYED']);
   });
 
@@ -139,13 +139,13 @@ describe('ServerResponse — response body pressure', () => {
     });
     const result = pipeline(src, res);
     await expect(result).rejects.toBe(boom);
-    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ServerResponse.toResponse(res)).rejects.toMatchObject({ code: 'ECONNRESET' });
   });
 
   it('cancels even when destroy races the first fulfilled body read', async () => {
     const res = new ServerResponse();
     res.write(Buffer.alloc(65536));
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     msg.destroy();
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -158,7 +158,7 @@ describe('ServerResponse — response body pressure', () => {
     const res = new ServerResponse();
     const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
     res.write(Buffer.alloc(65536));
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     await drained;
     expect(res.write(Buffer.alloc(65536))).toBe(false);
@@ -175,7 +175,7 @@ describe('ServerResponse — response body pressure', () => {
     const large = Buffer.alloc(65536);
     const next = new Promise<void>((resolve) => res.once('drain', () => resolve()));
     res.write(large);
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const msg = new IncomingMessageFromFetch(response);
     await next;
     expect(msg.readableLength).toBe(large.length);
@@ -198,7 +198,7 @@ describe('ServerResponse — response body pressure', () => {
     res.on('drain', () => events.push('drain'));
     expect(res.write(Buffer.alloc(65536), () => events.push('write'))).toBe(true);
     res.end();
-    expect((await res.toResponse()).body).toBeNull();
+    expect((await ServerResponse.toResponse(res)).body).toBeNull();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual(['write']);
   });
@@ -234,7 +234,7 @@ describe('ServerResponse — response body pressure', () => {
     });
     res.end();
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     expect(await response.text()).toBe('only');
     await closed;
 
@@ -327,7 +327,7 @@ describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
 
     Readable.fromWeb(web).pipe(res);
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     expect(await response.text()).toBe('web-stream');
   });
 });
@@ -343,7 +343,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(res.statusMessage).toBe('Forbidden');
     res.end(blockedBody);
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     expect(response.status).toBe(403);
     expect(response.statusText).toBe('Forbidden');
     expect(response.headers.get('content-type')).toBe('text/plain');
@@ -354,28 +354,28 @@ describe('ServerResponse — statusMessage Node parity', () => {
     const implicit = new ServerResponse();
     implicit.statusCode = 403;
     implicit.end('blocked');
-    expect((await implicit.toResponse()).statusText).toBe('Forbidden');
+    expect((await ServerResponse.toResponse(implicit)).statusText).toBe('Forbidden');
 
     const custom = new ServerResponse();
     custom.writeHead(403, 'Host Blocked', { 'content-type': 'text/plain' });
     custom.end('blocked');
-    expect((await custom.toResponse()).statusText).toBe('Host Blocked');
+    expect((await ServerResponse.toResponse(custom)).statusText).toBe('Host Blocked');
 
     const explicitEmpty = new ServerResponse();
     explicitEmpty.writeHead(403, '');
     explicitEmpty.end('blocked');
-    expect((await explicitEmpty.toResponse()).statusText).toBe('');
+    expect((await ServerResponse.toResponse(explicitEmpty)).statusText).toBe('');
 
     const resetEmpty = new ServerResponse();
     resetEmpty.statusCode = 403;
     resetEmpty.statusMessage = '';
     resetEmpty.end('blocked');
-    expect((await resetEmpty.toResponse()).statusText).toBe('Forbidden');
+    expect((await ServerResponse.toResponse(resetEmpty)).statusText).toBe('Forbidden');
 
     const unknownCode = new ServerResponse();
     unknownCode.writeHead(499);
     unknownCode.end('unknown');
-    expect((await unknownCode.toResponse()).statusText).toBe('unknown');
+    expect((await ServerResponse.toResponse(unknownCode)).statusText).toBe('unknown');
   });
 
   it('matches Node 24 writeHead overloads, flat array headers, commit immutability, and ERR_HTTP_HEADERS_SENT', async () => {
@@ -385,7 +385,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
       res.writeHead(403, reason, { 'Content-Type': 'text/plain', 'X-Num': 42 });
       expect(res.headersSent).toBe(true);
       res.end('blocked');
-      const response = await res.toResponse();
+      const response = await ServerResponse.toResponse(res);
       expect(response.status).toBe(403);
       expect(response.statusText).toBe('Forbidden');
       expect(response.headers.get('content-type')).toBe('text/plain');
@@ -399,7 +399,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     arrRes.setHeader('x-a', '1');
     arrRes.writeHead(403, ['x-a', '2', 'x-a', '3', 'X-Test', 'yes']);
     arrRes.end('blocked');
-    const arrResp = await arrRes.toResponse();
+    const arrResp = await ServerResponse.toResponse(arrRes);
     expect(arrResp.status).toBe(403);
     expect(arrResp.statusText).toBe('Forbidden');
     expect(arrResp.headers.get('x-a')).toBe('2, 3');
@@ -408,7 +408,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     const arr3Res = new ServerResponse();
     arr3Res.writeHead(403, 'Custom', ['X-Test', 'three-arg']);
     arr3Res.end('blocked');
-    const arr3Resp = await arr3Res.toResponse();
+    const arr3Resp = await ServerResponse.toResponse(arr3Res);
     expect(arr3Resp.statusText).toBe('Custom');
     expect(arr3Resp.headers.get('x-test')).toBe('three-arg');
 
@@ -427,7 +427,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     committed.statusCode = 200;
     committed.statusMessage = undefined;
     committed.end('blocked');
-    const committedResp = await committed.toResponse();
+    const committedResp = await ServerResponse.toResponse(committed);
     expect(committedResp.status).toBe(403);
     expect(committedResp.statusText).toBe('');
 
@@ -435,12 +435,14 @@ describe('ServerResponse — statusMessage Node parity', () => {
     const destroyedBeforeFlush = new ServerResponse();
     destroyedBeforeFlush.writeHead(200);
     destroyedBeforeFlush.destroy();
-    await expect(destroyedBeforeFlush.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ServerResponse.toResponse(destroyedBeforeFlush)).rejects.toMatchObject({
+      code: 'ECONNRESET',
+    });
 
     const destroyedAfterFlush = new ServerResponse();
     destroyedAfterFlush.writeHead(200);
     destroyedAfterFlush.flushHeaders();
-    const flushedResp = await destroyedAfterFlush.toResponse();
+    const flushedResp = await ServerResponse.toResponse(destroyedAfterFlush);
     expect(flushedResp.status).toBe(200);
     destroyedAfterFlush.destroy();
     await expect(flushedResp.body!.getReader().read()).rejects.toMatchObject({
@@ -453,7 +455,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     syncFlushedThenDestroyed.writeHead(200);
     syncFlushedThenDestroyed.flushHeaders();
     syncFlushedThenDestroyed.destroy();
-    const syncFlushedResp = await syncFlushedThenDestroyed.toResponse();
+    const syncFlushedResp = await ServerResponse.toResponse(syncFlushedThenDestroyed);
     expect(syncFlushedResp.status).toBe(200);
     await expect(syncFlushedResp.body!.getReader().read()).rejects.toMatchObject({
       code: 'ECONNRESET',
@@ -463,12 +465,12 @@ describe('ServerResponse — statusMessage Node parity', () => {
     const twoObj = new ServerResponse();
     twoObj.writeHead(200, { 'x-t': 'first' }, { 'x-t': 'second' });
     twoObj.end();
-    expect((await twoObj.toResponse()).headers.get('x-t')).toBe('second');
+    expect((await ServerResponse.toResponse(twoObj)).headers.get('x-t')).toBe('second');
 
     const falseObj = new ServerResponse();
     falseObj.writeHead(200, false, { 'x-t': 'after-false' });
     falseObj.end();
-    expect((await falseObj.toResponse()).headers.get('x-t')).toBe('after-false');
+    expect((await ServerResponse.toResponse(falseObj)).headers.get('x-t')).toBe('after-false');
 
     const nested = new ServerResponse();
     nested.writeHead(200, [
@@ -477,7 +479,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
       ['x-q', 9],
     ]);
     nested.end();
-    const nestedResp = await nested.toResponse();
+    const nestedResp = await ServerResponse.toResponse(nested);
     expect(nestedResp.headers.get('x-p')).toBe('1, 2');
     expect(nestedResp.headers.get('x-q')).toBe('9');
 
@@ -497,7 +499,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
       const r = new ServerResponse();
       r.writeHead(coerced, { 'x-c': '1' });
       r.end('ok');
-      const resp = await r.toResponse();
+      const resp = await ServerResponse.toResponse(r);
       expect(resp.status).toBe(403);
       expect(resp.statusText).toBe('Forbidden');
     }
@@ -534,14 +536,14 @@ describe('ServerResponse — statusMessage Node parity', () => {
     invalid.writeHead(200, ['', 'skip', 'z', '1']);
     expect(invalid.getHeaders()).toEqual({ 'x-ok': '1', y: 2, z: '1' });
     invalid.end('recovered');
-    expect((await invalid.toResponse()).headers.get('z')).toBe('1');
+    expect((await ServerResponse.toResponse(invalid)).headers.get('z')).toBe('1');
 
     // Progressive mode allows `undefined` inside array header values (Node's setHeader behavior).
     const progArrUndef = new ServerResponse();
     progArrUndef.setHeader('a', '0');
     progArrUndef.writeHead(200, { q: ['a', undefined] as unknown as string[] });
     progArrUndef.end();
-    expect((await progArrUndef.toResponse()).headers.get('q')).toBe('a, undefined');
+    expect((await ServerResponse.toResponse(progArrUndef)).headers.get('q')).toBe('a, undefined');
 
     // Implicit flush recovery after invalid statusMessage or statusCode leaves headersSent=false and delivers on retry.
     const implicitRecover = new ServerResponse();
@@ -551,7 +553,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(implicitRecover.writableEnded).toBe(false);
     implicitRecover.statusMessage = 'Forbidden';
     implicitRecover.end('recovered-body');
-    const recoveredResp = await implicitRecover.toResponse();
+    const recoveredResp = await ServerResponse.toResponse(implicitRecover);
     expect(recoveredResp.status).toBe(403);
     expect(recoveredResp.statusText).toBe('Forbidden');
     expect(await recoveredResp.text()).toBe('recovered-body');
@@ -563,7 +565,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     expect(implicitStatus.writableEnded).toBe(false);
     implicitStatus.statusCode = 403.7;
     implicitStatus.end('ok');
-    const statusResp = await implicitStatus.toResponse();
+    const statusResp = await ServerResponse.toResponse(implicitStatus);
     expect(statusResp.status).toBe(403);
     expect(statusResp.statusText).toBe('Forbidden');
 
@@ -572,7 +574,7 @@ describe('ServerResponse — statusMessage Node parity', () => {
     ctor.setHeader('a', '0');
     ctor.writeHead(200, ['constructor', 'abc']);
     ctor.end();
-    expect((await ctor.toResponse()).headers.get('constructor')).toBe('abc');
+    expect((await ServerResponse.toResponse(ctor)).headers.get('constructor')).toBe('abc');
 
     const twoPass = new ServerResponse();
     twoPass.setHeader('a', '1');

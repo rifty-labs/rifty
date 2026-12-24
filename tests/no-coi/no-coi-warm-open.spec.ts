@@ -1,5 +1,6 @@
 import { accessNativeReplica, encoded } from '../browser-unit/fixtures/opfs-storage-namespace.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
+import { routeNpmsOwnLock } from '../registry-locks/npm-lock.ts';
 import { nativeReplicaTree } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -23,11 +24,11 @@ async function invoke<T = unknown>(
     { url: pageFixtureUrl, method, args },
   );
 }
-async function boot(page: Page): Promise<void> {
+async function boot(page: Page, registryUrl?: string): Promise<void> {
   const response = await page.goto('/no-coi-harness.html');
   expect(response?.headers()['cross-origin-opener-policy']).toBeUndefined();
   expect(response?.headers()['cross-origin-embedder-policy']).toBeUndefined();
-  expect(await invoke(page, 'boot', [workerFixtureUrl])).toEqual({
+  expect(await invoke(page, 'boot', [workerFixtureUrl, registryUrl])).toEqual({
     coi: false,
     openType: 'function',
   });
@@ -160,6 +161,32 @@ test('full page warm-open activates Vite and preserves dependency edits until ex
   await invoke(page, 'dispose');
 });
 
+test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load', async ({
+  page,
+}) => {
+  const lock = await routeNpmsOwnLock(page, 'nocoi-warm-open-vite');
+  await boot(page, '/npm-registry');
+  await seed(page, true);
+  await invoke(page, 'write', [`${root}/package-lock.json`, lock]);
+  const ci = await invoke<{ exitCode: number; output: string }>(page, 'run', [
+    root,
+    'npm ci --ignore-scripts',
+  ]);
+  expect(ci.exitCode, ci.output).toBe(0);
+  expect(await invoke(page, 'read', [`${root}/package-lock.json`])).toBe(lock);
+  await reopen(page);
+  await invoke(page, 'open', [root]);
+  const built = await invoke<{ exitCode: number; output: string }>(page, 'build', [root]);
+  expect(built.exitCode, built.output).toBe(0);
+  const transform = `require('esbuild').transform('let a: 1', { loader: 'ts' }).then(({ code }) => console.log(code))`;
+  expect(await invoke(page, 'run', [root, `node -e "${transform}"`])).toEqual({
+    exitCode: 0,
+    output: 'let a;\n\n',
+  });
+  expect(await invoke(page, 'read', [`${root}/package-lock.json`])).toBe(lock);
+  await invoke(page, 'dispose');
+});
+
 for (const drift of [
   'missing',
   'pending',
@@ -266,12 +293,15 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
   expect(
     await invoke(page, 'evaluate', [
       `
-    try { require('node:fs').renameSync(${JSON.stringify(`${root}/node_modules`)}, ${JSON.stringify(`${root}/moved-tree`)}); console.log('unexpected-success'); }
-    catch (error) { console.log('claim-rejected:' + error.code); }
+    const fs = require('node:fs');
+    fs.renameSync(${JSON.stringify(`${root}/node_modules`)}, ${JSON.stringify(`${root}/moved-tree`)});
+    fs.renameSync(${JSON.stringify(`${root}/moved-tree`)}, ${JSON.stringify(`${root}/node_modules`)});
+    console.log('moved');
   `,
     ]),
-  ).toContain('claim-rejected:');
-  expect(await durableTree(page)).toEqual(before);
+  ).toContain('moved');
+  // The tree moves as in Node and loses its claim: moved back, it is not trusted.
+  expect(await durableTree(page)).toEqual(before.filter(({ path }) => path !== stamp));
   await invoke(page, 'dispose');
 });
 

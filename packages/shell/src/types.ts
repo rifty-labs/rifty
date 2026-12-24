@@ -1,5 +1,6 @@
 import type { ProcessExit, ProcessExitSignal, StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import type { CommandProcess } from './processes.ts';
 
 /**
  * Public types for the shell.
@@ -90,6 +91,8 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
+  /** The job it is in, or a program that is its parent; absent: the terminal's shell. */
+  readonly process?: CommandProcess;
   /** {@link RunOptions.hostRun} of the line this command is in; a background job keeps it. */
   readonly hostRun?: unknown;
   /** Host policy boundary for authoritative VFS mutations. */

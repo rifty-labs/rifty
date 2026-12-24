@@ -6,7 +6,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { absentOnProbe } from './exact-read-failures.ts';
-import type { GitFs } from './fs-adapter.ts';
+import type { GitFs, GitStat } from './fs-adapter.ts';
 
 /** A blob in a tree or the index, with its git mode. */
 export interface BlobRef {
@@ -42,6 +42,26 @@ export async function writeWorktreeEntry(
   await fs.writeFile(path, blob);
   // Default umask 0o022 (adapter's create modes).
   if (Boolean(existing.mode & 0o100) !== exec) await fs.chmod(path, exec ? 0o755 : 0o644);
+}
+
+/**
+ * The stat of an entry just written; none if somebody else's content is there: another worker's
+ * write gets in between any two calls. The stat comes first, so a later write differs from it.
+ */
+export async function statOfWritten(
+  fs: GitFs['promises'],
+  path: string,
+  blob: Uint8Array,
+): Promise<GitStat | false> {
+  const stat = await fs.lstat(path).catch(absentOnProbe);
+  if (stat === false || stat.isDirectory()) return false;
+  if (stat.isSymbolicLink()) {
+    const target = await fs.readlink(path).catch(absentOnProbe);
+    return target === decoder.decode(blob) && stat;
+  }
+  const content = await fs.readFile(path).catch(absentOnProbe);
+  if (!(content instanceof Uint8Array) || content.length !== blob.length) return false;
+  return content.every((byte, at) => byte === blob[at]) && stat;
 }
 
 /** Plan removals without traversing obstructing links. Restore also replaces the blockers. */

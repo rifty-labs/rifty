@@ -7,6 +7,8 @@ export {
 export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
+  noCoiCaller,
+  noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
   NO_COI_CHILD_NAME,

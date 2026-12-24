@@ -115,7 +115,6 @@ export {
   parsePreviewPath,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
-export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from './signals.ts';
 export { type TabMemory, readTabMemory } from './tab-memory.ts';
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {

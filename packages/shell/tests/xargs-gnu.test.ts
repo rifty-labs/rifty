@@ -222,13 +222,32 @@ it('Ctrl+C: nothing more starts, at the input and between runs', async () => {
   expect(run.exitCode).toBe(130);
 });
 
-it('one ended by a signal', async () => {
+it.each([
+  ['SIGTERM', 15],
+  ['SIGKILL', 9],
+] as const)('one ended by %s', async (signal, number) => {
   const sh = shell();
-  sh.registerCommand('killed', async () => ({ code: null, signal: 'SIGTERM' }));
+  sh.registerCommand('killed', async () => ({ code: null, signal }));
   expect(await sh.run('xargs -n1 killed', { stdin: given('a b') })).toMatchObject({
     exitCode: 125,
-    stderr: 'xargs: killed: terminated by signal 15\n',
+    stderr: `xargs: killed: terminated by signal ${number}\n`,
   });
+});
+
+it('in a job of its own: `$!` is xargs, its programs are its children', async () => {
+  const sh = shell();
+  const seen: unknown[] = [];
+  sh.registerCommand('seen', async (_, ctx) => {
+    seen.push(ctx.process);
+    return 0;
+  });
+  const run = await sh.run('echo a b > f; xargs -n1 seen < f & wait; seen & wait; echo $!');
+  const [xargs, alone] = [Number(run.stdout) - 1, Number(run.stdout)];
+  expect(seen).toEqual([
+    { pid: xargs, replace: false },
+    { pid: xargs, replace: false },
+    { pid: alone, replace: true },
+  ]);
 });
 
 it('the host is asked for each run', async () => {
