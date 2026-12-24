@@ -52,6 +52,7 @@ import {
 import { doConfig } from './_git-config.ts';
 import { isNotFound, storageFailureOr, throwIfStorageFailure } from './_git-errors.ts';
 import { warnSkippedHooks } from './_git-hooks.ts';
+import { renderMergeError } from './_git-merge.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { withStashAuthor } from './_git-stash-config.ts';
 import { doSwitch } from './_git-switch.ts';
@@ -1158,7 +1159,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.add.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.add.${optionName(flag)}`),
           ctx,
         );
       }
@@ -1173,7 +1174,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.remove.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.remove.${optionName(flag)}`),
           ctx,
         );
       }
@@ -1363,14 +1364,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const author = await identityFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer: committerFrom(ctx.env, author) });
+    const committer = committerFrom(ctx.env, author);
+    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -1392,14 +1393,14 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
     const newOid = await g.cherryPick({
       oid,
       committer: committerFrom(ctx.env, await identityFrom(g, ctx.env)),
+      cwd: ctx.cwd,
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const subject = (await g.log({ depth: 1 }))[0]?.message.split('\n', 1)[0] ?? '';
     ctx.stdout.write(`[${branch} ${short(newOid)}] ${subject}\n`);
     return 0;
   } catch (e) {
-    ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx);
   }
 }
 
@@ -2070,10 +2071,7 @@ async function doLsRemote(
       return renderCheckoutError(new NotImplementedError('git.ls-remote.upload-pack'), ctx);
     else if (t === '--for-push') forPush = true;
     else if (t.startsWith('-'))
-      return renderCheckoutError(
-        new NotImplementedError(`git.ls-remote.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.ls-remote.${optionName(t)}`), ctx);
     else positionals.push(t);
   }
   if (positionals.length > 1)
@@ -2209,10 +2207,7 @@ async function doNetwork(
         return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
     } else if (t.startsWith('-')) {
-      return renderCheckoutError(
-        new NotImplementedError(`git.${verb}.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.${verb}.${optionName(t)}`), ctx);
     } else {
       positionals.push(t);
     }
@@ -2236,6 +2231,8 @@ async function doNetwork(
   let refspec: { ref?: string; remoteRef?: string; singleBranch?: boolean; delete?: boolean } = {};
   try {
     if (rawRefspec !== undefined) {
+      if (verb === 'pull' && rawRefspec.includes(':'))
+        throw new NotImplementedError('git.pull.refspec');
       refspec = verb === 'push' ? pushRefspec(rawRefspec) : fetchRefspec(rawRefspec);
     }
   } catch (e) {
@@ -2258,7 +2255,7 @@ async function doNetwork(
         await g.fetch(target);
         break;
       case 'pull':
-        await g.pull({ ...target, author: await identityFrom(g, ctx.env) });
+        await g.pull({ ...target, author: await identityFrom(g, ctx.env), cwd: ctx.cwd });
         break;
       case 'push': {
         if (pushTags) {
@@ -2286,26 +2283,30 @@ async function doNetwork(
     }
     return 0;
   } catch (e) {
-    ctx.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
-    return 128;
+    return renderMergeError(e, ctx, '');
   }
 }
 
 /**
- * Repo name from a clone URL: last path segment, trailing slashes + `.git`
- * stripped. Falls back to the URL host when the path segment is empty (e.g.
- * `https://host/.git`) so the destination is never an empty string (real git).
+ * The directory `git clone <url>` names itself: what follows the last `/` or `:`, without `.git`; the
+ * host where there is no path. Empty: git finds none. Never the login or the port.
  */
 function basenameFromUrl(url: string): string {
-  const trimmed = url.replace(/\/+$/, '');
-  const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  if (seg) return seg;
-  try {
-    return new URL(url).hostname || 'repo';
-  } catch {
-    return 'repo';
-  }
+  const path = url
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^[^/]*@/, '')
+    .replace(/\/+$/, '')
+    .replace(/\/+\.git$/, '');
+  const named = path.includes('/') ? path : path.replace(/:\d*$/, '');
+  return named
+    .slice(Math.max(named.lastIndexOf('/'), named.lastIndexOf(':')) + 1)
+    .replace(/\.git$/, '')
+    .replace(/\s+/g, ' ');
 }
+
+/** The name of an option in a refusal: its value may hold a password. */
+const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
 /**
  * Resolve `git clone <url> [<dir>]`'s destination. `display` is the name as git
@@ -2351,7 +2352,7 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     } else if (t === '--no-tags') {
       noTags = true;
     } else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.clone.${t.replace(/^-+/, '')}`), ctx);
+      return renderCheckoutError(new NotImplementedError(`git.clone.${optionName(t)}`), ctx);
     } else {
       positionals.push(t);
     }
@@ -2372,6 +2373,11 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     return 128;
   }
   const { display, target } = cloneDestination(url, positionals[1], ctx.cwd);
+  if (display === '') {
+    ctx.stderr.write('fatal: No directory name could be guessed.\n');
+    ctx.stderr.write('Please specify a directory on the command line\n');
+    return 128;
+  }
   try {
     // Real git's order: the destination-exists guard fires BEFORE transport
     // handling, so an ssh url + a non-empty dest reports the dest fatal (not the
@@ -2511,7 +2517,8 @@ async function cloneWorktreeIntents(
   ) {
     return [];
   }
-  const target = cloneDestination(url, positionals[1], cwd).target;
+  const { display, target } = cloneDestination(url, positionals[1], cwd);
+  if (display === '') return [];
   try {
     if ((await vfs.exists(target)) && (await vfs.readdir(target)).length > 0) return [];
   } catch {

@@ -486,4 +486,140 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
     expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
     expect(await g.resolveRef('HEAD')).not.toBe(before);
   });
+
+  describe.each([
+    ['no path policy', undefined],
+    ['a path policy', assertNoClaim],
+  ])('a pull over uncommitted work, %s', (_, assertPortablePaths) => {
+    async function cloned() {
+      const vfs = memoryVfs();
+      const g = makeGit({
+        fs: gitFsOf(vfs),
+        dir: '/p',
+        http: HTTP,
+        corsProxy: '',
+        ...(assertPortablePaths ? { assertPortablePaths } : {}),
+      });
+      const url = `http://127.0.0.1:${port}/guarded.git`;
+      await g.clone({ url, ref: 'safe', singleBranch: true });
+      const pull = (ref = 'safe') =>
+        g.pull({ url, ref, remoteRef: 'ordinary', singleBranch: true, author: AUTHOR });
+      return { vfs, g, pull, head: await g.resolveRef('HEAD') };
+    }
+
+    it('keeps what is not in its way', async () => {
+      const { vfs, g, pull, head } = await cloned();
+      await vfs.writeFile('/p/n', 'staged\n');
+      await g.add('n');
+      await vfs.writeFile('/p/u', 'untracked\n');
+      await pull();
+      expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
+      expect(await g.resolveRef('HEAD')).not.toBe(head);
+      expect(await g.status()).toMatchObject([
+        { filepath: 'a.txt', status: '111' },
+        { filepath: 'n', status: '022' },
+        { filepath: 'u', status: '020' },
+      ]);
+    });
+
+    it('refuses to write over an edit', async () => {
+      const { vfs, g, pull, head } = await cloned();
+      await vfs.writeFile('/p/a.txt', 'mine\n');
+      const index = await vfs.readFile('/p/.git/index');
+      await expect(pull()).rejects.toMatchObject({
+        name: 'MergeRefusedError',
+        fastForward: true,
+        cause: { refusals: [{ why: 'changed', files: ['a.txt'] }] },
+      });
+      expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+      expect(await vfs.readFile('/p/.git/index')).toEqual(index);
+      expect(await g.resolveRef('HEAD')).toBe(head);
+    });
+
+    it('stops at a conflict before it merges', async () => {
+      const { vfs, g, pull } = await cloned();
+      await vfs.writeFile('/p/a.txt', 'mine\n');
+      await g.add('a.txt');
+      const mine = await g.commit({ message: 'mine', author: AUTHOR });
+      await expect(pull()).rejects.toThrow(
+        'git.pull.conflict (the merge was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: a.txt)',
+      );
+      expect(await vfs.readFileText('/p/a.txt')).toBe('mine\n');
+      expect(await g.resolveRef('HEAD')).toBe(mine);
+    });
+
+    // `git pull <url> ordinary` on `safe`.
+    it('merges another branch into the current one', async () => {
+      const { vfs, g, pull } = await cloned();
+      await pull('ordinary');
+      expect(await vfs.readFileText('/p/a.txt')).toBe('ordinary update\n');
+      expect(await g.currentBranch()).toBe('safe');
+    });
+  });
+
+  // The server is in this process: the host's git runs beside it.
+  it.each([
+    ['a branch', 'ordinary', "Merge branch 'ordinary' of "],
+    ['HEAD', 'HEAD', 'Merge http'],
+    ['nothing', undefined, 'Merge http'],
+  ])(
+    "names the address of %s in the merge commit as the host's git does",
+    async (_, ref, start) => {
+      const host = mkdtempSync(join(tmpdir(), 'rifty-pull-'));
+      try {
+        const env = { PATH: process.env.PATH, HOME: host, GIT_CONFIG_NOSYSTEM: '1', ...FIXED };
+        const native = (...args: string[]) =>
+          new Promise<string>((resolve, reject) => {
+            const run = spawn('git', args, { cwd: host, env });
+            let out = '';
+            run.stdout.on('data', (chunk) => {
+              out += chunk;
+            });
+            run.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${code}`))));
+          });
+        const at = `127.0.0.1:${port}/guarded.git`;
+        await native('clone', '-q', '-b', 'safe', `http://${at}`, '.');
+        writeFileSync(join(host, 'mine'), 'mine\n');
+        await native('add', '.');
+        await native('commit', '-qm', 'mine');
+        const address = `http://me:s3"cret@${at}`;
+        await native('pull', '-q', '--no-rebase', address, ...(ref ? [ref] : []));
+
+        const vfs = memoryVfs();
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+        await g.clone({ url: `http://${at}`, ref: 'safe' });
+        await vfs.writeFile('/p/mine', 'mine\n');
+        await g.add('mine');
+        await g.commit({ message: 'mine', author: AUTHOR });
+        await g.pull({ url: address, ref, author: AUTHOR });
+        const [last] = await g.log({ depth: 1 });
+        const theirs = await native('log', '-1', '--format=%s');
+        // The branch's name after it is not this row's.
+        const said = (message = '') => message.trim().replace(/ into safe$/, '');
+        expect(said(last?.message)).toBe(said(theirs));
+        expect(theirs.startsWith(start), theirs).toBe(true);
+        expect(theirs).toContain(`http://127.0.0.1:${port}/guarded`);
+      } finally {
+        rmSync(host, { recursive: true });
+      }
+    },
+  );
+
+  it.each([
+    ['origin ordinary', { remote: 'origin', ref: 'ordinary' }, 'ordinary update\n'],
+    ['<url> ordinary', { url: 'guarded.git', ref: 'ordinary' }, 'ordinary update\n'],
+    ['<url>', { url: 'guarded.git' }, 'unsafe\n'],
+    ['origin', { remote: 'origin' }, 'safe\n'],
+  ])('git pull %s merges what it names, whatever a branch follows', async (_, named, merged) => {
+    const vfs = memoryVfs();
+    const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+    const url = `http://127.0.0.1:${port}/guarded.git`;
+    await g.clone({ url, ref: 'safe' });
+    const config = await vfs.readFileText('/p/.git/config');
+    const follows = '[branch "ordinary"]\n\tremote = origin\n\tmerge = refs/heads/main\n';
+    await vfs.writeFile('/p/.git/config', `${config}\n${follows}`);
+    await g.pull({ ...named, ...('url' in named ? { url } : {}), author: AUTHOR });
+    expect(await vfs.readFileText('/p/a.txt')).toBe(merged);
+    expect(await g.currentBranch()).toBe('safe');
+  });
 });

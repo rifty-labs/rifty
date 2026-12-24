@@ -10,6 +10,7 @@ export {
   FileOrRemoteBranchError,
   isGitNotFound,
   mapGitNetworkError,
+  MergeRefusedError,
   NotCommitError,
   PathspecError,
   RemoteBranchAmbiguityError,

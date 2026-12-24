@@ -644,6 +644,51 @@ it('cloneDestination: no arg → repo-basename subdir under cwd (strips .git)', 
   });
 });
 
+// The names git 2.53.0 gives.
+it.each([
+  ['http://me:s3cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3cret@127.0.0.1:1/', '127.0.0.1'],
+  ['http://me:s3cret@127.0.0.1:1/.git', '127.0.0.1'],
+  ['http://me:s3@cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3#cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:s3"cret@127.0.0.1:1', '127.0.0.1'],
+  ['http://me:12/cret@127.0.0.1:1', '1'],
+  ['http://token?rest@127.0.0.1:1', '127.0.0.1'],
+  ['http://me@127.0.0.1:1', '127.0.0.1'],
+  ['http://127.0.0.1:1', '127.0.0.1'],
+  ['http://127.0.0.1:', '127.0.0.1'],
+  ['http://LocalHost:1', 'LocalHost'],
+  ['http://localhost.git', 'localhost'],
+  ['http://localhost.git:1/', 'localhost'],
+  ['http://[::1]:1', '1]'],
+  ['http://localhost:1/x/.git', 'x'],
+  ['http://localhost:1/x/.git//', 'x'],
+  ['http://localhost:1/x.git/.git', 'x'],
+  ['http://localhost:1/x.git.git', 'x.git'],
+  ['http://localhost:1/.git.git', '.git'],
+  ['http://localhost:1/x:12', '12'],
+  ['http://localhost:1/a@b.git', 'a@b'],
+  ['http://localhost:1/x?y=/z', 'z'],
+  ['http://localhost:1/a  b ', 'a b'],
+  ['me@localhost:foo/.git', 'foo'],
+])('cloneDestination: %s → %s', (url, name) => {
+  expect(cloneDestination(url, undefined, '/work')).toEqual({
+    display: name,
+    target: `/work/${name}`,
+  });
+});
+
+it.each(['http://.git', 'http://:1', 'http:///', 'http://localhost:1/x/.git/.git'])(
+  'clone %s names no directory',
+  async (url) => {
+    const { ctx, err } = makeCtx({ cwd: '/', env: ENV });
+    expect(await git(['clone', url], ctx)).toBe(128);
+    expect(err()).toBe(
+      'fatal: No directory name could be guessed.\nPlease specify a directory on the command line\n',
+    );
+  },
+);
+
 it('cloneDestination: explicit relative + absolute target dir', () => {
   expect(cloneDestination('https://host/foo.git', 'mydir', '/work')).toEqual({
     display: 'mydir',
@@ -2153,6 +2198,11 @@ it('network verbs accept single refspecs, tag flags, and shallow flags before tr
   ).toBe(128);
   expect(pushRefspec.err()).toContain('Not implemented: git.transport.ssh');
   expect(pushRefspec.err()).not.toContain('git.push.refspecs');
+
+  // git also writes the branch `x`.
+  const pullRefspec = makeCtx({ cwd: '/repo', env: ENV });
+  expect(await git(['pull', 'git@github.com:x/y.git', 'main:x'], pullRefspec.ctx)).toBe(128);
+  expect(pullRefspec.err()).toContain('Not implemented: git.pull.refspec');
 
   const pushTags = makeCtx({ cwd: '/repo', env: ENV });
   expect(await git(['push', '--tags', 'git@github.com:x/y.git'], pushTags.ctx)).toBe(128);
