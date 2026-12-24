@@ -102,7 +102,9 @@ Candidates:
   also covers writes no SDK op acknowledged: true when a bound runs out, the flush rejects, or an
   owned op (command, runBin, launch, project-fs) refuses fs as busy — no wait for that op — or
   the OPFS Worker is gone (crashed: nothing could flush it). Memory storage, or a Worker that
-  never finished its handshake (no guest ran): no wait, report as before. `stopResident()` and the runBin/project replacements keep
+  never finished its handshake (no guest ran): no wait, report as before. An SDK op sent before
+  `restart()` precedes the probe, so it finishes within the bounds (a settled write: false);
+  past them dispose rejects it `WorkerTerminated` and, pending at peer end, it reports true. `stopResident()` and the runBin/project replacements keep
   terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
   marker covers unacknowledged public writes only" holds for those paths alone.
 

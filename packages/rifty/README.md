@@ -615,9 +615,11 @@ replaced then), and its files get at most 30 s in total. `unflushedWrites` is `t
 when either bound runs out, storage reports a failed write, or a project command,
 `runBin`, a `startBin` launch or a `project.fs` call still owns the Worker, or the
 Worker crashed (`exit` with `reason: 'error'`): restart does not wait for those and
-replaces it at once, now reporting `true` where it reported `false`. Memory storage (`ephemeral`, or the `preferred` fallback) has nothing
-to wait for: restart replaces the Worker at once, as before. `stopResident()` does not
-wait either.
+replaces it at once, now reporting `true` where it reported `false`. Memory storage
+(`ephemeral`, or the `preferred` fallback) has nothing to wait for: restart replaces the
+Worker at once, as before. `stopResident()` does not wait either. An SDK operation sent
+before `restart()` finishes within the bounds; past them it rejects with
+`WorkerTerminated` and `unflushedWrites` is `true`.
 
 Raw sandbox.fs also provides readdir/stat/mkdir/rename/rm/flush; relative paths
 remain VFS-rooted. Stat/dirent results are plain VFS metadata records. New
