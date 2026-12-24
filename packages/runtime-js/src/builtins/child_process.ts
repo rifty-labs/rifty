@@ -59,7 +59,7 @@ import {
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
-import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
@@ -664,11 +664,19 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
   definePromisified('exec', exec);
   definePromisified('execFile', execFile);
 
-  // TODO(backlog: runtime-js/child-process-fork-options-without-args): an options object or `null`
-  // as the 2nd argument throws; Node reads `fork(modulePath[, args][, options])`.
-  function fork(modulePath: string, args: string[] = [], opts: SpawnOptions = {}): ChildProcess {
-    const execArgv = forkExecArgv(opts.execArgv);
-    return spawn('node', [modulePath, ...args], { ...opts, __fork: true, __execArgv: execArgv });
+  function fork(
+    modulePath: string | URL,
+    args?: readonly string[] | SpawnOptions | null,
+    options?: SpawnOptions,
+  ): ChildProcess {
+    const call = forkArguments(modulePath, args, options);
+    const execArgv = forkExecArgv(call.options.execArgv);
+    return spawn('node', call.args, {
+      ...call.options,
+      shell: false,
+      __fork: true,
+      __execArgv: execArgv,
+    });
   }
 
   const builtin = {
