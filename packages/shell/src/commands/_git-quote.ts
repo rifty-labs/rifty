@@ -29,7 +29,13 @@ export function quotePath(path: string, high: boolean): string {
 
 /** git's reading of a yes or no in `.git/config`, undefined for another word. */
 export function yes(value: string): boolean | undefined {
-  if (/^[-+]?\d+$/.test(value)) return Number(value) !== 0;
+  const [, sign, octal, digits, unit] =
+    /^\s*([-+]?)(?:(0[0-7]*)|(0x[\da-f]+|[1-9]\d*))([kmg]?)$/i.exec(value) ?? [];
+  if (unit !== undefined) {
+    const size = 1024 ** ' kmg'.indexOf(unit.toLowerCase() || ' ');
+    const number = (octal ? Number.parseInt(octal, 8) : Number(digits)) * size;
+    return number < 2 ** 31 + Number(sign === '-') ? number !== 0 : undefined;
+  }
   if (/^(true|yes|on)$/i.test(value)) return true;
   return /^(false|no|off|)$/i.test(value) ? false : undefined;
 }

@@ -24,11 +24,13 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   `--cleanup`, `--allow-empty-message`, `-u`, `--status`, `--no-status`, `--no-verbose`, `--no-signoff`, `--end-of-options` (as unknown); a message, an amended commit or an `i18n.commitEncoding` that is not
   UTF-8: git writes or keeps its `encoding`; an index or a tree with a file name that is not UTF-8 (`shell/git-isomorphic-bytes-as-text`).
 - With nothing to commit git prints its whole `status`, rifty the last line of it; `--dry-run` needs the same text.
+- `status.showUntrackedFiles` is not read: with a word git does not know git ends with 128 and rifty commits; with `no` the last line
+  of a commit with nothing in it still speaks of untracked files. `git status` reads it (`untrackedMode` in `_git-status.ts`).
 - A commit that ends a `merge` or a `cherry-pick` (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, left there by another git) is refused
   by name. While one file has a conflict git commits another by its path; rifty refuses as without the path.
 - A commit does not see a submodule at another commit, or one that is gone (`-a` leaves it, its path is unknown): `status` lists none.
-- An index of version 3 or 4 (`git add -N`, skip-worktree) is refused in isomorphic-git's words; one split in two
-  files (`git update-index --split-index`) by `commit` alone, the other verbs read half of it.
+- An index of version 3 or 4 (`git add -N`, skip-worktree) is refused by name by every verb that reads it (a sparse checkout
+  too); one split in two files (`git update-index --split-index`) by `commit` alone, the other verbs read half of it.
 - A lone CR in a message is lost. A blob the index names and the repository lacks is committed; git refuses.
 - No editor: a commit without `-m` or `-F` ends with 1, `--amend` keeps the message. `--no-edit` after a
   `merge --squash` or a `revert -n` of another git does not take the message git left in `.git`: `empty commit message`.

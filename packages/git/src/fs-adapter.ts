@@ -15,6 +15,7 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
+import { NotImplementedError } from '@riftydev/io';
 import type { FsStat, FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
@@ -161,6 +162,17 @@ export function vfsToGitFs(fs: FsSync): GitFs {
 }
 
 /**
+ * isomorphic-git reads version 3 and says nothing of its flags: a file of `skip-worktree` would be
+ * committed as deleted, one of `add -N` as empty. Refused here, whichever verb reads the index.
+ */
+function assertIndexVersion(index: Uint8Array | string): void {
+  if (typeof index === 'string' || new TextDecoder().decode(index.subarray(0, 4)) !== 'DIRC')
+    return;
+  const version = new DataView(index.buffer, index.byteOffset, index.byteLength).getUint32(4);
+  if (version !== 2) throw new NotImplementedError(`git.index.version-${version}`);
+}
+
+/**
  * git never descends a worktree link (probe, git 2.43: untracked `dlink -> d` → `?? dlink`, not
  * `dlink/f`); isomorphic-git's walker readdirs every entry, so a link inside `dir` answers
  * ENOTDIR (= leaf). `dir` itself and links above it are followed, as a process cwd is.
@@ -210,7 +222,10 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
           if (p.endsWith('/.gitignore') && p.startsWith(inside)) return localRules(p);
           if (p.endsWith('/info/exclude')) throw makeError('Rules included at root', 'ENOENT');
         }
-        return inner.readFile(p, opts);
+        const bytes = await inner.readFile(p, opts);
+        if (p?.endsWith('/index') && (!p.startsWith(inside) || p.startsWith(`${dotgit}/`)))
+          assertIndexVersion(bytes);
+        return bytes;
       },
       writeFile: (p, data, opts) => inner.writeFile(p, data, opts),
       unlink: (p) => inner.unlink(p),

@@ -48,6 +48,10 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
     (r) => r.git('config', 'core.quotePath', 'off').write('é', '1\n').git('add', '.'),
     [x()],
   ],
+  'core.quotePath as a hexadecimal number': [
+    (r) => r.git('config', 'core.quotePath', '0x1').write('é', '1\n').git('add', '.'),
+    [x()],
+  ],
   'a core.quotePath git cannot read': [
     (r) => r.write('é', '1\n').git('add', '.').git('config', 'core.quotePath', 'wat'),
     [x()],
@@ -731,6 +735,29 @@ it('an index split in two files is refused', async () => {
   const refused = { code: 128, err: expect.stringContaining('git.index.link') };
   expect(rifty.said).toMatchObject([refused, refused]);
   expect(rifty.refs).toBe((await both(setup, [])).rifty.refs);
+});
+
+it.each<[string, string[][]]>([
+  ['a file git leaves out of the disk', [['status'], ['sparse-checkout', 'set', 'none']]],
+  ['a file whose change git passes over', [['update-index', '--skip-worktree', 'a']]],
+  ['a name without its bytes', [['add', '-N', 'new']]],
+  ['version 4', [['update-index', '--index-version', '4']]],
+])('an index of a version rifty does not read stops every verb: %s', async (_, commands) => {
+  const setup = (r: Repo) => {
+    r.write('new', '1\n').write('a', '3\n');
+    for (const command of commands) r.git(...command);
+  };
+  const verbs = ['status', 'add .', 'add a', 'commit -qam x', 'rm --cached a', 'mv a z', 'diff'];
+  verbs.push('stash', 'restore a', 'checkout -- a', 'reset --hard', 'switch -c z HEAD~1');
+  const { rifty } = await both(
+    setup,
+    verbs.map((verb) => verb.split(' ')),
+  );
+  const { said, ...after } = rifty;
+  const named = expect.stringContaining('git.index.version-');
+  expect(said).toMatchObject(verbs.map(() => ({ code: expect.not.closeTo(0), err: named })));
+  const { said: _none, ...before } = (await both(setup, [])).rifty;
+  expect(after).toEqual(before);
 });
 
 it('a commit whose object is lost is no first commit', async () => {

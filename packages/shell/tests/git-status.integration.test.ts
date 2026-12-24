@@ -244,6 +244,21 @@ it.each([
   expect(rifty.status?.err).toContain(named);
 });
 
+// git's numbers: signed 32 bits, octal, hexadecimal, `k`, `m`, `g`.
+it.each(
+  ['0x1', '1k', '0K', '010', '08', '-0', '+1', '1kb', '1.0', '0x']
+    .concat(['2147483647', '2147483648', '-2147483648', '-2147483649', '1g', '2g'])
+    .flatMap((value) => [
+      ['core.quotePath', value],
+      ['status.showUntrackedFiles', value],
+    ]),
+)('git status: %s=%s', async (name, value) => {
+  const { git, rifty } = await answers((r) => names(r).git('config', name, value), ['-s']);
+  const { code, out } = git['status -s'] ?? {};
+  expect(rifty['status -s']).toMatchObject({ code, out });
+  expect(rifty['status -s']?.err).toContain(code === 0 ? '' : `'${value}'`);
+});
+
 it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {
   const { git, rifty } = await answers(
     work,

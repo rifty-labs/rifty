@@ -116,7 +116,7 @@ function isUtf8(bytes: Uint8Array): boolean {
  */
 function assertWholeIndex(bytes: Uint8Array): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 12 || view.getUint32(4) !== 2) return; // isomorphic-git's own refusal
+  if (bytes.length < 12) return;
   let at = 12;
   for (let entries = view.getUint32(8); entries > 0; entries--) {
     // 62 bytes, the path, then NULs up to a multiple of eight.
