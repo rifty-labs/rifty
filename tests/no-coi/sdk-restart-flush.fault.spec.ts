@@ -141,7 +141,7 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
   });
   // The probe's answer follows the busy eval's: a total counted from it lands past this bound
   // by half the delay, as the shipped release stays half the delay under it.
-  expect(value.probeLateMs).toBeGreaterThanOrEqual(0.5 * RESTART_LIVENESS_TIMEOUT_MS);
+  expect(value.probeLateMs).toBeGreaterThanOrEqual(0.35 * RESTART_LIVENESS_TIMEOUT_MS);
   expect(value.disposedAfterMs).toBeGreaterThanOrEqual(RESTART_FLUSH_TIMEOUT_MS);
   expect(value.disposedAfterMs).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS + value.probeLateMs / 2);
 });

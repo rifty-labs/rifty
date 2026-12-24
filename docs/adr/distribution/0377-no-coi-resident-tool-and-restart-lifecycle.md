@@ -107,12 +107,12 @@ Candidates:
   probe, so it lands within the bounds unless refused busy on arrival (a settled write: false);
   past them the report is true.
   Running code claims nothing (async eval, run-bin, install/open/apply-snapshot, resident): the
-  barrier covers what it wrote before the flush; a write between flush and terminate may be lost
-  unreported (the fs handler does not wait for a suspended eval; backlog
-  `restart-loses-writes-after-flush-answer`). A restart from the caller's crash listener sends
-  no probe: the sandbox's own listener runs first and marks the controller crashed. `stopResident()` and
-  the runBin/project replacements keep
-  terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
+  barrier covers the ops pending when flush was asked (`reportingBarrier` snapshot); a write from
+  then until terminate (up to the 30 s total on slow storage) may be lost unreported (the fs
+  handler does not wait for a suspended eval; backlog `restart-loses-writes-after-flush-answer`).
+  A restart from the caller's `exit` (error) listener sends no probe: the sandbox's own listener
+  runs first and marks the controller crashed. `stopResident()` and the runBin/project
+  replacements keep terminate-first (backlog `restart-loses-unbarriered-opfs-guest-writes`). Consequence "dirty
   marker covers unacknowledged public writes only" holds for those paths alone.
 
 ## Consequences
