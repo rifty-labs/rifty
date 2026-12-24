@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSabRing } from '../src/ipc/sab-ring.ts';
 import {
+  type HostWorkerRequest,
   KERNEL_ENTRY_BOOTSTRAP_KEY,
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
+  type KernelProcessSpec,
 } from '../src/shared-globals.ts';
 import {
   type WorkerInitMessage,
@@ -202,6 +204,28 @@ describe('worker-entry setup transaction', () => {
     });
   });
 
+  it('asks for no Worker once the process has said its own end (ADR-0647)', async () => {
+    const target = new DispatchableWorkerTarget();
+    const { spec } = makeSpec();
+    const request = { init: {}, transfer: [], events: fakePort() } as unknown as HostWorkerRequest;
+    setKernelPreEntryHook(() => {
+      const { hostWorker } = Reflect.get(globalThis, KERNEL_PROCESS_SPEC_KEY) as KernelProcessSpec;
+      hostWorker?.(request);
+      hostWorker?.(null);
+      hostWorker?.(request);
+      throw new Error('stop after the requests');
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+
+    await target.init(spec);
+
+    const asked = target.postMessage.mock.calls.map(([frame]) => frame as { host?: unknown });
+    expect(asked.filter((frame) => 'host' in frame).map((frame) => frame.host)).toEqual([
+      request,
+      null,
+    ]);
+  });
+
   it('publishes only the exact public process spec before guest entry', async () => {
     const target = new DispatchableWorkerTarget();
     const { spec, ports } = makeSpec();
@@ -233,6 +257,7 @@ describe('worker-entry setup transaction', () => {
       'awaitTermination',
       'cwd',
       'env',
+      'hostWorker',
       'pid',
       'ppid',
       'relayed',

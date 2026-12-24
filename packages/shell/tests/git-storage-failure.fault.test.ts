@@ -44,9 +44,7 @@ async function seedCommittedRepo(): Promise<void> {
   if ((await run(['commit', '-m', 'one'])) !== 0) throw new Error('seed commit failed');
 }
 
-/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two".
- *  Branch via `checkout -b` — the `branch <name>` CLI silently ignores the
- *  name (recorded: backlog shell/git-branch-create-silently-ignored). */
+/** main at commit2, feature-x at commit1 (DIVERGENT), worktree at "two". */
 async function seedDivergentRepo(): Promise<void> {
   await seedCommittedRepo();
   const vfs = vfsOrThrow();

@@ -51,6 +51,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
+| 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 
 ### runtime-js
 
@@ -562,6 +563,7 @@ superseded.
 | 0573 §2 «Inline bytes (base64)» | ADR-0640, note 2026-12-23 (§Corrections) | the isolate guest only; elsewhere `zlib.wasm` is a file the first operation reads |
 | 0630 §5 `__RIFTY_NODE_CRYPTO_WASM_URL` | ADR-0640 §2, 2026-12-23 | `__RIFTY_ASSETS_URL`, one directory for every such file |
 | 0620 §Consequences Hazard (K1) «an error made under a module's top-level frame has it re-parse that whole file» | note 2026-12-23 (§Corrections) | an `Error` constructed there: only while an inspector has `Runtime` enabled (Playwright measured); an uncaught throw, formatting its `.stack` or an engine error printing its call site there still re-parse; the end reason stays made at the first end |
+| 0631 §Decision 8, Consequences «worker_threads … as main» | 0647 / note 2026-12-23 (§Corrections) | a thread of a program the owner starts is a direct realm: it uses the store |
 | 0580 §Declared rows host `EventTarget` «(Node `10`)» | note 2026-12-23 (§Corrections) | an `AbortSignal` gives `0` in Node |
 | 0567 §8 snapshot after guest code trusts unaltered realm | 0626 / note 2026-12-21 (§Corrections) | `GuestEntry.snapshot` and VFS/encoder closure run solely through load-time primordials with sealed errors; `restoreFs` validation stays defense in depth |
 | 0568 §7 guest-realm capture using replaceable intrinsics | 0626 / note 2026-12-21 (§Corrections) | end-state capture runs solely through load-time primordials over private closure state with sealed errors (`primordials-only.mjs`), closing I1's guest-capture gap |
