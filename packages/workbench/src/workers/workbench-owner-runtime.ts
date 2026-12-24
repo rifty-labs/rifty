@@ -7,7 +7,7 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { inheritGuestMaxCpus } from '@riftydev/io';
 import { getKernelDispatcher } from '@riftydev/kernel';
-import { inheritVfsMirrors, markSyncRequestRoot } from '@riftydev/kernel/internal';
+import { inheritVfsMirrors } from '@riftydev/kernel/internal';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { freeRepositoryTurn } from '@riftydev/shell/child-commands';
 import type { FsSync } from '@riftydev/vfs';
@@ -302,8 +302,6 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   if (config === null) return;
   // Before any child: each Worker this owner spawns inherits it (ADR-0629).
   inheritGuestMaxCpus(config.maxCpus);
-  // Before any child: this realm answers its children's sync requests itself (ADR-0631).
-  markSyncRequestRoot();
 
   const storageAuthority = await installWorkbenchOwnerStorageAuthority(config.storage.persistence, {
     namespace: config.storage.namespace,

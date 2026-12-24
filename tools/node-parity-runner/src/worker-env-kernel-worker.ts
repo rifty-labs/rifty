@@ -16,10 +16,12 @@ import { QUICKJS_WASM_URL_ENV, installNodeRuntime } from '@riftydev/runtime-js/i
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcClient } from '../../../packages/kernel/src/ipc/sync-client.ts';
+import { PROCESS_CAUGHT_SIGNALS_RPC } from '../../../packages/kernel/src/process-federation.ts';
 import {
   type KernelSyncApi,
   publishKernelProcessSpec,
   publishKernelSyncApi,
+  readKernelSyncApi,
 } from '../../../packages/kernel/src/shared-globals.ts';
 import { setKernelWorkerUrl } from '../../../packages/kernel/src/spawn-worker.ts';
 import {
@@ -473,6 +475,9 @@ async function runNodeWorker(spec: WorkerSpawnSpec): Promise<void> {
   }
   publishKernelProcessSpec({
     awaitTermination: awaitWorkerTermination,
+    catchSignals: (mask) => {
+      readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },

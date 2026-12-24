@@ -31,12 +31,7 @@
  */
 
 import { registerBuiltins } from '@riftydev/io';
-import {
-  getKernelDispatcher,
-  globalProcessManager,
-  readKernelProcessSpec,
-  readKernelSyncApi,
-} from '@riftydev/kernel';
+import { globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
@@ -63,9 +58,8 @@ import {
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
-import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
+import { sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { guestEsmTransformStore } from './guest-esm-transform-store.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
@@ -128,7 +122,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (syncApi === null) {
       throw new Error('node-entry: remote owner fs requested but no kernel sync call published');
     }
-    const remoteFs = installNodeEntryRemoteFs(
+    installNodeEntryRemoteFs(
       syncApi.call,
       syncApi.callBinary,
       launch.remoteFsRoot,
@@ -136,28 +130,19 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
 
-    // This realm owns the dispatcher for every kernel Worker it creates. Relay
-    // the upstream-authoritative mirror so a nested Worker can load its entry/fs
-    // without double-applying remoteFsRoot. execSync's local ENOENT preflight
-    // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
-    for (const method of ['twin.catalogue', 'twin.ensure'])
-      getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     esmTransformStore = guestEsmTransformStore(syncApi.call, syncApi.callBinary, {
-      relayed: readKernelProcessSpec()?.relayed,
       ...(launch.remoteFsRoot === undefined ? {} : { remoteFsRoot: launch.remoteFsRoot }),
       ...(launch.publicRoot === undefined ? {} : { publicRoot: launch.publicRoot }),
       originalNpm: !!nodeWorkerRuntimeConfig.npmImageUrl,
     });
-    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
     installSqliteFiles(
       sqliteCall(syncApi),
       launch.remoteFsRoot,
       launch.publicRoot,
       !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
-    installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
   }
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);

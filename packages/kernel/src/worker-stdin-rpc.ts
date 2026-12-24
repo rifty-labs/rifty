@@ -15,6 +15,7 @@ export function registerWorkerInput(
   dispatcher: SyncRpcDispatcher,
   context: SyncRpcCallerContext,
   notify: () => void,
+  closed?: () => void,
 ): InputBinding {
   if (!installed.has(dispatcher)) {
     dispatcher.register(METHOD, (payload, caller) => {
@@ -47,7 +48,9 @@ export function registerWorkerInput(
   const binding = {
     input,
     dispose() {
-      if (inputs.delete(context)) input.close();
+      if (!inputs.delete(context)) return;
+      input.close();
+      closed?.();
     },
   };
   inputs.set(context, binding);

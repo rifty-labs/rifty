@@ -18,8 +18,6 @@ import {
   type SignalOutcome,
   decodeIpcFrame,
   globalProcessManager,
-  hasSpawnedWorker,
-  markRealmExiting,
 } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs/internal';
 import {
@@ -114,7 +112,7 @@ let promisePatched = false;
 let currentCwd = '/workspace';
 
 export interface NodeProcessDescendantAuthority {
-  kill(pid: number, signal: string, realmEnding: boolean): boolean;
+  kill(pid: number, signal: string): boolean;
   signal(pid: number, signal: SignalName | null): SignalOutcome;
   signalHosted(pid: number, signal: SignalName): void;
   snapshot(): readonly { readonly pid: number }[];
@@ -330,9 +328,7 @@ export class NodeProcess extends EventEmitter {
       this.stderr.write(text);
     },
     requestExit: (signal, explicit) => {
-      // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
-      // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
-      const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
+      const park = explicit ? this.#awaitTermination : null;
       const request = (): void => {
         this.#requestSelfExit(signal.exitCode, explicit);
       };
@@ -353,10 +349,6 @@ export class NodeProcess extends EventEmitter {
     hasExitControl: () => this.#ipcPort !== null,
     sealsExplicitExit: () => this.#sealOutput !== null,
     explicitExitSent: () => this.#selfExitRequested === 'explicit',
-    // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
-    exitingChanged: (exiting) => {
-      if (this.#awaitTermination !== null) markRealmExiting(exiting);
-    },
     fatalToParent: () =>
       this.#workerThread && !this.#controlClosed && this.#ipcPort !== null
         ? (error) =>
@@ -399,6 +391,7 @@ export class NodeProcess extends EventEmitter {
   #awaitTermination: (() => never) | null = null;
   #sealOutput: (() => void) | null = null;
   #hostWorker: KernelProcessSpec['hostWorker'];
+  #catchSignals: KernelProcessSpec['catchSignals'];
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -482,6 +475,7 @@ export class NodeProcess extends EventEmitter {
       this.#awaitTermination = spec.awaitTermination ?? null;
       this.#sealOutput = spec.sealOutput ?? null;
       this.#hostWorker = spec.hostWorker;
+      this.#catchSignals = spec.catchSignals;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
@@ -497,7 +491,6 @@ export class NodeProcess extends EventEmitter {
         this.#wireControl(spec.stdio.ipc);
       } else if (launch?.kind === 'worker-thread') {
         this.#wireWorkerIpc(spec.stdio.ipc);
-        if (spec.hostControl) this.#wireControl(spec.hostControl, true);
       } else {
         this.#publicIpc = true;
         const ipc = launch?.kind === 'program' ? launch.ipc : undefined;
@@ -511,6 +504,7 @@ export class NodeProcess extends EventEmitter {
         });
         this.on('removeListener', this.#ipcReleaseHook);
       }
+      if (spec.hostControl) this.#wireControl(spec.hostControl, true);
       markTty(this, terminal, (frame) => this.#postControl(frame));
       if (!this.#workerThread) this.#signals.watchListeners();
     } else {
@@ -540,11 +534,15 @@ export class NodeProcess extends EventEmitter {
     process: this,
     isThread: () => this.#workerThread,
     post: (frame) => this.#postControl(frame),
+    caught: (mask) => {
+      if (this.#catchSignals) this.#catchSignals(mask);
+      else this.#postControl({ kind: 'control:caught-signals', mask });
+    },
     table: () => this.#descendantAuthority ?? globalProcessManager,
     end: (status) => this.#exit.reallyExit(status),
     park: () => {
       this.#sealOutput?.();
-      if (!hasSpawnedWorker()) this.#awaitTermination?.();
+      this.#awaitTermination?.();
     },
   });
   kill = this.#signals.kill;
@@ -659,8 +657,7 @@ export class NodeProcess extends EventEmitter {
   #receiveProcessControl(frame: IpcFrame | null): void {
     if (frame === null) return;
     if (frame.kind === 'ipc:tty-resize') this.#resizeTty(frame.cols, frame.rows);
-    else if (frame.kind === 'control:kill-tree')
-      this.#killDescendant(frame.pid, frame.signal, frame.cascade);
+    else if (frame.kind === 'control:kill-tree') this.#killDescendant(frame.pid, frame.signal);
     else if (frame.kind !== 'control:signal') this.#rejectControlFrame();
     else this.#signals.receive(frame.signal, frame.pid);
   }
@@ -707,9 +704,9 @@ export class NodeProcess extends EventEmitter {
     this.#requestSelfExit(1);
   }
 
-  #killDescendant(pid: number, signal: string, realmEnding: boolean): void {
+  #killDescendant(pid: number, signal: string): void {
     const authority = this.#descendantAuthority ?? globalProcessManager;
-    const killed = authority.kill(pid, signal, realmEnding);
+    const killed = authority.kill(pid, signal);
     // Absence proves a federated descendant is already physically retired.
     if (!killed && authority.snapshot().some((row) => row.pid === pid)) {
       throw new Error(`process control could not kill descendant PID ${pid}`);
@@ -731,8 +728,8 @@ export class NodeProcess extends EventEmitter {
       throw new TypeError('process descendant authority must be a process manager');
     }
     this.#descendantAuthority = Object.freeze({
-      kill: (pid: number, signal: string, realmEnding: boolean): boolean =>
-        Reflect.apply(kill, authority, [pid, signal, realmEnding]) as boolean,
+      kill: (pid: number, signal: string): boolean =>
+        Reflect.apply(kill, authority, [pid, signal]) as boolean,
       signal: (pid: number, name: SignalName | null) =>
         Reflect.apply(signal, authority, [pid, name]) as SignalOutcome,
       signalHosted: (pid: number, name: SignalName) => {

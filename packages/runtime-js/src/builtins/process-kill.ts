@@ -110,6 +110,8 @@ export interface ProcessSignalsHost {
   isThread(): boolean;
   /** False when no kernel runs this process. */
   post(frame: IpcFrame): boolean;
+  /** The kernel learns what the listeners take before the program runs on. */
+  caught(mask: number): void;
   table(): {
     signal(pid: number, signal: SignalName | null): SignalOutcome;
     signalHosted(pid: number, signal: SignalName): void;
@@ -143,12 +145,12 @@ export class ProcessSignals {
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
   watchListeners(): void {
-    const { process, post } = this.#host;
+    const { process } = this.#host;
     let caught = 0;
     const publish = (mask: number): void => {
       if (mask === caught) return;
       caught = mask;
-      post({ kind: 'control:caught-signals', mask });
+      this.#host.caught(mask);
     };
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;

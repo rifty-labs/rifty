@@ -3,7 +3,7 @@ import { type SyncRpcCallerContext, SyncRpcHandlers } from './ipc/sync-handlers.
 import { encodeBinaryRequest } from './ipc/sync-rpc.ts';
 import type { ProcessRecord } from './process-record.ts';
 import type { KernelProcessOutput } from './shared-globals.ts';
-import { processOutput, registerThreadOutput } from './thread-output-rpc.ts';
+import { outputBehind, processOutput, registerThreadOutput } from './thread-output-rpc.ts';
 import {
   type WorkerStdioOutputReceiver,
   bindWorkerStdioOutput,
@@ -65,13 +65,9 @@ function thread(context: SyncRpcCallerContext = {}): {
   sizes: number[];
 } {
   registerThreadOutput(rpc, context, {
-    stdio: {
-      receiver,
-      project: (stream: string, bytes: Uint8Array) =>
-        shown.push(
-          `${stream} ${bytes.length > 99 ? bytes.length : new TextDecoder().decode(bytes)}`,
-        ),
-    },
+    writeOutput: outputBehind(receiver, (stream, bytes) => {
+      shown.push(`${stream} ${bytes.length > 99 ? bytes.length : new TextDecoder().decode(bytes)}`);
+    }),
   } as unknown as ProcessRecord);
   const replies: Promise<unknown>[] = [];
   const sizes: number[] = [];

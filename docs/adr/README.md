@@ -52,6 +52,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 | 0634 | A pid names a live process of the project, and is not used again in a stored one |
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
+| 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
 
 ### runtime-js
 

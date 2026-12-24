@@ -1,12 +1,20 @@
 /**
- * ADR-0647: the host's side of a `worker_threads` Worker. The host's Worker is the one stand-in
- * (Node has no DOM Worker); the creator's ProcessManager, the request, ports and rings are real.
+ * ADR-0647: a Worker the host starts for another realm, a `worker_threads` thread or a child process.
+ * The host's Worker is the one stand-in (Node has no DOM Worker); the creator's ProcessManager, the
+ * host's, the request, ports and rings are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type HostedThreads, hostWorker, serveHostedThreads } from '../src/hosted-worker.ts';
+import { type HostedWorkers, hostWorker, serveHostedWorkers } from '../src/hosted-worker.ts';
 import { getKernelDispatcher, getKernelHandlers } from '../src/ipc/kernel-dispatcher.ts';
-import { SabRing } from '../src/ipc/sab-ring.ts';
-import { ProcessManager, type WorkerProcessHandle } from '../src/process-manager.ts';
+import { SabRing, createSabRing } from '../src/ipc/sab-ring.ts';
+import type { SyncRpcCallerContext } from '../src/ipc/sync-handlers.ts';
+import { decodeReply, encodeBinaryRequest, encodeRequest } from '../src/ipc/sync-rpc.ts';
+import {
+  ProcessManager,
+  type WorkerProcessHandle,
+  installProcessFederation,
+} from '../src/process-manager.ts';
+import { signalBit } from '../src/process-signals.ts';
 import {
   type HostWorkerRequest,
   KERNEL_PROCESS_SPEC_KEY,
@@ -14,7 +22,6 @@ import {
   KERNEL_SYNC_CALL_KEY,
   type KernelProcessSpec,
   type KernelSyncApi,
-  hasSpawnedWorker,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelProcessSpec,
@@ -59,7 +66,7 @@ class HostRealmWorker implements WorkerLike {
   }
 }
 
-const PLACE = { pid: 41, ppid: 7, relayed: false, admit: undefined };
+const PLACE = { pid: 41, ppid: 7, context: {} };
 const spec = {
   entry: { kind: 'source' as const, code: 'void 0;', sourceUrl: '/t.js' },
   argv: ['rifty', '/t.js'],
@@ -69,7 +76,7 @@ const spec = {
 };
 
 let workers: HostRealmWorker[];
-let threads: HostedThreads;
+let threads: HostedWorkers;
 let requests: HostWorkerRequest[];
 
 beforeEach(() => {
@@ -84,7 +91,7 @@ beforeEach(() => {
   });
   // The creator's ring: its calls are answered in the call.
   const creator = {};
-  serveHostedThreads(creator, threads);
+  serveHostedWorkers(creator, threads);
   publishKernelSyncApi({
     call: (method, payload) => getKernelHandlers().dispatch({ method, payload }, creator),
     callBinary: () => undefined,
@@ -134,8 +141,7 @@ describe('a hosted worker_threads Worker', () => {
   it('is constructed by the host in the constructing call; the creator nests none', () => {
     start();
     expect(workers).toHaveLength(1);
-    expect(workers[0]?.spec).toMatchObject({ pid: 41, ppid: 7, relayed: false });
-    expect(hasSpawnedWorker()).toBe(false);
+    expect(workers[0]?.spec).toMatchObject({ pid: 41, ppid: 7 });
   });
 
   it('its attested exit reaches the creator, which has the host end it', async () => {
@@ -202,6 +208,7 @@ describe('a hosted worker_threads Worker', () => {
     const [outer] = workers as [HostRealmWorker];
     hostWorker(null, threads, PLACE);
     handle.kill('SIGKILL');
+    expect(threads.size).toBe(0);
     outer.post({
       host: { ...(requests[0] as HostWorkerRequest), events: new MessageChannel().port1 },
     });
@@ -212,9 +219,9 @@ describe('a hosted worker_threads Worker', () => {
     const { port1 } = new MessageChannel();
     const init = { type: 'init', spec: {} };
     start();
-    Object.assign(init.spec, workers[0]?.spec, { pid: 2, ppid: 1, relayed: true });
+    Object.assign(init.spec, workers[0]?.spec, { pid: 2, ppid: 1 });
     hostWorker({ id: 0, init, transfer: [], events: port1 }, threads, PLACE);
-    expect(workers[1]?.spec).toMatchObject({ pid: 41, ppid: 7, relayed: false });
+    expect(workers[1]?.spec).toMatchObject({ pid: 41, ppid: 7 });
   });
 
   it("a thread's own end ends the threads it started, its creator not asked", () => {
@@ -254,5 +261,239 @@ describe('a hosted worker_threads Worker', () => {
     expect(await ended).toBe(1);
     await vi.waitFor(() => expect(threads.size).toBe(1));
     expect(workers[0]?.terminated).toBe(0);
+  });
+});
+
+describe('a hosted child process', () => {
+  let root: ProcessManager;
+  /** The program that spawns, as the host sees it and as its own realm does. */
+  let program: WorkerProcessHandle;
+  let guest: ProcessManager;
+
+  beforeEach(async () => {
+    root = new ProcessManager();
+    const register = vi.spyOn(getKernelHandlers(), 'register');
+    installProcessFederation(root);
+    const answers = new Map(register.mock.calls.map(([method, answer]) => [method, answer]));
+    register.mockRestore();
+    program = root.spawnWorker('node', spec) as WorkerProcessHandle;
+    const [realm] = workers as [HostRealmWorker];
+    let context: SyncRpcCallerContext | undefined;
+    getKernelDispatcher().register('test.whoami', (_payload, caller) => {
+      context = caller;
+      return null;
+    });
+    await ask(realm, 'test.whoami', null);
+    // What the program's ring carries, answered in the call: one thread cannot wait for itself.
+    publishKernelSyncApi({
+      call: (method: string, payload: unknown) =>
+        answers.has(method)
+          ? answers.get(method)?.(payload, context)
+          : getKernelHandlers().dispatch({ method, payload }, context),
+      callBinary: () => {},
+    } as never);
+    publishKernelProcessSpec({
+      pid: program.pid,
+      ppid: 1,
+      argv: ['rifty'],
+      env: {},
+      cwd: '/workspace',
+      stdio: {} as never,
+      hostWorker: (request) => realm.post({ host: request }),
+    });
+    guest = new ProcessManager();
+  });
+
+  afterEach(() => {
+    program.kill('SIGKILL');
+    Reflect.deleteProperty(globalThis, KERNEL_SYNC_CALL_KEY);
+    Reflect.deleteProperty(globalThis, KERNEL_SYNC_BINARY_CALL_KEY);
+  });
+
+  async function ask(realm: HostRealmWorker, method: string, payload: unknown): Promise<unknown> {
+    const ring = SabRing.attach(realm.spec.syncRing, realm.spec.payloadCapacity);
+    ring.writeRequest(encodeRequest({ method, payload }));
+    const reply = decodeReply(await ring.waitReplyAsync(5_000));
+    if (!reply.ok) throw new Error(reply.error?.message);
+    return reply.value;
+  }
+
+  function spawn(options: object = {}): { handle: WorkerProcessHandle; realm: HostRealmWorker } {
+    const handle = guest.spawnWorker('node', { ...spec, ...options }, program.pid, {
+      federated: true,
+    }) as WorkerProcessHandle;
+    return { handle, realm: workers.at(-1) as HostRealmWorker };
+  }
+
+  it("is the host's process from the constructing call on, under the pid of its ledger", () => {
+    const { handle, realm } = spawn();
+    expect(workers).toHaveLength(2);
+    expect(realm.spec).toMatchObject({ pid: handle.pid, ppid: program.pid });
+    expect(root.snapshot()).toContainEqual({
+      pid: handle.pid,
+      ppid: program.pid,
+      command: 'node',
+    });
+  });
+
+  it('SIGKILL ends it in the call, its parent not asked; the pid stays until the parent took it', async () => {
+    const { handle, realm } = spawn();
+    const closed = new Promise((resolve) => handle.once('close', (...outcome) => resolve(outcome)));
+    expect(root.signal(handle.pid, 'SIGKILL')).toBe('ok');
+    expect(realm.terminated).toBe(1);
+    expect(root.signal(handle.pid, null)).toBe('ok');
+    expect(await closed).toEqual([null, 'SIGKILL']);
+    await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
+    expect(realm.terminated).toBe(1);
+  });
+
+  it('a signal it says it catches is delivered to it; any other ends it', async () => {
+    const { handle, realm } = spawn();
+    const seen: unknown[] = [];
+    const control = realm.spec.hostControl as MessagePort;
+    control.onmessage = ({ data }) => seen.push(data);
+    await ask(realm, 'process.caught-signals', { mask: signalBit('SIGTERM') });
+    expect(handle.signal('SIGTERM')).toBe(true);
+    await vi.waitFor(() =>
+      expect(seen).toContainEqual({ kind: 'control:signal', signal: 'SIGTERM' }),
+    );
+    expect(realm.terminated).toBe(0);
+    expect(root.signal(handle.pid, 'SIGHUP')).toBe('ok');
+    expect(realm.terminated).toBe(1);
+    await vi.waitFor(() => expect(handle.signalCode).toBe('SIGHUP'));
+  });
+
+  it('its own end ends it, its parent not asked: what it held is free; the parent settles it', async () => {
+    const { handle, realm } = spawn();
+    sealWorkerOutput(realm.spec.outputState);
+    realm.spec.stdio.ipc.postMessage({ kind: 'control:self-exit', code: 3 });
+    realm.post({ host: null });
+    expect(realm.terminated).toBe(1);
+    expect(root.signal(handle.pid, null)).toBe('ok');
+    await vi.waitFor(() => expect(handle.exitCode).toBe(3));
+    await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
+  });
+
+  it("its parent's end ends it", async () => {
+    const { handle, realm } = spawn();
+    program.kill('SIGKILL');
+    expect(realm.terminated).toBe(1);
+    await vi.waitFor(() => expect(root.signal(handle.pid, null)).toBe('ESRCH'));
+  });
+
+  it('is refused, and leaves no pid, when its parent ends before the request comes', async () => {
+    const own = readKernelProcessSpec() as KernelProcessSpec;
+    publishKernelProcessSpec({
+      ...own,
+      hostWorker: (request) => {
+        program.kill('SIGKILL');
+        own.hostWorker?.(request);
+      },
+    });
+    expect(() => spawn()).toThrow();
+    expect(workers).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(root.snapshot()).toEqual([{ pid: 1, ppid: 0, command: 'rifty' }]),
+    );
+  });
+
+  it('reads what its parent wrote before it blocked, as much as the pipe takes, then its end', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const stdin = handle.stdin();
+    const read = (length: number) => ask(realm, 'kernel.stdin', { op: 'read', length, wait: true });
+    let written = 0;
+    const wrote = (): void => {
+      written += 1;
+    };
+    stdin.write(new Uint8Array(65_536).fill(1), wrote);
+    stdin.write(new Uint8Array(65_536).fill(1), wrote);
+    // What finds the pipe full waits for a read.
+    stdin.write(Uint8Array.of(2), wrote);
+    stdin.end();
+    await vi.waitFor(() => expect(written).toBe(2));
+    let got = 0;
+    for (;;) {
+      const bytes = (await read(65_536)) as Uint8Array | null;
+      if (!bytes?.length) break;
+      got += bytes.length;
+    }
+    expect(got).toBe(131_073);
+    expect(written).toBe(3);
+  });
+
+  it('a parent writing to a child that closed its fd 0 gets EPIPE', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const failed = new Promise((resolve) => handle.stdin().once('error', resolve));
+    // More than the pipe and what may be on its way there: it waits, and there is no reader now.
+    handle.stdin().write(new Uint8Array(200_000));
+    await ask(realm, 'kernel.stdin', { op: 'close' });
+    expect(await failed).toMatchObject({ code: 'EPIPE' });
+  });
+
+  it('takes from a terminal behind its fd 0 only what it reads, and leaves the rest', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const asked: (number | undefined)[] = [];
+    const release = handle.attachStdin(
+      {
+        read: async (_signal, length) => {
+          asked.push(length);
+          return Uint8Array.of(7);
+        },
+      },
+      () => {},
+    );
+    expect(await ask(realm, 'kernel.stdin', { op: 'read', length: 1, wait: true })).toEqual(
+      Uint8Array.of(7),
+    );
+    expect(asked).toHaveLength(1);
+    release();
+  });
+
+  describe('a thread of it', () => {
+    let realm: HostRealmWorker;
+    let text: string;
+    const startThread = (id: number): void => {
+      const init = { type: 'init', spec: { ...realm.spec, syncRing: createSabRing().sab } };
+      realm.post({ host: { id, init, transfer: [], events: new MessageChannel().port1 } });
+    };
+    /** The host serves the request now; what it tells the parent comes with a later task. */
+    const request = (from: HostRealmWorker, frame: Uint8Array): SabRing => {
+      const ring = SabRing.attach(from.spec.syncRing, from.spec.payloadCapacity);
+      ring.writeRequest(frame);
+      getKernelDispatcher().pumpAttached();
+      return ring;
+    };
+    const print = (): SabRing =>
+      request(
+        workers.at(-1) as HostRealmWorker,
+        encodeBinaryRequest('kernel.process-output', Uint8Array.of(1, 0x68, 0x69)),
+      );
+
+    beforeEach(() => {
+      const child = spawn();
+      realm = child.realm;
+      text = '';
+      child.handle.stdout().on('data', (chunk) => {
+        text += new TextDecoder().decode(chunk as Uint8Array);
+      });
+      startThread(1);
+      expect(workers.at(-1)?.spec.pid).toBe(child.handle.pid);
+    });
+
+    it("writes to the parent's end of its stdout, and waits for that", async () => {
+      expect(decodeReply(await print().waitReplyAsync(5_000))).toMatchObject({ ok: true });
+      expect(text).toBe('hi');
+    });
+
+    it("terminated while it waits: nothing of it comes behind its creator's next line", async () => {
+      print();
+      const reply = request(realm, encodeRequest({ method: 'hosted-worker.end', payload: 1 }));
+      expect(decodeReply(reply.waitReply(0))).toMatchObject({ ok: true });
+      expect(workers.at(-1)?.terminated).toBe(1);
+      // Another thread's line comes the same way, behind it.
+      startThread(2);
+      await print().waitReplyAsync(5_000);
+      expect(text).toBe('hi');
+    });
   });
 });

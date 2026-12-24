@@ -1,4 +1,4 @@
-/** A nested realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
+/** A guest realm's calls to the ledger above it: the RPC names and a child's lease of a pid there. */
 
 import { positivePid } from './process-control-frame.ts';
 import type { ProcessFederationLease } from './process-record.ts';
@@ -12,6 +12,7 @@ export const PROCESS_LISTENING_RPC = 'process.listening';
 export const PROCESS_PEER_DEATH_RPC = 'process.peer-death';
 export const PROCESS_SNAPSHOT_RPC = 'process.snapshot';
 export const PROCESS_SIGNAL_RPC = 'process.signal';
+export const PROCESS_CAUGHT_SIGNALS_RPC = 'process.caught-signals';
 
 export function callRequiredUpstream(method: string, payload: unknown): unknown {
   const upstream = readKernelSyncApi();

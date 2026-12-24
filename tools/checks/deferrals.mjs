@@ -35,11 +35,6 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
-    'packages/kernel/src/ipc/sync-dispatch.ts',
-    1,
-    'Resume an already claimed child RPC after a synchronous relay pass unwinds. The ring needs a reply even during guest exit, until detach.',
-  ],
-  [
     'packages/runtime-js/src/builtins/zlib.ts',
     2,
     'Release the host reference after the stream tick even on exit. No guest callback.',

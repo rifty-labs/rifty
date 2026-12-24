@@ -4,15 +4,25 @@ import type { SignalName } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type { ProcessHandle, ProcessListeningControl, ProcessRoute } from './process-handle.ts';
+import type { SignalOutcome } from './process-signals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
-import type { WorkerStdioOutputReceiver } from './worker-stdio-drain.ts';
+
+/**
+ * How long an ordered kill waits for its federated descendants' settlement
+ * proof before cutting the owner anyway. Generous next to the message
+ * round-trips the proof needs, short enough that Ctrl-C stays a kill.
+ */
+export const DESCENDANT_SETTLEMENT_DEADLINE_MS = 1_000;
 
 export interface ProcessRecord {
-  /** A Worker's output, for the threads that write to it (`thread-output-rpc.ts`). */
-  stdio?: {
-    readonly receiver: WorkerStdioOutputReceiver;
-    project(stream: 'stdout' | 'stderr', bytes: Uint8Array): void;
-  };
+  /**
+   * Bytes a thread of it wrote to its fd 1/2 (`thread-output-rpc.ts`), after what the process had
+   * written; not shown once `dropped` (shared; 1: its thread was terminated). Resolves when shown;
+   * rejects once its output has ended.
+   */
+  writeOutput?(stream: 'stdout' | 'stderr', bytes: Uint8Array, dropped: Int32Array): Promise<void>;
+  /** The signals its listeners take, a `signalBit` mask. */
+  caughtSignals?: number;
   /** A Worker's terminal size since its start, and the child it waits for, blocked on its ring. */
   terminalSize?: readonly [cols: number, rows: number];
   onResize?(cols: number, rows: number): void;
@@ -21,7 +31,7 @@ export interface ProcessRecord {
   readonly treeParentPid: number;
   readonly published: boolean;
   readonly upstreamAuthority: boolean;
-  readonly physicalRoute?: SyncRpcCallerContext;
+  physicalRoute?: SyncRpcCallerContext;
   readonly remoteOwnerPid?: number;
   readonly remoteOwnerRoute?: SyncRpcCallerContext;
   remoteListening: boolean;
@@ -36,8 +46,8 @@ export interface ProcessRecord {
   readonly parentToChild: EventEmitter;
   /** Handle for the parent side. Late-bound in {@link ProcessManager.spawn}. */
   handle: ProcessHandle | null;
-  /** A thread hosted for another realm, which has its handle (`hosted-worker.ts`). */
-  readonly route?: ProcessRoute;
+  /** A Worker hosted for another realm, which has its handle (`hosted-worker.ts`). */
+  route?: ProcessRoute;
   readonly abortController: AbortController;
   terminationRequested: boolean;
   terminate(signal: string, afterDescendants?: Promise<void>): boolean;
@@ -68,9 +78,12 @@ export function throwCollectedErrors(label: string, errors: readonly unknown[]):
 export interface WorkerProcessTable {
   admit(record: ProcessRecord): void;
   isLive(record: ProcessRecord): boolean;
-  realmEnding(): boolean;
   killRecordTree(record: ProcessRecord, signal: string): boolean;
   signalRecord(record: ProcessRecord, signal: SignalName): boolean;
+  /** kill(2), answered by the root ledger. */
+  signal(pid: number, signal: SignalName): SignalOutcome;
+  /** The process reserved for a child of `creator`; `null`: ended before it started. */
+  hostedProcess(pid: number, creator: SyncRpcCallerContext): ProcessRecord | null;
   failRecord(record: ProcessRecord, code: number): boolean;
   terminateDescendants(pid: number, signal: string): void;
   retireOwnerDescendants(record: ProcessRecord, error: Error): void;
@@ -90,7 +103,6 @@ export interface WorkerProcessLaunch {
   readonly published: boolean;
   readonly hostOwned: boolean;
   readonly federation: ProcessFederationLease | null;
-  readonly forCaller: boolean;
 }
 
 /** How a Worker process ended, as its parent settles it. */

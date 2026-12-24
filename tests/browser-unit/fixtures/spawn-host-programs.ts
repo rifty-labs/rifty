@@ -1,0 +1,143 @@
+/** `spawn` children in every shape the host must start, reach and end (spawn-host.spec.ts). */
+export const SPAWN_HOST = `const fs = require('node:fs');
+const { spawn, spawnSync } = require('node:child_process');
+const { Worker } = require('node:worker_threads');
+const [, , role, arg] = process.argv;
+const say = (text) => fs.writeSync(1, text + '\\n');
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+// Blocks this process: its event loop answers nobody meanwhile.
+const until = (what) => { for (let i = 0; i < 160; i++) { if (what()) return true; pause(50); } return false; };
+const child = (name, options, extra = '') => spawn(process.execPath, [__filename, name, extra], options);
+const reads = (timeout) => {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync('held.db', { timeout });
+  try { return db.prepare('PRAGMA integrity_check').get().integrity_check; } catch (error) { return error.message; } finally { db.close(); }
+};
+const piped = { stdio: ['pipe', 'pipe', 'inherit'] };
+const roles = {
+  idle() { say('up'); setInterval(() => {}, 1e6); },
+  // A child killed, then its parent ends at once.
+  killed() {
+    const c = child('idle', piped);
+    c.stdout.once('data', () => c.kill());
+    c.once('close', (code, signal) => say(code + ' ' + signal));
+  },
+  // A wrapper (cross-env) of a program that exits beside its threads (vite build).
+  exits() { child('threaded', { stdio: 'inherit' }).once('exit', (code) => process.exit(code)); },
+  threaded() { new Worker('setInterval(() => {}, 1e6)', { eval: true }).once('online', () => process.exit(5)); },
+  // Started, fed and answered by files while its parent never returns to its event loop.
+  blocked() {
+    fs.writeFileSync('given', 'file');
+    const c = child('worker', piped);
+    c.stdin.write('typed');
+    say(until(() => read('made')) + ' ' + read('made'));
+    c.stdout.on('data', (text) => say('then ' + text));
+    c.once('close', (code) => say('closed ' + code));
+  },
+  worker() {
+    const bytes = Buffer.alloc(5);
+    fs.readSync(0, bytes, 0, 5, null);
+    process.stdout.write('said');
+    fs.writeFileSync('made', read('given') + ' ' + bytes);
+    process.exitCode = 6;
+    process.stdin.destroy();
+  },
+  // Its child is signalled by another process while it is blocked.
+  deaf() {
+    const c = child('beats', { stdio: 'ignore' });
+    child('sender', { stdio: 'inherit' }, String(c.pid));
+    say('heard ' + until(() => read('heard')));
+    say('stopped ' + until(() => { const at = read('beat'); pause(300); return read('beat') === at; }));
+    c.once('exit', (code, signal) => say(code + ' ' + signal));
+  },
+  beats() {
+    let n = 0;
+    process.on('SIGUSR2', () => fs.writeFileSync('heard', 'yes'));
+    setInterval(() => fs.writeFileSync('beat', String(++n)), 10);
+  },
+  sender() {
+    until(() => read('beat'));
+    process.kill(Number(arg), 'SIGUSR2');
+    until(() => read('heard'));
+    process.kill(Number(arg), 'SIGTERM');
+  },
+  // Its child hears of its own child's end while it waits for another one synchronously.
+  waiting() {
+    child('ended', { stdio: 'ignore' });
+    process.exitCode = spawnSync(process.execPath, [__filename, 'asks'], { stdio: 'inherit' }).status;
+  },
+  ended() { child('nothing', { stdio: 'ignore' }).once('close', (code) => fs.writeFileSync('ended', 'code ' + code)); },
+  nothing() {},
+  asks() { say(until(() => read('ended')) + ' ' + read('ended')); },
+  // What a child held (a database lock) is free once it ended, however that was; one killed before
+  // it started never runs. Each reader asks at once, synchronously.
+  async locks() {
+    const { DatabaseSync } = require('node:sqlite');
+    const table = new DatabaseSync('held.db');
+    table.exec('CREATE TABLE t(v, pad); WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v+1 FROM n WHERE v<20) INSERT INTO t SELECT v, zeroblob(3500) FROM n');
+    table.close();
+    const ended = (c) => new Promise((resolve) => c.once('exit', resolve));
+    const rows = {
+      exited: async () => { await ended(child('holds', { stdio: 'ignore' }, 'exit')); return reads(0); },
+      drained: async () => { await ended(child('holds', { stdio: 'ignore' }, 'drain')); return reads(0); },
+      killed: async () => {
+        const c = child('holds', piped, 'stay');
+        await new Promise((resolve) => c.stdout.once('data', resolve));
+        c.kill('SIGKILL');
+        return reads(1000);
+      },
+      blocked: async () => {
+        const c = child('holds', { stdio: 'ignore' }, 'late');
+        const said = spawnSync(process.execPath, [__filename, 'reader'], { encoding: 'utf8' }).stdout.trim();
+        await ended(c);
+        return said;
+      },
+      unborn: async () => {
+        const c = child('born', { stdio: 'ignore' });
+        c.kill('SIGKILL');
+        spawnSync(process.execPath, [__filename, 'naps']);
+        await ended(c);
+        return read('born') || 'never ran';
+      },
+    };
+    for (const [name, row] of Object.entries(rows)) {
+      const seen = [];
+      for (let i = 0; i < 5; i++) seen.push(await row());
+      say(name + ' ' + seen);
+    }
+  },
+  holds() {
+    const { DatabaseSync } = require('node:sqlite');
+    globalThis.held = new DatabaseSync('held.db');
+    // More pages than the cache takes: the lock is the exclusive one.
+    held.exec('PRAGMA cache_size=2; BEGIN IMMEDIATE; UPDATE t SET pad=randomblob(3500)');
+    if (arg === 'exit') process.exit(0);
+    if (arg === 'late') { fs.writeFileSync('holding', 'yes'); setTimeout(() => process.exit(0), 300); }
+    if (arg === 'stay') { say('up'); setInterval(() => {}, 1e6); }
+  },
+  reader() { until(() => read('holding')); fs.rmSync('holding'); say(reads(3000)); },
+  born() { fs.writeFileSync('born', 'ran'); },
+  naps() { pause(500); },
+  tree() {
+    const depth = Number(arg || 1);
+    if (depth === 4) { say('leaf'); process.exit(5); }
+    child('tree', { stdio: 'inherit' }, String(depth + 1)).once('close', (code) => { say(depth + ' ' + code); process.exit(code); });
+  },
+  live() {
+    const depth = Number(arg || 1);
+    if (depth === 4) return roles.idle();
+    child('live', { stdio: 'inherit' }, String(depth + 1));
+    setInterval(() => {}, 1e6);
+  },
+  // Its synchronous child takes its terminal, two processes down.
+  inherits() { child('waits', { stdio: 'inherit' }).once('exit', (code) => process.exit(code)); },
+  waits() { process.exit(spawnSync(process.execPath, [__filename, 'terminal'], { stdio: 'inherit' }).status); },
+  terminal() {
+    process.stdout.once('resize', () => { say('size ' + process.stdout.columns); process.exit(0); });
+    process.stdin.once('data', (key) => say('read ' + String(key).trim()));
+    say('ready');
+  },
+};
+roles[role]();
+`;

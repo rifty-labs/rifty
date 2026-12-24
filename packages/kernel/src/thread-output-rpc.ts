@@ -11,11 +11,15 @@ import type {
   KernelStdioOutputWriter,
   KernelSyncApi,
 } from './shared-globals.ts';
+import type { WorkerStdioOutputReceiver } from './worker-stdio-drain.ts';
 
 const METHOD = 'kernel.process-output';
 /** Per request; the ring's slot is 1 MiB. */
 const CHUNK = 256 * 1024;
-const processes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
+const threads = new WeakMap<
+  SyncRpcCallerContext,
+  { readonly process: ProcessRecord; readonly dropped: Int32Array }
+>();
 const installed = new WeakSet<SyncRpcHandlers>();
 
 /** The thread's attachment, never a pid it names, selects the process. */
@@ -24,30 +28,40 @@ export function registerThreadOutput(
   thread: SyncRpcCallerContext,
   process: ProcessRecord,
 ): void {
-  processes.set(thread, process);
+  // Its creator may write as soon as it has terminated it, and be read in another realm.
+  const dropped = new Int32Array(new SharedArrayBuffer(4));
+  thread.detached?.addEventListener('abort', () => Atomics.store(dropped, 0, 1));
+  threads.set(thread, { process, dropped });
   if (installed.has(handlers)) return;
   installed.add(handlers);
   handlers.register(METHOD, write, { decodeBinaryRequest: (payload) => payload });
 }
 
-function write(payload: unknown, thread?: SyncRpcCallerContext): Promise<null> {
-  const stdio = thread && processes.get(thread)?.stdio;
-  if (!stdio) throw Object.assign(new Error('process output: closed caller'), { code: 'EBADF' });
+function write(payload: unknown, caller?: SyncRpcCallerContext): Promise<null> {
+  const thread = caller && threads.get(caller);
+  const writeOutput = thread?.process.writeOutput;
+  if (!writeOutput)
+    throw Object.assign(new Error('process output: closed caller'), { code: 'EBADF' });
   if (!(payload instanceof Uint8Array) || (payload[0] !== 1 && payload[0] !== 2))
     throw new TypeError('invalid process output');
   const stream = payload[0] === 1 ? 'stdout' : 'stderr';
+  const { dropped } = thread;
+  const shown = writeOutput(stream, payload.subarray(1), dropped);
   return new Promise((resolve) => {
-    // Behind what the process had already written: the thread may write because it was told to.
-    stdio.receiver
-      .committedPrefix(() => {
-        // Its thread was terminated, and its creator may have written since.
-        if (thread.detached?.aborted) return;
-        stdio.project(stream, payload.subarray(1));
-        resolve(null);
-      })
-      // The process's output has ended, its threads end with it: no reply, nothing runs after.
-      .catch(() => {});
+    // The process's output has ended, its threads end with it: no reply, nothing runs after.
+    shown.then(() => Atomics.load(dropped, 0) === 0 && resolve(null)).catch(() => {});
   });
+}
+
+/** Behind what the process had already written: the thread may write because it was told to. */
+export function outputBehind(
+  receiver: Pick<WorkerStdioOutputReceiver, 'committedPrefix'>,
+  project: (stream: 'stdout' | 'stderr', bytes: Uint8Array) => void,
+): NonNullable<ProcessRecord['writeOutput']> {
+  return (stream, bytes, dropped) =>
+    receiver.committedPrefix(() => {
+      if (Atomics.load(dropped, 0) === 0) project(stream, bytes);
+    });
 }
 
 /** The thread's side. */

@@ -48,6 +48,7 @@ import {
   getKernelPreEntryHook,
   isDedicatedWorker,
 } from './kernel-hooks.ts';
+import { PROCESS_CAUGHT_SIGNALS_RPC } from './process-federation.ts';
 import {
   KERNEL_SYNC_BINARY_CALL_KEY,
   KERNEL_SYNC_CALL_KEY,
@@ -55,7 +56,6 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
-  isExitingLeaf,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -151,15 +151,9 @@ export interface WorkerSpawnSpec {
   readonly vfsMirrors?: readonly SharedArrayBuffer[];
   readonly pid: number;
   readonly ppid: number;
-  /** This process's guest caller also owns its physical Worker (ADR-0548). */
-  readonly directGuestChild?: boolean;
-  /**
-   * `syncRing` is served by a realm not marked as a sync-request root (`markSyncRequestRoot`): a
-   * guest realm whose loop relays every request (ADR-0631). Stamped where the ring is attached.
-   */
-  readonly relayed: boolean;
-  /** Set by the host of a thread (`hosted-worker.ts`): its control frames for this realm's children. */
+  /** Set by the host of this Worker (`hosted-worker.ts`): its control frames. */
   readonly hostControl?: MessagePort;
+  readonly hostedThread?: boolean;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -250,12 +244,14 @@ function publishProcessSpec(
         host === null ? [] : [...host.transfer, host.events],
       );
     },
+    catchSignals: (mask) => {
+      readKernelSyncApi()?.call(PROCESS_CAUGHT_SIGNALS_RPC, { mask });
+    },
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
     },
     pid: spec.pid,
     ppid: spec.ppid,
-    relayed: spec.relayed,
     ...(spec.hostControl === undefined ? {} : { hostControl: spec.hostControl }),
     argv: spec.argv,
     env: spec.env,
@@ -263,9 +259,7 @@ function publishProcessSpec(
     stdio: {
       stdout: bindWorkerStdioOutput(spec.stdio.stdout, spec.outputState, 'stdout', spec.stdio.ipc),
       stderr: bindWorkerStdioOutput(spec.stdio.stderr, spec.outputState, 'stderr', spec.stdio.ipc),
-      ...(spec.hostControl === undefined
-        ? {}
-        : { processOutput: processOutput(readKernelSyncApi()!) }),
+      ...(spec.hostedThread ? { processOutput: processOutput(readKernelSyncApi()!) } : {}),
       stdin: spec.stdio.stdin,
       ...(spec.stdinMode === 'pull' ? { input: workerInputReader(readKernelSyncApi()!) } : {}),
       ipc: spec.stdio.ipc,
@@ -416,7 +410,7 @@ export function runEntryLifecycle(
  * `self.close()`. Everything else (a run-to-completion process, or a `serve`
  * entry that THREW during setup — including `process.exit` →
  * `RIFTY_PROCESS_EXIT`) posts the exit message, closes the stdio ports, and
- * ends the realm. A direct guest child with no nested Workers can leave shutdown to its parent.
+ * ends the realm.
  *
  * Pure + exported so the serve/reap decision is unit-testable without a Worker
  * realm (the full SAB `onMessage` path still needs COI). Replaces the
@@ -449,12 +443,6 @@ export function finalizeWorkerEntry(
     }
   }
   closeWorkerPorts(spec.stdio);
-  // ADR-0548: self-close can queue a termination notice just as the parent
-  // exits. Park only after the terminal cut and handoff. A former parent
-  // must keep processing its own nested Workers' notices.
-  if (firstError === undefined && spec.serve && spec.directGuestChild && isExitingLeaf()) {
-    awaitWorkerTermination();
-  }
   try {
     target.close();
   } catch (error) {

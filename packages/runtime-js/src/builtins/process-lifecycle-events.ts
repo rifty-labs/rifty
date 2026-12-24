@@ -85,8 +85,6 @@ export interface NodeProcessExitHost {
   explicitExitSent(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
   fatalToParent?(): ((error: unknown) => void) | null;
-  /** `exiting` changed: an end began, or one was called off. */
-  exitingChanged?(exiting: boolean): void;
 }
 
 /**
@@ -130,12 +128,6 @@ export class NodeProcessExit {
     return this.#exiting;
   }
 
-  #setExiting(exiting: boolean): void {
-    if (this.#exiting === exiting) return;
-    this.#exiting = exiting;
-    this.#host.exitingChanged?.(exiting);
-  }
-
   get fatalStatus(): number | null {
     return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
@@ -172,14 +164,14 @@ export class NodeProcessExit {
   exit(hasCode: boolean, code: unknown): undefined {
     if (hasCode) this.#host.writeExitCode(code);
     const wasExiting = this.#exiting;
-    this.#setExiting(true);
+    this.#exiting = true;
     if (this.#claimNodeExiting()) {
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
         // Unless the listener ended it otherwise (a nested `exit()`, a fatal it reported).
         if (this.#terminal === null && this.#fatalExitCode === null) {
-          this.#setExiting(wasExiting);
+          this.#exiting = wasExiting;
           this.#exitThrew = { error };
         }
         throw error;
@@ -189,7 +181,7 @@ export class NodeProcessExit {
     try {
       return callReallyExit(this.#host.process);
     } finally {
-      if (this.#reallyExits === ended && this.#fatalExitCode === null) this.#setExiting(wasExiting);
+      if (this.#reallyExits === ended && this.#fatalExitCode === null) this.#exiting = wasExiting;
     }
   }
   reallyExit(code: number): never {
@@ -200,7 +192,7 @@ export class NodeProcessExit {
   beginNatural(): void {
     this.#nodeExiting = true;
     if (this.#exiting) return;
-    this.#setExiting(true);
+    this.#exiting = true;
     completeSubmittedIo(this.#host.process);
     if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
@@ -224,7 +216,7 @@ export class NodeProcessExit {
       stands: null,
       deferredExit: null,
     };
-    this.#setExiting(true);
+    this.#exiting = true;
     let claimed = false;
     try {
       claimed = this.#claimNodeExiting();
@@ -266,7 +258,7 @@ export class NodeProcessExit {
   }
 
   completeFatal(cause: unknown): never {
-    this.#setExiting(true);
+    this.#exiting = true;
     const code = this.fatalStatus ?? 1;
     return this.#terminate(toUint8ExitCode(code), { cause }, true, false);
   }
@@ -302,13 +294,13 @@ export class NodeProcessExit {
       this.#host.requestExit(signal, true);
       return;
     }
-    this.#setExiting(fatal.exiting);
+    this.#exiting = fatal.exiting;
   }
 
   takeExitSignal(value: unknown): void {
     const threw = this.#exitThrew;
     this.#exitThrew = null;
-    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#setExiting(true);
+    if (threw !== null && primordials.ObjectIs(threw.error, value)) this.#exiting = true;
   }
 
   afterReport(report: () => void): number {
@@ -327,14 +319,14 @@ export class NodeProcessExit {
     const toParent = this.#host.fatalToParent?.() ?? null;
     if (toParent === null) this.#host.writeStderr(this.#report(error));
     else toParent(error);
-    this.#setExiting(true);
+    this.#exiting = true;
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });
   }
 
   /** A fresh in-process invocation on a reused process (no-COI, test harness). */
   reset(): void {
     this.#host.writeExitCode(undefined);
-    this.#setExiting(false);
+    this.#exiting = false;
     this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
