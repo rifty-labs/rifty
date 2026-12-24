@@ -23,6 +23,9 @@ setting a section of its own, so both read it. isomorphic-git still reads by its
 - `remote.*`, `branch.*` and `http.corsProxy` in fetch and pull;
 - the author in `stash()` of the package: a `\` in `user.name` is doubled (the shell passes it).
 
+`.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read for the upstream in
+`status`, `branch -vv` and `branch -d` alone: `fetch`, `pull`, `push`, `git config` and the settings above pass over it.
+
 It also writes by itself in `clone` and `remote add` (a `"` in a name or url makes the config
 unreadable). An upstream is written by git's grammar, but refused for a branch with a `"` in its name,
 and for `main.merge` beside `main`: isomorphic-git would not read it back. The author of a commit, merge, cherry-pick and tag is passed.

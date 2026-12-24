@@ -535,17 +535,20 @@ it.each<[string, (r: Repo) => void]>([
   expect([rifty.code, at(rifty.refs)]).toEqual([0, at(before.refs)]);
 });
 
-it('an upstream in .git/config.worktree: refused, nothing changes', async () => {
+it.each(['true', 'false'])('.git/config.worktree, extensions.worktreeConfig %s', async (value) => {
   const setup = (r: Repo) => {
     apart(r);
-    r.git('config', 'extensions.worktreeConfig', 'true');
+    r.git('config', 'extensions.worktreeConfig', 'true').git(
+      'config',
+      '--unset',
+      'branch.topic.merge',
+    );
     r.git('config', '--worktree', 'branch.topic.merge', 'refs/heads/old');
+    r.git('config', 'extensions.worktreeConfig', value);
   };
-  const { git: before } = await both(setup, 'rev-parse HEAD');
-  for (const line of ['branch -vv', 'branch -d topic']) {
-    const { rifty } = await both(setup, line);
-    expect(rifty.err).toContain('config.worktree');
-    expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+  for (const line of ['branch -vv', 'branch -d topic', 'branch -D topic']) {
+    const { git, rifty } = await both(setup, line);
+    expect(rifty, line).toEqual(git);
   }
 });
 

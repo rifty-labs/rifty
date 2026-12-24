@@ -22,6 +22,7 @@ import {
   clearDirectory,
   clearRefDirectory,
   follow,
+  isOn,
   mapRef,
   orAbsent,
   refspecOf,
@@ -367,12 +368,25 @@ function assertRead(config: string): void {
   }
 }
 
+/** `.git/config`, and after it `config.worktree` where `extensions.worktreeConfig` is on. */
+async function linksOf(repo: Repo): Promise<ReturnType<typeof linkEntries>> {
+  const entries = linkEntries(await configText(repo));
+  const asked = entries.filter(
+    (entry) => sectionOf(entry) === 'extensions' && entry.name === 'worktreeconfig',
+  );
+  const on = asked.at(-1);
+  if (!on || !isOn('extensions.worktreeConfig', on.value ?? 'true')) return entries;
+  const path = joinPath(await gitdirOf(repo.fs, repo.dir), 'config.worktree');
+  const more = await repo.fs.promises.readFile(path, 'utf8').catch(absentOnProbe);
+  return [...entries, ...linkEntries(String(more || ''))];
+}
+
 /**
  * The ref a branch follows, by its config and what the remote fetches. `included`: a config that
- * takes in another file, which rifty does not read, is refused. `config.worktree` it does not read either.
+ * takes in another file, which rifty does not read, is refused.
  */
 async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
-  const entries = linkEntries(await configText(repo)).map((entry) => ({
+  const entries = (await linksOf(repo)).map((entry) => ({
     ...entry,
     section: sectionOf(entry),
     value: entry.value ?? '',
@@ -380,10 +394,6 @@ async function upstreamOf(repo: Repo, name: string, included = true): Promise<st
   if (included && entries.some(({ section }) => /^include(if)?($|\.)/.test(section))) {
     throw new NotImplementedError('git.config', '[include] in .git/config');
   }
-  const beside = `${await gitdirOf(repo.fs, repo.dir)}/config.worktree`;
-  const more = (await repo.fs.promises.readFile(beside, 'utf8').catch(absentOnProbe)) || '';
-  const links = included ? /^\s*\[\s*(branch|remote|include)/im : /^\s*\[\s*(branch|remote)/im;
-  if (links.test(String(more))) throw new NotImplementedError('git.config', '.git/config.worktree');
   const own = (key: string) =>
     entries.filter((entry) => entry.section === `branch.${name}` && entry.name === key);
   const remote = own('remote').at(-1)?.value;

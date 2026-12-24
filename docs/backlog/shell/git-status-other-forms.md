@@ -27,7 +27,6 @@ code: [packages/shell/src/commands/_git-status.ts]
   nothing of it (`git branch -vv` refuses).
 - An upstream git itself does not write, a short `branch.x.merge` (`dev`): rifty says gone. A local upstream
   `up` beside `refs/remotes/up/HEAD`: git `up`, rifty `heads/up` (`git branch -vv` is right there).
-- An upstream in `.git/config.worktree` is refused by name; an `[include]` there is passed over, as in `.git/config`.
 - `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.
 - `status a/`, `a` a file: git nothing, rifty ` M a`. `status u/ u/x`: git `u/`, rifty `u/x`.
 - A repository git has just staged (`git add sub`): git `A  sub`, rifty nothing.

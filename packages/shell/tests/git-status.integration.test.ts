@@ -128,10 +128,23 @@ const STATES: Record<string, (r: Repo) => unknown> = {
   ),
   'an upstream, and a config that includes a file': (r) =>
     follow(r, 'HEAD~1').git('config', 'include.path', 'none'),
-  'an upstream, and a config.worktree of something else': (r) =>
+  ...Object.fromEntries(
+    // Of `remote` git takes the last, of `merge` the first.
+    ['on', 'off', '', undefined].flatMap((value) =>
+      ['remote = .', 'merge = refs/heads/x'].map((line) => [
+        `extensions.worktreeConfig ${value}, ${line} in config.worktree`,
+        (r: Repo) => {
+          follow(r, 'HEAD~1').write('.git/config.worktree', `[branch "main"]\n\t${line}\n`);
+          if (value !== undefined) r.git('config', 'extensions.worktreeConfig', value);
+        },
+      ]),
+    ),
+  ),
+  'an upstream in config.worktree alone': (r) =>
     follow(r, 'HEAD~1')
       .git('config', 'extensions.worktreeConfig', 'true')
-      .git('config', '--worktree', 'include.path', 'none'),
+      .git('config', '--unset', 'branch.main.merge')
+      .git('config', '--worktree', 'branch.main.merge', 'refs/heads/main'),
   'following a tag with a message': (r) =>
     follow(r, 'HEAD~1')
       .git('tag', '-m', 'x', 'v1', 'HEAD~1')
@@ -246,6 +259,11 @@ it.each([
     (text: string) => text.replace(/fetch = .*/, 'fetch'),
     'remote.origin.fetch',
   ],
+  [
+    'an extensions.worktreeConfig that is no yes or no',
+    (text: string) => `${text}[extensions]\n\tworktreeConfig = wat\n`,
+    'extensions.worktreeconfig',
+  ],
 ])('git status: a config git refuses too, %s', async (_name, edit, named) => {
   const { git, rifty } = await answers(
     (r) => {
@@ -284,19 +302,6 @@ it('git status: an upstream by a short name is gone, and is named', async () => 
     ['-sb'],
   );
   expect(rifty['status -sb']).toEqual({ code: 0, out: '## main...dev [gone]\n', err: '' });
-});
-
-it.each(['remote', 'merge'])('git status: branch.main.%s in config.worktree', async (key) => {
-  const { git, rifty } = await answers(
-    (r) =>
-      follow(r, 'HEAD~1')
-        .git('config', 'extensions.worktreeConfig', 'true')
-        .git('config', '--worktree', `branch.main.${key}`, key === 'merge' ? 'refs/heads/x' : '.'),
-    ['', '-sb'],
-  );
-  expect([git.status, git['status -sb']]).toMatchObject([{ code: 0 }, { code: 0 }]);
-  const refused = { code: 128, out: '', err: expect.stringContaining('config.worktree') };
-  expect([rifty.status, rifty['status -sb']]).toMatchObject([refused, refused]);
 });
 
 it.each(['d', 'u', 'u/v'])('git status in %s', async (cwd) => {
