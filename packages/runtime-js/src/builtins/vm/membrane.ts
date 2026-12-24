@@ -998,11 +998,10 @@ export class Membrane {
   #wrapObject(handle: QuickJSHandle, id: number): unknown {
     const ctx = this.#ctx;
     const target: Record<PropertyKey, unknown> = {};
-    // `guest` is the tracked dup the traps read; assigned after the Proxy exists
-    // (traps only fire post-construction, so the late binding is safe). Must be
-    // `let` — declared before the Proxy, captured by the traps, assigned below.
-    // biome-ignore lint/style/useConst: late-bound across the trap closure — see above.
+    // biome-ignore lint/style/useConst: the tracked dup the traps read, assigned once the Proxy exists.
     let guest!: QuickJSHandle;
+    // What the host set as this object's prototype: the guest has a copy (enumerable, of that moment).
+    let hostProto: object | null = null;
 
     const ownStringKeys = () => this.#ownKeys(guest, 'names', ctx.getString);
     // Own SYMBOL keys marshalled OUT to host symbols (for `ownKeys` /
@@ -1039,11 +1038,13 @@ export class Membrane {
 
     const wrapper: object = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
-      get(_t, key) {
+      get(_t, key, receiver) {
+        if (hostProto !== null && !hasOwn(key)) return Reflect.get(hostProto, key, receiver);
         if (typeof key === 'symbol' && !hasSymbolKey(key)) return undefined;
         return readProp(key);
       },
-      has: (_t, key) => this.#reflectHas(guest, key),
+      has: (_t, key) =>
+        this.#reflectHas(guest, key) || (hostProto !== null && Reflect.has(hostProto, key)),
       ownKeys() {
         return [...ownStringKeys(), ...ownSymbolKeys()];
       },
@@ -1067,19 +1068,18 @@ export class Membrane {
       setPrototypeOf: (_t, proto) =>
         Scope.withScope((s) => {
           const protoH = s.manage(this.marshalHostToGuest(proto));
-          return ctx.dump(s.manage(this.#callReflect('setProto', guest, protoH))) === true;
+          const set = ctx.dump(s.manage(this.#callReflect('setProto', guest, protoH))) === true;
+          if (set) hostProto = proto;
+          return set;
         }),
-      // An object that only inherits from this one gets the property itself.
-      set: (_t, key, value, receiver) =>
-        receiver === wrapper
-          ? this.#reflectSet(guest, key, value)
-          : setOnHeir(
-              this.#wrappedGuestProto(guest),
-              hasOwn(key) ? this.#reflectDescriptor(guest, key) : undefined,
-              key,
-              value,
-              receiver,
-            ),
+      // An object that only inherits from this one gets the property itself; a context's setter runs
+      // on the context's object (compat: what it writes to a host `this` is lost).
+      set: (_t, key, value, receiver) => {
+        const heir = receiver !== wrapper;
+        const own = heir && hasOwn(key) ? this.#reflectDescriptor(guest, key) : undefined;
+        if (!heir || own?.set) return this.#reflectSet(guest, key, value);
+        return setOnHeir(this.#wrappedGuestProto(guest), own, key, value, receiver);
+      },
       deleteProperty: (_t, key) => this.#reflectDelete(guest, key),
       defineProperty: (_t, key, desc) => {
         const ok = this.#reflectDefine(guest, key, desc);

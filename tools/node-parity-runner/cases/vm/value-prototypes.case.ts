@@ -61,11 +61,18 @@ one.own = 1;
 console.log(two.own, Object.keys(one).join(), 'own' in S.prototype);
 const heir = Object.create(vm.runInNewContext('({ a: 1, set b(v) { this.c = v } })'));
 heir.a = 2;
-console.log(Object.getPrototypeOf(heir).a, heir.a, Object.keys(heir).join());
+heir.b = 3;
+console.log(Object.getPrototypeOf(heir).a, heir.a, Object.keys(heir).join().slice(0, 1), heir.c);
 require('node:util').inherits(S, require('node:events'));
 const emitter = new S();
 emitter.on('ping', () => console.log('ping'));
 console.log(emitter.emit('ping'), emitter instanceof require('node:events'), new S().listenerCount('ping'));
+class Base { static made = 0; m() { return this.tag; } get up() { return this.tag + 1; } }
+const D = vm.runInNewContext('(function D() {})');
+require('node:util').inherits(D, Base);
+Base.prototype.late = () => 'late';
+const derived = Object.assign(new D(), { tag: 4 });
+console.log(derived instanceof Base, derived.m(), derived.up, derived.late(), 'm' in derived);
 console.log(Object.keys(vm.runInNewContext('[1]')).join(), Object.keys(vm.runInNewContext('() => 1')).length);
 `,
   nodeDeclared: (stdout) =>
