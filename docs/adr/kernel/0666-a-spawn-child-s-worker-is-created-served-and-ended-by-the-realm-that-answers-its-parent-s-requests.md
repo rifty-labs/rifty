@@ -30,7 +30,7 @@ kill, 38 of 45 after `process.exit()`.
    still reports (a wrapper's, with its child) does not count.
 3. fd 0: the pipe is the host's, filled by the parent's frames. A write completes in its call while the
    parent has room: 128 KiB sent and not yet in the pipe, and 64 KiB in it. As in Node, the end goes in
-   a later turn of the parent's loop, and at once on `destroy()`. A terminal behind it is read
+   a later turn of the parent's loop, and at once on `destroy()` and for `'ignore'`. A terminal behind it is read
    on the child's demand only.
 4. A process says its own end to the host (an uncaught error of its Worker says it too), which ends its
    Worker and those it had started, children and threads, then: what it held (a SQLite lock) is free though its parent is blocked. A thread's child

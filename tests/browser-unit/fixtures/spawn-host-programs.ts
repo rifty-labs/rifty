@@ -32,6 +32,8 @@ const roles = {
     const c = child('worker', piped);
     c.stdin.write('typed');
     say(until(() => read('made')) + ' ' + read('made'));
+    child('drains', { stdio: 'ignore' });
+    say('drained ' + until(() => read('drained')));
     c.stdout.on('data', (text) => say('then ' + text));
     c.once('close', (code) => say('closed ' + code));
   },
@@ -43,6 +45,7 @@ const roles = {
     process.exitCode = 6;
     process.stdin.destroy();
   },
+  drains() { fs.writeFileSync('drained', 'all ' + fs.readFileSync(0).length); },
   // Its child is signalled by another process while it is blocked.
   deaf() {
     const c = child('beats', { stdio: 'ignore' });
