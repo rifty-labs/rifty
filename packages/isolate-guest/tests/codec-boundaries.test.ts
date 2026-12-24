@@ -1,0 +1,143 @@
+/** Seeded boundary parity: the guest codecs run as shipped; Node supplies the oracle. */
+import { Buffer } from 'node:buffer';
+import { describe, expect, it } from 'vitest';
+import { TextDecoder as GuestDecoder } from '../src/guest/node-encoding.ts';
+import { decodeUtf8 } from '../src/guest/text-codec.ts';
+import { readUtf16 } from '../src/template-layer-encode.ts';
+
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state;
+  };
+}
+
+function outcome(run: () => string): string | { name: string; message: string; code: unknown } {
+  try {
+    return run();
+  } catch (error) {
+    const e = error as Error & { code?: unknown };
+    return { name: e.name, message: e.message, code: e.code };
+  }
+}
+
+const FLUSH = 0x8000;
+const encoder = new TextEncoder();
+const pieces = [
+  [0xc3, 0xa9],
+  [0xe2, 0x82, 0xac],
+  [0xf0, 0x9f, 0x98, 0x80],
+  [0xf4, 0x8f, 0xbf, 0xbf],
+  [0xed, 0xa0, 0x80],
+  [0xed, 0xbf, 0xbf],
+  [0xe0, 0x80, 0x80],
+  [0xf0, 0x80, 0x80, 0x80],
+  [0xf4, 0x90, 0x80, 0x80],
+  [0x80, 0xff],
+  [0xe2, 0x82],
+  [0xf0, 0x9f, 0x98],
+];
+
+function input(bytes: Uint8Array, offset: number, shared: boolean): Uint8Array {
+  const buffer = shared
+    ? new SharedArrayBuffer(bytes.length + offset + 3)
+    : new ArrayBuffer(bytes.length + offset + 3);
+  const backing = new Uint8Array(buffer).fill(0xff);
+  backing.set(bytes, offset);
+  return backing.subarray(offset, offset + bytes.length);
+}
+
+describe('seeded UTF-8 flush boundaries vs Node', () => {
+  it('direct codec, TextDecoder and streaming agree for all fatal/BOM options (seed 0x1439)', () => {
+    const rand = random(0x1439);
+    let row = 0;
+    for (const boundary of [FLUSH, 2 * FLUSH, 3 * FLUSH])
+      for (const delta of [-2, -1, 0, 1, 2])
+        for (const run of [0, 1, 62, 63, 64, 65]) {
+          // Non-ASCII fills the units scratch; the following ASCII run straddles its end.
+          const prefix = encoder.encode('é'.repeat(boundary + delta));
+          const piece = pieces[rand() % pieces.length] as number[];
+          const tail = (row & 2) === 0 ? encoder.encode('abc😀é') : new Uint8Array();
+          for (const bom of [false, true]) {
+            const bytes = new Uint8Array(
+              (bom ? 3 : 0) + prefix.length + run + piece.length + tail.length,
+            );
+            let at = 0;
+            if (bom) {
+              bytes.set([0xef, 0xbb, 0xbf]);
+              at = 3;
+            }
+            bytes.set(prefix, at);
+            at += prefix.length;
+            bytes.fill(0x61, at, at + run);
+            at += run;
+            bytes.set(piece, at);
+            bytes.set(tail, at + piece.length);
+            const view = input(bytes, 1 + (row % 2), (row & 2) !== 0);
+            for (const fatal of [false, true])
+              for (const ignoreBOM of [false, true]) {
+                const options = { fatal, ignoreBOM };
+                const label = `row=${row} boundary=${boundary} delta=${delta} run=${run} bom=${bom} fatal=${fatal} ignoreBOM=${ignoreBOM}`;
+                const want = outcome(() => new TextDecoder('utf8', options).decode(view));
+                expect(
+                  outcome(() => decodeUtf8(view, fatal, ignoreBOM)),
+                  label,
+                ).toEqual(want);
+                expect(
+                  outcome(() => new GuestDecoder('utf8', options).decode(view)),
+                  label,
+                ).toEqual(want);
+                const streamed = (decoder: TextDecoder | GuestDecoder) => {
+                  // Split a leading BOM, then the final multi-byte/invalid sequence.
+                  let out = '';
+                  let start = 0;
+                  for (const end of [1, 2, at + 1, at + 2, view.length]) {
+                    out += decoder.decode(view.subarray(start, end), { stream: true });
+                    start = end;
+                  }
+                  return out + decoder.decode();
+                };
+                expect(
+                  outcome(() => streamed(new GuestDecoder('utf8', options))),
+                  label,
+                ).toEqual(outcome(() => streamed(new TextDecoder('utf8', options))));
+              }
+            row++;
+          }
+        }
+  });
+});
+
+describe('seeded UTF-16 scratch reuse vs Node', () => {
+  it('refuses both ends outside a DataView even when its backing buffer has those bytes', () => {
+    const bytes = new Uint8Array(24).fill(0x41);
+    const view = new DataView(bytes.buffer, 5, 10);
+    expect(readUtf16(view, 1, 4)).toBe('\u4141'.repeat(4));
+    expect(() => readUtf16(view, -2, 2)).toThrow(RangeError);
+    expect(() => readUtf16(view, 8, 2)).toThrow(RangeError);
+  });
+
+  it('grows and shrinks, keeps old strings and reads odd/even view offsets (seed 0x1626)', () => {
+    const rand = random(0x1626);
+    const edges = [
+      0, 1, 1022, 1023, 1024, 1025, 1026, 4094, 4095, 4096, 4097, 4098, 8191, 8192, 8193,
+    ];
+    const lengths = [...edges, ...edges.toReversed(), 65_537, 1, 0];
+    for (let i = 0; i < 96; i++) lengths.push(edges[rand() % edges.length] as number);
+    const answers: { got: string; want: string }[] = [];
+    for (const [row, units] of lengths.entries()) {
+      const offset = 1 + (row % 2);
+      const bytes = Buffer.alloc(2 * units);
+      for (let i = 0; i < units; i++) bytes.writeUInt16LE(rand() >>> 16, 2 * i);
+      const viewBytes = input(bytes, offset + 1, (row & 2) !== 0);
+      const view = new DataView(viewBytes.buffer, offset, 1 + 2 * units);
+      const want = bytes.toString('utf16le');
+      const got = readUtf16(view, 1, units);
+      expect(got, `row=${row} units=${units}`).toBe(want);
+      answers.push({ got, want });
+      new Uint8Array(viewBytes.buffer).fill(0x58);
+    }
+    for (const { got, want } of answers) expect(got).toBe(want);
+  });
+});
