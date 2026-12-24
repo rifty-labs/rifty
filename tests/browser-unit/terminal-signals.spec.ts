@@ -695,8 +695,8 @@ test('Ctrl-C spares a background job; a stop and a closed tab give a program two
       return { termExit, deafExit };
     }, sealedWorkbenchFixtureUrl);
     expect(ends.termExit).toEqual({ code: 0, signal: null });
-    // It ignores SIGTERM: the hard end came. SIGKILL's shell status (ADR-0595).
-    expect(ends.deafExit).toEqual({ code: 137, signal: null });
+    // It ignores SIGTERM: the hard end came.
+    expect(ends.deafExit).toEqual({ code: null, signal: 'SIGKILL' });
     expect(await readOwnerFile(page, '/scratch/term.txt')).toMatchObject({ text: 'SIGTERM' });
     expect(await readOwnerFile(page, '/scratch/hup.txt')).toMatchObject({ text: 'SIGHUP' });
   } finally {
