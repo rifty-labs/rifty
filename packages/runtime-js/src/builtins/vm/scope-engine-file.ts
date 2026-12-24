@@ -13,7 +13,7 @@ import {
 } from '../../internal/error-stack-hook.ts';
 import { HostFunction } from '../../internal/host-function.ts';
 import { nodeError } from '../../internal/node-validators.ts';
-import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { sourceColumn } from './callsite-projection.ts';
@@ -33,6 +33,7 @@ const host = {
   setSourceColumn,
   nodeError,
   runtimeProxy,
+  installedProxyIdentity,
   rewriteScript,
   maskContextText,
   maskSource,

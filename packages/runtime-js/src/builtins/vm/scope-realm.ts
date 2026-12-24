@@ -4,6 +4,7 @@
  * the engine makes its instances (`[]`, errors, promises, `Map.groupBy`) for the realm alone.
  */
 
+import { installedProxyIdentity } from '../../internal/proxy-identity.ts';
 import { maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';
 import type { ContextCodeGeneration } from './types.ts';
@@ -101,6 +102,8 @@ export function defineBuiltins(
     ['globalThis', global],
     ['Date', contextDate()],
     ['console', contextConsole()],
+    // Installed after the snapshot; `util.types.isProxy` knows the Proxies it makes.
+    ['Proxy', installedProxyIdentity()?.Proxy ?? realmGlobals.Proxy?.value],
     ['WebAssembly', contextWebAssembly(codeGeneration)],
   ]);
   for (const name in namespaces)

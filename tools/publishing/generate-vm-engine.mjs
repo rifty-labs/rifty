@@ -17,7 +17,7 @@ const HOST = {
   '../../internal/error-stack-hook.ts': ['addMessageRewrite', 'restoreMessage', 'setSourceColumn'],
   '../../internal/host-function.ts': ['HostFunction'],
   '../../internal/node-validators.ts': ['nodeError'],
-  '../../internal/proxy-identity.ts': ['runtimeProxy'],
+  '../../internal/proxy-identity.ts': ['runtimeProxy', 'installedProxyIdentity'],
   '../../module-loader/script-rewrite.ts': ['rewriteScript'],
   '../host-async-hold.ts': ['maskContextText', 'maskSource', 'unmaskSource', 'wrapFunction'],
   './callsite-projection.ts': ['sourceColumn'],
