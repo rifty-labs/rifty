@@ -82,10 +82,27 @@ row('unread-input', () => cp.spawnSync('true', { input: 'x'.repeat(1e6) }));
 const big = cp.spawnSync('node', ['-e', 'process.stdin.pipe(process.stdout)'], { input: Buffer.alloc(3e6, 'abc'), maxBuffer: Infinity });
 console.log('big', big.status, big.stdout.length, big.stdout.equals(Buffer.alloc(3e6, 'abc')));
 
+// Many small writes, one write past \`maxBuffer\`: it ends at the read that passed it.
+row('small-writes', () => { const r = cp.spawnSync('node', ['small.cjs'], { maxBuffer: Infinity }); return [r.status, r.stdout.length, r.stderr.length]; });
+row('max-buffer-cut', () => { const r = cp.spawnSync('node', ['-e', 'process.stdout.write("x".repeat(1500000));' + wait], { maxBuffer: 10 }); return [r.error.code, r.stdout.length]; });
+// A call too large to start keeps its input to itself.
+try { cp.spawnSync('cat', ['z'.repeat(3e6)], { input: 'old' }); } catch {}
+row('input-after-refused', () => cp.spawnSync('cat', { input: 'new' }));
+row('no-input-after-refused', () => cp.execSync('cat'));
+
+// Values a program passes as they are.
+row('args-numbers', () => cp.spawnSync('echo', [123, true]));
+row('args-numbers-node', () => cp.execFileSync('node', ['argv.cjs', 5], { encoding: 'utf8' }));
+row('args-numbers-missing', () => cp.spawnSync('nope_x', [5]).error.spawnargs);
+const sub = process.cwd() + '/sub';
+row('cwd-url', () => cp.execSync('cat here.txt', { cwd: require('node:url').pathToFileURL(sub) }));
+row('cwd-buffer', () => cp.execSync('cat here.txt', { cwd: Buffer.from(sub) }));
+row('cwd-empty', () => cp.spawnSync('echo', ['a'], { cwd: '' }));
+
 // Refused arguments.
 for (const [name, options] of Object.entries({
   timeout: { timeout: -1 }, maxBuffer: { maxBuffer: -1 }, killSignal: { killSignal: 'bad' },
-  input: { input: {} }, ipc: { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }, encoding: { encoding: 'bad' },
+  input: { input: {} }, ipc: { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }, encoding: { encoding: 'bad' }, cwd: { cwd: 5 },
 })) row('bad-' + name, () => cp.spawnSync('echo', ['a'], options));
 row('bad-command', () => cp.execSync(1));
 row('bad-file', () => cp.spawnSync(1));
@@ -98,9 +115,12 @@ row('nul-file', () => cp.spawnSync('a\\0b'));
         'sub/here.txt': 'in sub\n',
         'err.cjs': "process.stderr.write('err\\n')",
         'outer.cjs': OUTER,
+        'argv.cjs': 'console.log(process.argv.slice(2))',
+        'small.cjs':
+          "for (let i = 0; i < 1e5; i++) { process.stdout.write('a'); process.stderr.write('b'); }",
       },
     },
     stderr: true,
-    expectedPhysicalWorkers: 20,
+    expectedPhysicalWorkers: 23,
   },
 );

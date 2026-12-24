@@ -87,6 +87,9 @@ it('rev-parse answers as git does', async () => {
     '--abbrev-ref main light refs/heads/main HEAD~1',
     '--short --abbrev-ref HEAD',
     '--verify main light',
+    '-q --verify main light',
+    '@ @~1 @^',
+    '--abbrev-ref @',
     '--verify --quiet refs/heads/nope',
     '--verify nope',
     '--verify',
@@ -107,6 +110,9 @@ it('rev-parse answers as git does', async () => {
     ['--bogus', 'git.rev-parse.bogus'],
     ['a.txt', 'git.rev-parse.path'],
     ["'HEAD^{tree}'", 'git.revspec.peel'],
+    ['HEAD:a.txt', 'git.rev-parse.revision'],
+    ['main...light', 'git.rev-parse.revision'],
+    ['^HEAD', 'git.rev-parse.revision'],
   ])
     expect((await both(`git rev-parse ${args}`)).ours, args).toEqual([
       128,

@@ -44,6 +44,7 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
+import { validatedPath } from './fs-arguments.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { inheritedStdin } from './process-stdin-inherit.ts';
@@ -51,7 +52,7 @@ import { inheritedStdin } from './process-stdin-inherit.ts';
 const MAX_BUFFER = 1024 * 1024;
 
 export interface SpawnSyncOptions {
-  readonly cwd?: string;
+  readonly cwd?: string | URL | Uint8Array;
   readonly env?: Record<string, string>;
   readonly shell?: boolean | string;
   readonly stdio?: unknown;
@@ -186,6 +187,7 @@ function runSync(
     if (options[name] != null) throw new NotImplementedError(`child_process.${feature}.${name}`);
   }
   const { timeout, encoding } = options;
+  const named = options.cwd == null ? undefined : validatedPath(options.cwd, 'options.cwd');
   const maxBuffer = 'maxBuffer' in options ? options.maxBuffer : MAX_BUFFER;
   validateLimits(timeout, maxBuffer);
   const killSignal = killSignalName(options.killSignal);
@@ -194,16 +196,19 @@ function runSync(
 
   const failed = (error: FailureCode): SpawnSyncResult =>
     resultOf(file, args, { pid: 0, status: null, signal: null, error }, null);
-  const cwd = buildChildExecutionPlan(activeGuestCwd(), options.cwd).cwd;
+  if (named === '') return failed('ENOENT');
+  const cwd = buildChildExecutionPlan(activeGuestCwd(), named).cwd;
   // Only a `cwd` it names is checked, as `spawn`'s.
-  const unreachable = options.cwd == null ? null : cwdStartFailure(cwd);
+  const unreachable = named === undefined ? null : cwdStartFailure(cwd);
   if (unreachable !== null) return failed(unreachable);
   const env = snapshotChildEnvironment(options.env, activeChildProcessContext().env);
+  // A number is its text in the child's argv; `spawnargs` keeps what was given.
+  const argv = args.map(String);
 
   // Without the kernel Worker URL this child's sync API runs over the Service Worker.
   const api = isSabIpcSupported() && getKernelWorkerUrl() !== null ? readKernelSyncApi() : null;
   if (api === null) {
-    const found = lookupChildCommand(file, args, { cwd, env });
+    const found = lookupChildCommand(file, argv, { cwd, env });
     if (found.kind === 'error') return failed(found.code);
     throw new NotImplementedError(
       `child_process.${feature}`,
@@ -216,16 +221,20 @@ function runSync(
   const mode = (fd: 1 | 2): SyncChildOutput =>
     plan.expose[fd] ? 'pipe' : targets[fd] ? 'live' : 'ignore';
   const terminal = childTerminalOf(plan)?.bootstrap;
+  let inputParts = 0;
   if (plan.expose[0] && input !== null) {
-    for (let at = 0; at < input.length; at += FS_RPC_CHUNK)
+    for (let at = 0; at < input.length; at += FS_RPC_CHUNK) {
       api.callBinary(SYNC_CHILD, input.subarray(at, at + FS_RPC_CHUNK));
+      inputParts += 1;
+    }
   }
   let request: SyncChildRequest | null = {
     file,
-    args,
+    args: argv,
     cwd,
     env,
     stdin: plan.expose[0] ? 'input' : plan.stdin ? 'inherit' : 'ignore',
+    inputParts,
     output: [mode(1), mode(2)],
     // No owner applies the mode of a terminal this process blocks on.
     ...(terminal === undefined

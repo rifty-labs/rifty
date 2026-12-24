@@ -28,6 +28,9 @@ async function known(lookup: Promise<string>): Promise<string | undefined> {
   }
 }
 
+/** Forms git resolves and rifty does not: ranges, negation, an object by path or message. */
+const UNRESOLVED = /^\^|\.\.|:/;
+
 /** The branch or tag `name` stands for, `''` for a revision that is not a ref's name. */
 async function shortRef(g: Git, name: string): Promise<string> {
   if (name === 'HEAD') return (await g.currentBranch()) ?? 'HEAD';
@@ -77,7 +80,9 @@ async function revParse(
   let abbrevRef = false;
   let length = 40;
   let single: string | undefined;
-  const show = async (name: string): Promise<boolean> => {
+  const show = async (arg: string): Promise<boolean> => {
+    if (UNRESOLVED.test(arg)) throw new NotImplementedError('git.rev-parse.revision');
+    const name = arg.replace(/^@(?=$|[~^])/, 'HEAD');
     // A tag's own object, not the commit it names; `HEAD~1` and a short id are no refs.
     const oid = (await known(g.resolveRef(name))) ?? (await known(g.resolveRevision(name)));
     if (oid === undefined) return false;
@@ -99,6 +104,7 @@ async function revParse(
       throw new NotImplementedError(`git.rev-parse.${arg.replace(/^-+/, '') || 'separator'}`);
     } else if (verify) {
       if (single !== undefined) {
+        if (quiet) return 1;
         ctx.stderr.write(NEEDS_ONE);
         return 128;
       }

@@ -65,6 +65,10 @@ const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
 /** What Node 24 on Linux writes to an fd 0 (a socket) nobody reads; more left unread is EPIPE. */
 const STDIN_CAPACITY = 146_176;
+/** libuv's read of a pipe: output past `maxBuffer` ends with the read that passed it. */
+const PIPE_READ = 64 * 1024;
+/** Room for one chunk's `[fd,length],` in a frame's head. */
+const CHUNK_HEAD = 16;
 
 interface RunningChild {
   readonly handle: ProcessHandle;
@@ -244,16 +248,20 @@ class SyncChild {
     }
     const chunks: { fd: 1 | 2; bytes: Uint8Array }[] = [];
     let room = FS_RPC_CHUNK;
-    while (room > 0) {
-      const chunk = this.#chunks.shift();
-      if (chunk === undefined) break;
-      const bytes = chunk.bytes.subarray(0, room);
-      if (bytes.length < chunk.bytes.length)
-        this.#chunks.unshift({ fd: chunk.fd, bytes: chunk.bytes.subarray(room) });
-      chunks.push({ fd: chunk.fd, bytes });
-      room -= bytes.length;
+    let taken = 0;
+    for (const { fd, bytes: whole } of this.#chunks) {
+      if (room <= 0) break;
+      const bytes = whole.subarray(0, room);
+      chunks.push({ fd, bytes });
       this.#queued -= bytes.length;
+      if (bytes.length < whole.length) {
+        this.#chunks[taken] = { fd, bytes: whole.subarray(room) };
+        break;
+      }
+      taken += 1;
+      room -= bytes.length + CHUNK_HEAD;
     }
+    this.#chunks.splice(0, taken);
     if (this.#settled === undefined || this.#chunks.length > 0) return { chunks };
     if ('failure' in this.#settled) throw this.#settled.failure;
     return { chunks, end: this.#settled.end };
@@ -328,12 +336,16 @@ class SyncChild {
     if (mode === 'ignore' || (mode === 'pipe' && this.#error !== undefined)) return;
     const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk.slice();
     if (bytes.length === 0) return;
-    this.#chunks.push({ fd, bytes });
-    this.#queued += bytes.length;
-    if (mode === 'pipe') {
-      this.#collected += bytes.length;
-      const { maxBuffer } = this.#request;
-      if (maxBuffer > 0 && this.#collected > maxBuffer) this.#fail('ENOBUFS');
+    const { maxBuffer } = this.#request;
+    for (let at = 0; at < bytes.length; at += PIPE_READ) {
+      const read = bytes.subarray(at, at + PIPE_READ);
+      this.#chunks.push({ fd, bytes: read });
+      this.#queued += read.length;
+      if (mode !== 'pipe') continue;
+      this.#collected += read.length;
+      if (maxBuffer === 0 || this.#collected <= maxBuffer) continue;
+      this.#fail('ENOBUFS');
+      break;
     }
     this.#wake();
   }
@@ -359,9 +371,12 @@ export function syncChildHandler(startNode: StartSyncNode = startHere): SyncRpcH
       return null;
     }
     if (payload !== null) {
-      const input = inputs.get(caller) ?? [];
+      const request = payload as SyncChildRequest;
+      const sent = inputs.get(caller) ?? [];
       inputs.delete(caller);
-      running.set(caller, new SyncChild(payload as SyncChildRequest, input, caller, startNode));
+      // Parts before its own are of a call whose request never fitted the ring.
+      const input = sent.slice(sent.length - request.inputParts);
+      running.set(caller, new SyncChild(request, input, caller, startNode));
     }
     const child = running.get(caller);
     if (child === undefined) throw new Error(`${SYNC_CHILD}: no child to ask`);

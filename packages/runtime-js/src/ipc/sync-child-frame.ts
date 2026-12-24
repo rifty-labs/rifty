@@ -13,6 +13,8 @@ export interface SyncChildRequest {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdin: 'input' | 'inherit' | 'ignore';
+  /** The binary calls just before this one that are its `input`. */
+  readonly inputParts: number;
   /** fds 1 and 2: `live` output is replied as it comes, `pipe` when a frame is full or at the end. */
   readonly output: readonly [SyncChildOutput, SyncChildOutput];
   readonly terminal?: NodeEntryTerminalBootstrap;

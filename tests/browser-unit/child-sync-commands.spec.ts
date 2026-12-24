@@ -50,6 +50,18 @@ test('a program and its child run commands synchronously as Node does', async ({
   }
 });
 
+test('a worker_threads thread runs commands synchronously as Node does', async ({ page }) => {
+  const expected = nodeSyncOutput('thread.cjs');
+  await boot(page);
+  try {
+    const { exit, out } = await execLine(page, 'node thread.cjs');
+    expect(exit, out).toBe(0);
+    expect(lines(out)).toBe(expected);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('git, npm, husky and shelljs work from synchronous calls', async ({ page }) => {
   test.setTimeout(180_000);
   await page

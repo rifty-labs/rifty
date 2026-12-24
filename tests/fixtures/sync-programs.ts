@@ -32,6 +32,33 @@ show('file-code', failure(() => execFileSync('node', ['fail.cjs'], { stdio: 'pip
 show('missing', spawnSync('no-such-program', ['x']).error.code);
 // jest's resolver: a child on this terminal runs a command of its own and reads why it failed.
 show('two-levels', failure(() => execFileSync('node', ['outer.cjs'], { stdio: 'inherit' })));`,
+  // A thread blocks on its own ring; its process answers.
+  'thread.cjs': `
+const { Worker, isMainThread, parentPort } = require('node:worker_threads');
+const { execSync, execFileSync, spawnSync } = require('node:child_process');
+const utf8 = { encoding: 'utf8' };
+const calls = {
+  sh: () => execSync('echo hi', utf8),
+  node: () => execSync('node -p 1+1', utf8),
+  code: () => { const r = spawnSync('node', ['fail.cjs'], utf8); return [r.status, r.stdout, r.stderr]; },
+  input: () => execFileSync('cat', { input: 'abc', ...utf8 }),
+  file: () => {
+    execFileSync('node', ['-e', "require('fs').writeFileSync('made.txt', 'x')"]);
+    return require('node:fs').readFileSync('made.txt', 'utf8');
+  },
+};
+if (isMainThread) {
+  new Worker(__filename)
+    .on('message', (line) => console.log(line))
+    .on('error', (error) => console.log('error', error.message))
+    .on('exit', (code) => console.log('exit', code));
+} else {
+  for (const [name, call] of Object.entries(calls)) {
+    let said;
+    try { said = JSON.stringify(call()); } catch (e) { said = 'THROW ' + e.message; }
+    parentPort.postMessage(name + ' ' + said);
+  }
+}`,
   'outer.cjs': `
 try {
   require('node:child_process').execSync('node fail.cjs', { stdio: 'pipe', env: process.env });
