@@ -23,7 +23,13 @@ code: [packages/npm-client/src/installer-walk.ts]
 A project whose package.json npm saved is already sorted and gets this tree on `main` too. Code that
 imports a package it does not declare sees the difference. ADR-0042 places first come, first served in request order.
 
+The order also decides whether a nested copy gets its version. `a@1.0.0` (needs `b@1.1.0`, `leaf@1.1.0`),
+`z@1.0.0` (needs `b@1.0.0`, `leaf@1.0.0`), `b@1.0.0` (needs `leaf@1.1.0`), no lock, `a` before `z`:
+`z/node_modules` holds `b@1.0.0` and `leaf@1.0.0`, and that `b` loads `leaf@1.0.0`, **silently**. npm gives
+`b` its own `leaf`; so does rifty with `z` first, or over npm's lock. Seen in Nest 11 without a lock:
+`express/node_modules/type-is@2.1.0` loads `content-type@1.0.5`. Older than the sorting.
+
 ## Next
 
 npm's placement: the order in which Arborist visits and hoists, not the file's. Judge with
-`tests/integration/npm-sequences.opt-in.test.ts`.
+`tests/integration/npm-sequences.opt-in.test.ts` and a red row of the `a`, `z`, `b` tree.

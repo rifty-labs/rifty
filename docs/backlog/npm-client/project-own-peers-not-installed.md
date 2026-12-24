@@ -20,6 +20,7 @@ npm 11.21.3 against rifty over one local registry, `leaf@1.1.0`, `branch@1.0.0` 
 | `peerDependencies: {leaf}` | `npm install`, no lock | `leaf` | **silent, exit 0**: nothing |
 | the same | `npm install` over npm's lock | `leaf` | refused: `EBROKENLOCK … unreached-entries (node_modules/leaf)` |
 | `devDependencies: {branch}`, `peerDependencies: {branch, leaf}` | `npm uninstall branch` | `leaf` stays | **silent, exit 0**: `leaf` goes too |
+| `dependencies: {mime}`, `peerDependencies: {leaf}`, npm's lock | `npm uninstall <a name not there>` | `leaf` stays | **silent, exit 0**: `leaf` goes |
 
 A peer marked optional in `peerDependenciesMeta` is not installed by npm either: rifty is right there.
 

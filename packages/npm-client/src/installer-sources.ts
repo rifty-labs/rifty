@@ -36,6 +36,7 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
+import { parseNpmAlias } from './npm-alias.ts';
 import { isPlainBakedRedirect, resolveEffectivePackageRequest } from './overrides.ts';
 import { type Packument, pickPackumentVersion } from './registry.ts';
 import { matchesRange } from './semver.ts';
@@ -157,8 +158,9 @@ function createLockfileSource(
       if (hit === undefined) return false;
       const parent = lockfile.packages[ctx.parentLockfilePath];
       if (!parent?.peerDependenciesMeta?.[name]?.optional) return true;
-      // npm: an optional peer brings no package of its own, and after a removal it keeps none.
-      return opts.uninstall === undefined && matchesRange(hit.entry.version, range);
+      // A copy the peer does not accept is not its own; after a removal npm keeps no copy for it.
+      const wanted = parseNpmAlias(range)?.range ?? range;
+      return opts.uninstall === undefined && matchesRange(hit.entry.version, wanted);
     },
     async resolve(name, range, ctx, onSelection): Promise<ResolvedPin> {
       // Apply the same retained redirect/user override as live resolution

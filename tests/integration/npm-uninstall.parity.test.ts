@@ -52,6 +52,14 @@ const PUBLISHED: readonly Published[] = [
     peerDependencies: { leaf: '1.0.0' },
     peerDependenciesMeta: { leaf: { optional: true } },
   },
+  // The same peer by an alias.
+  { name: 'aliased', version: '1.0.0', dependencies: { 'by-alias': '1.0.0' } },
+  {
+    name: 'by-alias',
+    version: '1.0.0',
+    peerDependencies: { leaf: 'npm:exact@1.0.0' },
+    peerDependenciesMeta: { leaf: { optional: true } },
+  },
   // Commands: of the package itself (typescript) and of a dependency (mime of express 4).
   { name: 'tool', version: '1.0.0', bin: { tool: 'package.json', 'tool-server': 'package.json' } },
   { name: 'mime', version: '1.0.0', bin: 'package.json' },
@@ -378,6 +386,16 @@ const ROWS: readonly {
       'node_modules/leaf': '1.1.0',
       'node_modules/outer': '1.0.0',
       'node_modules/outer/node_modules/inner': '1.0.0',
+    },
+  },
+  {
+    name: 'a nested optional peer npm took by an alias goes',
+    line: 'npm uninstall mime',
+    manifest: { ...app, dependencies: { aliased: '1.0.0', leaf: '1.1.0', mime: '1.0.0' } },
+    left: {
+      'node_modules/aliased': '1.0.0',
+      'node_modules/aliased/node_modules/by-alias': '1.0.0',
+      'node_modules/leaf': '1.1.0',
     },
   },
   {
