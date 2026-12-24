@@ -106,6 +106,11 @@ export const httpMatrix = {
       'Two supervised-child realms cannot silently double-bind a port: `listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
     ],
     [
+      'A server in a child process, no-COI SDK',
+      '⚠️',
+      'As in the COI Workbench: the child lives while its server listens (`server.close()`, a signal or its `exit()` ends it), and every process of the project and the page reach the port, the project command\'s own process included. `concurrently -k -s first "node server.js" "node client.js"` runs as in Node (`tests/no-coi/no-coi-child-servers.spec.ts`). `server.close()` while a reply to another process is in flight loses that reply, on COI too (`backlog/net/server-close-reply-in-flight`)',
+    ],
+    [
       'External WebSocket client egress',
       '✅',
       'Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive',
@@ -257,6 +262,7 @@ export const httpMatrix = {
     '`tests/integration/registry-socket.fault.test.ts`',
     '`tests/integration/registry-socket-tls.fault.test.ts`',
     '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
+    '`tests/no-coi/no-coi-child-servers.spec.ts`',
     '`tests/no-coi/npm-direct.spec.ts`',
     '`tests/browser-unit/npm-registry.spec.ts`',
     '`tests/no-coi/npm-registry.spec.ts`',
