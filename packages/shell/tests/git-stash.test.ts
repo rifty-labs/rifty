@@ -259,6 +259,7 @@ it.each([
   ['[core] # mine\n\tignorecase = \\\n  true\n', 'false', 'GONE'],
   ['[core][user]\n\tname = Jo\n', 'true', '*\n!GONE'],
   ['[remote "o"]\n\turl = https://h.example/r\n[core] # mine\n[user]\n', 'true', '*\n!GONE'],
+  ['[remote "o"]\n\turl = https://h.example/r\n[user][core]\n[user]\n', 'true', '*\n!GONE'],
 ])('git config sets core.ignorecase in %j to %s, and pop keeps the file', async (...row) => {
   const [text, value, rule] = row;
   const { write, config, refuse, run, seed, disk } = await pair();
@@ -278,18 +279,21 @@ it.each([
   expect(Buffer.from(disk.readFileBytesSync('/r/gone')).toString()).toBe('mine');
 });
 
-it('git config sets what isomorphic-git reads by itself, under a header with a comment', async () => {
-  const { write, config, run, seed } = await pair();
-  await seed();
-  config('[core] # mine\n\tbare = false\n');
-  await run('config', 'core.autocrlf', 'true');
-  write('new', 'a\r\n');
-  const result = makeCtx({ cwd: '/r' });
-  expect(await git(['add', 'new'], result.ctx), result.err()).toBe(0);
-  const shown = makeCtx({ cwd: '/r' });
-  await git(['show', ':new'], shown.ctx);
-  expect(shown.out()).toBe('a\n');
-});
+it.each(['[core] # mine\n\tbare = false\n', '[user][core]\n'])(
+  'git config sets what isomorphic-git reads by itself, in %j',
+  async (text) => {
+    const { write, config, run, seed } = await pair();
+    await seed();
+    config(text);
+    await run('config', 'core.autocrlf', 'true');
+    write('new', 'a\r\n');
+    const result = makeCtx({ cwd: '/r' });
+    expect(await git(['add', 'new'], result.ctx), result.err()).toBe(0);
+    const shown = makeCtx({ cwd: '/r' });
+    await git(['show', ':new'], shown.ctx);
+    expect(shown.out()).toBe('a\n');
+  },
+);
 
 it.each([
   '[user]\n\tname\t= Jo\n\temail = j@x\n',

@@ -101,11 +101,11 @@ it('300 random texts after `git config <key> <value>`', () => {
   const lines = [
     ...['[gui]', '[GUI]', '[gui] # c', '[gui "l1"]', '[gui.l1]', '[branch  "a\\"b"] ; c', '[x]'],
     ...['name = old', ' Name\t= old # c', 'name', 'l1 = a \\\n  b', 'l1 = "a;b"', '# c', '; name'],
-    ...['[gui] name = old', '', 'other = 1', '[gui][x]', '[x] [gui]', 'other = a\\'],
+    ...['[gui] name = old', '', 'other = 1', '[gui][x]', '[x][gui]', 'other = a\\'],
   ];
   const keys = ['gui.name', 'Gui.NAME', 'gui.l1', 'gui.l1.name', 'branch.a"b.l1'];
   const wrong = ['name', 'gui.', '.name', 'gui.a_b', 'gui.1l', 'g_i.name', 'gui.a\nb.name'];
-  // git adds a setting at the end of its section, here it goes to the top.
+  // Beside a header isomorphic-git does not know, a new section is added; git uses the old one.
   const byKey = (list?: string[]) =>
     list
       ?.map((entry) => ({ entry, name: entry.split('\n')[0] ?? '' }))
@@ -145,6 +145,12 @@ it('the last of several values counts, and is the one replaced', () => {
   const text = '[a]\n\tx = 1\n\tx = 2\n';
   expect(configValue(text, 'a.x')).toBe('2');
   expect(configWith(text, 'a.x', '3')).toBe('[a]\n\tx = 1\n\tx = 3\n');
+});
+
+it('a new setting goes last in its section: git has pairs of keys where the later one counts', () => {
+  const text = '[core]\n\tcommentChar = !\n[x]\n';
+  const expected = '[core]\n\tcommentChar = !\n\tcommentString = "#"\n[x]\n';
+  expect(configWith(text, 'core.commentString', '#')).toBe(expected);
 });
 
 it('what stands at the end of the file ends there', () => {

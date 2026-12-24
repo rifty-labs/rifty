@@ -25,6 +25,9 @@ It also writes by itself in `clone`, `remote add` (a `"` in a name or url makes 
 and `remote remove`, which takes a section it does not recognise (`[core] # mine`) for a part of the
 remote above it and deletes both. The author of a commit, merge, cherry-pick and tag is passed.
 
+Rare, found in review: `branch.autoSetupMerge =` (empty) is `false` for git and sets tracking here;
+an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here.
+
 ## Direction
 
 Values reach isomorphic-git from `getSetting`, or its config read is given the text in the form it

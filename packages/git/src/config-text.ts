@@ -92,7 +92,8 @@ function itemsOf(config: string, key: string) {
   const parts = keyParts(key);
   const inSection = configItems(config).filter((item) => sectionOf(item) === sectionOf(parts));
   const setting = inSection.filter(({ name }) => name === parts.name.toLowerCase()).at(-1);
-  return { setting, header: inSection.filter((item) => item.name === undefined).at(-1) };
+  const header = inSection.filter((item) => item.name === undefined).at(-1);
+  return { setting, header, last: inSection.at(-1) };
 }
 
 /** What `git config --get` prints: the last value of `key`. */
@@ -111,14 +112,16 @@ export function configWith(config: string, key: string, value: string): string {
   const line = `${name} = ${/^ | $|[\r#;]/.test(value) ? `"${escaped}"` : escaped}`;
 
   const text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
-  const { setting, header } = itemsOf(text, key);
+  const { setting, header, last } = itemsOf(text, key);
   if (setting) return text.slice(0, setting.start) + line + text.slice(setting.end);
-  if (!header) {
-    const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
-    return `${text}[${added}]\n\t${line}\n`;
+  // isomorphic-git reads and deletes sections too, and knows only a header alone on its line.
+  const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
+  const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
+  if (last && alone && /^\[[a-z\d.-]+( ".*")?\]$/i.test(alone)) {
+    // The end of the file, not past it, after a setting that a `\` there goes on with.
+    const end = Math.min(last.end, text.length - 1);
+    return `${text.slice(0, end)}\n\t${line}${text.slice(end)}`;
   }
-  // git goes to the end of the section. Right after the header isomorphic-git reads the line too: it
-  // knows no header with a comment or a setting beside it.
-  const rest = text.slice(header.end);
-  return `${text.slice(0, header.end)}\n\t${line}${/^\r?\n/.test(rest) ? '' : '\n'}${rest}`;
+  const added = subsection === undefined ? section : `${section} "${escape(subsection)}"`;
+  return `${text}[${added}]\n\t${line}\n`;
 }
