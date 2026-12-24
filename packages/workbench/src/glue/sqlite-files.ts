@@ -1,5 +1,5 @@
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
-import { assertGuestAlive } from '@riftydev/kernel/internal';
+import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
 import { FS_METHODS } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs/internal';
@@ -24,12 +24,15 @@ export function installSqliteFiles(
       : undefined;
   const fs = syncMirror();
   const links = linkView(fs);
+  // Its files close as it dies: a child waits for a lock it held.
+  const life = new AbortController();
+  atGuestDeath(() => life.abort());
   const control = sqliteControl(
     (method, request) => {
-      assertGuestAlive();
+      if ((request as { op?: unknown }).op !== 'close') assertGuestAlive();
       return call(method, request);
     },
-    undefined,
+    life.signal,
     layout,
   );
   const pause = new Int32Array(new SharedArrayBuffer(4));

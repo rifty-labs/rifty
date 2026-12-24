@@ -4,6 +4,9 @@ import { NotImplementedError, type Readable, type Writable } from '@riftydev/io'
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
+import { writeBytesAt } from './fs-fd-sync.ts';
+import { type FdRecord, fdTable } from './fs-fd.ts';
+import { syncMirror } from './fs-sync-mirror.ts';
 import {
   type NodeEntryTerminalBootstrap,
   readNodeEntryBootstrapIfPresent,
@@ -339,7 +342,15 @@ function output(
   const target = writable(entry);
   if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);
   const source = (entry as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
-  return { expose: false, target: source ? sharedOutput(source) : target };
+  if (source) return { expose: false, target: sharedOutput(source) };
+  const file = fdTable.get((entry as { fd?: unknown }).fd as number);
+  return { expose: false, target: file ? sharedFile(file) : target };
+}
+
+/** A `fs.WriteStream` as a child's: its open file, at its offset, also when this program is dead. */
+function sharedFile(file: FdRecord): WritableTarget {
+  const files = syncMirror();
+  return { write: (chunk) => writeBytesAt(file, chunk as Uint8Array, null, files) };
 }
 
 function missingForkIpc(): never {

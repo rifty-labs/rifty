@@ -46,11 +46,18 @@ Rejected:
   (a browser promise resumes it), so the border is its ways out: one realm-wide state (`guestDied`,
   `assertGuestAlive`) that each bridge asks first: files, sqlite, output, processes, signals,
   IPC, `exit`, `fetch`, channels to other realms (ports, loopback, `WebSocket`); the call
-  unwinds, an uncaught error means nothing, the status is the signal's. The realm's work for live
-  descendants takes the same channels and never asks. Rejected: silencing each thing that can wake a
-  program (the list is never full), and an empty child or stream as the answer (the program's
+  unwinds, an uncaught error means nothing, the status is that of the first signal, and a later one is
+  taken as by a zombie. The parent sets the state in memory shared with the Worker: a program in the
+  middle of a computation hears no message. The realm's work for live descendants takes the same
+  channels and never asks. What the process held, they get as the OS would give it: a waiting read of
+  fd 0, sqlite locks, ports, the file behind a child's fd. Rejected: silencing each thing that can wake
+  a program (the list is never full), and an empty child or stream as the answer (the program's
   TypeError on it ended the children). A `sh` drops the rest of its line. Children started in the
   meantime are not waited for.
+- That border is temporary. It stands while a parent's realm hosts its children and carries their
+  inherited output, and goes when neither is true
+  (`docs/backlog/kernel/dead-parent-border-goes-with-direct-fds.md`). Until then it is not widened: a
+  rare case is a compat line.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
   listener): 130 or 131, the rest of its line dropped, also when its program exits 0.
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.

@@ -67,18 +67,19 @@ export class SignalDelivery {
     if (!this.#table.isLive(record)) return false;
     // Ending already, as a process not reaped yet: the signal is sent, nothing is left to run it.
     if (record.terminationRequested && signal !== 'SIGKILL') return true;
-    // The same when it dies of it below: npm and concurrently pass the terminal's signal on.
-    if (record.dyingOf === signal) return true;
+    // The same when it is dead and waits below: npm and concurrently pass the terminal's signal on, a
+    // supervisor sends its own. A hard end is `kill`.
+    if (record.dyingOf !== undefined) return true;
     // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
     if (record.remoteOwnerPid !== undefined) return record.catchSignal?.(signal) === true;
     if (!deliver(record, signal) && !IGNORED.has(signal)) this.#table.end(record, signal);
     return true;
   }
 
-  /** It died of `signal`: its program stops where it runs, its record goes on for its descendants. */
+  /** It died of `signal`, unless it had died of another: its program stops where it runs, its record goes on for its descendants. */
   dying(record: ProcessRecord, signal: SignalName): void {
-    record.dyingOf = signal;
-    record.announceDying?.(signal);
+    record.dyingOf ??= signal;
+    record.announceDying?.(record.dyingOf);
   }
 
   /**

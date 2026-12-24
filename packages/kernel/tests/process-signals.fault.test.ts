@@ -216,7 +216,23 @@ describe('ProcessManager.signal', () => {
     parent.signalTree('SIGINT');
     expect(parent.signalCode).toBeNull();
     parent.signalTree('SIGQUIT');
-    expect([parent.signalCode, child.signalCode]).toEqual(['SIGQUIT', 'SIGQUIT']);
+    // Node: dead of the first already, whatever ends what is below it.
+    expect([parent.signalCode, child.signalCode]).toEqual(['SIGINT', 'SIGQUIT']);
+  });
+
+  it('a signal for a process dead of another one is taken, and reaches nobody', async () => {
+    const manager = new ProcessManager();
+    const got: SignalName[] = [];
+    const sh = manager.spawn('sh', untilKilled);
+    const server = manager.spawn('node', catching(['SIGINT'], got), sh.pid);
+    await Promise.resolve();
+    expect(sh.signalTree('SIGINT')).toBe(true);
+    // A supervisor's own `child.kill()` after the key.
+    expect(manager.signal(sh.pid, 'SIGTERM')).toBe('ok');
+    expect([sh.signalCode, server.signalCode, got]).toEqual([null, null, ['SIGINT']]);
+    // The hard end is no signal: it takes the tree down.
+    sh.kill('SIGKILL');
+    expect([sh.signalCode, server.signalCode]).toEqual(['SIGINT', 'SIGKILL']);
   });
 
   it(
@@ -396,7 +412,9 @@ describe('ProcessManager.signal', () => {
       ]),
     );
     expect(manager.signal(handle.pid, 'SIGTERM')).toBe('ok');
-    expect(handle.signalCode).toBe('SIGTERM');
+    expect(handle.signalCode).toBeNull();
+    handle.kill('SIGTERM');
+    await vi.waitFor(() => expect(handle.signalCode).toBe('SIGINT'));
   });
 
   it('a dying process that ends by itself first still died of the signal', async () => {

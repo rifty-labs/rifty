@@ -422,6 +422,82 @@ test('nothing a dead parent is woken by gets out of it or harms its children', a
   }
 });
 
+/** What `held.cjs` leaves; every line but the two last keeps the terminal, dead parent or not. */
+test("what a parent held when it died is its children's: a file, a lock, the input, the terminal", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await boot(page, 'terminal-signals-held');
+  const key = { after: 'child RD', key: CTRL_C };
+  const over = ['child RD', 'over sees null SIGINT'];
+  const stops = ['child stops', 'child stopped'];
+  const rows: readonly {
+    readonly line: string;
+    readonly keys: readonly { readonly after: string; readonly key: string }[];
+    readonly node: readonly string[];
+    readonly exit?: typeof INTERRUPTED;
+    readonly files?: Readonly<Record<string, string>>;
+  }[] = [
+    // It computes at the key: death must not wait until it looks.
+    {
+      line: 'over busy',
+      keys: [{ after: 'parent RD', key: CTRL_C }],
+      node: [...over, ...stops, 'parent RD', '^C'],
+    },
+    {
+      line: 'over log',
+      keys: [key],
+      node: [...over, '^C'],
+      files: { 'log.txt': 'child stops\nchild stopped\n' },
+    },
+    { line: 'over database', keys: [key], node: [...over, ...stops, 'child saved', '^C'] },
+    {
+      line: 'over read',
+      keys: [key, { after: 'child stops', key: 'typed\r' }],
+      node: [...over, ...stops, 'typed', 'child reads typed', '^C'],
+    },
+    {
+      line: 'over terminal',
+      keys: [key, { after: 'child waits', key: CTRL_C }],
+      node: [...over, ...stops, 'child waits', 'child hears again', '^C', '^C'],
+    },
+    { line: 'over thread', keys: [key], node: [...over, ...stops, '^C'] },
+    // The first signal is what it died of, whatever comes next.
+    {
+      line: 'over ignored',
+      keys: [key, { after: '^C', key: CTRL_BACKSLASH }],
+      node: [...over, '^C', '^\\'],
+    },
+    {
+      line: 'ignored; echo NEXT',
+      keys: [key, { after: '^C', key: CTRL_BACKSLASH }],
+      node: ['child RD', '^C', '^\\'],
+      exit: INTERRUPTED,
+    },
+    // Its shell is dead of the key when the supervisor's own SIGTERM comes: that reaches nobody.
+    { line: 'kills', keys: [key], node: ['child RD', ...stops, 'parent sees its shell end', '^C'] },
+  ];
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/held.cjs',
+      readFileSync(new URL('./fixtures/terminal-signals/held.cjs', import.meta.url), 'utf8'),
+    );
+    for (const { line, keys, node, exit, files } of rows) {
+      const run = await execLineKeys(page, `node held.cjs ${line}`, keys);
+      expect.soft(lines(run.out.replaceAll(/\^[C\\]/g, '$&\n')), line).toEqual([...node].sort());
+      expect.soft(run.exit, line).toEqual(exit ?? { code: 0, signal: null });
+      expect
+        .soft(await readOwnerFile(page, '/scratch/late.txt'), line)
+        .toMatchObject({ ok: false });
+      for (const [name, text] of Object.entries(files ?? {}))
+        expect.soft(await readOwnerFile(page, `/scratch/${name}`), line).toMatchObject({ text });
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('a program without a listener dies, one with a listener gets every Ctrl-C, Ctrl-\\ ends a stuck one', async ({
   page,
 }) => {

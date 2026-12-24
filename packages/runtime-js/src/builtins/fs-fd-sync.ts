@@ -288,12 +288,17 @@ export function resizeFile(path: string, len: number): void {
   syncMirror().writeFileSync(path, next);
 }
 
-export function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: number | null): number {
+export function writeBytesAt(
+  record: FdRecord,
+  bytes: Uint8Array,
+  position: number | null,
+  files = syncMirror(),
+): number {
   if (!record.writable) throw fsError('EBADF', undefined, 'write');
   if (bytes.byteLength === 0) return 0; // write(2): neither the file nor the offset changes
   // One positional store call (ADR-0576 §2); O_APPEND: at the end, whatever the position (Linux pwrite).
   const at = record.append ? null : (position ?? record.position);
-  const end = onFdFile(record, 'write', (path) => syncMirror().writeFileRangeSync(path, bytes, at));
+  const end = onFdFile(record, 'write', (path) => files.writeFileRangeSync(path, bytes, at));
   if (position === null) record.position = end;
   return bytes.byteLength;
 }

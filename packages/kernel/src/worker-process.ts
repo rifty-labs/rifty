@@ -32,6 +32,7 @@ import {
   bindWorkerStdioOutputReceiver,
   cutWorkerOutput,
   isWorkerOutputChildSealed,
+  markWorkerGuestDead,
   releaseWorkerOutputWriter,
 } from './worker-stdio-drain.ts';
 
@@ -336,6 +337,7 @@ export function startWorkerProcess(
     }
     controlSignal(targetPid: number, signal: SignalName, dying?: true): boolean {
       if (this.#gone()) return false;
+      if (dying && targetPid === pid) markWorkerGuestDead(spawnResult.spec.outputState);
       const frame = { kind: 'control:signal', signal, pid: targetPid } satisfies IpcFrame;
       ports.ipc.postMessage(dying ? { ...frame, dying } : frame);
       return true;
@@ -471,7 +473,7 @@ export function startWorkerProcess(
       if (this.#terminalOutcome !== null) return false;
       fenceWorker(record);
       // Dead of that signal already, whatever its program does while its descendants end.
-      const signal = outcome.kind === 'exit' ? record.dyingOf : undefined;
+      const signal = outcome.kind === 'peererror' ? undefined : record.dyingOf;
       this.#terminalOutcome = signal ? { kind: 'signal', signal } : outcome;
       return true;
     }

@@ -61,6 +61,7 @@ import {
   publishKernelProcessSpec,
   publishKernelSyncApi,
   readKernelSyncApi,
+  watchGuestDeath,
 } from './shared-globals.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
@@ -69,6 +70,7 @@ import {
   sealWorkerControl,
   sealWorkerOutput,
   watchWorkerControlClose,
+  workerGuestDeath,
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
 
@@ -233,6 +235,7 @@ export function awaitWorkerTermination(): never {
 
 function publishProcessSpec(spec: WorkerSpawnSpec): void {
   watchWorkerControlClose(spec.stdio.ipc);
+  watchGuestDeath(workerGuestDeath(spec.outputState));
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
     sealOutput: () => {

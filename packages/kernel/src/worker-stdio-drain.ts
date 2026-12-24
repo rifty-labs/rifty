@@ -61,7 +61,10 @@ const ATTESTATION_LO_INDEX = 5;
 // 1 once the child's finalizer posted its control seal: the exit message and the control port are
 // two channels with no order between them (#649), so the parent's drain waits for the seal.
 const CONTROL_SEALED_INDEX = 6;
-const WORD_COUNT = 7;
+// 1 once its program died of a signal while its realm lives on (ADR-0651): seen in the middle of a
+// computation, where the control frame that says the same is not.
+const GUEST_DEAD_INDEX = 7;
+const WORD_COUNT = 8;
 
 interface AtomicsWaitAsyncResult {
   readonly async: boolean;
@@ -333,6 +336,16 @@ const closedControlPorts = new WeakSet<object>();
 
 /** Each control port's `postMessage`, bound at bootstrap: a guest's later replacement never gets the seal. */
 const controlPosts = new WeakMap<object, (message: unknown) => void>();
+
+export function markWorkerGuestDead(state: WorkerOutputState): void {
+  stateAccess(state).store(GUEST_DEAD_INDEX, 1);
+}
+
+/** Child bootstrap, before guest code: whether {@link markWorkerGuestDead} was called. */
+export function workerGuestDeath(state: WorkerOutputState): () => boolean {
+  const access = stateAccess(state);
+  return () => access.load(GUEST_DEAD_INDEX) === 1;
+}
 
 /** Child bootstrap, before guest code: binds the port's `postMessage`, notes the runtime's own close. */
 export function watchWorkerControlClose(port: MessagePort): void {

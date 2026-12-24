@@ -333,6 +333,8 @@ export function releaseIfRealmExiting(release: () => void, end: () => void): boo
 
 interface GuestDeath {
   dead: boolean;
+  /** The parent's word, which needs no turn of this realm's loop. */
+  told?: () => boolean;
   readonly runs: Set<() => void>;
 }
 
@@ -353,8 +355,16 @@ function guestDeath(): GuestDeath {
 }
 
 export function isGuestDead(): boolean {
-  const state = (globalThis as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY];
-  return (state as GuestDeath | undefined)?.dead === true;
+  const state = (globalThis as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY] as
+    | GuestDeath
+    | undefined;
+  if (state === undefined) return false;
+  if (!state.dead && state.told?.() === true) guestDied();
+  return state.dead;
+}
+
+export function watchGuestDeath(told: () => boolean): void {
+  guestDeath().told = told;
 }
 
 export function guestDied(): void {
