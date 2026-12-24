@@ -186,6 +186,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0615 | Build sql.js with public SQLite VFS exports |
 | 0637 | A served reply is the bytes Node's ServerResponse writes, parsed on the connection |
 | 0644 | An exchange is one connection of an ordinary http.Server |
+| 0660 | A path socket is a link in the project file system and a channel per connection |
 | 0671 | The processes of a project share a table of ports |
 
 ### service-worker

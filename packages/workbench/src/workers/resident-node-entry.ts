@@ -3,6 +3,7 @@ import {
   isPortRegisteredBy,
   listPorts,
   onRegistryChange,
+  portsHoldLoop,
 } from '@riftydev/net';
 import { createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
 import {
@@ -105,7 +106,7 @@ async function rejectAtProcessEnd(
       // The caller's limit ends the wait.
       {
         capMs: Number.POSITIVE_INFINITY,
-        hasRef: () => portOpen() || awaitsStdin(riftyProcess),
+        hasRef: () => portOpen() || portsHoldLoop() || awaitsStdin(riftyProcess),
         released,
       },
     );

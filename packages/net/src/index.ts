@@ -32,6 +32,7 @@ export {
   onRegistryChange,
 } from './registry.ts';
 export type { PortHandler, PortRegistrationOwner } from './registry.ts';
+export { closePaths } from './path-socket.ts';
 export type { AddressInfo } from './server-address.ts';
 export {
   WebSocket,

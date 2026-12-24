@@ -1,0 +1,1 @@
+- `registerSocketFiles`: where `net` keeps the names of path sockets (ADR-0660).

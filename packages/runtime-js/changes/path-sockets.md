@@ -1,0 +1,2 @@
+- `fs` shows a path socket as Node does: `isSocket()`, mode, `ENXIO` on open, `EINVAL` on `readlink`.
+- A child process without cross-origin isolation runs while its path socket is open; it ended at once. `installNoCoiChildWorker` takes `{ installHttpRegistry, portsHoldLoop }`.

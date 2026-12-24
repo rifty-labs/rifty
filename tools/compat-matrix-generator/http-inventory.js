@@ -7,7 +7,12 @@ export const httpMatrix = {
     [
       '`http.createServer` / `http.Server`',
       '✅',
-      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a pipe path, `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+      "Node's constructor function and emitter: the handler is a `'request'` listener; every `listen` form with a port; `'connection'`, `'drop'`, `maxConnections`, `getConnections` (parity `http/server-*`, ADR-0644). In no-COI a port is claimed first (row Cross-realm `EADDRINUSE`): `listening` and `address()` turn on with `'listening'`, not inside `listen(port)`, but a `node:http` request the same process makes in that window waits for the claim; one of another process can be refused (backlog `net/listen-claim-window-busy-owner`). `listen` on a path (`net.Server` takes one, row Path sockets), `fd` or `handle` and `emit('connection', socket)` with your own socket throw `NotImplementedError`",
+    ],
+    [
+      "Path sockets: `net.Server.listen('/path')`, `net.connect('/path')`",
+      '⚠️',
+      "Unix sockets between the project's processes, or inside one: raw bytes both ways, half-close, backpressure with Linux's buffer size, `ECONNRESET`/`EPIPE`, a stale entry after a kill (`EADDRINUSE`, `ECONNREFUSED`), `ref`/`unref` (parity `net/path-*`, ADR-0660). In `fs` the entry is a socket: `stat().isSocket()`, `chmod`, `rename`, `unlink`; opening it is `ENXIO`. Differs: `readdir`'s `Dirent` and the shell's `ls` call it a symbolic link; `fs.cp` of one is `ENXIO` (Node `ERR_FS_CP_SOCKET`); a process that ends by itself with an `unref()`ed server leaves the entry (Node removes it); no `net.Socket` instance identity. Needs Web Locks: without them, abstract names (`\\0name`), `http.Server.listen('/path')` and `socketPath` throw `NotImplementedError`. `tsx` does not run yet: past its pipe it needs `node --import`, `module.registerHooks()` and a `MessagePort` in the `transferList` of `new Worker`",
     ],
     [
       '`createServer` options and server timeouts',

@@ -1,0 +1,1 @@
+- `net.Server.listen('/path')` and `net.connect('/path')`: Unix sockets between a project's processes, as raw bytes with half-close and backpressure. Before, `listen` on a path was refused.

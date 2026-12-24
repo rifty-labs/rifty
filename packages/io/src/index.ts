@@ -21,6 +21,7 @@
 
 // What the no-COI owner's start graph takes: `./internal/primitives`. The rest only the root has.
 export * from './primitives.ts';
+export { type SocketFiles, registerSocketFiles, socketFiles } from './socket-files.ts';
 export {
   EventEmitter,
   captureEventEmitterListenerScope,

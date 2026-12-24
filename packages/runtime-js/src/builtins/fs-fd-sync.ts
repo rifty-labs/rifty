@@ -116,7 +116,7 @@ let nextFd = 3;
  */
 export function statStrictOrNull(
   np: string,
-): { isFile: boolean; isDirectory: boolean; mode?: number } | null {
+): { isFile: boolean; isDirectory: boolean; mode?: number; socket?: string } | null {
   try {
     return syncMirror().statSync(np);
   } catch (err) {
@@ -269,6 +269,7 @@ export function openPreflight(
       : statStrictOrNull(np),
   );
   if (stat) {
+    if (stat.socket !== undefined) throw fsError('ENXIO', ps, 'open');
     if ((parsed.directory || dirNamed) && !stat.isDirectory) throw fsError('ENOTDIR', ps, 'open');
     if (stat.isDirectory && (parsed.writable || parsed.truncate)) {
       throw fsError('EISDIR', ps, 'open');

@@ -39,6 +39,13 @@ import {
 import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
+/** What a child reaches of net. */
+export interface NoCoiChildNet {
+  installHttpRegistry(config: string): void;
+  /** Whether a server or a connection keeps the program running. */
+  portsHoldLoop(): boolean;
+}
+
 export interface NoCoiChildInit {
   readonly pageMemory?: PageMemory;
   readonly type: 'no-coi-child-init';
@@ -62,11 +69,11 @@ export interface NoCoiChildInit {
 }
 
 /**
- * Each entry states its parts (ADR-0622): `installRegistry`, net's or `undefined` (an entry without
+ * Each entry states its parts (ADR-0622): `net`, or `undefined` (an entry without
  * net); `fetch`, Node's (`nodeFetch`) or its absence (`fetchAbsent`).
  */
 export function installNoCoiChildWorker(
-  installRegistry: ((config: string) => void) | undefined,
+  net: NoCoiChildNet | undefined,
   fetch: NodeFetch,
   prepareTwins?: (
     call: KernelSyncApi['call'],
@@ -89,7 +96,8 @@ export function installNoCoiChildWorker(
       control.postMessage({ kind: stream, bytes });
     void (async () => {
       // An entry without net has nothing that routes to it (ADR-0622).
-      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
+      if (init.transport.httpRegistry !== undefined)
+        net?.installHttpRegistry(init.transport.httpRegistry);
       const api = createNoCoiChildSyncApi(init.transport.endpoint);
       setNoCoiChildTransport(init.transport, api.call);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
@@ -166,7 +174,7 @@ export function installNoCoiChildWorker(
           vfs,
           cwd: init.cwd,
         });
-        await awaitDrain({ capMs: 600_000 });
+        await awaitDrain({ capMs: 600_000, hasRef: net?.portsHoldLoop });
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
@@ -175,6 +183,7 @@ export function installNoCoiChildWorker(
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,
+          hasRef: net?.portsHoldLoop,
         });
       }
       exitNodeProcessNaturally(proc);

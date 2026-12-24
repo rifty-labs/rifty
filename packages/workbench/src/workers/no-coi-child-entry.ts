@@ -1,5 +1,5 @@
 import { registerBuiltins } from '@riftydev/io';
-import { installHttpRegistry } from '@riftydev/net';
+import { installHttpRegistry, portsHoldLoop } from '@riftydev/net';
 import { netBuiltins } from '@riftydev/net/internal/builtins';
 import {
   installNoCoiChildWorker,
@@ -32,7 +32,7 @@ export function startNoCoiChild(): void {
   ]);
   installProjectShell();
   installNoCoiChildWorker(
-    installHttpRegistry,
+    { installHttpRegistry, portsHoldLoop },
     nodeFetch,
     async (call, cwd, entry) => {
       const { invocationTwins } = await import('./no-coi-twin-rules.ts');

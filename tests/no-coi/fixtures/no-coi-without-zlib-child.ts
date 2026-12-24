@@ -1,7 +1,7 @@
 /** The child of `no-coi-without-zlib-worker.ts`: `no-coi-child-entry.ts` with `zlibAbsent` for `zlibBuiltins`. */
 import { registerBuiltins, zlibAbsent } from '../../../packages/io/src/index.ts';
 import { netBuiltins } from '../../../packages/net/src/builtins.ts';
-import { installHttpRegistry } from '../../../packages/net/src/index.ts';
+import { installHttpRegistry, portsHoldLoop } from '../../../packages/net/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { readlineBuiltins } from '../../../packages/runtime-js/src/builtins/groups/readline.ts';
@@ -24,16 +24,20 @@ registerBuiltins([
   netBuiltins,
 ]);
 installProjectShell();
-installNoCoiChildWorker(installHttpRegistry, nodeFetch, async (call, cwd, entry) => {
-  const { invocationTwins } = await import(
-    '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
-  );
-  return invocationTwins((name, version) => {
-    let request: unknown = { cwd, entry, name, version };
-    for (;;) {
-      const reply = call('twin.prepare', request) as PreparedTwins | number;
-      if (typeof reply !== 'number') return reply;
-      request = reply;
-    }
-  });
-});
+installNoCoiChildWorker(
+  { installHttpRegistry, portsHoldLoop },
+  nodeFetch,
+  async (call, cwd, entry) => {
+    const { invocationTwins } = await import(
+      '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
+    );
+    return invocationTwins((name, version) => {
+      let request: unknown = { cwd, entry, name, version };
+      for (;;) {
+        const reply = call('twin.prepare', request) as PreparedTwins | number;
+        if (typeof reply !== 'number') return reply;
+        request = reply;
+      }
+    });
+  },
+);

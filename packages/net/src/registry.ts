@@ -96,16 +96,16 @@ export function listPorts(): number[] {
 /** Settles once the connection of a request closed: later than its answer, a head can go out alone. */
 export const connectionClosed = new WeakMap<Request, Promise<void>>();
 
-let holds = 0;
+const holds = new Set<() => boolean>();
 
-/** An open connection, or a reply still on its way out, keeps the process past `server.close()`. */
-export function holdLoop(): () => void {
-  let held = true;
-  holds++;
-  return () => {
-    if (held) holds--;
-    held = false;
-  };
+/**
+ * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
+ * `holding`: whether it does now (`unref()`).
+ */
+export function holdLoop(holding: () => boolean = () => true): () => void {
+  const hold = (): boolean => holding();
+  holds.add(hold);
+  return () => void holds.delete(hold);
 }
 
 /** What a socket is to its process's event loop: it holds it until `unref()` or `end()`. */
@@ -133,7 +133,7 @@ export const bridgeHold = new WeakMap<Request, () => void>();
 
 /** A listening server holds its process's event loop, unless the program called `unref()` on it. */
 export function portsHoldLoop(): boolean {
-  if (holds > 0) return true;
+  for (const holding of holds) if (holding()) return true;
   for (const { holdsLoop } of registrations.values()) if (holdsLoop?.() ?? true) return true;
   return false;
 }

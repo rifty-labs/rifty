@@ -4,6 +4,7 @@
  * has no registry route, no resident bin and no port to wait for.
  */
 import {
+  closePaths,
   dispatchToPort,
   installHttpRegistry,
   listPorts,
@@ -21,7 +22,7 @@ import {
 import { syncMirror } from '@riftydev/vfs/internal';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
-export const noCoiNet = { installHttpRegistry, listPorts, portsHoldLoop, startBin };
+export const noCoiNet = { closePaths, installHttpRegistry, listPorts, portsHoldLoop, startBin };
 
 export type NoCoiNet = typeof noCoiNet;
 
