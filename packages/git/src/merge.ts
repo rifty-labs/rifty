@@ -4,7 +4,7 @@
  * then the branch. A refusal leaves files, index and refs as they were.
  */
 import { NotImplementedError } from '@riftydev/io';
-import git from 'isomorphic-git';
+import git, { type TreeEntry } from 'isomorphic-git';
 import { CheckoutConflictError, MergeRefusedError, isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { MergeLabels } from './line-merge.ts';
@@ -184,10 +184,7 @@ async function changeTree(
   entries: Entries,
 ): Promise<string | undefined> {
   const files = tree === undefined ? [] : (await git.readTree({ ...repo, oid: tree })).tree;
-  // An empty directory stays only in a tree nothing changes, as in git.
-  const names = new Map(
-    files.filter(({ oid }) => oid !== EMPTY_TREE).map((entry) => [entry.path, entry]),
-  );
+  const names = new Map(files.map((entry) => [entry.path, entry]));
   const below = new Map<string, Entries>();
   for (const [path, file] of entries) {
     const slash = path.indexOf('/');
@@ -206,7 +203,12 @@ async function changeTree(
     if (oid !== undefined) names.set(path, { mode: '040000', path, oid, type: 'tree' });
     else if (was?.type === 'tree') names.delete(path);
   }
-  return names.size === 0 ? undefined : git.writeTree({ ...repo, tree: [...names.values()] });
+  const stays = ({ path, mode, oid }: TreeEntry): boolean =>
+    names.get(path)?.oid === oid && names.get(path)?.mode === mode;
+  if (tree !== undefined && names.size === files.length && files.every(stays)) return tree;
+  // An empty directory stays only in a tree nothing changes, as in git.
+  const full = [...names.values()].filter(({ type, oid }) => type !== 'tree' || oid !== EMPTY_TREE);
+  return full.length === 0 ? undefined : git.writeTree({ ...repo, tree: full });
 }
 
 async function advance(

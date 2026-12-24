@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import isomorphicGit, { type TreeEntry } from 'isomorphic-git';
 import { expect, it, onTestFinished } from 'vitest';
 import type { GitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
@@ -303,28 +304,26 @@ it('one rename on both sides, with two common ancestors: nothing to refuse', asy
   });
 });
 
-it('empty directories recorded in trees: gone from a tree the merge changes', async () => {
+it.each([
+  ['gone from a tree the merge changes', ['b'], 'a\nb\nl\nz'],
+  ['there still in one it does not', [], 'a\nd\nl\nz'],
+])('empty directories recorded in trees: %s', async (_, added, names) => {
   const { dir, git } = repository();
-  const tree = (...lines: string[]): string => {
-    writeFileSync(join(dir, 'x'), '');
-    const file = git('hash-object', '-w', 'x');
-    git('read-tree', '--empty');
-    const made = lines.map((line) => line.replace('FILE', file));
-    return spawnSync('git', ['mktree'], {
-      cwd: dir,
-      encoding: 'utf8',
-      input: made.join(''),
-    }).stdout.trim();
+  const write = (...entries: TreeEntry[]) => isomorphicGit.writeTree({ fs, dir, tree: entries });
+  const oid = await isomorphicGit.writeBlob({ fs, dir, blob: new Uint8Array() });
+  const file = (path: string): TreeEntry => ({ mode: '100644', path, oid, type: 'blob' });
+  const empty = await write();
+  const d: TreeEntry = { mode: '040000', path: 'd', oid: empty, type: 'tree' };
+  // A submodule, whatever its commit is called, is no empty directory.
+  const l: TreeEntry = { mode: '160000', path: 'l', oid: empty, type: 'commit' };
+  const all = [d, l, { ...d, path: 'z', oid: await write(d, file('e')) }];
+  const commit = async (more: string[], ...parents: string[]): Promise<string> => {
+    const tree = await write(...more.map(file), ...all);
+    return git('commit-tree', tree, '-m', 'c', ...parents.flatMap((id) => ['-p', id]));
   };
-  const at = (oid: string, name: string) => `040000 tree ${oid}\t${name}\n`;
-  const file = (name: string) => `100644 blob FILE\t${name}\n`;
-  const empty = tree();
-  const z = at(tree(at(empty, 'd'), file('e')), 'z');
-  const commit = (of: string, ...parents: string[]): string =>
-    git('commit-tree', of, '-m', 'c', ...parents.flatMap((id) => ['-p', id]));
-  const base = commit(tree(at(empty, 'd'), z));
-  const ours = commit(tree(file('a'), at(empty, 'd'), z), base);
-  git('branch', 'side', commit(tree(file('b'), at(empty, 'd'), z), base));
+  const base = await commit([]);
+  const ours = await commit(['a'], base);
+  git('branch', 'side', await commit(added, base));
   const author = { name: 'T', email: 't@example.com', timestamp: clock, timezoneOffset: 0 };
   git('reset', '--hard', ours);
   await makeGit({ fs, dir }).merge({ theirs: 'side', author });
@@ -332,7 +331,7 @@ it('empty directories recorded in trees: gone from a tree the merge changes', as
   git('reset', '--hard', ours);
   git('merge', 'side');
   expect(mine).toBe(git('rev-parse', 'HEAD^{tree}'));
-  expect(git('ls-tree', '--name-only', mine)).toBe('a\nb\nz');
+  expect(git('ls-tree', '--name-only', mine)).toBe(names);
 });
 
 it('a shallow clone: the common ancestor is the one git sees', async () => {

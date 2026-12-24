@@ -40,4 +40,5 @@ and also a file deleted on both sides beside any new one, unless the same files 
 With any number of them it refuses a file that one side made a directory of the same name, or the other way round, and
 the other side deleted: git merges unless it sees a rename.
 
-isomorphic-git's merge took several ancestors where git has one, and refused; now such a merge is made, without its renames seen.
+isomorphic-git's merge could take several ancestors, or an older one, where git has one, and refused by that accident;
+now such a merge is made, without its renames seen.
