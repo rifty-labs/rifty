@@ -286,7 +286,7 @@ describe('node:zlib — gzip Transform stream', () => {
     res.setHeader('Content-Type', 'text/html');
     res.end(`<!doctype html>${'x'.repeat(2048)}`);
 
-    const response = await res.toResponse();
+    const response = await ServerResponse.toResponse(res);
     const compressed = Buffer.from(await response.arrayBuffer());
     expect(response.headers.get('content-encoding')).toBe('gzip');
     expect(nodeZlib.gunzipSync(compressed).toString('utf8')).toContain('x'.repeat(2048));

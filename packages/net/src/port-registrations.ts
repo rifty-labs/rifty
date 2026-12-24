@@ -5,6 +5,8 @@ export type PortRegistrationOwner = symbol;
 export interface PortRegistration {
   readonly handler: PortHandler;
   readonly owner?: PortRegistrationOwner;
+  /** Whether the listener keeps its process alive (`server.unref()`); absent: it does. */
+  readonly holdsLoop?: (() => boolean) | undefined;
 }
 
 export const registrations = new Map<number, PortRegistration>();
