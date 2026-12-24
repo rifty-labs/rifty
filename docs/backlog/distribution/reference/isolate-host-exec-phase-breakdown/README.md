@@ -251,44 +251,49 @@ the modules' own top level — not split here.
 **Price** (the template build, once per artifact per consumer process, synchronous on its event loop):
 `registerTemplate` 553 → 4 163 ms (median of 8 processes each; B alone 3 665, the second hold); the analysis itself
 3.0–3.9 s (`pack-cost.mjs`, n 3); the pack 87 709 612 → 88 423 206 B (+713 594, +0.8 %: es-abstract 411 KB of it, exceljs
-57, pdf-lib 30, docx 4.9, pptxgenjs 1.5) — on head `8ed98a511` (after ADR-0641; `runs/pack-cost-8ed98a511.json`): the analysis 2.3–3.0 s, the pack +416 934 B (+0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19, docx 2.8, pptxgenjs 1.3); `dist/codec.js` 105 → 396 KB (107 → 360 KB after main's ADR-0641; §Final pair: `registerTemplate` 557 → 3 463 ms). README §Sandbox template states «about 5 s»,
+57, pdf-lib 30, docx 4.9, pptxgenjs 1.5) — on head `763e454e8` (after ADR-0641; `runs/pack-cost-763e454e8.json`): the analysis 2.3–2.9 s, the pack +416 934 B (+0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19, docx 2.8, pptxgenjs 1.3); `dist/codec.js` 105 → 396 KB (107 → 360 KB after main's ADR-0641; §Final pair: `registerTemplate` 628 → 3 538 ms). README §Sandbox template states «about 5 s»,
 watched by `scripts/measure-edges.mjs` (4.6–5.4 s event-loop gap here at load ~6).
 
-## Final pair: head `8ed98a511` vs main (2026-12-24)
+## Final pair: head `763e454e8` vs main `9fc8581bd` (2026-12-24)
 
-After main's one routing pass (ADR-0641) and the re-check. Main `71b278678` (no package source changed since `411d89a65`,
-the merged base; `guest.js` `e4b352e3…`) vs head `8ed98a511` (`df14dc67…`). One hold of `/tmp/rifty-heavy.lock`,
-`--max-load 20`: `pair.mjs --level light --rounds 5 --cycles 8` (blocks ABBA, load1 2.8–19.6, n 39 / 32 warm calls per
-row), then `edge-pair.mjs --n 30` (processes ABBA, public API, nothing hooked, load1 2.0–10.8). `instrument.mjs` finds
-main's routing pass (`rewriteCjsSource`, head's `cjsRoutingEdits`) as `acornFn` and `HostFunction`'s body check as
-`v8check`. Raw: `runs/pair-final-main-8ed98a511.{txt,json.gz}`, `runs/edge-main-8ed98a511.{txt,json.gz}`. Medians, ms:
+The merged tree: main's one routing pass (ADR-0641) and its copy per guest read (`copyOnReadFs`, ADR-0626, #994) on
+both sides; head after both re-checks. Main `9fc8581bd` (`guest.js` `342520fd…`) vs head `763e454e8` (`e418a8b6…`).
+One hold of `/tmp/rifty-heavy.lock`, `--max-load 20`: `pair.mjs --level light --rounds 5 --cycles 8` (blocks ABBA,
+load1 1.2–4.1, n 40 / 40 warm calls per row), then `edge-pair.mjs --n 30` (processes ABBA, public API, nothing hooked,
+load1 1.4–2.9), then `pack-cost.mjs --n 3`. `instrument.mjs` finds main's routing pass (`rewriteCjsSource`, head's
+`cjsRoutingEdits`) as `acornFn` and `HostFunction`'s body check as `v8check`. Node's column: a fresh Node 24.16.0
+process, from the previous hold (2026-12-24, same machine). Raw: `runs/pair-final-main-763e454e8.{txt,json.gz}`,
+`runs/edge-main-763e454e8.{txt,json.gz}`, `runs/pack-cost-763e454e8.json`. Medians, ms:
 
 | row | e2e main → head | Δ | `require` main → head | Node `require` | source analysis main → head | `v8check` |
 |---|---:|---:|---:|---:|---:|---:|
-| empty | 114 → 118 | +4.8 | — | — | — | — |
-| require pdf-lib | 279 → 203 | −76 | 166 → 91 | 74 | 63 → 1 | 18 → 0 |
-| require exceljs | 604 → 402 | −202 | 491 → 291 | 196 | 179 → 4 | 56 → 0 |
-| require docx | 271 → 156 | −115 | 156 → 42 | 23 | 109 → 0 | 12 → 0 |
-| require pptxgenjs | 260 → 158 | −102 | 146 → 49 | 29 | 94 → 1 | 11 → 0 |
-| pdf (pdf-lib) | 302 → 232 | −71 | 166 → 94 | 73 | 63 → 1 | 19 → 0 |
-| xlsx (exceljs) | 647 → 443 | −205 | 493 → 283 | 183 | 180 → 4 | 56 → 0 |
-| docx (docx) | 311 → 189 | −122 | 158 → 38 | 23 | 111 → 0 | 12 → 0 |
-| pptx (pptxgenjs) | 315 → 249 | −66 | 147 → 50 | 30 | 94 → 0 | 11 → 0 |
+| empty | 134 → 133 | −1.4 | — | — | — | — |
+| require pdf-lib | 318 → 243 | −74 | 182 → 109 | 74 | 62 → 1 | 17 → 0 |
+| require exceljs | 672 → 460 | −212 | 539 → 328 | 196 | 175 → 3 | 54 → 0 |
+| require docx | 287 → 171 | −116 | 152 → 38 | 23 | 105 → 0 | 11 → 0 |
+| require pptxgenjs | 283 → 186 | −97 | 149 → 53 | 29 | 92 → 0 | 9 → 0 |
+| pdf (pdf-lib) | 337 → 266 | −72 | 182 → 110 | 73 | 62 → 1 | 19 → 0 |
+| xlsx (exceljs) | 718 → 501 | −217 | 539 → 326 | 183 | 178 → 3 | 54 → 0 |
+| docx (docx) | 317 → 205 | −113 | 152 → 38 | 23 | 104 → 0 | 11 → 0 |
+| pptx (pptxgenjs) | 334 → 243 | −91 | 150 → 54 | 30 | 91 → 0 | 11 → 0 |
 
-Main's own `require` fell since `e8016fffe` (above; another hold): 263 / 690 / 211 / 205 → 166 / 491 / 156 / 146, its
-routing pass among it. B, C, H take the rest of the analysis (63–180 → 0–4 ms) and the body check. pptx's e2e Δ (−66) trails its `require` Δ (−97):
-the document's own work, not split here.
+Main's own `require` fell since `e8016fffe` (above; another hold): 263 / 690 / 211 / 205 → 166 / 491 / 156 / 146 on
+`71b278678` (likely #1026, ADR-0641: no module refused by its text, one routing pass; not bisected), here
+182 / 539 / 152 / 149 on `9fc8581bd` (another hold; #994 adds a copy per read, on both sides; not split). B, C, H take the rest of the analysis
+(62–178 → 0–3 ms) and the body check.
 
 `edge-pair.mjs`, n 30 processes per build:
 
 | | main | head |
 |---|---:|---:|
-| `registerTemplate` (codec load included) | 557 [553–679] | 3 463 [3 438–3 793] |
-| first `exec` of a process (pdf; worker spawn, pack sent, run) | 618 [610–765] | 539 [532–627] |
-| 4 `exec`s at once (pdf, xlsx, docx, pptx; n 90), wall | 769 [748–1 090] | 564 [530–816] |
-| — each: pdf / xlsx / docx / pptx | 434 / 769 / 428 / 461 | 355 / 564 / 310 / 364 |
+| `registerTemplate` (codec load included) | 628 [623–637] | 3 538 [3 508–3 587] |
+| first `exec` of a process (pdf; worker spawn, pack sent, run) | 653 [647–674] | 586 [575–632] |
+| 4 `exec`s at once (pdf, xlsx, docx, pptx; n 90), wall | 838 [824–1 062] | 636 [610–843] |
+| — each: pdf / xlsx / docx / pptx | 466 / 838 / 455 / 489 | 406 / 636 / 350 / 393 |
 
-`pair.mjs`'s template-build line, 8 processes: 566 → 3 625 ms.
+`pair.mjs`'s template-build line, 8 processes: 620 → 3 570 ms. `pack-cost.mjs` on head: the analysis 2 624 ms
+(2 273–2 888, n 3); the pack 87 709 612 → 88 126 546 B (+416 934, +0.5 %: es-abstract 237 KB, exceljs 34, pdf-lib 19,
+docx 2.8, pptxgenjs 1.3).
 
 ## Not verified
 
