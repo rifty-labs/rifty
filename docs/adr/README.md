@@ -695,7 +695,7 @@ superseded.
 | 0135 instant zero-network clause | 0371 | instant skips npm install; the exact esbuild-wasm twin rides the restored tree and needs no separate runtime acquisition |
 | 0172 Playground vendored-WASI consumer consequence | 0316 / note 2026-07-24 | public side-effect-free runner remains; product esbuild no longer consumes it |
 | 0173 vendored-WASI build preparation clauses | 0316 / note 2026-07-24 | registry esbuild-wasm owns product builds; installed Vite ownership stands |
-| 0173 D5 Vite 8 build/preview loud-reject clause | 0317 / note 2026-07-25 | exact Vite 8.0.16 builds and previews through the installed CLI; Vite 7 remains default and Vite 8 HMR stays off |
+| 0173 D5 Vite 8 build/preview loud-reject clause | 0317 / note 2026-07-25 | exact Vite 8.0.16 builds and previews through the installed CLI; Vite 7 remains default (its HMR-off clause: superseded 2026-12-23, row 0161 below) |
 | 0188 esbuild alias placement / preview1 redirect clauses | 0316 / note 2026-07-24 | synthetic registry recipe replaces only esbuild; rollup/lightningcss and generic installer/provenance rules stand |
 | 0193 Playground esbuild bridge consumer premise | 0316 / note 2026-07-24 | public precompiled-Module and cross-realm behavior remain without a product esbuild consumer |
 | 0226 D6 vendored WASI CLI remains | 0316 / note 2026-07-24 | exact preview1 package is an explicit guest; registry esbuild-wasm is the sole product runtime |
@@ -706,6 +706,7 @@ superseded.
 | 0145 Vite 8 default HMR scope | 0161 | Vite 8 template disables HMR until socket/HMR parity is re-proven for the Rolldown WASI path |
 | 0145 editor-write/plugin-injection clauses | 0174 / note 2026-07-13 | installed Vite polls the owner VFS; curated invalidation IPC/plugin injection are retired |
 | 0150 P6b Vite/file-change-IPC clauses | 0174 / note 2026-07-13 | dedicated child is node-server-only; Vite uses the generic `.bin` child; fs.* invariant stands |
+| 0161 Vite 8 HMR-off | 0592 / note 2026-12-23 | HMR works on Vite 8.4.1: the Vite starters carry no config |
 | 0161 `ProjectSpec.hmr` policy owner | 0174 / note 2026-07-13 | visible seeded Vite config owns Vite 8 `server.hmr: false` |
 | 0173 curated Node-API runner clause | 0174 / note 2026-07-13 | installed CLI owns build/preview/config/args; old helpers are deleted |
 | 0174 deferred curated-helper cleanup | 0174 note 2026-07-13 | direct Vite/helpers/file-change IPC deleted; installed `.bin/vite` is the only Vite path |

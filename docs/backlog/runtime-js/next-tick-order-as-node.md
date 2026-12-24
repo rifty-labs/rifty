@@ -29,6 +29,17 @@ tick. Here the tick asks for more input before EOF. Without a read method
 that request fails. See `process/next-tick-order.test.ts` and the shared
 `next-tick-order-programs.ts` for both rows. Candidate B targets this order.
 
+### Next.js 16 reports an error the page does not have
+
+`next dev --webpack`, Next.js 16.5.3, the `create-next-app` page: the terminal and the browser console show
+`Route "/": Next.js encountered uncached data in generateViewport()` (and `generateMetadata()`). Node shows
+none. Next's `fast-set-immediate.external.js` runs captured immediates from
+`queueMicrotask(() => nextTick(…))` and counts on R2: that tick comes after every microtask. Here it comes
+between them.
+
+Cause checked on Node 24.16.0, 2026-12-23: with `process.nextTick` replaced by an array drained by one
+`queueMicrotask`, both errors appear (2 of 2 runs); without the replacement, none (2 of 2).
+
 ### Generated core on browser hosts (8c-b)
 
 `process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
