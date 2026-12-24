@@ -422,8 +422,7 @@ describe('@riftydev/workbench extraction boundary', () => {
     // the no-COI owner's; glue/install-in-script.ts, what the owner's start graph needs of them;
     // glue/connected-registry.ts, what a script is told of it; glue/npm-entry.ts, npm's paths and names
     // without its code; glue/npm-script-env.ts became npm-lifecycle.ts, npm-ignore-scripts.ts went into npm-config.ts.
-    // 227 → 228 (ADR-0665): glue/installed-lock.ts, the lock of what is in node_modules.
-    expect(packageProductionFiles).toHaveLength(228);
+    expect(packageProductionFiles).toHaveLength(227);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

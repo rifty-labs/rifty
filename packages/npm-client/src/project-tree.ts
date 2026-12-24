@@ -137,15 +137,15 @@ export function openProject({
             ),
         },
       );
-      const updated = prior.frozen ? [] : (opts.updateNames ?? []);
-      const named = updated.filter((name) => requests[name] !== undefined);
+      const { updateNames = [], uninstall } = prior.frozen ? {} : opts;
+      const named = updateNames.filter((name) => requests[name] !== undefined);
       const tree = await resolveInstallTree(
         npm,
         policy,
         prior,
         {
           ...(add && { add: named.map((name) => `${name}@${requests[name]}`) }),
-          ...(opts.uninstall && { rm: opts.uninstall }),
+          ...(uninstall && { rm: uninstall }),
         },
         async (root) => {
           const refused = refusedPackages(root, policy, npm);

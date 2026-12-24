@@ -2,6 +2,7 @@ import {
   planShadowSubstitutionsFromLockfile,
   shadowSubstitutionPlanForInstallResult,
 } from '@riftydev/npm-client/internal';
+import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
 import type { CommandContext } from '@riftydev/shell';
 import { normalizePath } from '@riftydev/vfs/internal';
 import {
@@ -18,7 +19,6 @@ import {
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { decideInstallPrefetch, startInstallPrefetch } from '../glue/install-prefetch.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
-import { readInstalledLock } from '../glue/installed-lock.ts';
 import { npmLog } from '../glue/npm-log.ts';
 import {
   type NpmShellCommandDeps,

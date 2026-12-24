@@ -1,7 +1,7 @@
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/installed';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
+import { readInstalledLock } from '@riftydev/shadow-registry/runtime/common';
 import { syncMirror } from '@riftydev/vfs/internal';
-import { readInstalledLock } from '../glue/installed-lock.ts';
 
 const optionalFile = (path: string) =>
   syncMirror().existsSync(path) ? syncMirror().readFileBytesSync(path) : null;

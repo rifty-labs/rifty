@@ -3,33 +3,24 @@
  * exit code, what npm says of a refusal, package.json and package-lock.json byte for byte, every file
  * below `node_modules` and npm's record of it.
  */
-import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { type Server, createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/installed';
-import { type ProcessExit, Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  TAR_TRAILER,
-  buildHeader,
-  concat,
-  gzip,
-  padToBlock,
-} from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
-import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
-import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
-import { runNestedShellCommand } from '../../packages/workbench/src/glue/run-nested-shell-command.ts';
-import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
+  type Files,
+  type NpmBesideRifty,
+  type Outcome,
+  type Published,
+  type Run,
+  npmBesideRifty,
+} from './fixtures/npm-beside-rifty.ts';
 
 // Hang guard: a row is up to five npm processes.
 vi.setConfig({ testTimeout: 60_000 });
 
-const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
+const PUBLISHED: Published = {
   plain: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
   host: { '1.0.0': { dependencies: { plain: '^1.0.0' } } },
   command: { '1.0.0': { bin: { run: 'index.js' } } },
@@ -48,11 +39,19 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   fragile: {
     '1.0.0': { dependencies: { esbuild: '0.28.0' }, scripts: { postinstall: 'exit 4' } },
   },
+  bundling: {
+    '1.0.0': {
+      dependencies: { inner: '1.0.0' },
+      bundleDependencies: ['inner'],
+      bundled: { inner: { dependencies: { command: '1.0.0' } } },
+    },
+  },
+  inner: { '1.0.0': {} },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; without COI for one version only.
   bcrypt: { '6.0.0': { dependencies: { plain: '1.0.0' } } },
-  bcryptjs: { '3.0.3': {} },
+  bcryptjs: { '2.4.3': {}, '3.0.3': {} },
   esbuild: {
     '0.25.12': { bin: { esbuild: 'index.js' } },
     '0.28.0': { bin: { esbuild: 'index.js' }, scripts: { postinstall: 'exit 1' } },
@@ -64,165 +63,22 @@ const ESBUILD_WASM = new URL(
   import.meta.url,
 );
 
-let server: Server;
+let beside: NpmBesideRifty;
 let origin = '';
-let scratch = '';
+let npm: Run;
+let rifty: Run;
 
 beforeAll(async () => {
-  const tarballs = new Map<string, Uint8Array>();
-  const packuments = new Map<string, object>();
-  server = createServer((request, response) => {
-    const path = decodeURIComponent(request.url ?? '/').slice(1);
-    const tarball = tarballs.get(path);
-    if (tarball) return response.end(tarball);
-    const found = packuments.get(path);
-    return response.writeHead(found ? 200 : 404).end(JSON.stringify(found ?? {}));
+  const wasm = new Uint8Array(await readFile(ESBUILD_WASM));
+  beside = await npmBesideRifty(PUBLISHED, {
+    'esbuild-wasm@0.28.0': wasm,
+    'withdrawn@1.0.0': null,
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('no registry address');
-  origin = `http://127.0.0.1:${address.port}`;
-  for (const [name, published] of Object.entries(PUBLISHED)) {
-    const versions: Record<string, object> = {};
-    for (const [version, fields] of Object.entries(published)) {
-      const manifest = { name, version, ...fields };
-      const files = { 'package.json': JSON.stringify(manifest), 'index.js': `// ${version}\n` };
-      const members = Object.entries(files).flatMap(([file, text]) => {
-        const body = new TextEncoder().encode(text);
-        return [buildHeader(`package/${file}`, body.length), padToBlock(body)];
-      });
-      const bytes =
-        name === 'esbuild-wasm'
-          ? new Uint8Array(await readFile(ESBUILD_WASM))
-          : await gzip(concat(...members, TAR_TRAILER));
-      const path = `${name}/-/${version}.tgz`;
-      if (name !== 'withdrawn') tarballs.set(path, bytes);
-      const integrity = await computeIntegrity(bytes);
-      versions[version] = { ...manifest, dist: { tarball: `${origin}/${path}`, integrity } };
-    }
-    const latest = Object.keys(published).at(-1);
-    packuments.set(name, { name, 'dist-tags': { latest }, versions });
-  }
-  scratch = await mkdtemp(join(tmpdir(), 'rifty-npm-ci-'));
-  // Not the host's: the npm in Node 24.16.0 is 11.13.0.
-  extractNpm(scratch);
-  await mkdir(join(scratch, 'bin'));
-  await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
+  ({ origin, npm } = beside);
+  rifty = beside.riftyOn('coi');
 });
 
-afterAll(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-  await rm(scratch, { recursive: true, force: true });
-});
-
-type Files = Readonly<Record<string, string>>;
-interface Outcome {
-  readonly code: number;
-  readonly output: string;
-  /** The project's own files. */
-  readonly own: Files;
-  /** Below node_modules; of a launcher only that it is there. */
-  readonly installed: Files;
-  /** `node_modules/.package-lock.json`. */
-  readonly record: Record<string, unknown> | null;
-}
-type Run = (files: Files, line: string) => Promise<Outcome>;
-
-function outcome(code: number, output: string, files: Files): Outcome {
-  const own: Record<string, string> = {};
-  const installed: Record<string, string> = {};
-  for (const [path, text] of Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    if (!path.startsWith('node_modules/')) own[path] = text;
-    else if (path.includes('/.bin/')) installed[path] = '';
-    else if (!/^node_modules\/\.(?:package-lock|rifty-install-stamp)\.json$/.test(path))
-      installed[path] = text;
-  }
-  const record = files['node_modules/.package-lock.json'];
-  return { code, output, own, installed, record: record ? JSON.parse(record) : null };
-}
-
-const npm: Run = async (files, line) => {
-  const cwd = await mkdtemp(join(scratch, 'app-'));
-  for (const [path, text] of Object.entries(files)) {
-    await mkdir(dirname(join(cwd, path)), { recursive: true });
-    await writeFile(join(cwd, path), text);
-  }
-  const env = {
-    PATH: `${join(scratch, 'bin')}:${process.env.PATH}`,
-    HOME: scratch,
-    npm_config_registry: origin,
-    npm_config_cache: join(scratch, 'cache'),
-    npm_config_update_notifier: 'false',
-    npm_config_fetch_retries: '0',
-    npm_config_audit: 'false',
-    npm_config_fund: 'false',
-  };
-  const [code, output] = await new Promise<[number, string]>((resolve) => {
-    execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 30_000 }, (error, stdout, stderr) =>
-      resolve([error ? Number(error.code ?? Number.NaN) : 0, `${stdout}${stderr}`]),
-    );
-  });
-  const after: Record<string, string> = {};
-  for (const entry of await readdir(cwd, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const path = join(entry.parentPath, entry.name);
-    after[path.slice(cwd.length + 1)] = await readFile(path, 'utf8');
-  }
-  return outcome(code, output, after);
-};
-
-const riftyOn =
-  (runtimeTier: 'coi' | 'no-coi'): Run =>
-  async (files, line) => {
-    const { vfs, fsSync: fileSystem } = createMemoryFs();
-    await vfs.mkdir('/project', { recursive: true });
-    for (const [path, text] of Object.entries(files)) {
-      await vfs.mkdir(dirname(`/project/${path}`), { recursive: true });
-      await vfs.writeFile(`/project/${path}`, text);
-    }
-    const deps = {
-      vfs,
-      runtimeTier,
-      registry: new RegistryClient({ baseUrl: origin, maxRetries: 0 }),
-      runScript: (
-        _name: string,
-        command: string,
-        ctx: Parameters<typeof runNestedShellCommand>[2],
-      ) => runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env }), command, ctx),
-      packageScripts: {
-        run: async (
-          command: string,
-          at: { cwd: string; env: Readonly<Record<string, string>> },
-        ) => {
-          const shell = new Shell({ cwd: at.cwd, env: { ...at.env }, fileSystem, shName: 'sh' });
-          const { exitCode: code, stdout, stderr } = await shell.run(command);
-          return { code, signal: null, stdout, stderr } as ProcessExit & {
-            stdout: string;
-            stderr: string;
-          };
-        },
-        rename: async (from: string, to: string) => fileSystem.renameSync(from, to),
-        remove: (path: string) => vfs.rm(path, { recursive: true, force: true }),
-        toGuestPath: (path: string) => path,
-      },
-    };
-    const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps);
-    const shell = new Shell({ cwd: '/project' });
-    shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
-    const { exitCode, stdout, stderr } = await shell.run(line);
-    await packageAcquisitionAuthority.quiesce();
-    const after: Record<string, string> = {};
-    const walk = async (at: string): Promise<void> => {
-      for (const { name, isDirectory } of await vfs.readdir(`/project/${at}`)) {
-        if (isDirectory) await walk(`${at}${name}/`);
-        else after[`${at}${name}`] = await vfs.readFileText(`/project/${at}${name}`);
-      }
-    };
-    await walk('');
-    return outcome(exitCode, `${stdout}${stderr}`, after);
-  };
-const rifty = riftyOn('coi');
+afterAll(() => beside.close());
 
 const manifest = (fields: object) =>
   `${JSON.stringify({ name: 'app', version: '1.0.0', ...fields }, null, 2)}\n`;
@@ -503,6 +359,20 @@ it.each([
   expect(ours.own).toEqual(real.own);
 });
 
+it('a lock without what a tarball brings: that is there, what it asks for is not', async () => {
+  const files = await locked({ dependencies: { bundling: '1.0.0' } });
+  const lock = JSON.parse(files['package-lock.json']!);
+  for (const path of Object.keys(lock.packages))
+    if (/inner|command/.test(path)) Reflect.deleteProperty(lock.packages, path);
+  const project = { ...files, 'package-lock.json': JSON.stringify(lock) };
+  const [real, ours] = [await npm(project, 'npm ci'), await rifty(project, 'npm ci')];
+  expect([real.code, ours.code], real.output + ours.output).toEqual([0, 0]);
+  expect(real.installed).toHaveProperty(['node_modules/bundling/node_modules/inner/package.json']);
+  expect(real.installed).not.toHaveProperty(['node_modules/command/package.json']);
+  expect(ours.installed).toEqual(real.installed);
+  expect(ours.own).toEqual(real.own);
+});
+
 describe('with a replaced package', () => {
   const replaced = { dependencies: { bcrypt: '^6.0.0', esbuild: '^0.28.0', command: '1.0.0' } };
 
@@ -580,9 +450,22 @@ describe('with a replaced package', () => {
     expect(planShadowSubstitutionsFromLockfile(ours.record).substitutions).toEqual([]);
   });
 
+  it("leaves the project's own copy of the substitute as the lock has it", async () => {
+    const files = await locked(
+      { dependencies: { bcrypt: '6.0.0', bcryptjs: '2.4.3' } },
+      { dependencies: { bcrypt: '6.0.0', bcryptjs: '>=2' } },
+    );
+    const [real, ours] = [await npm(files, 'npm ci'), await rifty(files, 'npm ci')];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    const versionAt = ({ installed }: Outcome, path: string) =>
+      JSON.parse(installed[`node_modules/${path}/package.json`]!).version;
+    expect([versionAt(real, 'bcryptjs'), versionAt(ours, 'bcryptjs')]).toEqual(['2.4.3', '2.4.3']);
+    expect(versionAt(ours, 'bcrypt/node_modules/bcryptjs')).toBe('3.0.3');
+  });
+
   it('never picks another version than the lock has', async () => {
     const files = await locked({ dependencies: { esbuild: '^0.25.0' } });
-    const ours = await riftyOn('no-coi')(files, 'npm ci');
+    const ours = await beside.riftyOn('no-coi')(files, 'npm ci');
     expect(ours.code).toBe(1);
     expect(ours.output).toContain('esbuild');
     expect(ours.output).toContain('0.25.12');
@@ -590,7 +473,7 @@ describe('with a replaced package', () => {
   });
 });
 
-it('install({ frozenLockfile, updateNames }) refreshes nothing', async () => {
+it('install({ frozenLockfile, updateNames, uninstall }) changes nothing of the lock', async () => {
   const files = await locked(
     { dependencies: { plain: '1.0.0' } },
     { dependencies: { plain: '^1.0.0' } },
@@ -600,7 +483,8 @@ it('install({ frozenLockfile, updateNames }) refreshes nothing', async () => {
   for (const name of ['package.json', 'package-lock.json'])
     await vfs.writeFile(`/project/${name}`, files[name]!);
   const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
-  const options = { vfs, registry, cwd: '/project', frozenLockfile: true, updateNames: ['plain'] };
+  const asks = { frozenLockfile: true, updateNames: ['plain'], uninstall: ['plain'] };
+  const options = { vfs, registry, cwd: '/project', ...asks };
   const { packages } = await install(options as Parameters<typeof install>[0]);
   expect(packages.map(({ version }) => version)).toEqual(['1.0.0']);
 });

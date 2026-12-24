@@ -51,7 +51,10 @@ Arborist's ideal tree alone is 0.35 s for 599 packages; the slow part is reify, 
   come from npm or from a rifty on another host or catalog. So what stands in for which package here
   is in npm's record of the disk, `node_modules/.package-lock.json`, field `rifty`: it goes with the
   tree it describes. Readers of a saved project take the record first, `package-lock.json` without
-  one. A pin the only substitute cannot cover is refused here, not picked again.
+  one. A pin the only substitute cannot cover is refused here, not picked again. Arborist runs again
+  for the substitutes, and may then move a pinned package: after each run every lock entry is put
+  back at its place and version, and what took it goes beside whoever asks for it. The tree is the
+  lock's entries, the substitutes with what they need, and what the tarballs bring.
 
 Stricter than npm, on purpose: a tarball that writes outside its package fails the install across an
 optional edge too. Refused by name: a tree npm closes with a link (`npm-client.linked-package`),
@@ -65,7 +68,8 @@ trace admits a replayed pin.
 ## Consequences
 
 - The tree and the lock equal npm's byte for byte wherever nothing is substituted:
-  `tests/integration/npm-placement.parity.test.ts`.
+  `tests/integration/npm-placement.parity.test.ts`; `npm ci` over random projects and damaged locks:
+  `npm-ci-random.parity.test.ts`.
 - +267 KB (88 KB gzip) in a chunk of its own.
 - An npm upgrade regenerates the bundle; `check:npm-arborist-drift` holds it to the vendored tarball.
 - Removed from npm-client's API: `buildLockfile`, `resolveOverride`, `ResolvedOverrideTarget`.

@@ -759,3 +759,16 @@ describe('reopened after npm ci over a lock that says otherwise what stands in f
     expect(project.tree()['/package-lock.json']).toBe(lock);
   });
 });
+
+it.each(['npm ci', 'npm install'])(
+  '%s over a lock with packages the project no longer has succeeds',
+  async (line) => {
+    const project = await savedProject();
+    project.write('/package.json', manifest({}));
+    const lock = '../../../../tests/registry-locks/bu-vite8/package-lock.json';
+    project.write('/package-lock.json', readFileSync(new URL(lock, import.meta.url), 'utf8'));
+    const { exitCode, stderr } = await project.shell.run(`${line} --ignore-scripts`);
+    expect(exitCode, stderr).toBe(0);
+    await project.state.quiesce();
+  },
+);

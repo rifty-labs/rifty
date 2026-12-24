@@ -78,11 +78,13 @@ export async function resolveInstallTree(
     request,
   );
   if (prior.frozen) assertInSync(await npm.lockedTree(known(prior.lock)!), root);
+  const locked = prior.frozen ? structuredClone(root.meta.commit() as Lockfile).packages : {};
   const bundled = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = placedPackages(root);
-    const bare = await fillBareEntries(npm, lock, placed, prior.frozen);
+    const bare = await fillBareEntries(npm, lock, placed);
+    const isMoved = holdLocked(locked, lock, root, policy);
     const { twins, missing } = addTwins(
       lock,
       policy,
@@ -106,9 +108,10 @@ export async function resolveInstallTree(
     const isLinked = placed.every(({ location, edgesOut }) =>
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
-    const isPlaced = missing.length === 0 && !bare && isLinked;
+    const isPlaced = missing.length === 0 && !bare && !isMoved && isLinked;
     const added = isPlaced ? await addBundled(npm, lock, placed, await filesOf(root)) : [];
-    if (isPlaced && added.length === 0) {
+    // `npm ci` takes what a tarball brings and nothing it asks for that the lock has not.
+    if (isPlaced && (added.length === 0 || prior.frozen)) {
       for (const [path, edges] of twins) removeEdges(lock.packages[path]!, edges);
       return { root, lockfile: JSON.parse(npm.lockText(lock)) as Lockfile, twins };
     }
@@ -253,7 +256,6 @@ async function fillBareEntries(
   npm: Npm,
   lock: Lockfile,
   placed: readonly ArboristNode[],
-  frozen = false,
 ): Promise<boolean> {
   const bare = placed.filter(({ resolved, isLink }) => !resolved && !isLink);
   const filled = await Promise.all(
@@ -267,14 +269,49 @@ async function fillBareEntries(
       const entry = lock.packages[location];
       lock.packages[location] = {
         integrity: manifest._integrity,
-        // What a lock says stands. `npm ci` has no other source; else one with an integrity is a lock's.
-        ...(entry && (frozen || entry.integrity) ? entry : lockEntry(manifest, location)),
+        // One with an integrity is a lock's: what it says stands.
+        ...(entry?.integrity ? entry : lockEntry(manifest, location)),
         resolved: manifest._resolved!,
       };
       return true;
     }),
   );
   return filled.includes(true);
+}
+
+/**
+ * `npm ci`: the packages npm took from the lock stay as the lock has them, at their places. Only the
+ * address one lacks is added. Where npm moved one to make room for a twin, or for what a twin needs,
+ * that goes beside whoever asks for it. True: npm has to read the lock again.
+ */
+function holdLocked(
+  locked: Lockfile['packages'],
+  lock: Lockfile,
+  root: ArboristNode,
+  policy: TreePolicy,
+): boolean {
+  let isMoved = false;
+  for (const [path, entry] of Object.entries(locked)) {
+    const now = lock.packages[path];
+    if (now?.version === entry.version && now.name === entry.name) {
+      const { resolved, integrity } = now;
+      lock.packages[path] = {
+        ...(resolved && { resolved }),
+        ...(integrity && { integrity }),
+        ...entry,
+      };
+      continue;
+    }
+    isMoved = true;
+    lock.packages[path] = { ...entry };
+    if (now === undefined) continue;
+    for (const { name, from } of root.inventory.get(path)?.edgesIn ?? []) {
+      const own = locked[from.location];
+      if (!own || name in twinsOf(from.location, own, policy))
+        lock.packages[`${from.location}/node_modules/${name}`] = now;
+    }
+  }
+  return isMoved;
 }
 
 /** Entries of what is bundled in the tarballs, as npm finds it once they are unpacked: their paths. */
