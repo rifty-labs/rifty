@@ -3,6 +3,7 @@
  * Real interceptor + real page bridge; only the two browser message queues are supplied,
  * so a row holds one frame and closes the port between two steps.
  */
+import { PREVIEW_TRANSPORT_ERROR_HEADER, isPreviewUpstreamResponse } from '@riftydev/io';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
 
@@ -65,7 +66,10 @@ async function harness() {
     addEventListener: worker.add,
     removeEventListener: worker.remove,
   };
-  const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope);
+  const transportErrorToken = 'revocation-sw-token';
+  const interceptor = createPreviewInterceptor(scope as unknown as ServiceWorkerGlobalScope, {
+    transportErrorToken,
+  });
   const navigatorBefore = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
@@ -83,6 +87,7 @@ async function harness() {
     else Reflect.deleteProperty(globalThis, 'navigator');
   });
   return {
+    transportErrorToken,
     toPage,
     toWorker,
     mount(handler: PreviewHandler, options: PreviewBridgeOptions): () => void {
@@ -129,9 +134,13 @@ describe('[fault: observable-order] preview request against a closing server', (
 
     h.toWorker.hold();
     tearDown();
-    const overtaking = h.fetch(5173);
+    const overtaking = await h.fetch(5173);
 
-    expect(await outcome(overtaking)).toBe('503 No client to serve preview port 5173');
+    expect(overtaking.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBe(h.transportErrorToken);
+    expect(isPreviewUpstreamResponse(overtaking, h.transportErrorToken)).toBe(false);
+    expect(await outcome(Promise.resolve(overtaking))).toBe(
+      '503 No client to serve preview port 5173',
+    );
     expect(h.toWorker.queue).toHaveLength(1);
   });
 
