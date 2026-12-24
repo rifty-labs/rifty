@@ -176,9 +176,12 @@ row(
         end('server req close');
       });
       req.resume();
-      // Aborted once the server holds the request: a clock would race the connection.
-      ac.abort();
-      out('req', `after abort destroyed=${creq.destroyed}`);
+      // Aborted once the server holds the request (a clock would race the connection), after the handler
+      // returned: the client then waits for the response.
+      setImmediate(() => {
+        ac.abort();
+        out('req', `after abort destroyed=${creq.destroyed}`);
+      });
     };
     const creq = request({ method: 'POST' });
     const ac = new AbortController();
