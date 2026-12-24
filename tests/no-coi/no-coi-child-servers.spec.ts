@@ -109,7 +109,7 @@ test('no-COI: npm run dev with concurrently: a server beside its client', async 
     }),
     ...(lock === undefined ? {} : { 'package-lock.json': lock }),
   };
-  const npm = `npm ${lock === undefined ? 'install' : 'ci'} --no-audit --no-fund --registry ${baseURL}/npm-registry/`;
+  const npm = `npm ${lock === undefined ? 'install' : 'ci'} --no-audit --no-fund --no-update-notifier --registry ${baseURL}/npm-registry/`;
   const node = await onNode(files, 'npm run dev', npm);
   expect(node.out).toContain('from /client');
   const rifty = await onRifty(page, files, 'npm run dev', 'npm install');

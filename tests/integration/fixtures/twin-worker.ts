@@ -35,10 +35,10 @@ import { installTimerGlobals } from '../../../packages/runtime-js/src/builtins/t
 import {
   SyncRpcFsSync,
   drainProgramEntry,
-  exitNodeProcessAfterJobs,
   installConsole,
   installRuntimeJsFsHandlers,
 } from '../../../packages/runtime-js/src/index.ts';
+import { exitNodeProcessAfterJobs } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { installNodeRuntime } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import { createTwinSubstitutionHook } from '../../../packages/runtime-js/src/module-loader/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
