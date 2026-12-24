@@ -35,7 +35,7 @@ const packedRefs = async (repo: Repo): Promise<Map<string, string>> =>
  * The files under `.git/refs`. `git.listRefs` says there are none where it fails to look at one, and
  * a branch it does not see is written over.
  */
-async function looseRefs(fs: GitFs, gitdir: string, under = 'refs'): Promise<string[]> {
+export async function looseRefs(fs: GitFs, gitdir: string, under = 'refs'): Promise<string[]> {
   const io = fs.promises;
   const found: string[] = [];
   const names = await io.readdir(`${gitdir}/${under}`).catch((error: { code?: unknown }) => {

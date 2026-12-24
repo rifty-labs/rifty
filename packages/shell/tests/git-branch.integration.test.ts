@@ -746,6 +746,16 @@ const spread = (r: Repo) => {
   r.git('branch', 'one', 'topic~1').git('tag', '-am', 'first', 'named', 'one');
   r.git('update-ref', 'refs/remotes/origin/at', 'one');
 };
+/** As `git fetch <url> 'refs/replace/*:refs/replace/origin/*'` leaves it: git goes by the last part. */
+const fetched = (r: Repo) => {
+  const oid = native(r.dir, ['rev-parse', 'main']).out.trim();
+  r.git('replace', '--graft', 'main');
+  r.git('update-ref', `refs/replace/origin/${oid}`, `refs/replace/${oid}`).git(
+    'replace',
+    '-d',
+    oid,
+  );
+};
 /** By the replacement git answers otherwise; by what is stored a script gets a wrong list. */
 it.each<[line: string, change: (r: Repo) => void]>([
   [
@@ -760,6 +770,15 @@ it.each<[line: string, change: (r: Repo) => void]>([
   ['branch -r --contains main~2', (r) => r.git('replace', '--graft', 'main~1', 'topic')],
   ['branch --contains topic^', (r) => r.git('replace', '--graft', 'topic', 'main')],
   ['branch -d one', (r) => r.git('checkout', '-q', 'topic').git('replace', '--graft', 'topic')],
+  ['branch -d one', fetched],
+  [
+    'branch -d one',
+    (r) => {
+      fetched(r);
+      r.git('pack-refs', '--all');
+    },
+  ],
+  ['branch --contains one', fetched],
   [
     'branch -d one',
     (r) => {

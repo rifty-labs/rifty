@@ -4,7 +4,7 @@ import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type ReadCommit, apart, leftBehind } from './only-in.ts';
-import { type RefValue, readRefs } from './refs.ts';
+import { type RefValue, looseRefs, readRefs } from './refs.ts';
 import { gitdirOf } from './switch-tree.ts';
 
 interface Changes {
@@ -79,11 +79,14 @@ async function changesOf(repo: Pick<History, 'fs' | 'dir'>): Promise<Changes> {
     refuse('packed-refs');
   const shallow = linesOf(await shallowOf(repo));
   if (!shallow.every((line) => /^[0-9a-f]{40}$/.test(line))) refuse('shallow');
-  const loose = (await io.readdir(`${gitdir}/refs/replace`).catch(absentOnProbe)) || [];
-  const replaced = [...loose, ...packed.map((line) => line.split(' refs/replace/')[1] ?? '')];
+  const names = [
+    ...(await looseRefs(repo.fs, gitdir, 'refs/replace')),
+    ...packed.map((line) => line.slice(41)).filter((ref) => ref.startsWith('refs/replace/')),
+  ];
   return {
     shallow: new Set(shallow),
-    replaced: new Set(replaced.map((oid) => oid.toLowerCase())),
+    // At any depth: git goes by the last part.
+    replaced: new Set(names.map((ref) => ref.slice(ref.lastIndexOf('/') + 1).toLowerCase())),
   };
 }
 

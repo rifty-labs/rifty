@@ -62,8 +62,9 @@ Smaller differences, same table:
 | a branch made, forced or renamed to where `.git/refs/heads/<x>` is a link (to nothing too; `checkout -b`, `-B`, `switch -c` as well) | the link gives way; `-f` and `-B` over one to a file that is no ref: `reference broken`, exit 128 | `Not implemented: git.refs.link`, nothing changes |
 | `-m`, `-M` to a branch whose reflog is a link | the link gives way | the same refusal |
 | `-m`, `-M` of a branch whose reflog is a link | `reflog for refs/heads/<x> is a symlink`, exit 128 | the same refusal; `-m x x`: exit 0, nothing changes |
-| `--contains HEAD` where a parent of that commit is lost | 2.53: the list and errors, exit 0; 2.56: `failed to check reachability`, exit 128 | the list where the walk does not need the parent, else `Could not find <oid>`, exit 128 |
-| an object that `git replace` changes: `git log`, `show`, `diff`, `merge`, a start point `main~1` and the others that do not refuse `git.history` (`branch -d`, `-vv`, `--contains`, `checkout` away from a detached HEAD do) | by the replacement | by what is stored, exit 0 |
+| `--contains <commit>` where a commit on the way is lost | 2.53: a list and errors, exit 0; 2.56: `failed to check reachability`, exit 128 | the list where the walk does not need it, else `Could not find <oid>`, exit 128 |
+| `--contains <name>` where the commit named is lost | `no such commit <name>`, exit 129 | `main~1`: `Could not find <oid>`, exit 128; `old`: `malformed object name old`, exit 129 |
+| an object that `git replace` changes: `git log`, `show`, `diff`, `merge`, a start point `main~1` and the others that do not refuse `git.history` (`branch -d`, `-vv`, `--contains`, `checkout` away from a detached HEAD do) | by the replacement | by what is stored |
 | `-rv` with a remote branch that holds an annotated tag | the subject of the tag | of its commit |
 | `git commit`, `git reset` on a branch that is a link | the link gives way; where it leads to no ref, an error (`commit` 128, `reset` 1) | written through the link into the file it leads to |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
