@@ -6,7 +6,9 @@
  * content-type).
  */
 
+import { PREVIEW_TRANSPORT_ERROR_HEADER } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
+import { getPreviewTransportError } from './cross-realm/preview-transport-error.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
@@ -77,10 +79,12 @@ describe('allocateEphemeralPort — virtual ephemeral allocator', () => {
 });
 
 describe('dispatchToPort — no listener path', () => {
-  it('returns a JSON-bodied 502 with explicit application/json content-type', async () => {
+  it('returns a JSON-bodied 502 with out-of-band transport provenance and no synthetic HTTP header', async () => {
     const response = await dispatchToPort(9999, new Request('http://x/'));
     expect(response.status).toBe(502);
     expect(response.headers.get('content-type')).toMatch(/application\/json/);
+    expect(response.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER)).toBeNull();
+    expect(getPreviewTransportError(response)).toBe('no-listener');
     const body = await response.json();
     expect(body).toEqual({ error: 'no_listener', port: 9999 });
   });
@@ -91,6 +95,24 @@ describe('dispatchToPort — listener path is untouched', () => {
     registerPort(3000, (_req) => new Response('ok', { status: 200 }));
     const response = await dispatchToPort(3000, new Request('http://x/'));
     expect(response.status).toBe(200);
+    expect(getPreviewTransportError(response)).toBeUndefined();
     expect(await response.text()).toBe('ok');
+  });
+
+  it('relays an upstream 403 without transport-error provenance', async () => {
+    registerPort(
+      3001,
+      (_req) =>
+        new Response('Blocked request.', {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: { 'content-type': 'text/plain' },
+        }),
+    );
+    const response = await dispatchToPort(3001, new Request('http://evil.example:3001/'));
+    expect(response.status).toBe(403);
+    expect(response.statusText).toBe('Forbidden');
+    expect(getPreviewTransportError(response)).toBeUndefined();
+    expect(await response.text()).toBe('Blocked request.');
   });
 });
