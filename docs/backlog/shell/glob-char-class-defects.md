@@ -24,4 +24,4 @@ Remaining defects under `LC_ALL=C.UTF-8` (GNU bash 5.2.21 vs rifty `Shell`, `Mem
 - Should unsupported POSIX bracket classes (`[[:alpha:]]`, `[=a=]`, `[.ch.]`) be implemented or throw `NotImplementedError`?
 
 Owner: shell (`packages/shell/src/commands/_glob.ts`, also used by `find -name`).
-Dedup (2026-12-11): `runtime-js/fs-glob-matchesglob-minimatch` (`node:fs.glob`); `docs/adr/README.md` §Declined concepts / `docs/process/traps.md`: no match.
+Dedup (2026-12-11): `docs/adr/README.md` §Declined concepts / `docs/process/traps.md`: no match.
