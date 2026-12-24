@@ -3,7 +3,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, expect, it } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
-import { fork, spawn } from './child_process.ts';
+import { spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { writeFileSync } from './fs.ts';
 import {
@@ -61,7 +61,8 @@ it('finishes queued pipe cleanup when stdin close retires the root', async () =>
   root.pid = 1;
   setActiveNodeProcessBootstrap(root);
   writeFileSync('/leaf.js', "process.stdout.write('tail');process.exit(0)");
-  const c = fork('/leaf.js', [], { silent: true, execArgv: [] });
+  // No IPC: a fork's exit waits for its channel, behind the pipes' EOF.
+  const c = spawn('node', ['/leaf.js']);
   const data: string[] = [];
   for (const pipe of [c.stdout, c.stderr]) pipe.on('data', (b) => data.push(String(b)));
   c.stdin.once('close', () => {

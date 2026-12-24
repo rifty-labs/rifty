@@ -92,6 +92,12 @@ async function changedPaths(
   return changes;
 }
 
+/** The caller's directory, relative to the repository it is in. */
+export function insideOf(dir: string, cwd: string | undefined): string | undefined {
+  const root = `${dir}/`.replace(/\/+$/, '/');
+  return cwd?.startsWith(root) ? cwd.slice(root.length) : undefined;
+}
+
 export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
   const dotgit = joinPath(dir, '.git');
   // The adapter resolves relative gitdir pointers against the physical worktree.
