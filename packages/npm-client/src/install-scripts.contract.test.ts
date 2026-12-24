@@ -196,6 +196,46 @@ describe('install scripts of packages', () => {
     expect(p.ran).toHaveLength(3);
   });
 
+  it('and the tree end as they should when the install before was cut off at any write', async () => {
+    const needed = { manifest: { version: '1.1.0', bin: 'x.js' }, files: { 'new.js': '' } };
+    const registry = new Registry({ ...packages, needed });
+    /** Installed once, then changed; `cut`: from this write on nothing reaches the disk. */
+    const updated = async (cut = Number.POSITIVE_INFINITY) => {
+      const p = await project({ dependencies: { needed: '1.0.0', plain: '1.0.0' } });
+      await p.run();
+      await p.write({ dependencies: { needed: '1.1.0', carrier: '1.0.0', outer: '1.0.0' } });
+      let [writes, last] = [0, cut];
+      for (const change of ['mkdir', 'writeFile', 'rm'] as const) {
+        const real = p.vfs[change].bind(p.vfs) as (...args: unknown[]) => Promise<void>;
+        Object.assign(p.vfs, {
+          [change]: async (...args: unknown[]) => {
+            if (writes++ >= last) throw new Error('cut off');
+            return real(...args);
+          },
+        });
+      }
+      const outcome = await p.run({ registry }).then(() => 'installed', String);
+      const made = writes;
+      if (cut < made) {
+        expect(outcome).toContain('cut off');
+        last = Number.POSITIVE_INFINITY;
+        await p.run({ registry });
+      }
+      // npm killed at the same place leaves what it moved aside too: `.name-hash`.
+      const files = Object.entries(await p.files()).filter(
+        ([path]) => !/node_modules\/\.\w+-\w{8}\//.test(path),
+      );
+      return { files: Object.fromEntries(files), made };
+    };
+    const { files, made } = await updated();
+    expect(Object.keys(files)).toContain(
+      `${CWD}/node_modules/carrier/node_modules/carried/package.json`,
+    );
+    expect(made).toBeGreaterThan(20);
+    for (let cut = 0; cut < made; cut++)
+      expect((await updated(cut)).files, `${cut}`).toEqual(files);
+  });
+
   it('of a required package fail the install, which leaves everything as it was', async () => {
     const p = await project({ dependencies: { writes: '1.0.0', needed: '1.0.0' } });
     await p.run();
