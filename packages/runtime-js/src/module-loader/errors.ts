@@ -61,3 +61,21 @@ export class ModuleLoadError extends Error {
     if (requireStack !== undefined) this.requireStack = requireStack;
   }
 }
+
+/** Node's `exportsNotFound`; `importedFrom` is `null` for a `require` of an installed package. */
+export function pathNotExported(
+  subpath: string,
+  pkgJsonPath: string,
+  importedFrom: string | null,
+): ModuleLoadError {
+  const what =
+    subpath === '.'
+      ? 'No "exports" main defined'
+      : `Package subpath '${subpath}' is not defined by "exports"`;
+  const from = importedFrom === null ? '' : ` imported from ${importedFrom}`;
+  return new ModuleLoadError(
+    'ERR_PACKAGE_PATH_NOT_EXPORTED',
+    subpath,
+    `${what} in ${pkgJsonPath}${from}`,
+  );
+}

@@ -16,6 +16,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import packageSelfImport from '../../../tools/node-parity-runner/cases/modules/package-self-import.case.ts';
 
 /** What a row compares (`project`). */
 export type Compare =
@@ -140,6 +141,12 @@ console.log('main' in import.meta, import.meta.main, Object.keys(import.meta).so
         'const m = require("./m.js"); console.log(m.a, Object.keys(m), require("./package.json").type);',
       'm.js': 'export const a = 2;',
     },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
+    name: 'a package asked for by its own name from inside it, by require and import',
+    files: { ...packageSelfImport.setup.files, 'main.cjs': packageSelfImport.code },
     entry: 'main.cjs',
     compare: 'all',
   },
@@ -579,28 +586,14 @@ console.log(a, box.n)
   {
     name: 'a subpath the package does not export',
     files: {
-      'main.mjs': `try { await import('pkg/x') } catch (e) { console.log(e.code, e.message) }`,
+      'main.mjs': `for (const id of ['pkg/x', 'app', 'app/y']) try { await import(id) } catch (e) { console.log(e.code, e.message) }`,
+      'package.json': '{"name":"app","exports":{"./a":"./main.mjs"}}',
       'node_modules/pkg/package.json': '{"name":"pkg","exports":{".":"./i.js"}}',
       'node_modules/pkg/i.js': '',
       'node_modules/pkg/x.js': '',
     },
     entry: 'main.mjs',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: {
-        stdout:
-          'ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath \'./x\' is not defined by "exports" in /workspace/node_modules/pkg/package.json imported from /workspace/main.mjs\n',
-        stderr: '',
-        exitCode: 0,
-      },
-      guest: {
-        stdout:
-          'ERR_PACKAGE_PATH_NOT_EXPORTED Package subpath \'./x\' is not defined by "exports" in /workspace/node_modules/pkg/package.json\n',
-        stderr: '',
-        exitCode: 0,
-      },
-    },
   },
   {
     name: 'a package imports itself by name',
@@ -611,11 +604,6 @@ console.log(a, box.n)
     },
     entry: 'main.js',
     compare: 'all',
-    pin: {
-      owner: DIVERGENCE_OWNER,
-      node: { stdout: 'self\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
-    },
   },
   {
     name: 'a query or hash in a specifier: one instance per URL',
@@ -824,7 +812,10 @@ console.log('end');`,
   {
     name: 'an unhandled rejection after an awaited import',
     files: {
-      'main.mjs': `await import('./a.mjs'); Promise.reject(new Error('u')); console.log('after');`,
+      // Held (still unhandled; Node exits 1 the same): subject is the delivery after an awaited
+      // import, not isolated-vm #589's weak record, a young GC's likely loss here (#950); pinned in
+      // `isolated-vm-589.test.ts` (backlog `isolate-host-unhandled-rejection-lost-to-gc`).
+      'main.mjs': `await import('./a.mjs'); globalThis.__p = Promise.reject(new Error('u')); console.log('after');`,
       'a.mjs': '',
     },
     entry: 'main.mjs',

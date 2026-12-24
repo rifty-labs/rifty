@@ -7,6 +7,7 @@ const c: ParityCase = {
       'tla.mjs': 'await null; export const a = 1;',
       'cycle.mjs': "import './back.cjs'; export const a = 1;",
       'back.cjs': "require('./cycle.mjs');",
+      'package.json': '{ "name": "app", "exports": { "./a": "./tla.mjs" } }',
       'node_modules/pkg/package.json': '{ "name": "pkg", "exports": { "./a": "./a.js" } }',
       'node_modules/pkg/a.js': '',
     },
@@ -24,7 +25,7 @@ const c: ParityCase = {
     for (const id of ['./nope', 'nope', 'nope/deep.js', './tla.mjs', './cycle.mjs']) {
       try { require(id); console.log(id, 'loaded'); } catch (e) { show(id, e); }
     }
-    for (const id of ['pkg', 'pkg/b.js', 'pkg/package.json']) {
+    for (const id of ['pkg', 'pkg/b.js', 'pkg/package.json', 'app', 'app/b.js']) {
       for (const load of [require, require.resolve])
         try { load(id); console.log(id, 'loaded'); } catch (e) {
           show(id, e);
