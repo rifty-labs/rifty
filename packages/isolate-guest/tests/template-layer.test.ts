@@ -4,7 +4,8 @@
  * a refused state builds nothing.
  */
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { crc32 } from '../src/snapshot-encode.ts';
 import { snapshotBudget, snapshotFs } from '../src/snapshot.ts';
 import { readUtf16 } from '../src/template-layer-encode.ts';
 import {
@@ -143,7 +144,10 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const view = new DataView(out.buffer);
     out[54] = 2;
     view.setUint32(55, path, true);
+    view.setUint32(59, 0x78_002f, true); // `/x`, in as many units as `path` says
     if (59 + 2 * path + 42 <= body) view.setFloat64(59 + 2 * path + 34, size, true);
+    // A blob with a wrong checksum is refused before its records are read.
+    view.setUint32(body - 4, crc32(out, body - 4), true);
     return out;
   };
   const fields: [string, () => Uint8Array][] = [
@@ -169,22 +173,44 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
       },
     ],
   ];
-  for (const [name, make] of fields)
-    it(`${name}: refused, under 8 192 code units of text made`, () => {
-      const bytes = make();
-      let made = 0;
-      const real = String.fromCharCode;
-      String.fromCharCode = (...units: number[]) => {
-        made += units.length;
-        return real(...units);
-      };
+  /** What the reader answers to `bytes`, and the code units of text it made. */
+  const reading = async (bytes: Uint8Array): Promise<{ answer: string; made: number }> => {
+    let made = 0;
+    const real = String.fromCharCode;
+    String.fromCharCode = (...units: number[]) => {
+      made += units.length;
+      return real(...units);
+    };
+    try {
+      // Loaded anew: the row decoder calls the `fromCharCode` it captured at module load.
+      vi.resetModules();
+      const classes = await import('@riftydev/vfs/internal');
+      const layer = await import('../src/template-layer.ts');
+      const index = layer.templateIndex(PACK);
+      made = 0;
       try {
-        expect(refused(bytes, MAX)).toMatch(/^ERR_FS_SNAPSHOT_(CORRUPT|TOO_LARGE)$/);
-      } finally {
-        String.fromCharCode = real;
+        layer.decodeLayeredState(classes, index, bytes, MAX);
+        return { answer: 'accepted', made };
+      } catch (e) {
+        return { answer: (e as { code?: string }).code ?? String(e), made };
       }
+    } finally {
+      String.fromCharCode = real;
+      vi.resetModules();
+    }
+  };
+  for (const [name, make] of fields)
+    it(`${name}: refused, under 8 192 code units of text made`, async () => {
+      const { answer, made } = await reading(make());
+      expect(answer).toMatch(/^ERR_FS_SNAPSHOT_(CORRUPT|TOO_LARGE)$/);
       expect(made).toBeLessThan(8192);
     });
+
+  it("the count above sees the blob's paths and a row's path and origin", async () => {
+    const bytes = rawState(EMPTY_BLOB, 1, rawRows([[1, '/x', '/node_modules']]));
+    const made = '/'.length + '/x'.length + '/node_modules'.length;
+    expect(await reading(bytes)).toEqual({ answer: 'accepted', made });
+  });
 
   it('rows stop at the cap, counted as what they stand for', () => {
     const rows = rawRows(Array.from({ length: 20_000 }, (_, i) => [1, `/r${i}`, wide(i)] as const));
