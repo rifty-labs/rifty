@@ -45,6 +45,9 @@ type Env = Readonly<Record<string, string>>;
 interface Setting {
   readonly npmrc?: string;
   readonly env?: Env;
+  readonly manifest?: string;
+  /** rifty's fast install is configured, and does not answer. */
+  readonly eddy?: true;
 }
 interface Printed {
   readonly code: number;
@@ -79,6 +82,8 @@ beforeAll(async () => {
     }),
   );
   server = createServer((request, response) => {
+    if (/^\/(?:unreachable|eddy)/.test(request.url ?? '')) return request.socket.destroy();
+    if (request.url === '/captive') return response.end('<html>');
     const found = packages.find(({ manifest }) => request.url?.startsWith(`/${manifest.name}`));
     if (!found) return response.writeHead(404).end('{}');
     const { manifest, tarball, integrity } = found;
@@ -105,10 +110,10 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-async function npm(line: string, { npmrc, env }: Setting): Promise<Printed> {
+async function npm(line: string, { npmrc, env, manifest = MANIFEST }: Setting): Promise<Printed> {
   const cwd = join(scratch, `project-${run++}`);
   await mkdir(cwd);
-  await writeFile(join(cwd, 'package.json'), MANIFEST);
+  await writeFile(join(cwd, 'package.json'), manifest);
   if (npmrc !== undefined) await writeFile(join(cwd, '.npmrc'), npmrc);
   return new Promise((resolve) => {
     execFile(
@@ -138,10 +143,13 @@ async function npm(line: string, { npmrc, env }: Setting): Promise<Printed> {
   });
 }
 
-async function rifty(line: string, { npmrc, env = {} }: Setting): Promise<Printed> {
+async function rifty(
+  line: string,
+  { npmrc, env = {}, manifest = MANIFEST, eddy }: Setting,
+): Promise<Printed> {
   const vfs = new MemoryVfs();
   await vfs.mkdir('/project');
-  await vfs.writeFile('/project/package.json', MANIFEST);
+  await vfs.writeFile('/project/package.json', manifest);
   if (npmrc !== undefined) await vfs.writeFile('/project/.npmrc', npmrc);
   const shellWithNpm = (cwd: string, shellEnv: Env, shName?: string): Shell => {
     const shell = new Shell({ cwd, env: { ...shellEnv }, shName });
@@ -155,6 +163,7 @@ async function rifty(line: string, { npmrc, env = {} }: Setting): Promise<Printe
   const deps = {
     vfs,
     registry: new RegistryClient({ baseUrl: origin, maxRetries: 0 }),
+    ...(eddy ? { resolverUrl: `${origin}/eddy` } : {}),
     runScript: (_name: string, command: string, ctx: CommandContext) =>
       runNestedShellCommand(shellWithNpm(ctx.cwd, ctx.env, 'sh'), command, ctx),
   };
@@ -169,7 +178,7 @@ async function rifty(line: string, { npmrc, env = {} }: Setting): Promise<Printe
   };
 }
 
-/** npm's reports and rifty's as one mark each. `info` and lower logs: npm's alone (compat). */
+/** npm's reports and rifty's as one mark each. `http` and lower logs, `-dd` warned of: npm's alone (compat). */
 function marked({ stdout, stderr, ...facts }: Printed) {
   return {
     ...facts,
@@ -181,7 +190,7 @@ function marked({ stdout, stderr, ...facts }: Printed) {
       .replace(/^npm: installing .*\n/m, '')
       .replace(/(?:^npm: .*\n)+/m, '<report>\n'),
     stderr: stderr
-      .replace(/^npm (?:http|info) .*\n/gm, '')
+      .replace(/^npm (?:(?:http|info|verbose|silly)\b|warn -ddd? ).*\n/gm, '')
       .replace(/(?:^npm(?: error|:).*\n)+/m, '<error>\n'),
   };
 }
@@ -212,6 +221,9 @@ const ROWS: readonly (readonly [
   ['npm install missing --quiet', {}, 1, '', '<error>\n'],
   ['npm install missing --loglevel=error', {}, 1, '', '<error>\n'],
   ['npm install missing --silent', {}, 1, '', ''],
+  ['npm install unreachable --silent', {}, 1, '', ''],
+  ['npm install captive --silent', {}, 1, '', ''],
+  ['npm install missing --silent', { eddy: true }, 1, '', ''],
   ['npm run hi', {}, 0, BANNERS, 'err\n'],
   ['npm run -s hi', {}, 0, 'pre\nout\n', 'err\n'],
   ['npm run hi --silent', {}, 0, 'pre\nout\n', 'err\n'],
@@ -223,6 +235,8 @@ const ROWS: readonly (readonly [
   ['npm run --quiet nope', {}, 1, '', '<error>\n'],
   ['npm test -s', {}, 1, '', ''],
   ['npm run -s', {}, 0, '', ''],
+  ['npm run -s', { manifest: '{' }, 1, '', ''],
+  ['npm run -s hi', { manifest: '{' }, 1, '', ''],
   ['npm run -s args -- -s x', {}, 0, 'args -s x\n', ''],
   ['npm run args -- --silent', {}, 0, '<banner>\nargs --silent\n', ''],
   // The scripts' own npm works at the level, whichever source named it.
@@ -230,6 +244,9 @@ const ROWS: readonly (readonly [
   ['npm run -s level', {}, 0, '[silent]\n', ''],
   ['npm run level', {}, 0, '<banner>\n[]\n', ''],
   ['npm run -q level', {}, 0, '<banner>\n[warn]\n', ''],
+  ['npm run -dd level', {}, 0, '<banner>\n[verbose]\n', ''],
+  ['npm run --verbose level', {}, 0, '<banner>\n[verbose]\n', ''],
+  ['npm run -ddd level', {}, 0, '<banner>\n[silly]\n', ''],
   ['npm run level', { npmrc: 'loglevel=silent\n' }, 0, '[silent]\n', ''],
   ['npm run level', { npmrc: 'loglevel=${L}\n', env: { L: 'silent' } }, 0, '[silent]\n', ''],
   ['npm run -q level', { npmrc: 'loglevel=silent\n' }, 0, '<banner>\n[warn]\n', ''],
@@ -248,6 +265,30 @@ const ROWS: readonly (readonly [
     '<banner>\n[notice]\n',
     '',
   ],
+  // The default, named over another level, is passed on too.
+  [
+    'npm run level --loglevel=notice',
+    { npmrc: 'loglevel=silent\n' },
+    0,
+    '<banner>\n[notice]\n',
+    '',
+  ],
+  [
+    'npm run nested --loglevel=notice',
+    { npmrc: 'loglevel=silent\n' },
+    0,
+    `<banner>\n${BANNERS}`,
+    'err\n',
+  ],
+  ['npm run -s level', { env: { NPM_CONFIG_LOGLEVEL: 'silent' } }, 0, '[silent]\n', ''],
+  [
+    'npm run -s level',
+    { env: { npm_config_loglevel: 'warn', NPM_CONFIG_LOGLEVEL: 'error' } },
+    0,
+    '[silent]\n',
+    '',
+  ],
+  ['npm run -s nested', { env: { NPM_CONFIG_LOGLEVEL: 'warn' } }, 0, 'pre\nout\n', 'err\n'],
   ['npm run hi', { env: { npm_config_loglevel: '' } }, 0, BANNERS, 'err\n'],
   // A flag npm cannot read leaves the level to the next source.
   ['npm run level --loglevel=bad', { npmrc: 'loglevel=silent\n' }, 0, '[silent]\n', ''],
@@ -267,15 +308,18 @@ describe('npm loglevel', () => {
     if (stdout === '' && stderr === '') expect(ours).toEqual(node);
   });
 
-  it.each(['--loglevel=bad', '--loglevel -s', '--loglevel=', '--silent --loglevel'])(
-    'a level npm has no name for is its warning: %s',
-    async (flags) => {
-      const line = `npm run level ${flags}`;
-      const [node, ours] = await Promise.all([npm(line, {}), rifty(line, {})]);
-      expect(node.stderr).toContain('npm warn invalid config Must be one of: silent,');
-      expect(marked(ours)).toEqual(marked(node));
-    },
-  );
+  it.each([
+    '--loglevel=bad',
+    '--loglevel -s',
+    '--loglevel=',
+    '--silent --loglevel',
+    '--loglevel -- -s',
+  ])('a level npm has no name for is its warning: %s', async (flags) => {
+    const line = `npm run level ${flags}`;
+    const [node, ours] = await Promise.all([npm(line, {}), rifty(line, {})]);
+    expect(node.stderr).toContain('npm warn invalid config Must be one of: silent,');
+    expect(marked(ours)).toEqual(marked(node));
+  });
 
   it('such a level in .npmrc or the environment fails the command; npm does not say why', async () => {
     for (const setting of [{ npmrc: 'loglevel=bad\n' }, { env: { npm_config_loglevel: 'bad' } }]) {
@@ -321,6 +365,9 @@ describe('npm loglevel', () => {
     const script = await rifty('npm install --silent scripted', {});
     expect(script).toMatchObject({ code: 1, stdout: '' });
     expect(script.stderr).toContain('npm-client.lifecycle.postinstall');
+    const eddy = await rifty('npm install --silent scripted', { eddy: true });
+    expect(eddy).toMatchObject({ code: 1, stdout: '' });
+    expect(eddy.stderr).toMatch(/^npm: install failed: /);
     const flag = await rifty('npm install --silent --no-such-flag', {});
     expect(flag).toMatchObject({ code: 1, stdout: '' });
     expect(flag.stderr).toContain("flag '--no-such-flag' not supported");

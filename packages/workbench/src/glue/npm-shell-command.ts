@@ -403,6 +403,13 @@ async function runPackageScript(
   const { ignoreScripts, rest: args } = takeIgnoreScripts(rawArgs);
   const log = npmLog(ctx);
   const scriptName = args[0];
+  let packageScripts: Record<string, string>;
+  try {
+    packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
+  } catch (error) {
+    if (log.silent) return 1;
+    throw error;
+  }
   if (!scriptName) {
     // npm lists the scripts here, and lists nothing at this level.
     if (log.silent && (await deps.vfs.exists(`${ctx.cwd}/package.json`))) return 0;
@@ -414,7 +421,6 @@ async function runPackageScript(
     return 1;
   }
 
-  const packageScripts = await readPackageScripts(deps.vfs, ctx.cwd);
   const command = packageScripts[scriptName];
   if (!command) {
     log.error(`npm: missing script '${scriptName}'\n`);
