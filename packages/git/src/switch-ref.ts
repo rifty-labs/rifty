@@ -81,7 +81,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   // Also when only refs move: a host may hold every write back until it has seen the paths.
   const beforeWrite = async (): Promise<void> => {
     await repo.preflight([from, to].filter((oid) => oid !== undefined));
-    if (create && !exists) await clearRefDirectory(repo, ref);
+    if (create) await clearRefDirectory(repo, ref);
   };
   if (inPlace || to === undefined) await beforeWrite();
   else {

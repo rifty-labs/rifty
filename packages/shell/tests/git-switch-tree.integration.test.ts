@@ -13,6 +13,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -70,6 +71,10 @@ class Repo {
   }
   rm(path: string): this {
     rmSync(join(this.dir, path), { recursive: true });
+    return this;
+  }
+  move(from: string, to: string): this {
+    renameSync(join(this.dir, from), join(this.dir, to));
     return this;
   }
   link(target: string, path: string): this {
@@ -360,6 +365,22 @@ const docs = (r: Repo) =>
     .write('docs/a', 'more\n')
     .git('commit', '-qam', 'next')
     .git('checkout', '-q', 'main');
+const linkOverSubmodule = (r: Repo) =>
+  r
+    .git('checkout', '-q', '-b', 'sub')
+    .git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},x/lib`)
+    .git('commit', '-qm', 'sub')
+    .git('checkout', '-q', 'main')
+    .write('mine/lib/f', 'mine\n')
+    .link('mine', 'x');
+const linkToSame = (r: Repo) =>
+  r
+    .write('x/lib', 'lib\n')
+    .git('add', 'x')
+    .git('commit', '-qm', 'lib')
+    .git('branch', 'same')
+    .move('x', 'mine')
+    .link('mine', 'x');
 const unmerged = (r: Repo) =>
   r
     .git('checkout', '-q', '-b', 'side', 'other')
@@ -413,6 +434,11 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
       r.git('checkout', '-q', 'other').rm('sub').write('mine/deep', 'mine\n').link('mine', 'sub'),
     'checkout main',
   ],
+  'link to a directory where the start has a submodule below': [linkOverSubmodule, 'checkout sub'],
+  'the same link, staged': [(r) => linkOverSubmodule(r).git('add', 'x'), 'checkout sub'],
+  'link to the same files where a tracked directory was, forced': [linkToSame, 'checkout -f'],
+  'the same, forced to a branch that has them too': [linkToSame, 'checkout -f same'],
+  'the same, forced to a branch without them': [linkToSame, 'checkout -f other'],
   'files of the start staged where a file was': [
     (r) => r.git('rm', '-q', 'df').git('checkout', 'other', '--', 'df'),
   ],
@@ -421,10 +447,6 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
   ],
   'carried-over changes in the order of names': [
     (r) => r.write('a.x', 'mine\n').write('a/x', 'mine\n').git('add', 'a.x', 'a/x'),
-  ],
-  'link to its directory’s files where a tracked directory was, forced': [
-    (r) => r.git('mv', 'fd', 'moved').git('reset', '-q').link('moved', 'fd'),
-    'checkout -f HEAD',
   ],
   'link to itself where a tracked directory was': [
     (r) => r.rm('fd').link('fd', 'fd'),
@@ -520,6 +542,10 @@ const ODD: Record<string, [setup: (repo: Repo) => void, args?: string, cwd?: str
     (r) => r.mkdir('.git/refs/heads/n/deep'),
     'checkout -b n other',
   ],
+  'empty directory where a packed branch is reset': [
+    (r) => r.git('branch', 'n').git('pack-refs', '--all').mkdir('.git/refs/heads/n/deep'),
+    'checkout -B n other',
+  ],
   'branch told from a path': [() => {}, 'checkout other --'],
   'no such branch, told from a path': [() => {}, 'checkout nope --'],
   'modes not tracked': [(r) => r.git('config', 'core.filemode', 'false').chmod('f', 0o755)],
@@ -607,6 +633,19 @@ it('a forced switch does not delete a file on behalf of a submodule', async () =
   expect(git.files).toContain('lib mine\n');
   // git also warns that it could not remove the directory `lib`.
   expect({ ...rifty, err: '' }).toEqual({ ...git, err: '' });
+});
+
+it('a forced switch keeps a link that gives the tracked files', async () => {
+  // After `mv` alone git keeps the link too (rows above); after `reset` its index has forgotten
+  // which files it wrote, and it puts the directory back.
+  const { git, rifty } = await both(
+    (r) => r.git('mv', 'fd', 'moved').git('reset', '-q').link('moved', 'fd'),
+    'checkout -f HEAD',
+  );
+  expect(git.files).toContain('fd/');
+  expect([rifty.code, rifty.err, rifty.index]).toEqual([git.code, git.err, git.index]);
+  expect(rifty.files).toContain('fd -> moved');
+  expect(rifty.files).toContain('moved/x x\n');
 });
 
 it('a forced switch keeps the directory of the caller and what is in it', async () => {

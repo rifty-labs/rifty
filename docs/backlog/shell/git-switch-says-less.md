@@ -18,6 +18,7 @@ code: [packages/git/src/switch-ref.ts, packages/shell/src/commands/_git-checkout
 | `checkout x`, only `origin/x` exists | creates `x`, tracking `origin/x` | `error: pathspec 'x' did not match…`, exit 1 |
 | `checkout main` with an upstream | stdout: `Your branch is up to date with 'origin/main'.` | nothing |
 | any switch, a carried-over file that became a link / got only another mode / has a non-ASCII name | stdout: `T`, `M`, the name quoted | `M`, no line, the name as is |
+| `checkout -f` on an unborn branch | `fatal: You are on a branch yet to be born` | `fatal: Could not find refs/heads/<name>.` |
 
 Contract sketch: the commits left behind = reachable from the old HEAD and from no ref. RED rows go
 into the table test beside git.

@@ -18,8 +18,10 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -105,6 +107,40 @@ function put(tree: Tree, path: string, leaf: Leaf | undefined): void {
   tree.set(path, leaf);
 }
 
+/**
+ * A link where a directory goes: to a directory with names of ours, to one above, to a file, to
+ * nothing. Or a tracked directory moved to `m`, and a link to it left in its place.
+ */
+function addLink(seed: number, { target, index, disk }: Record<'target' | 'index' | 'disk', Tree>) {
+  const random = randomOf(-seed);
+  const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
+  const place = pick(['a', 'a', 'a/b', 'a/d', 'e']);
+  const up = place.includes('/') ? '../' : '';
+  const below = PATHS.filter((path) => under(path, place));
+  const tracked = [...index].filter(([path]) => under(path, place));
+  if (tracked.length === 0 && random() < 0.5) {
+    for (const path of below.slice(0, 1)) put(index, path, pick(LEAVES));
+  }
+  const moved = tracked.length > 0 && random() < 0.6;
+  const to = moved ? 'm' : pick(['m', 'm', 'm', '.', 'k.log', 'nowhere']);
+  put(disk, place, `120000:${up}${to}`);
+  if (moved) {
+    for (const [path, leaf] of tracked) {
+      put(disk, `m${path.slice(place.length)}`, leaf === LINK ? 'dir:' : leaf);
+    }
+  }
+  if (to === 'k.log') put(disk, 'k.log', '100644:2\n');
+  for (const path of below) {
+    if (to === 'k.log' || to === 'nowhere' || random() < (moved ? 0.8 : 0.4)) continue;
+    const at = to === 'm' ? `m${path.slice(place.length)}` : path.slice(place.length + 1);
+    put(disk, at, pick([...LEAVES, 'dir:', 'dir:', index.get(path) ?? LEAVES[0]] as Leaf[]));
+    if (disk.get(at) === LINK) put(disk, at, 'dir:');
+    if (random() < (disk.get(at) === 'dir:' ? 0.8 : 0.2)) put(target, path, LINK);
+  }
+  if (!moved && random() < 0.3) put(index, place, disk.get(place));
+  return { place, moved };
+}
+
 function generate(seed: number) {
   const random = randomOf(seed);
   const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
@@ -141,6 +177,7 @@ function generate(seed: number) {
       onDisk(pick([undefined, pick(LEAVES), pick(LEAVES), target.get(path), 'dir:'])),
     );
   });
+  const links = seed % 5 === 0 ? addLink(seed, { target, index, disk }) : undefined;
   const { rules, nested } = pick(RULES);
   const dirs = [...disk].flatMap(([path, leaf]) => {
     const parts = path.split('/');
@@ -150,7 +187,7 @@ function generate(seed: number) {
   if (nested && dirs.includes('a')) put(disk, 'a/.gitignore', `100644:${nested}`);
   const cwd = random() < 0.25 && dirs.length > 0 ? pick(dirs) : '';
   const command = pick(COMMANDS).replace('<path>', spot().replace(' ', '?'));
-  return { seed, command, cwd, rules, head, target, index, disk };
+  return { seed, command, cwd, rules, head, target, index, disk, links };
 }
 type State = ReturnType<typeof generate>;
 
@@ -164,7 +201,48 @@ const split = (leaf: Leaf): [mode: string, text: string] => {
 };
 const data = (text: string): string => `data ${Buffer.byteLength(text)}\n${text}\n`;
 
-function build(dir: string, { head, target, index, disk, rules }: State): void {
+function write(at: string, leaf: Leaf): void {
+  const [mode, text] = split(leaf);
+  mkdirSync(mode === 'dir' ? at : join(at, '..'), { recursive: true });
+  if (mode === 'dir') return;
+  if (mode === '120000') symlinkSync(text, at);
+  else {
+    writeFileSync(at, text);
+    chmodSync(at, mode === '100755' ? 0o755 : 0o644);
+  }
+}
+function holdsLeaf(at: string, leaf: Leaf): boolean {
+  const stat = lstatSync(at, { throwIfNoEntry: false });
+  if (!stat || stat.isDirectory()) return stat !== undefined && leaf === 'dir:';
+  if (stat.isSymbolicLink()) return leaf === `120000:${readlinkSync(at)}`;
+  return leaf === leafOf(stat.mode, readFileSync(at, 'utf8'));
+}
+/** The index has seen its files, as after a commit; then only the moved ones are left on the disk. */
+function moveTracked(
+  dir: string,
+  { index, disk }: State,
+  links: NonNullable<State['links']>,
+): void {
+  const old = 1_600_000_000;
+  for (const [path, leaf] of index) {
+    write(join(dir, path), leaf === LINK ? 'dir:' : leaf);
+    if (leaf !== LINK && !leaf.startsWith('120000')) utimesSync(join(dir, path), old, old);
+  }
+  must(dir, ['update-index', '-q', '--refresh']);
+  if (links.moved) {
+    renameSync(join(dir, links.place), join(dir, 'm'));
+    for (const path of index.keys()) {
+      const at = `m${path.slice(links.place.length)}`;
+      if (under(path, links.place) && !disk.has(at)) rmSync(join(dir, at), { recursive: true });
+    }
+  }
+  for (const name of readdirSync(dir)) {
+    if (name !== '.git' && name !== 'm') rmSync(join(dir, name), { recursive: true });
+  }
+}
+
+function build(dir: string, state: State): void {
+  const { head, target, index, disk, rules, links } = state;
   cpSync(empty, dir, { recursive: true });
   const commit = (ref: string, tree: Tree): string =>
     `commit refs/heads/${ref}\ncommitter T <t@e> 1600000000 +0000\n${data(ref)}deleteall\n${[
@@ -189,16 +267,12 @@ function build(dir: string, { head, target, index, disk, rules }: State): void {
   });
   if (entries.length > 0) must(dir, ['update-index', '--index-info'], entries.join(''));
   else must(dir, ['read-tree', '--empty']);
+  if (links) moveTracked(dir, state, links);
   for (const [path, leaf] of disk) {
-    const [mode, text] = split(leaf);
     const at = join(dir, path);
-    mkdirSync(join(at, '..'), { recursive: true });
-    if (mode === 'dir') mkdirSync(at, { recursive: true });
-    else if (mode === '120000') symlinkSync(text, at);
-    else {
-      writeFileSync(at, text);
-      chmodSync(at, mode === '100755' ? 0o755 : 0o644);
-    }
+    if (links?.moved && path.startsWith('m/') && holdsLeaf(at, leaf)) continue;
+    rmSync(at, { recursive: true, force: true });
+    write(at, leaf);
   }
   writeFileSync(join(dir, '.git/info/exclude'), rules);
 }
@@ -326,6 +400,34 @@ function ignoredInTheWay(state: State): boolean {
   return covered !== '';
 }
 
+/** A link stands where a tracked directory was and gives one of its files. */
+function linkGives({ disk, index, links }: State): boolean {
+  if (!links) return false;
+  const to = split(disk.get(links.place) ?? 'dir:')[1].replace('../', '');
+  return [...index].some(([path, leaf]) => {
+    const at = `${to === '.' ? '' : `${to}/`}${path.slice(links.place.length + 1)}`;
+    if (!under(path, links.place)) return false;
+    if (leaf !== LINK) return disk.get(at) === leaf;
+    return disk.get(at) === 'dir:' || [...disk.keys()].some((name) => under(name, at));
+  });
+}
+/** `-f` leaves such a link; git leaves it only if the file is the one its index remembers. */
+function linkKept({ disk, links, target }: State, before: Seen, guest: Seen, real: Seen): boolean {
+  if (!links) return false;
+  // Where another file replaces the link, git leaves those it gave missing; rifty writes them.
+  const more = guest.files.filter((entry) => !real.files.includes(entry));
+  const due = [...target].map(([path, leaf]) => `${path} ${leaf}`);
+  const files = [...real.files, ...more].sort();
+  const written = more.every((entry) => under(entry, links.place) && due.includes(entry));
+  if (written && JSON.stringify({ ...real, files }) === JSON.stringify(guest)) return true;
+  const link = `${links.place} ${disk.get(links.place)}`;
+  if (!before.files.includes(link) || !guest.files.includes(link)) return false;
+  const rest = ({ files }: Seen) =>
+    files.filter((entry) => entry !== link && !entry.startsWith(`${links.place}/`));
+  const [mine, git] = [guest, real].map((seen) => ({ ...seen, files: rest(seen) }));
+  return JSON.stringify(mine) === JSON.stringify(git);
+}
+
 async function run(state: State): Promise<string | undefined> {
   const dir = join(root, `s${state.seed}`);
   const host = join(dir, 'host');
@@ -345,6 +447,10 @@ async function run(state: State): Promise<string | undefined> {
       ([path, leaf]) => leaf !== 'dir:' && state.index.get(path) === LINK,
     );
     const force = state.command.includes('-f');
+    if (linkGives(state)) {
+      if (refused && !force) return;
+      if (rifty.exitCode === native.status && force && linkKept(state, before, guest, real)) return;
+    }
     if (refused && callerInTheWay(state)) return;
     if (refused && !force) {
       if (onSubmodule || changedInNewDirectory(state) || ignoredInTheWay(state)) return;
@@ -360,7 +466,11 @@ async function run(state: State): Promise<string | undefined> {
       const more = guest.index.filter((entry) => !real.index.includes(entry));
       const kept = more.every((entry) => before.index.includes(entry));
       const files = real.files.every((entry) => guest.files.includes(entry));
-      if (rifty.exitCode === native.status && kept && files && guest.head === real.head) return;
+      const dropped = real.index.some(
+        (entry) => before.index.includes(entry) && !guest.index.includes(entry),
+      );
+      if (rifty.exitCode === native.status && kept && !dropped && files && guest.head === real.head)
+        return;
     }
     const tree = (at: Tree) => [...at].map((entry) => entry.join(' ')).join(', ');
     const { head, target, index, disk, rules, command, cwd, seed } = state;
@@ -398,6 +508,6 @@ it(`${STATES} generated states end as git ends them, or lose nothing`, async () 
 
 // Losses beyond the default range: `-f` from a directory the index has as a submodule or a file,
 // `[!k]` and `!e/` in the ignore rules, a file where a submodule goes away.
-it.each([100302, 200239, 200162, 200214, 200360])('generated state %i', async (seed) => {
+it.each([100302, 200239, 200162, 200214, 300354])('generated state %i', async (seed) => {
   expect(await run(generate(seed))).toBeUndefined();
 });
