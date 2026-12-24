@@ -212,9 +212,11 @@ describe.skipIf(!AVAILABLE)('git pull', () => {
     const before = await repo.seen(repo.rifty);
     expect(await repo.rifty('pull', ...args)).toMatchObject({
       status: 128,
-      stderr: expect.stringContaining('Not implemented: git.pull.rebase'),
+      stderr:
+        'Not implemented: git.pull.rebase (fetched, but your branch and files are as they were; the same command with `--no-rebase` merges)\n',
     });
     expect(await repo.seen(repo.rifty)).toEqual(before);
+    await repo.expectSame(...args, '--no-rebase');
   });
 
   it.each([

@@ -133,7 +133,7 @@ export async function mergeOfPull(
   if (ahead > 0 && moves) {
     throw new NotImplementedError(
       'git.pull.rebase',
-      'fetched, but your branch and files are as they were; `git pull --no-rebase` merges',
+      'fetched, but your branch and files are as they were; the same command with `--no-rebase` merges',
     );
   }
   return 'only';

@@ -23,6 +23,7 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 | both add the same `s`, executable on side only | 1, add/add | mode 100644 |
 | `merge.ff=only` or `pull.rebase=true` in `~/.gitconfig` or an `[include]`d file | as in `.git/config` | not read |
 | `branch.<name>.mergeoptions = --no-ff` | a merge commit | passed over |
+| `pull --rebase` after the remote branch was moved back, nothing new on it | drops the commits taken back, by its reflog | they stay under yours |
 | a path with `-merge` in `.gitattributes` | 1 | merged line by line |
 | `MERGE_HEAD` left by git | 128 | merges |
 | `remote.origin.fetch` that writes the current branch, then `pull` | 0, files follow | the branch moves, the files do not |
@@ -31,7 +32,7 @@ Refused with a wrong reason, nothing lost: `merge` of a short sha or `side~1`, `
 two merge bases, without `--ff-only` (`Merges with conflicts are not supported yet`; 1.38.5 took one of them), `merge` and `pull` on a detached or unborn HEAD, a file against a directory.
 
 Refused by name, where git goes on: a `pull` that needs a rebase; `pull.autostash` or `rebase.autostash` over
-an edit. `merge.autostash` is passed over: an edit in the way refuses the merge.
+an edit when `pull` is to rebase. When it merges, they and `merge.autostash` are passed over: an edit in the way refuses the merge.
 
 Conflict state itself (markers, `MERGE_HEAD`, `--abort`, `--continue`):
 `shell/git-state-workflows-reflog-conflicts-patches`.
