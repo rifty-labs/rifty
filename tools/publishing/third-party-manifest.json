@@ -69,6 +69,15 @@
       "changes": "lib/path.js and lib/internal/constants.js bundled and minified by esbuild over rifty validator bindings, tools/publishing/generate-node-path.mjs",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/node-glob/generated": {
+      "files": ["node-glob.js", "LICENSE"],
+      "name": "node/glob",
+      "version": "v24.16.0",
+      "license": "MIT AND BlueOak-1.0.0",
+      "licenseFiles": ["packages/runtime-js/src/builtins/node-glob/generated/LICENSE"],
+      "changes": "lib/internal/fs/glob.js and deps/minimatch/index.js (minimatch 10.2.5, BlueOak-1.0.0, with brace-expansion and balanced-match, MIT) unedited in Node's builtin wrapper over rifty bindings, whitespace minified by esbuild, a file read by the first glob, tools/publishing/generate-node-glob.mjs (ADR-0574, ADR-0640)",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/perf/generated": {
       "files": ["node-perf.js", "node.LICENSE"],
       "name": "node",
@@ -264,6 +273,8 @@
     "packages/runtime-js/src/node-crypto/generated/asset-url.ts",
     "packages/runtime-js/src/node-crypto/generated/node-crypto-lib.d.ts",
     "packages/runtime-js/src/node-crypto/generated/sources.json",
+    "packages/runtime-js/src/builtins/node-glob/generated/asset-url.ts",
+    "packages/runtime-js/src/builtins/node-glob/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/asset-url.ts",
     "packages/runtime-js/src/zlib-engine/generated/sources.json",
     "packages/runtime-js/src/zlib-engine/generated/zlib-wasm.d.ts",

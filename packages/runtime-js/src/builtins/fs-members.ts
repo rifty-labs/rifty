@@ -16,6 +16,8 @@ import { setLinkTimes } from './fs-links.ts';
 import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
 import { setTimes } from './fs-times.ts';
+import { newGlob } from './node-glob/index.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 const MODES = 'only path-based chown of the guest account is supported';
 const refuse = (name: string, why?: string) =>
@@ -37,9 +39,6 @@ export const fchown = refuse('fs.fchown', MODES);
 export const fchownSync = refuse('fs.fchownSync', MODES);
 export const lchown = refuse('fs.lchown', MODES);
 export const lchownSync = refuse('fs.lchownSync', MODES);
-const GLOB = 'Node 24 glob is a full minimatch engine (runtime-js/fs-glob-matchesglob-minimatch)';
-export const glob = refuse('fs.glob', GLOB);
-export const globSync = refuse('fs.globSync', GLOB);
 export const statfs = refuse('fs.statfs', 'no host filesystem statistics in a browser realm');
 
 // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
@@ -117,6 +116,24 @@ export function cp(src: unknown, dest: unknown, options: unknown, cb?: unknown):
   );
 }
 
+export function glob(pattern: unknown, options: unknown, callback?: unknown): void {
+  const [o, done] = typeof options === 'function' ? [undefined, options] : [options, callback];
+  const cb = cbOf(done) as unknown as (error: unknown, found?: unknown[]) => unknown;
+  const owner = sameRealmCallbacks();
+  const call: typeof cb = owner ? (...args) => owner.invoke(() => cb(...args)) : cb;
+  // As Node: a throw in the callback is an unhandled rejection; a same-realm child's, its uncaught exception.
+  allOf(newGlob(pattern, o).glob()).then((found) => call(null, found), call);
+}
+/** `ArrayFromAsync`, which Chromium 108 lacks. */
+async function allOf(found: AsyncIterable<unknown>): Promise<unknown[]> {
+  const all: unknown[] = [];
+  for await (const one of found) all.push(one);
+  return all;
+}
+export function globSync(pattern: unknown, options?: unknown): unknown[] {
+  return newGlob(pattern, options).globSync();
+}
+
 /** Node's `toUnixTimestamp` (`fs._toUnixTimestamp`): a time in seconds. */
 export function _toUnixTimestamp(time: unknown, name = 'time'): number {
   // biome-ignore lint/suspicious/noDoubleEquals: Node's own test, `+time == time`.
@@ -136,7 +153,9 @@ export const promisesMembers = {
       code: 'ERR_METHOD_NOT_IMPLEMENTED',
     });
   },
-  glob: refuse('fs.promises.glob', GLOB),
+  async *glob(pattern: unknown, options?: unknown): AsyncGenerator<unknown, void, unknown> {
+    yield* newGlob(pattern, options).glob();
+  },
   statfs: refuseAsync('fs.promises.statfs', 'no host filesystem statistics in a browser realm'),
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
   watch: refuse(
