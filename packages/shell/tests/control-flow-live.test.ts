@@ -142,7 +142,11 @@ async function live(path: string, argv0: string, line: string): Promise<Answer> 
       .replace(/^(?:bash|environment): line \d+: /gmu, 'bash: ')
       // rifty's names no shell, nor does its `cd`.
       .replace(/^(?:bash|sh: \d+): cd: /gmu, 'cd: ')
-      .replace(/^(?:bash|sh: \d+): (.*?): (?:command )?not found$/gmu, '$1: command not found')
+      .replace(/^(sh: \d+: \.\/\w+: .*): not found$/gmu, '$1: command not found')
+      .replace(
+        /^(?:bash|sh: \d+): ((?!\.\/\w+: ).*?): (?:command )?not found$/gmu,
+        '$1: command not found',
+      )
       // A complaint of 5.2 about itself: a function defined anew while it runs.
       .replace(/^bash: pop_var_context: .*\n/gmu, '')
       // bash 5.2's words for it, CI's; rifty's are 5.3's.

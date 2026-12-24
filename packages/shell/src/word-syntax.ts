@@ -30,7 +30,14 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   nesting: ['nesting', 'the line nests too deep'],
 };
 
-export class ScriptSyntaxError extends SyntaxError {}
+export class ScriptSyntaxError extends SyntaxError {
+  constructor(
+    message: string,
+    readonly line: number,
+  ) {
+    super(message);
+  }
+}
 /** The input ends inside a construct: more text can complete it. */
 export class UnfinishedInput extends ScriptSyntaxError {}
 
@@ -75,6 +82,8 @@ export abstract class WordSyntax {
     protected depth: number,
     protected readonly dialect: Dialect = 'file',
     protected readonly background = true,
+    /** The line of the whole text that `source` starts on. */
+    private readonly first = 1,
   ) {}
 
   /** The program of a `$(`, up to its `)` and past it. */
@@ -83,23 +92,27 @@ export abstract class WordSyntax {
   protected abstract nestedProgram(source: string, at: number): Program;
 
   protected line(at: number): number {
-    return this.source.slice(0, at).split('\n').length;
+    return this.first - 1 + this.source.slice(0, at).split('\n').length;
   }
   protected location(at: number): string {
     return `${this.path}:${this.line(at)}`;
   }
   protected syntax(why: string, at: number): never {
-    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`);
+    throw new ScriptSyntaxError(`shell.script.syntax: ${this.location(at)}: ${why}`, this.line(at));
   }
   protected unterminated(why: string, closing: string, at: number): never {
     if (this.dialect === 'file') this.syntax(why, at);
-    throw new UnfinishedInput(`shell: unexpected EOF while looking for matching \`${closing}'`);
+    throw new UnfinishedInput(
+      `shell: unexpected EOF while looking for matching \`${closing}'`,
+      this.line(at),
+    );
   }
   protected gap(name: string, what: string, at: number): never {
     if (this.dialect === 'file')
       throw new NotImplementedError(`shell.script.${name}`, `${this.location(at)}: ${what}`);
     const [feature, hint] = LINE_GAPS[name]!;
-    throw new NotImplementedError(`shell.${feature}`, `\`${what}\`: ${hint}`);
+    const where = this.path === '' ? '' : `${this.path}: line ${this.line(at)}: `;
+    throw new NotImplementedError(`shell.${feature}`, `${where}\`${what}\`: ${hint}`);
   }
   protected get char(): string {
     return this.source[this.i] ?? '';
@@ -235,6 +248,7 @@ export abstract class WordSyntax {
     if (this.dialect !== 'bash')
       throw new (this.source[this.i] ? ScriptSyntaxError : UnfinishedInput)(
         "shell: syntax error: Missing '))'",
+        this.line(this.i),
       );
     if (!this.char) this.unterminated('missing ))', ')', start);
     this.i = from;

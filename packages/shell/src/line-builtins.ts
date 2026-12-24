@@ -25,11 +25,9 @@ import { dashNumber, exitStatus } from './exit-status.ts';
 import { deviceFd, openInput, writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
-import type { Source } from './script-tree.ts';
 import { Exit, Jump, Return, type State } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import type { ShellCommandResult } from './types.ts';
-import { ScriptSyntaxError } from './word-syntax.ts';
 
 export interface BuiltinHost {
   readonly bash: boolean;
@@ -121,7 +119,7 @@ const unset: Builtin = (call, { bash }) => {
     }
     const { vars, exported, functions } = call.state;
     // bash: a name that is no variable is a function's.
-    const lone = bash && !parsed.flags.has('v') && !vars.has(name);
+    const lone = bash && !parsed.flags.has('v') && !vars.has(name) && !call.state.owns(name);
     if (parsed.flags.has('f') || lone) functions.delete(name);
     if (parsed.flags.has('f')) continue;
     vars.delete(name);
@@ -280,26 +278,12 @@ const local: Builtin = (call, { bash }) => {
 const evaluate: Builtin = async (call, { bash }) => {
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
-  return runText(call, bash, { text: parsed.rest.join(' ') });
+  await call.evaluate({ text: parsed.rest.join(' ') });
+  return call.state.exit;
 };
 
-/** The status of the text; one that is no syntax does not run, and ends a dash. */
-async function runText(call: Call, bash: boolean, source: Source): Promise<ShellCommandResult> {
-  try {
-    await call.evaluate(source);
-    return call.state.exit;
-  } catch (error) {
-    if (!(error instanceof ScriptSyntaxError)) throw error;
-    const why = error.message.replace(/^shell: /u, '');
-    if (source.file !== undefined && bash) writerOf(call.fds, 2).write(`${source.file}: ${why}\n`);
-    else call.report(`${source.file ?? 'eval'}: ${why}`);
-    if (bash) return 2;
-    throw new Exit(2, false);
-  }
-}
-
 /** `.`, bash's `source`. */
-const source: Builtin = async (call, { bash, fs, wait }) => {
+const source: Builtin = async (call, { bash, fs, signal, wait }) => {
   const { name, state, fds, search, report } = call;
   const parsed = bash ? parse(call, bash) : { rest: call.args };
   if (typeof parsed === 'number') return parsed;
@@ -322,15 +306,17 @@ const source: Builtin = async (call, { bash, fs, wait }) => {
         .split(':')
         .map((dir) => (dir === '' ? file : `${dir}/${file}`))
         .concat(bash ? file : [])
-
         .find((each) => file !== '' && fs.statSyncOrNull(resolve(state.cwd, each))?.isFile);
-  if (path === undefined)
+  if (path === undefined) {
+    const directory = bash && file && fs.statSyncOrNull(resolve(state.cwd, file))?.isDirectory;
+    if (directory) return failed(`${name}: ${file}: is a directory`);
     return failed(bash ? `${file}: No such file or directory` : `.: ${file}: not found`);
+  }
   let text = '';
   try {
     const { reader } = deviceFd(path, fds) ?? openInput({ fs, cwd: state.cwd }, path);
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    const next = async () => reader && wait(reader.read());
+    const next = async () => reader && wait(reader.read(signal));
     for (let chunk = await next(); chunk; chunk = await next())
       text += decoder.decode(chunk, { stream: true });
     text += decoder.decode();
@@ -342,15 +328,14 @@ const source: Builtin = async (call, { bash, fs, wait }) => {
     const why = absent && !bash ? 'No such file' : strerror(error);
     return failed(bash ? `${file}: ${why}` : `.: cannot open ${file}: ${why}`);
   }
-  const outer = state.params;
+  const { params: outer, running } = state;
   if (bash && params.length > 0) state.params = params;
+  if (running !== undefined) state.running = 'source';
   try {
-    let status: ShellCommandResult = 0;
-    const run = async (): Promise<void> => {
-      status = await runText(call, bash, { text, file });
-    };
-    return (await state.returning(run)) ? state.exit : status;
+    await state.returning(() => call.evaluate({ text, file: path }));
+    return state.exit;
   } finally {
+    state.running = running;
     if (bash && params.length > 0) state.params = outer;
   }
 };
@@ -426,7 +411,8 @@ const command: Builtin = async (call, { bash, run, find }) => {
   const [name, ...args] = parsed.rest;
   if (name === undefined) return 0;
   // `-p`: the machine's own programs, whatever `PATH` is.
-  const from = parsed.flags.has('p') ? { ...call, search: DEFAULT_PATH } : call;
+  const standard = { search: DEFAULT_PATH, standard: true } as const;
+  const from: Call = parsed.flags.has('p') ? { ...call, ...standard } : call;
   if (!parsed.flags.has('v')) {
     try {
       return await run({ ...from, name, args });

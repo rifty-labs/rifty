@@ -27,6 +27,11 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   the file's then).
 - **`unset x` in a function called from the one whose `local x` it is** leaves it unset; bash shows
   the variable outside.
+- **`X=1 f` where `f` unsets or sets `X`** after an `unset X`: inside it is unset, and outside `X` is what
+  it was; bash shows the outer one there and keeps what `f` gave it.
+- **`$LINENO`** counts from 1 in every typed input, as `bash -c`; an interactive bash goes on counting.
+  Inside backticks, a here-document and a `$(…)` of several lines it can be another line than bash's.
+- **`cd`'s diagnostics** name no shell, and in a file `.` reads neither the file nor the line; so in `sh -c`.
 - **`local x` of an exported variable**, without a value: a program does not get `x`; bash passes
   the outer value.
 - **`PWD` and `OLDPWD`** expand, but a program's environment has neither. `differs-exported-pwd`.
@@ -34,7 +39,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$LINENO`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
+- **Bash's own variables** (`$RANDOM`, `$SECONDS`, `$UID`, `$HOSTNAME`, `$BASH_VERSION`) are
   empty, and after `SECONDS=0` stay what they were given; in an expression, where that would be a
   wrong number, a named refusal (`shell.special-parameter`) when reached; `~+` and `~user` stay text. `differs-shell-variables`.
 - **A job in a pipeline** reads `/dev/null`, not the pipe (`echo hi | { cat & } | cat`).

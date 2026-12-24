@@ -56,6 +56,8 @@ export class State {
   readonly functions = new Map<string, ShellFunction>();
   /** The running function's. */
   private frame?: Frame;
+  /** bash's `$FUNCNAME`: the running function, `source` in a file one reads. */
+  running?: string;
   /** Functions, and files `.` reads, around the running command. */
   returns = 0;
   /** What `set -x` in bash repeats `PS4`'s first character by: substitutions, `eval`s, files. */
@@ -108,6 +110,11 @@ export class State {
     return this.frame !== undefined;
   }
 
+  /** `local` named it in the running function. */
+  owns(name: string): boolean {
+    return this.frame?.locals.has(name) === true;
+  }
+
   /** Makes the variable the running function's own; false: it is already. */
   local(name: string): boolean {
     return this.save(this.frame!.locals, name);
@@ -158,19 +165,20 @@ export class State {
 
   /** A function's call. */
   async call(
+    name: string,
     params: readonly string[],
     assigned: ReadonlyMap<string, string>,
     run: () => Promise<void>,
   ): Promise<void> {
-    const { params: outer, loops, frame } = this;
+    const { params: outer, loops, frame, running } = this;
     const own: Frame = { locals: new Map() };
-    Object.assign(this, { params, loops: 0, frame: own });
+    Object.assign(this, { params, loops: 0, frame: own, running: name });
     this.hold(assigned, own.locals);
     try {
       await this.returning(run);
     } finally {
       this.restore(own.locals);
-      Object.assign(this, { params: outer, loops, frame }, own.options);
+      Object.assign(this, { params: outer, loops, frame, running }, own.options);
     }
   }
 
@@ -192,11 +200,11 @@ export class State {
   clone(): State {
     const own = new State(new Map(this.vars), new Set(this.exported), this.cwd, this.params);
     for (const [name, each] of this.functions) own.functions.set(name, each);
-    const { exit, tested, loops, returns, depth, level, options } = this;
+    const { exit, tested, loops, returns, running, depth, level, options } = this;
     const frame = this.frame && { ...this.frame, locals: new Map(this.frame.locals) };
     return Object.assign(
       own,
-      { exit, tested, loops, returns, depth, level, frame, inner: true },
+      { exit, tested, loops, returns, running, depth, level, frame, inner: true },
       options,
     );
   }

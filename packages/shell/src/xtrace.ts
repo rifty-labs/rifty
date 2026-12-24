@@ -1,4 +1,5 @@
 /** `set -x`: what bash 5 and dash 0.5.12 print of a command before it runs (measured). */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Expansion, Reading } from './expansion.ts';
 import { writerOf } from './fds.ts';
 import { parsePrompt } from './script-syntax.ts';
@@ -37,19 +38,32 @@ export class Xtrace {
   }
 
   /** `set -x`: `text` after `PS4`. */
-  async line(text: string, { state, fds, at }: Reading): Promise<void> {
+  async line(text: string, from: Reading): Promise<void> {
+    const { state, fds } = from;
     if (!state.xtrace) return;
-    const quiet = Object.assign(state.clone(), { xtrace: false, nounset: false });
-    let prompt = state.vars.get('PS4') ?? '';
-    if (/[$`\\]/u.test(prompt))
-      prompt = await this.expansion.text(parsePrompt(prompt, this.dialect), {
-        state: quiet,
-        fds,
-        at,
-      });
-    const [first = '', ...rest] = prompt;
+    const [first = '', ...rest] = await this.prompt(state.vars.get('PS4') ?? '', from);
     const start = this.bash ? first.repeat(state.level) : first;
     writerOf(fds, 2).write(`${start}${rest.join('')}${text}\n`);
+  }
+
+  /** Expanded in the shell itself: `$((i += 1))` counts. */
+  private async prompt(text: string, { state, fds, at }: Reading): Promise<string> {
+    if (!/[$`\\]/u.test(text)) return text;
+    // bash reads them as a prompt's.
+    const escapes = this.bash ? [...text.matchAll(/\\(.)/gsu)] : [];
+    const escape = escapes.find(([, char]) => /[aAdDehHjlnrstTuvVwW@!#[\]0-7]/u.test(char!));
+    if (escape)
+      throw new NotImplementedError(
+        'shell.prompt-escape',
+        `PS4 \`${escape[0]}\`: a prompt's escapes are not supported yet — write $PWD or $(date +%T)`,
+      );
+    const { exit, nounset } = state;
+    Object.assign(state, { xtrace: false, nounset: false });
+    try {
+      return await this.expansion.text(parsePrompt(text, this.dialect), { state, fds, at });
+    } finally {
+      Object.assign(state, { xtrace: true, nounset, exit });
+    }
   }
 
   /** dash prints the words as they are; bash so that they read back, assignments before them. */

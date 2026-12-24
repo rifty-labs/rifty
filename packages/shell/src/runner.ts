@@ -35,6 +35,7 @@ import {
 } from './script-tree.ts';
 import { Exit, Jump, Return, type State } from './shell-state.ts';
 import type { ProcessExit, ShellCommandResult } from './types.ts';
+import { ScriptSyntaxError } from './word-syntax.ts';
 import { Xtrace, quoteAssignment } from './xtrace.ts';
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -57,9 +58,13 @@ export interface Call {
   readonly env: Record<string, string>;
   /** The `PATH` it is found on. */
   readonly search: string | undefined;
+  /** `command -p`: there only, not in the project's `node_modules/.bin`. */
+  readonly standard?: true;
+  /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
+  readonly where: string;
   /** The shell's own diagnostic about it. */
   report(message: string): void;
-  /** `eval`, `.`: runs the text as if it stood here. */
+  /** `eval`, `.`: runs the text as if it stood here; one that is no syntax does not, and ends a dash. */
   evaluate(source: Source): Promise<void>;
 }
 /** One a program needs is far below; one that never ends would take the shell's memory. */
@@ -80,7 +85,7 @@ export interface RunnerHost {
   /** `call` runs the shell's own command of that name now. */
   runsOwn?(call: Call): boolean;
   /** Reads the text `eval` and `.` run. */
-  parse?(text: string): { readonly program: Program; readonly warnings: readonly string[] };
+  parse?(source: Source): { readonly program: Program; readonly warnings: readonly string[] };
   /** Starts `body &`; the shell goes on. */
   background?(
     job: Extract<Command, { kind: 'background' }>,
@@ -103,18 +108,23 @@ export class Runner {
   private readonly bash: boolean;
   private readonly expansion: Expansion;
   private readonly xtrace: Xtrace;
-  /** When a loop last let the host's events in. */
-  private turned = performance.now();
   constructor(
     private readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
     private readonly root: Fds,
     private readonly source: Source,
+    /** When a loop or a call last let the host's events in. */
+    private readonly clock = { turned: performance.now() },
   ) {
     this.file = host.dialect === 'file';
     this.bash = host.dialect === 'bash';
     this.expansion = new Expansion({
       ...{ dialect: host.dialect, name: host.name, fs: host.fs },
+      place: (name, { state, at }) => {
+        if (name === 'LINENO') return String(this.line(at));
+        if (name === 'FUNCNAME') return state.running;
+        return this.source.file ?? (state.running === undefined ? undefined : 'main');
+      },
       substitute: (body, from) => this.substitute(body, from),
       fail: (message, status, { fds, at }) => {
         this.report(fds, at, message);
@@ -124,21 +134,27 @@ export class Runner {
     this.xtrace = new Xtrace(host.dialect, this.expansion);
   }
 
-  /** The shell's own diagnostic: dash names the line, bash a file's. */
-  private report(fds: Fds, at: number, message: string): void {
+  private line(at: number): number {
+    const { text, first = 1 } = this.source;
+    return first - 1 + text.slice(0, at).split('\n').length;
+  }
+
+  /** What a diagnostic starts with: dash names the line, bash a file's. */
+  private where(line: number): string {
     const { name } = this.host;
-    const { text, file } = this.source;
-    const line = text.slice(0, at).split('\n').length;
-    const [bash, dash] =
-      file === undefined
-        ? [name, `${name}: ${line}`]
-        : [`${file}: line ${line}`, `${name}: ${line}: ${file}`];
-    writerOf(fds, 2).write(`${this.bash ? bash : dash}: ${message}\n`);
+    const { file } = this.source;
+    if (this.bash) return `${file === undefined ? name : `${file}: line ${line}`}: `;
+    return `${name}: ${line}: ${file === undefined ? '' : `${file}: `}`;
+  }
+
+  /** The shell's own diagnostic. */
+  private report(fds: Fds, at: number, message: string): void {
+    writerOf(fds, 2).write(`${this.where(this.line(at))}${message}\n`);
   }
 
   /** The one that runs what stands in `source`. */
   private on(source: Source): Runner {
-    return source === this.source ? this : new Runner(this.host, this.root, source);
+    return source === this.source ? this : new Runner(this.host, this.root, source, this.clock);
   }
 
   /** `main`: the program's own shell, not a subshell of it. */
@@ -299,7 +315,7 @@ export class Runner {
         if (done) return false;
         if (this.bash) {
           const written = command.words?.map(({ raw }) => raw).join(' ') ?? '"$@"';
-          const from = { state, fds: own, at: command.redirects[0]?.target.at ?? 0 };
+          const from = { state, fds: own, at: command.at };
           await this.xtrace.line(`for ${command.name} in ${written}`, from);
         }
         state.assign(command.name, value);
@@ -402,9 +418,9 @@ export class Runner {
   /** Builtins alone never leave the microtask queue: Ctrl+C could not arrive. */
   private async breathe(): Promise<void> {
     this.host.checkpoint?.();
-    if (performance.now() - this.turned <= 50) return;
+    if (performance.now() - this.clock.turned <= 50) return;
     await new Promise((resolve) => setTimeout(resolve, 0));
-    this.turned = performance.now();
+    this.clock.turned = performance.now();
     this.host.checkpoint?.();
   }
 
@@ -565,8 +581,10 @@ export class Runner {
     const assigned = new Map(assignments);
     const callOn = (on: Fds): Call => {
       const report = (message: string): void => this.report(on, at, message);
-      const evaluate = (source: Source): Promise<void> => this.evaluate(source, state, on, main);
-      return { name: name!, args, state, fds: on, assigned, env, search, report, evaluate };
+      const evaluate = (source: Source): Promise<void> =>
+        this.evaluate(source, state, on, at, main);
+      const where = this.source.file === undefined ? '' : this.where(this.line(at));
+      return { name: name!, args, state, fds: on, assigned, env, search, where, report, evaluate };
     };
     const whole = input && (await this.whole(input, state, callOn, at));
     if (command.redirects.length > 0 && !first) redirected = await open(whole);
@@ -578,10 +596,13 @@ export class Runner {
     try {
       if (whole) this.host.checkpoint?.();
       if (called) {
-        const { body, source } = called;
+        const { body } = called;
+        const { file } = this.source;
+        // A dash names the file it is reading, wherever the function is from.
+        const source = this.bash || file === undefined ? called.source : { ...called.source, file };
         const run = (): Promise<void> => this.on(source).command(body, state, redirected, main);
         return await this.deeper(name, state, redirected, at, () =>
-          state.call(args, assigned, run),
+          state.call(name, args, assigned, run),
         );
       }
       state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
@@ -611,8 +632,31 @@ export class Runner {
     }
   }
 
-  private async evaluate(source: Source, state: State, fds: Fds, main: boolean): Promise<void> {
-    const { program, warnings } = this.host.parse!(source.text);
+  private async evaluate(
+    given: Source,
+    state: State,
+    fds: Fds,
+    at: number,
+    main: boolean,
+  ): Promise<void> {
+    const evals = given.file === undefined;
+    const { file } = this.source;
+    // To bash its first line is the one it stands on.
+    const source =
+      evals && this.bash
+        ? { ...given, first: this.line(at), ...(file === undefined ? {} : { file }) }
+        : given;
+    let parsed: ReturnType<NonNullable<RunnerHost['parse']>>;
+    try {
+      parsed = this.host.parse!(source);
+    } catch (error) {
+      if (!(error instanceof ScriptSyntaxError)) throw error;
+      this.on(source).misread(error, evals, fds);
+      if (!this.bash) throw new Exit(2, false);
+      state.status = 2;
+      return;
+    }
+    const { program, warnings } = parsed;
     for (const warning of warnings) this.report(fds, 0, warning);
     if (program.length === 0) state.status = 0;
     else
@@ -624,6 +668,21 @@ export class Runner {
           state.level--;
         }
       });
+  }
+
+  /** `source` is no syntax: where, and bash's look at the line. */
+  private misread({ message, line: at }: ScriptSyntaxError, evals: boolean, fds: Fds): void {
+    const { text, file, first = 1 } = this.source;
+    const line = first - 1 + at;
+    const why = message.replace(/^shell: /u, '');
+    const err = writerOf(fds, 2);
+    if (!this.bash) {
+      err.write(`${this.where(line)}${evals ? 'eval: ' : ''}${why}\n`);
+      return;
+    }
+    const where = `${file ?? this.host.name}: ${evals ? 'eval: ' : ''}line ${line}: `;
+    err.write(`${where}${why}\n`);
+    if (why.includes(' near ')) err.write(`${where}\`${text.split('\n')[at - 1]}'\n`);
   }
 
   /** The fields of a `for`'s words. */

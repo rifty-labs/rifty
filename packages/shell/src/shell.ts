@@ -11,7 +11,7 @@ import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
 import { missingOption } from './builtin-options.ts';
 import { builtinCommands } from './builtins.ts';
 import { isLineBuiltin, isMissingBuiltin } from './command-names.ts';
-import { CommandResolver } from './command-resolver.ts';
+import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
@@ -251,7 +251,7 @@ export class Shell {
           state.cwd = path;
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
-        previous: (ctx) => (this.states.get(ctx) ?? this.state).vars.get('OLDPWD'),
+        previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
       this.shName === undefined,
       // `which` projects the same live result used by execution and discovery.
@@ -320,8 +320,9 @@ export class Shell {
 
   hasCommand(name: string): boolean {
     return (
+      this.state.functions.has(name) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
-      'miss'
+        'miss'
     );
   }
 
@@ -372,7 +373,7 @@ export class Shell {
     };
     let parsed: ReturnType<typeof parseLine>;
     try {
-      parsed = this.parse(line);
+      parsed = this.parse({ text: line });
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
       throw error;
@@ -422,9 +423,19 @@ export class Shell {
     }
   }
 
-  private parse(text: string): ReturnType<typeof parseLine> {
+  private parse({ text, file }: Source): ReturnType<typeof parseLine> {
     const dialect: LineOptions['dialect'] = this.shName === undefined ? 'bash' : 'sh';
-    return parseLine(text, { dialect, background: this.allowBackground });
+    return parseLine(text, { dialect, background: this.allowBackground, file });
+  }
+
+  /** What `name` is to this command. */
+  private find(
+    name: string,
+    { state, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
+  ): CommandResolution {
+    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search));
+    const own = standard && found.kind === 'file' && found.source === 'bin';
+    return own ? { kind: 'miss', reason: 'bare' } : found;
   }
 
   private host(scope: Scope): RunnerHost {
@@ -432,14 +443,15 @@ export class Shell {
     return {
       dialect: this.shName === undefined ? 'bash' : 'sh',
       name: this.name,
-      parse: (text) => this.parse(text),
+      parse: (source) => this.parse(source),
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) => this.execute(call, scope),
-      runsOwn: ({ name, state, search }) => {
-        const found = this.commandResolver.resolve(name, state.cwd, searchOn(search));
+      runsOwn: (call) => {
+        const { name } = call;
+        const found = this.find(name, call);
         // A link can lead to another program.
         const own = found.kind === 'registered' && found.command === this.commands.get(name);
         return own && !this.customCommands.has(name);
@@ -663,8 +675,6 @@ export class Shell {
   }
 
   private builtinHost(scope: Scope, bash: boolean): BuiltinHost {
-    const found = (name: string, { state, search }: Pick<Call, 'state' | 'search'>) =>
-      this.commandResolver.resolve(name, state.cwd, searchOn(search));
     return {
       bash,
       fs: this.activeFileSystem(),
@@ -683,22 +693,23 @@ export class Shell {
         if (isLineBuiltin(name, bash) || isMissingBuiltin(name, bash)) return name;
         if (call.state.functions.has(name)) return name;
         if (bash ? RESERVED_WORDS.has(name) : KEYWORDS.has(name)) return name;
-        const resolution = found(name, call);
+        const resolution = this.find(name, call);
         if (resolution.kind === 'miss') return undefined;
         return resolution.kind === 'file' ? resolution.spelled : name;
       },
       program: (path) =>
-        found(path, { state: this.state, search: undefined }).kind === 'registered',
+        this.find(path, { state: this.state, search: undefined }).kind === 'registered',
     };
   }
 
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
-  private resolve({ name: cmd, state, search }: Call, stderr: Writer): ShellCommand | number {
+  private resolve(call: Call, stderr: Writer): ShellCommand | number {
+    const { name: cmd, state } = call;
     const failed = (status: number, message: string): number => {
-      stderr.write(message);
+      stderr.write(`${call.where}${message}`);
       return status;
     };
-    const resolution = this.commandResolver.resolve(cmd, state.cwd, searchOn(search));
+    const resolution = this.find(cmd, call);
     if (resolution.kind === 'registered') return resolution.command;
     if (resolution.kind === 'miss') {
       switch (resolution.reason) {

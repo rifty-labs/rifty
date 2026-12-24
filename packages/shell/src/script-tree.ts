@@ -45,7 +45,7 @@ export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   /** Without `words`: over `"$@"`. */
-  | { kind: 'for'; name: string; words?: Word[]; body: Program }
+  | { kind: 'for'; at: number; name: string; words?: Word[]; body: Program }
   | ({ kind: 'while' | 'until' } & Branch)
   /** bash's `for ((init; test; step))`. */
   | { kind: 'count'; init: Word; test: Word; step: Word; body: Program }
@@ -58,10 +58,14 @@ export type Command = { redirects: Redirect[] } & (
   /** `text`: the list as written, for the job notices. */
   | { kind: 'background'; body: Program; text: string }
 );
-/** A text that runs: where a diagnostic's line is counted; `file`: the one `.` read. */
+/**
+ * A text that runs: where a diagnostic's line is counted; `file`: the one `.` read; `first`: the
+ * line of that file bash's `eval` stands on.
+ */
 export interface Source {
   readonly text: string;
   readonly file?: string;
+  readonly first?: number;
 }
 export type Join = ';' | '&&' | '||';
 export type Program = { join: Join; stages: Command[]; negate?: boolean }[];

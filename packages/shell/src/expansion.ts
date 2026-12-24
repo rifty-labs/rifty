@@ -28,6 +28,8 @@ export interface ExpansionHost {
   /** `$0`. */
   readonly name: string;
   readonly fs: FsSync;
+  /** bash's `$LINENO`, `$FUNCNAME`, `$BASH_SOURCE`, whatever was assigned to them. */
+  place(name: string, from: Reading): string | undefined;
   substitute(body: Program, from: Reading): Promise<string>;
   /** Writes the diagnostic; the line ends. */
   fail(message: string, status: number, from: Reading): never;
@@ -46,7 +48,9 @@ type Piece =
 
 /** Numbers bash keeps itself, a value given to them or not. */
 const KEPT =
-  /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|LINENO|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
+  /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|E?UID|PIPESTATUS|PPID|S?RANDOM|SECONDS)$/u;
+/** Where a command stands. */
+const PLACE = /^(?:BASH_SOURCE|FUNCNAME|LINENO)$/u;
 /** Those it starts with, a line's own from then on. */
 const GIVEN = /^(?:COLUMNS|LINES|OPTIND|SHLVL)$/u;
 
@@ -120,7 +124,7 @@ export class Expansion {
   private evaluate(expression: Word, pieces: readonly Piece[], from: Reading): bigint {
     return evaluate(this.join(expression, pieces, from.state), this.bash, {
       get: (name) => {
-        const value = this.value(name, from.state);
+        const value = this.value(name, from);
         this.lacks(name, value);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
@@ -170,7 +174,7 @@ export class Expansion {
     // dash: `${@…}` without parameters is an empty text.
     const none = all && !this.bash && op !== undefined && state.params.length === 0;
     const list = all && !none ? state.params : undefined;
-    const value = none ? '' : list ? undefined : this.value(name, state);
+    const value = none ? '' : list ? undefined : this.value(name, from);
     const joint = (ifs: boolean): string =>
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
@@ -326,7 +330,9 @@ export class Expansion {
   }
 
   /** `undefined`: unset. */
-  private value(name: string, state: State): string | undefined {
+  private value(name: string, from: Reading): string | undefined {
+    const { state } = from;
+    if (this.bash && PLACE.test(name)) return this.host.place(name, from);
     if (name === '?') return String(state.status);
     if (name === '#') return String(state.params.length);
     if (/^0+$/u.test(name)) return this.host.name;

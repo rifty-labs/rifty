@@ -65,6 +65,46 @@ describe('a terminal keeps functions', () => {
     },
   );
 
+  it('Ctrl+C in `. /dev/stdin` leaves what is typed next to the next command', async () => {
+    const { sh } = shell();
+    // As a terminal's: a read waits in line for the next bytes until its signal takes it back.
+    const waiting = new Set<(bytes: Uint8Array | null) => void>();
+    const read = (signal?: AbortSignal) =>
+      new Promise<Uint8Array | null>((resolve) => {
+        waiting.add(resolve);
+        signal?.addEventListener('abort', () => {
+          if (waiting.delete(resolve)) resolve(null);
+        });
+      });
+    const abort = new AbortController();
+    const run = sh.run('. /dev/stdin', { stdin: { read }, signal: abort.signal });
+    await expect.poll(() => waiting.size).toBe(1);
+    abort.abort();
+    expect((await run).exitCode).toBe(130);
+    expect(waiting.size).toBe(0);
+  });
+
+  it.each([
+    'f() { [ $1 = 0 ] || { f $(($1-1)); f $(($1-1)); }; }; f 60',
+    "f() { [ $1 = 0 ] || eval 'f $(($1-1)); f $(($1-1))'; }; f 60",
+  ])('Ctrl+C ends calls inside calls: %s', async (line) => {
+    const { sh } = shell();
+    const run = await sh.run(`${line}; echo late`, { signal: AbortSignal.timeout(60) });
+    expect(run).toMatchObject({ exitCode: 130, stdout: '' });
+  });
+
+  it('is in the lookup a host asks', async () => {
+    const { sh } = shell();
+    await sh.run('greet() { :; }');
+    expect(sh.hasCommand('greet')).toBe(true);
+  });
+
+  it("a function typed in is bash's `main` source", async () => {
+    const { sh } = shell();
+    await sh.run('f() { echo "$FUNCNAME $BASH_SOURCE"; }');
+    expect((await sh.run('f')).stdout).toBe('f main\n');
+  });
+
   it('Ctrl+C ends one that never returns', async () => {
     const { sh } = shell();
     await sh.run('f() { while :; do g; done; }; g() { :; }');
@@ -86,15 +126,16 @@ describe('a terminal keeps functions', () => {
 });
 
 describe('a text that is no syntax', () => {
-  it.each(["eval 'echo a; )'", '. ./bad.sh'])(
-    'does not run, and the line goes on: %s',
-    async (line) => {
-      const { sh } = shell({}, { '/w/bad.sh': 'echo first\nif\n' });
-      const run = await sh.run(`${line}; echo "st $?"`);
-      expect(run.stdout).toBe('st 2\n');
-      expect(run.stderr).toMatch(/^(?:bash: eval|\.\/bad\.sh): syntax error/u);
-    },
-  );
+  it.each([
+    [
+      "eval 'echo a; )'",
+      "bash: eval: line 1: syntax error near unexpected token `)'\nbash: eval: line 1: `echo a; )'\n",
+    ],
+    ['. ./bad.sh', './bad.sh: line 3: syntax error: unexpected end of file\n'],
+  ])('does not run, and the line goes on: %s', async (line, stderr) => {
+    const { sh } = shell({}, { '/w/bad.sh': 'echo first\nif\n' });
+    expect(await sh.run(`${line}; echo "st $?"`)).toMatchObject({ stdout: 'st 2\n', stderr });
+  });
 
   it('ends a dash', async () => {
     const { sh } = shell({ shName: 'sh' });
@@ -107,7 +148,32 @@ describe('a text that is no syntax', () => {
   it('what rifty lacks in it is refused by name', async () => {
     const { sh } = shell({}, { '/w/lib.sh': 'echo first\n[[ a = a ]]\n' });
     await expect(sh.run("eval 'trap - EXIT'")).rejects.toMatchObject({ feature: 'shell.builtin' });
-    await expect(sh.run('. ./lib.sh')).rejects.toMatchObject({ feature: 'shell.compound-command' });
+    await expect(sh.run('. ./lib.sh')).rejects.toMatchObject({
+      feature: 'shell.compound-command',
+      message: expect.stringContaining('./lib.sh: line 2: `[[`'),
+    });
+  });
+
+  it.each([
+    'f() { local a=(x y); }; f',
+    'local -a a=(x y)',
+    'export a=(x y)',
+    'declare -a a=(x y)',
+    'readonly a=(x)',
+    'f() { local a[0]=x; }; f',
+  ])('an array is, before anything runs: %s', async (line) => {
+    const { sh, fileSystem } = shell();
+    await expect(sh.run(`echo w > /w/ran; ${line}`)).rejects.toMatchObject({
+      feature: 'shell.array',
+    });
+    expect(fileSystem.existsSync('/w/ran')).toBe(false);
+  });
+
+  it("a prompt's escapes in `PS4` are", async () => {
+    const { sh } = shell();
+    await expect(sh.run("PS4='+\\t '; set -x; echo a")).rejects.toMatchObject({
+      feature: 'shell.prompt-escape',
+    });
   });
 });
 
