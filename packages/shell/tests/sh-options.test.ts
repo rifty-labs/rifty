@@ -43,7 +43,17 @@ it.each([['-c'], ['+', '-c'], ['-c', '--'], ['-c', '-'], ['-c', '+e']].map((flag
     expect(parseShInvocation(args)).toMatchObject({ kind: 'line', line: 'echo yes' });
   },
 );
-it.each(['-e', '-x', '-s', '-ec', '-z'])(
+it.each([
+  { argv: ['-ec', 'line', 'zero', 'a'], options: ['errexit'] },
+  { argv: ['-c', '-xu', '+u', 'line', 'zero', 'a'], options: ['xtrace'] },
+  { argv: ['-o', 'errexit', '-fc', '--', 'line', 'zero', 'a'], options: ['errexit', 'noglob'] },
+])('sh -c with options and parameters $argv', ({ argv, options }) => {
+  expect(parseShInvocation(argv)).toEqual({
+    ...{ kind: 'line', line: 'line', zero: 'zero', params: ['a'] },
+    options: new Set(options),
+  });
+});
+it.each(['-e', '-x', '-s', '-sc', '-z'])(
   'refuses unsupported option %s before treating the next word as a file',
   (flag) => {
     expect(() => parseShInvocation(['+', flag, 'file'])).toThrow('sh.invocation');

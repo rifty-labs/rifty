@@ -31,7 +31,12 @@ const DIRECTORY = '.rifty-replica-v1';
 const HEAD = 'HEAD';
 const GUARD = 'writer.lock';
 const MIN_COMPACTION_BYTES = 4 * 1024 * 1024;
-const MAX_SEGMENTS = 64;
+const REPAIR_SEGMENTS = 64;
+const MAX_SEGMENTS = 256;
+const REFUSED_ROOM_MS = 1000;
+/** In the no-COI owner a program can replace both later. */
+const hostSetTimeout = globalThis.setTimeout;
+const hostNow = performance.now.bind(performance);
 
 /** ADR-0428: terminate() may leave a busy native writer alive briefly. Never steal its guard. */
 async function acquireGuard(
@@ -160,6 +165,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
   #closing = false;
   #guard: FileSystemSyncAccessHandle | null;
   #forceBase = false;
+  /** A tree was refused: garbage that asks for the next one. */
+  #postponed = 0;
   readonly #readers = new Set<Promise<void>>();
   readonly layoutIssue?: OpfsLayoutIssue;
 
@@ -251,6 +258,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
   async commit(
     mutations: readonly PersistOperation[],
     records: readonly ReplicaRecord[],
+    unsaved: boolean,
     capture: () => readonly ReplicaImage[],
   ): Promise<{ readonly base: boolean }> {
     if (this.#guard === null) throw new VfsError('EPERM', '/', 'OPFS replica writer was closed');
@@ -259,27 +267,67 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       0,
     );
     const appended = this.#sizes.slice(1).reduce((sum, size) => sum + size, 0);
-    const base =
-      this.#forceBase ||
-      this.#segments.length === 0 ||
-      this.#segments.length >= MAX_SEGMENTS ||
-      appended + nextBytes >= Math.max(MIN_COMPACTION_BYTES, this.#sizes[0] ?? 0);
-    // Capture is synchronous at the scheduler's batch watermark.
-    const images = base ? capture() : records;
-    const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
-    const encoded = await encodeSegment(images, paths);
-    const entries = base ? emptyReplicaEntries() : new Map(this.#entries);
-    applyReplicaRecords(entries, encoded.records);
+    const grown = appended + nextBytes >= Math.max(MIN_COMPACTION_BYTES, this.#sizes[0] ?? 0);
     const previous = this.#segments;
+    const many = previous.length >= REPAIR_SEGMENTS;
+    let live = 0;
+    for (const { location } of this.#entries.values())
+      if (location) live += 4 + location.metadata.length + location.size;
+    const garbage = this.#sizes.reduce((sum, size) => sum + size, 0) - live;
+    // Nothing may be appended to nothing, or to a damaged segment.
+    const only = this.#forceBase || previous.length === 0;
+    const due =
+      only ||
+      previous.length % MAX_SEGMENTS === 0 ||
+      garbage >= Math.max(this.#postponed, many ? live : Math.max(MIN_COMPACTION_BYTES, live)) ||
+      // Only the whole tree repairs paths an earlier commit lost, and takes a batch that does not
+      // fit without them.
+      (unsaved && (many || grown || !this.fits(records)));
+    const paths = [...new Set(mutations.flatMap((operation) => operation.paths))];
+    // The only capture, before the first await: later the program is in the middle of the next batch.
+    const images = due ? capture() : null;
+    // HEAD is not touched before one of these is on the disk.
+    const write = async (base: boolean, content: readonly ReplicaRecord[]) => {
+      const encoded = await encodeSegment(content, paths);
+      const entries = base ? emptyReplicaEntries() : new Map(this.#entries);
+      applyReplicaRecords(entries, encoded.records);
+      await writeNative(this.root, segmentName(encoded.digest), encoded.bytes);
+      return { base, encoded, entries };
+    };
+    // The disk gives back what a refused tree took a moment later: until then ask again.
+    let until = 0;
+    const patiently = async <T>(step: () => Promise<T>): Promise<T> => {
+      for (;;) {
+        try {
+          return await step();
+        } catch (error) {
+          if (error instanceof ReplicaCorruptionError || hostNow() >= until) throw error;
+          await new Promise<void>((resolve) => hostSetTimeout(resolve, 20));
+        }
+      }
+    };
+    const append = () => write(false, records);
+    const tree = (content: readonly ReplicaImage[]) =>
+      write(true, content).catch((refusal) => {
+        if (only) throw refusal;
+        this.#postponed = garbage + MIN_COMPACTION_BYTES;
+        until = hostNow() + REFUSED_ROOM_MS;
+        // The batch alone may fit.
+        return patiently(append).catch(() => {
+          throw refusal;
+        });
+      });
+    const { base, encoded, entries } = await (images ? tree(images) : append());
     const segments = base ? [encoded.digest] : [...previous, encoded.digest];
-    await writeNative(this.root, segmentName(encoded.digest), encoded.bytes);
-    await writeNative(this.root, HEAD, await encodeHead(segments));
+    const head = await encodeHead(segments);
+    await patiently(() => writeNative(this.root, HEAD, head));
     const retiringReaders = base ? [...this.#readers] : [];
     this.#entries = entries;
     this.#segments = segments;
     this.#sizes = base ? [encoded.bytes.length] : [...this.#sizes, encoded.bytes.length];
-    if (base) this.#forceBase = false;
     if (base) {
+      this.#forceBase = false;
+      this.#postponed = 0;
       // New readers use the new map; only already-admitted native reads retain old segments.
       await Promise.all(retiringReaders);
       // HEAD already certifies the tree. Failed reclamation leaves only unreachable bytes.
@@ -293,6 +341,19 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       }
     }
     return { base };
+  }
+
+  /** Not when a failed removal left another kind of entry at a path; the commit applies the same way. */
+  private fits(records: readonly ReplicaRecord[]): boolean {
+    try {
+      applyReplicaRecords(
+        new Map(this.#entries),
+        records.map((record) => ({ record, location: null })),
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async reading<T>(operation: () => Promise<T>): Promise<T> {
