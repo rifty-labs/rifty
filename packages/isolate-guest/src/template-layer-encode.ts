@@ -488,6 +488,13 @@ export function readUtf16(view: DataView, o: number, units: number): string {
  * captured `Uint8Array` constructor (never species-sensitive `subarray`). Nothing hands one out:
  * a host op returns a copy, the guest's `fs` too, and an isolate has its own pack.
  */
+/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
+function bare<T>(): T[] {
+  const a: T[] = [];
+  P.ObjectSetPrototypeOf(a, null);
+  return a;
+}
+
 export function templateIndex(pack: Uint8Array): TemplateIndex {
   const packBuffer = P.taBuffer(pack);
   const packOffset = P.taByteOffset(pack);
@@ -501,7 +508,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const entries = new P.Map<string, TemplateEntry>();
   const kids = new P.Map<string, string[]>();
   const trees = new P.Map<string, { n: number; cost: number }>();
-  const paths = new P.NullArray<string>();
+  const paths = bare<string>();
   const kinds = new P.Uint8Array(count);
   const modes = new P.Uint8Array(count * 2);
   const modeView = new P.DataView(P.taBuffer(modes), P.taByteOffset(modes), P.taByteLength(modes));
@@ -575,13 +582,13 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
         n: number;
         cost: number;
       });
-      if (!P.mapHas(kids, path)) P.mapSet(kids, path, new P.NullArray<string>());
+      if (!P.mapHas(kids, path)) P.mapSet(kids, path, bare<string>());
     }
     if (path === '/') continue;
     const parent = parentOf(path);
     let list = P.mapGet(kids, parent);
     if (list === undefined) {
-      list = new P.NullArray<string>();
+      list = bare<string>();
       P.mapSet(kids, parent, list);
     }
     list[list.length] = nameOf(path);

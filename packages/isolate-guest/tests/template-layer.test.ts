@@ -761,6 +761,36 @@ describe('templateIndex reads each path and link target as packed', () => {
     expect([...index.children('/')]).toEqual(names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
   });
 
+  it("a realm whose Array.prototype and Object.prototype have index setters: none runs, the index answers the same", () => {
+    const pack = packTemplate(entries);
+    const want = templateIndex(pack);
+    const ran: string[] = [];
+    const slot = (key: string) => ({
+      get: () => ran.push(`get ${key}`),
+      set: () => ran.push(`set ${key}`),
+      configurable: true,
+    });
+    const keys = ['0', '1', '2', '24'];
+    const { length } = Array.prototype;
+    let got: ReturnType<typeof templateIndex> | undefined;
+    try {
+      for (const key of keys) {
+        Object.defineProperty(Array.prototype, key, slot(key));
+        Object.defineProperty(Object.prototype, key, slot(key));
+      }
+      got = templateIndex(pack);
+    } finally {
+      for (const key of keys) {
+        delete (Array.prototype as unknown as Record<string, unknown>)[key];
+        delete (Object.prototype as unknown as Record<string, unknown>)[key];
+      }
+      Array.prototype.length = length;
+    }
+    expect(ran).toEqual([]);
+    for (const d of ['/', ...dirs]) expect([...(got?.children(d) ?? [])]).toEqual([...want.children(d)]);
+    for (const e of entries) expect(got?.get(e.path)?.link).toBe(want.get(e.path)?.link);
+  });
+
   it('a state row of a long path and a short one after it', () => {
     const index = templateIndex(packTemplate(entries));
     const fs = new LayeredFsSync(index);
