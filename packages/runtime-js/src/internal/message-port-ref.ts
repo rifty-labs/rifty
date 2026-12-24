@@ -351,7 +351,7 @@ export function installMessagePortReference(
       const item = list[i];
       if (!(item instanceof Port) || detached(item)) continue;
       const record = records.get(item);
-      if (record?.stays)
+      if (how === 'posted' && record?.stays)
         throw new NotImplementedError(
           'MessagePort.transfer.kept',
           "its pair's other end went into a Worker by the constructor's transferList: neither thread would hear that the other ended",

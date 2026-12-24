@@ -249,8 +249,8 @@ if (what === 'passes on') {
   third.postMessage(port, [port]);
 }
 if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.on('message', (m) => { const end = Date.now() + 5; while (Date.now() < end); port.postMessage(m); }); port.unref(); }, 100));
-if (what === 'echo') { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
-if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 1500); });
+if (what === 'echo') { require('node:worker_threads').parentPort.postMessage('up'); port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
+if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { require('node:worker_threads').parentPort.postMessage('up'); port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 1500); });
 if (what === 'getter') { port.postMessage('after'); up(); }
 if (what === 'lists') {
   for (const list of [5, { transfer: 5 }, { transfer: null }, 'x', [port], [{}]]) {
@@ -359,9 +359,11 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
     if (!given) worker.postMessage({ port: port2 }, [port2]);
     const answers = [];
     port1.on('message', (v) => answers.push(v));
+    const end = new Promise((done) => worker.on('exit', done));
+    await new Promise((done) => worker.once('message', done));
     await turn(400); // nothing but its listener holds the thread
     port1.postMessage('hi');
-    console.log('one end by', how, await new Promise((done) => worker.on('exit', done)), await turn(), answers);
+    console.log('one end by', how, await end, await turn(), answers);
   }
   {
     const t = start('passes on');
