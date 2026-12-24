@@ -38,13 +38,25 @@ import {
   OFLAGS_TRUNC,
   RIGHTS_DIR_BASE,
   RIGHTS_FILE_BASE,
+  RIGHTS_PATH_CREATE_DIRECTORY,
+  RIGHTS_PATH_CREATE_FILE,
+  RIGHTS_PATH_FILESTAT_GET,
+  RIGHTS_PATH_FILESTAT_SET_SIZE,
   RIGHTS_PATH_FILESTAT_SET_TIMES,
+  RIGHTS_PATH_LINK_SOURCE,
+  RIGHTS_PATH_LINK_TARGET,
+  RIGHTS_PATH_OPEN,
+  RIGHTS_PATH_READLINK,
+  RIGHTS_PATH_REMOVE_DIRECTORY,
+  RIGHTS_PATH_RENAME_SOURCE,
+  RIGHTS_PATH_RENAME_TARGET,
+  RIGHTS_PATH_SYMLINK,
+  RIGHTS_PATH_UNLINK_FILE,
   type WasiCtx,
   dec,
   enc,
   errToWasiErrno,
   filetypeOf,
-  hasRight,
   resolveDirFd,
 } from './shared.ts';
 import { setTimes } from './times.ts';
@@ -77,7 +89,11 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const wantTruncate = (oflags & OFLAGS_TRUNC) !== 0;
       const wantDirectory = (oflags & OFLAGS_DIRECTORY) !== 0;
       const follow = (dirflags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
+      const rights =
+        RIGHTS_PATH_OPEN |
+        (wantCreate ? RIGHTS_PATH_CREATE_FILE : 0n) |
+        (wantTruncate ? RIGHTS_PATH_FILESTAT_SET_SIZE : 0n);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow, rights);
       if (!at.ok) return at.rc;
       // A final link left to open(2) (uvwasi passes no O_NOFOLLOW): followed, except that
       // O_CREAT|O_EXCL meets it as an entry, a dangling one too (EEXIST).
@@ -202,7 +218,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       outBuf: number,
     ) => {
       const follow = (flags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow, RIGHTS_PATH_FILESTAT_GET);
       if (!at.ok) return at.rc;
       try {
         // Not followed: the link itself (lstat — filetype 7, size = target bytes).
@@ -232,14 +248,12 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       mtim: bigint,
       fstFlags: number,
     ) => {
-      const base = ctx.fds.get(resolveDirFd(ctx, fd));
-      if (base && !hasRight(base, RIGHTS_PATH_FILESTAT_SET_TIMES)) return E_NOTCAPABLE;
       const follow = (flags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, follow, RIGHTS_PATH_FILESTAT_SET_TIMES);
       return at.ok ? setTimes(at.path, follow, atim, mtim, fstFlags) : at.rc;
     },
     path_create_directory: (fd: number, pathPtr: number, pathLen: number) => {
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, false);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, false, RIGHTS_PATH_CREATE_DIRECTORY);
       if (!at.ok) return at.rc;
       try {
         // WASI `path_create_directory` does NOT imply recursive; `recursive:
@@ -251,7 +265,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
     },
     path_unlink_file: (fd: number, pathPtr: number, pathLen: number) => {
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, false);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, false, RIGHTS_PATH_UNLINK_FILE);
       if (!at.ok) return at.rc;
       const mirror = syncMirror();
       try {
@@ -264,7 +278,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       }
     },
     path_remove_directory: (fd: number, pathPtr: number, pathLen: number) => {
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, false);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, false, RIGHTS_PATH_REMOVE_DIRECTORY);
       if (!at.ok) return at.rc;
       const mirror = syncMirror();
       try {
@@ -287,9 +301,9 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       newPtr: number,
       newLen: number,
     ) => {
-      const src = resolveAt(ctx, oldFd, oldPtr, oldLen, false);
+      const src = resolveAt(ctx, oldFd, oldPtr, oldLen, false, RIGHTS_PATH_RENAME_SOURCE);
       if (!src.ok) return src.rc;
-      const dst = resolveAt(ctx, newFd, newPtr, newLen, false);
+      const dst = resolveAt(ctx, newFd, newPtr, newLen, false, RIGHTS_PATH_RENAME_TARGET);
       if (!dst.ok) return dst.rc;
       try {
         // rename(2): the names move — a link stays a link, a directory moves whole.
@@ -307,7 +321,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       bufLen: number,
       bufUsed: number,
     ) => {
-      const at = resolveAt(ctx, fd, pathPtr, pathLen, false);
+      const at = resolveAt(ctx, fd, pathPtr, pathLen, false, RIGHTS_PATH_READLINK);
       if (!at.ok) return at.rc;
       try {
         const target = enc.encode(syncMirror().readlinkSync(at.path));
@@ -333,9 +347,9 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       newLen: number,
     ) => {
       const follow = (oldFlags & LOOKUPFLAGS_SYMLINK_FOLLOW) !== 0;
-      const src = resolveAt(ctx, oldFd, oldPtr, oldLen, follow);
+      const src = resolveAt(ctx, oldFd, oldPtr, oldLen, follow, RIGHTS_PATH_LINK_SOURCE);
       if (!src.ok) return src.rc;
-      const dst = resolveAt(ctx, newFd, newPtr, newLen, false);
+      const dst = resolveAt(ctx, newFd, newPtr, newLen, false, RIGHTS_PATH_LINK_TARGET);
       if (!dst.ok) return dst.rc;
       try {
         return hardLink(linkView(syncMirror()), askedPath(src.path, '/'), askedPath(dst.path, '/'));
@@ -355,7 +369,7 @@ export function pathSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         else if (segment !== '' && segment !== '.') depth++;
         if (depth < 0) return E_NOTCAPABLE;
       }
-      const at = resolveAt(ctx, fd, newPtr, newLen, false);
+      const at = resolveAt(ctx, fd, newPtr, newLen, false, RIGHTS_PATH_SYMLINK);
       if (!at.ok) return at.rc;
       try {
         syncMirror().symlinkSync(target, at.path);

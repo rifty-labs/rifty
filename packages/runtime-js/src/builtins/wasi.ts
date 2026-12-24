@@ -9,6 +9,7 @@ type NodeWasiOptions = Omit<WasiOptions, StdioName | 'stdio'> & {
   version: string;
 } & Partial<Record<StdioName, number>>;
 
+const WASI_EAGAIN = 6;
 const WASI_EBADF = 8;
 /** One guest read never asks the process for more than this (as `fs.readSync` on stdin). */
 const MAX_STDIN_READ = 64 * 1024;
@@ -36,7 +37,9 @@ function stdioFd(options: NodeWasiOptions, name: StdioName, fallback: number): n
 
 /** A process-fd error is the guest's errno, as uvwasi's; anything else stays loud. */
 function guestErrno(error: unknown): number {
-  if ((error as { code?: unknown } | null)?.code === 'EBADF') return WASI_EBADF;
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'EBADF') return WASI_EBADF;
+  if (code === 'EAGAIN') return WASI_EAGAIN;
   throw error;
 }
 

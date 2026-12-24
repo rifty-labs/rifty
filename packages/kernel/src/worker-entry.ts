@@ -59,7 +59,6 @@ import {
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
-  readKernelSyncApi,
 } from './shared-globals.ts';
 import { workerInputReader } from './worker-stdin-rpc.ts';
 import {
@@ -219,11 +218,12 @@ function isRiftyProcessExit(err: unknown): err is RiftyProcessExitShape {
 
 const STDIO_ENCODER = new TextEncoder();
 
-function publishSyncCallShim(ring: SabRing): void {
+function publishSyncCallShim(ring: SabRing): SyncRpcClient {
   const client = new SyncRpcClient(ring);
   const shim: KernelSyncCall = (method, payload) => client.call(method, payload);
   const binaryShim: KernelSyncBinaryCall = (method, payload) => client.callBinary(method, payload);
   publishKernelSyncApi({ call: shim, callBinary: binaryShim });
+  return client;
 }
 
 /** {@link KernelProcessSpec.awaitTermination}: the parent's `terminate()` wakes nothing, it ends the thread. */
@@ -234,6 +234,7 @@ export function awaitWorkerTermination(): never {
 
 function publishProcessSpec(
   spec: WorkerSpawnSpec,
+  client: SyncRpcClient,
   postToParent: (message: unknown, transfer: Transferable[]) => void,
 ): void {
   watchWorkerControlClose(spec.stdio.ipc);
@@ -263,7 +264,7 @@ function publishProcessSpec(
       stdout: bindWorkerStdioOutput(spec.stdio.stdout, spec.outputState, 'stdout', spec.stdio.ipc),
       stderr: bindWorkerStdioOutput(spec.stdio.stderr, spec.outputState, 'stderr', spec.stdio.ipc),
       stdin: spec.stdio.stdin,
-      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(readKernelSyncApi()!) } : {}),
+      ...(spec.stdinMode === 'pull' ? { input: workerInputReader(client) } : {}),
       ipc: spec.stdio.ipc,
     },
   };
@@ -550,10 +551,10 @@ export function installWorkerEntry(
           workerSpec.syncRing,
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
-        publishSyncCallShim(ring);
+        const client = publishSyncCallShim(ring);
         inheritPageMemory(msg.pageMemory);
         inheritGuestMaxCpus(msg.maxCpus);
-        publishProcessSpec(workerSpec, postToParent);
+        publishProcessSpec(workerSpec, client, postToParent);
       },
       preEntryHook: getKernelPreEntryHook(),
       drainHook: getKernelDrainHook(),

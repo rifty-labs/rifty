@@ -63,6 +63,7 @@ export function pollOneoff(
   eventCount: number,
 ): number {
   if (count === 0) return E_INVAL;
+  const started = performance.now();
   const input = ctx.view();
   const ready: (PollEvent | undefined)[] = [];
   const stdinReads: PollEvent[] = [];
@@ -102,7 +103,11 @@ export function pollOneoff(
   let result = ready.filter((event) => event !== undefined);
   if (clock && clock.ms <= 0) result = [clock.event];
   else if (result.length === 0) {
-    const timeout = clock?.ms ?? Number.POSITIVE_INFINITY;
+    // Asking stdin's holder above can take time: the clock ran.
+    const timeout = Math.max(
+      0,
+      (clock?.ms ?? Number.POSITIVE_INFINITY) - (performance.now() - started),
+    );
     if (stdin) {
       const state = waitStdin(ctx, stdin, timeout);
       if (state !== 'none') result = stdinReads.map((event) => readable(event, state));

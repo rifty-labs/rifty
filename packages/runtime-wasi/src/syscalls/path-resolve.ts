@@ -2,8 +2,9 @@
  * Guest path → VFS path for the `path_*` syscalls (ADR-0596 links), as Node 24's `node:wasi`
  * (uvwasi) has it — the oracle, `path-uvwasi.test.ts` runs both. The path is collapsed lexically
  * (`..` included) and must stay inside the base fd's directory; an absolute guest path, a `..`
- * above the base, and — with SYMLINK_FOLLOW — a final link whose target is absolute or leaves the
- * base (also collapsed lexically, at most {@link FOLLOW_HOPS}) are `E_NOTCAPABLE`. Everything
+ * above the base, and — with SYMLINK_FOLLOW — a final link whose target leaves the base (also
+ * collapsed lexically, at most {@link FOLLOW_HOPS}; an absolute one is a guest path, inside only
+ * under the preopen's own name) are `E_NOTCAPABLE`; so is a base fd without `rights`. Everything
  * else (links before the final name; a final link not followed here, which open(2) follows) is
  * walked by the realm's VFS as the kernel walks it under uvwasi: physically, unchecked. Not a
  * sandbox, as Node documents for `node:wasi`: a guest reaches only its realm's namespace.
@@ -17,6 +18,7 @@ import {
   dec,
   dirBase,
   errToWasiErrno,
+  hasRight,
 } from './shared.ts';
 
 export type Resolved =
@@ -45,6 +47,14 @@ function under(base: string, rel: string): string | null {
   return base === '/' ? `/${names.join('/')}` : `${base}/${names.join('/')}`;
 }
 
+/** An absolute link target from the preopen `name`, or `null` outside it (or of an fd opened below). */
+function underPreopen(name: string | undefined, target: string): string | null {
+  const at = under('/', target);
+  if (at === null || !name?.startsWith('/')) return null;
+  const root = name.endsWith('/') ? name : `${name}/`;
+  return `${at}/`.startsWith(root) ? `${at}/`.slice(root.length) : null;
+}
+
 const isLink = (path: string): boolean => {
   try {
     return syncMirror().lstatSync(path).isSymbolicLink === true;
@@ -60,9 +70,11 @@ export function resolveAt(
   ptr: number,
   len: number,
   follow: boolean,
+  rights: bigint,
 ): Resolved {
   const base = dirBase(ctx, fd);
   if (!base.ok) return base;
+  if (!hasRight(base.entry, rights)) return refused(E_NOTCAPABLE);
   const raw = dec.decode(ctx.bytes().subarray(ptr, ptr + len));
   if (raw.startsWith('/')) return refused(E_NOTCAPABLE);
   let rel = raw;
@@ -74,7 +86,12 @@ export function resolveAt(
       if (!follow) return { ok: true, path, link: true };
       if (hops >= FOLLOW_HOPS) return refused(E_LOOP);
       const target = syncMirror().readlinkSync(path);
-      if (target.startsWith('/')) return refused(E_NOTCAPABLE);
+      if (target.startsWith('/')) {
+        const inside = underPreopen(base.entry.preopenName, target);
+        if (inside === null) return refused(E_NOTCAPABLE);
+        rel = inside;
+        continue;
+      }
       const dir = rel.split('/').filter((s) => s !== '' && s !== '.');
       dir.pop();
       rel = [...dir, target].join('/');

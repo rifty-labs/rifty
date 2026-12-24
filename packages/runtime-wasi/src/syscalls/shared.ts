@@ -12,6 +12,7 @@ import type { StdinState } from '@riftydev/io';
 // preview1 errno subset
 export const E_SUCCESS = 0;
 export const E_ACCES = 2;
+export const E_AGAIN = 6;
 export const E_BADF = 8;
 export const E_EXIST = 20;
 export const E_FAULT = 21;
@@ -48,9 +49,23 @@ export const FDFLAGS_SYNC = 1 << 4;
 export const RIGHTS_FD_READ = 1n << 1n;
 export const RIGHTS_FD_SEEK = 1n << 2n;
 export const RIGHTS_FD_WRITE = 1n << 6n;
+export const RIGHTS_PATH_CREATE_DIRECTORY = 1n << 9n;
+export const RIGHTS_PATH_CREATE_FILE = 1n << 10n;
+export const RIGHTS_PATH_LINK_SOURCE = 1n << 11n;
+export const RIGHTS_PATH_LINK_TARGET = 1n << 12n;
+export const RIGHTS_PATH_OPEN = 1n << 13n;
+export const RIGHTS_FD_READDIR = 1n << 14n;
+export const RIGHTS_PATH_READLINK = 1n << 15n;
+export const RIGHTS_PATH_RENAME_SOURCE = 1n << 16n;
+export const RIGHTS_PATH_RENAME_TARGET = 1n << 17n;
+export const RIGHTS_PATH_FILESTAT_GET = 1n << 18n;
+export const RIGHTS_PATH_FILESTAT_SET_SIZE = 1n << 19n;
 export const RIGHTS_PATH_FILESTAT_SET_TIMES = 1n << 20n;
 export const RIGHTS_FD_FILESTAT_SET_SIZE = 1n << 22n;
 export const RIGHTS_FD_FILESTAT_SET_TIMES = 1n << 23n;
+export const RIGHTS_PATH_SYMLINK = 1n << 24n;
+export const RIGHTS_PATH_REMOVE_DIRECTORY = 1n << 25n;
+export const RIGHTS_PATH_UNLINK_FILE = 1n << 26n;
 export const RIGHTS_POLL_FD_READWRITE = 1n << 27n;
 
 /**
@@ -81,6 +96,7 @@ export const RIGHTS_FILE_BASE =
 export const RIGHTS_DIR_BASE =
   /* fd_fdstat_set_flags */ (1n << 3n) |
   /* fd_sync */ (1n << 4n) |
+  /* fd_advise */ (1n << 7n) |
   /* path_create_directory */ (1n << 9n) |
   /* path_create_file */ (1n << 10n) |
   /* path_link_source */ (1n << 11n) |
@@ -95,8 +111,10 @@ export const RIGHTS_DIR_BASE =
   /* path_filestat_set_times */ (1n << 20n) |
   /* fd_filestat_get */ (1n << 21n) |
   /* fd_filestat_set_times */ (1n << 23n) |
+  /* path_symlink */ (1n << 24n) |
   /* path_remove_directory */ (1n << 25n) |
-  /* path_unlink_file */ (1n << 26n);
+  /* path_unlink_file */ (1n << 26n) |
+  /* poll_fd_readwrite */ (1n << 27n);
 
 // clock ids (preview1)
 export const CLOCKID_REALTIME = 0;
@@ -185,9 +203,9 @@ export interface FileDescriptor {
 export const AT_FDCWD = -1;
 export const AT_FDCWD_U32 = 0xffffffff;
 
-/** A right not negotiated (stdio, preopens) is held. */
-export function hasRight(entry: FileDescriptor, right: bigint): boolean {
-  return entry.rights === undefined || (entry.rights & right) !== 0n;
+/** Every right in `rights` is held; one not negotiated (stdio, preopens) is. */
+export function hasRight(entry: FileDescriptor, rights: bigint): boolean {
+  return entry.rights === undefined || (entry.rights & rights) === rights;
 }
 
 /** Byte-exact guest stdio (`WasiOptions.stdio`); errors are WASI errnos, not throws. */
@@ -290,8 +308,8 @@ export function resolveDirFd(ctx: WasiCtx, fd: number): number {
 export function dirBase(
   ctx: WasiCtx,
   fd: number,
-): { ok: true; path: string } | { ok: false; rc: number } {
+): { ok: true; path: string; entry: FileDescriptor } | { ok: false; rc: number } {
   const base = ctx.fds.get(resolveDirFd(ctx, fd));
   if (!base || base.type !== 'dir' || !base.path) return { ok: false, rc: E_BADF };
-  return { ok: true, path: base.path };
+  return { ok: true, path: base.path, entry: base };
 }

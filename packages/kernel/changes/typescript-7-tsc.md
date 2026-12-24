@@ -1,1 +1,1 @@
-- Child stdin: `KernelStdioInputReader.ready()` says what a read would find and moves nothing, asked through `WorkerInputSource.ready?()` of a shared source; one without it is a loud `NotImplementedError`.
+- Child stdin: `KernelStdioInputReader.ready()` says what a read would find and moves nothing, asked through `WorkerInputSource.ready?()` of a shared source; one without it is a loud `NotImplementedError`. `SyncRpcClient.ask` waits a bounded time for a busy realm.

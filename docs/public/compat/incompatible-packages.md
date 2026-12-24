@@ -142,6 +142,8 @@ Needs `registryOrigin`, as every load-time twin.
   requires Node.js 20.16 or later`. Tools on the TypeScript 5/6 API keep needing `typescript@6`, as on Node.
 - ⚠️ `tsc --lsp --stdio` starts and answered a hover as native does; no gate covers it. Without COI a
   child has no synchronous stdin ([wasi.md](./wasi.md)): the server sees its end and exits 0 unasked.
+- ❌ Without COI, `import('…/typescript/lib/tsc.js')` from inside another program is a loud
+  `missing-twin`: the build is fetched for a program that is `tsc` itself.
 - ❌ `contentMappers` (tsconfig): the mapper is a process tsc starts, and the wasip1 build starts none:
   its own `pipe: Not implemented on wasip1`.
 - ⚠️ `--listFiles` names the standard library `bundled:///libs/lib.*.d.ts`, not a path in the

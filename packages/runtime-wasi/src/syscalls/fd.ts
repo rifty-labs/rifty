@@ -33,6 +33,7 @@ import {
   RIGHTS_FD_FILESTAT_SET_SIZE,
   RIGHTS_FD_FILESTAT_SET_TIMES,
   RIGHTS_FD_READ,
+  RIGHTS_FD_READDIR,
   RIGHTS_FD_SEEK,
   RIGHTS_FD_WRITE,
   RIGHTS_FILE_BASE,
@@ -354,6 +355,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       // read it as one"; E_BADF is a hard error that made esbuild abort on every
       // file entry point.
       if (entry.type !== 'dir' || !entry.path) return E_NOTDIR;
+      if (!hasRight(entry, RIGHTS_FD_READDIR)) return E_NOTCAPABLE;
       const mirror = syncMirror();
       // Ordering contract: preview1 cookie semantics require `readdirSync` to
       // return entries in a stable order between calls. Both backends satisfy

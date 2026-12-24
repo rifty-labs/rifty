@@ -70,6 +70,20 @@ test('a new create-vite react-ts project type-checks and builds with tsc 7', asy
     expect(await execLine(page, 'npx tsc --version')).toEqual({ exit: 0, out: 'Version 7.1.2\n' });
     const check = 'npx tsc --noEmit -p tsconfig.app.json';
     expect(await execLine(page, check)).toEqual({ exit: 0, out: '' });
+    // A link by its absolute path, as `ln -s "$PWD/…"` makes it.
+    for (const [path, text] of Object.entries({
+      'src/real.ts': 'export const one: number = 1;\n',
+      'src/uses.ts': "import { one } from './linked';\nexport const two: number = one + one;\n",
+      'link.cjs':
+        "require('node:fs').symlinkSync(process.cwd() + '/src/real.ts', 'src/linked.ts');\n",
+      // Node's tsc.js becomes the native program (execve): nothing after it runs.
+      'inside.mjs':
+        "process.argv.push('--version');\nawait import('./node_modules/typescript/lib/tsc.js');\nconsole.log('returned');\n",
+    }))
+      await writeOwnerFile(page, `/scratch/${path}`, text);
+    expect(await execLine(page, 'node link.cjs')).toEqual({ exit: 0, out: '' });
+    expect(await execLine(page, check)).toEqual({ exit: 0, out: '' });
+    expect(await execLine(page, 'node inside.mjs')).toEqual({ exit: 0, out: 'Version 7.1.2\n' });
     const build = await execLine(page, 'npm run build');
     expect(build.exit, build.out).toBe(0);
     expect(build.out).toContain('built in');

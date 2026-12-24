@@ -355,8 +355,8 @@ export function makeStdinReader(
     },
   });
   /** What a read would find: bytes this process holds, else its input's; nothing moves. */
-  const ready = (): StdinState => {
-    const beyond = input?.ready() ?? 'none';
+  const ready = (ms = 0): StdinState => {
+    const beyond = input?.ready(ms) ?? 'none';
     if (pending.length > 0 && beyond !== 'file') return 'data';
     return beyond === 'none' && eofReceived ? 'end' : beyond;
   };
@@ -398,6 +398,17 @@ export function makeStdinReader(
     ready: () => (closed ? 'end' : ready()),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
+  /** A poll left fd 0 non-blocking, as uvwasi's does (`uv_poll_init`): a read that would wait fails. */
+  let polled = false;
+  const wouldBlock = (): Error | null =>
+    // The definite answer, however long its holder is busy: a poll may just have found input.
+    polled && input && ready(Number.POSITIVE_INFINITY) === 'none'
+      ? Object.assign(new Error('EAGAIN: resource temporarily unavailable, read'), {
+          errno: -11,
+          code: 'EAGAIN',
+          syscall: 'read',
+        })
+      : null;
   const fd: StdinFdSource = {
     get closed() {
       return closed;
@@ -415,6 +426,8 @@ export function makeStdinReader(
           'fs.readSync.stdin',
           'synchronous input requires kernel pull stdin',
         );
+      const empty = wouldBlock();
+      if (empty) throw empty;
       const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
       wanting = false;
@@ -424,9 +437,10 @@ export function makeStdinReader(
     },
     waitSync(ms) {
       if (closed) throw badFd();
+      polled = true;
       const until = performance.now() + ms;
       for (;;) {
-        const state = ready();
+        const state = ready(Math.max(until - performance.now(), 0));
         if (state !== 'none') return state;
         // Only the kernel's input moves while this thread waits.
         if (!input) return 'end';
@@ -442,6 +456,11 @@ export function makeStdinReader(
       }
       if (length === 0) {
         deferPool(() => callback(null, new Uint8Array()));
+        return;
+      }
+      const empty = wouldBlock();
+      if (empty) {
+        deferPool(() => callback(empty));
         return;
       }
       reads.push({ length, held: true, callback });

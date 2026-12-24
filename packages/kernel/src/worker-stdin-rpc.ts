@@ -1,6 +1,7 @@
 import type { StdinState } from '@riftydev/io';
+import type { SyncRpcClient } from './ipc/sync-client.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
-import type { KernelStdioInputReader, KernelSyncApi } from './shared-globals.ts';
+import type { KernelStdioInputReader } from './shared-globals.ts';
 import { WorkerInput } from './worker-stdin.ts';
 
 const METHOD = 'kernel.stdin';
@@ -59,7 +60,9 @@ export function registerWorkerInput(
   return binding;
 }
 
-export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
+export function workerInputReader(
+  api: Pick<SyncRpcClient, 'call' | 'ask'>,
+): KernelStdioInputReader {
   return {
     read(length, wait) {
       const result = api.call(METHOD, { op: 'read', length, wait });
@@ -67,8 +70,8 @@ export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
         throw new TypeError('invalid stdin reply');
       return result;
     },
-    ready() {
-      return api.call(METHOD, { op: 'ready' }) as StdinState;
+    ready(ms) {
+      return api.ask<StdinState>(METHOD, { op: 'ready' }, ms) ?? 'none';
     },
     unwant() {
       api.call(METHOD, { op: 'unwant' });

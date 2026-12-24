@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SabRing, createSabRing } from './sab-ring.ts';
 import { SyncRpcClient } from './sync-client.ts';
+import { encodeReply } from './sync-rpc.ts';
 
 beforeEach(() => {
   // isWorkerRealm() wants WorkerGlobalScope + postMessage and no window.
@@ -99,6 +100,39 @@ describe('SyncRpcClient — call context on ring errors', () => {
     const client = new SyncRpcClient(ring);
     expect(() => client.call('execSync', { cmd: 'x' }, 20)).toThrow(
       /sync-rpc call 'execSync' failed: .*timed out after 20ms/,
+    );
+  });
+});
+
+describe('ask: an answer or the end of the time given', () => {
+  const reply = (value: unknown): Uint8Array => encodeReply({ ok: true, value });
+
+  it('takes no answer from a busy responder and drops the one that comes late', () => {
+    const { sab, ring } = createSabRing({ payloadCapacity: 256 });
+    const responder = SabRing.attach(sab, 256);
+    const client = new SyncRpcClient(ring);
+    expect(client.ask('ready', {}, 1)).toBeUndefined();
+    // Still out: asked again, nothing is sent and nothing waits past the time.
+    const before = performance.now();
+    expect(client.ask('ready', {}, 1)).toBeUndefined();
+    expect(performance.now() - before).toBeLessThan(40);
+    responder.readRequest();
+    responder.writeReply(reply('stale'));
+    // The late answer is not this question's: a new request goes out.
+    expect(client.ask('ready', {}, 1)).toBeUndefined();
+    expect(responder.readRequest()).not.toBeNull();
+  });
+
+  it('a call after an unanswered ask waits for the ring, then sends its own', () => {
+    const { sab, ring } = createSabRing({ payloadCapacity: 256 });
+    const responder = SabRing.attach(sab, 256);
+    const client = new SyncRpcClient(ring);
+    expect(client.ask('ready', {}, 1)).toBeUndefined();
+    responder.readRequest();
+    responder.writeReply(reply('stale'));
+    expect(() => client.call('fs.exists', { path: '/x' }, 1)).toThrow(/timed out after 1ms/);
+    expect(new TextDecoder().decode(responder.readRequest() ?? new Uint8Array())).toContain(
+      'fs.exists',
     );
   });
 });

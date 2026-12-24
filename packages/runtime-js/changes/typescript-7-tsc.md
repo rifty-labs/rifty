@@ -1,2 +1,2 @@
 - TypeScript 7's `tsc` runs: the loader puts the same version's wasip1 build in its place (ADR-0614). `--watch` is `NotImplementedError('typescript.tsc.watch')`.
-- `node:wasi`: a guest's `poll_oneoff` waits for the process's stdin and takes nothing from it.
+- `node:wasi`: a guest's `poll_oneoff` waits for the process's stdin and takes nothing from it; a read of fd 0 after it is `EAGAIN` where it would wait, as in Node.
