@@ -1,10 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The `rewrite` engine (ADR-0654) the way jest and jsdom use a context: modules called with the
+// The `host` engine (ADR-0654) the way jest and jsdom use a context: modules called with the
 // host's `module`, a window that is its own property, code built at run time, stacks and source text.
 export default {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'rewrite';
+    globalThis.__RIFTY_VM_ENGINE = 'host';
     const vm = require('node:vm');
 
     const window = { console, seen: [] };

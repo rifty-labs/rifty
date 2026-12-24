@@ -4,7 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
 // Under vitest the stack text is vitest's, so the text itself is compared here.
 export default {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'rewrite';
+    globalThis.__RIFTY_VM_ENGINE = 'host';
     const vm = require('node:vm');
     const code = [
       'const at = (f, self) => { try { f.call(self) } catch (e) { return e } };',

@@ -7,6 +7,7 @@ import type { ParityCase } from '../../src/types.ts';
 // host. Default (quickjs) engine; Node is the byte-for-byte oracle.
 const c: ParityCase = {
   code: `
+    globalThis.__RIFTY_VM_ENGINE = 'quickjs';
     const vm = require('node:vm');
     const out = vm.runInNewContext(
       'const rows = [1, 2, 3].map(function (n) { return { n: n, sq: n * n }; });' +

@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setVmEngineOverride } from './engine-config.ts';
 import * as riftyVm from './index.ts';
 
-// Every row runs in Node's own `vm` and in the scope engine (`rewrite`); Node is the oracle.
-beforeAll(() => setVmEngineOverride('rewrite'));
+// Every row runs in Node's own `vm` and in the scope engine (`host`); Node is the oracle.
+beforeAll(() => setVmEngineOverride('host'));
 afterAll(() => setVmEngineOverride(undefined));
 
 type Vm = typeof nodeVm;

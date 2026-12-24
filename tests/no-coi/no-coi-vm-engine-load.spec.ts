@@ -50,7 +50,7 @@ function engineRequests(page: Page): string[] {
   return urls;
 }
 
-async function openSandbox(page: Page, vmEngine?: 'quickjs' | 'rewrite'): Promise<void> {
+async function openSandbox(page: Page, vmEngine?: 'quickjs' | 'host'): Promise<void> {
   await page.goto('/no-coi-harness.html');
   await page.evaluate(
     async ({ root, files, vmEngine }) => {
@@ -211,7 +211,7 @@ test('a vm-config rewrite sent at construction decides before the load: no Quick
   await page.goto('/no-coi-harness.html');
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
-    frames: [{ type: 'vm-config', engine: 'rewrite' }],
+    frames: [{ type: 'vm-config', engine: 'host' }],
   });
   expect(written.stdout).toBe(rewritten);
   expect(requests).toEqual([]);
@@ -230,7 +230,7 @@ test('a wrapper publishes the WASM URL after its static import of the worker (AD
   const url = new URL('/published.wasm', page.url()).href;
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
-    bootstrap: `globalThis.__RIFTY_QUICKJS_WASM_URL = ${JSON.stringify(url)};`,
+    bootstrap: `globalThis.__RIFTY_VM_ENGINE = 'quickjs'; globalThis.__RIFTY_QUICKJS_WASM_URL = ${JSON.stringify(url)};`,
   });
   expect(requests.filter((requested) => requested.includes('.wasm'))).toEqual([url]);
   expect(written).toEqual({ stdout: isolated, stderr: '' });

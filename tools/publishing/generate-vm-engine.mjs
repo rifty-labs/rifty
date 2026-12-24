@@ -1,4 +1,4 @@
-// The `rewrite` engine of `node:vm` as the file a program's first context reads (ADR-0640) →
+// The `host` engine of `node:vm` as the file a program's first context reads (ADR-0640) →
 // runtime-js `builtins/vm/generated/vm-engine.js`: `builtins/vm/scope-engine.ts` and what it
 // imports, by the pinned esbuild, names kept. What it shares with the bundle comes as `host`.
 //   --write | --check

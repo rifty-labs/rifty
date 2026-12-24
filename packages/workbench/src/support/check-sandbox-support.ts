@@ -25,10 +25,7 @@ export async function checkSandboxSupport(
   const persistence = options.persistence ?? 'preferred';
   if (!['required', 'preferred', 'ephemeral'].includes(persistence))
     throw new TypeError('Invalid persistence policy');
-  if (
-    options.nonCoiVmEngine !== undefined &&
-    !['rewrite', 'quickjs'].includes(options.nonCoiVmEngine)
-  )
+  if (options.nonCoiVmEngine !== undefined && !['host', 'quickjs'].includes(options.nonCoiVmEngine))
     throw new TypeError('Invalid nonCoiVmEngine');
   if (options.wasm !== undefined && typeof options.wasm !== 'boolean')
     throw new TypeError('wasm must be boolean');

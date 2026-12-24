@@ -132,7 +132,7 @@ describe('pre-entry gate (ADR-0157)', () => {
   });
 
   it('rewrite Node worker installs globals synchronously without QuickJS readiness', () => {
-    const readiness = installNodeRuntime(spec({ __RIFTY_VM_ENGINE: 'rewrite' }));
+    const readiness = installNodeRuntime(spec({ __RIFTY_VM_ENGINE: 'host' }));
 
     expect(Event.prototype.stopImmediatePropagation).toBe(NATIVE_STOP);
     expect(Object.hasOwn(AbortSignal.prototype, 'addEventListener')).toBe(false);
@@ -163,10 +163,7 @@ describe('pre-entry gate (ADR-0157)', () => {
   });
 
   it('host-selected Node already owns its descendants before the entry runs', () => {
-    installNodeRuntime(
-      spec({ __RIFTY_WASI_WASM_URL: 'guest', __RIFTY_VM_ENGINE: 'rewrite' }),
-      'node',
-    );
+    installNodeRuntime(spec({ __RIFTY_WASI_WASM_URL: 'guest', __RIFTY_VM_ENGINE: 'host' }), 'node');
     expect(globalThis.Buffer).toBe(RiftyBuffer);
     expect(() => adoptNodeProcessBootstrap(globalThis.process, globalProcessManager)).toThrow(
       /descendant process authority is already bound/,

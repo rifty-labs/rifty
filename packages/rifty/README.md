@@ -724,11 +724,11 @@ MIT
 
 ### No-COI VM selection
 
-Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload.
+`node:vm` runs on the page's own engine (`host`) by default, with no QuickJS WASM preload.
 This is degraded: contexts share the host's built-in classes, so `instanceof` is true across contexts and a
 patched prototype is seen by all. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
 engine; it loads WASM before the first program, not before ready (ADR-0620), and
 retains selection on restart. A failed load fails the `vm` call that needs it;
 `sandbox.restart()` loads it again.
-Generic runtime defaults remain unchanged (ADR-0383).
+The generic runtime has the same default (ADR-0674).

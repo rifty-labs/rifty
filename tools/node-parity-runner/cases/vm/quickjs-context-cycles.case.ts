@@ -6,6 +6,7 @@ import type { ParityCase } from '../../src/types.ts';
  */
 export default {
   code: String.raw`
+globalThis.__RIFTY_VM_ENGINE = 'quickjs';
 const vm = require('vm');
 const show = (n, f) => { let r; try { r = JSON.stringify(f()); } catch (e) { r = 'THROW ' + e.name + ': ' + e.message; } console.log(n, r); };
 const ctx = (o) => vm.createContext(o); const run = (c, s) => vm.runInContext(s, c);

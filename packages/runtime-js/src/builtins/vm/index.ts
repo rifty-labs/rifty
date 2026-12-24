@@ -1,11 +1,10 @@
 /**
  * `node:vm` public surface (dispatcher). Sandbox operations
  * (`runInContext`/`runInNewContext`/`Script.runInContext*`) delegate to the
- * selected {@link VmEngine} (quickjs default; rewrite opt-in after the T17 cutover —
- * ADR-0142). `runInThisContext` is NOT an engine op — it always runs in the host
+ * selected {@link VmEngine} (`host` default, `quickjs` opt-in: ADR-0674). `runInThisContext` is NOT an engine op — it always runs in the host
  * realm via `(0,eval)`.
  *
- * The `rewrite` engine is `scope-engine.ts`, read as a file on first use (`scope-engine-file.ts`); shared types in `types.ts`.
+ * The `host` engine is `scope-engine.ts`, read as a file on first use (`scope-engine-file.ts`); shared types in `types.ts`.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -26,7 +25,7 @@ import {
 
 /**
  * Select the engine for a SANDBOX RUN (`runInContext`/`runInNewContext`/
- * `Script.runIn*Context`). When it resolves to the opt-in `rewrite` engine,
+ * `Script.runIn*Context`). When it resolves to the `host` engine,
  * record a divergence hit and emit ONE loud stderr line per process/worker.
  *
  * Stderr path: `process.stderr.write` is available BOTH in the worker (rifty's
@@ -39,12 +38,9 @@ import {
  */
 function selectEngineForRun(): ReturnType<typeof selectEngine> {
   const engine = selectEngine();
-  if (
-    engine.name === 'rewrite' &&
-    recordDivergence('vm.engine.rewrite-active', { warnOnce: true })
-  ) {
+  if (engine.name === 'host' && recordDivergence('vm.engine.host-active', { warnOnce: true })) {
     process.stderr.write(
-      "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in). Known " +
+      "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine). Known " +
         'divergence vs Node: contexts share the built-in classes (Array, Object, Error, …), so ' +
         'instanceof is true across contexts and a patched prototype is seen by all. See docs.\n',
     );
@@ -99,7 +95,7 @@ function asSource(code: string): string {
 /**
  * Engine-agnostic guard for the two entry points that take an ALREADY-contextified
  * object (`runInContext`, `Script.runInContext`). Node throws a TypeError for a
- * value that never went through `createContext`. The rewrite engine checked this
+ * value that never went through `createContext`. The `host` engine checked this
  * internally; the quickjs engine did not, so the assertion lives here at the shared
  * surface. Message wording matches real Node: a non-object value (null/primitive)
  * fails the "object" arg check first; a wrong-kind OBJECT fails the vm.Context check

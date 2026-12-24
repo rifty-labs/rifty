@@ -1,10 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// The `rewrite` engine (ADR-0654) on ordinary syntax: function hoisting, completion values,
+// The `host` engine (ADR-0654) on ordinary syntax: function hoisting, completion values,
 // destructuring `var` in statement position, shadowed built-ins, `var` kept between runs.
 const c: ParityCase = {
   code: `
-    globalThis.__RIFTY_VM_ENGINE = 'rewrite';
+    globalThis.__RIFTY_VM_ENGINE = 'host';
     const vm = require('node:vm');
     const J = (x) => JSON.stringify(x);
     const probe = (label, src) => {

@@ -1,0 +1,1 @@
+- `node:vm`'s default engine is `host` (was `quickjs`; the engine was called `rewrite`, a name no longer accepted). `quickjs` stays, selected by `vmEngine` or `__RIFTY_VM_ENGINE`.

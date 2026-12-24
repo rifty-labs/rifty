@@ -121,31 +121,31 @@ result.then(outcome => console.log('ABORT', log.join(','), stream.destroyed, out
 
   // Production workers come from the shared esbuild graph (no Vite `process.env: {}` clobber),
   // matching dev and published `packages/workbench/dist/assets`:
-  // 1. Default `node:vm` engine is QuickJS (real realm), matching live Node.
-  const vmDefaultOracle = execFileSync(
+  // 1. `__RIFTY_VM_ENGINE=quickjs` is the real realm, matching live Node.
+  const vmOracle = execFileSync(
     process.execPath,
     [
       '-e',
-      "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array);",
+      "const vm = require('vm'); console.log('VM_QUICKJS', vm.runInNewContext('[]') instanceof Array);",
     ],
     { env: {}, encoding: 'utf8' },
   ).trim();
-  expect(vmDefaultOracle).toBe('VM_DEFAULT false');
+  expect(vmOracle).toBe('VM_QUICKJS false');
   await runLineConfirmed(
     page,
-    `node -e "const vm = require('vm'); console.log('VM_DEFAULT', vm.runInNewContext('[]') instanceof Array)"`,
+    `__RIFTY_VM_ENGINE=quickjs node -e "const vm = require('vm'); console.log('VM_QUICKJS', vm.runInNewContext('[]') instanceof Array)"`,
   );
-  await expectTerminalContains(page, 'VM_DEFAULT false', 30_000);
+  await expectTerminalContains(page, 'VM_QUICKJS false', 30_000);
 
-  // 2. `__RIFTY_VM_ENGINE=rewrite` is ADR-0142's declared opt-in with its one-time stderr warning.
+  // 2. The default engine shares the built-in classes, with a one-time stderr warning (ADR-0674).
   await runLineConfirmed(
     page,
-    `__RIFTY_VM_ENGINE=rewrite node -e "const vm = require('vm'); console.log('VM_REWRITE', vm.runInNewContext('[]') instanceof Array)"`,
+    `node -e "const vm = require('vm'); console.log('VM_HOST', vm.runInNewContext('[]') instanceof Array)"`,
   );
-  await expectTerminalContains(page, 'VM_REWRITE true', 30_000);
+  await expectTerminalContains(page, 'VM_HOST true', 30_000);
   await expectTerminalContains(
     page,
-    "[rifty] node:vm runs contexts in the page's own V8 (the 'rewrite' engine, opt-in)",
+    "[rifty] node:vm runs contexts in the page's own V8 (the 'host' engine)",
     10_000,
   );
 

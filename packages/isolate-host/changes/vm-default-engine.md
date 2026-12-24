@@ -1,0 +1,1 @@
+- `node:vm` contexts work in the isolate with no setting, on the `host` engine.

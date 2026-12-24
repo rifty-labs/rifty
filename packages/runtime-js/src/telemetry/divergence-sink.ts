@@ -4,7 +4,7 @@
 // T16 surfaces it in the playground (may persist via localStorage — sink stays pure).
 
 /** A kind of telemetry hit. `divergence` = behavior diverges from real Node
- * (e.g. rewrite-engine active); `not-implemented` = a NotImplementedError feature. */
+ * (e.g. vm `host` engine active); `not-implemented` = a NotImplementedError feature. */
 export type TelemetryKind = 'not-implemented' | 'divergence';
 
 /** One feature's aggregated hit count. */

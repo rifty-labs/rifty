@@ -15,10 +15,10 @@ describe('divergence sink', () => {
   it('counts hits sorted desc', () => {
     recordNotImplemented('vm.timeout');
     recordNotImplemented('vm.timeout');
-    recordDivergence('vm.engine.rewrite-active');
+    recordDivergence('vm.engine.host-active');
     expect(snapshotTelemetry()).toEqual([
       { feature: 'vm.timeout', kind: 'not-implemented', count: 2 },
-      { feature: 'vm.engine.rewrite-active', kind: 'divergence', count: 1 },
+      { feature: 'vm.engine.host-active', kind: 'divergence', count: 1 },
     ]);
   });
 

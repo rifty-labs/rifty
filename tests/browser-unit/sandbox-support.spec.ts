@@ -33,7 +33,7 @@ interface Report {
 interface Options {
   probeBaseUrl: string;
   persistence?: 'required' | 'preferred' | 'ephemeral';
-  nonCoiVmEngine?: 'rewrite' | 'quickjs';
+  nonCoiVmEngine?: 'host' | 'quickjs';
   wasm?: boolean;
   timeoutMs?: number;
 }
@@ -458,7 +458,7 @@ test('WASM requiredness follows VM/workload selection independently of JS eval',
   page,
 }) => {
   const probeBaseUrl = await open(page);
-  const rewrite = await check(page, { probeBaseUrl, nonCoiVmEngine: 'rewrite' });
+  const rewrite = await check(page, { probeBaseUrl, nonCoiVmEngine: 'host' });
   const quickjs = await check(page, { probeBaseUrl, nonCoiVmEngine: 'quickjs' });
   const wasm = await check(page, { probeBaseUrl, wasm: true });
   expect(rewrite.modes.nonCoi.required).not.toContain('wasm');

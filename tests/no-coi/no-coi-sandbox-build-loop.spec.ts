@@ -163,7 +163,7 @@ const expectedCapabilityReport = {
       feature: 'node:vm',
       status: 'degraded',
       warning:
-        "rewrite engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
+        "host engine: contexts share the host's built-in classes, so instanceof is true across contexts and a patched prototype is seen by all; select vmEngine: 'quickjs' for a real realm",
     },
   ],
 } as const;

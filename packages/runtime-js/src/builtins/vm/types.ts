@@ -1,6 +1,6 @@
 /**
  * Shared `vm` types + the {@link VmEngine} interface the dispatcher
- * (`vm/index.ts`) selects between (quickjs default, rewrite opt-in — ADR-0142 /
+ * (`vm/index.ts`) selects between (`host` default, `quickjs` opt-in — ADR-0674, ADR-0142 /
  * T17). `runInThisContext` is deliberately NOT on the engine: it always runs in
  * the host realm via `(0,eval)` and never goes through a sandbox engine.
  */
@@ -40,7 +40,7 @@ export interface CompiledScript {
 
 /** Sandbox-API engine. runInThisContext is NOT here — it stays host-realm in index.ts. */
 export interface VmEngine {
-  readonly name: 'quickjs' | 'rewrite';
+  readonly name: 'quickjs' | 'host';
   /** Called when a fresh object is contextified (createContext). */
   initContext(context: ContextObject, codeGeneration?: ContextCodeGeneration): void;
   /** Run a script against a contextified object; return the completion value. */

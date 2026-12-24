@@ -150,6 +150,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0641 | A guest realm has rifty's own Function |
 | 0654 | node:vm's rewrite engine is V8 with scope over the context object |
 | 0661 | One copy of Node's internal errors, validators and assert per realm |
+| 0674 | node:vm runs on the page's own engine by default |
 
 ### runtime-wasi
 
