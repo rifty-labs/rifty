@@ -121,8 +121,10 @@ row('write() returns false over highWaterMark, then drain', async (L) => {
   const ws = fs.createWriteStream(out(), { highWaterMark: 4 });
   L.push(`w1=${ws.write('ab')}`, `w2=${ws.write('cdef')}`);
   ws.on('drain', () => L.push('drain'));
-  await settle(20);
+  // end() before 'drain' cancels it: wait for the pool's writes, not a clock.
+  await new Promise((r) => ws.once('drain', r));
   ws.end();
+  await new Promise((r) => ws.on('close', r));
 });
 row('cork/uncork: one file content', async (L) => {
   const f = out();
@@ -140,6 +142,8 @@ row('event order end(cb): finish/close/cb', async (L) => {
   const ws = fs.createWriteStream(out());
   for (const ev of ['open', 'ready', 'prefinish', 'finish', 'close']) ws.on(ev, () => L.push(ev));
   ws.end('x', () => L.push('end cb'));
+  // 'close' comes after the pool's open, write and close: a clock would race them.
+  await new Promise((r) => ws.on('close', r));
 });
 row('close(cb) before end: pending writes land', async (L) => {
   const f = out();
@@ -151,9 +155,11 @@ row('close(cb) before end: pending writes land', async (L) => {
 });
 row('write after end: callback and error', async (L) => {
   const ws = fs.createWriteStream(out());
-  ws.on('error', (e) => L.push(`error ${e2s(e)}`));
+  ws.on('error', (e) => L.push(`error ${e2s(e)}`)).on('close', () => L.push('close'));
   ws.end('x');
   ws.write('y', (e) => L.push(`cb ${e2s(e)}`));
+  // The error is emitted once the pool closed the file, before 'close'.
+  await new Promise((r) => ws.on('close', r));
 });
 row('destroy(err): error, close, errored', async (L) => {
   const ws = fs.createWriteStream(out());
@@ -161,6 +167,7 @@ row('destroy(err): error, close, errored', async (L) => {
     L.push(`close errored=${ws.errored?.message}`),
   );
   ws.destroy(new Error('stop'));
+  await new Promise((r) => ws.on('close', r));
 });
 row('timers run while a WriteStream writes 16 MiB in 64 KiB chunks', async (L) => {
   const f = out();

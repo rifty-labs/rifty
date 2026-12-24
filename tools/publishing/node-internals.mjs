@@ -97,7 +97,7 @@ export function checkInternals(label, { ids, bindings, codes, own: allowed = [] 
     (bindings[id] ?? []).filter((name) => !names.includes(name)).map((name) => `${id} ${name}`),
   );
   // `ERR__ERROR_`: a prefix the web streams' adapter compares with, no code.
-  for (const code of codes) if (!CODES.includes(code) && !code.endsWith('_')) missing.push(code);
+  for (const code of codes) if (!CODES.includes(code) && code !== 'ERR__ERROR_') missing.push(code);
   if (missing.length)
     throw new Error(
       `${label}: not in tools/publishing/node-internals.mjs: ${missing.sort().join(', ')}; add and run pnpm node-internals:generate`,

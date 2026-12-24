@@ -5,7 +5,10 @@ let worker: Worker;
 let installRequests = 0;
 let output = '';
 
-export async function boot(workerUrl: string): Promise<{ openType: string; coi: boolean }> {
+export async function boot(
+  workerUrl: string,
+  registryUrl?: string,
+): Promise<{ openType: string; coi: boolean }> {
   const NativeWorker = globalThis.Worker;
   globalThis.Worker = new Proxy(NativeWorker, {
     construct(target, args: ConstructorParameters<typeof Worker>) {
@@ -23,7 +26,7 @@ export async function boot(workerUrl: string): Promise<{ openType: string; coi: 
     sandbox = await createSandbox({
       requireCrossOriginIsolation: false,
       serviceWorkerUrl: '/sw.js',
-      toolchain: { workerUrl },
+      toolchain: { workerUrl, ...(registryUrl !== undefined && { registryUrl }) },
     });
   } finally {
     globalThis.Worker = NativeWorker;
@@ -54,6 +57,10 @@ export async function open(cwd: string, registryUrl = '/npm-registry'): Promise<
     open(input: { cwd: string; registryUrl: string }): Promise<void>;
   };
   await toolchain.open({ cwd, registryUrl });
+}
+export async function run(cwd: string, line: string) {
+  const { exitCode, stdout, stderr } = await sandbox.project({ root: cwd }).run(line).completion;
+  return { exitCode, output: `${stdout}${stderr}` };
 }
 export async function evaluate(source: string): Promise<string> {
   output = '';

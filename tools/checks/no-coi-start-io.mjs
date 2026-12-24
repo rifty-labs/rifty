@@ -28,6 +28,7 @@ export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/errors.ts',
   'packages/io/src/buffer-limits.ts',
   'packages/io/src/process-exit.ts',
+  'packages/io/src/signals.ts',
   'packages/io/src/host-broadcast-channel.ts',
   'packages/io/src/guest-max-cpus.ts',
   'packages/io/src/page-memory.ts',

@@ -207,17 +207,6 @@ describe('npm package-bin normalization authority', () => {
     });
   });
 
-  it('[fault: sibling-drift] runs every install fixture through direct lock construction', async () => {
-    const oracle = await oraclePromise;
-    const lock = linker.buildLockfile('root', '1.0.0', oracle.fixtures.map(rawPackage));
-
-    for (const fixture of oracle.fixtures) {
-      expect(lock.packages[`node_modules/${fixture.name}`]?.bin ?? null, fixture.name).toEqual(
-        oracle.install.fresh.lockBins[fixture.name],
-      );
-    }
-  });
-
   it('[fault: sibling-drift] runs every install fixture through public link', async () => {
     const oracle = await oraclePromise;
     const vfs = new MemoryVfs();

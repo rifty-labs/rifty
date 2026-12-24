@@ -1,13 +1,13 @@
 /** `execFile` argument normalization and validation, in Node's order and error shapes. */
 
-import { NotImplementedError } from '@riftydev/io';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { invalidArgType } from '../internal/node-received.ts';
+import { validateChildArgv0 } from './child_process-options.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
 export interface SpawnOptions {
-  cwd?: string;
+  cwd?: string | URL | Uint8Array;
   env?: Record<string, string>;
   stdio?: SpawnStdio;
   silent?: boolean;
@@ -18,21 +18,24 @@ export interface SpawnOptions {
   timeout?: number;
   killSignal?: number | string;
   signal?: AbortSignal;
+  gid?: number;
+  uid?: number;
   /** Internal flag set by `fork()` to enable IPC. */
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
   __execArgv?: readonly string[];
 }
 
+/** Options past `normalizeSpawnCall`. */
+export type StartOptions = Omit<SpawnOptions, 'cwd'> & { cwd?: string };
+
 export interface ExecOptions extends SpawnOptions {
+  argv0?: string;
   encoding?: string | null;
   maxBuffer?: number;
 }
 
 export interface ExecFileOptions extends ExecOptions {
-  argv0?: string;
-  gid?: number;
-  uid?: number;
   windowsHide?: boolean;
   windowsVerbatimArguments?: boolean;
 }
@@ -81,6 +84,8 @@ export function normalizeExecFileArguments(
       throw invalidArgType('"callback" argument', 'of type function', resolvedCallback);
     }
   }
+  // As Node: checked here; `execFile` never hands it to `spawn`.
+  validateChildArgv0(options);
   return { args, options, callback: resolvedCallback };
 }
 
@@ -90,38 +95,8 @@ export function validateExecFileOptions(value: unknown): asserts value is ExecFi
   }
 }
 
-export function validateExecFileString(value: unknown, name: string): asserts value is string {
-  if (typeof value !== 'string')
-    throw invalidArgType(`"${name}" argument`, 'of type string', value);
-  if (value.includes('\0')) {
-    throw Object.assign(
-      new TypeError(`The argument '${name}' must be a string without null bytes`),
-      {
-        code: 'ERR_INVALID_ARG_VALUE',
-      },
-    );
-  }
-}
-
 export function validateExecFilePlatformOptions(options: ExecFileOptions): void {
-  if (options.cwd !== undefined && options.cwd !== null && typeof options.cwd !== 'string') {
-    throw invalidArgType(
-      '"options.cwd" property',
-      'of type string or an instance of Buffer or URL',
-      options.cwd,
-    );
-  }
   if (options.env !== undefined && options.env !== null && typeof options.env !== 'object') {
     throw invalidArgType('"options.env" property', 'of type object', options.env);
-  }
-  for (const [name, value] of [
-    ['argv0', options.argv0],
-    ['gid', options.gid],
-    ['uid', options.uid],
-  ] as const) {
-    if (value != null) throw new NotImplementedError(`child_process.execFile.${name}`);
-  }
-  if (options.signal === null) {
-    throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', options.signal);
   }
 }

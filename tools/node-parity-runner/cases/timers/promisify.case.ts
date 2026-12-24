@@ -14,6 +14,8 @@ const c: ParityCase = {
     const sleep = promisify(setTimeout);
     console.log(sleep === promises.setTimeout, promisify(timers.setTimeout) === promises.setTimeout);
     console.log(promisify(setImmediate) === promises.setImmediate);
+    for (const name of ['setTimeout', 'setImmediate', 'setInterval'])
+      console.log(promises[name].name, promises[name].length);
     (async () => {
       console.log(await sleep(1), await sleep(1, 'value'), await promisify(setImmediate)('now'));
       const ac = new AbortController();

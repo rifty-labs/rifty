@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
 import { install } from './installer.ts';
@@ -61,12 +62,14 @@ async function upstream(unpublished: readonly string[] = []) {
       requests.push(path);
       const entry = entries.find(({ version }) => path === `/esbuild-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
-      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      const twin = {
         name: 'esbuild-wasm',
         'dist-tags': { latest: '0.28.2' },
         versions: Object.fromEntries(entries.map((entry) => [entry.version, entry.manifest])),
-      });
+      };
+      if (path === '/esbuild') return Response.json(triggerPackument('esbuild', twin));
+      if (path !== '/esbuild-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(twin);
     },
   });
   return { registry, requests };
@@ -113,8 +116,11 @@ async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
       const path = new URL(input).pathname;
       const entry = entries.find(({ version }) => path === `/lightningcss-wasm-${version}.tgz`);
       if (entry) return new Response(new Uint8Array(entry.bytes));
-      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
-      return Response.json({
+      if (path === '/detect-libc/-/detect-libc-2.1.2.tgz')
+        return new Response(
+          readFileSync(new URL('./_test-fixtures/detect-libc-2.1.2.tgz', import.meta.url)),
+        );
+      const twin = {
         name: 'lightningcss-wasm',
         'dist-tags': { latest: '1.33.0' },
         versions: Object.fromEntries([
@@ -131,7 +137,10 @@ async function lightningcssUpstream(manifestOnly: readonly string[] = []) {
           ]),
           ...entries.map((entry) => [entry.version, entry.manifest]),
         ]),
-      });
+      };
+      if (path === '/lightningcss') return Response.json(triggerPackument('lightningcss', twin));
+      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json(twin);
     },
   });
 }
@@ -238,7 +247,7 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
     await expect(
       replay(npmLock('esbuild-0.28.0-under-caret'), '^0.28.0', 'coi', ['0.28.0']),
     ).rejects.toThrow(
-      'Not implemented: esbuild.version (esbuild@0.28.0 is pinned by package-lock.json; its twin esbuild-wasm@0.28.0 is not published)',
+      'Not implemented: esbuild.version (esbuild@0.28.0 runs on its twin esbuild-wasm@0.28.0, which is not published)',
     );
   });
 
@@ -314,6 +323,21 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
   });
 });
 
+describe("an override of the twin's name is about the project's packages, not about rifty's twin", () => {
+  it.each(['coi', 'no-coi'] as const)('%s', async (runtimeTier) => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir(root, { recursive: true });
+    const project = {
+      dependencies: { esbuild: '0.28.0' },
+      overrides: { 'esbuild-wasm': '0.25.12' },
+    };
+    await vfs.writeFile(`${root}/package.json`, JSON.stringify(project));
+    const { registry } = await upstream();
+    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier });
+    expect(lockfile.packages['node_modules/esbuild-wasm']?.version).toBe('0.28.0');
+  });
+});
+
 describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declared ceiling, compat ⚠️)', () => {
   it.each([
     ['esbuild-0.28.0-under-caret', 'pin 0.28.0'],
@@ -327,7 +351,11 @@ describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declare
   });
 });
 
-async function lightningcssProject(fixture: string, range: string) {
+async function lightningcssProject(
+  fixture: string | null,
+  range: string,
+  section = 'dependencies',
+) {
   const vfs = new MemoryVfs();
   await vfs.mkdir(root, { recursive: true });
   await vfs.writeFile(
@@ -336,10 +364,10 @@ async function lightningcssProject(fixture: string, range: string) {
       name: 'locked-trigger',
       version: '1.0.0',
       private: true,
-      dependencies: { lightningcss: range },
+      [section]: { lightningcss: range },
     }),
   );
-  await vfs.writeFile(`${root}/package-lock.json`, npmLock(fixture));
+  if (fixture) await vfs.writeFile(`${root}/package-lock.json`, npmLock(fixture));
   return vfs;
 }
 
@@ -400,6 +428,26 @@ describe('COI: an npm lock pin outside the proven twin range ^1.32.0', () => {
       new TextEncoder().encode(npmLock('lightningcss-1.31.1-under-caret')),
     );
   });
+
+  it('the refused pin leaves with the dependency, as in npm', async () => {
+    const vfs = await lightningcssProject('lightningcss-1.31.1-under-caret', '^1.30.0', 'left');
+    const registry = await lightningcssUpstream();
+    const { lockfile } = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
+    expect(Object.keys(lockfile.packages)).toEqual(['']);
+  });
+
+  it.each(['lightningcss-1.31.1-under-caret', null])(
+    'optional, it is left out with a warning: lock %s',
+    async (fixture) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const vfs = await lightningcssProject(fixture, '1.31.1', 'optionalDependencies');
+      const registry = await lightningcssUpstream(['1.31.1']);
+      const result = await install({ vfs, cwd: root, registry, runtimeTier: 'coi' });
+      expect(result.lockfile.packages['node_modules/lightningcss']?.version).toBe('1.31.1');
+      expect(await vfs.exists(`${root}/node_modules/lightningcss`)).toBe(false);
+      expect(warn.mock.calls.flat().join('\n')).toContain('shadow-registry.lightningcss@1.31.1');
+    },
+  );
 
   it('naming the trigger (`npm install lightningcss` passes it as updateNames) re-resolves the range past the pin: 1.33.0', async () => {
     expect(

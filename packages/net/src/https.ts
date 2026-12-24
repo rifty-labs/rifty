@@ -4,7 +4,7 @@
  * The agent decides the connection as in Node; a TLS one to an external host rides
  * the fetch, everything the transport cannot deliver (TLS options, a loopback TLS
  * target) is the request's `NotImplementedError` where Node connects (ADR-0600).
- * `createServer` throws: no in-browser TLS server (ADR-0010 ceiling).
+ * `https.Server` is a class to check against; making one throws: no in-browser TLS server (ADR-0010 ceiling).
  */
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -14,7 +14,9 @@ import {
   httpGlobalAgent,
   requestWithAgent,
 } from './http/client.ts';
+import { HttpServer, type HttpServerConstructor } from './http/server.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
+import { Server as NetServer, inheritServer } from './net.ts';
 
 type HttpsCallback = (res: ClientResponse) => void;
 type HttpsUrlInput = string | URL;
@@ -57,20 +59,38 @@ export function get(
   return req;
 }
 
-export function createServer(..._args: unknown[]): never {
+function refuseTlsServer(): never {
   return tlsCeiling(
     'createServer',
     'TLS termination is not available in the browser — there is no in-browser HTTPS server (use http and rely on page TLS, or https.request/get for client calls)',
   );
 }
 
+/** Node's `https.Server`: what programs check `instanceof` against (Apollo Server) and extend at load. */
+function defineServer(): HttpServerConstructor {
+  function Server(): never {
+    return refuseTlsServer();
+  }
+  const { setTimeout, closeAllConnections, closeIdleConnections } = HttpServer.prototype;
+  inheritServer(Server, NetServer);
+  Object.assign(Server.prototype, { setTimeout, closeAllConnections, closeIdleConnections });
+  return Server as unknown as HttpServerConstructor;
+}
+
+const Server = /* @__PURE__ */ defineServer();
+
+export function createServer(..._args: unknown[]): never {
+  return refuseTlsServer();
+}
+
 const https = {
   request,
   get,
   createServer,
+  Server,
   Agent,
   globalAgent,
 };
 
-export { globalAgent, Agent };
+export { globalAgent, Agent, Server };
 export default https;

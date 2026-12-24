@@ -7,6 +7,7 @@ import { activeRefs } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
+import { installStampPath } from '../glue/install-stamp.ts';
 import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
@@ -340,6 +341,19 @@ it('keeps the nearer hint when an ancestor duplicates a version', async () => {
   expect(before).toHaveLength(1);
   fs.writeFileSync(path, fs.readFileBytesSync(path));
   expect(lookup('/ss/app')[0]).not.toBe(before[0]);
+});
+
+it('takes no hint from a tree npm-client installed, whose substitutes are in place', () => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({
+    '/ss/app/node_modules/.package-lock.json': JSON.stringify({
+      packages: { 'node_modules/rollup': { version: '4.63.1' } },
+    }),
+  });
+  const lookup = createTwinLookup(fs);
+  expect(lookup('/ss/app')).toHaveLength(1);
+  fs.loadFixture({ [installStampPath('/ss/app')]: '{}' });
+  expect(lookup('/ss/app')).toEqual([]);
 });
 
 function rollupProject() {

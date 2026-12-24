@@ -9,6 +9,8 @@ import type {
   ProjectSaveIdentity,
   ProjectSaveRebindResult,
 } from '../glue/install-stamp-authority.ts';
+import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
 import type { PackageResetPreparation } from '../glue/package-mutation-executor.ts';
 import type {
   ProjectAcquisitionPlan,
@@ -89,9 +91,11 @@ export interface TerminalInstallCommand {
   readonly guardProjects?: () => readonly PackageAcquisitionProject[];
   readonly argv: readonly string[];
   /** The npm command `argv` belongs to; omitted = `install`. */
-  readonly command?: 'install' | 'uninstall';
+  readonly command?: NpmInstallCommand;
   /** Present for the real npm shell adapter; authority tests may omit it. */
   readonly context?: CommandContext;
+  /** Starts the packages' install scripts, as the shell of this command does. */
+  readonly scripts?: PackageScriptStarter;
   /** Invocation-local reflection of the generated Starter Git baseline outcome. */
   readonly onInitialInstall?: (clean: boolean) => void;
   readonly onPromotion?: (result: InstallStampPromotionResult) => void;
@@ -159,6 +163,8 @@ export type PackageMutationTransition =
 
 export interface GuardedPackageMutationCommand {
   readonly type: 'guarded-mutation';
+  /** It needs a finished tree: an install running its scripts is not passed. */
+  readonly settledTree?: true;
   /** Only while queued. Once admitted, the operation owns cancellation and settlement. */
   readonly context?: Pick<CommandContext, 'signal'>;
   /** Runs at the FIFO head before target discovery or any trust transition. */
@@ -213,8 +219,15 @@ export interface PackageInstallExecution {
   readonly priorSessionSlug?: string;
   /** Exact pre-demote trusted state for this project/artifact identity. */
   readonly priorTrustedTree: boolean;
+  /** Storage has the whole tree of the install before, whatever project or manifest it is of. */
+  readonly keptTree?: boolean;
   /** Prior on-disk claim owner; a different slug makes the lock/tree foreign. */
   readonly priorSlug?: string;
+  /** Runs the packages' install scripts: meanwhile the processes they start, what those write and
+   * the installs they start in other directories pass this install in the queue. */
+  duringScripts<T>(plan: ShadowSubstitutionPlan, work: () => Promise<T>): Promise<T>;
+  /** Of projects the scripts installed inside the tree, before the install removes them. */
+  revokeClaims(roots: readonly string[]): Promise<void>;
 }
 
 export type SnapshotRestorePlan =

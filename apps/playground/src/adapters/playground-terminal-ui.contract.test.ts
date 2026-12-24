@@ -297,6 +297,28 @@ describe('Playground semantic terminal UI adapter', () => {
     await ui.dispose();
   });
 
+  it('gives Enter at the prompt to the shell, which tells of the jobs that ended', async () => {
+    const interactive = terminalHarness();
+    const session = {
+      files: {},
+      documents: {},
+      run: vi.fn(),
+      terminals: { open: vi.fn(() => interactive.terminal) },
+      close: vi.fn(),
+    } as unknown as ProjectSession<unknown>;
+    const ui = createPlaygroundTerminalUi(session);
+    const opened = ui.createSession('Terminal 1');
+    const enter = ui.runLine(opened.id, '', { stdinIsTTY: true });
+    await vi.waitFor(() =>
+      expect(interactive.terminal.run).toHaveBeenCalledWith('', { stdinIsTTY: true }),
+    );
+    await expect(ui.runLine(opened.id, '', { stdinIsTTY: true })).resolves.toBe(0);
+    interactive.runExitCode.resolve(3);
+    interactive.runExit.resolve({ code: 3, signal: null });
+    await expect(enter).resolves.toBe(3);
+    await ui.dispose();
+  });
+
   it('closes and releases an interactive run whose owner admission fails', async () => {
     const interactive = terminalHarness();
     const ready = deferred<void>();
