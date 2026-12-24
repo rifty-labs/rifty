@@ -9,6 +9,7 @@ import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity, install } from '@riftydev/npm-client';
+import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/installed';
 import { type ProcessExit, Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
@@ -44,6 +45,9 @@ const PUBLISHED: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   },
   scripted: { '1.0.0': { scripts: { postinstall: 'echo made > made.txt' } } },
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
+  fragile: {
+    '1.0.0': { dependencies: { esbuild: '0.28.0' }, scripts: { postinstall: 'exit 4' } },
+  },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; without COI for one version only.
@@ -198,7 +202,7 @@ const riftyOn =
             stderr: string;
           };
         },
-        rename: (from: string, to: string) => vfs.rename(from, to),
+        rename: async (from: string, to: string) => fileSystem.renameSync(from, to),
         remove: (path: string) => vfs.rm(path, { recursive: true, force: true }),
         toGuestPath: (path: string) => path,
       },
@@ -470,6 +474,31 @@ it('a script that fails ends it with that code and leaves no package', async () 
   expect(ours.own).toEqual(real.own);
 });
 
+it("the project's own script that fails ends it with that code and leaves the packages", async () => {
+  const scripts = { prepare: 'exit 5' };
+  const files = await locked({ scripts, dependencies: { plain: '1.0.0' } });
+  const [real, ours] = [await npm(files, 'npm ci'), await rifty(files, 'npm ci')];
+  expect([real.code, ours.code], ours.output).toEqual([5, 5]);
+  expect(real.installed).toHaveProperty(['node_modules/plain/package.json']);
+  expect(ours.installed).toEqual(real.installed);
+  expect(ours.own).toEqual(real.own);
+});
+
+it("a lock without addresses: the packages and edges are the lock's, not the registry's", async () => {
+  const fields = { dependencies: { host: '1.0.0' } };
+  const files = await locked(fields, fields, '--omit-lockfile-registry-resolved');
+  const lock = JSON.parse(files['package-lock.json']!);
+  // As a registry whose metadata now says more than it did when the lock was made.
+  Reflect.deleteProperty(lock.packages['node_modules/host'], 'dependencies');
+  Reflect.deleteProperty(lock.packages, 'node_modules/plain');
+  const project = { ...files, 'package-lock.json': JSON.stringify(lock) };
+  const [real, ours] = [await npm(project, 'npm ci'), await rifty(project, 'npm ci')];
+  expect([real.code, ours.code], real.output + ours.output).toEqual([0, 0]);
+  expect(real.installed).not.toHaveProperty(['node_modules/plain/package.json']);
+  expect(ours.installed).toEqual(real.installed);
+  expect(ours.own).toEqual(real.own);
+});
+
 describe('with a replaced package', () => {
   const replaced = { dependencies: { bcrypt: '^6.0.0', esbuild: '^0.28.0', command: '1.0.0' } };
 
@@ -487,6 +516,9 @@ describe('with a replaced package', () => {
     const there = ours.record?.packages as Record<string, { version: string }>;
     for (const path of Object.keys(packages).filter(Boolean))
       expect(there[path]?.version, path).toBe(packages[path].version);
+
+    const { substitutions } = planShadowSubstitutionsFromLockfile(ours.record);
+    expect(substitutions.map(({ trigger }) => trigger.name)).toEqual(['esbuild']);
 
     // A later `npm install` finds the same tree.
     const after = { ...ours.own, ...ours.installed };
@@ -534,6 +566,14 @@ describe('with a replaced package', () => {
     expect(ours.code).toBe(1);
     expect(ours.output).toContain('esbuild-wasm');
     expect(ours.output).not.toContain('Eddy');
+  });
+
+  it('its record names no substitute that left with a failed optional package', async () => {
+    const files = await locked({ optionalDependencies: { fragile: '1.0.0' } });
+    const ours = await rifty(files, 'npm ci');
+    expect(ours.code, ours.output).toBe(0);
+    expect(ours.installed).toEqual({});
+    expect(planShadowSubstitutionsFromLockfile(ours.record).substitutions).toEqual([]);
   });
 
   it('never picks another version than the lock has', async () => {

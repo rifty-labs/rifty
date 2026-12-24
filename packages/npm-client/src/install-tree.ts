@@ -248,7 +248,7 @@ function removeEdges(entry: LockfileEntry, edges: Readonly<Record<string, string
 }
 
 /** A tree read from `node_modules` alone says neither where a package came from nor, for a
- * substitute, what the real one depends on. */
+ * substitute, what the real one depends on; a lock may leave the address out. */
 async function fillBareEntries(
   npm: Npm,
   lock: Lockfile,
@@ -263,11 +263,13 @@ async function fillBareEntries(
       });
       // npm asks for none. It can stay where it is.
       if (!manifest) return false;
+      const entry = lock.packages[location];
       lock.packages[location] = {
-        ...lockEntry(manifest, location),
+        // One with an integrity is a lock's, without the address alone: what it says stands.
+        ...(entry?.integrity
+          ? entry
+          : { ...lockEntry(manifest, location), integrity: manifest._integrity }),
         resolved: manifest._resolved!,
-        // What the lock says of the bytes stands.
-        integrity: lock.packages[location]?.integrity ?? manifest._integrity,
       };
       return true;
     }),
