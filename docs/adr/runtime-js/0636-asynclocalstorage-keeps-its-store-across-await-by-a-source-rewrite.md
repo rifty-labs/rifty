@@ -101,7 +101,8 @@ can hold) leaves the whole function unrewritten: no store after its `await`, as 
   the wrappers of callbacks while no store exists −1.1 % (−2.6…+0.9), without the rewrite −1.3 %
   (−4.1…+0.8). With a store, alternating runs: `pipeline` +4 %, Express +0.5 %, the empty
   `for await` +53 %. Loading a package again in a warm process, CPU: typescript 920 → 934 ms,
-  undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Generic client bundle +SIZE.
+  undici 86 → 91, fastify 29 → 36, express and Inquirer no difference. Gzip, over `main` with #1040:
+  generic client 481 384 → 491 804 B, start set and runner 548 708 → 558 681 B.
 - (-) Async recursion overflows a third earlier (Chromium Worker: 4 550 → 3 010 calls of a bare
   `return await f()`). It must reject only where the program awaits it, so the operand overflows before
   its helper can (`room`: V8 checks the stack for a function's whole frame at its entry), and the
