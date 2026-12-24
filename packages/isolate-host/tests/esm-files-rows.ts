@@ -1442,7 +1442,7 @@ for (const key of ['has', 'get']) {
       node: { stdout: '', stderr: '', exitCode: 0 },
       guest: {
         stdout: '',
-        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli'\n}\n\nNode.js ${process.version}\n`,
+        stderr: `Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE'\n}\n\nNode.js ${process.version}\n`,
         exitCode: 1,
       },
     },
