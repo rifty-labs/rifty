@@ -389,43 +389,52 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   });
 
   // The server is in this process: the host's git runs beside it.
-  it("names the address in the merge commit as the host's git does, without the password", async () => {
-    const host = mkdtempSync(join(tmpdir(), 'rifty-pull-'));
-    try {
-      const env = { PATH: process.env.PATH, HOME: host, GIT_CONFIG_NOSYSTEM: '1', ...FIXED };
-      const native = (...args: string[]) =>
-        new Promise<string>((resolve, reject) => {
-          const run = spawn('git', args, { cwd: host, env });
-          let out = '';
-          run.stdout.on('data', (chunk) => {
-            out += chunk;
+  it.each([
+    ['a branch', 'ordinary', "Merge branch 'ordinary' of "],
+    ['HEAD', 'HEAD', 'Merge http'],
+    ['nothing', undefined, 'Merge http'],
+  ])(
+    "names the address of %s in the merge commit as the host's git does",
+    async (_, ref, start) => {
+      const host = mkdtempSync(join(tmpdir(), 'rifty-pull-'));
+      try {
+        const env = { PATH: process.env.PATH, HOME: host, GIT_CONFIG_NOSYSTEM: '1', ...FIXED };
+        const native = (...args: string[]) =>
+          new Promise<string>((resolve, reject) => {
+            const run = spawn('git', args, { cwd: host, env });
+            let out = '';
+            run.stdout.on('data', (chunk) => {
+              out += chunk;
+            });
+            run.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${code}`))));
           });
-          run.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${code}`))));
-        });
-      const at = `127.0.0.1:${port}/guarded.git`;
-      await native('clone', '-q', '-b', 'safe', `http://${at}`, '.');
-      writeFileSync(join(host, 'mine'), 'mine\n');
-      await native('add', '.');
-      await native('commit', '-qm', 'mine');
-      await native('pull', '-q', '--no-rebase', `http://me:s3cret@${at}`, 'ordinary');
+        const at = `127.0.0.1:${port}/guarded.git`;
+        await native('clone', '-q', '-b', 'safe', `http://${at}`, '.');
+        writeFileSync(join(host, 'mine'), 'mine\n');
+        await native('add', '.');
+        await native('commit', '-qm', 'mine');
+        const address = `http://me:s3"cret@${at}`;
+        await native('pull', '-q', '--no-rebase', address, ...(ref ? [ref] : []));
 
-      const vfs = memoryVfs();
-      const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
-      await g.clone({ url: `http://${at}`, ref: 'safe' });
-      await vfs.writeFile('/p/mine', 'mine\n');
-      await g.add('mine');
-      await g.commit({ message: 'mine', author: AUTHOR });
-      await g.pull({ url: `http://me:s3cret@${at}`, ref: 'ordinary', author: AUTHOR });
-      const [last] = await g.log({ depth: 1 });
-      const theirs = await native('log', '-1', '--format=%s');
-      // The branch's name after it is not this row's.
-      const address = (message = '') => message.trim().replace(/ into safe$/, '');
-      expect(address(last?.message)).toBe(address(theirs));
-      expect(theirs).toContain(`http://127.0.0.1:${port}/guarded`);
-    } finally {
-      rmSync(host, { recursive: true });
-    }
-  });
+        const vfs = memoryVfs();
+        const g = makeGit({ fs: gitFsOf(vfs), dir: '/p', http: HTTP, corsProxy: '' });
+        await g.clone({ url: `http://${at}`, ref: 'safe' });
+        await vfs.writeFile('/p/mine', 'mine\n');
+        await g.add('mine');
+        await g.commit({ message: 'mine', author: AUTHOR });
+        await g.pull({ url: address, ref, author: AUTHOR });
+        const [last] = await g.log({ depth: 1 });
+        const theirs = await native('log', '-1', '--format=%s');
+        // The branch's name after it is not this row's.
+        const said = (message = '') => message.trim().replace(/ into safe$/, '');
+        expect(said(last?.message)).toBe(said(theirs));
+        expect(theirs.startsWith(start), theirs).toBe(true);
+        expect(theirs).toContain(`http://127.0.0.1:${port}/guarded`);
+      } finally {
+        rmSync(host, { recursive: true });
+      }
+    },
+  );
 
   it.each([
     ['origin ordinary', { remote: 'origin', ref: 'ordinary' }, 'ordinary update\n'],

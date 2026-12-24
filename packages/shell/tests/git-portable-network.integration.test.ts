@@ -4,6 +4,7 @@ import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { createHttpServer } from '@riftydev/net';
 import { type VfsMutationGuard, type VfsMutationIntent, asyncVfs, syncMirror } from '@riftydev/vfs';
@@ -188,11 +189,19 @@ function rejectClaim(calls: string[][]): (paths: readonly string[]) => void {
 afterEach(() => resetSyncMirror());
 
 describe.skipIf(!AVAILABLE)('the password of an address', () => {
+  /** An object of git is packed: its text shows only unpacked. */
+  const contentOf = (path: string, bytes: Uint8Array): string =>
+    (/objects\/[0-9a-f]{2}\//.test(path) ? inflateSync(bytes) : Buffer.from(bytes)).toString(
+      'latin1',
+    );
+
   // `git remote -v` and `.git/config` show it, as git's do.
   it.each([
     ['plain', 'http://me:s3cret@'],
     ['with an @', 'http://me:s3@cret@'],
     ['with a /', 'http://me:s3/cret@'],
+    ['with a quote', 'http://me:s3"cret@'],
+    ['with a space', 'http://me:s3 cret@'],
     ['after a scheme in capitals', 'HTTP://me:s3cret@'],
   ])('%s gets into no text, history or name', async (_, login) => {
     const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
@@ -218,7 +227,7 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
       const shell = new Shell({ cwd: '/w/repo', env: ENV });
       await shell.run("echo ours > c && git add c && git commit -m 'ours'");
 
-      const url = `${login}localhost:${port}/work/.git`;
+      const url = `'${login}localhost:${port}/work/.git'`;
       const said: string[] = [];
       const run = async (at: Shell, line: string) => {
         const { exitCode, stdout, stderr } = await at.run(line);
@@ -231,19 +240,24 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
       await run(shell, `git push ${url} main:zz`);
       await run(shell, `git ls-remote ${url}`);
       for (const other of ['localhost:1/x.git', `localhost:${port}/none.git`]) {
-        await run(shell, `git pull ${login}${other} main`);
-        await run(shell, `git ls-remote ${login}${other}`);
-        await run(outer, `git clone ${login}${other} failed`);
+        await run(shell, `git pull '${login}${other}' main`);
+        await run(shell, `git ls-remote '${login}${other}'`);
+        await run(outer, `git clone '${login}${other}' failed`);
       }
-      await run(shell, 'git remote add far ssh://me:s3cret@host/x.git && git fetch far');
+      // git shows a login with a / in it: to git it is a host and a path.
+      const far = login.replace(/^http/i, 'ssh').replace('3/c', '3c');
+      await run(shell, `git remote add far '${far}host/x.git' && git fetch far`);
       await run(shell, 'git pull far main');
       await run(shell, 'git push far main');
       await run(shell, `git remote add near ${url} && git fetch near other`);
       await run(shell, 'git pull near other');
       await run(shell, 'git push near main:zz');
       await run(shell, 'git ls-remote near');
-      await run(outer, `git clone ${login}localhost:1`);
-      await run(outer, `git clone ${login}localhost:1/`);
+      await run(shell, 'git push --tags near');
+      await run(shell, `git push --repo=${url} --tags`);
+      await run(outer, `git clone '${login}localhost:1'`);
+      await run(outer, `git clone '${login}localhost:1/'`);
+      await run(outer, `git clone --config=remote.origin.url=${url} http://localhost:1/x`);
       expect(said.join('\n')).not.toContain('cret');
 
       const names = (dir: string): string[] =>
@@ -255,7 +269,7 @@ describe.skipIf(!AVAILABLE)('the password of an address', () => {
         (path) =>
           path.includes('cret') ||
           (disk.statSync(path).isFile &&
-            Buffer.from(disk.readFileBytesSync(path)).toString('latin1').includes('cret')),
+            contentOf(path, disk.readFileBytesSync(path)).includes('cret')),
       );
       expect(holds).toEqual(['/w/repo/.git/config']);
       if (login.startsWith('http') && !login.includes('/cret')) {

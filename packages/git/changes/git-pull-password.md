@@ -1,4 +1,5 @@
 ### Fixed
 
-- `pull()` no longer writes the name and the password of an `https://user:password@host/…` address into the merge commit's message. It also leaves out the `.git` at its end, as git does.
-- Errors of `clone`, `fetch`, `pull`, `push` and `lsRemote` no longer show the name and the password of an address.
+- `pull()` no longer writes the name and the password of an `https://user:password@host/…` address into the merge commit's message. It also leaves out the `.git` at its end, and `branch 'HEAD' of`, as git does.
+- Errors of `clone`, `fetch`, `pull`, `push` and `lsRemote` no longer show the name and the password of the address they are given, of the repository's remotes and of the CORS proxy.
+- An address with its scheme in capitals (`HTTP://…`) is refused, as git refuses it. Before, `lsRemote` sent its name and password to the CORS proxy as a part of the path.

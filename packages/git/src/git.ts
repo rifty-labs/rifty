@@ -24,7 +24,7 @@ import {
   assertSupportedTransport,
   isGitNotFound,
   mapGitNetworkError,
-  withoutLogin,
+  withoutLogins,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
@@ -604,6 +604,20 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored };
   }
 
+  /** Every address a text of the network may name: the call's, the proxy's, the remotes'. */
+  const addresses = async (url = ''): Promise<string[]> => {
+    const known = [url, corsProxy];
+    try {
+      for (const remote of await git.listRemotes({ fs, dir })) {
+        const path = `remote.${remote.remote}.pushurl`;
+        known.push(remote.url, String(await git.getConfig({ fs, dir, path })));
+      }
+    } catch {
+      // No repository, or no reading it: then no remote was named either.
+    }
+    return known;
+  };
+
   const api: Git = {
     async init() {
       // ENOTDIR can mean a gitdir: pointer to an existing config.
@@ -828,7 +842,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           ...(args.forPush ? { forPush: true } : {}),
         });
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async merge(input) {
@@ -908,7 +922,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         if (opts.assertPortablePaths !== undefined && args.noCheckout !== true && !gitdirExisted) {
           await removeTree(abs('.git')).catch(() => undefined);
         }
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async fetch(args = {}) {
@@ -934,7 +948,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           onAuth,
         });
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async pull(args) {
@@ -960,12 +974,14 @@ export function makeGit(opts: MakeGitOptions): Git {
         if (fetchHead === null) throw new Error('git pull fetched no head');
         if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
         // The address as git writes it: history is shared, a password in it would be too.
-        const described = withoutLogin(String(fetchHeadDescription)).replace(/\/*$/, '');
+        const described = withoutLogins(String(fetchHeadDescription), await addresses(url))
+          .replace(/^branch 'HEAD' of /, '')
+          .replace(/\/*$/, '');
         const message = `Merge ${described.replace(/\.git$/, '')}`;
         const repo = { fs: carrier.fs, dir, moveHeadTo };
         await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
     async push(args = {}) {
@@ -988,7 +1004,7 @@ export function makeGit(opts: MakeGitOptions): Git {
           onAuth,
         });
       } catch (e) {
-        mapGitNetworkError(e);
+        mapGitNetworkError(e, await addresses(args.url));
       }
     },
   };

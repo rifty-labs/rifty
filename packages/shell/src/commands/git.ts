@@ -1159,7 +1159,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.add.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.add.${optionName(flag)}`),
           ctx,
         );
       }
@@ -1174,7 +1174,7 @@ async function doRemote(g: Git, args: string[], ctx: CommandContext): Promise<nu
       const flag = operands.find((a) => a.startsWith('-'));
       if (flag !== undefined) {
         return renderCheckoutError(
-          new NotImplementedError(`git.remote.remove.${flag.replace(/^-+/, '')}`),
+          new NotImplementedError(`git.remote.remove.${optionName(flag)}`),
           ctx,
         );
       }
@@ -2075,10 +2075,7 @@ async function doLsRemote(
       return renderCheckoutError(new NotImplementedError('git.ls-remote.upload-pack'), ctx);
     else if (t === '--for-push') forPush = true;
     else if (t.startsWith('-'))
-      return renderCheckoutError(
-        new NotImplementedError(`git.ls-remote.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.ls-remote.${optionName(t)}`), ctx);
     else positionals.push(t);
   }
   if (positionals.length > 1)
@@ -2214,10 +2211,7 @@ async function doNetwork(
         return renderCheckoutError(new NotImplementedError('git.push.single-branch'), ctx);
       singleBranch = true;
     } else if (t.startsWith('-')) {
-      return renderCheckoutError(
-        new NotImplementedError(`git.${verb}.${t.replace(/^-+/, '')}`),
-        ctx,
-      );
+      return renderCheckoutError(new NotImplementedError(`git.${verb}.${optionName(t)}`), ctx);
     } else {
       positionals.push(t);
     }
@@ -2298,20 +2292,25 @@ async function doNetwork(
 }
 
 /**
- * Repo name from a clone URL: last path segment, trailing slashes + `.git`
- * stripped. The URL's host when it has no path (`https://me:password@host`,
- * `https://host/.git`), as real git: no login, no port, never an empty string.
+ * The directory `git clone <url>` names itself: what follows the last `/` or `:`, without `.git`; the
+ * host where there is no path. Empty: git finds none. Never the login or the port.
  */
 function basenameFromUrl(url: string): string {
-  const trimmed = url.replace(/\/+$/, '');
-  const seg = trimmed.slice(trimmed.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  if (seg && !/:\/\/[^/]*$/.test(trimmed)) return seg;
-  try {
-    return new URL(url).hostname || 'repo';
-  } catch {
-    return 'repo';
-  }
+  const path = url
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^[^/]*@/, '')
+    .replace(/\/+$/, '')
+    .replace(/\/+\.git$/, '');
+  const named = path.includes('/') ? path : path.replace(/:\d*$/, '');
+  return named
+    .slice(Math.max(named.lastIndexOf('/'), named.lastIndexOf(':')) + 1)
+    .replace(/\.git$/, '')
+    .replace(/\s+/g, ' ');
 }
+
+/** The name of an option in a refusal: its value may hold a password. */
+const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
 /**
  * Resolve `git clone <url> [<dir>]`'s destination. `display` is the name as git
@@ -2357,7 +2356,7 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     } else if (t === '--no-tags') {
       noTags = true;
     } else if (t.startsWith('-')) {
-      return renderCheckoutError(new NotImplementedError(`git.clone.${t.replace(/^-+/, '')}`), ctx);
+      return renderCheckoutError(new NotImplementedError(`git.clone.${optionName(t)}`), ctx);
     } else {
       positionals.push(t);
     }
@@ -2378,6 +2377,11 @@ async function doClone(vfs: Vfs, args: string[], ctx: CommandContext): Promise<n
     return 128;
   }
   const { display, target } = cloneDestination(url, positionals[1], ctx.cwd);
+  if (display === '') {
+    ctx.stderr.write('fatal: No directory name could be guessed.\n');
+    ctx.stderr.write('Please specify a directory on the command line\n');
+    return 128;
+  }
   try {
     // Real git's order: the destination-exists guard fires BEFORE transport
     // handling, so an ssh url + a non-empty dest reports the dest fatal (not the
@@ -2517,7 +2521,8 @@ async function cloneWorktreeIntents(
   ) {
     return [];
   }
-  const target = cloneDestination(url, positionals[1], cwd).target;
+  const { display, target } = cloneDestination(url, positionals[1], cwd);
+  if (display === '') return [];
   try {
     if ((await vfs.exists(target)) && (await vfs.readdir(target)).length > 0) return [];
   } catch {

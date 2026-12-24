@@ -191,13 +191,10 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  try {
-    // `new URL` lowercases + keeps the trailing `:` on protocol → strip it.
-    return new URL(url).protocol.replace(/:$/, '').toLowerCase();
-  } catch {
-    // Unparseable + no `scheme://` + not scp-like → no known transport.
-    return 'unknown';
-  }
+  // Unparseable + no `scheme://` + not scp-like → no known transport.
+  if (!URL.canParse(url)) return 'unknown';
+  // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
+  return url.trim().replace(/:.*/s, '');
 }
 
 /** True when `url` carries a real `scheme://` (vs scp-like shorthand). */
@@ -238,31 +235,40 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   }
 }
 
-/** Addresses in a text, without the name and the password in them: git shows neither. */
-export function withoutLogin(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s"]+@/gi, '$1');
+/** `text` naming these addresses as git shows them: without the name and the password. */
+export function withoutLogins(text: string, addresses: readonly string[]): string {
+  // The same address as `fetch` may write it.
+  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
+  // The longest first: one may begin another.
+  logins.sort((a, b) => b.length - a.length);
+  return logins.reduce((shown, login) => shown.replaceAll(login, '://'), text);
 }
 
 /**
- * {@link withoutLogin} for an error in place, its causes and isomorphic-git's `data`. Never throws: a
- * host's own error (`AbortError`) has texts that cannot be assigned, and must come out itself.
+ * {@link withoutLogins} for an error in place, and for all it holds: it stays the same object. A frozen
+ * one keeps its texts. Never throws: a property that does is left alone.
  */
-function dropLogins(err: unknown): void {
+function dropLogins(err: unknown, addresses: readonly string[]): void {
   const seen = new Set<unknown>();
-  for (let at = err; at instanceof Error && !seen.has(at); at = at.cause) {
-    seen.add(at);
-    const { data } = at as { data?: unknown };
-    for (const [holder, keys] of [
-      [at, ['message', 'stack', 'cause']],
-      [data, typeof data === 'object' && data ? Object.keys(data) : []],
-    ] as [object, string[]][]) {
-      for (const key of keys) {
-        const text: unknown = Reflect.get(holder, key);
-        const value = typeof text === 'string' ? withoutLogin(text) : text;
-        if (value !== text) Reflect.defineProperty(holder, key, { value });
-      }
+  const clean = (holder: unknown): void => {
+    if (typeof holder !== 'object' || holder === null || seen.has(holder)) return;
+    seen.add(holder);
+    const isError = holder instanceof Error;
+    if (!isError && !Array.isArray(holder) && Object.getPrototypeOf(holder) !== Object.prototype)
+      return;
+    // A `DOMException` has its texts in the prototype.
+    const own = Object.getOwnPropertyNames(holder);
+    for (const key of isError ? new Set([...own, 'message', 'stack']) : own) {
+      try {
+        const value: unknown = Reflect.get(holder, key);
+        const shown = typeof value === 'string' ? withoutLogins(value, addresses) : value;
+        if (shown !== value) Reflect.defineProperty(holder, key, { value: shown });
+        clean(value);
+      } catch {}
     }
-  }
+  };
+  clean(err);
 }
 
 /**
@@ -270,10 +276,10 @@ function dropLogins(err: unknown): void {
  * never swallow. Known case: pushing from a shallow clone (unsupported) gets an
  * enriched message; everything else rethrows the original instance, so the
  * underlying cause (status code, connection error) is preserved, but for the
- * login in an address it names.
+ * logins of `addresses`.
  */
-export function mapGitNetworkError(err: unknown): never {
-  dropLogins(err);
+export function mapGitNetworkError(err: unknown, addresses: readonly string[] = []): never {
+  dropLogins(err, addresses);
   if (isShallowPushError(err)) {
     throw new Error(
       'git push from a shallow clone is not supported — re-clone without `depth` (a full clone) before pushing',

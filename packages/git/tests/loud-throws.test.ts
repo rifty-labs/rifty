@@ -147,9 +147,9 @@ describe('mapGitNetworkError', () => {
 
 describe('mapGitNetworkError: the login in an address', () => {
   const ADDRESS = 'http://me:s3cret@host/x.git';
-  const thrown = (error: unknown): unknown => {
+  const thrown = (error: unknown, addresses = [ADDRESS]): unknown => {
     try {
-      return mapGitNetworkError(error);
+      return mapGitNetworkError(error, addresses);
     } catch (e) {
       return e;
     }
@@ -182,6 +182,47 @@ describe('mapGitNetworkError: the login in an address', () => {
     expect(inspect(outer, { depth: 9 })).not.toContain('s3cret');
     const text = new Error('fetch failed', { cause: ADDRESS });
     expect(thrown(text)).toMatchObject({ cause: 'http://host/x.git' });
+  });
+
+  it('is gone from what an error holds in lists and objects', () => {
+    const data = { deep: [{ text: ADDRESS }] };
+    const all = new AggregateError([Object.assign(new Error(ADDRESS), { data })], ADDRESS);
+    expect(thrown(all)).toBe(all);
+    expect(inspect(all, { depth: 9 })).not.toContain('s3cret');
+    expect(data.deep).toEqual([{ text: 'http://host/x.git' }]);
+  });
+
+  it.each(['data', 'cause', 'stack'])('an error whose `%s` throws stays itself', (key) => {
+    const get = () => {
+      throw new Error('another');
+    };
+    const odd = Object.defineProperty(new Error('timeout'), key, { get });
+    expect(thrown(odd)).toBe(odd);
+  });
+
+  it.each([
+    ['a quote', 'http://me:s3"cret@host/x'],
+    ['a space', 'http://me:s3 cret@host/x'],
+    ['an @', 'http://me:s3@cret@host/x'],
+    ['$&', 'http://me:s3$&cret@host/x'],
+    ['no password', 'http://s3cret@host/x'],
+  ])('goes with %s in it, as written and as `fetch` writes it', (_, address) => {
+    const error = new Error(`no answer from ${address}, ${new URL(address).href}.`);
+    thrown(error, [address]);
+    expect(error.message).toBe('no answer from http://host/x, http://host/x.');
+  });
+
+  it('goes whole where another one begins it', () => {
+    const error = new Error('of http://me@s3cret@host/x');
+    thrown(error, ['http://me@other/', 'http://me@s3cret@host/x']);
+    expect(error.message).toBe('of http://host/x');
+  });
+
+  it('leaves all else of a text', () => {
+    const text = 'https://example.org,admin@example.org http://host?x=a@b http://host/a@b me@host';
+    const error = new Error(text);
+    thrown(error, ['http://host?x=a', 'http://host/a@b', 'https://example.org']);
+    expect(error.message).toBe(text);
   });
 
   it('an interrupted request comes out of a fetch as the same object', async () => {
