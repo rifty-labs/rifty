@@ -101,13 +101,15 @@ if (isMainThread) {
     Atomics.notify(cell, 0);
     if (how === 'return') queueMicrotask(start);
   });
-  // A realm that created a Worker unwinds from exit(), so its queued work runs.
-  const own = new Worker('setInterval(() => {}, 1e6)', { eval: true }).once('online', () => {
-    if (how === 'return') { process.exitCode = 5; own.unref(); return; }
+  const end = () => {
+    if (how === 'return') { process.exitCode = 5; return; }
     queueMicrotask(start);
     if (how === 'throw') throw new Error('boom');
     process.exit(7);
-  });
+  };
+  // rifty's exit() returns, and queued work runs, only in a realm that has had a child process.
+  if (how === 'exit') require('node:child_process').spawn(process.execPath, ['-e', '0']).on('close', end);
+  else setTimeout(end, 0);
 }
 `;
 
