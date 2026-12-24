@@ -3,6 +3,7 @@
  * wrote is there while it is blocked. A terminal behind it stays the creator's, asked on demand.
  */
 
+import { deferTask } from '@riftydev/io';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import {
@@ -25,6 +26,13 @@ export type InputToCreator =
   | { readonly type: 'input-closed' }
   | { readonly type: 'want'; readonly length: number }
   | { readonly type: 'unwant' };
+
+const canceled = (): Error =>
+  Object.assign(new Error('write ECANCELED'), {
+    code: 'ECANCELED',
+    errno: -125,
+    syscall: 'write',
+  });
 
 /** The creator's end, a {@link WorkerInput} to its `ChildProcess`. */
 export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'> {
@@ -63,10 +71,14 @@ export class HostedInput implements Pick<WorkerInput, 'write' | 'end' | 'attach'
     this.#send();
   }
 
+  /** With a write under way its stream was destroyed: the rest is not sent, and the write fails. */
   end(): void {
     if (this.#over) return;
     this.#over = true;
     this.#tell({ type: 'end' });
+    const write = this.#write;
+    this.#write = null;
+    if (write) deferTask(() => write.done(canceled()));
   }
 
   attach(source: WorkerInputSource, fail: (error: unknown) => void): () => void {

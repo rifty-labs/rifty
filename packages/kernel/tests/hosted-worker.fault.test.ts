@@ -583,6 +583,28 @@ describe('a hosted child process', () => {
     expect(told).toEqual(['finish']);
   });
 
+  it('a write its parent cuts short by destroying fd 0 fails, before its close; the child reads what got in', async () => {
+    const { handle, realm } = spawn({ stdinMode: 'pull' });
+    const stdin = handle.stdin();
+    const told: unknown[] = [];
+    const tell = (error?: Error | null): void => void told.push((error as { code?: string })?.code);
+    stdin.once('error', () => told.push('error'));
+    stdin.once('close', () => told.push('close'));
+    stdin.write(new Uint8Array(200_000).fill(1), tell);
+    stdin.write('x', tell);
+    stdin.destroy();
+    expect(told).toEqual([]);
+    let got = 0;
+    for (;;) {
+      const read = { op: 'read', length: 65_536, wait: true };
+      const bytes = (await ask(realm, 'kernel.stdin', read)) as Uint8Array;
+      if (!bytes.length) break;
+      got += bytes.length;
+    }
+    expect(got).toBe(131_072);
+    expect(told).toEqual(['ECANCELED', 'ECANCELED', 'close']);
+  });
+
   it('a parent writing to a child that closed its fd 0 gets EPIPE', async () => {
     const { handle, realm } = spawn({ stdinMode: 'pull' });
     const failed = new Promise((resolve) => handle.stdin().once('error', resolve));

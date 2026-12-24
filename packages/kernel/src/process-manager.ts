@@ -94,6 +94,8 @@ export const DEFAULT_CWD = '/workspace';
 const ROUTE_REMOTE_LISTENING = Symbol('ProcessManager.routeRemoteListening');
 const ROUTE_REMOTE_PEER_DEATH = Symbol('ProcessManager.routeRemotePeerDeath');
 const HAS_LOCAL_AUTHORITY = Symbol('ProcessManager.hasLocalAuthority');
+/** Every manager's: the realm's one answers a request of any Worker here. */
+const physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
 
 function waitForAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -122,7 +124,6 @@ export class ProcessManager {
       readonly cwd: string;
     } & ProcessRouteOwner
   >();
-  private readonly physicalRoutes = new WeakMap<SyncRpcCallerContext, ProcessRecord>();
   /** What a Worker process asks of this manager (`worker-process.ts`). */
   private readonly workerTable: WorkerProcessTable = {
     admit: (record) => this.admit(record),
@@ -358,7 +359,7 @@ export class ProcessManager {
   private admit(record: ProcessRecord): void {
     if (record.published) this.table.set(record.pid, record);
     else this.hiddenThreads.add(record);
-    if (record.physicalRoute !== undefined) this.physicalRoutes.set(record.physicalRoute, record);
+    if (record.physicalRoute !== undefined) physicalRoutes.set(record.physicalRoute, record);
   }
 
   /**
@@ -395,7 +396,7 @@ export class ProcessManager {
         if (ppid === record.pid) this.pendingRemote.delete(pid);
       }
     } else this.hiddenThreads.delete(record);
-    if (record.physicalRoute !== undefined) this.physicalRoutes.delete(record.physicalRoute);
+    if (record.physicalRoute !== undefined) physicalRoutes.delete(record.physicalRoute);
     for (const e of emitters) retireEventEmitterListeners(e);
     throwCollectedErrors(`Worker owner PID ${String(record.pid)} route retirement failed`, errors);
     return true;
@@ -456,7 +457,7 @@ export class ProcessManager {
     caller: SyncRpcCallerContext,
     listener: (cols: number, rows: number) => void,
   ): () => void {
-    const record = this.physicalRoutes.get(caller);
+    const record = physicalRoutes.get(caller);
     if (record) record.onResize = listener;
     if (record?.terminalSize) listener(...record.terminalSize);
     return () => {
@@ -687,7 +688,7 @@ export class ProcessManager {
 
   /** What a process says its listeners take, before it runs on. */
   catchSignals(process: SyncRpcCallerContext, mask: number): void {
-    const record = this.physicalRoutes.get(process);
+    const record = physicalRoutes.get(process);
     if (record?.published) record.caughtSignals = mask;
   }
 
@@ -982,7 +983,7 @@ export class ProcessManager {
     ownerRoute?: SyncRpcCallerContext,
   ): ProcessRoute | undefined {
     const record =
-      ownerRoute === undefined ? this.table.get(ownerPid) : this.physicalRoutes.get(ownerRoute);
+      ownerRoute === undefined ? this.table.get(ownerPid) : physicalRoutes.get(ownerRoute);
     return record?.route ?? record?.handle ?? undefined;
   }
 

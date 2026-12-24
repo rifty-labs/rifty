@@ -343,12 +343,7 @@ function takeProcess(
   record.terminate = (signal, afterDescendants) => {
     if (kill !== null || !table.isLive(record)) return false;
     record.terminationRequested = true;
-    let killed = false;
-    kill = () => {
-      if (killed) return;
-      killed = true;
-      worker.end(signal);
-    };
+    kill = () => worker.end(signal);
     if (afterDescendants === undefined) kill();
     else {
       // Their last output passes through it.

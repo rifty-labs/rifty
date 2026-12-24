@@ -171,6 +171,12 @@ const roles = {
     say('end ' + (read('ended') !== ''));
     await new Promise((resolve) => c.once('close', resolve));
     say('end ' + read('ended'));
+    const cut = child('takes', { stdio: ['pipe', 'ignore', 'ignore'] });
+    cut.stdin.write(Buffer.alloc(510000), (error) => say('cut ' + error?.code));
+    cut.stdin.destroy();
+    await new Promise((resolve) => cut.stdin.once('close', resolve));
+    say('closed');
+    await new Promise((resolve) => cut.once('close', resolve));
     // The end under way holds the loop, though nothing else does.
     process.once('exit', () => say('exit'));
     const last = child('takes', { stdio: ['pipe', 'ignore', 'ignore'] });

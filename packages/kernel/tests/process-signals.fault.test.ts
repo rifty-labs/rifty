@@ -157,9 +157,13 @@ describe('ProcessManager.signal', () => {
     },
   );
 
-  it('hands a Worker only the signals it says it catches', async () => {
+  it.each([
+    ["the realm's own", true],
+    ['another', false],
+  ])('hands a Worker of %s manager only the signals it says it catches', async (_, own) => {
     const manager = new ProcessManager();
-    installProcessFederation(manager);
+    // The realm answers for all its Workers through one.
+    installProcessFederation(own ? manager : new ProcessManager());
     const { worker, handle, controls } = spawnWorker(manager);
     const { syncRing, payloadCapacity } = (worker.init as WorkerInitMessage).spec;
     const ring = SabRing.attach(syncRing, payloadCapacity);

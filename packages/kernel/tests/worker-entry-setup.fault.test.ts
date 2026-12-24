@@ -227,9 +227,11 @@ describe('worker-entry setup transaction', () => {
   });
 
   it.each([
-    ['nothing canceled', true, false, true],
-    ['a guest canceled', true, true, false],
-    ['of a Worker with no host between', false, false, false],
+    ['nothing canceled', 'child', false, true],
+    ['a guest canceled', 'child', true, false],
+    // Its creator ends it on the report: waiting for the host's end would wait for itself.
+    ['of a thread', 'thread', false, false],
+    ['of a Worker with no host between', null, false, false],
   ])('announces the report of an uncaught error: %s', async (_, hosted, canceled, announced) => {
     const target = Object.assign(new EventTarget(), { postMessage: vi.fn(), close: vi.fn() });
     const { spec } = makeSpec();
@@ -242,7 +244,8 @@ describe('worker-entry setup transaction', () => {
       seen = workerReportAnnounced(spec.outputState);
     });
     installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
-    const init = { ...spec, ...(hosted && { hostControl: fakePort() }) };
+    const host = hosted && { hostControl: fakePort(), hostedThread: hosted === 'thread' };
+    const init = { ...spec, ...host };
     target.dispatchEvent(new MessageEvent('message', { data: { type: 'init', spec: init } }));
     await vi.waitFor(() => expect(seen).toBe(announced));
   });

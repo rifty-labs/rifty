@@ -524,7 +524,8 @@ export function installWorkerEntry(
     target.addEventListener('error', (event) => {
       scheduleWorkerMicrotask(() => {
         if (event.defaultPrevented) return;
-        if (spec.hostControl) announceWorkerReport(spec.outputState);
+        // A thread's creator ends it on the report: it must not wait for that end.
+        if (spec.hostControl && !spec.hostedThread) announceWorkerReport(spec.outputState);
         sealWorkerOutput(spec.outputState);
       });
     });
