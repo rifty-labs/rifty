@@ -222,14 +222,15 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
     const bytes = rawState(blob, files.length, rows);
 
     type Method = (...args: unknown[]) => unknown;
-    let keys: string[] | null = null;
+    let keys: [of: string, key: string][] | null = null;
     const real: [object, string, Method][] = [
       ...['get', 'has', 'set', 'delete'].map((name) => [Map.prototype, name] as const),
       ...['add', 'has', 'delete'].map((name) => [Set.prototype, name] as const),
     ].map(([proto, name]) => [proto, name, Reflect.get(proto, name) as Method]);
     for (const [proto, name, method] of real)
       Reflect.set(proto, name, function (this: unknown, ...args: unknown[]) {
-        if (typeof args[0] === 'string') keys?.push(args[0]);
+        if (typeof args[0] === 'string')
+          keys?.push([proto === Map.prototype ? 'Map' : 'Set', args[0]]);
         return method.apply(this, args);
       });
     try {
@@ -244,9 +245,14 @@ describe('the reader decodes nothing it has not counted (a guest authors these b
       for (const [proto, name, method] of real) Reflect.set(proto, name, method);
       vi.resetModules();
     }
-    // Both modules' keys are seen: the reader's origins, the tree's names.
-    expect(keys).toEqual(expect.arrayContaining(['/f7', 'e7']));
-    expect(keys.filter((k) => k.length > 16_383).map((k) => k.length)).toEqual([]);
+    // Both kinds and both modules are seen: the reader's origins, the tree's names.
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        ['Set', '/f7'],
+        ['Map', 'e7'],
+      ]),
+    );
+    expect(keys.map(([, key]) => key.length).filter((n) => n > 16_383)).toEqual([]);
   });
 });
 
