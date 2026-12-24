@@ -441,26 +441,53 @@ it.each(Object.keys(HISTORIES))('%s: ahead, behind, merged', async (name) => {
 
 const apart = history({ a: [1], b: [2, 'a'] }, 'a', 'b');
 const shallow = (text: (oid: string) => string) => (r: Repo) => {
-  apart(r);
   r.write('.git/shallow', text(native(r.dir, ['rev-parse', 'main']).out.trim()));
 };
 const CUT: Record<string, (r: Repo) => void> = {
   'history ends at main': shallow((oid) => `${oid}\n`),
-  'the same in capitals, no line end': shallow((oid) => oid.toUpperCase()),
+  'the same, no line end': shallow((oid) => oid),
   '.git/shallow is empty': shallow(() => ''),
-  '.git/shallow is no list': shallow(() => 'garbage\n'),
-  '.git/shallow has an empty line': shallow((oid) => `${oid}\n\n`),
-  '.git/shallow is no list and ends in a CR': shallow(() => 'garbage\r'),
-  '.git/shallow has CRLF': shallow((oid) => `${oid}\r\n`),
 };
 it.each(Object.keys(CUT))('%s: ahead, behind, merged', async (name) => {
-  for (const form of ['branch -vv', 'branch -d topic']) await same(form, CUT[name]);
+  const setup = (r: Repo) => {
+    apart(r);
+    CUT[name]?.(r);
+  };
+  for (const form of ['branch -vv', 'branch -d topic']) await same(form, setup);
 });
 
-it.each<[string, (r: Repo) => void]>([
-  ['refs/replace/', (r) => r.git('replace', '--graft', 'main')],
-  ['info/grafts', (r) => r.write('.git/info/grafts', '')],
-])('%s, other parents for a commit: refused, nothing changes', async (what, change) => {
+/** What makes git read a history otherwise, or could: whether a commit is lost is not guessed. */
+const packed = (change: (text: string) => string) => (r: Repo) => {
+  r.git('pack-refs', '--all');
+  r.write('.git/packed-refs', change(readFileSync(join(r.dir, '.git/packed-refs'), 'utf8')));
+};
+const STRANGE: Record<string, [names: string, change: (r: Repo) => void]> = {
+  'a replaced commit': ['refs/replace', (r) => r.git('replace', '--graft', 'main')],
+  'a replaced commit, packed': [
+    'refs/replace',
+    (r) => r.git('replace', '--graft', 'main').git('pack-refs', '--all'),
+  ],
+  'a packed replacement in capitals': [
+    'refs/replace',
+    (r) => {
+      r.git('replace', '--graft', 'main');
+      packed((text) => text.replace(/^\S+(?= refs\/replace)/m, (oid) => oid.toUpperCase()))(r);
+    },
+  ],
+  'a packed branch in capitals': [
+    'packed-refs',
+    packed((text) => text.replace(/^\S+(?= refs\/heads\/old)/m, (oid) => oid.toUpperCase())),
+  ],
+  grafts: ['info/grafts', (r) => r.write('.git/info/grafts', '')],
+  'a common directory': ['commondir', (r) => r.write('.git/commondir', '.\n')],
+  'shallow in capitals': ['shallow', shallow((oid) => oid.toUpperCase())],
+  'shallow with CRLF': ['shallow', shallow((oid) => `${oid}\r\n`)],
+  'shallow with an empty line': ['shallow', shallow((oid) => `${oid}\n\n`)],
+  'shallow with more in a line': ['shallow', shallow((oid) => `${'1'.repeat(40)}\r ${oid}\n`)],
+  'shallow is no list': ['shallow', shallow(() => 'garbage\r')],
+};
+it.each(Object.keys(STRANGE))('%s: refused, nothing changes', async (name) => {
+  const [names, change] = STRANGE[name] as (typeof STRANGE)[string];
   const setup = (r: Repo) => {
     apart(r);
     r.git('checkout', '-q', '--detach', 'topic');
@@ -469,8 +496,21 @@ it.each<[string, (r: Repo) => void]>([
   const { git: before } = await both(setup, 'rev-parse HEAD');
   for (const line of ['branch -vv', 'branch -d topic', 'checkout main']) {
     const { rifty } = await both(setup, line);
-    expect(rifty.err).toContain('git.replace');
-    expect(rifty.err).toContain(what);
+    expect(rifty.err).toContain(`git.history (what .git/${names} `);
+    expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
+  }
+});
+
+it('an upstream in .git/config.worktree: refused, nothing changes', async () => {
+  const setup = (r: Repo) => {
+    apart(r);
+    r.git('config', 'extensions.worktreeConfig', 'true');
+    r.git('config', '--worktree', 'branch.topic.merge', 'refs/heads/old');
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  for (const line of ['branch -vv', 'branch -d topic']) {
+    const { rifty } = await both(setup, line);
+    expect(rifty.err).toContain('config.worktree');
     expect(rifty).toEqual({ ...before, code: 128, out: '', err: rifty.err });
   }
 });

@@ -347,6 +347,11 @@ function assertRead(config: string, included = false): void {
 /** The ref a branch follows, by its config and what the remote fetches. */
 async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
   assertRead(await configText(repo), true);
+  const own = `${await gitdirOf(repo.fs, repo.dir)}/config.worktree`;
+  const more = (await repo.fs.promises.readFile(own, 'utf8').catch(absentOnProbe)) || '';
+  if (/^\s*\[\s*(branch|remote|include)/im.test(String(more))) {
+    throw new NotImplementedError('git.config', '.git/config.worktree');
+  }
   const remote = await configOf(repo, `branch.${name}.remote`);
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
   const [merge] = await git.getConfigAll({ ...repo, path: `branch.${name}.merge` });
