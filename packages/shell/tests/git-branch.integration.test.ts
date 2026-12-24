@@ -2,13 +2,14 @@
  * `git branch` beside the host's git: the same line in both, then git reads both results back.
  * RIFTY_BRANCH_SEED / RIFTY_BRANCH_RUNS choose the generated part.
  */
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { ENV, Repo, base, both, load, native, root, save, state } from './_host-git.ts';
+import { ENV, Repo, base, both, load, native, root, save, state, typed } from './_host-git.ts';
 
 const commit = (r: Repo, message: string) =>
   r.write('f', message).git('add', 'f').git('commit', '-qm', message);
@@ -17,6 +18,8 @@ beforeAll(() => {
   mkdirSync(base);
   const r = new Repo(base)
     .git('init', '-q', '-b', 'main')
+    // HOME of git here: no work in the background, whose lock file goes while a row copies `base`.
+    .write('../.gitconfig', '[maintenance]\n\tauto = false\n')
     // rifty writes no reflog; without one git says `(no branch)` too.
     .git('config', 'core.logAllRefUpdates', 'false');
   commit(r, 'one').git('branch', 'old').git('branch', 'nest/a').git('checkout', '-qb', 'side');
@@ -79,6 +82,10 @@ async function same(line: string, setup: (r: Repo) => void = () => {}) {
 
 const detach = (r: Repo) => r.git('checkout', '-q', '--detach');
 const dotted = (r: Repo) => r.git('branch', 'v2./x', 'side');
+const twice = (r: Repo) =>
+  r
+    .git('config', 'remote.two.url', 'x')
+    .git('config', 'remote.two.fetch', '+refs/heads/*:refs/remotes/origin/*');
 const unborn = (r: Repo) => r.git('checkout', '-q', '--orphan', 'fresh');
 const STATES = { '': () => {}, detached: detach, unborn } as const;
 
@@ -115,6 +122,81 @@ const LINES = [
   'branch -v --list side',
   'branch --show-current',
   'branch --show-current x',
+  // formatted
+  'branch --format=%(refname:short)',
+  'branch -r --format=%(refname:short)',
+  'branch -a --format=%(refname:short)',
+  'branch -a --format=%(refname)|%(refname:)|%(refname:lstrip=1)|%(refname:strip=3)|%(refname:lstrip=-1)|%(refname:lstrip=-9)|%(refname:lstrip=0)',
+  'branch --format=%(refname:short)@{%(upstream)}',
+  'branch -a --format=%(upstream)|',
+  'branch -r --format %(refname:strip=3) --list */f*',
+  'branch --format=x',
+  'branch --format=',
+  'branch --format=x new',
+  'branch --format',
+  'branch --format=%%a%41%zz%09b%',
+  'branch --format=a --format=%(refname)',
+  'branch -vv --format=%(refname:short) --list s*',
+  'branch --format=%(refname:short) --show-current',
+  'branch --format=%(refname:short) -D side',
+  // with a commit
+  'branch --contains',
+  'branch --contains old',
+  'branch --contains=side',
+  'branch -a --contains side',
+  'branch --remotes --contains side --format=%(refname:lstrip=2)',
+  'branch --contains side s*',
+  'branch -vv --contains old',
+  'branch --contains side --contains main',
+  'branch --contains noted -l nest/*',
+  'branch --contains HEAD~1',
+  'branch --contains nope',
+  'branch --contains tree',
+  'branch --contains -a',
+  'branch --contains -- side',
+  'branch --contains 0123456789012345678901234567890123456789',
+  'branch --contains side --track new origin/far',
+  // follow
+  'branch -u origin/far',
+  'branch -uorigin/far old',
+  'branch -qu origin/far old',
+  'branch --set-upstream-to=origin/far old',
+  'branch --set-upstream-to origin/far old',
+  'branch -u main side',
+  'branch -u refs/heads/main side',
+  'branch -u refs/remotes/origin/far side',
+  'branch -u origin side',
+  'branch -u HEAD side',
+  'branch -u side side',
+  'branch -u old',
+  'branch -u old HEAD',
+  'branch -u origin/far fresh',
+  'branch -u nope side',
+  'branch -u nope nope',
+  'branch -u light side',
+  'branch -u tree side',
+  'branch -u main~1 side',
+  'branch -u up/main side',
+  'branch -u old a b',
+  'branch -u old -r side',
+  'branch -u',
+  'branch --set-upstream-to',
+  'branch --track',
+  'branch --track new',
+  'branch -t new main',
+  'branch -qt new origin/far',
+  'branch --track new origin/far',
+  'branch --track new HEAD',
+  'branch --track new origin',
+  'branch --track new light',
+  'branch --track new tree',
+  'branch --track new main~1',
+  'branch --track new nope',
+  'branch --track side origin/far',
+  'branch --track -f side origin/far',
+  'branch --track -f side side',
+  'branch --track a..b nope',
+  'branch --track -d side',
   // create
   'branch new',
   'branch -- new',
@@ -300,6 +382,37 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
         .git('branch', '\uffee')
         .git('branch', 'nest-b')
         .git('branch', 'Z'),
+  ],
+  'the short name of a remote HEAD, a branch in its way': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('branch', 'origin').git('tag', 'main'),
+  ],
+  'the short name of a remote branch, a branch and a tag in its way': [
+    'branch -a --format=%(refname:short)',
+    (r) => r.git('branch', 'origin/far').git('tag', 'origin/main'),
+  ],
+  'follow with the setting off': [
+    'branch --track new origin/far',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'false'),
+  ],
+  'follow with the setting simple': [
+    'branch --track new origin/far',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'simple'),
+  ],
+  'the setting always and HEAD as the start': [
+    'branch new HEAD',
+    (r) => r.git('config', 'branch.autoSetupMerge', 'always'),
+  ],
+  'follow a ref no remote fetches': [
+    'branch -u origin/far side',
+    (r) => r.git('config', 'remote.origin.fetch', '+refs/heads/x:refs/remotes/origin/x'),
+  ],
+  'follow a name two refs answer to': ['branch -u main side', (r) => r.git('tag', 'main')],
+  'follow a ref two remotes fetch': ['branch -u origin/far side', twice],
+  'a new branch at a ref two remotes fetch': ['branch -f side origin/far', twice],
+  'an upstream that is gone, beside a branch of its name': [
+    'branch -vv',
+    (r) => r.git('branch', 'origin/none').git('config', 'branch.side.merge', 'refs/heads/none'),
   ],
   'an upstream whose short name is a branch here': [
     'branch -vv',
@@ -514,19 +627,20 @@ it('the reflog of a remote branch goes with it, not that of a local one of its n
 });
 
 it.each([
-  'branch -uorigin/far',
-  'branch --set-upstream-to=origin/far',
   'branch --unset-upstream',
-  'branch --track new origin/far',
+  'branch --track=inherit new origin/far',
+  'branch -u origin/far --list',
   'branch -m side side/deeper',
   'branch -M nest/a nest',
-  'branch -t new origin/far',
   'branch --no-track new origin/far',
   'branch -c side copy',
   'branch --merged',
-  'branch --contains HEAD',
+  'branch --no-contains HEAD',
   'branch --sort=-committerdate',
-  'branch --format=x',
+  'branch --format=%(objectname)',
+  'branch --format=%(refname',
+  'branch --format=%(refname:lstrip=x)',
+  'branch --format=%ff',
   'branch --edit-description',
   'branch -i --list S*',
   'branch --color',
@@ -559,7 +673,7 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
   const shell = new Shell({ cwd: '/r', env: ENV });
   let back = '';
   for (const [i, line] of lines.entries()) {
-    const res = await shell.run(`git ${line}`);
+    const res = await shell.run(`git ${typed(line)}`);
     const git = native(host, line.split(' '));
     if (back) rmSync(back, { recursive: true, force: true });
     back = join(dir, `back${i}`);
@@ -586,6 +700,54 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
   resetSyncMirror();
   return { native: host, rifty: back };
 }
+
+it('a revision a long way back reads the index of its pack once', async () => {
+  const dir = join(root, 'far');
+  mkdirSync(dir);
+  const r = new Repo(dir).git('init', '-q', '-b', 'main');
+  for (let i = 0; i < 9; i++) commit(r, `${i}`);
+  r.git('repack', '-adq');
+  installMemoryFs();
+  load(dir, '/r');
+  const read = vi.spyOn(syncMirror(), 'readFileBytesSync');
+  const reads = async (line: string) => {
+    read.mockClear();
+    expect(await new Shell({ cwd: '/r' }).run(line)).toMatchObject({ exitCode: 0 });
+    return read.mock.calls.filter(([path]) => String(path).endsWith('.idx')).length;
+  };
+  expect(await reads('git branch --contains main~8')).toBe(
+    await reads('git branch --contains main~1'),
+  );
+});
+
+// Of the first forty seeds, those whose dates mislead a walk bounded by date the most.
+it.each([19, 28, 34])(
+  '--contains over a history with merges and dates in no order, %i',
+  async (seed) => {
+    const next = random(seed);
+    const below = (n: number) => Math.floor(next() * n);
+    const commits = Array.from({ length: 30 }, (_, i) => {
+      const named = Array.from({ length: 2 }, () =>
+        i === 0 ? 'refs/heads/main^0' : `:${1 + below(i)}`,
+      );
+      const [from, merge] = named;
+      return [
+        `commit refs/heads/b${i}`,
+        `mark :${i + 1}`,
+        `committer T <t@example.com> ${1_600_000_000 + below(1000)} +0000`,
+        `data 1\nx\nfrom ${from}`,
+        ...(merge === from ? [] : [`merge ${merge}`]),
+      ];
+    });
+    const setup = (r: Repo) => {
+      const input = `${commits.flat().join('\n')}\n`;
+      const run = spawnSync('git', ['fast-import', '--quiet'], { cwd: r.dir, input });
+      expect(String(run.stderr)).toBe('');
+    };
+    const lines = commits.map((_, i) => `branch --contains b${i}`);
+    await played(setup, [...lines, 'branch -a --contains b1 --contains b9']);
+  },
+);
 
 const SEED = Number(process.env.RIFTY_BRANCH_SEED ?? 1);
 const RUNS = Number(process.env.RIFTY_BRANCH_RUNS ?? 24);
@@ -625,6 +787,12 @@ const FORMS = [
   'branch -M N N',
   'branch -vv',
   'branch -av',
+  'branch -u S',
+  'branch -u S N',
+  'branch --track N S',
+  'branch --track -f N S',
+  'branch -a --contains S',
+  'branch -a --format=%(refname:short)|%(refname:strip=2)|%(upstream)',
   'branch --show-current',
   'branch -dr S',
   'checkout N',

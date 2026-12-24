@@ -39,6 +39,7 @@ import { guessRemoteBranch, switchRef } from './switch-ref.ts';
 import type {
   BranchEntry,
   BranchInput,
+  BranchQuery,
   BranchResult,
   CheckoutInput,
   CheckoutResult,
@@ -103,9 +104,9 @@ export interface Git {
   unstage(filepath: string): Promise<void>;
   currentBranch(): Promise<string | undefined>;
   listBranches(): Promise<string[]>;
-  /** Branches as `git branch` lists them; `verbose` compares each with its upstream. */
-  branches(which: { local: boolean; remote: boolean; verbose?: boolean }): Promise<BranchEntry[]>;
-  /** Make, rename or delete a branch; HEAD follows a rename. */
+  /** Branches as `git branch` lists them. */
+  branches(which: BranchQuery): Promise<BranchEntry[]>;
+  /** Make, rename or delete a branch, or set what it follows; HEAD follows a rename. */
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
@@ -247,8 +248,9 @@ export function makeGit(opts: MakeGitOptions): Git {
     if (firstMarker === -1) return peelTagToCommit(await resolvePlain(rev));
     let oid = await peelTagToCommit(await resolvePlain(rev.slice(0, firstMarker)));
     const shallow = await shallowOf({ fs: carrier.fs, dir });
+    const cache = {}; // Else each step reads the index of the pack again.
     const parentsOf = async (at: string) =>
-      shallow.includes(at) ? [] : (await readCommit(at)).parents;
+      shallow.includes(at) ? [] : (await git.readCommit({ fs, dir, oid: at, cache })).commit.parent;
     let i = firstMarker;
     while (i < rev.length) {
       const op = rev[i];
@@ -690,7 +692,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     listFiles: () => git.listFiles({ fs, dir }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
-    branches: (which) => listBranchEntries({ fs: carrier.fs, dir }, which),
+    branches: (which) => listBranchEntries({ fs: carrier.fs, dir, resolveRevision }, which),
     branch: (input) => changeBranch({ fs: carrier.fs, dir, resolveRevision }, input),
     guessRemoteBranch: (name, file) => guessRemoteBranch({ fs: carrier.fs, dir }, name, file),
     async checkout(input): Promise<CheckoutResult> {

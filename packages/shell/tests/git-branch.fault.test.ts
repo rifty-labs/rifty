@@ -95,6 +95,8 @@ const FORMS: Record<string, { from?: string; gone?: string[]; code?: number }> =
   'checkout -b side': { code: 128 },
   'branch new side': {},
   'branch new origin/far': {},
+  'branch --track new side': {},
+  'branch -u origin/far side': {},
   'branch -f side main': { gone: ['heads/side'] },
   'branch -f side origin/far': { gone: ['heads/side'] },
   'branch -m side x': { from: 'side' },
@@ -129,6 +131,9 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   const kept = from !== undefined && after.has(`refs/heads/${from}`);
   if (run.stderr.includes('is still there') && !kept) wrong.push('the old name is gone');
   if (/branch is renamed/.test(run.stderr) && kept) wrong.push('the old name is there');
+  const follows = / -u | --track /.test(line);
+  const isSet = text('/r/.git/config') !== config;
+  if (follows && isSet !== (run.exitCode === 0)) wrong.push('the upstream is not as said');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
     const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);

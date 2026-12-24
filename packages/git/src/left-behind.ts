@@ -106,6 +106,49 @@ export async function commitsOnlyIn(
     .map(({ oid, commit }) => ({ oid, subject: subjectOf(commit.message) }));
 }
 
+/**
+ * Those of `tips` that are `oid` or have it behind them, in one walk. As in git's
+ * `paint_down_to_common` it ends where all that is left is behind `oid` too; dates only order it, so
+ * wrong ones do not change the answer.
+ */
+export async function tipsWith(
+  repo: { fs: GitFs; dir: string; cache: { commits?: Map<string, CommitObject> } },
+  oid: string,
+  tips: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const shallow = await shallowOf(repo);
+  repo.cache.commits ??= new Map();
+  const { commits } = repo.cache;
+  /** Seen from a tip (`false`) or behind `oid` (`true`). */
+  const seen = new Map<string, boolean>();
+  const children = new Map<string, string[]>();
+  const queue: { oid: string; date: number }[] = [];
+  const visit = async (at: string, behind: boolean): Promise<void> => {
+    const was = seen.get(at);
+    if (was === behind || was) return;
+    seen.set(at, behind);
+    const commit = commits.get(at) ?? (await git.readCommit({ ...repo, oid: at })).commit;
+    commits.set(at, commit);
+    const date = commit.committer.timestamp;
+    const older = queue.findIndex((other) => other.date < date);
+    queue.splice(older < 0 ? queue.length : older, 0, { oid: at, date });
+  };
+  await visit(oid, true);
+  for (const tip of tips) await visit(tip, false);
+  // What stands between a tip and `oid` is not behind `oid`.
+  while (queue.some((at) => !seen.get(at.oid))) {
+    const at = (queue.shift() as { oid: string }).oid;
+    if (shallow.includes(at)) continue;
+    for (const parent of commits.get(at)?.parent ?? []) {
+      children.set(parent, [...(children.get(parent) ?? []), at]);
+      await visit(parent, seen.get(at) as boolean);
+    }
+  }
+  const having = new Set([oid]);
+  for (const at of having) for (const child of children.get(at) ?? []) having.add(child);
+  return having;
+}
+
 /** git's one-line form of a message: its first paragraph. */
 export const subjectOf = (message = ''): string =>
   (message.trimStart().split(/\n[^\S\n]*\n/, 1)[0] as string)

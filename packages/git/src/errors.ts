@@ -101,6 +101,14 @@ export class NotCommitError extends Error {
   }
 }
 
+/** `-u` or `--track` with a name nothing answers to. */
+export class MissingUpstreamError extends Error {
+  constructor(upstream: string) {
+    super(`the requested upstream branch '${upstream}' does not exist`);
+    this.name = 'MissingUpstreamError';
+  }
+}
+
 /** A name git takes for no branch. */
 export class BranchNameError extends Error {
   constructor(readonly branch: string) {

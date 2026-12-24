@@ -1,19 +1,23 @@
 ---
 area: shell
 status: draft
-title: git branch refuses the forms that set an upstream, copy, filter by history or format
+title: git branch refuses the forms that unset an upstream, copy, filter by merge or sort
 created: 2026-12-24
-why: `git push -u` sets an upstream, but nothing in rifty changes or removes one; scripts read `--format` and `--merged`
+why: nothing in rifty removes an upstream; a person cleaning up branches types `--merged`
 sources: [host git 2.53.0 beside rifty, packages/shell/tests/git-branch.integration.test.ts]
 code: [packages/shell/src/commands/_git-branch.ts, packages/git/src/branch.ts, packages/git/src/switch-ref.ts]
 ---
 
 ## Context
 
-Each is refused by name, exit 128, nothing changes: `-u`/`--set-upstream-to`, `--unset-upstream`,
-`-t`/`--track`, `--no-track`, `-c`/`-C`, `--merged`/`--no-merged`, `--contains`, `--points-at`,
-`--format`, `--sort` by anything but `refname` (and `--sort refname` as two words), `-i`, `--color`, `--column`, `--edit-description`,
-one name twice after `-d`.
+Each is refused by name, exit 128, nothing changes: `--unset-upstream`, `--no-track`,
+`--track=direct`/`=inherit`, `-c`/`-C`, `--merged`/`--no-merged`, `--no-contains`, `--points-at`,
+`--sort` by anything but `refname` (and `--sort refname` as two words), `-i`, `--color`, `--column`,
+`--edit-description`, one name twice after `-d`; in `--format` any field but `%(refname)` with
+`:short`, `:lstrip=N`/`:strip=N` and `%(upstream)`, and a byte above `%7f`.
+
+Of the sources read (117 npm packages, gh, codex, lazygit) lazygit alone calls any of these:
+`--unset-upstream <branch>`; `--points-at=HEAD` with `%(HEAD)`, `%(objectname)`, `%(contents:subject)`.
 
 `branch -m a a/b` and back is refused by name too (`git.branch.nested-rename`), with the two commands
 that do it through a third name. To do: as git. The old ref must go before the new one can be written,
@@ -33,7 +37,7 @@ Smaller differences, same table:
 | `-v` with names in wide characters (`新`) | columns by display width | by characters |
 | a branch another worktree is on | listed with `+`, `-vv` gives the path | listed as any other |
 | `branch.autoSetupMerge=inherit`, `branch.autoSetupRebase`, `branch.sort`, `column.ui`, `color.ui=always`, `advice.forceDeleteBranch=false` | followed | not read |
-| `branch new HEAD` with `branch.autoSetupMerge=always` | follows the current branch | follows none |
+| an upstream of a ref that two remotes fetch | the error, hints that name the remotes; `branch new <start>` leaves `new` made | the error alone, no branch |
 | `@`, `:/two` as a start | HEAD, the commit found | `not a valid object name` |
 | `v2^{}`, `v2^{commit}`, `@{u}` as a start | the commit | `Not implemented: git.revspec.…` |
 | `branch new HEAD:f` | `not a valid branch point`, with a line on the blob | `not a valid object name` |

@@ -154,6 +154,10 @@ export function state(dir: string) {
 }
 
 let serial = 0;
+/** The line of git's own words as one types it: a word with `(` in quotes. */
+export const typed = (line: string): string =>
+  line.replace(/\S*[()]\S*/g, (word) => (/['"]/.test(word) ? word : `'${word}'`));
+
 export async function both(setup: (repo: Repo) => void, args: string, cwd = '') {
   const dir = join(root, `c${serial++}`);
   const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -162,7 +166,7 @@ export async function both(setup: (repo: Repo) => void, args: string, cwd = '') 
   installMemoryFs();
   load(host, '/r');
   const shell = new Shell({ cwd: join('/r', cwd), env: ENV });
-  const res = await shell.run(`git ${args}`);
+  const res = await shell.run(`git ${typed(args)}`);
   const git = native(join(host, cwd), args.split(' '));
   save('/r', back);
   const pair = {

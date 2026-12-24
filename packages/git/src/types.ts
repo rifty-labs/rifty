@@ -248,7 +248,10 @@ export interface StashEntry {
 }
 
 export type BranchInput =
-  | { op: 'create'; name: string; start?: string; force?: boolean }
+  /** `track`: follow the start point, or refuse one that is no branch. */
+  | { op: 'create'; name: string; start?: string; force?: boolean; track?: boolean }
+  /** `name` is the current branch unless named. */
+  | { op: 'follow'; name?: string; upstream: string }
   /** `from` is the current branch unless named. */
   | { op: 'rename'; from?: string; to: string; force?: boolean }
   /** `remote`: remote-tracking branches, by `<remote>/<name>`. */
@@ -264,19 +267,39 @@ export interface BranchDeletion {
 }
 
 export interface BranchResult {
-  /** What a new branch follows, as `<remote>/<name>`. */
+  /** The branch, where one was made or was set to follow another. */
+  name?: string;
+  /** What it follows now, as `<remote>/<name>`. */
   upstream?: string;
+  /** It was to follow itself: git leaves it as it is. */
+  ownUpstream?: boolean;
   /** One for each name, in their order. */
   deletions?: BranchDeletion[];
+}
+
+export interface BranchQuery {
+  local: boolean;
+  remote: boolean;
+  /** Compare each with its upstream. */
+  verbose?: boolean;
+  /** With the ref each follows. */
+  follows?: boolean;
+  /** Only branches that have one of these commits. */
+  contains?: readonly string[];
 }
 
 export interface BranchEntry {
   kind: 'detached' | 'local' | 'remote';
   name: string;
+  /** `refs/…`, and the shortest name git has for it; both `name` for a detached HEAD. */
+  ref: string;
+  short: string;
   oid: string;
   current: boolean;
   /** The ref a symbolic one names. */
   target?: string;
   subject?: string;
+  /** The ref it follows, also one that is gone. */
+  follows?: string;
   upstream?: { name: string; gone: boolean; ahead: number; behind: number };
 }

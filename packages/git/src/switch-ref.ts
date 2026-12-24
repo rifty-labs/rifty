@@ -252,32 +252,41 @@ export async function clearDirectory(fs: GitFs, path: string): Promise<void> {
   await io.rmdir(path);
 }
 
-/** The branch a start point names, a remote's or by `always` a local one: the new one follows it. */
-async function remoteBranch(
-  { fs, dir }: Repo,
+/** The branch a start point names, with the remote it is fetched from: `.` for one that is here. */
+async function branchNamed(repo: Repo, refs: ReadonlyMap<string, RefValue>, start: string) {
+  const current = start === 'HEAD' && (await git.currentBranch({ ...repo, fullname: true }));
+  const ref = current || refsNamed(refs, start)[0];
+  if (ref === undefined || !refs.has(ref)) return null;
+  const full = refs.get(ref)?.target ?? ref;
+  const specs = await fetched(repo);
+  const from = new Map<string, string>();
+  for (const { remote, branch, kept } of specs) {
+    const source = kept && mapRef(kept, branch, full);
+    if (source?.startsWith('refs/heads/') && !from.has(remote)) from.set(remote, source);
+  }
+  if (from.size > 1) throw new Error(`not tracking: ambiguous information for ref '${full}'`);
+  const [remote, source] = [...from][0] ?? ['.', full];
+  if (!source.startsWith('refs/heads/')) return null;
+  const branch = source.slice('refs/heads/'.length);
+  assertNotLeftOut(specs, remote, branch);
+  return { remote, branch };
+}
+
+/** The branch a new one follows by `branch.autoSetupMerge`: a remote's, by `always` a local one too. */
+async function upstreamBySetting(
+  repo: Repo,
   refs: ReadonlyMap<string, RefValue>,
   name: string,
   start: string,
 ) {
-  if (/[~^]|@\{/.test(start)) return null;
   const setting = 'branch.autoSetupMerge';
-  const setup = (await configOf({ fs, dir }, setting)) ?? 'true';
+  const setup = (await configOf(repo, setting)) ?? 'true';
   // `inherit` copies the upstream of the start point, and a remote branch has none.
   if (setup === 'inherit') return null;
   if (!['always', 'simple'].includes(setup) && !isOn(setting, setup)) return null;
-  const [ref] = refsNamed(refs, start);
-  if (ref === undefined) return null;
-  const full = refs.get(ref)?.target ?? ref;
-  const specs = await fetched({ fs, dir });
-  for (const { remote, branch, kept } of specs) {
-    const source = kept && mapRef(kept, branch, full);
-    if (!source?.startsWith('refs/heads/')) continue;
-    const short = source.slice('refs/heads/'.length);
-    assertNotLeftOut(specs, remote, short);
-    return setup === 'simple' && short !== name ? null : { remote, branch: short };
-  }
-  const local = full.startsWith('refs/heads/') ? full.slice('refs/heads/'.length) : name;
-  return setup === 'always' && local !== name ? { remote: '.', branch: local } : null;
+  const named = await branchNamed(repo, refs, start);
+  if (named?.remote === '.' && (setup !== 'always' || named.branch === name)) return null;
+  return setup === 'simple' && named?.branch !== name ? null : named;
 }
 
 /**
@@ -294,11 +303,20 @@ async function assertOwnKeys({ fs, dir }: Repo, name: string): Promise<void> {
   }
 }
 
-/** {@link remoteBranch}, or a refusal of a name the config cannot hold. */
-export async function upstreamFor(repo: Repo, name: string, start: string) {
+export const notBranch = (start: string): Error =>
+  new Error(`cannot set up tracking information; starting point '${start}' is not a branch`);
+
+/**
+ * What `name` is to follow; `asked`: by an option, so a start that is no branch is refused. So is a
+ * name the config cannot hold.
+ */
+export async function upstreamFor(repo: Repo, name: string, start: string, asked = false) {
   const refs = await readRefs(repo);
   if (refsNamed(refs, start).length > 1) throw new Error(`ambiguous object name: '${start}'`);
-  const upstream = await remoteBranch(repo, refs, name, start);
+  const upstream = asked
+    ? await branchNamed(repo, refs, start)
+    : await upstreamBySetting(repo, refs, name, start);
+  if (asked && !upstream) throw notBranch(start);
   // Written as it is by isomorphic-git, a quote makes the config unreadable to git.
   if (upstream && `${name}${upstream.branch}`.includes('"')) {
     throw new NotImplementedError('git.config.quote', `upstream of a branch named ${name}`);

@@ -88,11 +88,28 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
   return refs;
 }
 
+/** Where git looks for a short name, in its order: what stands before the name and after it. */
+const RULES = [
+  ['', ''],
+  ['refs/', ''],
+  ['refs/tags/', ''],
+  ['refs/heads/', ''],
+  ['refs/remotes/', ''],
+  ['refs/remotes/', '/HEAD'],
+] as const;
+
 /** The refs a short name answers to, git's choice first. */
-export function refsNamed(refs: ReadonlyMap<string, RefValue>, name: string): string[] {
-  const under = ['', 'refs/', 'refs/tags/', 'refs/heads/', 'refs/remotes/'];
-  const full = [...under.map((prefix) => `${prefix}${name}`), `refs/remotes/${name}/HEAD`];
-  return full.filter((ref) => refs.has(ref));
+export const refsNamed = (refs: ReadonlyMap<string, RefValue>, name: string): string[] =>
+  RULES.map(([before, after]) => `${before}${name}${after}`).filter((ref) => refs.has(ref));
+
+/** git's `%(refname:short)`: the shortest name that no other ref answers to. */
+export function shortName(refs: ReadonlyMap<string, RefValue>, ref: string): string {
+  for (const [before, after] of RULES.toReversed()) {
+    if (!ref.startsWith(before) || !ref.endsWith(after)) continue;
+    const short = ref.slice(before.length, ref.length - after.length);
+    if (short && refsNamed(refs, short).every((other) => other === ref)) return short;
+  }
+  return ref;
 }
 
 /**
