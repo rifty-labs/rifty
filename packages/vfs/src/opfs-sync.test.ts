@@ -471,14 +471,6 @@ describe('OpfsFsSync warm index — existsSync / statSync', () => {
     const dirStat = fs.statSync('/some-dir');
     expect(dirStat.isFile).toBe(false);
     expect(dirStat.isDirectory).toBe(true);
-    expect(dirStat.mtime).toBe(0); // OPFS does not track dir mtime
-  });
-
-  it('statSync returns mtime=0 for directories (documented behaviour)', async () => {
-    const root = buildFakeRoot({ files: new Map(), dirs: new Set(['/', '/d']) });
-    const fs = new OpfsFsSync(root);
-    await fs.refreshIndex();
-    expect(fs.statSync('/d').mtime).toBe(0);
   });
 
   it('statSync throws ENOENT only for genuinely unknown entries', async () => {

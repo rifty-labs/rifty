@@ -102,14 +102,17 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   const bin = launch.kind === 'program' && launch.bin;
   const nodeServe = launch.kind === 'eval' || (launch.kind === 'program' && launch.nodeServe);
   const previewScope = launch.kind === 'worker-thread' ? undefined : launch.previewScope;
-  let entryPath = launch.kind === 'eval' ? undefined : proc.argv[1];
+  // `new Worker(source, { eval: true })`: the launch carries the program, no file does.
+  const workerSource = launch.kind === 'worker-thread' ? launch.source : undefined;
+  const hasNoFile = launch.kind === 'eval' || workerSource !== undefined;
+  let entryPath = hasNoFile ? undefined : proc.argv[1];
   function requiredEntryPath(value: unknown): string {
     if (typeof value !== 'string' || value === '') {
       throw new Error('node-entry-bootstrap: missing entry path (process.argv[1])');
     }
     return value;
   }
-  if (launch.kind !== 'eval') requiredEntryPath(entryPath);
+  if (!hasNoFile) requiredEntryPath(entryPath);
 
   // A spawned Node CLI's console.log belongs on its stdout (kernel stdio port →
   // owner pty → terminal). Without this, console output vanishes into the worker
@@ -183,7 +186,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // node:sqlite immediately, and a late provider cannot repair a cached namespace.
   installSqliteWasmSyncProvider(nodeWorkerRuntimeConfig.sqliteWasmUrl);
 
-  if (launch.kind === 'eval') {
+  if (hasNoFile) {
     await prepareNodeEntryRuntime({
       kind: 'eval',
       root: proc.cwd(),
@@ -205,12 +208,11 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   /**
    * The entry, then its loop's drain (ADR-0594): a program's drain runs from launch, so an
-   * ES module entry whose evaluation stalls ends; `-e` drains after its run, which owns it.
+   * ES module entry whose evaluation stalls ends; a source without a file (`-e`, an eval Worker)
+   * drains after its run: it may first wait for the TypeScript compiler chunk.
    */
   const runEntryToDrain = (options?: Parameters<typeof awaitDrain>[0]): Promise<void> =>
-    launch.kind === 'eval'
-      ? runEntry().then(() => awaitDrain(options))
-      : drainProgramEntry(runEntry(), options);
+    hasNoFile ? runEntry().then(() => awaitDrain(options)) : drainProgramEntry(runEntry(), options);
 
   const runEntry = (): Promise<void> =>
     launch.kind === 'eval'
@@ -222,11 +224,15 @@ export async function runNodeEntryBootstrap(): Promise<void> {
         })
       : runNodeEntry({
           ...twins,
-          ...(esmTransformStore === undefined ? {} : { esmTransformStore }),
           vfs: syncMirror(),
-          entryPath: requiredEntryPath(entryPath),
           cwd: proc.cwd(),
-          bin,
+          ...(workerSource === undefined
+            ? {
+                entryPath: requiredEntryPath(entryPath),
+                bin,
+                ...(esmTransformStore === undefined ? {} : { esmTransformStore }),
+              }
+            : { kind: 'worker-eval', source: workerSource }),
         });
 
   // `node <file>` server-capable path (ADR-0155): the child spawns serve:true, so

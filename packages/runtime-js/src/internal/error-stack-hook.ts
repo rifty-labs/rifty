@@ -25,6 +25,8 @@
 import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import {
   type ModuleFrames,
+  SCHEME,
+  encodeFilename,
   projectTrace,
   sourceURLOf,
 } from '../builtins/vm/callsite-projection.ts';
@@ -116,6 +118,14 @@ export function cjsLineOnePrefix(filename: string): number | undefined {
 /** Whether a hook got `error`'s projected CallSites: its text holds the source's places already. */
 export function isHookFormatted(error: object): boolean {
   return owner.hookFormatted(error);
+}
+
+/**
+ * For a name V8 drops (`sourceURL` admits no whitespace): an identity stack frames read back as it.
+ * Here, not in `builtins/vm/`: the loader needs it in hosts composed without `vm`.
+ */
+export function spacedScriptSourceURL(filename: string): string | undefined {
+  return installStackProjection() ? `${SCHEME}0/0/${encodeFilename(filename)}` : undefined;
 }
 
 function createOwner(): StackHookOwner {

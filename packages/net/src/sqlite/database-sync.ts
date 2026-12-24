@@ -10,15 +10,14 @@
  * Otherwise the constructor's `getSqliteEngine()` throws "engine not
  * initialized" (no silent stub).
  *
- * Scope: constructor, `open`, `exec`, `close`, `prepare`. Other `DatabaseSync`
- * members (`location`, `function`, `aggregate`, `createSession`,
- * `applyChangeset`, `enableLoadExtension`, `loadExtension`) are not yet backed —
- * when added they throw a directed `NotImplementedError` with a
- * `docs/backlog/net/sqlite-unwired-members.md` entry, never a faked value (ADR-0065 D4).
+ * Scope: constructor, `open`, `exec`, `close`, `prepare`, `location`, `function`, `aggregate`
+ * (`custom-functions.ts`). Node's other methods are present and throw by name: better-auth tells
+ * `node:sqlite` from better-sqlite3 by `createSession` (`docs/backlog/net/sqlite-unwired-members.md`).
  */
-import { bytesToString } from '@riftydev/io';
+import { NotImplementedError, bytesToString } from '@riftydev/io';
 import type { Database } from 'sql.js';
-import { openSqliteDatabase } from './engine.ts';
+import type { CustomFunctions } from './custom-functions.ts';
+import { customFunctions, hasSqliteFiles, openSqliteDatabase } from './engine.ts';
 import { StatementSync } from './statement-sync.ts';
 
 /**
@@ -66,6 +65,7 @@ export class DatabaseSync {
 
   /** Live sql.js database, or `undefined` when not open (closed / `open:false`). */
   #db: Database | undefined;
+  #functions: CustomFunctions | undefined;
 
   /**
    * @param filename - Guest database path or `:memory:`.
@@ -145,6 +145,34 @@ export class DatabaseSync {
     if (this.#db === undefined) throw notOpenError();
     this.#db.close();
     this.#db = undefined;
+    this.#functions = undefined;
+  }
+
+  /** The path of the database file, `null` for a memory one. */
+  location(dbName = 'main'): string | null {
+    if (this.#db === undefined) throw notOpenError();
+    if (typeof dbName !== 'string')
+      throw Object.assign(new TypeError('The "dbName" argument must be a string.'), {
+        code: 'ERR_INVALID_ARG_TYPE',
+      });
+    if (!hasSqliteFiles()) return null;
+    const databases = this.#db.exec('PRAGMA database_list')[0]?.values ?? [];
+    const wanted = dbName.toLowerCase();
+    const file = databases.find(([, name]) => `${name}`.toLowerCase() === wanted)?.[2];
+    return typeof file === 'string' && file !== '' ? file : null;
+  }
+
+  /** `(name[, options], function)`: Node tells the two forms apart by the argument count. */
+  function(...args: unknown[]): void {
+    if (this.#db === undefined) throw notOpenError();
+    this.#functions ??= customFunctions(this.#db);
+    this.#functions.define(args);
+  }
+
+  aggregate(name: string, options: Readonly<Record<string, unknown>>): void {
+    if (this.#db === undefined) throw notOpenError();
+    this.#functions ??= customFunctions(this.#db);
+    this.#functions.aggregate(name, options);
   }
 
   /**
@@ -163,4 +191,28 @@ export class DatabaseSync {
     if (this.#db === undefined) throw notOpenError();
     return new StatementSync(this.#db, this.#db.prepare(sql));
   }
+}
+
+for (const name of [
+  'createTagStore',
+  'createSession',
+  'applyChangeset',
+  'enableLoadExtension',
+  'enableDefensive',
+  'loadExtension',
+  'serialize',
+  'deserialize',
+  'setAuthorizer',
+]) {
+  // TODO(backlog: net/sqlite-unwired-members)
+  const loud = {
+    [name](): never {
+      throw new NotImplementedError(`sqlite.DatabaseSync.${name}`);
+    },
+  };
+  Object.defineProperty(DatabaseSync.prototype, name, {
+    value: loud[name],
+    configurable: true,
+    writable: true,
+  });
 }

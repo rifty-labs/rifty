@@ -5,7 +5,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { nameModuleFrames } from '../internal/error-stack-hook.ts';
+import { nameModuleFrames, spacedScriptSourceURL } from '../internal/error-stack-hook.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -133,6 +133,7 @@ function stringEndsWith(value: string, suffix: string): boolean {
 }
 
 export interface NodeEvalScriptRunner {
+  readonly loader: ModuleLoader;
   readonly registry: ModuleRegistry;
   run(source: string): unknown;
   /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
@@ -654,9 +655,10 @@ function createModuleLoaderCore(
             configurable: true,
           });
       }
-      nameModuleFrames(name, { file: name }, source);
+      const url = (name.includes(' ') && spacedScriptSourceURL(name)) || name;
+      nameModuleFrames(url, { file: name }, source);
       return reflectApplyPrimordial(indirectEvalPrimordial, globalThis, [
-        `${text}\n//# sourceURL=${name}`,
+        `${text}\n//# sourceURL=${url}`,
       ]);
     },
     importNodeEvalModule(source) {
@@ -707,6 +709,7 @@ export function createNodeEvalScriptRunner(opts: {
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
   });
   return {
+    loader: core.loader,
     registry: core.loader.registry,
     run: (source) =>
       core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler, opts.name, opts.imports),

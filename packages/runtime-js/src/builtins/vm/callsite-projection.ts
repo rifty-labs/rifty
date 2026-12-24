@@ -109,12 +109,12 @@ function projectCallSite(site: unknown, modules: ModulesByUrl | undefined): unkn
   const callSite = site as CallSiteLike;
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
   const url = callSite.getScriptNameOrSourceURL();
-  const identity = parseIdentity(url);
-  const frames = identity || typeof url !== 'string' ? undefined : modules?.(url);
-  if (!identity && !(frames && callSite.isEval())) return site;
+  const frames = typeof url === 'string' && callSite.isEval() ? modules?.(url) : undefined;
+  const identity = frames ? undefined : parseIdentity(url);
+  if (!frames && !identity) return site;
   const proxy = runtimeProxy(
     callSite,
-    identity ? projectionHandler(identity) : moduleHandler(frames as ModuleFrames),
+    frames ? moduleHandler(frames) : projectionHandler(identity as ScriptIdentity),
   );
   apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;

@@ -116,7 +116,7 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
   const active = await loader('/app');
   expect(active.require(`${root}/nested/dist/native.js`)).toBe(42);
   expect(() => active.require(script)).toThrow(
-    /rollup@4.63.1.delivery.*no connected HTTP registry/,
+    /rollup@4.63.1.delivery.*no connected HTTP registry: set registryOrigin, or run rifty's npm install/,
   );
   fs.loadFixture({ [manifest]: JSON.stringify({ name: 'rollup', version: '4.63.2' }) });
   const stale = await loader('/app');
