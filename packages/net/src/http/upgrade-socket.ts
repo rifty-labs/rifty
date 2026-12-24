@@ -1,5 +1,6 @@
-import { Buffer, Duplex, NotImplementedError, deferTask } from '@riftydev/io';
-import { unpooledConcat, unpooledCopy } from '@riftydev/io';
+import { Buffer, Duplex, NotImplementedError, deferTask, unpooledConcat } from '@riftydev/io';
+import { unpooledCopy } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import type { WsMessage } from '../ws/in-process.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 
@@ -73,6 +74,7 @@ abstract class UpgradeSocket extends Duplex {
   readonly #bridge: Bridge;
   #closeFrameReceived = false;
   #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #closed = bindFrame((failed: boolean) => this.emit('close', failed));
 
   readonly #side: 'client' | 'server';
 
@@ -132,7 +134,7 @@ abstract class UpgradeSocket extends Duplex {
       this.#postClose(1006, err?.message ?? 'socket destroyed');
     this.#bridge.fragments = null;
     cb(err);
-    responseTick(() => deferTask(() => this.emit('close', !!err)));
+    responseTick(() => deferTask(() => this.#closed(!!err)));
   }
 
   // The bridge's side of a socket is not on the object the program gets.
@@ -786,11 +788,8 @@ function sha1(bytes: Uint8Array): Uint8Array {
 
   const out = new Uint8Array(20);
   const outView = new DataView(out.buffer);
-  outView.setUint32(0, h0);
-  outView.setUint32(4, h1);
-  outView.setUint32(8, h2);
-  outView.setUint32(12, h3);
-  outView.setUint32(16, h4);
+  const words = [h0, h1, h2, h3, h4];
+  for (let i = 0; i < 5; i++) outView.setUint32(i * 4, words[i]!);
   return out;
 }
 

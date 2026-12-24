@@ -12,7 +12,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Node ≥22 ships a real `node:sqlite`, so the Node side runs the genuine
  * `StatementSync` and the rifty side runs the sql.js-backed shim; the two
  * stdouts must agree byte-for-byte. The `kind: 'sqlite'` mode registers
- * `node:sqlite` on the rifty side and awaits `initSqliteEngine()` so the
+ * `node:sqlite` on the rifty side and runs `initSqliteEngineSync()` so the
  * synchronous `prepare`/`all` calls have their WASM handle ready.
  *
  * What the case pins:

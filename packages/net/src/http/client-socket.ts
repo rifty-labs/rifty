@@ -16,6 +16,7 @@ import {
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { ConnectRefusal } from './connect-options.ts';
@@ -162,12 +163,20 @@ export class ClientSocket extends HttpSocketStream {
   timeout = 0;
   readonly #exchange = new AbortController();
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #expire = (): void => {};
+  /** Its handle calls back in the store of the request it carries, not of who destroys it. */
+  #frame = asyncContext.c;
   #error: Error | null = null;
   #onWritableEnd: (() => void) | null = null;
 
   /** Aborted when the socket is destroyed: the transport exchange's signal. */
   get signal(): AbortSignal {
     return this.#exchange.signal;
+  }
+
+  /** Called in the request's own async context. */
+  carries(): void {
+    this.#frame = asyncContext.c;
   }
 
   /** `net.Socket.setTimeout`: `'timeout'` after `msecs` without activity; 0 disables. */
@@ -177,6 +186,10 @@ export class ClientSocket extends HttpSocketStream {
       if (this.timeout === 0) this.removeListener('timeout', callback);
       else this.once('timeout', callback);
     }
+    this.#expire = bindFrame(() => {
+      this.#timer = undefined;
+      this.emit('timeout');
+    });
     this.activity();
     return this;
   }
@@ -201,12 +214,13 @@ export class ClientSocket extends HttpSocketStream {
     this.#exchange.abort();
     this.#error = err;
     cb(err);
-    handleCompletion(() => responseTick(() => this.emit('close', !!err)));
+    const closed = () => responseTick(() => this.emit('close', !!err));
+    runInFrame(this.#frame, handleCompletion, undefined, [closed]);
   }
 
   // The socket shutdown completes after the response's close tick.
   override _final(cb: () => void): void {
-    handleCompletion(cb);
+    runInFrame(this.#frame, handleCompletion, undefined, [cb]);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
@@ -256,10 +270,7 @@ export class ClientSocket extends HttpSocketStream {
   activity(): void {
     this.#clear();
     if (this.timeout === 0 || this.destroyed) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.emit('timeout');
-    }, this.timeout);
+    this.#timer = setTimeout(this.#expire, this.timeout);
     // A factory can throw or decline the socket before assignment.
     if (this.#target && !this.used) this.#timer.unref?.();
   }

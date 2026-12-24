@@ -5,7 +5,7 @@ title: A `.bin` link runs as node whenever its `#!` line has `node` between non-
 created: 2026-12-09
 why: "`binIsNodeLink` matches `/\\bnode\\b/` on the target's first line: `#!/usr/bin/env -S node --no-warnings` runs without the flag; `#!/usr/bin/env ts-node`, `vite-node`, `node --flag`, a CRLF `node` and `#!/opt/node/bin/<other>` run as node where Linux runs the other program or env fails (exit 127)"
 sources: [PR-733, PR-729]
-code: [packages/runtime-js/src/builtins/node-entry.ts]
+code: [packages/runtime-js/src/builtins/node-entry.ts, packages/shell/src/commands/npx.ts, packages/shell/src/child-commands.ts]
 ---
 
 ## Context
@@ -30,6 +30,11 @@ Linux (WSL 6.18, bash 5.2, GNU env, Node v24.16.0, 2026-12-09), `node_modules/.b
 | `#!/usr/bin/node-18` (absent) | `cannot execute: required file not found` | runs as node |
 | `#!/usr/bin/env node` + CR (CRLF file) | `/usr/bin/env: 'node\r': No such file or directory` | runs as node |
 | `#!/usr/bin/python3` | python | `NotImplementedError('runtime-js.bin-launcher')` (loud) |
+
+`npx` never reads the line, so it drops more: `npx --no-install task` and `spawn('npx', …)` for a local
+bin with `#!/usr/bin/env -S node --check` run the program (`ran`; Linux: exit 0, silent), `-r` is
+dropped too. `./node_modules/.bin/task` in the shell is right. `shell/src/commands/npx.ts` hands the
+path to `execBin` in `shell/src/child-commands.ts`, past the shebang classification (#1040 review).
 
 `\b` treats `-` and `/` as boundaries, so any name or path segment `node` matches; with `ts-node` or
 `vite-node` installed Linux runs that program (its own loader), rifty runs plain node.

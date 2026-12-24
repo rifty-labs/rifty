@@ -29,6 +29,17 @@ tick. Here the tick asks for more input before EOF. Without a read method
 that request fails. See `process/next-tick-order.test.ts` and the shared
 `next-tick-order-programs.ts` for both rows. Candidate B targets this order.
 
+### Next.js 16 reports an error the page does not have
+
+`next dev --webpack`, Next.js 16.5.3, the `create-next-app` page: the terminal and the browser console show
+`Route "/": Next.js encountered uncached data in generateViewport()` (and `generateMetadata()`). Node shows
+none. Next's `fast-set-immediate.external.js` runs captured immediates from
+`queueMicrotask(() => nextTick(…))` and counts on R2: that tick comes after every microtask. Here it comes
+between them.
+
+Cause checked on Node 24.16.0, 2026-12-23: with `process.nextTick` replaced by an array drained by one
+`queueMicrotask`, both errors appear (2 of 2 runs); without the replacement, none (2 of 2).
+
 ### Generated core on browser hosts (8c-b)
 
 `process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
@@ -124,8 +135,8 @@ isolate `exec` 5/5; dropped from the program so the pin holds. Row 19: on S the 
 only through what it breaks — its output is dropped; an uncaught throw in it (a plain `throw`, or a
 relative fs path, which throws there; an absolute one resolves) fails the command without an exit
 code, the crash text in the completion's `error`, 5/5 each; why is not established
-(`distribution/no-coi-exit-listener-tick-crash`: ordinary guest code ends a command without an exit
-code, worse than an order difference). On E and W the late tick is cut off about 1 ms in, silently:
+(`distribution/no-coi-exit-listener-tick-crash`, closed 2026-12-24: the SDK runs the tick before the
+command ends, as Node). On E and W the late tick is cut off about 1 ms in, silently:
 the stat in a `try/catch` prints neither `stat-ok` nor `ERR` (E 5/5, W 5/5; review 11/11, 3/3); a
 0 ms spin then a log keeps the log, 1 ms or 20 ms loses it (E 5/5, W 5/5 each); a plain `throw` in
 it exits 0 on E (5/5), on W exits 0 3–4 of 5 and surfaces as `Uncaught Error`, exit 1, 1–2 of 5
@@ -154,12 +165,12 @@ E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before)
 3. `exit()` and `'exit'`: work queued before `exit()` still runs (row 18, E, I, W, S:
    `runtime-js/node-eval-work-queued-at-exit-runs`), a tick queued in an `'exit'` listener runs
    (row 19, R6 — since PR #486 it is not queued on any host, as in Node: `nextTick` reads `_exiting`;
-   E ×20, I, W and S rows pinned `node`; what is left on S: `distribution/no-coi-exit-listener-tick-crash`);
+   E ×20, I, W and S rows pinned `node`; one a guest let queue runs on S as Node since 2026-12-24);
    files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
-   those from work an `'exit'` listener queues 2 of 3 (`runtime-js/kernel-child-exit-writes-data-loss`),
-   and the SDK drops a promise job queued in an `'exit'` listener, its output and its writes
-   (`distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
+   those from work an `'exit'` listener queues 2 of 3 (Node's since 2026-12-24, ADR-0445),
+   and the SDK's project command and runBin run the jobs an `'exit'` listener queues, as Node since
+   2026-12-24 (no-COI children: `distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
 
 Not this item's (rows marked —): the rejection against a queued callback is
 `runtime-js/late-unhandled-rejection-drain` (browser hosts) and
@@ -342,8 +353,8 @@ the place is approximate by construction (AGENTS §Fidelity).
   not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
   reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
   «two caveats that stay in any case», unnamed there. The three exit-time findings this work
-  filed (`distribution/no-coi-exit-listener-tick-crash`,
-  `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
+  filed (`distribution/no-coi-exit-listener-tick-crash` (closed 2026-12-24),
+  `runtime-js/kernel-child-exit-writes-data-loss` (closed 2026-12-24), `distribution/no-coi-exit-microtask-dropped`)
   were reported to the user in the same thread as separate defects; they are not part of this
   question or this answer.
 

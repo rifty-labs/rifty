@@ -289,11 +289,12 @@ describe('a host program on the terminal (sh)', () => {
   });
 
   // Node 24.16.0 under a PTY (oracle-rows-r1.txt, rows sh-pipe / sh-out-pipe / sh-err-pipe):
-  // sh never moves fd 2, so a stage's fd 2 is sh's whatever its fd 1 is, and the reverse.
-  it("gives a stage sh's fd 2 whatever its fd 1 is", () => {
+  // a stage's fd 2 is where sh left it whatever its fd 1 is, and the reverse.
+  it('gives a stage the fd 2 sh gives it, whatever its fd 1 is', () => {
     const parent = parentTerminal();
     const host = hostTerminalStdio(parent.terminal, () => 5);
-    const piped = host.childTerminal({ terminalInput: host.stdio.terminalInput });
+    const { terminal, ...input } = host.stdio;
+    const piped = host.childTerminal(input);
     expect(piped?.bootstrap).toEqual({ ...BOOTSTRAP, stdoutIsTTY: false });
     expect(piped?.post).toBe(parent.terminal.post);
     const outPiped = hostTerminalStdio(
@@ -313,22 +314,27 @@ describe('a host program on the terminal (sh)', () => {
       ...BOOTSTRAP,
       stderrIsTTY: false,
     });
+    // `2> file` in the line.
+    expect(host.childTerminal({ ...host.stdio, stderrIsTTY: false })?.bootstrap).toEqual({
+      ...BOOTSTRAP,
+      stderrIsTTY: false,
+    });
   });
 
   it('gives a stage with only an output fd on the terminal the mode channel for its reset', () => {
     const parent = parentTerminal();
     const host = hostTerminalStdio(parent.terminal, () => 5);
     const child = host.childTerminal({ terminal: host.stdio.terminal });
-    expect(child?.bootstrap).toEqual({ ...BOOTSTRAP, stdinIsTTY: false });
+    expect(child?.bootstrap).toEqual({
+      ...BOOTSTRAP,
+      stdinIsTTY: false,
+      stderrIsTTY: false,
+    });
     expect(child?.post).toBe(parent.terminal.post);
   });
 
   it('gives a stage with no fd on the terminal none', () => {
-    const parent = parentTerminal();
-    const host = hostTerminalStdio(
-      { ...parent.terminal, bootstrap: { ...BOOTSTRAP, stderrIsTTY: false } },
-      () => 5,
-    );
+    const host = hostTerminalStdio(parentTerminal().terminal, () => 5);
     expect(host.childTerminal({})).toBeUndefined();
   });
 

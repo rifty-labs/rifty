@@ -37,6 +37,8 @@ interface KernelMessage {
 
 interface ThreadStart {
   readonly script: string;
+  /** The program itself (`{ eval: true }`); `script` is then its name. */
+  readonly source?: string | undefined;
   readonly threadId: number;
   readonly env: Readonly<Record<string, string>>;
   readonly execArgv: readonly string[];
@@ -60,7 +62,6 @@ export class KernelThread {
   private handle: ProcessHandle | null = null;
   /** Its end was observed (its 'exit' follows, or was refused at the owner's exit). */
   private ended = false;
-  private readonly pending: KernelMessage[] = [];
   /** The structured clone taken at construction, carried to the thread as is. */
   private workerData: KernelMessage | undefined;
 
@@ -91,7 +92,8 @@ export class KernelThread {
       kind: 'worker-thread',
       remoteFs: true,
       threadId: thread.threadId,
-      // The spawn's init postMessage is its one hop: a SharedArrayBuffer stays shared.
+      ...(thread.source === undefined ? {} : { source: thread.source }),
+      // It travels by postMessage only (creator, host, thread): a SharedArrayBuffer stays shared.
       ...(workerData === undefined ? {} : { workerData }),
       ...(thread.execArgv.length === 0 ? {} : { execArgv: thread.execArgv }),
     });
@@ -116,8 +118,6 @@ export class KernelThread {
       this.stdio.attach(handle.stdout(), handle.stderr());
       handle.on('message', (msg) => events.message(msg));
       handle.on('ipc:error', (wire) => events.error(wire as WorkerErrorWire));
-      for (const { message, transfer } of this.pending.splice(0)) handle.send(message, transfer);
-      // Node: 'online' once the realm exists (the start is deferred at construction).
       events.online();
     }
     observeProcessTerminalOutcome(handle, (outcome) => {
@@ -130,8 +130,8 @@ export class KernelThread {
   post(msg: unknown, transferList: unknown): void {
     const transfer = readPostTransferList(transferList, POST);
     if (this.handle?.kind === 'worker') sendKernelMessage(this.handle, msg, transfer, POST);
-    // Node clones (and moves the list) at the call; the thread starts a task later.
-    else this.pending.push(cloneAtCall(msg, transfer, POST));
+    // The start failed ('error' follows): Node clones and moves the list at the call all the same.
+    else cloneAtCall(msg, transfer, POST);
   }
 
   kill(): void {
@@ -173,7 +173,7 @@ function sendKernelMessage(
 }
 
 /**
- * Node's clone at the call (`workerData` at `new Worker`, a post before the thread starts): the
+ * Node's clone at the call (`workerData` at `new Worker`, a post to a thread that failed to start): the
  * list moves now — a buffer detaches, a port leaves — and travels on as the clone's own transfer.
  */
 function cloneAtCall(

@@ -37,13 +37,16 @@ over a Transform instance misses the prototype `_write` (and `_transform` unless
 (`function once22(type2, …)` in `guest.js`) and V8 names `EventEmitterAsyncResource2` in
 "Class constructor … cannot be invoked without 'new'" (`bundle-public-names.test.ts` pins it).
 
+Minified builds (playground production, a consumer's minifier) rename on top of this, frames
+included: `runtime-js/minified-builds-rename-guest-visible-names`.
+
 Owner: runtime-js with isolate-guest (bundle). Trigger: a package or agent
 reading a builtin's `name` (feature detection, logging), or the
 `guest-builtin-names` unit's by-construction check landing.
 
 `process.constructor` (PR #482 review round 2, nit 8): its `name` is Node's `process` since unit E
 (`events/emitter-constructor-names`), but `String(process.constructor)` is the class source
-`class extends NodeEventEmitter { …` (main `class extends EventEmitter { …`; Node
+`function process() { return this; …` (Node
 `function process() { [native code] }`) on every host — declared here with the other `String(fn)`
 rows of rifty-implemented builtins.
 

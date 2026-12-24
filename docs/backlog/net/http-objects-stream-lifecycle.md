@@ -38,13 +38,14 @@ The socket matrix checks the installed Node core. `ClientRequest` matches all
 26 operations. The HTTP and upgrade sockets extend Duplex. Raw writes and end
 on the client's socket throw `NotImplementedError` (fetch owns the wire). See `net/ws-bridge-close` for upgrade teardown.
 
-The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
+The `socket-edges.cjs` table (Node v24.16.0) covers two additional gaps:
 - GET/POST client socket `end()` from `finish` or `res.close` throws `http.socket.end`.
 - A framed server destroying before a response causes socket `error ECONNRESET`,
   `close` instead of socket `end`, `close` (Node reports the error on the request).
-- A client destroying its request does not notify the framed server. After
-  draining the request with a `data` or `readable` listener, Node emits `end`
-  and rifty waits indefinitely. Same on 650a7269c.
+
+A write callback of a response that throws after `end()`, with an `uncaughtException` handler that
+closes the connections (2026-12-24, PR #1027 review): Node emits the response's `'close'`, rifty does
+not (`'finish'` never comes, and `'close'` waits for it); the handler reads no store, Node's the callback's.
 
 The timing rows in `socket-edges.cjs` call end or destroy synchronously,
 from a tick, microtask, immediate or timer. Two differing live Node traces

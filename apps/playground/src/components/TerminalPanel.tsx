@@ -393,7 +393,9 @@ export function TerminalPanel(props: {
       );
       scheduleTerminalBufferRefresh();
       if (result === undefined)
-        throw new Error('Command input is incomplete (open quote or block); nothing executed');
+        throw new Error(
+          'Command input is incomplete (open quote, block or here-document); nothing executed',
+        );
       return result;
     });
     if ((props.focusEpoch ?? 0) > 0) focusTerminalSoon();

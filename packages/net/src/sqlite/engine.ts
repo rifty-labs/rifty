@@ -18,8 +18,10 @@
  *
  * ADR-0615 pairs the existing sql.js glue with our VFS-capable binary.
  */
+import { hostBuiltinModule } from '@riftydev/io/internal';
 import initSqlJs from 'sql.js';
-import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
+import { CustomFunctions } from './custom-functions.ts';
 import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
 export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
@@ -30,6 +32,9 @@ let openFile: ReturnType<typeof registerFileVfs> | undefined;
 export function setSqliteFileHost(host: SqliteFileHost): void {
   fileHost = host;
 }
+
+/** Without a host every database is a private memory one, whatever its path. */
+export const hasSqliteFiles = (): boolean => fileHost !== undefined;
 
 export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
   const sql = getSqliteEngine();
@@ -45,6 +50,13 @@ export function openSqliteDatabase(path: string, timeout: number, readOnly: bool
   return db;
 }
 
+/** The JavaScript functions of `database`; they read the engine's memory, which only the sync bring-up hands over. */
+export function customFunctions(database: Database): CustomFunctions {
+  const memory = wasm && Object.values(wasm).find((item) => item instanceof WebAssembly.Memory);
+  if (!memory) throw Error('SQLite functions require the synchronous engine');
+  return new CustomFunctions(getSqliteEngine(), memory, database);
+}
+
 /**
  * Memoised promise for the one-time WASM bring-up. Promise-level memoisation
  * (not the resolved value) guarantees concurrent callers share a SINGLE
@@ -58,26 +70,6 @@ let enginePromise: Promise<SqlJsStatic> | undefined;
  */
 let engine: SqlJsStatic | undefined;
 
-type GetBuiltinModule = (id: string) => {
-  createRequire: (path: string) => { resolve: (spec: string) => string };
-};
-
-/**
- * Real-Node `process.getBuiltinModule` (Node ≥22.3), captured at MODULE-EVAL
- * time. The capture (not a lazy `process` read) is load-bearing: embedders swap
- * `globalThis.process` for the rifty shim (worker bootstrap, harnesses calling
- * `installProcessGlobals()`) BEFORE the engine's first init, and the shim
- * advertises `versions.node` without `getBuiltinModule` — a lazy Node-detection
- * here used to throw deep inside sql.js and hang the memoised init forever.
- * `undefined` ⇔ not a real Node realm ⇒ browser path below.
- */
-const nodeGetBuiltinModule: GetBuiltinModule | undefined = (() => {
-  if (typeof process === 'undefined') return undefined;
-  const getBuiltin = (process as unknown as { getBuiltinModule?: GetBuiltinModule })
-    .getBuiltinModule;
-  return typeof getBuiltin === 'function' ? getBuiltin.bind(process) : undefined;
-})();
-
 /**
  * Default `locateFile` telling the sql.js glue where `sql-wasm.wasm` lives.
  *
@@ -88,8 +80,10 @@ const nodeGetBuiltinModule: GetBuiltinModule | undefined = (() => {
  */
 function defaultLocateFile(): string {
   const spec = '@riftydev/net/sql.wasm';
-  if (nodeGetBuiltinModule) {
-    const { createRequire } = nodeGetBuiltinModule('node:module');
+  if (hostBuiltinModule) {
+    const { createRequire } = hostBuiltinModule('node:module') as {
+      createRequire: (path: string) => { resolve: (spec: string) => string };
+    };
     return createRequire(import.meta.url).resolve(spec);
   }
   return import.meta.resolve(spec);

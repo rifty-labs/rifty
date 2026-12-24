@@ -3,7 +3,7 @@
  * one drain waits for listeners and runtime handles after entry return.
  * The supervised child is serve:true; this owner sends its natural exit.
  */
-import { watchServedPorts } from './port-watch.ts';
+import { serveCurrentPorts, watchServedPorts } from './port-watch.ts';
 
 interface ProcessExitLike {
   code?: unknown;
@@ -41,8 +41,8 @@ export interface NodeLifecycleDeps {
    * `'exit'` and reads `process.exitCode` itself (ADR-0445 rule 6).
    */
   readonly exit: (...code: [] | [number]) => void;
-  /** Node's natural exit (`exitNodeProcessNaturally`): never the guest-gated `exit()`. */
-  readonly exitNaturally: () => void;
+  /** Node's natural exit (`exitNodeProcessAfterJobs`): never the guest-gated `exit()`. */
+  readonly exitNaturally: () => Promise<void>;
 }
 
 type EntryOutcome =
@@ -70,10 +70,15 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
   };
   // Subscribe BEFORE running the entry: a synchronous listen() during import can
   // never race the subscription (the loop also re-reads listPorts each pass).
-  const unsubscribePorts = deps.onPortsChange(wake);
+  // A port answers other processes at once: its `'listening'` listener may keep the thread. The
+  // owner hears of it below, once the entry has not thrown.
+  const served = new Map<number, () => void>();
+  const unsubscribePorts = deps.onPortsChange(() => {
+    serveCurrentPorts({ ...deps, served });
+    wake();
+  });
 
   let stopPreview: (() => void) | undefined;
-  const served = new Map<number, () => void>();
   const cleanup = (): void => {
     unsubscribePorts();
     stopPreview?.();
@@ -150,7 +155,7 @@ export async function runNodeProgramLifecycle(deps: NodeLifecycleDeps): Promise<
         cleanup();
         // Natural exit: `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6;
         // ADR-0157 D4). A tail THROW maps to exit 1 above.
-        deps.exitNaturally();
+        await deps.exitNaturally();
         return;
       }
     }

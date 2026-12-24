@@ -129,6 +129,7 @@ function dash(
 /** Each row runs `dash ./test.sh <args>` live and the same file through rifty's executor. */
 const rows: [name: string, source: string, args?: string[]][] = [
   ['positional', 'echo "$0" "$#" "<$1>"; exec node t.cjs "$@"', ['a b', '', '*']],
+  ['node options', 'o=--no-warnings; exec node $o -C prod t.cjs "$@"', ['a']],
   ['zero args', 'exec node t.cjs start "$@" end'],
   ['fields', 'exec node t.cjs pre"$@"post', ['a b', 'c', '']],
   ['unquoted fields', 'x="a  b"; exec node t.cjs $x $1 "" $EMPTY', [' c d ']],
@@ -253,6 +254,8 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exit an expanded operand', 'x=300; exit $x'],
   ['exit with a sign and blanks', 'exit " +7 "'],
   ['exit illegal in a pipeline stage', 'echo a | exit -1; echo "after $?"'],
+  ['a line number after a line continuation', 'x=7 \\\nexit bad'],
+  ['a line number after a line continuation, exec', 'x=7 \\\nexec ./absent'],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
@@ -393,7 +396,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'environment names',
       'exec node k.cjs',
       [0, '[["__proto__","yes"]]\n', ''],
-      [0, '[["a-b","1"]]\n', ''],
+      [0, '[["__proto__","yes"],["a-b","1"]]\n', ''],
       ODD_ENV,
     ],
     [
@@ -407,13 +410,7 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       'a line number inside backticks',
       'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
-      [127, '1\n2\n', './test.sh: 4: uname: not found\n'],
-    ],
-    [
-      'a line number after a line continuation',
-      'x=7 \\\nexit bad',
-      [2, '', './test.sh: 2: exit: Illegal number: bad\n'],
-      [2, '', './test.sh: 3: exit: Illegal number: bad\n'],
+      [127, '1\n2\n', './test.sh: 2: uname: not found\n'],
     ],
     // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
     ['a device', '[ -e /dev/null ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
@@ -518,8 +515,6 @@ describe('preflight refuses before any effect', () => {
     ['exec /bin//sh -c "echo x"', 'shell.script.exec'],
     ['exec /usr/bin/../bin/./sh -c "echo x"', 'shell.script.exec'],
     ['exec sh -e s', 'child_process.sh.invocation'],
-    ['exec node -C prod t.cjs', 'child_process.sh.exec-node-option'],
-    ['exec /usr/local/bin/node --no-warnings t.cjs', 'child_process.sh.exec-node-option'],
     ['IFS=:', 'shell.script.ifs'],
     ['case x in [xy]) echo y;; esac', 'shell.script.case-pattern'],
     ['case "a b" in "$@") echo y;; esac', 'shell.script.case-pattern'],
@@ -570,7 +565,6 @@ describe('a form known only when run refuses at its command, before its effect',
     ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
     ['s=/bin//sh; exec "$s" -c x', 'shell.script.exec'],
     ["x='\\0101'; echo $x", 'shell.script.echo'],
-    ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
     ["v='a*'; echo $v", 'shell.script.pathname'],
     ['v="IFS=:"; export "$v"', 'shell.script.ifs'],
     ['e=export; $e a=~/x', 'shell.script.tilde'],

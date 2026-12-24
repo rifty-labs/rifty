@@ -181,23 +181,17 @@ export const cat: ShellCommand = async (args, ctx) => {
   const fs = commandFileSystem(ctx);
   let exit = 0;
   let lineNo = 1; // GNU numbers across all files in one stream
-  let stdinBytes: Uint8Array | null = null; // drained once, shared by every `-`
+  const plain = !Object.values(opts).some(Boolean);
   for (const f of sources) {
     try {
-      let bytes: Uint8Array;
-      if (f === '-') {
-        if (stdinBytes === null) stdinBytes = await readAllStdin(ctx);
-        bytes = stdinBytes;
-      } else {
-        bytes = fs.readFileBytesSync(readPath(ctx.cwd, f));
+      // Each chunk as it comes: a writer may wait for it before it writes more.
+      if (f === '-' && plain) {
+        for (let c = await ctx.stdin?.read(); c; c = await ctx.stdin?.read()) ctx.stdout.write(c);
+        continue;
       }
-      if (
-        !opts.numberAll &&
-        !opts.numberNonBlank &&
-        !opts.showEnds &&
-        !opts.showTabs &&
-        !opts.showNonPrinting
-      ) {
+      const bytes =
+        f === '-' ? await readAllStdin(ctx) : fs.readFileBytesSync(readPath(ctx.cwd, f));
+      if (plain) {
         // Plain path writes RAW BYTES (ADR-0198): cat is the byte pump of the
         // pipeline — decoding here corrupted every non-UTF-8 payload.
         ctx.stdout.write(bytes);

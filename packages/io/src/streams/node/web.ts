@@ -1,12 +1,7 @@
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { primordials as P } from '../../primordials/node-primordials.ts';
 import { isMarkedAsUntransferable } from '../../untransferable.ts';
-import {
-  isAsyncFunction,
-  isDataView,
-  isRegExp,
-  isSharedArrayBuffer,
-} from '../../util/util-types.ts';
+import { isDataView, isSharedArrayBuffer } from '../../util/util-types.ts';
 import createNodeWebStreams from './generated/node-webstreams.js';
 
 // Only writer.ready and writer.closed query V8's kPending bit. Both settle with
@@ -68,21 +63,12 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
   const types = {
     isDataView,
     isSharedArrayBuffer,
-    isRegExp,
-    isAsyncFunction,
     isArrayBufferView: P.ArrayBufferIsView,
   };
   const encoding = { TextEncoder, TextDecoder };
 
   // Node's compression module caches the binding. Each command owns its zlib.
-  const zlib = new Proxy(
-    {},
-    {
-      get(_target, key) {
-        return (loadBuiltin('zlib') as Record<PropertyKey, unknown>)[key];
-      },
-    },
-  );
+  const zlib = compressors(() => loadBuiltin('zlib') as object);
   const load = createNodeWebStreams(
     primordials,
     (id) => internal[id],
@@ -104,7 +90,7 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
         primordials,
         (id) => internal[id],
         (id) => {
-          if (id === 'zlib') return getZlib();
+          if (id === 'zlib') return compressors(getZlib);
           if (id === 'internal/webstreams/adapters') return child(id);
           return load(id);
         },
@@ -112,4 +98,23 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
       )('internal/webstreams/compression');
     },
   });
+}
+
+/**
+ * zlib as Node's compression module reads it. `new CompressionStream()` throws when the engine cannot
+ * run (its file did not come, ADR-0640), not its first write: isomorphic-git makes one to choose
+ * between the class and its own deflate, and drops the promise of `close()`.
+ */
+function compressors(getZlib: () => object): object {
+  return new Proxy(
+    {},
+    {
+      get: (_target, key) => (options: unknown) => {
+        const zlib = getZlib() as Record<PropertyKey, (argument: unknown) => unknown>;
+        const stream = zlib[key]!(options);
+        zlib.crc32!('');
+        return stream;
+      },
+    },
+  );
 }

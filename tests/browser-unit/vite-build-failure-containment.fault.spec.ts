@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { type Page, type Worker, expect, test } from '@playwright/test';
-import { DEFAULT_VITE8_CONFIG_JS } from '../../apps/playground/src/vite-project-policy.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
@@ -37,8 +36,6 @@ const LATE_FAILURE_MODULES = Object.freeze(
   ),
 );
 const WORKER_TEARDOWN_FAULT_CONFIG = `export default {
-  server: { hmr: false },
-  optimizeDeps: { noDiscovery: true, include: [] },
   plugins: [{
     name: 'issue-247-worker-teardown-fault',
     async buildEnd(error) {
@@ -108,7 +105,6 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
         '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
         '/src/main.js':
           "import { value } from './chain/0.js';\n\ndocument.getElementById('app').textContent = String(value);\n",
-        '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
         ...LATE_FAILURE_MODULES,
       },
       firstMaterialization: { kind: 'install' },

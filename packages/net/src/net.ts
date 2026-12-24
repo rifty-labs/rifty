@@ -24,6 +24,8 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
+import { autoSelectFamilyDefaults } from './auto-select-family.ts';
 import {
   abandonClaim,
   claimPort,
@@ -267,14 +269,11 @@ function bind(server: Server, requested: number): void {
   }
   const handle = { port: requested || allocateEphemeralPort(isPortClaimed), bound: false };
   server._handle = handle;
+  // In the async context `listen()` was called in, as Node's connection handles.
+  const serve = bindFrame((request: Request) => server[serveRequest](request));
   const open = (): void => {
     handle.bound = true;
-    registerPort(
-      handle.port,
-      (request) => server[serveRequest](request),
-      portRegistrationOwner(server),
-      () => !server._unref,
-    );
+    registerPort(handle.port, serve, portRegistrationOwner(server), () => !server._unref);
     server[portChanged]?.(true);
   };
   if (requested === 0) {
@@ -473,7 +472,9 @@ function defineServer(): ServerConstructor {
       unregisterPort(handle.port);
       this[portChanged]?.(false);
     }
-    this._emitCloseIfDrained();
+    // Node tells it as the last open connection closes, never in the closer's store: here in none.
+    const frame = this._connections > 0 ? null : asyncContext.c;
+    runInFrame(frame, this._emitCloseIfDrained, this, []);
     return this;
   };
 
@@ -651,7 +652,9 @@ export function connect(...args: unknown[]) {
 
 export const createConnection = connect;
 
-const net = {
+// A bundler takes a spread for a side effect and would keep all of net and io in the SDK's page entry.
+const net = /* @__PURE__ */ (() => ({
+  ...autoSelectFamilyDefaults,
   createServer,
   connect,
   createConnection,
@@ -661,5 +664,5 @@ const net = {
   Server,
   Socket,
   HttpFramedSocket,
-};
+}))();
 export default net;

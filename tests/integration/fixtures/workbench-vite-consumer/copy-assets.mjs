@@ -16,6 +16,8 @@ for (const name of [
   'quickjs.wasm',
   'sql-wasm.wasm',
   'node-crypto.wasm',
+  'zlib.wasm',
+  'node-glob.js',
 ]) {
   assert.ok((await stat(new URL(name, source))).isFile(), `packed runtime asset ${name}`);
 }

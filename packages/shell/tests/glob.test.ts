@@ -1,5 +1,5 @@
 /**
- * Single-segment glob expansion via the public `Shell` (ADR-0091 part 2). Each
+ * Glob expansion via the public `Shell` (ADR-0091 part 2). Each
  * case pins a specific failure mode: unquoted `*`/`?`/`[…]` expand sorted from
  * the cwd; a QUOTED glob stays literal (quote provenance is load-bearing); a
  * no-match glob stays literal (bash nullglob-off); dotfiles need an explicit
@@ -87,6 +87,50 @@ it('an unquoted glob does NOT match dotfiles unless the pattern leads with a dot
   const sh = new Shell({ cwd: '/' });
   const { stdout } = await sh.run('echo *.ts');
   expect(stdout).toBe('visible.ts\n');
+});
+
+// Answers: live bash 5.3 over the same tree.
+it('follows links to directories in any segment', async () => {
+  const fs = new MemoryFsSync();
+  for (const dir of ['/src/lib', '/docs']) fs.mkdirSync(dir, { recursive: true });
+  for (const file of ['/src/index.ts', '/src/lib/index.ts', '/docs/index.ts', '/index.ts'])
+    fs.writeFileSync(file, enc.encode(''));
+  fs.symlinkSync('src/lib', '/l');
+  fs.symlinkSync('gone', '/d');
+  fs.symlinkSync('index.ts', '/f');
+  const sh = new Shell({ cwd: '/', fileSystem: fs });
+  for (const [pattern, expected] of [
+    ['*/index.ts', 'docs/index.ts l/index.ts src/index.ts'],
+    ['*/.', 'docs/. l/. src/.'],
+    ['*/../*.ts', 'docs/../index.ts l/../index.ts src/../index.ts'],
+    ['d* d/* f/*', 'd docs d/* f/*'],
+    ['l/../*', 'l/../index.ts l/../lib'],
+    ['*/*/', 'src/lib/'],
+  ] as const)
+    expect((await sh.run(`echo ${pattern}`)).stdout, pattern).toBe(`${expected}\n`);
+});
+
+it('globs a command name', async () => {
+  seed({ '/echo': '' });
+  expect((await new Shell({ cwd: '/' }).run('e* hi')).stdout).toBe('hi\n');
+});
+
+it('braces are bash’s: a sh line keeps them, as dash', async () => {
+  seed({ '/src/index.ts': '' });
+  const sh = new Shell({ cwd: '/', shName: 'sh' });
+  expect((await sh.run('echo {a,b} */index.ts {1..3}')).stdout).toBe('{a,b} src/index.ts {1..3}\n');
+});
+
+// Not in the live corpus: bash 5.2 reads a `..` beside a nested brace otherwise (`..a ..b`).
+it('a broken range is text around the braces in it, as bash 5.3', async () => {
+  const { stdout } = await new Shell({ cwd: '/' }).run('echo {..{a,b}} /{{1..3}..b}3 {a..{b,c}}z');
+  expect(stdout).toBe('{..a} {..b} /{1..b}3 /{2..b}3 /{3..b}3 {a..b}z {a..c}z\n');
+});
+
+it('refuses a brace range too large for a tab by name', async () => {
+  await expect(new Shell({ cwd: '/' }).run('echo {1..99999999}')).rejects.toThrow(
+    'shell.brace-expansion',
+  );
 });
 
 it('sorts by UTF-8 bytes even when the VFS returns UTF-16 order', async () => {

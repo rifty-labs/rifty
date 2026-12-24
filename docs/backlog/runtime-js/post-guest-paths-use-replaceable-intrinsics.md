@@ -111,12 +111,7 @@ the emitter (`exit()` under a replaced
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
-Sandbox capture path (PR #424 cross-review round 2): the end state is captured in the guest's
-realm after the run's status is out, through the codec's `DataView` writes and the FS walk, so a
-guest that replaced those intrinsics runs its own code there and can leave any tree the codec
-accepts (`setUint16` turning `a` into `b`: `/workspbce`, exit 0, no `stateRefused`) or hang the
-run (`timeout`, rolled back); its output there is dropped. That path is the goal unit
-`distribution/isolate-host-sandbox-capture-outside-guest-realm`.
+Sandbox capture path (PR #424 cross-review round 2): closed by ADR-0626 — end-state capture (plain and template-layered) now runs solely through load-time primordials over private VFS closure state (`tools/checks/primordials-only.mjs`) with error sealing across `isolated-vm`. Post-guest runtime lifecycle paths *before* capture remain in this item.
 
 Measured in the isolate host (ADR-0557) @ 2cbb37c50, each against `node -e`:
 `Map.prototype.get = () => { throw new Error('boom') }; console.log(1)` → the
@@ -393,7 +388,6 @@ the class came back four rounds running, so no more point captures there):
 
 | program | Node | rifty | main |
 |---|---|---|---|
-| `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
 | the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
 | a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
 | the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |

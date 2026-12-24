@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePackageTarball } from './_test-fixtures/tar-builder.ts';
 import { install } from './installer.ts';
 import { type Packument, RegistryClient, type VersionManifest } from './registry.ts';
+import { computeIntegrity } from './tarball-cache.ts';
+import { TARBALL_CACHE_ROOT } from './tarball-integrity.ts';
 
 /**
  * Native-dependency install policy (ADR-0051). rifty can't run native compiled
@@ -132,6 +134,157 @@ describe('install — native-dependency policy (ADR-0051)', () => {
     expect(msg).not.toContain('ENATIVEUNSUPPORTED');
   });
 
+  it.each([
+    ['native', { cpu: ['x64'] }],
+    ['scripted', { scripts: { postinstall: 'node x.js' }, hasInstallScript: true }],
+  ])('skips an optional %s package that real npm left in node_modules', async (name, extra) => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('app', '1.0.0', { optionalDependencies: { [name]: '1.0.0' } }),
+        await entry(name, '1.0.0', extra),
+      ]),
+    );
+    for (const dependencies of [
+      { dependencies: { app: '1.0.0' } },
+      { optionalDependencies: { [name]: '1.0.0' } },
+    ]) {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir(`/app/node_modules/${name}`, { recursive: true });
+      await vfs.writeFile('/app/package.json', JSON.stringify({ name: 'root', ...dependencies }));
+      await vfs.writeFile(
+        `/app/node_modules/${name}/package.json`,
+        JSON.stringify({ name, version: '1.0.0' }),
+      );
+      // The refusal is no failed fetch: a package that left the lock still goes.
+      await vfs.mkdir('/app/node_modules/old');
+      await vfs.writeFile('/app/node_modules/old/package.json', '{"name":"old"}');
+      const old = { version: '1.0.0', resolved: 'fake://old/1.0.0', integrity: 'sha512-AA==' };
+      await vfs.writeFile(
+        '/app/package-lock.json',
+        JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/old': old } }),
+      );
+      const { packages } = await install({ vfs, cwd: '/app', registry });
+      expect(packages.map((pkg) => pkg.name)).not.toContain(name);
+      expect(await vfs.exists('/app/node_modules/old')).toBe(false);
+    }
+  });
+
+  it('keeps an optional package installed at the name its override gives', async () => {
+    const registry = new FakeRegistry(
+      db([await entry('stand-in', '1.0.0'), await entry('other', '1.0.0')]),
+    );
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app', { recursive: true });
+    const run = async (dependencies: object) => {
+      const optionalDependencies = { wanted: '1.0.0' };
+      await vfs.writeFile(
+        '/app/package.json',
+        JSON.stringify({ name: 'root', dependencies, optionalDependencies }),
+      );
+      return install({ vfs, cwd: '/app', registry, overrides: { wanted: 'stand-in' } });
+    };
+    await run({});
+    await vfs.rm(TARBALL_CACHE_ROOT, { recursive: true });
+    const getTarball = registry.getTarball.bind(registry);
+    registry.getTarball = async (url) => {
+      if (url.includes('stand-in')) throw new Error('404');
+      return getTarball(url);
+    };
+    await run({ other: '1.0.0' });
+    expect(await vfs.exists('/app/node_modules/stand-in/package.json')).toBe(true);
+  });
+
+  it('drops the native package of a real npm lock with the entry, on a change of the tree', async () => {
+    const native = await entry('native', '1.0.0', { cpu: ['x64'] });
+    const registry = new FakeRegistry(db([native]));
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app/node_modules/native', { recursive: true });
+    await vfs.writeFile(
+      '/app/package.json',
+      JSON.stringify({ name: 'root', optionalDependencies: { native: '1.0.0' } }),
+    );
+    await vfs.writeFile(
+      '/app/package-lock.json',
+      JSON.stringify({
+        name: 'root',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'root', optionalDependencies: { native: '^1.0.0' } },
+          'node_modules/native': {
+            version: '1.0.0',
+            resolved: native.manifest.dist.tarball,
+            integrity: await computeIntegrity(native.tarball),
+            cpu: ['x64'],
+            optional: true,
+          },
+        },
+      }),
+    );
+    await vfs.writeFile(
+      '/app/node_modules/native/package.json',
+      JSON.stringify({ name: 'native', version: '1.0.0' }),
+    );
+    await install({ vfs, cwd: '/app', registry });
+    expect(await vfs.exists('/app/node_modules/native')).toBe(false);
+  });
+
+  it('keeps an optional package real npm installed by a dist-tag', async () => {
+    const tagged = await entry('tagged', '1.0.0');
+    const registry = new FakeRegistry(db([tagged]));
+    const getPackument = registry.getPackument.bind(registry);
+    registry.getPackument = async (name) => ({
+      ...(await getPackument(name)),
+      'dist-tags': { latest: '1.0.0', beta: '1.0.0' },
+    });
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/app/node_modules/tagged', { recursive: true });
+    await vfs.writeFile(
+      '/app/package.json',
+      JSON.stringify({ name: 'root', optionalDependencies: { tagged: 'beta' } }),
+    );
+    await vfs.writeFile(
+      '/app/node_modules/tagged/package.json',
+      JSON.stringify({ name: 'tagged', version: '1.0.0' }),
+    );
+    await vfs.writeFile(
+      '/app/package-lock.json',
+      JSON.stringify({
+        name: 'root',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'root', optionalDependencies: { tagged: '^1.0.0' } },
+          'node_modules/tagged': {
+            version: '1.0.0',
+            resolved: 'fake://tagged/1.0.0',
+            integrity: await computeIntegrity(tagged.tarball),
+            optional: true,
+          },
+        },
+      }),
+    );
+    await install({ vfs, cwd: '/app', registry });
+    expect(await vfs.exists('/app/node_modules/tagged/package.json')).toBe(true);
+  });
+
+  it('goes on without an installed optional package that the lock leaves out', async () => {
+    const registry = new FakeRegistry(
+      db([
+        await entry('app', '1.0.0', { optionalDependencies: { opt: '1.0.0' } }),
+        await entry('opt', '1.0.0'),
+        await entry('other', '1.0.0'),
+      ]),
+    );
+    const vfs = new MemoryVfs();
+    const options = { vfs, cwd: '/app', registry };
+    await install('root', '1.0.0', { app: '1.0.0', other: '1.0.0' }, options);
+    const lock = JSON.parse(await vfs.readFileText('/app/package-lock.json'));
+    lock.packages['node_modules/opt'] = undefined;
+    await vfs.writeFile('/app/package-lock.json', JSON.stringify(lock));
+    await install('root', '1.0.0', { app: '1.0.0' }, { ...options, uninstall: ['other'] });
+    expect(await vfs.exists('/app/node_modules/opt/package.json')).toBe(true);
+    expect(await vfs.exists('/app/node_modules/other')).toBe(false);
+  });
+
   it('a GENUINE optional failure (not native) still warns "could not be installed"', async () => {
     // `ghost-opt` is declared optional but absent from the registry → its fetch
     // throws a non-native error. That path keeps the louder wording (a real,
@@ -199,8 +352,12 @@ describe('install — native-dependency policy (ADR-0051)', () => {
       { bcrypt: '^5.1.1' },
       { vfs: new MemoryVfs(), cwd: '/app', registry },
     );
-    const names = result.packages.map((p) => p.name);
-    expect(names).toContain('bcryptjs');
-    expect(names).not.toContain('bcrypt');
+    // Installed at the requested name, as `npm:bcryptjs@3.0.3` would be: `require('bcrypt')` loads it.
+    expect(result.lockfile.packages['node_modules/bcrypt']).toMatchObject({
+      name: 'bcryptjs',
+      version: '3.0.3',
+      resolved: 'fake://bcryptjs/3.0.3',
+    });
+    expect(Object.keys(result.lockfile.packages)).toEqual(['', 'node_modules/bcrypt']);
   });
 });
