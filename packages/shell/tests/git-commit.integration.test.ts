@@ -83,6 +83,22 @@ const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?
         .fails('stash', 'pop', '-q'),
     [x(), c('--allow-empty', '-m', 'x'), x('-a')],
   ],
+  ...Object.fromEntries(
+    [['a'], ['-i', 'a'], ['-a']].map((take) => [
+      `a file with a conflict, taken by ${take.join(' ')}`,
+      [
+        (r: Repo) =>
+          r
+            .write('a', 's\n')
+            .git('stash', '-q')
+            .write('a', '3\n')
+            .git('commit', '-qam', 'three')
+            .fails('stash', 'pop', '-q')
+            .write('b', '2\n'),
+        [x(...take)],
+      ] as const,
+    ]),
+  ),
   'names that need quotes': [
     (r) => r.write('é "q"', '1\n').write('s p', '').git('add', '.'),
     [x()],

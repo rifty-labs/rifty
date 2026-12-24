@@ -17,6 +17,7 @@ code: [packages/shell/src/commands/_git-commit.ts, packages/git/src/commit-tree.
   45 of 5000 changed files of this repository, by 1 to 18 lines a side in those looked at.
 - Counting is slow where many lines repeat and the first and the last ones differ: JSON of 100 000 lines 2.3 s,
   300 000 lines 21 s (git 0.15 s); the commit is made by then, `-q` counts nothing.
+  PR #1464 replaces the comparison (150 000 lines in 0.2 s): `line-count.ts` goes with it.
 - Refused by name: `--dry-run`, `-s`, `--date`, `-c`/`-C`, `--fixup`, `--squash`, `--reset-author`, `--trailer`, `-v`, `-p`,
   `--short`, `--porcelain`, `--pathspec-from-file`, pathspecs with globs or magic,
   `--author` with a name to look for in the history, `-e`, `commit.cleanup` `strip` and `verbatim`,
