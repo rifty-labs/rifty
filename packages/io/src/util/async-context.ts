@@ -19,6 +19,8 @@ export interface AsyncContextCell {
   readonly s: typeof State;
   readonly g: typeof GeneratorState;
   readonly w: typeof Operand;
+  /** `w` of a returned operand, read before it runs: its function may hold no state. */
+  readonly v: typeof Operand;
   readonly a: typeof Resumed;
   readonly i: typeof iterate;
   /** `PromisePrototypeThen` of Node's own modules (`tools/publishing/async-context.mjs`). */
@@ -48,6 +50,13 @@ const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
   value: unknown,
 ) => boolean;
 
+// A recursion that overflows the stack must do so before the operand runs: a helper without room for
+// itself after it would drop the promise the operand gave. The engine's own empty function: one of
+// ours is inlined, and its arguments with it.
+const ROOM = new Array(96).fill(0);
+const nothing = getPrototypeOf(Function) as Callback;
+const room = (): unknown => apply(nothing, undefined, ROOM);
+
 /**
  * A rewritten function's state, its `ªc`. `f` is `undefined`: running inside a caller's run, whose
  * frame stays as it is. 0: running in a job of its own, so the frame ends with it. Else suspended:
@@ -55,6 +64,9 @@ const hasInstance = primordials.FunctionPrototypeSymbolHasInstance as (
  */
 class State {
   f: object | null | 0 | undefined = undefined;
+  constructor() {
+    room();
+  }
   /** Where the function may go on after a suspension. */
   get r(): unknown {
     return recover(this);
@@ -254,6 +266,10 @@ if (holder.ª === undefined) {
     s: State,
     g: GeneratorState,
     w: Operand,
+    get v() {
+      room();
+      return Operand;
+    },
     a: Resumed,
     i: iterate,
     t: carriedThen,
@@ -299,6 +315,18 @@ export function inFrame(value: unknown, at?: { f: object | null }): unknown {
       }
     },
   };
+}
+
+// The engine compiles a helper at its first call, which takes 40 KB of stack: not in a deep recursion.
+{
+  cell.active = true;
+  const state = new GeneratorState();
+  new cell.v({}, state, 1);
+  new Resumed(0, state);
+  const iterable = iterate([] as never, '', state) as Record<symbol, () => Iterator<unknown>>;
+  iterable[SymbolIterator]?.().next();
+  cell.active = false;
+  for (const name of ['r', 'p', 'k', 'x'] as const) state[name];
 }
 
 const enqueue = globalThis.queueMicrotask;

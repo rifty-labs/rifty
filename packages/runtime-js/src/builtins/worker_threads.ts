@@ -354,7 +354,8 @@ export class Worker extends EventEmitter {
     if (!context || !parentPort || this.pendingParentMessages.length === 0) return;
     const pending = this.pendingParentMessages.splice(0);
     withSameRealmWorkerContextSync(context, () => {
-      for (const msg of pending) this.deliverSameRealmMessage(parentPort, msg);
+      for (const msg of pending)
+        runInFrame(null, this.deliverSameRealmMessage, this, [parentPort, msg]);
     });
   }
 

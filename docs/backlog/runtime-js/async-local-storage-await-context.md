@@ -15,9 +15,11 @@ Measured against live Node 24.16.0 while building ADR-0636 (2026-12-22); compat 
 
 rifty's own schedulers, each fixable by `bindFrame`/`runInFrame` at the call that schedules:
 
-- `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data,
+- `MessagePort` `'message'`, `AbortSignal.timeout`, web stream callbacks, an upgraded socket's data
+  (a `ws` client's events), `diagnostics_channel` subscribers of `runStores` and `tracingChannel`,
   `unhandledRejection` handlers (Node: the rejected promise's frame), `'drain'` and write callbacks of an
   HTTP message whose buffer was full (Node: the first writer's);
+- `dns.lookup` calls back inside the call: an `enterWith` there stays for the caller;
 - `'close'` of a server closed with an exchange open: with `net/server-close-reply-in-flight`, in the
   store of the last exchange.
 
@@ -30,7 +32,7 @@ Limits of the rewrite:
   `__awaiter` (target below ES2017) awaits this way; only a replaced `Promise` could see it;
 - the mapper and iterator of `Array.fromAsync`;
 - a thenable in the array of a `for await`; the disposer of an `await using` once the function has
-  resumed, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
+  resumed, of an `AsyncDisposableStack` after one that suspends, and of a `using` in an async generator closed by `return()`; `await using` in a `switch`;
   an `await` or a call in a destructuring default of a `for await` head or `catch` parameter;
 - an async function with a `for (await using a = x;;)` (V8 13.6 itself crashes on some) or an
   `await using a = x, b = y` (a throw in `y` suspends inside the declaration);

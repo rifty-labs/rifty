@@ -8,7 +8,7 @@
 //   await X        new(ª?.a)(await new(ª.w)(X,ªc).ª,ªc)?.ª
 //   yield X        new(ª?.a)(yield new(ª.w)(X,ªc,1).ª,ªc)?.ª  async generators
 //   yield* X       new(ª?.a)(yield* ª.i(X,"…",ªc,1),ªc)?.ª
-//   return X       return new(ª.w)(X).ª                       async functions
+//   return X       return new(ª.v)(X).ª                       async functions
 //   catch {…}      catch {ªc.r;…}                             when the try can suspend
 //   for await (a of X) S
 //                  {/*ª*/try{/*ª*/for await (a of ª.i(X,"…",ªc))
@@ -110,6 +110,7 @@ export function parseNotingAsync(
 
 const RECOVER = 'ªc.r';
 const OPERAND = ' new(ª.w)(';
+const RETURNED = ' new(ª.v)(';
 
 interface Scope {
   readonly async: boolean;
@@ -308,7 +309,7 @@ export function collectAsyncContextWraps(
       const at = wraps.length;
       // A placeholder keeps the outer wrap ahead of the inner ones.
       wraps.push({ start, end: node.end, open: '', close: '' });
-      if (!neverThenable(body)) wrap(start, node.end, OPERAND, ').ª');
+      if (!neverThenable(body)) wrap(start, node.end, RETURNED, ').ª');
       walk(body, scope);
       if (scope.suspends)
         wraps[at] = {
@@ -400,8 +401,9 @@ export function collectAsyncContextWraps(
         if (scope.async && argument) {
           if (scope.generator) {
             suspend(scope);
-            returned(node, argument, ',ªc).ª');
-          } else if (!neverThenable(argument)) returned(node, argument, ').ª');
+            returned(node, argument, OPERAND, ',ªc).ª');
+          } else if (!neverThenable(argument))
+            returned(node, argument, scope.suspends ? OPERAND : RETURNED, ').ª');
         }
         ended(node, scope);
         return;
@@ -521,12 +523,12 @@ export function collectAsyncContextWraps(
   }
 
   /** Around a `return`'s operand, parentheses included: from the keyword to the operand's close. */
-  function returned(node: Node, argument: Node, close: string): void {
+  function returned(node: Node, argument: Node, open: string, close: string): void {
     let end = node.end;
     // Drop a trailing `;` the statement owns; comments between stay inside.
     if (source[end - 1] === ';' && end - 1 >= argument.end) end--;
     // A comma operand stays one argument.
     const list = argument.type === 'SequenceExpression';
-    wrap(node.start + 6, end, list ? `${OPERAND}/*ª*/(` : OPERAND, list ? `)/*ª*/${close}` : close);
+    wrap(node.start + 6, end, list ? `${open}/*ª*/(` : open, list ? `)/*ª*/${close}` : close);
   }
 }

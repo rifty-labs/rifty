@@ -445,7 +445,8 @@ export class NodeProcess extends EventEmitter {
           if (this.#workerIpcBacklog.length > 0) {
             setTimeout(() => {
               for (const message of this.#workerIpcBacklog.splice(0)) {
-                for (const current of [...this.#workerMessageListeners]) current(message);
+                for (const current of [...this.#workerMessageListeners])
+                  runInFrame(null, current, undefined, [message]);
               }
             }, 0);
           }
