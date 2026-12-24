@@ -1,6 +1,4 @@
 import git from 'isomorphic-git';
-import { GitRefManager } from 'isomorphic-git/managers';
-import { FileSystem } from 'isomorphic-git/models';
 import { isGitNotFound } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -16,20 +14,33 @@ export interface RefValue {
   readonly loose: boolean;
 }
 
+/** Without the blanks git drops at the end of a ref: a name may end in another one (U+00A0). */
+export const withoutEnd = (text: string): string => text.replace(/[ \t\r\n]+$/, '');
+
+const packedText = async ({ fs, dir }: Repo): Promise<string> => {
+  const path = `${await gitdirOf(fs, dir)}/packed-refs`;
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+};
+/** Of a line `<oid> <ref>`. */
+const packedName = (line: string): string => withoutEnd(line.slice(41));
+
 /**
  * Every ref that leads to an object, by full name. packed-refs is read once: `git.resolveRef` reads
  * the whole of it for each ref.
  */
 export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
   const gitdir = await gitdirOf(repo.fs, repo.dir);
-  const packed = await GitRefManager.packedRefs({ fs: new FileSystem(repo.fs), gitdir });
+  const packed = new Map<string, string>();
+  for (const line of (await packedText(repo)).split('\n')) {
+    if (/^[0-9a-f]/.test(line)) packed.set(packedName(line), line.slice(0, 40));
+  }
   const refs = new Map<string, RefValue>();
-  for (const name of await git.listRefs({ ...repo, filepath: 'refs' })) {
+  const loose = (await git.listRefs({ ...repo, filepath: 'refs' })).map((name) => `refs/${name}`);
+  for (const ref of new Set([...loose, ...packed.keys()])) {
     // A lock, a `.DS_Store`, the commit packed-refs notes under a tag (`v1^{}`).
-    if (!isRefName(name)) continue;
-    const ref = `refs/${name}`;
+    if (!isRefName(ref)) continue;
     const file = await repo.fs.promises.readFile(`${gitdir}/${ref}`, 'utf8').catch(absentOnProbe);
-    const value = String(file || packed.get(ref) || '').trim();
+    const value = withoutEnd(String(file || packed.get(ref) || ''));
     const loose = Boolean(file);
     if (!value.startsWith('ref: ')) {
       if (value) refs.set(ref, { oid: value, loose });
@@ -39,7 +50,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
     const oid = await git.resolveRef({ ...repo, ref }).catch((error: unknown) => {
       if (!isGitNotFound(error)) throw error;
     });
-    if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length).trim() });
+    if (oid) refs.set(ref, { oid, loose, target: value.slice('ref: '.length) });
   }
   return refs;
 }
@@ -62,16 +73,15 @@ export async function refDeleter(
 ): Promise<(ref: string) => Promise<void>> {
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
-  const packed = `${gitdir}/packed-refs`;
-  let text = String((await io.readFile(packed, 'utf8').catch(absentOnProbe)) || '');
+  let text = await packedText({ fs, dir });
   return async (ref) => {
     let gone = false;
     const kept = text.split(/(?<=\n)/).filter((line) => {
       // `^<oid>`: the commit of the tag above it.
-      if (!line.startsWith('^')) gone = line.slice(41).trimEnd() === ref;
+      if (!line.startsWith('^')) gone = packedName(line) === ref;
       return !gone;
     });
-    if (kept.join('') !== text) await io.writeFile(packed, kept.join(''));
+    if (kept.join('') !== text) await io.writeFile(`${gitdir}/packed-refs`, kept.join(''));
     text = kept.join('');
     if (refs.get(ref)?.loose) await io.unlink(`${gitdir}/${ref}`);
   };

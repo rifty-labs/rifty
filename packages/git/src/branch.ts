@@ -3,15 +3,15 @@
  * write.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs/internal';
+import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { FileSystem } from 'isomorphic-git/models';
 import { BranchExistsError, BranchNameError, BranchRefusal, NotCommitError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
+import type { GitFs } from './fs-adapter.ts';
 import { commitsOnlyIn, subjectOf } from './left-behind.ts';
 import { isRefName } from './ref-name.ts';
-import { type RefValue, readRefs, refDeleter, refsNamed } from './refs.ts';
+import { type RefValue, readRefs, refDeleter, refsNamed, withoutEnd } from './refs.ts';
 import {
   type Repo,
   type SwitchRepo,
@@ -33,7 +33,12 @@ import type { BranchDeletion, BranchEntry, BranchInput, BranchResult } from './t
 type BranchRepo = Repo & Pick<SwitchRepo, 'resolveRevision'>;
 
 const HEADS = 'refs/heads/';
-const currentOf = async ({ fs, dir }: Repo) => (await git.currentBranch({ fs, dir })) || undefined;
+/** The branch the HEAD of a worktree names. */
+async function branchAt(fs: GitFs, gitdir: string): Promise<string | undefined> {
+  const head = await fs.promises.readFile(joinPath(gitdir, 'HEAD'), 'utf8').catch(absentOnProbe);
+  return /^ref: refs\/heads\/([^\n]+)$/.exec(withoutEnd(String(head || '')))?.[1];
+}
+const currentOf = async ({ fs, dir }: Repo) => branchAt(fs, await gitdirOf(fs, dir));
 const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
@@ -50,10 +55,7 @@ async function headsOf({ fs, dir }: Repo) {
   const linked = joinPath(own, 'worktrees');
   const heads: { gitdir: string; dir: string; branch: string }[] = [];
   const read = async (gitdir: string, at: string) => {
-    const head = String(
-      (await io.readFile(joinPath(gitdir, 'HEAD'), 'utf8').catch(absentOnProbe)) || '',
-    );
-    const branch = /^ref: refs\/heads\/(.*\S)/.exec(head)?.[1];
+    const branch = await branchAt(fs, gitdir);
     if (branch !== undefined) heads.push({ gitdir, dir: at, branch });
   };
   for (const name of (await io.readdir(linked).catch(absentOnProbe)) || []) {
@@ -96,15 +98,16 @@ async function create(
     }
     throw new Error(`not a valid object name: '${start}'`);
   });
+  // A lost parent: the last one of `x~2` is named, not read.
+  if (!(await git.readCommit({ fs, dir, oid }).catch(orAbsent))) {
+    throw new Error(`not a valid branch point: '${start}'`);
+  }
   const upstream = await upstreamFor(repo, name, start);
   assertFree(name, branches, force);
+  const track = upstream && (await follow(repo, name, upstream));
   await clearRefDirectory(repo, name);
   await git.writeRef({ fs, dir, ref: `${HEADS}${name}`, value: oid, force: true });
-  if (upstream) {
-    await follow(repo, name, upstream).catch(
-      after(`branch '${name}' is made, but its upstream is not set`),
-    );
-  }
+  await track?.().catch(after(`branch '${name}' is made, but its upstream is not set`));
   return upstream ? { upstream: upstreamLabel(upstream) } : {};
 }
 
@@ -127,44 +130,36 @@ async function rename(
   const blocked = blockedBy(to, others);
   if (blocked) throw new Error('branch rename failed', { cause: new BranchRefusal(blocked) });
 
+  // `a` and `a/b` cannot both be there: the old one would go before the new one is written.
+  if (oid && (to.startsWith(`${from}/`) || from.startsWith(`${to}/`))) {
+    const tmp = `${from}-tmp`.replaceAll('/', '-');
+    const way = `git branch -m ${from} ${tmp}, then git branch -m ${tmp} ${to}`;
+    throw new NotImplementedError('git.branch.nested-rename', way);
+  }
+
   // All that is read is read by here. The new name is written before the old one goes, so where a
   // write fails the commit has one of them, or both; nothing is put back.
   const heads = (await headsOf(repo)).filter(({ branch }) => branch === from);
   const drop = await refDeleter(repo, refs);
   const carry = await carried(repo, { text: await configText(repo) }, `${HEADS}${from}`, to);
-  const write = async (name: string) => {
-    if (oid === undefined) return;
-    await clearRefDirectory(repo, name);
-    await git.writeRef({ fs, dir, ref: `${HEADS}${name}`, value: oid, force: true });
-  };
-  // But `a` and `a/b` cannot both be there.
-  const nested = areNested(from, to);
-  if (nested) await drop(`${HEADS}${from}`);
-  await write(to).catch(async (error: unknown) => {
-    if (nested) await write(from).catch(after(`branch '${from}' is gone, it was at ${oid}`));
-    throw error;
-  });
+  if (oid) {
+    await clearRefDirectory(repo, to);
+    await git.writeRef({ fs, dir, ref: `${HEADS}${to}`, value: oid, force: true });
+  }
   const was = replaced && replaced !== oid ? ` ('${to}' was at ${replaced})` : '';
-  const written = `'${to}' is written${was}`;
+  const written = `'${to}' is written${was}, but '${from}' is still there`;
   for (const { gitdir } of heads) {
     const value = `${HEADS}${to}`;
     await git
       .writeRef({ fs, gitdir, ref: 'HEAD', value, symbolic: true, force: true })
-      .catch((error: unknown) => {
-        if (oid === undefined) throw error;
-        const old = nested ? `'${from}' is gone` : `'${from}' is still there`;
-        after(`${written}, ${old}, but HEAD is not updated`)(error);
-      });
+      .catch(after(oid ? `${written} and HEAD is not updated` : 'HEAD is not updated'));
   }
-  if (!nested)
-    await drop(`${HEADS}${from}`).catch(after(`${written}, but '${from}' is still there`));
+  if (oid) await drop(`${HEADS}${from}`).catch(after(written));
   for (const { what, write } of carry) {
     await write().catch(after(`branch is renamed${was}, but update of ${what} failed`));
   }
   return {};
 }
-
-const areNested = (a: string, b: string) => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
 /** A failure past the first write says what is done by then. */
 const after = (done: string) => (error: unknown) => {
@@ -229,6 +224,15 @@ async function remove(
   for (const deletion of deletions) {
     if (deletion.refusal) continue;
     going.push({ deletion, carry: await carried(repo, config, refOf(deletion.name)) });
+  }
+  // Another git is at work on one of them: none goes, as in git.
+  for (const path of ['packed-refs', ...going.map(({ deletion }) => refOf(deletion.name))]) {
+    const lock = joinPath(await gitdirOf(fs, dir), `${path}.lock`);
+    if (going.length === 0 || !(await fs.promises.lstat(lock).catch(absentOnProbe))) continue;
+    for (const { deletion } of going.splice(0)) {
+      const message = `could not delete '${deletion.name}': '${lock}' is there`;
+      deletion.refusal = { message, unmerged: false };
+    }
   }
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
   for (const { deletion, carry } of going) {
@@ -327,8 +331,8 @@ function assertRead(config: string, included = false): void {
     const line = raw.trim();
     if (line.startsWith('[')) ours = /^\[(branch|remote)\b/i.test(line);
     const usual = line.startsWith('[')
-      ? /^\[\w+(?: "[^"\\]*")?\]$/.test(line)
-      : /^([#;].*|[a-z][a-z\d-]*( *=(?! *\t).*)?)?$/i.test(line) && !line.endsWith('\\');
+      ? /^\[(branch|remote)( "[^"\\]*")?\]$/.test(line)
+      : /^([#;].*|[a-z][a-z\d-]*( *=[^\t]*)?)?$/i.test(line) && !line.endsWith('\\');
     if ((ours && !usual) || (included && /^\[include/i.test(line))) {
       throw new NotImplementedError('git.config', `line ${i + 1} of .git/config`);
     }
@@ -363,21 +367,12 @@ async function carried({ fs, dir }: Repo, config: { text: string }, ref: string,
   const entries = log?.isFile() ? await io.readFile(path) : undefined;
   const moveLog = async () => {
     if (entries === undefined) return;
-    const nested = to !== undefined && areNested(name, to);
-    if (nested) await io.unlink(path);
     if (to !== undefined) {
       const next = joinPath(gitdir, 'logs', HEADS, to);
-      const write = async (at: string) => {
-        await clearDirectory(fs, at);
-        await new FileSystem(fs).write(at, entries);
-      };
-      // It may name commits nothing else does.
-      await write(next).catch(async (error: unknown) => {
-        if (nested) await write(path);
-        throw error;
-      });
+      await clearDirectory(fs, next);
+      await new FileSystem(fs).write(next, entries);
     }
-    if (!nested) await io.unlink(path);
+    await io.unlink(path);
   };
   const moveSection = async () => {
     const text = withSection(config.text, name, to);

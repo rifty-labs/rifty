@@ -33,7 +33,14 @@ beforeAll(() => {
   }
 });
 
-const OPS = ['readFileBytesSync', 'writeFileSync', 'rmSync', 'mkdirSync'] as const;
+const OPS = [
+  'readFileBytesSync',
+  'readdirSync',
+  'lstatSync',
+  'writeFileSync',
+  'rmSync',
+  'mkdirSync',
+] as const;
 const text = (path: string) => new TextDecoder().decode(syncMirror().readFileBytesSync(path));
 
 /** Every ref by its full name, a loose one before a packed one. */
@@ -73,11 +80,11 @@ async function failing(line: string, op: (typeof OPS)[number], n: number, every:
   }) as never);
   const run = await new Shell({ cwd: '/r', env: ENV }).run(`git ${line}`);
   vi.restoreAllMocks();
-  const logs = ['side', 'x', 'side/x', 'p/q', 'p', 'moved', 'main'].flatMap((name) => {
+  const logs = ['side', 'x', 'x/y', 'p/q', 'moved', 'main'].flatMap((name) => {
     const path = `/r/.git/logs/refs/heads/${name}`;
     return fs.existsSync(path) && fs.lstatSync(path).isFile ? [text(path)] : [];
   });
-  return { hit: calls >= n, every, before, config, run, after: refs(), logs };
+  return { hit: calls >= n, before, config, run, after: refs(), logs, head: text('/r/.git/HEAD') };
 }
 type Outcome = Awaited<ReturnType<typeof failing>>;
 
@@ -88,8 +95,7 @@ const FORMS: Record<string, { from?: string; gone?: string[] }> = {
   'branch -f side main': { gone: ['heads/side'] },
   'branch -f side origin/far': { gone: ['heads/side'] },
   'branch -m side x': { from: 'side' },
-  'branch -m side side/x': { from: 'side' },
-  'branch -m p/q p': { from: 'p/q' },
+  'branch -m p/q x/y': { from: 'p/q' },
   'branch -m moved x': { from: 'moved' },
   'branch -m x': { from: 'main' },
   'branch -M main side': { from: 'main', gone: ['heads/side'] },
@@ -103,11 +109,10 @@ const FORMS: Record<string, { from?: string; gone?: string[] }> = {
 function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Outcome): string[] {
   const { before, after, config, run } = at;
   const wrong: string[] = [];
-  const said = run.stdout + run.stderr;
   for (const [ref, oid] of before) {
     if (after.get(ref) === oid) continue;
     if (ref === `refs/heads/${from}`) {
-      if (![...after.values()].includes(oid) && !said.includes(oid)) wrong.push(`${ref} is lost`);
+      if (![...after.values()].includes(oid)) wrong.push(`${ref} is lost`);
     } else if (!gone.includes(ref.slice('refs/'.length))) wrong.push(`${ref} has moved`);
     else if (after.has(ref) && !/ -[fM] /.test(line)) wrong.push(`${ref} is at another commit`);
     else if (/ -[dD]r? /.test(line)) {
@@ -117,9 +122,18 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
   }
   // The log may name commits no ref does.
   const log = from && readFileSync(join(base, '.git/logs/refs/heads', from), 'utf8');
-  if (log && !at.every && !at.logs.includes(log)) wrong.push('the reflog is lost');
+  if (log && !at.logs.includes(log)) wrong.push('the reflog is lost');
+  const kept = from !== undefined && after.has(`refs/heads/${from}`);
+  if (run.stderr.includes('is still there') && !kept) wrong.push('the old name is gone');
+  if (/branch is renamed/.test(run.stderr) && kept) wrong.push('the old name is there');
   if (run.exitCode !== 0) {
     if (run.stderr === '') wrong.push('failed in silence');
+    const done = [...after].some(([ref, oid]) => before.get(ref) !== oid);
+    if (done && !/ is (made|written|renamed)/.test(run.stderr))
+      wrong.push('what is done is unsaid');
+    if (/upstream is not set/.test(run.stderr) && text('/r/.git/config') !== config) {
+      wrong.push('the upstream is set');
+    }
     return wrong;
   }
   // Told of no failure: all is done. As in git a deleted branch may leave its section, with a word.
@@ -128,6 +142,9 @@ function judge(line: string, { from, gone = [] }: (typeof FORMS)[string], at: Ou
     return oid !== undefined && oid === before.get(`refs/${ref}`);
   });
   if (left.length > 0) wrong.push(`${left} still there`);
+  if (from === 'main' && at.head !== `ref: refs/heads/${line.split(' ').at(-1)}\n`) {
+    wrong.push('HEAD does not follow');
+  }
   if (/ -[dDmM]/.test(line) && text('/r/.git/config') === config && !line.includes('origin')) {
     const section = config.includes(`"${from ?? gone[0]?.slice('heads/'.length)}"`);
     if (section && !run.stderr.includes('warning: update of config-file failed')) {

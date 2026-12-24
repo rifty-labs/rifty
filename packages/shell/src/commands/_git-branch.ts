@@ -13,6 +13,8 @@ const FLAGS: Record<string, string> = {
   list: 'l',
   move: 'm',
   quiet: 'q',
+  // As git's own hint has it.
+  remote: 'r',
   remotes: 'r',
   verbose: 'v',
   'show-current': 's',
@@ -186,7 +188,7 @@ function patternOf(pattern: string): RegExp {
     },
   );
   try {
-    if (!/\[[^\]]*\[:/.test(pattern)) return new RegExp(`^${source}$`, 'u');
+    if (!/\[[^\]]*(\[:|\\)/.test(pattern)) return new RegExp(`^${source}$`, 'u');
   } catch {}
   throw new NotImplementedError('git.branch.pattern', pattern);
 }

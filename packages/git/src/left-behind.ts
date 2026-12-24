@@ -48,11 +48,14 @@ export async function shallowOf({ fs, dir }: { fs: GitFs; dir: string }): Promis
  * read the whole history.
  */
 export async function commitsOnlyIn(
-  repo: { fs: GitFs; dir: string; cache: object },
+  repo: { fs: GitFs; dir: string; cache: { commits?: Map<string, CommitObject> } },
   from: string,
   others: readonly string[],
 ): Promise<{ oid: string; subject: string }[]> {
   const shallow = await shallowOf(repo);
+  // Parsed once for all branches a list compares.
+  repo.cache.commits ??= new Map();
+  const { commits } = repo.cache;
   const seen = new Map<string, Seen>();
   const queue: Seen[] = [];
   const parentsOf = ({ oid, commit }: Seen) => (shallow.includes(oid) ? [] : commit.parent);
@@ -71,7 +74,8 @@ export async function commitsOnlyIn(
   const visit = async (oid: string, held: boolean): Promise<void> => {
     let at = seen.get(oid);
     if (!at) {
-      const { commit } = await git.readCommit({ ...repo, oid });
+      const commit = commits.get(oid) ?? (await git.readCommit({ ...repo, oid })).commit;
+      commits.set(oid, commit);
       at = { oid, commit, held: false };
       seen.set(oid, at);
       const date = dateOf(at);

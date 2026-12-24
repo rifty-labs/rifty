@@ -5,6 +5,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
+import { GitConfigManager } from 'isomorphic-git/managers';
+import { FileSystem } from 'isomorphic-git/models';
 import {
   BranchExistsError,
   BranchNameError,
@@ -83,6 +85,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   const [head] = to === undefined ? [] : await git.log({ fs, dir, ref: to, depth: 1 });
   const upstream =
     create && startPoint !== undefined ? await upstreamFor(repo, ref, startPoint) : null;
+  const track = upstream && (await follow(repo, ref, upstream));
 
   // Before the first write: a history it cannot read refuses the switch.
   let left: SwitchResult['left'];
@@ -115,7 +118,7 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   } else if (ref !== 'HEAD' || detach) {
     await git.writeRef({ fs, dir, ref: 'HEAD', value: to as string, force: true });
   }
-  if (upstream) await follow(repo, ref, upstream);
+  await track?.();
   if (!inPlace && !force && to !== undefined) kept = await localChanges(repo);
 
   const after = await current();
@@ -289,14 +292,18 @@ export async function upstreamFor(repo: Repo, name: string, start: string) {
 export const upstreamLabel = ({ remote, branch }: { remote: string; branch: string }): string =>
   remote === '.' ? branch : `${remote}/${branch}`;
 
+/** Reads the config; the result writes both keys at once. */
 export async function follow(
   { fs, dir }: Repo,
   name: string,
   { remote, branch }: { remote: string; branch: string },
-): Promise<void> {
+): Promise<() => Promise<void>> {
+  const at = { fs: new FileSystem(fs), gitdir: await gitdirOf(fs, dir) };
+  const config = await GitConfigManager.get(at);
   // A new key goes to the top of its section: git has `remote` there.
-  await git.setConfig({ fs, dir, path: `branch.${name}.merge`, value: `refs/heads/${branch}` });
-  await git.setConfig({ fs, dir, path: `branch.${name}.remote`, value: remote });
+  await config.set(`branch.${name}.merge`, `refs/heads/${branch}`);
+  await config.set(`branch.${name}.remote`, remote);
+  return () => GitConfigManager.save({ ...at, config });
 }
 
 /** `git diff-index --name-status HEAD`. */

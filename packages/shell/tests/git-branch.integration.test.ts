@@ -58,8 +58,16 @@ const plain = <T extends Side>(side: T): T => ({
     .replace(/worktree at '.*'/, "worktree at '<dir>'")
     .replace(/cannot lock ref '.*?': /, ''),
 });
+/** Before the first commit git 2.56 no longer warns that a branch is not merged to HEAD; 2.53 does. */
+const withoutHeadWarning = <T extends Side>(side: T): T => ({
+  ...side,
+  err: side.err.replace(/^warning: deleting branch .*\n.*not yet merged to HEAD\n/gm, ''),
+});
 async function same(line: string, setup: (r: Repo) => void = () => {}) {
-  const { git, rifty } = await both(setup, line);
+  const pair = await both(setup, line);
+  const born = setup !== unborn;
+  const git = born ? pair.git : withoutHeadWarning(pair.git);
+  const rifty = born ? pair.rifty : withoutHeadWarning(pair.rifty);
   expect(byKey(plain(rifty))).toEqual(byKey(plain(git)));
   return { git, rifty };
 }
@@ -158,6 +166,7 @@ const LINES = [
   'branch -qD side',
   'branch -q -d old',
   'branch -d -r origin/side',
+  'branch -d --remote origin/side',
   'branch -dr origin/HEAD',
   'branch -dr origin/nope',
   'branch -r -d origin/main origin/far',
@@ -168,8 +177,6 @@ const LINES = [
   'branch -m side',
   'branch -m side side',
   'branch -m main',
-  'branch -m side side/deeper',
-  'branch -m nest/a nest',
   'branch -m side nest',
   'branch -m side nest/a/b',
   'branch -m old side',
@@ -254,6 +261,17 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     (r) => r.git('branch', '-M', 'main', 'side'),
   ],
   'an empty directory where the branch goes': ['branch x', (r) => r.mkdir('.git/refs/heads/x/y')],
+  'a packed branch whose name is another and a blank git takes': [
+    'branch -D gone',
+    (r) => r.git('branch', 'gone').git('branch', 'gone\u00a0', 'side').git('pack-refs', '--all'),
+  ],
+  'a start whose commit is lost': [
+    'branch -f side main~1',
+    (r) => {
+      const oid = native(r.dir, ['rev-parse', 'main~1']).out.trim();
+      r.rm(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`);
+    },
+  ],
   'names git sorts by bytes': [
     'branch',
     (r) =>
@@ -288,6 +306,7 @@ it.each([
   ['a key after the header', SIDE.replace(']\n\t', '] ')],
   ['the old form of a section', SIDE.replace(' "side"', '.side')],
   ['a line that goes on', SIDE.replace('heads/', 'heads/\\\n')],
+  ['a tab before a comment', SIDE.replace('origin', 'origin\t# mine')],
   ['a quote in a name', SIDE.replace('side', 'a\\"b')],
   ['a name in another file', '[include]\n\tpath = more\n'],
 ])('a config with %s: read as git does, or refused before a write', async (_, text) => {
@@ -305,6 +324,15 @@ it.each([
     } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
   }
 });
+it('a config with [Remote …]: read as git does, or refused before a write', async () => {
+  const setup = (r: Repo) => {
+    const path = join(r.dir, '.git/config');
+    r.write('.git/config', readFileSync(path, 'utf8').replace('[remote ', '[Remote '));
+    r.git('branch', '-f', 'side', 'main').git('config', 'branch.side.merge', 'refs/heads/side');
+  };
+  const { git, rifty } = await both(setup, 'branch -d side');
+  expect([git.code, rifty.code, rifty.refs]).toEqual([1, 128, git.refs]);
+});
 it('digits, dots and comments in a config are read', async () => {
   const text = `[branch "v1.2"] \n\tremote = "origin" ; one\n\tgh-merge-base = main\n\n\tmerge=refs/heads/far # two\n`;
   const setup = (r: Repo) => {
@@ -316,11 +344,11 @@ it('digits, dots and comments in a config are read', async () => {
 });
 
 it('the HEAD of another worktree follows a rename', async () => {
-  const { native: host, rifty } = await played(elsewhere, ['branch -m side side/deep']);
+  const { native: host, rifty } = await played(elsewhere, ['branch -m side x/deep']);
   for (const at of [host, rifty]) {
     const [linked] = readdirSync(join(at, '.git/worktrees')) as [string];
     const head = readFileSync(join(at, '.git/worktrees', linked, 'HEAD'), 'utf8');
-    expect(head).toBe('ref: refs/heads/side/deep\n');
+    expect(head).toBe('ref: refs/heads/x/deep\n');
   }
 });
 
@@ -346,7 +374,8 @@ it('a pack is read as often for forty branches as for one', async () => {
     const dir = join(root, `packed-${branches}-${line.length}`);
     cpSync(base, dir, { recursive: true });
     const r = new Repo(dir);
-    for (let i = 0; i < branches; i++) r.git('branch', `b${i}`, 'origin/far');
+    const { out: at } = native(dir, ['rev-parse', 'origin/far']);
+    for (let i = 0; i < branches; i++) r.write(`.git/refs/heads/b${i}`, at);
     r.git('gc', '-q').git('checkout', '-q', '--detach', 'main~1');
     installMemoryFs();
     load(dir, '/r');
@@ -362,6 +391,21 @@ it('a pack is read as often for forty branches as for one', async () => {
   }
 });
 
+it.each([
+  ['nest/a', 'nest'],
+  ['side', 'side/deep'],
+])('%s to %s: the way round it that the refusal names', async (from, to) => {
+  const { rifty } = await both(() => {}, `branch -m ${from} ${to}`);
+  const way = /\((git branch .*), then (git branch .*)\)\n$/.exec(rifty.err)?.slice(1) ?? [];
+  expect(way).toHaveLength(2);
+  const { rifty: back } = await played(
+    () => {},
+    way.map((line) => line.slice('git '.length)),
+  );
+  const { git } = await both(() => {}, `branch -m ${from} ${to}`);
+  expect(byKey(state(back))).toEqual(byKey({ ...state(back), refs: git.refs, config: git.config }));
+});
+
 it('the advice under a refused delete and a refused name', async () => {
   const kept = await both(() => {}, 'branch -d loose');
   expect(kept.rifty.err).toBe(`error: the branch 'loose' is not fully merged
@@ -374,7 +418,7 @@ it('the reflog git wrote goes with the branch', async () => {
   const log = '.git/logs/refs/heads';
   const setup = (r: Repo) => r.write(`${log}/side`, 'a line\n').write(`${log}/old`, 'a line\n');
   for (const [line, there] of [
-    ['branch -m side side/deep', 'side/deep'],
+    ['branch -m side x/deep', 'x/deep'],
     ['branch -D side', undefined],
   ] as const) {
     const { native: host, rifty } = await played(setup, [line]);
@@ -384,6 +428,21 @@ it('the reflog git wrote goes with the branch', async () => {
     }
   }
 });
+
+it.each(['refs/heads/old', 'packed-refs'])(
+  'where git holds %s.lock none of the branches goes',
+  async (path) => {
+    for (const line of ['branch -D side old', 'branch -d nest/a old']) {
+      const { git, rifty } = await both((r) => r.write(`.git/${path}.lock`, ''), line);
+      const { err, ...rest } = git;
+      expect([err.split(':')[0], rest.code, rest.out]).toEqual(['error', 1, '']);
+      expect(byKey(rifty)).toEqual({
+        ...byKey(rest as typeof git),
+        err: expect.stringContaining(`${path}.lock`),
+      });
+    }
+  },
+);
 
 it('the reflog of a remote branch goes with it, not that of a local one of its name', async () => {
   const setup = (r: Repo) => {
@@ -404,6 +463,8 @@ it.each([
   'branch --set-upstream-to=origin/far',
   'branch --unset-upstream',
   'branch --track new origin/far',
+  'branch -m side side/deeper',
+  'branch -M nest/a nest',
   'branch -t new origin/far',
   'branch --no-track new origin/far',
   'branch -c side copy',
@@ -418,6 +479,7 @@ it.each([
   'branch a b c',
   'branch -d old old',
   "branch --list '[z-a]'",
+  "branch --list '[a\\-z]*'",
   "branch --list 'x[[:alpha:]]'",
 ])('%s is refused by name and changes nothing', async (line) => {
   const { rifty } = await both(() => {}, line);
@@ -445,6 +507,8 @@ async function played(setup: (r: Repo) => void, lines: readonly string[]) {
     save('/r', back);
     // Two upstreams, left by `-M`: git adds to them (backlog git-branch-other-forms).
     if (git.err.includes('has multiple values')) break;
+    // `a` to `a/b` (backlog git-branch-other-forms).
+    if (res.stderr.includes('git.branch.nested-rename')) break;
     // Where a branch is in the way of a new one, `switch -c` in git has moved the files by then.
     if (line.startsWith('switch') && git.code !== 0) {
       expect([line, res.exitCode]).toEqual([line, git.code]);

@@ -15,13 +15,20 @@ Each is refused by name, exit 128, nothing changes: `-u`/`--set-upstream-to`, `-
 `--format`, `--sort` by anything but `refname` (and `--sort refname` as two words), `-i`, `--color`, `--column`, `--edit-description`,
 one name twice after `-d`.
 
+`branch -m a a/b` and back is refused by name too (`git.branch.nested-rename`), with the two commands
+that do it through a third name. To do: as git. The old ref must go before the new one can be written,
+so a storage that fails between the two leaves the commit without a name: putting the old ref back
+needs reads and writes of the same failing storage, and `git.ts` raises a failed read over the error
+that would give the hash. git keeps the refs under lock files and moves the reflog through
+`logs/refs/.tmp-renamed-log`.
+
 Smaller differences, same table:
 
 | Case | git 2.53.0 | rifty |
 |---|---|---|
 | a name that two refs answer to, where git goes on | `warning: refname '<x>' is ambiguous.` | no warning |
 | `-d -m`, `-d -l` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
-| `--list '[[:alpha:]]*'`, `--list '[z-a]'` | matches by class; matches nothing | `Not implemented: git.branch.pattern` |
+| `--list '[[:alpha:]]*'`, `'[a\-c]'`, `'[z-a]'` | matches by class, by the letters; matches nothing | `Not implemented: git.branch.pattern` |
 | `--list '?'` beside a branch `é` | goes by bytes: no match | a match |
 | `-v` with names in wide characters (`新`) | columns by display width | by characters |
 | a branch another worktree is on | listed with `+`, `-vv` gives the path | listed as any other |
@@ -33,8 +40,11 @@ Smaller differences, same table:
 | `branch -m a..b new` | `invalid branch name: 'a..b'` | `no branch named 'a..b'` |
 | `branch a b c` | usage, exit 129 | `Not implemented: git.branch.args`, exit 128 |
 | `-dr origin/HEAD`, the branch it names is gone | deleted | `remote-tracking branch 'origin/HEAD' not found` |
-| `-D a b`, the ref `b` cannot be deleted | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
-| a `.lock` of a ref left by another git | `cannot lock ref` | not looked at |
+| `-D a b`, the storage fails at `b` | neither goes, exit 1 | `a` goes and is said to, an error on `b`, exit 1 |
+| a `.lock` of a ref left by another git | `cannot lock ref` | looked at by `-d` only, in other words |
+| `-d`, `-vv` where a commit is dated much later than its children | goes by the graph | may say `not fully merged`, `ahead 1`: the walk stops by date |
+| `-D`, `-m`, `-f` of a branch git is rebasing or bisecting | refused | done |
+| `-m` of a branch that is a symbolic ref | refused | it becomes an ordinary branch |
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |
 
@@ -47,7 +57,6 @@ Smaller differences, same table:
 | a fetch line with `@` as its source (`+@:refs/remotes/origin/x`) | valid | the guess refuses by name |
 | `a.lock./b` in a fetch line | valid | the guess refuses by name |
 | a branch or remote branch with `"` in its name, with an upstream | written escaped | `Not implemented: git.config.quote` |
-
 | `git branch` with a line on a branch or a remote in an unusual form: a tab beside `=`, a comment or a key after `[…]`, `\` at the end, `\"` in a name, `[branch.x]` | read | `Not implemented: git.config`, nothing changes |
 | `git branch -d`, `-v` with `[include]` in `.git/config` | read | the same |
 
