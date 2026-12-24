@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: Builtins a line still refuses (`exec`, `type`, `trap`, `wait` …) run as the shell's
+title: Builtins a line still refuses (`type`, `trap`, `wait` …) run as the shell's
 created: 2026-12-09
-why: "`exec`, `type`, `trap … EXIT`, `wait` and `read -n 1` refuse the whole line by name where bash and dash run it"
+why: "`type`, `trap … EXIT`, `wait` and `read -n 1` refuse the whole line by name where bash and dash run it"
 sources: [docs/public/compat/shell.md, docs/backlog/shell/shell-script-support-surface.md]
 code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.ts, packages/shell/src/command-names.ts]
 ---

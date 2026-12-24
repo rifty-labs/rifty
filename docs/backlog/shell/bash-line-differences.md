@@ -80,7 +80,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **An fd above 2 stays in the shell**: `sh -c 'echo x >&3' 3>f` → `3: Bad file descriptor`; a
   program does not get it either. `sh-line-exit.test.ts` «declared differences».
 - **A reader takes its whole input**: `{ head -n 1; cat; } < f` leaves nothing for `cat` (GNU `head`
-  seeks back). Kill: commands read incrementally (`shell/buffered-stdin-ignores-read-length`).
+  seeks back). Kill: commands read as they need, as a `node` in their place does.
 - **`echo -e 'a\cb'`** prints `a\cb`; bash stops at `\c`: `a`, no newline.
 - **`printf '\xff'`** writes the character's UTF-8 (`c3 bf`), not the byte; **`printf -v X new`**
   prints `-v` and sets nothing.

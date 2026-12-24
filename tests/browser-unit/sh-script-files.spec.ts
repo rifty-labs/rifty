@@ -170,6 +170,7 @@ const EXECUTABLE = [
   'node_modules/tool/d',
   'node_modules/tool/w',
   'exec-direct.sh',
+  'short.sh',
   'exec-bare.sh',
   'reach.sh',
   'option.sh',
@@ -200,6 +201,9 @@ const files = (root: string): Record<string, string> => ({
   'node_modules/.bin/w': launcher(root, 'w', 'w'),
   // A launcher whose sh target is gone: sh's own diagnostic after the exec.
   'node_modules/.bin/gone': launcher(root, 'a', 'gone'),
+  'short.sh': '#!/bin/sh\nnode short.cjs\nsh -c "node short.cjs"\ncat\n',
+  'short.cjs': "const b = Buffer.alloc(1); console.log(require('fs').readSync(0, b), String(b));\n",
+  digits: '1234\n',
   'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
@@ -333,9 +337,10 @@ const LINES = [
   '.husky/_/pre-commit',
   'FAIL=1 .husky/_/pre-commit; echo $?',
   'HUSKY=0 .husky/_/pre-commit; echo $?',
-  // `exec` of node with options, of node alone (its program on stdin), of a sh line; a `#!` line's option.
-  './node_modules/.bin/w x',
-  './exec-direct.sh',
+  // Each program takes what it reads, the next goes on from there.
+  'printf abcd | ./short.sh',
+  './short.sh <digits',
+  // `exec` of node alone (its program on stdin), of a sh line; a `#!` line's option.
   './exec-bare.sh <script',
   './canonical.sh',
   './reach.sh',
@@ -344,6 +349,13 @@ const LINES = [
   'node_modules/npm/bin/node-gyp-bin/node-gyp rebuild "a b"',
   'npm_config_node_gyp=./node_modules/.bin/a node_modules/npm/bin/node-gyp-bin/node-gyp x',
 ];
+
+// `exec` of a node file whose `#!` line has an option rifty's node refuses: the sh file runs up to
+// it, then the refusal under its name. Node runs them (`w`, status 0).
+const NODE_OPTION: Readonly<Record<string, string>> = {
+  './node_modules/.bin/w x': '',
+  './exec-direct.sh': 'early\n',
+};
 
 // npm 11.21.3's progress spinner (`lib/utils/display.js` Progress.dots, after 200 ms): each frame
 // written, then erased by `cursorTo(0)` + `clearLine(1)`.
@@ -478,6 +490,14 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       expect
         .soft(observed(line, run, '/home/project'), `${line}\n${JSON.stringify(run)}`)
         .toEqual(expected[index]);
+    }
+    for (const [line, before] of Object.entries(NODE_OPTION)) {
+      const run = await terminalRun(page, line);
+      expect.soft(run, line).toEqual({
+        stdout: before,
+        stderr: expect.stringContaining('child_process.spawn.node-option'),
+        status: 1,
+      });
     }
     // The terminal's input after the exec: the script never read it, node does.
     const run = await terminalRun(page, 'tool i', 'typed\n');

@@ -1,51 +1,37 @@
 ---
 area: shell
 status: draft
-title: "sh executor: known differences from dash"
+title: "sh files and sh -c lines: known differences from dash"
 created: 2026-12-18
-why: "the sh-file executor (ADR-0618) runs pnpm/cmd-shim launcher forms as dash and refuses what is outside its tables; these readings inside the tables still differ from dash, declared rather than silent"
+why: "a sh file and a `sh -c` line run as dash's (ADR-0618); these readings still differ, declared rather than silent"
 sources: [packages/shell/tests/script-execution.test.ts, packages/shell/tests/sh-line-exit.test.ts, tests/integration/shell-argv-as-written.test.ts, packages/shell/tests/script-file.test.ts, packages/shell/tests/path-and-exec-file.test.ts, docs/public/compat/shell.md]
-code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, packages/shell/src/script-commands.ts, packages/shell/src/child-commands.ts, packages/shell/src/command-resolver.ts]
+code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell/src/child-commands.ts, packages/shell/src/command-resolver.ts]
 ---
-
-## Ceiling
-
-| Class | Authority | Loud drift anchor | Kill condition |
-|---|---|---|---|
-| `platform-gap` (sh files run as dash only for pnpm 11.5.2 / cmd-shim 7 launcher forms and the executor's tables) | ADR-0618; compat `shell.md` «Shell file execution» ⚠️ | pinned rows, the live reading (dash 0.5.12, Node 24.16.0) next to rifty's: `script-execution.test.ts` «declared differences from dash», `script-file.test.ts` «declared differences from Node», `tests/integration/shell-argv-as-written.test.ts` `DECLARED`, `path-and-exec-file.test.ts` «the typed line looks up physically» (its declared row) | the last shell PR: each row below fixed (its pinned row deleted), compat ✅ |
 
 ## Differences (probe = the pinned row of the same name)
 
-- **A file without its interpreter shadows a program on `PATH`**:
-  `PATH=shadow:$PATH; echo a | sed s/a/b/` with `shadow/sed` `#!/no/such/interpreter`.
-  dash searches on and prints `b`; rifty stops there → `shell.script.external-command`.
-- **dash's own variables**: `PS1` `$ `, `PS2` `> `, `PS4` `+ `, `OPTIND` `1`, `PPID`, `IFS`
-  ` \t\n` are unset in rifty.
-- **dash's `PATH` when the environment has none**: dash sets
-  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. rifty leaves `PATH` empty and
-  searches `/bin:/usr/bin` (`command -v sed`: `/bin/sed`, dash `/usr/bin/sed`).
-- **Environment names**: dash drops a name that is no variable name (`a-b`). rifty passes it
-  on at `exec`.
+- **A syntax error runs nothing**: dash runs the lines above it. Text and status 2 are dash's.
+  `sh-line-exit.test.ts`.
+- **dash's own variables**: `PS1` `$ `, `PS2` `> `, `PS4` `+ `, `OPTIND` `1`, `PPID` read as unset.
+- **Environment names**: dash drops a name that is no variable name (`a-b`). rifty passes it on.
 - **A file without the execute bit**: it starts, and `PATH` finds it. dash gives 126
   `Permission denied` or skips it. `[ -x ]` reads the bit.
-- **An empty substitution**: `false; x=$(); echo $?` prints 0 in dash, 1 in rifty (the
-  status before it).
-- **A line number inside backticks**: dash counts from the backtick body (`1:`); rifty counts
-  from the file (`4:`).
+- **Line numbers**: inside backticks dash counts from the backtick body (`1:`), rifty from the file
+  (`4:`); after a line continuation (`x=7 \⏎exit bad`) dash names the line the command starts on,
+  rifty the command word's.
 - **The machine's files**: only its programs and `/bin`, `/usr/bin` are in rifty's file
-  system. `[ -e /dev/null ]` and `[ -d /usr/sbin ]` are 1 (dash 0); `exec sh /bin/sh` cannot open
-  it (dash reads the binary: a syntax error, 2).
+  system. `[ -d /usr/sbin ]` is 1 (dash 0); `exec sh /bin/sh` cannot open it (dash reads the binary:
+  a syntax error, 2).
+- **An fd above 2 stays in the shell that opened it** (`sh -c 'echo x >&3' 3>&1`).
+- **Globs** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a character (dash a byte:
+  `caf?.js` misses `café.js`), `echo .*` omits `.` and `..`.
+- **`exec node <option>`**, `exec node` with a program on stdin: a child of the sh, which ends with
+  it, not the sh's own process.
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
-- **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
-  `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
-  rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review). Pinned
-  `script-execution.test.ts` «a line number after a line continuation».
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
-  an argument`, rifty `sh: 0: …` (main's too).
-- **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`
-  (`opens the file it was given`); dash prints `cannot open`, 2.
+  an argument`, rifty `sh: 0: …`.
 - **A file spelled as a directory, typed in the terminal** (`./node_modules/.bin/a/`): the terminal
   reports it as bash does, 126 `Not a directory`; dash 127 `not found` (row `C3/typed`).
 - **`node ../up.cjs` from a cwd through a link** (spawn, typed): runtime-js joins the entry with the
@@ -67,13 +53,3 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
   node prints its version (v24.16.0). A spawn: node takes it as its option, as Node, printing rifty's
   node version (v24.0.0, `process-identity.ts`); typed and in a `sh -c` line the file runs (main
   alike; pinned workbench-project-runtime.test.ts «typed node file named -v»).
-- **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
-  (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name
-  search; Decision 172). Kill: `ScriptEnd` carries the found lookup, as `ChildCommandIo.spawn` does.
-- **`echo` in a `sh -c` or npm line** is bash's: `echo "a\tb"` prints the backslash (dash a tab),
-  `echo -e x` prints `x` (dash `-e x`). Pinned `sh-line-exit.test.ts` «declared differences».
-- **A syntax error in a `sh -c` line** is status 1 with rifty's words (dash 2, its own). Same tests.
-- **`echo .*` in a `sh -c` line** omits `.` and `..`, as bash 5.3; dash lists them.
-- **Globs in a `sh -c` or npm line** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a
-  character (dash a byte: `caf?.js` misses `café.js`). Pinned `sh-line-exit.test.ts` «declared
-  differences».

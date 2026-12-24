@@ -167,6 +167,22 @@ describe.runIf(live)('as GNU', () => {
   ])('%s', async (line) => {
     expect(await ours(line)).toEqual(theirs(line));
   });
+
+  // GNU's line, this machine's names in the places of the host's.
+  it.each(['-a', '--all', '-sr', '-mn', '-v', '-p', '-i', '-ao', '--machine --nodename'])(
+    'uname %s',
+    async (options) => {
+      const named = (letter: string) => theirs(`uname ${letter}`)[1].trim();
+      const names = { '-n': 'rifty', '-r': '0.0.0', '-v': 'rifty 0.0.0', '-m': 'wasm32' };
+      let [, line] = theirs(`uname ${options}`);
+      // The version first: it can hold the others.
+      for (const letter of ['-v', '-r', '-n', '-m'] as const)
+        line = line.replaceAll(named(letter), `<${letter}>`);
+      for (const [letter, name] of Object.entries(names))
+        line = line.replaceAll(`<${letter}>`, name);
+      expect(await ours(`uname ${options}`)).toEqual([0, line, '']);
+    },
+  );
 });
 
 describe('what rifty lacks is refused by name', () => {
@@ -177,8 +193,7 @@ describe('what rifty lacks is refused by name', () => {
     ["sed 's/a/\\U&/' f", 'shell.sed.case-conversion'],
     ["sed 's/a/b/w o' f", 'shell.sed.s-w'],
     ['sed -i s/a/b/ f', 'shell.sed.-i'],
-    ['uname -a', 'shell.uname.-a'],
-    ['uname -m', 'shell.uname.-m'],
+    ['uname --version', 'shell.uname.--version'],
     ['readlink --help', 'shell.readlink.--help'],
   ])('%s', async (line, feature) => {
     const fs = new MemoryFsSync();

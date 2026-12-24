@@ -29,8 +29,7 @@ Exit codes match for ESRCH; stderr does not. Other forms (`-0`, `-TERM`,
 
 Which `kill` forms do real guests send through `exec` (nodemon, tree-kill,
 cross-env, concurrently)? And should a program failure in `binSh` mode print dash's
-`/bin/sh: 1: <cmd>: <msg>` line instead of the error's stack (shared with
-`docs/backlog/shell/sh-not-found-diagnostic.md`)? Settled at pickup with a parity
+`/bin/sh: 1: <cmd>: <msg>` line instead of the error's stack? Settled at pickup with a parity
 row on stderr.
 
 2026-12-23: the kernel delivers every catchable signal (ADR-0634, `ProcessManager.signal`); what is left is the

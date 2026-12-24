@@ -1,11 +1,19 @@
-/** `uname [-s] [-o]` as GNU's on Linux; what tells one machine from another is refused by name. */
+/** `uname` as GNU's; the names are this machine's, those `os.type()`, `os.hostname()` … give a program. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { ShellCommand } from '../types.ts';
 
-const LONG: Readonly<Record<string, string>> = {
-  ...{ '--kernel-name': 's', '--operating-system': 'o', '--all': 'a', '--machine': 'm' },
-  ...{ '--nodename': 'n', '--kernel-release': 'r', '--kernel-version': 'v' },
-};
+const MACHINE = 'wasm32';
+/** In the order they are written. */
+const NAMES: readonly (readonly [letter: string, long: string, name: string])[] = [
+  ['s', '--kernel-name', 'Linux'],
+  ['n', '--nodename', 'rifty'],
+  ['r', '--kernel-release', '0.0.0'],
+  ['v', '--kernel-version', 'rifty 0.0.0'],
+  ['m', '--machine', MACHINE],
+  ['p', '--processor', MACHINE],
+  ['i', '--hardware-platform', MACHINE],
+  ['o', '--operating-system', 'GNU/Linux'],
+];
 
 export const uname: ShellCommand = async (args, ctx) => {
   const wanted = new Set<string>();
@@ -16,19 +24,17 @@ export const uname: ShellCommand = async (args, ctx) => {
   for (const [i, arg] of args.entries()) {
     if (arg === '--' && i === args.length - 1) break;
     if (!arg.startsWith('-') || arg === '-') return usage(`extra operand '${arg}'`);
-    if (arg.startsWith('--') && !Object.hasOwn(LONG, arg))
+    const long = arg === '--all' ? 'a' : NAMES.find((row) => row[1] === arg)?.[0];
+    if (arg.startsWith('--') && long === undefined)
       throw new NotImplementedError(`shell.uname.${arg}`, `option ${arg}`);
-    for (const letter of LONG[arg] ?? arg.slice(1)) {
-      if ('amnrvpi'.includes(letter))
-        throw new NotImplementedError(`shell.uname.-${letter}`, "rifty's machine has no such name");
-      if (letter !== 's' && letter !== 'o') return usage(`invalid option -- '${letter}'`);
+    for (const letter of long ?? arg.slice(1)) {
+      if (letter !== 'a' && !NAMES.some((row) => row[0] === letter))
+        return usage(`invalid option -- '${letter}'`);
       wanted.add(letter);
     }
   }
-  const names = [
-    ...(wanted.has('s') || wanted.size === 0 ? ['Linux'] : []),
-    ...(wanted.has('o') ? ['GNU/Linux'] : []),
-  ];
-  ctx.stdout.write(`${names.join(' ')}\n`);
+  if (wanted.size === 0) wanted.add('s');
+  const names = NAMES.filter(([letter]) => wanted.has('a') || wanted.has(letter));
+  ctx.stdout.write(`${names.map((row) => row[2]).join(' ')}\n`);
   return 0;
 };

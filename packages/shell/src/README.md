@@ -10,7 +10,7 @@ The shell language and what a line of it runs (ADR-0618).
   options refused by name: `builtin-options.ts`; `set -x`: `xtrace.ts`. Every other command: one file in `commands/`.
 - **Finding a program**: `command-resolver.ts`, `exec-commands.ts`, `executable-file.ts`,
   `program-dirs.ts`, `child-commands.ts`.
-- **sh files**, narrower: `sh-file.ts`, `script-execution.ts`, `script-commands.ts`.
+- **sh files** (the same parser and runner): `sh-file.ts` (which files), `child-commands.ts` (their process).
 - **The session**: `shell.ts`, `terminal-line-discipline.ts`, `language-service.ts`.
 
 Not here: `node`, `npm` and other programs a host registers; the terminal's screen (terminal);
