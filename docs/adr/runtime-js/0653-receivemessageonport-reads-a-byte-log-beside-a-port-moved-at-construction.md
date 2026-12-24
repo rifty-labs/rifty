@@ -26,7 +26,8 @@ since ADR-0647; the answer sat in a port no one could read.
    that does not fit, or bytes cannot carry (a port, shared memory, a platform object), still arrives
    as a `'message'` event; the synchronous read throws by name. Never a wait, never `undefined`.
 5. `MessagePort` gets Node's `on`/`once`/`off` (the bridges' thread side uses them); the emitter
-   methods that also answer for `addEventListener` listeners throw by name.
+   methods that also answer for `addEventListener` listeners throw by name, and so does a
+   `'close'` listener: Chromium fires no such event.
 6. In the thread, `on('message')` on such a port holds it, as Node's: a thread that only listens
    there would end under a waiting creator. The kept end's `close()` sends one last message, a token
    only the two ends know, after everything it posted; the thread's end drops it and lets go.

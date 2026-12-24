@@ -114,10 +114,8 @@ port.postMessage('from eval'); port.postMessage('unread');
 Atomics.add(cell, 0, 1); Atomics.notify(cell, 0);\`, { eval: true, workerData: { port: port2, cell }, transferList: [port2] });
   Atomics.wait(cell, 0, 0);
   console.log('eval', receiveMessageOnPort(port1));
-  const closed = new Promise((done) => port1.once('close', () => done('closed')));
   const code = await worker.terminate();
   console.log('terminated', code, receiveMessageOnPort(port1), receiveMessageOnPort(port1));
-  console.log(await Promise.race([closed, new Promise((done) => setTimeout(done, 3000, 'still open'))]));
 })();
 `;
 
@@ -171,6 +169,7 @@ const rest = async ({ port, end }) => {
   for (let i = 0; i < 5; i++) attempt('14 MB no. ' + i, t.read);
   console.log('events', await rest(t));
   attempt('emit', () => new MessageChannel().port1.emit('x'));
+  attempt("on('close')", () => typeof new MessageChannel().port1.on('close', () => {}));
 })();
 `;
 

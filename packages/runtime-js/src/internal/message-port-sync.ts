@@ -156,6 +156,8 @@ export function installMessagePortSync(
     if (listener === undefined || listener === null) return port;
     if (typeof listener !== 'function' && typeof listener !== 'object')
       throw invalidArgType('"listener" argument', 'an instance of EventListener', listener);
+    if (type === 'close')
+      throw new NotImplementedError('MessagePort.close-event', 'the browser tells no port its end');
     const state = stateOf(port);
     let ofType = state.listeners.get(type);
     if (ofType === undefined) {
