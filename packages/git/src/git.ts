@@ -11,7 +11,6 @@ import { NotImplementedError } from '@riftydev/io';
 import git, {
   type FsClient,
   type HttpClient,
-  type MergeResult,
   type ServerRef,
   type TreeEntry,
   type WalkerEntry,
@@ -29,13 +28,18 @@ import {
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { pushTarget } from './git-push.ts';
 import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { shallowOf } from './left-behind.ts';
 import { lineDiff } from './line-diff.ts';
+import { cherryPick, mergeRef } from './merge.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { getSetting, removeRemote, setSetting } from './repo-config.ts';
+import { clearStashes, listStashes } from './stash-log.ts';
 import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { guessRemoteBranch, switchRef } from './switch-ref.ts';
+import { gitdirOf } from './switch-tree.ts';
 import type {
   BranchEntry,
   BranchInput,
@@ -109,6 +113,8 @@ export interface Git {
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
   resolveRevision(rev: string): Promise<string>;
+  /** As {@link resolveRevision}, a tag's own object left unpeeled. */
+  resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
@@ -140,8 +146,8 @@ export interface Git {
   fetch(args?: FetchArgs): Promise<void>;
   /** Fetch + merge into the current branch (`url` optional → remote config). */
   pull(args: PullArgs & { author: GitIdentity }): Promise<void>;
-  /** Push refs to a remote (`url`/`remote` optional → remote config). */
-  push(args?: PushArgs): Promise<void>;
+  /** Push to a remote (`url`/`remote` optional → config). Answers the refs written on the server. */
+  push(args?: PushArgs): Promise<string[]>;
 }
 
 export function makeGit(opts: MakeGitOptions): Git {
@@ -653,10 +659,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       });
     },
     getConfig(path) {
-      return git.getConfig({ fs, dir, path });
+      return getSetting(carrier.fs, dir, path);
     },
-    async setConfig(path, value) {
-      await git.setConfig({ fs, dir, path, value });
+    setConfig(path, value) {
+      return setSetting(carrier.fs, dir, path, value);
     },
     async unstage(filepath) {
       await git.resetIndex({ fs, dir, filepath });
@@ -683,6 +689,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.resolveRef({ fs, dir, ref });
     },
     resolveRevision,
+    resolveObjectRevision,
     async hashBlob(object) {
       const blob = typeof object === 'string' ? new TextEncoder().encode(object) : object;
       const { oid } = await git.hashBlob({ object: blob });
@@ -824,7 +831,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return git.addRemote({ fs, dir, remote, url });
     },
     deleteRemote(remote) {
-      return git.deleteRemote({ fs, dir, remote });
+      return removeRemote(carrier.fs, dir, remote);
     },
     async lsRemote(args) {
       assertSupportedTransport(args.url);
@@ -846,25 +853,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (opts.assertPortablePaths !== undefined) {
         await preflightTreeUnion(['HEAD', await resolveRevision(input.theirs)]);
       }
-      const res: MergeResult = await git.merge({
-        fs,
-        dir,
-        theirs: input.theirs,
-        author: input.author,
-        committer: input.committer ?? input.author,
-        ...(input.message ? { message: input.message } : {}),
-        ...(input.fastForwardOnly ? { fastForwardOnly: true } : {}),
-      });
-      if (res.oid !== undefined) {
-        await resetIndexTo(res.oid);
-        await resetWorkdirTo(res.oid, false);
-      }
-      return {
-        oid: res.oid,
-        alreadyMerged: res.alreadyMerged === true,
-        fastForward: res.fastForward === true,
-        mergeCommit: res.mergeCommit === true,
-      };
+      return mergeRef({ fs: carrier.fs, dir, moveHeadTo }, input);
     },
     async cherryPick(input) {
       if (opts.assertPortablePaths !== undefined) {
@@ -872,12 +861,7 @@ export function makeGit(opts: MakeGitOptions): Git {
         const commit = await readCommit(oid);
         await preflightTreeUnion(['HEAD', oid, ...commit.parents]);
       }
-      return git.cherryPick({
-        fs,
-        dir,
-        oid: input.oid,
-        ...(input.committer ? { committer: input.committer } : {}),
-      });
+      return cherryPick({ fs: carrier.fs, dir, moveHeadTo }, input);
     },
     async stash(op, message, refIdx) {
       if (op !== 'list' && op !== 'clear') {
@@ -892,23 +876,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           ensureParentDirs,
         );
       }
-      const result: unknown = await git.stash({ fs, dir, op });
-      if (op === 'list') {
-        const lines =
-          typeof result === 'string'
-            ? result.split('\n').filter((line) => line.length > 0)
-            : Array.isArray(result)
-              ? result.filter((line): line is string => typeof line === 'string')
-              : [];
-        return lines.map((line, fallbackIndex) => {
-          const match = /^stash@\{(\d+)\}:\s*(.*)$/.exec(line);
-          return {
-            index: match?.[1] === undefined ? fallbackIndex : Number(match[1]),
-            message: match?.[2] ?? line,
-          };
-        });
-      }
-      return typeof result === 'string' ? result : undefined;
+      const repo = { fs: carrier.fs, dir, gitdir: await gitdirOf(carrier.fs, dir) };
+      if (op === 'list') return listStashes(repo);
+      await clearStashes(repo);
     },
     async clone(args) {
       assertSupportedTransport(args.url);
@@ -932,6 +902,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           noCheckout: splitCheckout ? true : args.noCheckout,
           onAuth,
         });
+        // As in init: isomorphic-git writes `true`, git finds that names here differ by case.
+        if (!gitdirExisted)
+          await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
         if (splitCheckout) {
           const checkoutRef =
             (await curBranch()) ?? (await git.resolveRef({ fs, dir, ref: 'HEAD' }));
@@ -977,52 +950,25 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        if (opts.assertPortablePaths === undefined) {
-          await git.pull({
-            fs,
-            http,
-            dir,
-            url: args.url,
-            remote: args.remote,
-            corsProxy,
-            ref: args.ref,
-            remoteRef: args.remoteRef,
-            singleBranch: args.singleBranch,
-            prune: args.prune,
-            pruneTags: args.pruneTags,
-            author: args.author,
-            onAuth,
-          });
-        } else {
-          const ref = args.ref ?? (await curBranch());
-          if (ref === undefined)
-            throw new Error('git pull requires a current branch or explicit ref');
-          const fetched = await git.fetch({
-            fs,
-            http,
-            dir,
-            url: args.url,
-            remote: args.remote,
-            corsProxy,
-            ref,
-            remoteRef: args.remoteRef,
-            singleBranch: args.singleBranch,
-            prune: args.prune,
-            pruneTags: args.pruneTags,
-            onAuth,
-          });
-          if (fetched.fetchHead === null) throw new Error('git pull fetched no head');
-          await preflightTreeUnion([await resolveRevision(ref), fetched.fetchHead]);
-          await git.merge({
-            fs,
-            dir,
-            ours: ref,
-            theirs: fetched.fetchHead,
-            message: `Merge ${fetched.fetchHeadDescription}`,
-            author: args.author,
-          });
-          await git.checkout({ fs, dir, ref, remote: args.remote });
-        }
+        const { url, remote, singleBranch, prune, pruneTags, author, cwd } = args;
+        const ref = await curBranch();
+        if (ref === undefined) throw new Error('git pull requires a current branch');
+        // Only without both does the current branch say what to merge (`branch.<name>.merge`).
+        const remoteRef = args.remoteRef ?? args.ref ?? (url === undefined ? undefined : 'HEAD');
+        const from = { url, remote, ref, remoteRef, singleBranch, prune, pruneTags };
+        const { fetchHead, fetchHeadDescription } = await git.fetch({
+          fs,
+          http,
+          dir,
+          corsProxy,
+          onAuth,
+          ...from,
+        });
+        if (fetchHead === null) throw new Error('git pull fetched no head');
+        if (opts.assertPortablePaths !== undefined) await preflightTreeUnion(['HEAD', fetchHead]);
+        const message = `Merge ${fetchHeadDescription}`;
+        const repo = { fs: carrier.fs, dir, moveHeadTo };
+        await mergeRef(repo, { theirs: fetchHead, author, message, cwd }, 'pull');
       } catch (e) {
         mapGitNetworkError(e);
       }
@@ -1033,19 +979,18 @@ export function makeGit(opts: MakeGitOptions): Git {
         assertCorsReachable(args.url, corsProxy);
       }
       try {
-        await git.push({
+        const { refs } = await git.push({
           fs,
           http,
           dir,
           url: args.url,
           corsProxy,
-          remote: args.remote,
-          ref: args.ref,
-          remoteRef: args.remoteRef,
+          ...(await pushTarget({ fs: carrier.fs, dir }, args)),
           force: args.force,
           delete: args.delete,
           onAuth,
         });
+        return Object.keys(refs);
       } catch (e) {
         mapGitNetworkError(e);
       }

@@ -40,12 +40,11 @@ function npmProject(name: string, version: string) {
 }
 type NpmProject = ReturnType<typeof npmProject>;
 
-// Declared residuals: no `process.getBuiltinModule` (backlog:
-// runtime-js/process-module-loader-surface), so pdfjs warns and never loads
-// `@napi-rs/canvas`; it then finds the guest's browser `DOMMatrix`/`Path2D`
-// (Node: undefined; backlog: runtime-js/guest-browser-only-globals) and needs no polyfill.
-const NO_GET_BUILTIN_MODULE =
-  'Warning: Cannot access the `require` function: "TypeError: process.getBuiltinModule is not a function".\n';
+// Declared residual: `@napi-rs/canvas` is a native module (not a goal), so pdfjs warns that it did not
+// load; it then finds the guest's browser `DOMMatrix`/`Path2D` (Node: undefined; backlog:
+// runtime-js/guest-browser-only-globals) and needs no polyfill.
+const NO_NATIVE_CANVAS =
+  /^Warning: Cannot load "@napi-rs\/canvas" package: "Error: (?:Failed to load|Cannot find) native binding[^\n]*\n/;
 
 // Native and rifty install through the lane's registry route.
 async function nativeRun(registry: string, project: NpmProject, name: string, script: string) {
@@ -132,6 +131,7 @@ for (const scenario of scenarios) {
       expect(native.stdout).toContain(token);
     expect(observed.run, observed.run.stderr).toMatchObject({ status: 'exited', exitCode: 0 });
     expect(observed.run.stdout).toBe(native.stdout);
-    expect(observed.run.stderr).toBe(NO_GET_BUILTIN_MODULE + native.stderr);
+    expect(observed.run.stderr).toMatch(NO_NATIVE_CANVAS);
+    expect(observed.run.stderr.replace(NO_NATIVE_CANVAS, '')).toBe(native.stderr);
   });
 }
