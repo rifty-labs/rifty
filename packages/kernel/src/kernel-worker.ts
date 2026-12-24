@@ -5,13 +5,11 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import type { startInheritedWorker } from './inherited-worker.ts';
 import type { WorkerProcessHandle } from './process-handle.ts';
 import type { WorkerProcessLaunch, WorkerProcessTable } from './process-record.ts';
 
 interface WorkerProcesses {
   start(table: WorkerProcessTable, launch: WorkerProcessLaunch): WorkerProcessHandle;
-  readonly startInherited: typeof startInheritedWorker;
 }
 
 export const kernelWorker: {

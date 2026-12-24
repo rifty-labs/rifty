@@ -10,7 +10,7 @@
 
 import { installKernelWorkers } from './kernel-workers.ts';
 import {
-  type NodeEntryThreadRoots,
+  type NodeEntryProjectRoots,
   configureNodeEntryWorkerRuntime,
   getConfiguredNodeEntryWorkerUrl,
   resetNodeEntryWorkerRuntime,
@@ -28,7 +28,7 @@ export {
   type NodeEntryProgramLaunch,
   type NodeEntryRuntimeBinding,
   type NodeEntryTerminalBootstrap,
-  type NodeEntryThreadRoots,
+  type NodeEntryProjectRoots,
   type NodeEntryWorkerThreadLaunch,
 } from './node-entry-runtime-config.ts';
 
@@ -42,9 +42,9 @@ export function setNodeEntryWorkerUrl(url: string | URL): void {
 export function configureNodeEntryWorker(
   url: string | URL,
   runtimeConfig: Readonly<Record<string, string>>,
-  threadRoots?: NodeEntryThreadRoots,
+  projectRoots?: NodeEntryProjectRoots,
 ): void {
-  configureNodeEntryWorkerRuntime(url, runtimeConfig, threadRoots);
+  configureNodeEntryWorkerRuntime(url, runtimeConfig, projectRoots);
   installKernelWorkers();
 }
 

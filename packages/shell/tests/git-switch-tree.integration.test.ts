@@ -466,7 +466,7 @@ it.each(Object.keys(ODD))('%s', async (name) => {
 
 /**
  * Declared gap (backlog `shell/git-ignore-matching`): git overwrites a file its ignore rules cover.
- * `git` is the right answer, `rifty` the refusal until the rules are read as git reads them.
+ * `git` is the right answer, `rifty` the refusal until every command leaves the index as git does.
  */
 const IGNORED: Record<string, { setup: (r: Repo) => void; git: string; rifty: string }> = {
   'ignored file the start has': {

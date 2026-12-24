@@ -252,25 +252,15 @@ const STREAMS = join(here, 'fixtures/streams-scenario');
 const matrix = (name: string): string => readFileSync(join(STREAMS, name), 'utf8');
 describe('streams matrices m7, m9, m10 in the isolate (sandbox exec)', () => {
   const rows = (s: string) => parse(s.replaceAll(' => ', '\t'));
-  for (const name of ['m7-pipeline-stages.cjs', 'm9-abort-stop-propagation.cjs'])
+  for (const name of [
+    'm7-pipeline-stages.cjs',
+    'm9-abort-stop-propagation.cjs',
+    'm10-abort-order-leak.cjs',
+  ])
     it(name, { timeout: 120_000 }, async () => {
       const node = await inNode(name, matrix(name));
       const r = await inSandbox(name, matrix(name));
       expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
       compare(rows(r.stdout), rows(node.stdout), {});
     });
-  // The program counts through `process.getBuiltinModule('events')`, which the guest lacks
-  // (runtime-js/process-get-builtin-module); here through `require`.
-  const M10 = 'm10-abort-order-leak.cjs';
-  const counted = matrix(M10).replace(
-    "typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('events') : null",
-    "require('node:events')",
-  );
-  it(M10, { timeout: 120_000 }, async () => {
-    expect(counted).not.toBe(matrix(M10));
-    const node = await inNode(M10, counted);
-    const r = await inSandbox(M10, counted);
-    expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
-    compare(rows(r.stdout), rows(node.stdout), {});
-  });
 });

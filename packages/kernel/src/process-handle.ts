@@ -42,7 +42,7 @@ interface ProcessHandleBase extends EventEmitter {
   kill(signal?: string): boolean;
   /** kill(2): the process's listener runs, or the default action does. False once it ended. */
   signal(signal: SignalName): boolean;
-  controlKill?(pid: number, signal: string, cascade: boolean): boolean;
+  controlKill?(pid: number, signal: string): boolean;
   /** {@link signal} for descendant `pid`, whose Worker this process's realm hosts. */
   controlSignal?(pid: number, signal: SignalName): boolean;
 }
@@ -113,7 +113,7 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * remains available for process controls such as TTY resize until exit.
    */
   disconnect(): void;
-  controlKill(pid: number, signal: string, cascade: boolean): boolean;
+  controlKill(pid: number, signal: string): boolean;
   controlSignal(pid: number, signal: SignalName): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
   /**

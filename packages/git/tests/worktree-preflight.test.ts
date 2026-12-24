@@ -216,3 +216,16 @@ it('stash apply preflights the selected older reflog entry, not only refs/stash'
   expect(await vfs.readFileText('/r/a.txt')).toBe('clean\n');
   expect(await vfs.exists(`/r/${CLAIM}`)).toBe(false);
 });
+
+it('asks the policy of an options object whose methods are on its class', async () => {
+  class Options {
+    readonly fs = gitFsOf(memoryVfs());
+    readonly dir = '/r';
+    async assertPortablePaths(): Promise<void> {
+      throw new Error('denied');
+    }
+  }
+  const g = makeGit(new Options());
+  await g.init();
+  await expect(g.checkout({ op: 'restore', pathspecs: [] })).rejects.toThrow('denied');
+});

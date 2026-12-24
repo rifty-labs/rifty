@@ -90,6 +90,7 @@ import { workerExitTerminatePrograms } from './worker-exit-terminate-programs.ts
 import { workerPostMessagePrograms } from './worker-post-message-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 import { workerTerminateCutPrograms } from './worker-terminate-cut-programs.ts';
+import { workerThreadFdPrograms } from './worker-thread-fd-programs.ts';
 import { workerThreadHostPrograms } from './worker-thread-host-programs.ts';
 import { workerTransferListPrograms } from './worker-transfer-list-programs.ts';
 
@@ -729,6 +730,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerDataPrograms,
   ...workerSyncWaitPrograms,
   ...workerThreadHostPrograms,
+  ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
   ...exitOutputSealPrograms,
