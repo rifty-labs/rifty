@@ -25,7 +25,6 @@ class Immediate {
     callback: (...a: unknown[]) => void,
   ) {
     this._onImmediate = callback;
-    setRefed(this, true);
   }
 
   ref(): this {
@@ -510,6 +509,8 @@ export function setImmediate(
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
   immediates.set(id, { handle, args, frame: asyncContext.c });
+  // After the entry: a guest's `Map.prototype.set` that throws leaves no hold.
+  setRefed(handle, true);
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
   else if (channel) channel.port2.postMessage(id);
   else hostSetTimeout(() => runImmediateTurn(id), 0);
