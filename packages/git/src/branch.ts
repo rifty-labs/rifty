@@ -262,7 +262,7 @@ async function remove(
 /** The commit an upstream is at; a tag can be one too. */
 async function tipOf(repo: History, ref = ''): Promise<string | undefined> {
   const oid = repo.refs.get(ref)?.oid;
-  return oid && ref.startsWith('refs/tags/') ? commitUnder(repo, oid) : oid;
+  return oid && commitUnder(repo, oid);
 }
 
 /** The local or the remote branches, by name; `verbose` compares each with its upstream. */

@@ -103,8 +103,7 @@ function expand(items: readonly Item[]): Item[][] {
       words.push(word);
       continue;
     }
-    const { end, then } = rest;
-    let { start } = rest;
+    const { start, end, then } = rest;
     let at = start;
     let group: Group | undefined;
     for (; at < end; at++) {
@@ -116,7 +115,6 @@ function expand(items: readonly Item[]): Item[][] {
           group = groups.get(at);
           if (group) break;
         }
-        start = at + 1;
       }
       word.push(item);
     }

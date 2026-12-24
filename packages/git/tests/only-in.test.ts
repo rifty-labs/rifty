@@ -142,10 +142,34 @@ it.each([
   },
 );
 
-it('a commit a week older than its parent is not passed over', async () => {
-  // 0, dated a week after, is an ancestor of 2.
-  const { read } = history([`${7 * 86_400}`, '0 0', '0 1']);
-  expect(await leftBehind('0', ['2'], read)).toEqual([]);
+it('one commit dated 1970 on the other side neither adds to the list nor makes it read all', async () => {
+  const { reads, read } = history([
+    ...line(10_000),
+    ...['-9000000 9999', '100100 10000', '100050 9990', '100060 10002'],
+  ]);
+  expect(await leftBehind('10003', ['10001'], read)).toEqual(['10003', '10002']);
+  expect(reads.length).toBeLessThanOrEqual(60);
+});
+
+it('does not stop before a commit of the front that is not known to be theirs', async () => {
+  // Days; 5 is ours, 1 is an ancestor of 4 through 3 and 2.
+  const days = ['12', '0 0', '0 1', '0 2', '3 3', '0 1'].map((commit) => {
+    const [day, ...parents] = commit.split(' ');
+    return [Number(day) * 86_400, ...parents].join(' ');
+  });
+  expect(await leftBehind('5', ['0', '4'], history(days).read)).toEqual(['5']);
+});
+
+it('a week of difference is still read through', async () => {
+  // 0, dated a week after 3, is an ancestor of it.
+  const { read } = history([`${14 * 86_400}`, '10 0', '20 1', `${7 * 86_400} 2`]);
+  expect(await leftBehind('0', ['3'], read)).toEqual([]);
+});
+
+it('ahead and behind: what one own commit stands on proves nothing for another', async () => {
+  // 5 merges 4 and 0; 4 stands on 3, and 0 is an ancestor of 3 through 2 and 1, dated earlier.
+  const { read } = history(['100', '5 0', '4 1', '3 2', '50 3', '200 4 0']);
+  expect(await apart('5', '3', read)).toEqual({ ahead: 2, behind: 0 });
 });
 
 it('reads no further than a short unrelated branch goes', async () => {

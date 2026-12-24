@@ -232,6 +232,27 @@ it('[fault: quota-perm-fail][fault: provenance-lie] checkout -b <name> <start> t
   expect(await snapshotRepo(vfs)).toEqual(before);
 });
 
+it('[fault: provenance-lie] leaving a detached HEAD: a commit of main that cannot be read is not a lost one', async () => {
+  await seedDivergentRepo();
+  const vfs = vfsOrThrow();
+  const two = await headOid(vfs);
+  for (const line of ['commit -m three', 'checkout --detach feature-x', 'commit -m mine']) {
+    const [command, ...args] = line.split(' ');
+    if (command === 'commit') {
+      await vfs.writeFile('/repo/a.txt', line);
+      await run(['add', 'a.txt']);
+    }
+    expect(await run([command as string, ...args])).toBe(0);
+  }
+  const before = await snapshotRepo(vfs);
+  const failure = new VfsError('EIO', `/repo/.git/objects/${two.slice(0, 2)}/${two.slice(2)}`);
+  failReadsOf(failure);
+  const outcome = await settlement(run(['checkout', 'main']));
+  vi.restoreAllMocks();
+  expect(outcome).toEqual({ rejected: true, value: failure });
+  expect(await snapshotRepo(vfs)).toEqual(before);
+});
+
 it('[fault: quota-perm-fail] checkout -b <name> <start> that cannot write a file leaves HEAD and creates no branch', async () => {
   await seedDivergentRepo();
   const vfs = vfsOrThrow();
