@@ -159,6 +159,12 @@ test('a loop typed line by line runs, Ctrl+C ends one that starts no program, `e
   expect(await rows(page)).not.toContain('stayed');
   await runTerminalLineSettled(page, 'echo "back"');
   await shows(page, 'back');
+  // The terminal's own numbers: the account is the one its programs see.
+  await runTerminalLineSettled(
+    page,
+    'if ((UID == $(node -p "process.getuid()") && RANDOM < 32768)); then echo "mine"; fi',
+  );
+  await shows(page, 'mine');
 });
 
 test('servers started with `&`, their output in a file, answer the lines after', async ({

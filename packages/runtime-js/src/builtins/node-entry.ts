@@ -17,7 +17,7 @@
  * VFS sync mirror and the Node `process` shim are already installed.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import {
@@ -342,8 +342,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const module = options.inputType === 'module';
     const commonJs = opts.explicitCommonJs === true || options.inputType === 'commonjs';
     if (module && !opts.esModule) throw nodeOptionGap('--input-type=module');
+    // Read before the preloads run: nothing they queue comes before the text.
+    const help = options.help && {
+      given: options.help,
+      ...(await import('../node-cli-info/text.ts')),
+    };
     // TODO(backlog: runtime-js/node-cli-typescript-eval-context)
-    if (options.inputType?.endsWith('-typescript'))
+    if (help === undefined && options.inputType?.endsWith('-typescript'))
       throw new NotImplementedError('runtime-js.node-eval-typescript-context');
     const runner = createNodeEvalScriptRunner({
       vfs: opts.vfs,
@@ -360,6 +365,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       requirePreloads(runner.loader, opts.cwd);
     } catch (error) {
       return entryFailed(error, 'uncaughtException');
+    }
+    if (help !== undefined) {
+      const { stdout } = globalThis.process as { stdout?: { columns?: number } };
+      return terminalProcess.printer()(help.helpText(primordials, help.given, stdout?.columns));
     }
     const given = opts.fromStdin ? await readStdinProgram() : opts.source;
     if (options.check) {

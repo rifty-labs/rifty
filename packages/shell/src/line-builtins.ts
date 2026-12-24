@@ -5,6 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
+import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
   OPTIONS,
@@ -22,7 +23,7 @@ import { exitStatus } from './exit-status.ts';
 import { writerOf } from './fds.ts';
 import { type ReadChar, readFields, readRecord } from './read-fields.ts';
 import type { Call } from './runner.ts';
-import { Exit, Jump, type State } from './shell-state.ts';
+import { Exit, Jump, type State, Unassignable } from './shell-state.ts';
 import { evaluateTest } from './test-expression.ts';
 import type { ShellCommandResult } from './types.ts';
 
@@ -76,6 +77,18 @@ function parse(
 
 const NAME = /^[a-zA-Z_]\w*$/u;
 
+/** False: the variable is not to be assigned, and that is said. */
+function assign({ state, report }: Call, name: string, value: string): boolean {
+  try {
+    state.assign(name, value);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Unassignable)) throw error;
+    report(error.message);
+    return false;
+  }
+}
+
 const exportCommand: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
@@ -94,11 +107,14 @@ const exportCommand: Builtin = (call, { bash }) => {
       status = 1;
       continue;
     }
-    if (equals >= 0)
-      state.assign(name, (append ? (state.vars.get(name) ?? '') : '') + operand.slice(equals + 1));
+    if (equals >= 0) {
+      const value = operand.slice(equals + 1);
+      // One not assigned is exported all the same.
+      if (!assign(call, name, append ? state.appended(name, value) : value)) status = 1;
+    }
     if (parsed.flags.has('n')) state.exported.delete(name);
     else {
-      state.exported.add(name);
+      state.export(name);
       // bash: `X=1 export X` keeps it.
       if (bash) assigned.delete(name);
     }
@@ -109,6 +125,7 @@ const exportCommand: Builtin = (call, { bash }) => {
 const unset: Builtin = (call, { bash }) => {
   const parsed = parse(call, bash);
   if (typeof parsed === 'number') return parsed;
+  let status = 0;
   for (const name of parsed.rest) {
     if (!bash && !NAME.test(name)) {
       call.report(`unset: ${name}: bad variable name`);
@@ -116,10 +133,16 @@ const unset: Builtin = (call, { bash }) => {
     }
     // No functions to unset (`shell.compound-command`).
     if (parsed.flags.has('f')) continue;
+    if (call.state.readonly.has(name)) {
+      call.report(`unset: ${name}: cannot unset: readonly variable`);
+      status = 1;
+      continue;
+    }
+    call.state.plain(name);
     call.state.vars.delete(name);
     call.state.exported.delete(name);
   }
-  return 0;
+  return status;
 };
 
 const set: Builtin = ({ args, state, report, fds }, { bash }) => {
@@ -155,14 +178,6 @@ const set: Builtin = ({ args, state, report, fds }, { bash }) => {
   } else if (operands.length > 0) state.params = operands;
   return 0;
 };
-
-/** bash: `[+-]digits`, blanks around, in 64 bits. */
-function bashNumber(word: string): bigint | undefined {
-  const digits = /^[\t\n\v\f\r ]*([+-]?\d+)[\t\n\v\f\r ]*$/u.exec(word)?.[1];
-  if (digits === undefined) return undefined;
-  const n = BigInt(digits.replace('+', ''));
-  return BigInt.asIntN(64, n) === n ? n : undefined;
-}
 
 const exit: Builtin = ({ args, state, report }, { bash }) => {
   if (!bash) {
@@ -243,7 +258,7 @@ const read: Builtin = async (call, { bash, signal, wait }) => {
       );
       return bash ? 1 : 2;
     }
-    state.assign(name, values[i]!);
+    if (!assign(call, name, values[i]!)) return 1;
   }
   return ended ? 1 : 0;
 };
@@ -275,7 +290,7 @@ const command: Builtin = (call, { bash, run, find }) => {
 const isSet = (state: State, name: string): boolean =>
   /^\d+$/u.test(name)
     ? name === '0' || Number(name) <= state.params.length
-    : state.vars.has(name) || name === 'PWD';
+    : state.get(name) !== undefined || name === 'PWD';
 
 const test: Builtin = ({ name, args, state, fds, report }, { bash, fs, program }) => {
   const { status, message } = evaluateTest(name, args, {
