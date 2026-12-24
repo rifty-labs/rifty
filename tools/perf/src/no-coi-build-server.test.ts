@@ -38,8 +38,10 @@ describe('a part is stamped sent when it is handed to the socket', () => {
       expect(received.byteLength).toBe(body.length);
       expect(sent.reduce((sum, [, bytes]) => sum + bytes, 0)).toBe(body.length);
       // The i-th part follows i gaps, not i + 1.
-      for (const [i, [time]] of sent.entries())
+      for (const [i, [time]] of sent.entries()) {
+        // physical: observed 41 ms, margin 120× (fast-4g pacing of 40 KB, local 2026-12-24)
         expect(time - started - i * GAP_MS).toBeLessThan(GAP_MS / 2);
+      }
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
