@@ -1,5 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 import { callbackOracle, callbackThrow } from '../../packages/isolate-host/tests/zlib-scenario.ts';
+import { exitListenerJobSingleCases } from '../browser-unit/fixtures/exit-listener-jobs-programs.ts';
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
@@ -142,13 +143,19 @@ const exitListenerTickAppend = program(
   `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
 );
 
-// Declared (backlog distribution/no-coi-exit-listener-tick-crash): once a guest deleted `_exiting`
-// a tick an 'exit' listener queues is queued, as in Node, but runs after the command ended — its
-// output is lost (main the same).
-const DELETED_TICK = 'exiting-deleted-tick';
+// Declared (draft distribution/no-coi-command-unhandled-rejection-exit): a no-listener throw from
+// a job an 'exit' listener queued crashes the toolchain Worker, as every no-listener async throw
+// there; the job's output is Node's.
+const JOB_THROWS = 'job-throws';
+const exitListenerJobs = exitListenerJobSingleCases.map((testCase) => ({
+  ...testCase,
+  name: `job-${testCase.name}`,
+}));
 
 const commandCases: readonly ProcessLifecycleCase[] = [
-  ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
+  ...exitingFlagCases,
+  // The jobs an `'exit'` listener queues run before the command ends, as in Node.
+  ...exitListenerJobs.filter((testCase) => testCase.name !== JOB_THROWS),
   ...roundFourCases,
   ...poolExitCases,
   program(
@@ -207,6 +214,10 @@ const binCases: readonly ProcessLifecycleCase[] = [
   shared('exit-listener-timer'),
   unrefInterval,
   shared('fatal-rejection'),
+  shared('exiting-deleted-tick'),
+  ...exitListenerJobs.filter(
+    (testCase) => testCase.name !== JOB_THROWS && testCase.line === undefined,
+  ),
 ];
 
 /** Same program behind a `.bin` launcher, as npm links it (Node runs the shim). */
@@ -290,18 +301,24 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
   );
 }
 
-test(`declared: a tick queued after _exiting is deleted runs after the command: ${DELETED_TICK}`, async ({
+test(`declared: a no-listener throw in an 'exit' listener's job crashes the worker: ${JOB_THROWS}`, async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  const testCase = shared(DELETED_TICK);
+  const testCase = exitListenerJobs.find((candidate) => candidate.name === JOB_THROWS);
+  if (testCase?.fatal === undefined) throw new Error(`missing case ${JOB_THROWS}`);
   const oracle = await runLifecycleOracle(testCase);
-  const nodeRows = lifecycleRows(oracle.stdout);
-  expect(nodeRows).toContain('L|tick');
+  expect(oracle.stderr).toContain(testCase.fatal);
+  expect(oracle.code).toBe(1);
   const observed = await runProjectCommand(page, testCase);
-  expect({ exit: observed.exit, rows: lifecycleRows(observed.stdout) }).toEqual({
-    exit: oracle.code,
-    rows: nodeRows.filter((row) => row !== 'L|tick'),
+  expect({
+    exit: observed.exit,
+    rows: lifecycleRows(observed.stdout),
+    stderr: observed.stderr,
+  }).toEqual({
+    exit: null,
+    rows: lifecycleRows(oracle.stdout),
+    stderr: '',
   });
 });
 

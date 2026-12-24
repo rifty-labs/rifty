@@ -15,7 +15,7 @@ import {
   awaitDrain,
   captureNodeProcessGlobals,
   classifyNodeInvocation,
-  exitNodeProcessNaturally,
+  exitNodeProcessAfterJobs,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -135,6 +135,8 @@ export async function runNoCoiProjectCommand(
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
         riftyProcess.emit('SIGINT');
       } catch (error) {
@@ -189,10 +191,11 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, the jobs its listeners queued,
+      // then status `exitCode ?? 0`; the guest's output closes only after them.
       let naturalExit: unknown;
       try {
-        exitNodeProcessNaturally(riftyProcess);
+        await exitNodeProcessAfterJobs(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }
