@@ -1,6 +1,6 @@
 /** `spawn` children in every shape the host must start, reach and end (spawn-host.spec.ts). */
 export const SPAWN_HOST = `const fs = require('node:fs');
-const { spawn, spawnSync } = require('node:child_process');
+const { fork, spawn, spawnSync } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
 const [, , role, arg] = process.argv;
 const say = (text) => fs.writeSync(1, text + '\\n');
@@ -206,6 +206,21 @@ const roles = {
     }
     fs.writeFileSync('ended', 'after ' + taken);
   },
+  // Its child gone: what \`child_process\` puts off by \`nextTick\` waits, but not once it is exiting.
+  leaves() {
+    const c = fork(__filename, ['left']);
+    const late = (when) => (error) => say(when + ' ' + error?.code);
+    c.once('disconnect', () => {
+      c.send('x', late('disconnected'));
+      say('sent');
+    });
+    process.once('exit', () => {
+      c.send('x', late('exiting'));
+      Promise.resolve().then(() => say('job'));
+      say('exit');
+    });
+  },
+  left() { process.disconnect(); },
   // The report of an uncaught error comes with the end, whatever else keeps the host.
   async reports() {
     fs.writeFileSync('big', Buffer.alloc(3e6));
