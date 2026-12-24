@@ -1,0 +1,1 @@
+- CI: a shard's plan step prints its planned seconds and a `::notice` per unit with no recorded duration, naming the fallback it was planned at (the mean of the lane's recorded units); never red. `node tools/ci/shard-plan.mjs record <run dir>...` takes several runs (a downloaded `test-ids-*` dir each) and records each unit's median over the runs that ran it.

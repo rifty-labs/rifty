@@ -155,7 +155,9 @@ function judgeDurations(reports, recorded) {
       );
   }
   if (notes.length > 0)
-    notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');
+    notes.push(
+      'refresh: node tools/ci/shard-plan.mjs record <run dir>... (a downloaded test-ids-* dir per run; median per unit)',
+    );
   return notes;
 }
 
