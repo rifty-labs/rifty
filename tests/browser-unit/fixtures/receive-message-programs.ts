@@ -231,7 +231,7 @@ if (what === 'passes on') {
   const third = new Worker("require('node:worker_threads').parentPort.once('message', (port) => { port.onmessage = ({ data }) => console.log('third got', data); port.postMessage('hello'); port.unref(); setTimeout(() => {}, 300); })", { eval: true });
   third.postMessage(port, [port]);
 }
-if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.on('message', (m) => port.postMessage(m)); port.unref(); }, 100));
+if (what === 'unref, held') port.once('message', () => setTimeout(() => { port.on('message', (m) => { const end = Date.now() + 5; while (Date.now() < end); port.postMessage(m); }); port.unref(); }, 100));
 if (what === 'echo') { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); }
 if (what === undefined) require('node:worker_threads').parentPort.once('message', ({ port }) => { port.on('message', (m) => { port.postMessage('echo ' + m); port.close(); }); setTimeout(() => {}, 500); });
 if (what === 'getter') { port.postMessage('after'); up(); }
@@ -359,7 +359,7 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   console.log('thread: removed', await start('removed').end);
   // Held messages do not keep a thread whose port is unref'd, however many come.
   let t = start('unref, held');
-  t.port.on('message', (v) => t.port.postMessage(v));
+  t.port.on('message', (v) => { t.port.postMessage(v); t.port.postMessage(v); });
   for (let i = 1; i < 21; i++) t.port.postMessage(i);
   console.log('thread: unref, held', await Promise.race([t.end, turn(4000).then(() => 'still runs')]));
   await t.worker.terminate();
@@ -367,7 +367,7 @@ const both = async (name, act) => { await kept(name, act); await here(name, act)
   t.port.postMessage(4);
   t.wait(0);
   console.log('read', read(t.port));
-  await turn();
+  await turn(500);
   // It moves only if the message read above left it: nothing keeps it any more.
   console.log('moves after', structuredClone(t.port, { transfer: [t.port] }) instanceof MessagePort);
   await t.worker.terminate();
