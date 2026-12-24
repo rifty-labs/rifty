@@ -18,13 +18,20 @@ declare global {
 async function watchPreparingStatus(page: Page, name: string): Promise<void> {
   await page.evaluate((name) => {
     globalThis.__preparingStatusSeen = undefined;
-    const rendered = (el: Element): boolean => {
+    // What getByRole(name) + toBeVisible see: in the a11y tree, named by aria-label, non-empty box.
+    const shown = (el: Element): boolean => {
       const rect = el.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility === 'visible';
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        el.checkVisibility({ visibilityProperty: true }) &&
+        el.closest('[aria-hidden="true"]') === null &&
+        !el.hasAttribute('aria-labelledby')
+      );
     };
     const check = (): boolean => {
       for (const el of document.querySelectorAll('[role="status"]')) {
-        if (el.getAttribute('aria-label') === name && rendered(el)) {
+        if (el.getAttribute('aria-label') === name && shown(el)) {
           globalThis.__preparingStatusSeen = name;
           return true;
         }
