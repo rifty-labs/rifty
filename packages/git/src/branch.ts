@@ -38,7 +38,8 @@ const currentOf = async ({ fs, dir }: Repo) => (await git.currentBranch({ fs, di
 const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
   [...refs.keys()].filter((ref) => ref.startsWith(HEADS)).map((ref) => ref.slice(HEADS.length));
 
-export function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
+export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
+  assertRead(await configText(repo));
   if (input.op === 'create') return create(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);
 }
@@ -287,8 +288,32 @@ function byBytes(a: string, b: string): number {
   return at < 0 ? x.length - y.length : (x[at] as number) - (y[at] ?? -1);
 }
 
+const configText = async ({ fs, dir }: Repo): Promise<string> => {
+  const path = joinPath(await gitdirOf(fs, dir), 'config');
+  return String((await fs.promises.readFile(path, 'utf8').catch(absentOnProbe)) || '');
+};
+
+/**
+ * isomorphic-git reads the usual form of a config, and passes over other lines git takes: one on
+ * branches or remotes stops the command before it writes. `included`: so does another file's part.
+ */
+function assertRead(config: string, included = false): void {
+  let ours = false;
+  for (const [i, raw] of config.split('\n').entries()) {
+    const line = raw.trim();
+    if (line.startsWith('[')) ours = /^\[(branch|remote)\b/i.test(line);
+    const usual = line.startsWith('[')
+      ? /^\[\w+(?: "[^"\\]*")?\]$/.test(line)
+      : /^([#;].*|[a-z][a-z\d-]*( *=(?! *\t).*)?)?$/i.test(line) && !line.endsWith('\\');
+    if ((ours && !usual) || (included && /^\[include/i.test(line))) {
+      throw new NotImplementedError('git.config', `line ${i + 1} of .git/config`);
+    }
+  }
+}
+
 /** The ref a branch follows, by its config and what the remote fetches. */
 async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
+  assertRead(await configText(repo), true);
   const remote = await configOf(repo, `branch.${name}.remote`);
   // Of several, which `branch -M` onto a branch with an upstream leaves, git takes the first.
   const [merge] = await git.getConfigAll({ ...repo, path: `branch.${name}.merge` });
@@ -310,11 +335,11 @@ async function carried({ fs, dir }: Repo, name: string, to?: string): Promise<()
   const io = fs.promises;
   const gitdir = await gitdirOf(fs, dir);
   const config = joinPath(gitdir, 'config');
-  const text = String((await io.readFile(config, 'utf8').catch(absentOnProbe)) || '');
+  const text = await configText({ fs, dir });
   let inside = false;
   const lines: string[] = [];
   for (const line of text.split(/(?<=\n)/)) {
-    const [header, quoted] = /^\s*\[branch "((?:[^"\\]|\\.)*)"\]/i.exec(line) ?? [];
+    const [header, quoted] = /^\s*\[branch "((?:[^"\\]|\\.)*)"\]/.exec(line) ?? [];
     if (/^\s*\[/.test(line)) inside = quoted?.replace(/\\(.)/g, '$1') === name;
     if (!inside || (header === undefined && to !== undefined)) lines.push(line);
     else if (to !== undefined) {

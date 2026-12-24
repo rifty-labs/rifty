@@ -279,6 +279,42 @@ it.each(Object.keys(SETUPS))('%s', async (name) => {
   await same(line, setup);
 });
 
+const SIDE = '[branch "side"]\n\tremote = origin\n\tmerge = refs/heads/far\n';
+it.each([
+  ['a tab before =', SIDE.replace(' =', '\t=')],
+  ['a tab after =', SIDE.replace('= ', '=\t')],
+  ['a tab in the header', SIDE.replace(' "', '\t"')],
+  ['a comment after the header', SIDE.replace(']', '] # mine')],
+  ['a key after the header', SIDE.replace(']\n\t', '] ')],
+  ['the old form of a section', SIDE.replace(' "side"', '.side')],
+  ['a line that goes on', SIDE.replace('heads/', 'heads/\\\n')],
+  ['a quote in a name', SIDE.replace('side', 'a\\"b')],
+  ['a name in another file', '[include]\n\tpath = more\n'],
+])('a config with %s: read as git does, or refused before a write', async (_, text) => {
+  // Its own section would answer for `side`.
+  const setup = (r: Repo) => {
+    r.git('config', '--remove-section', 'branch.side').write('.git/more', SIDE);
+    r.write('.git/config', readFileSync(join(r.dir, '.git/config'), 'utf8') + text);
+  };
+  const { git: before } = await both(setup, 'rev-parse HEAD');
+  const lines = ['-d side', '-m side x', '-M side old', '-D side', '-f side origin/far', '-vv'];
+  for (const line of lines) {
+    const { git, rifty } = await both(setup, `branch ${line}`);
+    if (!rifty.err.startsWith('Not implemented: git.config ')) {
+      expect([line, byKey(plain(rifty))]).toEqual([line, byKey(plain(git))]);
+    } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
+  }
+});
+it('digits, dots and comments in a config are read', async () => {
+  const text = `[branch "v1.2"] \n\tremote = "origin" ; one\n\tgh-merge-base = main\n\n\tmerge=refs/heads/far # two\n`;
+  const setup = (r: Repo) => {
+    r.git('branch', 'v1.2');
+    r.write('.git/config', readFileSync(join(r.dir, '.git/config'), 'utf8') + text);
+  };
+  for (const line of ['-vv', '-d v1.2', '-m v1.2 9', '-D v1.2'])
+    await same(`branch ${line}`, setup);
+});
+
 it('the HEAD of another worktree follows a rename', async () => {
   const { native: host, rifty } = await played(elsewhere, ['branch -m side side/deep']);
   for (const at of [host, rifty]) {

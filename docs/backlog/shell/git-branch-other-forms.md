@@ -42,4 +42,7 @@ Smaller differences, same table:
 | `a.lock./b` in a fetch line | valid | the guess refuses by name |
 | a branch or remote branch with `"` in its name, with an upstream | written escaped | `Not implemented: git.config.quote` |
 
-The last three come from reading `.git/config` without git's grammar.
+| `git branch` with a line on a branch or a remote in an unusual form: a tab beside `=`, a comment or a key after `[…]`, `\` at the end, `\"` in a name, `[branch.x]` | read | `Not implemented: git.config`, nothing changes |
+| `git branch -d`, `-v` with `[include]` in `.git/config` | read | the same |
+
+The last five come from reading `.git/config` without git's grammar.
