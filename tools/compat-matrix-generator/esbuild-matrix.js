@@ -29,7 +29,7 @@ function buildEsbuildMatrix(verified) {
       [
         'COI Sync family',
         '⚠️',
-        'The upstream worker_threads route, its default, answers as on Node: buildSync, transformSync, formatMessagesSync, analyzeMetafileSync, browser-proven per verified version. The ESBUILD_WORKER_THREADS=0 route throws NotImplementedError(child_process.execFileSync).',
+        'Both upstream routes answer as on Node, browser-proven per verified version: a `worker_threads` Worker (the default) and, with `ESBUILD_WORKER_THREADS=0`, `execFileSync`. buildSync, transformSync, formatMessagesSync, analyzeMetafileSync.',
       ],
       [
         'No-COI upstream Node client',

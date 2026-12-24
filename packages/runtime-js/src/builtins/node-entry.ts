@@ -25,6 +25,7 @@ import {
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
+import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
@@ -502,6 +503,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         '--input-type can only be used with string input via --eval, --print, or STDIN',
       );
   };
+  startNodeProcessIpc(process);
   try {
     requirePreloads(loader, opts.cwd);
     if (opts.kind === 'worker-eval') {

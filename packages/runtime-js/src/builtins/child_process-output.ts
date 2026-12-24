@@ -7,6 +7,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { invalidArgType } from '../internal/node-received.ts';
 import { childTimeout } from './child_process-spawn-lifetime.ts';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
@@ -72,7 +73,11 @@ export function normalizeBufferedExecutionOptions(
   // Node's `ERR_UNKNOWN_SIGNAL` at the call; here the gap below.
   const requestedKillSignal = options.killSignal ?? 'SIGTERM';
   if (typeof requestedKillSignal !== 'string' && typeof requestedKillSignal !== 'number') {
-    throw nodeTypeError('options.killSignal', 'string or number', requestedKillSignal);
+    throw invalidArgType(
+      '"options.killSignal" property',
+      'one of type string or number',
+      requestedKillSignal,
+    );
   }
   const killSignal =
     requestedKillSignal === 15 ||
@@ -220,15 +225,6 @@ function nodeRangeError(name: string, expected: string, value: unknown): RangeEr
       `The value of "${name}" is out of range. It must be ${expected}. Received ${String(value)}`,
     ),
     { code: 'ERR_OUT_OF_RANGE' },
-  );
-}
-
-function nodeTypeError(name: string, expected: string, value: unknown): TypeError {
-  return Object.assign(
-    new TypeError(
-      `The "${name}" property must be of type ${expected}. Received type ${typeof value}`,
-    ),
-    { code: 'ERR_INVALID_ARG_TYPE' },
   );
 }
 

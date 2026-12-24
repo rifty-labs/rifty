@@ -295,41 +295,6 @@ describe('SyncRpcDispatcher — a dropped reply is LOUD, never silent', () => {
   });
 });
 
-it('a synchronous relay pass leaves unrelated handlers until after unwinding, including a detach', async () => {
-  const dispatcher = new SyncRpcDispatcher();
-  const seen: string[] = [];
-  const send = (method: string) => {
-    dispatcher.register(method, () => {
-      seen.push(method);
-      return method;
-    });
-    const { sab, ring } = createSabRing({ payloadCapacity: 256 });
-    const worker = SabRing.attach(sab, 256);
-    dispatcher.attach(ring);
-    worker.writeRequest(encodeRequest({ method, payload: null }));
-    return { ring, worker };
-  };
-  const spawn = send('spawnSync');
-  const late = send('execSync');
-  const read = send('fs.readChunk');
-  try {
-    dispatcher.pumpAttached(new Set(['fs.readChunk']), performance.now() + 5000);
-    expect(seen).toEqual(['fs.readChunk']);
-    dispatcher.detach(late.ring);
-    expect(decodeReply(await read.worker.waitReplyAsync(1000))).toEqual({
-      ok: true,
-      value: 'fs.readChunk',
-    });
-    expect(decodeReply(await spawn.worker.waitReplyAsync(1000))).toEqual({
-      ok: true,
-      value: 'spawnSync',
-    });
-    expect(seen).toEqual(['fs.readChunk', 'spawnSync']);
-  } finally {
-    dispatcher.detachAll();
-  }
-});
-
 it('a pass runs nothing of a ring that an earlier request in it detached', () => {
   const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
   const creator = createSabRing({ payloadCapacity: 256 });

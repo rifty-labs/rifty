@@ -255,14 +255,7 @@ if(globalThis.__riftyShadowRegistry?.esbuild) throw new Error('generated esbuild
             'formatMessagesSync',
             'transformSync',
           ]);
-          if (route === 'workers') expect(methods).toEqual(expectedSync);
-          else
-            for (const outcome of Object.values(methods)) {
-              expect(outcome).toEqual({
-                name: 'NotImplementedError',
-                feature: 'child_process.execFileSync',
-              });
-            }
+          expect(methods, route).toEqual(expectedSync);
         }
         for (const mode of ['pipe', 'tty', 'file'] as const) {
           const executable =

@@ -46,8 +46,6 @@ export type IpcFrame =
       readonly kind: 'control:kill-tree';
       readonly pid: number;
       readonly signal: string;
-      /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
-      readonly cascade: boolean;
     }
   | WorkerControlSealFrame
   | WorkerStdioOrderFrame
@@ -242,15 +240,11 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
       return { kind, code: controlExitCode(record.code) };
     }
     case 'control:kill-tree': {
-      const record = fields(['pid', 'signal', 'cascade']);
-      if (typeof record.cascade !== 'boolean') {
-        throw new TypeError('process control cascade must be a boolean');
-      }
+      const record = fields(['pid', 'signal']);
       return {
         kind,
         pid: positivePid(record.pid, 'process control target'),
         signal: controlSignal(record.signal),
-        cascade: record.cascade,
       };
     }
     case 'control:tty-mode': {

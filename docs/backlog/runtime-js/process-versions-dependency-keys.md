@@ -28,9 +28,8 @@ node v24.16.0:                   exit 0, builds the optional binding
 `Object.keys(process.versions)`: rifty 4, Node 24.16.0 29 (`openssl` `'3.5.6'`,
 also `uv`, `modules`, `napi`, `undici`, …).
 
-Next wall, same script: `spawnSync('node-gyp', args, { shell: true, encoding: 'utf8' })`,
-a named `NotImplementedError` today (`runtime-js/child-process-sync-ceiling-reasons`).
-The script needs both.
+Next wall, same script: `spawnSync('node-gyp', args, { shell: true, encoding: 'utf8' })`: status 127,
+there is no node-gyp here. Node's own answer on a machine without it.
 
 ## Question
 

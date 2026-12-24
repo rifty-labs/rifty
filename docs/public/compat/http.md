@@ -63,6 +63,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets) | ⚠️ | Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain. A server request socket cannot tear down its shared transport. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`. |
 | How far a sender runs ahead of a paused reader | ⚠️ | In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order. |
 | `net.Socket` | ⚠️ | Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client. |
+| `net.get`/`setDefaultAutoSelectFamily`, `…AttemptTimeout` | ⚠️ | Node's defaults, checks and read-back (playwright sets the timeout at load). They steer nothing: the browser picks the address family. Parity `net/auto-select-family-default` |
 | Real OS sockets | ❌ | Browser runtime uses port registry, not kernel TCP sockets |
 | HTTP/2 implementation | ❌ | `node:http2` is only a loud surface stub today |
 
