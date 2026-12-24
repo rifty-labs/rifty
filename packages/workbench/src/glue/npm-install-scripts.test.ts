@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type PackageScriptStarter,
   installScriptHost,
-  reportFailedScript,
+  reportAsNpm,
   unreviewedScripts,
 } from './npm-install-scripts.ts';
 
@@ -75,7 +75,7 @@ describe('the report of a failed package script', () => {
       { command, path: '/app/node_modules/@s/native' },
       { ...exit, stdout: 'said\n', stderr: 'one\ntwo\n' },
     );
-    const code = reportFailedScript(error, { cwd: '/app', env: {}, stdout: stderr, stderr });
+    const code = reportAsNpm(error, { cwd: '/app', env: {}, stdout: stderr, stderr });
     expect(code).toBe(exit.code ?? 1);
     return said;
   };

@@ -72,9 +72,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
         stderr: '',
       });
       expect((await call(`${form} run fail`)).code).toBe(3);
-      const ci = await call(`${form} ci`);
-      expect(ci).toMatchObject({ code: 1, stdout: '' });
-      expect(ci.stderr).toMatch(/npm\.ci \(.*run npm install/);
       const update = await call(`${form} update`);
       expect(update).toMatchObject({ code: 1, stdout: '' });
       expect(update.stderr).toContain('npm.update (it changes the tree');
@@ -85,7 +82,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
       expect(out, form).toMatch(/\na,b\n(?:code|status) \S*0/);
     }
     expect((await line('npm update')).out).toContain('npm.update (it changes the tree');
-    expect((await line('npm ci')).out).toMatch(/npm\.ci \(.*run npm install/);
     // Until a command needs it the prefix is there, without npm.
     expect((await line('ls /usr/local/lib/node_modules')).out).toBe('');
     expect(requests()).toBe(0);

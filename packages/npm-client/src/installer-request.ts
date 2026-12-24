@@ -52,6 +52,10 @@ export async function normalizeInstallArgs(
   if (!opts) throw new TypeError('install() missing InstallOptions');
   if (opts.registry === undefined && opts.resolverUrl !== undefined)
     throw new TypeError('Eddy acquisition requires a registry');
+  if (opts.frozenLockfile) {
+    const { updateNames: _updated, uninstall: _removed, ...ci } = opts;
+    opts = ci;
+  }
 
   if (shouldReadPackageJson) {
     const manifest = await readRootPackageJson(

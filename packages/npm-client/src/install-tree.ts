@@ -8,6 +8,7 @@ import type {
   BuiltinShadowSubstitutionRecipe,
   ShadowRuntimeTier,
 } from '@riftydev/shadow-registry/internal';
+import { assertInSync } from './frozen-lockfile.ts';
 import type { IdealTreeRequest, Npm } from './ideal-tree.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { isOutOfReach, isProven, substitutionRecipe } from './internal/shadow/admission.ts';
@@ -32,6 +33,8 @@ export interface InstallTree {
 export interface PriorTree {
   readonly lock: Lockfile | null;
   readonly record: Lockfile | null;
+  /** `npm ci`: a tree the lock does not have is refused. */
+  readonly frozen?: boolean;
 }
 
 export interface TreePolicy {
@@ -73,7 +76,7 @@ export async function resolveInstallTree(
   ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>,
 ): Promise<InstallTree> {
   const asked = new Set(request.add?.map((spec) => spec.slice(0, spec.indexOf('@', 1))));
-  const lock = prior.lock && textWithTwins(policy, prior.lock, asked);
+  const lock = prior.lock && textWithTwins(policy, prior.lock, asked, prior.frozen);
   let record: string | undefined;
   try {
     record = prior.record ? textWithTwins(policy, prior.record, asked) : undefined;
@@ -81,13 +84,18 @@ export async function resolveInstallTree(
     // Damaged: npm reads the file itself, and does without it.
   }
   let root = await npm.idealTree({ lock, ...(record && { record }) }, request);
+  if (prior.frozen) assertInSync(await npm.lockedTree(lock!), root);
   const read = root.meta.commit() as Lockfile;
-  if (await fillBareEntries(npm, read, ownPlaces(root)))
+  if (await fillBareEntries(npm, read, ownPlaces(root), prior.frozen))
     root = await npm.idealTree({ lock: JSON.stringify(read) });
+  const locked = prior.frozen ? read.packages : {};
   const given = new Set<string>();
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = ownPlaces(root);
+    // What only a package for another platform needed, a twin may need too.
+    const isBare = await fillBareEntries(npm, lock, placed, prior.frozen);
+    const isMoved = holdLocked(locked, lock, root, policy);
     const optional = new Set(
       placed.filter((node) => node.optional).map(({ location }) => location),
     );
@@ -111,7 +119,7 @@ export async function resolveInstallTree(
     const isLinked = placed.every(({ location, edgesOut }) =>
       Object.keys(twins.get(location) ?? {}).every((name) => edgesOut.has(name)),
     );
-    const isPlaced = missing.length === 0 && isLinked;
+    const isPlaced = missing.length === 0 && !isBare && !isMoved && isLinked;
     if (isPlaced) return await finished(npm, root, lock, twins, await filesOf(root));
     const text = JSON.stringify(lock);
     if (given.has(text))
@@ -180,12 +188,13 @@ export async function answersAlone(npm: Npm, policy: TreePolicy, lock: Lockfile)
 /**
  * The lock with the edges to those twins it has: else npm drops them as nobody's. Where the only
  * substitute is for another version, npm picks again if its own lock or the user's request leads
- * there; a version rifty recorded is refused, not moved.
+ * there; a version rifty recorded, or any under `npm ci`, is refused, not moved.
  */
 function textWithTwins(
   policy: TreePolicy,
   lock: Lockfile,
   asked: ReadonlySet<string> = new Set(),
+  frozen = false,
 ): string {
   const entries = Object.entries(lock.packages).map(([path, entry]) => [path, { ...entry }]);
   const copy: Lockfile = { ...lock, packages: Object.fromEntries(entries) };
@@ -193,7 +202,7 @@ function textWithTwins(
     const at = lockfilePathBareName(path);
     // Older rifty's own scheme: no address npm can ask.
     if (entry.resolved?.startsWith('rifty:')) Reflect.deleteProperty(entry, 'resolved');
-    if (isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
+    if (frozen || isInTarball(copy, path) || (entry.name ?? at) !== at) continue;
     if (policy.keepsOriginal(at)) {
       // Pinned as a substitute: says nothing of what the override asks for.
       if (entry.riftyShadowRecipe) delete copy.packages[path];
@@ -312,11 +321,12 @@ function removeEdges(entry: LockfileEntry, edges: Readonly<Record<string, string
 }
 
 /** A tree read from `node_modules` alone says neither where a package came from nor, for a
- * substitute, what the real one depends on. */
+ * substitute, what the real one depends on; a lock may leave the address out. */
 async function fillBareEntries(
   npm: Npm,
   lock: Lockfile,
   placed: readonly ArboristNode[],
+  frozen = false,
 ): Promise<boolean> {
   const bare = placed.filter(({ resolved, isLink }) => !resolved && !isLink);
   const filled = await Promise.all(
@@ -327,14 +337,52 @@ async function fillBareEntries(
       });
       // npm asks for none. It can stay where it is.
       if (!manifest) return false;
+      const entry = lock.packages[location];
       lock.packages[location] = {
-        ...lockEntry(manifest, location),
-        ...{ resolved: manifest._resolved!, integrity: manifest._integrity },
+        integrity: manifest._integrity,
+        // One with an integrity is a lock's: what it says stands. So does all `npm ci` reads.
+        ...((entry?.integrity || frozen) && entry ? entry : lockEntry(manifest, location)),
+        resolved: manifest._resolved!,
       };
       return true;
     }),
   );
   return filled.includes(true);
+}
+
+/**
+ * `npm ci`: the packages npm took from the lock stay as the lock has them, at their places. Only the
+ * address one lacks is added. Where npm moved one to make room for a twin, or for what a twin needs,
+ * that goes beside whoever asks for it. True: npm has to read the lock again.
+ */
+function holdLocked(
+  locked: Lockfile['packages'],
+  lock: Lockfile,
+  root: ArboristNode,
+  policy: TreePolicy,
+): boolean {
+  let isMoved = false;
+  for (const [path, entry] of Object.entries(locked)) {
+    const now = lock.packages[path];
+    if (now?.version === entry.version && now.name === entry.name) {
+      const { resolved, integrity } = now;
+      lock.packages[path] = {
+        ...(resolved && { resolved }),
+        ...(integrity && { integrity }),
+        ...entry,
+      };
+      continue;
+    }
+    isMoved = true;
+    lock.packages[path] = { ...entry };
+    if (now === undefined) continue;
+    for (const { name, from } of root.inventory.get(path)?.edgesIn ?? []) {
+      const own = locked[from.location];
+      if (!own || name in twinsOf(from.location, own, policy))
+        lock.packages[`${from.location}/node_modules/${name}`] = now;
+    }
+  }
+  return isMoved;
 }
 
 /**

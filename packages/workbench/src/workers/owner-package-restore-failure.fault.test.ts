@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { type InstallOptions, install } from '@riftydev/npm-client';
 import { Shell } from '@riftydev/shell';
-import type { PersistFailureReport } from '@riftydev/vfs';
+import { MemoryVfs, type PersistFailureReport } from '@riftydev/vfs';
 import {
   LinkResolvingFsSync,
   createMemoryFs,
@@ -48,6 +48,15 @@ const savedBy = (version: string) =>
   );
 
 const rollup = registryFixture();
+/** Real packages; of esbuild's native builds, which no lock may lack, what a lock needs. */
+const companions = async (url: string): Promise<Response> => {
+  const name = /^packument:\/*(@esbuild\/.+)$/.exec(decodeURIComponent(url))?.[1];
+  if (name === undefined) return (await rollup).fetch(url.replace(/^packument:/, registryUrl));
+  const version = '0.28.0';
+  const dist = { tarball: `${registryUrl}/${name}.tgz`, integrity: 'sha512-AAAA' };
+  const versions = { [version]: { name, version, os: ['none'], dist } };
+  return Response.json({ name, 'dist-tags': { latest: version }, versions });
+};
 
 afterEach(resetSyncMirror);
 
@@ -96,7 +105,7 @@ async function savedProject() {
       async (url) =>
         /rollup-|wasm-node/.test(url.replace('rollup-4.63.1.tgz', ''))
           ? new Response('', { status: url.includes('wasm-node') ? 503 : 404 })
-          : (await rollup).fetch(url.replace(/^packument:/, registryUrl)),
+          : companions(url),
     ),
     install: (options) => install(options as InstallOptions),
     onPackagesRestored,
@@ -336,7 +345,7 @@ describe('a saved project whose packages cannot be restored', () => {
     expect(project.onPackagesRestored).not.toHaveBeenCalled();
   });
 
-  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite'])(
+  it.each(['npm install', 'npm install ms', 'npm install -D ms', 'npm uninstall vite', 'npm ci'])(
     '%s over a lock 0.12.0 wrote: says what to do and changes no file',
     async (command) => {
       const project = await savedProject();
@@ -717,3 +726,68 @@ describe('an open writes no file of the user', () => {
     },
   );
 });
+
+/** The lock rifty writes for `dependencies` in such a tab. */
+async function lockMadeIn(
+  runtimeTier: 'coi' | 'no-coi',
+  dependencies: Record<string, string>,
+): Promise<string> {
+  const vfs = new MemoryVfs();
+  await vfs.mkdir('/other', { recursive: true });
+  await vfs.writeFile('/other/package.json', manifest(dependencies));
+  const registry = vendoredRegistry(undefined, undefined, companions);
+  await install({ vfs, cwd: '/other', runtimeTier, registry });
+  return vfs.readFileText('/other/package-lock.json');
+}
+
+describe('reopened after npm ci over a lock that says otherwise what stands in for a package', () => {
+  const dependencies = { esbuild: '0.28.0' };
+  it.each<[string, () => Promise<string>]>([
+    ['made in a tab without isolation', () => lockMadeIn('no-coi', dependencies)],
+    [
+      'made by a rifty with another catalog',
+      async () =>
+        (await lockMadeIn('coi', dependencies)).replace(
+          /("catalog": \{[^}]*"digest": ")[^"]*/g,
+          `$1${'0'.repeat(64)}`,
+        ),
+    ],
+    [
+      // npm 11.21.3 drops the package nobody needs and keeps the field.
+      'that npm wrote again after rifty',
+      async () => {
+        const lock = JSON.parse(await lockMadeIn('coi', dependencies));
+        Reflect.deleteProperty(lock.packages, 'node_modules/esbuild-wasm');
+        return `${JSON.stringify(lock, null, 2)}\n`;
+      },
+    ],
+  ])('%s: programs start with what is installed here', async (_, made) => {
+    const project = await savedProject();
+    const lock = await made();
+    expect(JSON.parse(lock).rifty.shadowSubstitutions.applied).toHaveLength(1);
+    project.write('/package.json', manifest(dependencies));
+    project.write('/package-lock.json', lock);
+    const { exitCode, stderr } = await project.shell.run('npm ci');
+    expect(exitCode, stderr).toBe(0);
+    await project.state.quiesce();
+
+    expect(await project.open()).toMatchObject({ outcome: 'existing' });
+    const { snapshot, commit } = await project.state.reserveChildAdmission(`${ROOT}/src/main.js`);
+    commit();
+    expect(snapshot.runtimeBindings).toEqual([]);
+    expect(project.tree()['/package-lock.json']).toBe(lock);
+  });
+});
+
+it.each(['npm ci', 'npm install'])(
+  '%s over a lock with packages the project no longer has succeeds',
+  async (line) => {
+    const project = await savedProject();
+    project.write('/package.json', manifest({}));
+    const lock = '../../../../tests/registry-locks/bu-vite8/package-lock.json';
+    project.write('/package-lock.json', readFileSync(new URL(lock, import.meta.url), 'utf8'));
+    const { exitCode, stderr } = await project.shell.run(`${line} --ignore-scripts`);
+    expect(exitCode, stderr).toBe(0);
+    await project.state.quiesce();
+  },
+);

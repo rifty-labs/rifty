@@ -104,8 +104,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'npm run hello -- a b',
     'npm update',
     'node call.cjs execFile run hello --silent -- a b',
-    'node call.cjs exec ci',
-    'npm ci',
     `node call.cjs ${PROJECT_BIN}`,
   ];
   const original = [
@@ -117,8 +115,7 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
     'ls node_modules',
   ];
   const { results } = await runLines(page, [...own, ...original], () => image);
-  const [exec, execFile, fail, update, inherit, typed, refused, silent, ci, typedCi, projectBin] =
-    results;
+  const [exec, execFile, fail, update, inherit, typed, refused, silent, projectBin] = results;
   for (const ran of [exec!, execFile!].map(said)) {
     expect(ran).toMatchObject({ code: 0, stderr: '' });
     expect(ran.stdout).toMatch(/\na,b\n$/);
@@ -131,9 +128,6 @@ test('a program finds npm: scripts are rifty’s, what it lacks the image’s', 
   expect(refused!.status).not.toBe('completed');
   expect(refused!.stderr + (refused!.error?.message ?? '')).toContain('npm.update (it changes');
   expect(said(silent!)).toEqual({ code: 0, stdout: 'a,b\n', stderr: '' });
-  expect(said(ci!)).toMatchObject({ code: 1, stdout: '' });
-  for (const text of [said(ci!).stderr, typedCi!.stderr + (typedCi!.error?.message ?? '')])
-    expect(text).toMatch(/npm\.ci \(.*run npm install/);
   // The first line of `original` is the first that fetches, for every program after it too. A typed
   // npm runs in the sandbox's Worker, which is then replaced (ADR-0581): the next one fetches again.
   expect(results[own.length]!.fetched).toBe(0);

@@ -3,6 +3,8 @@
  * their install scripts left them. Absent from the first change of a tree to the end of its
  * install, so an interrupted one proves nothing. Storage writes files in no order: after a reload the
  * record may be there without what it names, so another session's needs a tree known to be whole.
+ * `rifty`, a field npm's has not: what stands in for which package. After `npm ci` package-lock.json
+ * may say it of another host, or not at all.
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
@@ -55,10 +57,13 @@ export async function writeTreeRecord(
   lockfile: Lockfile,
   installed: ReadonlySet<string>,
 ): Promise<void> {
-  const { name, version, lockfileVersion, requires } = lockfile;
+  const { name, version, lockfileVersion, requires, rifty } = lockfile;
+  const trace = rifty?.shadowSubstitutions;
+  const applied = trace?.applied.filter((fact) => installed.has(fact.materialization.installPath));
   const record = {
     ...{ name, version, lockfileVersion, requires },
     packages: installedEntries(lockfile, installed),
+    ...(applied?.length && { rifty: { shadowSubstitutions: { ...trace, applied } } }),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
 }

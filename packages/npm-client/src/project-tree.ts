@@ -92,6 +92,7 @@ export function openProject({
         }),
       ...(onManifest && { onManifest }),
       ...(opts.npmOptions && { options: opts.npmOptions }),
+      ...(opts.frozenLockfile && { save: false }),
       warn: (heading, text) => {
         for (const line of text.split('\n')) opts.onWarning?.(`${heading} ${line}`.trim());
       },
@@ -143,14 +144,15 @@ export function openProject({
         },
       );
       let refused: Dropped = new Map();
-      const named = (opts.updateNames ?? []).filter((name) => requests[name] !== undefined);
+      const { updateNames = [], uninstall } = opts;
+      const named = updateNames.filter((name) => requests[name] !== undefined);
       const tree = await resolveInstallTree(
         npm,
         policy,
         prior,
         {
           ...(add && { add: named.map((name) => `${name}@${requests[name]}`) }),
-          ...(opts.uninstall && { rm: opts.uninstall }),
+          ...(uninstall && { rm: uninstall }),
         },
         async (root) => {
           refused = refusedPackages(root, policy, npm);
@@ -173,7 +175,8 @@ export function openProject({
           return prior.lock && isLocked ? (add ? 'project' : 'eddy') : null;
         },
         isInstalled: async ({ location, packageName: name, version }) =>
-          !opts.replacesTree && holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
+          !(opts.replacesTree || prior.frozen) &&
+          holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
       warnLeftOut(tree.root, policy, packages.dropped, unread);
       return { ...packages, tree, npm, resolution };

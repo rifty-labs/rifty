@@ -20,12 +20,11 @@ export type NpmRoute =
   | { readonly by: 'original' }
   | { readonly by: 'refusal'; readonly command: string; readonly instead: string };
 
-const INSTALLS = new Set(['install', 'uninstall']);
+const INSTALLS = new Set(['install', 'ci', 'uninstall']);
 const SCRIPTS = new Set(['run', 'test', 'start', 'stop', 'restart']);
 
 /** They change the installed tree, which rifty's own install keeps the record of. */
 const REFUSED: Readonly<Record<string, string>> = {
-  ci: 'run npm install, which keeps to package-lock.json',
   update: 'run npm install <package>@<range>',
   dedupe: 'delete node_modules and package-lock.json, then run npm install',
   prune: 'run npm install',
@@ -34,7 +33,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   shrinkwrap: 'package-lock.json already records the same versions',
   edit: 'edit the file under node_modules directly',
   'install-test': 'run npm install && npm test',
-  'install-ci-test': 'run npm install && npm test',
+  'install-ci-test': 'run npm ci && npm test',
   'audit fix': 'run npm install <package>@<fixed version>',
 };
 

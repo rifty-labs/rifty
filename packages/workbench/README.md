@@ -257,11 +257,11 @@ package substitution to rifty's npm. The original npm answers what rifty's does 
 `ls`, `view`, `outdated`, `audit`, `config`, `pkg`, `pack`, `init`, `create`, `npm run` with
 no name or with other options, `npx` of a package that is not in the project. The first such
 command downloads the image; if that fails, only that command fails. Commands that would
-change the installed tree behind rifty's record of it (`ci`, `update`, `dedupe`, `prune`,
-`rebuild`, `link`, `audit fix`) are refused by name, with what to run instead.
+change the installed tree behind rifty's record of it (`update`, `dedupe`, `prune`, `rebuild`,
+`link`, `audit fix`) are refused by name, with what to run instead.
 
 A program finds the same `npm`: `exec('npm run build')`, `spawn('npm', …)`, `npm_execpath`.
-Its `npm install` and `uninstall` are the terminal's, in the program's directory, so
+Its `npm install`, `ci` and `uninstall` are the terminal's, in the program's directory, so
 `npx create-…` packages install what they make. Omission is `'replace'`, the mode above. See
 ADR-0650.
 

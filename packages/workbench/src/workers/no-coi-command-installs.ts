@@ -1,4 +1,4 @@
-/** `npm install` and `uninstall` of one no-COI project command, typed or started by a program. */
+/** `npm install`, `ci` and `uninstall` of one no-COI project command, typed or started by a program. */
 import type { CommandContext } from '@riftydev/shell';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
 import type { NpmInstallCommand } from '../glue/npm-scripts.ts';
@@ -34,7 +34,7 @@ export function createNoCoiCommandInstalls(
     runPackageScript: PackageScriptStarter['run'],
   ): Promise<number> => {
     assertInstalls();
-    const [{ parseNpmInstallRequest }, { reportFailedScript }] = await Promise.all([
+    const [{ parseNpmInstallRequest }, { reportAsNpm }] = await Promise.all([
       import('../glue/npm-shell-command.ts'),
       import('../glue/npm-install-scripts.ts'),
     ]);
@@ -69,7 +69,7 @@ export function createNoCoiCommandInstalls(
       });
       return 0;
     } catch (error) {
-      const exit = reportFailedScript(error, context);
+      const exit = reportAsNpm(error, context);
       if (exit === undefined) throw error;
       return exit;
     }

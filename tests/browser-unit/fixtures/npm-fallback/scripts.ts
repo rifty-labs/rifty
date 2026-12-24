@@ -282,9 +282,8 @@ const state = () => {
       return fs.existsSync(path) ? [name + ': ' + fs.readFileSync(path, 'utf8')] : [];
     }),
     manifest: ['dependencies', 'config'].map((field) => json(dir + '/package.json')?.[field]),
-    // Rifty's own: the order, and no mark on the project itself (compat, package-lock.json after a change).
-    lock: Object.entries(json(dir + '/package-lock.json')?.packages ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(
-      ([at, { hasInstallScript, optional }]) => [at, at !== '' && !!hasInstallScript, !!optional]),
+    lock: Object.entries(json(dir + '/package-lock.json')?.packages ?? {}).map(
+      ([at, { hasInstallScript, optional }]) => [at, !!hasInstallScript, !!optional]),
   };
 };
 const here = fs.realpathSync('.');

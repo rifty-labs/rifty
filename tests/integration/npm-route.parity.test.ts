@@ -172,6 +172,9 @@ describe('who answers', () => {
     ['i --no-audit --prefix=web x', ['--prefix=web', 'install', '--no-audit', 'x']],
     ['uninstall x -C web', ['--prefix', 'web', 'uninstall', 'x']],
     ['install x -- --prefix web', ['install', 'x', '--', '--prefix', 'web']],
+    ['ci', ['ci']],
+    ['ic', ['ci']],
+    ['clean-install --ignore-scripts', ['ci', '--ignore-scripts']],
   ])('rifty: npm %s', (line, args) => {
     expect(routeNpm(line.split(' '))).toEqual({ by: 'rifty', args });
   });
@@ -206,8 +209,6 @@ describe('who answers', () => {
     ['audit fix --force', 'audit fix'],
     ['--json audit --force fix', 'audit fix'],
     ['it', 'install-test'],
-    ['ci', 'ci'],
-    ['clean-install --ignore-scripts', 'ci'],
   ])('a named refusal: npm %s', (line, command) => {
     expect(routeNpm(line.split(' '))).toMatchObject({ by: 'refusal', command });
   });

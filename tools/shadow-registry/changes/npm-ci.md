@@ -1,0 +1,2 @@
+- `finalizeToolchainInstallFiles` and `planToolchainInstallFiles` read what is installed from `node_modules/.package-lock.json`, then from `package-lock.json`: after `npm ci` the lock may name `@emnapi/core` that is not there, and the install failed.
+- `readInstalledLock` (`runtime/common`): that reading.

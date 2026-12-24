@@ -8,7 +8,7 @@ import {
 import {
   type PackageScriptStarter,
   installScriptHost,
-  reportFailedScript,
+  reportAsNpm,
   unreviewedScripts,
 } from './npm-install-scripts.ts';
 import { isNpmFailure, npmLog } from './npm-log.ts';
@@ -254,6 +254,8 @@ export interface ParsedNpmInstallRequest {
   /** `npm uninstall`: `packageSpecs` leave package.json. */
   readonly uninstall?: true;
   readonly flags: NpmFlags;
+  /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
+  readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
   readonly saveExact?: boolean;
   readonly prefer?: 'online';
@@ -307,7 +309,8 @@ export function parseNpmInstallRequest(
       ...(prefer ? { prefer } : {}),
       flags,
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
-      packageSpecs: pkgSpecs,
+      ...(command === 'ci' ? { ci: true as const } : {}),
+      packageSpecs: command === 'ci' ? [] : pkgSpecs,
     },
   };
 }
@@ -399,7 +402,7 @@ export async function executeNpmInstallOperation(
     if (execution === undefined)
       throw new Error('Install preparation requires its acquisition context');
     await deps.prepareInstall(ctx, {
-      fullInstall: pkgSpecs.length === 0,
+      fullInstall: pkgSpecs.length === 0 && !request.ci,
       sessionInstallActivity: execution.sessionInstallActivity,
       ...(execution.priorSessionSlug !== undefined
         ? { priorSessionSlug: execution.priorSessionSlug }
@@ -452,6 +455,7 @@ export async function executeNpmInstallOperation(
   const ignoreScripts = await npmIgnoreScripts(deps.vfs, ctx, request.flags['ignore-scripts']);
   const npmOptions = await npmTreeOptions(deps.vfs, ctx, request.flags);
   const nothingToInstall =
+    !request.ci &&
     pkgSpecs.length === 0 &&
     Object.keys(dependencies).length === 0 &&
     Object.keys(devDependencies).length === 0 &&
@@ -480,7 +484,8 @@ export async function executeNpmInstallOperation(
     : null;
 
   let intendedSave: string | undefined;
-  const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : 'all from package.json';
+  const source = request.ci ? 'package-lock.json' : 'package.json';
+  const requested = pkgSpecs.length > 0 ? pkgSpecs.join(' ') : `all from ${source}`;
   log.output(`npm: ${request.uninstall ? 'removing' : 'installing'} ${requested}…\n`);
   const start = performance.now();
 
@@ -534,6 +539,7 @@ export async function executeNpmInstallOperation(
             }),
           }),
       ...(request.uninstall ? { uninstall: pkgSpecs } : {}),
+      ...(request.ci ? { frozenLockfile: true } : {}),
       ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(deps.assertPortablePaths ? { assertPortablePaths: deps.assertPortablePaths } : {}),
       ...(deps.beforeLink ? { beforeLink: deps.beforeLink } : {}),
@@ -763,8 +769,8 @@ export function installNotKeptReason(
  * fall through with the raw message so the operator still sees what happened.
  */
 function reportInstallError(err: unknown, ctx: CommandContext): number {
-  const failedScript = reportFailedScript(err, ctx);
-  if (failedScript !== undefined) return failedScript;
+  const exit = reportAsNpm(err, ctx);
+  if (exit !== undefined) return exit;
   const e = err as Error & {
     code?: string;
     packageName?: string;

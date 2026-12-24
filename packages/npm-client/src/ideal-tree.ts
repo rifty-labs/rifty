@@ -20,6 +20,8 @@ export interface NpmHost {
   readonly manifest?: string;
   readonly registry: string;
   readonly options?: NpmTreeOptions;
+  /** `npm ci` saves nothing: a wrong optional peer in its lock stays. */
+  readonly save?: boolean;
   /** Of a version in `node_modules`: false makes it as if it were not there. */
   canStay(at: string, name: unknown, version: string): boolean;
   /** `wanted` is the version, range or tag asked for. */
@@ -121,7 +123,7 @@ export function createNpm(host: NpmHost): Npm {
       nodeVersion: NODE_VERSION,
       npmVersion: NPM_VERSION,
       ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
-      save: true, // the CLI's own default; Arborist alone has none
+      save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
       packumentCache: new Map(), // pacote's; the registry client has its own
     });
