@@ -27,7 +27,7 @@ function isInside(path: string, root: string): boolean {
 /**
  * A project's open tabs, without Monaco: the strip, the tree and the terminal open, switch and close
  * them while the editor is still loading; the editor then opens a model for each and keeps to the
- * same list. What cannot open at once waits as the one `later`, until the user does anything else.
+ * same list. What cannot open at once waits as the one `later`, until the user turns to another tab.
  */
 export function createEditorTabState(
   initialFiles: readonly string[] = [],
@@ -49,7 +49,7 @@ export function createEditorTabState(
   const [activeId, setActiveId] = createSignal(initial[0]?.id ?? NO_ACTIVE_TAB_ID);
 
   /** What the user asked for last, if it waits and nothing was done since. */
-  let waiting: { readonly mutation: boolean } | undefined;
+  let waiting: object | undefined;
   let released = false;
   let editor: LoadedTabEditor | undefined;
 
@@ -65,12 +65,13 @@ export function createEditorTabState(
 
   /**
    * For what cannot open at once: a file being read, a diff that needs Monaco. Asked when it is ready.
-   * Before the editor is loaded, anything the user does to the tabs or files afterwards cancels it.
+   * Before the editor is loaded a later pick, close or request cancels it. The app's own closing of
+   * tabs does not: it belongs to an older action as often as to a newer one.
    * Asked for in the loaded editor, it is always carried out.
    */
-  function later(mutation = false): () => boolean {
+  function later(): () => boolean {
     if (editor) return () => !released;
-    const mine = { mutation };
+    const mine = {};
     waiting = mine;
     return () => !released && waiting === mine;
   }
@@ -94,11 +95,10 @@ export function createEditorTabState(
       waiting = undefined;
       setActiveId(id);
     },
-    later: () => later(),
-    /** `later` for the file that a rename or a create makes; its own closing of the old tab is no
-     * reason to cancel. */
+    later,
+    /** `later` for the file that a rename or a create makes. */
     afterMutation(open: (path: string) => void): (path: string) => void {
-      const wanted = later(true);
+      const wanted = later();
       return (path) => {
         if (wanted()) open(path);
       };
@@ -120,7 +120,6 @@ export function createEditorTabState(
     },
     /** For the app's own changes to the files. */
     closePathTree(path: string): void {
-      if (!waiting?.mutation) waiting = undefined;
       if (editor) {
         editor.closePathTree(path);
         return;

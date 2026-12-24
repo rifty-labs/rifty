@@ -1,7 +1,7 @@
 ---
 area: playground
 status: draft
-title: In the loaded editor a late result ignores what the user did since
+title: A late result ignores what the user did since
 created: 2026-12-24
 why: with Monaco loaded, a file read, diff or definition that answers late reopens a tab the user has closed or takes the focus from the tab they picked
 user_story: As a developer clicking faster than the owner answers, I want my last action to hold, so a tab I closed stays closed and the one I picked stays in front.
@@ -12,8 +12,9 @@ code: [apps/playground/src/components/editor-tab-state.ts, apps/playground/src/c
 
 ## Context
 
-Before the editor is loaded one rule holds: anything the user does cancels what still waits
-(`editor-tab-state.ts` `later`). In the loaded editor a late result is always carried out, as before
+Before the editor is loaded a later pick, close or request cancels what still waits
+(`editor-tab-state.ts` `later`). A change to the files does not: a diff asked for before its file was deleted, or a
+file being renamed while an archive is imported, still tries to open. In the loaded editor a late result is always carried out, as before
 PR #1503. Reproduced there in vitest over the editor core:
 
 - a file or diff that answers late takes the focus from a tab picked since;

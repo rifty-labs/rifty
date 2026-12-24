@@ -464,29 +464,23 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     ['another tab is picked', (t) => t.select('/p/b.ts'), false],
     ['another file is asked for', (t) => t.later(), false],
     ['another file is renamed or made', (t) => t.afterMutation(() => {}), false],
+    ['the app closes tabs for a change to the files', (t) => t.closePathTree('/p'), true],
     ['the project closes', (t) => t.release(), false],
   ];
 
-  it.each([
-    ...later,
-    ['its file or folder goes away', (t: EditorTabState) => t.closePathTree('/p'), false] as const,
-  ])('a file being read or a diff waiting for the editor, then %s', (_name, act, wanted) => {
-    const { tabState, load } = beforeEditor();
-    const waiting = tabState.later();
-    act(tabState);
-    expect(waiting()).toBe(wanted);
-    load(); // the wait can end after the load
-    expect(waiting()).toBe(wanted);
-  });
+  it.each(later)(
+    'a file being read or a diff waiting for the editor, then %s',
+    (_name, act, wanted) => {
+      const { tabState, load } = beforeEditor();
+      const waiting = tabState.later();
+      act(tabState);
+      expect(waiting()).toBe(wanted);
+      load(); // the wait can end after the load
+      expect(waiting()).toBe(wanted);
+    },
+  );
 
-  it.each([
-    ...later,
-    [
-      'its own rename closes the old tab',
-      (t: EditorTabState) => t.closePathTree('/p/a.ts'),
-      true,
-    ] as const,
-  ])('a file that a rename or a create makes, then %s', (_name, act, opens) => {
+  it.each(later)('a file that a rename or a create makes, then %s', (_name, act, opens) => {
     const { tabState } = beforeEditor();
     const opened: string[] = [];
     const open = tabState.afterMutation((path) => void opened.push(path));
