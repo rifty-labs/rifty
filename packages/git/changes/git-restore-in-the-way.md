@@ -2,6 +2,7 @@
 
 - `listNamed()`: the tracked paths as a pathspec takes them, a submodule with `/` at its end.
 - `checkout({ op: 'restore' })` takes `worktreeOnly`, `removeMissing` with any `source`, and `cwd`; `reset` takes `cwd`.
+- `checkout({ op: 'restore', keepUntracked: true })` refuses with `InTheWayError` where it would delete untracked or ignored content to make room.
 
 ### Fixed
 

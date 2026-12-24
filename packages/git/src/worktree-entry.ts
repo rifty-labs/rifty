@@ -5,6 +5,7 @@
  * blob as target, `100755` 0o777 & ~umask, `100644` 0o666 & ~umask.
  */
 import { NotImplementedError } from '@riftydev/io';
+import { InTheWayError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 
@@ -92,6 +93,14 @@ export async function removeFile(io: Io, abs: Abs, path: string): Promise<void> 
   if (stat && !stat.isDirectory()) await io.unlink(abs(path));
 }
 
+/** Deletes the directory at `path` with all in it, each file as {@link removeFile} does. */
+async function removeTree(io: Io, abs: Abs, path: string): Promise<void> {
+  const { stat } = await entryAt(io, abs, path);
+  if (!stat || !stat.isDirectory()) return removeFile(io, abs, path);
+  for (const name of await io.readdir(abs(path))) await removeTree(io, abs, `${path}/${name}`);
+  await io.rmdir(abs(path));
+}
+
 /** Deletes files, `directories` that are empty, and what that empties, short of `cwd`. */
 export async function removeEntries(
   io: Io,
@@ -134,6 +143,17 @@ export async function above(io: Io, abs: Abs, entries: readonly BlobRef[]): Prom
   return [...found];
 }
 
+/** Refuses what {@link placeEntry} would delete of nobody's: all but the entry's own place. */
+export async function assertInPlace(io: Io, abs: Abs, entries: readonly BlobRef[]): Promise<void> {
+  for (const { filepath, mode } of entries) {
+    const { above, stat } = await entryAt(io, abs, filepath);
+    if (above !== undefined) throw new InTheWayError(filepath, above);
+    if (!stat || mode === GITLINK || !stat.isDirectory()) continue;
+    const [name] = await io.readdir(abs(filepath));
+    if (name !== undefined) throw new InTheWayError(filepath, `${filepath}/${name}`);
+  }
+}
+
 /**
  * The entry takes its place whatever stands there, as in git's checkout: a file or link above it
  * goes (it is never written through), a directory goes with what is in it. Answers its
@@ -146,26 +166,19 @@ export async function placeEntry(
   mode: number,
   blob: Uint8Array | undefined,
 ): Promise<GitStat | false> {
-  const { above } = await entryAt(io, abs, path);
+  const { above, stat } = await entryAt(io, abs, path);
   if (above !== undefined) await io.unlink(abs(above));
-  for (const parent of parentsOf(path)) {
-    if (!(await entryAt(io, abs, parent)).stat) await io.mkdir(abs(parent));
+  if (!stat) {
+    for (const parent of parentsOf(path)) {
+      if (!(await entryAt(io, abs, parent)).stat) await io.mkdir(abs(parent));
+    }
   }
-  const { stat } = await entryAt(io, abs, path);
   if (mode === GITLINK) {
     if (stat && !stat.isDirectory()) await io.unlink(abs(path));
     if (!stat || !stat.isDirectory()) await io.mkdir(abs(path));
     return io.lstat(abs(path));
   }
-  const removeTree = async (at: string): Promise<void> => {
-    for (const name of await io.readdir(at)) {
-      const child = `${at}/${name}`;
-      if ((await io.lstat(child)).isDirectory()) await removeTree(child);
-      else await io.unlink(child);
-    }
-    await io.rmdir(at);
-  };
-  if (stat !== false && stat.isDirectory()) await removeTree(abs(path));
+  if (stat !== false && stat.isDirectory()) await removeTree(io, abs, path);
   await writeWorktreeEntry(io, abs(path), mode, blob as Uint8Array);
   return statOfWritten(io, abs(path), blob as Uint8Array);
 }

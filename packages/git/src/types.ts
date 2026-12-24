@@ -137,6 +137,8 @@ export type CheckoutInput =
       worktreeOnly?: boolean;
       /** Tracked files that `source` does not have go. */
       removeMissing?: boolean;
+      /** Refuse with `InTheWayError`, ignored files too, where git would delete them to make room. */
+      keepUntracked?: boolean;
       /** Absolute directory of the caller: it stays when the restore empties it. */
       cwd?: string;
     };

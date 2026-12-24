@@ -448,3 +448,69 @@ it('git rm of files that are gone takes the empty directories too', async () => 
   same(repo, 'rm');
   expect(repo.disk.existsSync('/r/p')).toBe(existsSync(join(repo.cwd, 'p')));
 });
+
+it.each([
+  'restore --source side s',
+  'restore --source side s/',
+  'restore --source side .',
+  'restore --source side s s/t',
+  'restore --source side s/t',
+  'restore --source main~1 s',
+  'restore -S -W .',
+])('a conflict below a submodule of the commit: git %s', async (command) => {
+  const repo = await prepared();
+  const { oracle, write } = repo;
+  write('s/t', 'base\n');
+  write('s/u', 'base\n');
+  oracle('add', '-A');
+  oracle('commit', '-m', 'files');
+  oracle('checkout', '-b', 'theirs');
+  write('s/t', 'theirs\n');
+  oracle('commit', '-am', 'theirs');
+  oracle('checkout', 'main');
+  write('s/t', 'ours\n');
+  oracle('commit', '-am', 'ours');
+  oracle('checkout', '-b', 'side');
+  oracle('rm', '-r', '--cached', 's');
+  oracle('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},s`);
+  oracle('commit', '-m', 'sub');
+  oracle('checkout', '-f', 'main');
+  write('s/t', 'ours\n');
+  write('s/u', 'base\n');
+  oracle('reset', '--hard');
+  expect(oracle('merge', 'theirs').status).toBe(1);
+  // `-S -W` takes HEAD: there the submodule is in it.
+  if (command.includes('-S')) oracle('symbolic-ref', 'HEAD', 'refs/heads/side');
+  repo.takeOver();
+  write('s/u', 'edited\n');
+  const { real, mine } = await run(repo, command);
+  expect(mine).toEqual(real);
+  same(repo, command);
+});
+
+it.each([
+  ['a link for the directory of a file it brings back', 'd/e'],
+  ['directories it empties', 'x/y/z'],
+])('git revert: %s', async (state, path) => {
+  const repo = await pair();
+  repo.write('.gitignore', 'd\nother/\n');
+  await repo.both('add', '-A');
+  await repo.both('commit', '-m', 'ignore');
+  repo.write('a', 'second\n');
+  if (path === 'd/e') repo.remove('d');
+  else repo.write(path, 'new\n');
+  await repo.both('add', '-A');
+  await repo.both('commit', '-m', state);
+  if (path === 'd/e') {
+    repo.write('other/e', 'mine\n');
+    repo.link('other', 'd');
+  }
+  const [real, mine] = [
+    repo.oracle('revert', '--no-edit', 'HEAD'),
+    await repo.rifty('revert', 'HEAD'),
+  ];
+  expect(mine.stderr).toBe(real.stderr);
+  expect(mine.status).toBe(real.status);
+  same(repo, state);
+  expect(repo.disk.existsSync('/r/x')).toBe(existsSync(join(repo.cwd, 'x')));
+});

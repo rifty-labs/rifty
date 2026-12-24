@@ -81,6 +81,7 @@ import {
   type BlobRef,
   GITLINK,
   above,
+  assertInPlace,
   parentsOf,
   placeEntry,
   removeEntries,
@@ -586,9 +587,13 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     const gone = input.removeMissing ? staged.filter((b) => !target.has(b.filepath)) : [];
     const remove = gone.map((b) => b.filepath);
     assertAllMatched(pathspecs, [...matched, ...gone].map(named));
-    // A conflict is not resolved to nothing: neither from the index nor by a source without it.
-    await assertMerged(repo, ref === undefined ? restored : remove);
-
+    // A submodule is its directory, whatever is in it.
+    const submodules = new Set(matched.filter((b) => b.mode === GITLINK).map((b) => b.filepath));
+    const deleted = gone.filter((b) => !parentsOf(b.filepath).some((at) => submodules.has(at)));
+    // No conflict is resolved to nothing. A submodule's own name does not name what is below it.
+    const wider = pathspecs.filter((spec) => !submodules.has(spec.replace(/\/+$/, '')));
+    await assertMerged(repo, ref ? remove.filter((path) => specMatches(path, wider)) : restored);
+    if (input.keepUntracked) await assertInPlace(gatedFs, abs, matched);
     // A directory in the way is named by the file that takes its place.
     const replaced = await above(gatedFs, abs, matched);
     await assertPortableWorktreePaths([...restored, ...remove, ...replaced]);
@@ -597,9 +602,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     for (const { oid, mode } of matched)
       if (mode !== GITLINK && !blobs.has(oid))
         blobs.set(oid, (await git.readBlob({ fs, dir, oid })).blob);
-    // A submodule is its directory, whatever is in it.
-    const submodules = new Set(matched.filter((b) => b.mode === GITLINK).map((b) => b.filepath));
-    const deleted = gone.filter((b) => !parentsOf(b.filepath).some((at) => submodules.has(at)));
     const [directories, files] = [true, false].map((submodule) =>
       deleted.filter(({ mode }) => (mode === GITLINK) === submodule).map((b) => b.filepath),
     ) as [string[], string[]];

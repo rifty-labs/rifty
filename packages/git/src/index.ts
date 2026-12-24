@@ -17,6 +17,7 @@ export {
   RemoteBranchAmbiguityError,
   StartPointError,
   StashRefusal,
+  InTheWayError,
   UnmergedIndexError,
   UnmergedPathsError,
   withoutLogins,

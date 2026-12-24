@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { MemoryVfs } from '@riftydev/vfs';
+import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import isoGit from 'isomorphic-git';
 import { expect, it, vi } from 'vitest';
+import { vfsToGitFs } from '../src/fs-adapter.ts';
 import { type Git, makeGit } from '../src/git.ts';
 import {
   type GitStatusMatrixCode,
@@ -10,7 +12,7 @@ import {
   requireSupportedStatusEntries,
 } from '../src/index.ts';
 import { inspectGitStatusMatrixCode } from '../src/status.ts';
-import { gitFsOf, memoryVfs } from './memory-fs.ts';
+import { gitFsOf, memoryVfs, syncOf } from './memory-fs.ts';
 
 const AUTHOR = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -332,6 +334,45 @@ it.each([
   expect(await linesFor(g, 'b')).toEqual([' M']);
 });
 
+it.each([
+  ['a restore', (g: Git) => g.checkout({ op: 'restore', pathspecs: ['a'] })],
+  [
+    'a forced switch',
+    (g: Git) => g.checkout({ op: 'switch', ref: 'HEAD', detach: true, force: true }),
+  ],
+  ['a hard reset', (g: Git) => g.reset({ target: 'HEAD', mode: 'hard' })],
+])(
+  '%s empties a directory in the way, not what a link put there meanwhile gives',
+  async (_, run) => {
+    const { vfs } = await fresh();
+    // As in the shell: over a view that follows links. The store itself refuses them.
+    const fs = vfsToGitFs(new LinkResolvingFsSync(syncOf(vfs)));
+    const g = makeGit({ fs, dir: '/repo' });
+    await vfs.writeFile('/repo/a', 'a');
+    await g.add('a');
+    await g.commit({ message: 'all', author: AUTHOR, committer: AUTHOR });
+    await vfs.rm('/repo/a');
+    for (const directory of ['a', 'notes']) {
+      await vfs.mkdir(`/repo/${directory}`);
+      for (const name of ['one', 'two']) await vfs.writeFile(`/repo/${directory}/${name}`, name);
+    }
+    const unlink = fs.promises.unlink;
+    let swapped = false;
+    vi.spyOn(fs.promises, 'unlink').mockImplementation(async (path) => {
+      await unlink(path);
+      if (swapped || !path.startsWith('/repo/a/')) return;
+      swapped = true;
+      for (const name of await fs.promises.readdir('/repo/a')) await unlink(`/repo/a/${name}`);
+      await fs.promises.rmdir('/repo/a');
+      await fs.promises.symlink('notes', '/repo/a');
+    });
+    await run(g).catch(() => undefined);
+    expect(swapped).toBe(true);
+    for (const name of ['one', 'two'])
+      expect(await vfs.readFileText(`/repo/notes/${name}`)).toBe(name);
+  },
+);
+
 it('a restore takes files and index from one commit, whoever moves HEAD meanwhile', async () => {
   const { vfs } = await fresh();
   const fs = gitFsOf(vfs);
@@ -397,7 +438,8 @@ it.each([
   ['a hard reset', (g: Git, target: string) => g.reset({ target, mode: 'hard' })],
 ])('%s deletes nothing through a link another worker puts there meanwhile', async (_, run) => {
   const { vfs } = await fresh();
-  const fs = gitFsOf(vfs);
+  // As in the shell: over a view that follows links. The store itself refuses them.
+  const fs = vfsToGitFs(new LinkResolvingFsSync(syncOf(vfs)));
   const g = makeGit({ fs, dir: '/repo' });
   await vfs.mkdir('/repo/d');
   for (const name of ['a', 'keep', 'd/e']) {

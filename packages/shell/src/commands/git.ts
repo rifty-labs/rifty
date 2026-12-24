@@ -1412,6 +1412,9 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
   }
 }
 
+/** What a commit without a parent began from. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
 interface RevertPlan {
   rev: string;
 }
@@ -1460,45 +1463,27 @@ async function assertCleanForRevert(g: Git): Promise<void> {
   if (dirty.length > 0) throw new NotImplementedError('git.revert.dirty-worktree');
 }
 
-type RevertAction =
-  | { kind: 'delete'; filepath: string }
-  | { kind: 'restore'; filepath: string; source: string };
-
 async function planCleanRevert(
   g: Git,
   commit: Extract<Awaited<ReturnType<Git['show']>>, { type: 'commit' }>,
-): Promise<RevertAction[]> {
+): Promise<string[]> {
   if (commit.commit.parents.length > 1) throw new NotImplementedError('git.revert.merge');
   if (commit.diff.length === 0) throw new NotImplementedError('git.revert.empty');
 
-  const parent = commit.commit.parents[0];
   // A clean worktree (checked first) is HEAD's tree: each entry the commit left must be there as
   // it left it, mode included, or the revert would merge.
   const head = await g.show(await g.resolveRevision('HEAD'));
   if (head.type !== 'commit') throw new NotImplementedError('git.revert.conflict');
-  const actions: RevertAction[] = [];
   for (const entry of commit.diff) {
     const current = await entryAt(g, head.commit.tree, entry.filepath);
     const postImage =
       entry.change === 'delete' ? null : await entryAt(g, commit.commit.tree, entry.filepath);
     if (!sameEntry(current, postImage)) throw new NotImplementedError('git.revert.conflict');
-    if (entry.change === 'add') {
-      actions.push({ kind: 'delete', filepath: entry.filepath });
-      continue;
-    }
-    if (parent === undefined) throw new NotImplementedError('git.revert.conflict');
-    actions.push({ kind: 'restore', filepath: entry.filepath, source: parent });
   }
-  return actions;
+  return commit.diff.map((entry) => entry.filepath);
 }
 
-async function doRevert(
-  g: Git,
-  args: string[],
-  ctx: CommandContext,
-  vfs: Vfs,
-  root: string,
-): Promise<number> {
+async function doRevert(g: Git, args: string[], ctx: CommandContext): Promise<number> {
   let plan: RevertPlan;
   try {
     plan = parseRevert(args);
@@ -1513,21 +1498,10 @@ async function doRevert(
     if (object.type !== 'commit') {
       return renderCheckoutError(new NotImplementedError('git.revert.non-commit'), ctx);
     }
-    const actions = await planCleanRevert(g, object);
-    await assertRepoPaths(
-      ctx.assertPortablePaths,
-      root,
-      actions.map((action) => action.filepath),
-    );
-    for (const action of actions) {
-      if (action.kind === 'delete') {
-        await removeRepoFile(vfs, root, action.filepath);
-        await g.remove(action.filepath);
-      } else {
-        // The parent's entry, its mode with it (a link as a link), staged.
-        await g.checkout({ op: 'restore', pathspecs: [action.filepath], source: action.source });
-      }
-    }
+    const pathspecs = await planCleanRevert(g, object);
+    // The parent's entries, staged; what it does not have goes.
+    const source = object.commit.parents[0] ?? EMPTY_TREE;
+    await g.checkout({ op: 'restore', pathspecs, source, removeMissing: true, cwd: ctx.cwd });
 
     const subject = object.commit.message.split('\n', 1)[0] ?? '';
     const message = `Revert "${subject}"\n\nThis reverts commit ${oid}.\n`;
@@ -2930,7 +2904,7 @@ async function runGit(
       case 'cherry-pick':
         return doCherryPick(g, args, ctx);
       case 'revert':
-        return doRevert(g, args, portableCtx, vfs, root);
+        return doRevert(g, args, portableCtx);
       case 'apply':
         return doApply(args, portableCtx, vfs, root);
       case 'stash':

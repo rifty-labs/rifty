@@ -49,6 +49,8 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - A file that cannot be read among many, is gone or became a directory since the command began: git exits 128 and adds none, the builtin exits 1 and keeps the batches before it.
 - Two adds at once in a repository without an index yet: the entries of one are lost.
 - `d` is a file in the index and an ignored directory on the disk (rule `d/`): `git add d/a` exits 0 and adds nothing. The builtin exits 1 and calls `d/a` ignored.
+- `a` is a file in HEAD and a submodule in the index: `git restore --staged a/`, `git reset -- a/` and `git restore -S -W a/` take the entry out of the index, the builtin puts HEAD's file there. The files on the disk stay in both.
+- `s/t` is in conflict and HEAD has a submodule `s`: after `git restore -S -W s` git's index has `s` and the stages of `s/t`, the builtin's `s` alone. The files stay in both.
 - `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
 - `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.

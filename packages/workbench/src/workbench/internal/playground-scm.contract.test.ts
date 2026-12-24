@@ -759,6 +759,19 @@ describe('Playground SCM real-backend Contract+RED', () => {
     await h.vfs.writeFile(mine, UNTRACKED_BYTES);
     await expect(h.scm.discard(DISCARD)).rejects.toThrow(/untracked/i);
     expect(await h.vfs.readFile(mine)).toEqual(UNTRACKED_BYTES);
+
+    // Ignored, it is in no list of the panel.
+    await h.vfs.writeFile(ownerPath('/.gitignore'), new TextEncoder().encode('/src\nmine\n'));
+    await expect(h.scm.discard(DISCARD)).rejects.toThrow(/untracked/i);
+    expect(await h.vfs.readFile(mine)).toEqual(UNTRACKED_BYTES);
+  });
+
+  it('discards a path whose place an empty directory has', async () => {
+    const h = await harness();
+    await h.vfs.rm(ownerPath(DISCARD));
+    await h.vfs.mkdir(ownerPath(DISCARD));
+    await h.scm.discard(DISCARD);
+    expect(await h.vfs.readFile(ownerPath(DISCARD))).toEqual(INITIAL_DISCARD);
   });
 
   it('rejects physical-owner, foreign, non-normalized and .git paths before any effect', async () => {
