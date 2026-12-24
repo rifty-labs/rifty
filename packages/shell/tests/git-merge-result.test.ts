@@ -90,6 +90,27 @@ it.each([['merge'], ['cherry-pick']])('%s that leaves no file', async (verb) => 
   await expectSame(repo, verb, 'side');
 });
 
+it('fast-forward of a detached HEAD', async () => {
+  const repo = await diverged();
+  await repo.both('checkout', '--detach', 'main~1');
+  await expectSame(repo, 'merge', 'side');
+});
+
+it.each([
+  ['a merge', 'main'],
+  ['a fast-forward', 'main~1'],
+])('%s into a detached HEAD over a changed file: refused', async (_, at) => {
+  const { both, write, rifty, oracle, state, files, hostFiles } = await diverged();
+  await both('checkout', '--detach', at);
+  write('a', 'mine\n');
+  const before = state();
+  const [mine, real] = [await rifty('merge', 'side'), oracle('merge', 'side')];
+  expect(mine).toMatchObject({ status: real.status, stderr: real.stderr });
+  expect(real.stderr).toContain('would be overwritten by merge');
+  expect(state()).toEqual(before);
+  expect(files()).toEqual(hostFiles());
+});
+
 it('merge of a short commit id', async () => {
   const { rifty, files } = await diverged();
   const id = (await rifty('log', '-n', '1', '--format=%h', 'side')).stdout.trim();
