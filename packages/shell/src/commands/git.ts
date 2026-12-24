@@ -34,7 +34,7 @@ import {
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
-import { doBranch } from './_git-branch.ts';
+import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   EmptyPathspecError,
   type PathspecMapper,
@@ -2586,6 +2586,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
     return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
   }
+  if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'git' } : null;
   if (sub === 'remote') {
     if (args[1] === 'add' && args.length === 4) return { kind: 'metadata', path: 'git' };
