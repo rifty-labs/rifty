@@ -94,7 +94,7 @@ export async function doMv(
       throw refuse('source directory is empty');
     }
     if (!tracked.includes(source)) throw refuse('not under version control');
-    if ((await g.unmergedFiles()).includes(source)) throw refuse('conflicted');
+    if ((await g.unmergedPaths()).includes(source)) throw refuse('conflicted');
     if (present(fs, at(target))) {
       if (!on.force) throw refuse('destination exists');
       if (lstat(fs, at(target))?.isDirectory) throw refuse('Cannot overwrite');

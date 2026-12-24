@@ -1,6 +1,6 @@
 ### Added
 
-- `move()` renames an entry of the index in one write; `unmergedFiles()` lists the conflicts it holds.
+- `move()` renames an entry of the index in one write.
 
 ### Changed
 

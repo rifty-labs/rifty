@@ -14,7 +14,7 @@ interface Repo {
 }
 
 /** In place of a remote's name for an address: git moves no `refs/remotes/` for one. */
-export const ADDRESS = '.address';
+export const ADDRESS = 'rifty-address';
 
 /**
  * isomorphic-git takes a commit off `shallow` before its parents are here. Lost on the way, they
@@ -34,11 +34,12 @@ export async function fetchWhole(
     // isomorphic-git writes by a remote's `fetch` setting: here is one whose refs go nowhere.
     async readFile(at, opts) {
       const data = await inner.readFile(at, opts);
-      if (typeof data !== 'string' || !at.endsWith('/config')) return data;
+      if (args.remote !== ADDRESS || typeof data !== 'string' || !at.endsWith('/config'))
+        return data;
       return `${data}\n[remote "${ADDRESS}"]\n\tfetch = +refs/heads/*:refs/remotes/${ADDRESS}/*\n`;
     },
     async writeFile(at, data, opts) {
-      if (at.includes(`/refs/remotes/${ADDRESS}/`)) return;
+      if (args.remote === ADDRESS && at.includes(`/refs/remotes/${ADDRESS}/`)) return;
       if (at === path) {
         after = String(data);
         return;

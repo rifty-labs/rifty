@@ -14,10 +14,6 @@ const indexOf = async ({ fs, dir }: Repo) => ({
   cache: {},
 });
 
-export async function unmergedFiles(repo: Repo): Promise<string[]> {
-  return GitIndexManager.acquire(await indexOf(repo), async (index) => index.unmergedPaths);
-}
-
 /** The entry of `from` goes to `to` as it is, in one write of the index. */
 export async function moveEntry(repo: Repo, from: string, to: string): Promise<void> {
   await GitIndexManager.acquire(await indexOf(repo), async (index) => {

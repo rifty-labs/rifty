@@ -38,7 +38,7 @@ function plain(written: string): string {
 
 /**
  * Text git calls a bad config line is refused, but for a `\` before another letter: isomorphic-git
- * writes the url of a remote without escapes.
+ * before 1.45 wrote the url of a remote without escapes.
  */
 function configItems(config: string): ConfigItem[] {
   // The second one ends a line that a `\` at the end of the file goes on with.
@@ -103,16 +103,6 @@ function itemsOf(config: string, key: string) {
   return { setting, header, last: inSection.at(-1) };
 }
 
-/**
- * The url of a remote as isomorphic-git is to write it. It quotes a value with a `#` or a `;`, but
- * writes a bare `"` or `\`, an error for git, and spaces at the ends, which git drops. (It reads the
- * `\\` back as two; a config that no command can read is worse.)
- */
-export function urlSetting(url: string): string {
-  const escaped = url.replace(/["\\]/g, '\\$&');
-  return /^ | $/.test(url) && !/[#;]/.test(url) ? `"${escaped}"` : escaped;
-}
-
 /** What `git config --get-all` prints. */
 export function configValues(config: string, key: string): string[] {
   const { section, subsection, name } = keyParts(key);
@@ -139,8 +129,8 @@ export function configWith(config: string, key: string, value: string): string {
 
   let text = config === '' || config.endsWith('\n') ? config : `${config}\n`;
   const { setting, header, last } = itemsOf(text, key);
-  // isomorphic-git reads by itself too, and knows only a header alone on its line. Another one stays as
-  // it is, or settings it did not see till now would count; the new one goes under a header of its own.
+  // A header with more on its line stays as it is: isomorphic-git before 1.45 did not see its settings.
+  // The new one goes under a header of its own.
   const start = header && text.lastIndexOf('\n', header.start - 1) + 1;
   const alone = header && text.slice(start).split('\n', 1)[0]?.trim();
   if (last && alone && /^\[[a-z\d.-]+( "([^"\\]|\\.)*")?\]$/i.test(alone)) {

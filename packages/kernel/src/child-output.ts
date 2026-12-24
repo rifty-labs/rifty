@@ -1,4 +1,4 @@
-import { Duplex, NotImplementedError, deferTask, pipeTask } from '@riftydev/io';
+import { Duplex, NotImplementedError, type Readable, deferTask, pipeTask } from '@riftydev/io';
 
 /** Node's parent endpoint is a pipe socket. EOF ends the other half, then
  * the handle closes after the stream callbacks for both halves. */
@@ -24,4 +24,16 @@ export function createChildOutput(Socket: typeof Duplex = Duplex): Duplex {
     return Reflect.apply(end, this, args);
   } as typeof pipe.end;
   return pipe;
+}
+
+/**
+ * A listener that throws gets its own uncaught error. What follows goes on: the rest of the output,
+ * its end, the reply to a thread that writes.
+ */
+export function showOutput(pipe: Readable, bytes: Uint8Array): void {
+  try {
+    pipe.push(bytes);
+  } catch (error) {
+    reportError(error);
+  }
 }

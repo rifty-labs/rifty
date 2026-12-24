@@ -4,8 +4,8 @@ import {
   type PushTarget,
   type PushedRef,
   type makeGit,
+  withoutLogins,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
 import { repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
@@ -152,9 +152,6 @@ function rowOf({ src, dst, oid = '', old = '', status, reason }: PushedRef, porc
   return ` ${FLAGS[status]} ${summary.padEnd(17)} ${names}${tail}\n`;
 }
 
-/** The address as git prints it: no name or password. */
-const shown = (url: string): string => url.replace(/^(\w+:\/\/)[^/?#]*@/, '$1');
-
 async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): Promise<number> {
   const { on } = plan;
   const branch = await g.currentBranch();
@@ -165,10 +162,7 @@ async function push(g: Git, plan: PushPlan, ctx: CommandContext, root: string): 
     ...(on.tags ? { tags: true } : {}),
   });
   const follows = on['set-upstream'] || to.setUpstream;
-  // isomorphic-git does not find an escaped name again.
-  if (follows && [branch, ...to.specs].some((name) => name?.includes('"')))
-    throw new NotImplementedError('git.config.quote', 'upstream of a branch with a quote');
-  const url = shown(to.url);
+  const url = withoutLogins(to.url, [to.url]);
   if (on.verbose) ctx.stderr.write(`Pushing to ${url}\n`);
   let refs: PushedRef[];
   let stopped: PushStopped | undefined;
@@ -246,7 +240,7 @@ async function follow(
     const local = src === 'HEAD' ? here : /^refs\/heads\/(.*)$/.exec(src ?? '')?.[1];
     const there = /^refs\/heads\/(.*)$/.exec(dst)?.[1];
     if (local === undefined || there === undefined) continue;
-    const from = remote ?? shown(url);
+    const from = remote ?? withoutLogins(url, [url]);
     if (on['dry-run']) {
       ctx.stdout.write(`Would set upstream of '${local}' to '${there}' of '${from}'\n`);
       continue;

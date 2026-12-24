@@ -606,19 +606,15 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
   it.each([
     [['-u', 'origin', 'HEAD'], []],
     [[], ['push.autoSetupRemote', 'true']],
-  ])('push %j follows no branch with a quote in its name', async (args, config) => {
-    const { rifty } = await both(
+  ])('push %j: a branch with a quote in its name is followed', async (args, config) => {
+    const { git, rifty } = await both(
       (r) => {
         r.git('checkout', '-qb', 'a"b');
         if (config.length > 0) r.git('config', ...config);
       },
-      [p(...args), p('origin', 'HEAD')],
+      [p(...args), p()],
     );
-    expect(rifty.said).toMatchObject([
-      { code: 128, err: expect.stringContaining('git.config.quote') },
-      { code: 0 },
-    ]);
-    expect(rifty.config.filter((line) => line.startsWith('branch.'))).toEqual([]);
+    expect(rifty).toEqual(git);
   });
 
   it.each([

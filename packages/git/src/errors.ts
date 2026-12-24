@@ -207,7 +207,7 @@ export function isGitNotFound(error: unknown): boolean {
  * git shorthand for ssh → treated as `git.transport.ssh`.
  */
 export function assertSupportedTransport(url: string): void {
-  const scheme = transportScheme(url);
+  const scheme = transportScheme(escapedLogin(url));
   if (scheme === 'http' || scheme === 'https') return;
   if (scheme === 'ssh') {
     throw new NotImplementedError('git.transport.ssh', 'browser ceiling: no raw TCP/SSH');
@@ -228,8 +228,8 @@ export function assertSupportedTransport(url: string): void {
  */
 function transportScheme(url: string): string {
   if (!hasUrlScheme(url) && isScpLike(url)) return 'ssh';
-  // Unparseable + no `scheme://` + not scp-like → no known transport.
-  if (!URL.canParse(url)) return 'unknown';
+  // No `scheme://` and not scp-like, or unparseable → no known transport. `URL` reads `http:/host` too.
+  if (!hasUrlScheme(url) || !URL.canParse(url)) return 'unknown';
   // Not `protocol`, in small letters: to git `HTTP://` is another transport, and one it lacks.
   return url.trim().replace(/:.*/s, '');
 }
@@ -260,7 +260,7 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   if (!loc?.origin) return; // Node — inert, real requests proceed.
   let target: URL;
   try {
-    target = new URL(url);
+    target = new URL(escapedLogin(url));
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
@@ -307,10 +307,32 @@ for your current branch, you must specify a branch on the command line.
   }
 }
 
+/**
+ * `url` for isomorphic-git, which like a browser takes a bare `\` in the login for `/`, and would ask
+ * the host named before it for a path that holds the rest. A `%` that escapes nothing goes too: with
+ * one the login is sent encoded. A `?` or `#` ends the host to git as well: it finds none, or the one
+ * before it.
+ */
+export function escapedLogin(url: string): string {
+  if (/^\s*https?:\/{2,}[^/?#]*[?#][^/]*@/i.test(url)) {
+    throw new Error('a `?` or a `#` in the login of an address must be written `%3F` or `%23`');
+  }
+  return withEscapes(url);
+}
+
+function withEscapes(url: string): string {
+  const login = /^\s*https?:\/{2,}([^/?#]*[\\%][^/?#]*)@/i.exec(url)?.[1];
+  return login
+    ? url.replace(login, () => login.replace(/\\|%(?![\da-f]{2})/gi, encodeURIComponent))
+    : url;
+}
+
 /** `text` naming these addresses as git shows them: without the name and the password. */
 export function withoutLogins(text: string, addresses: readonly string[]): string {
-  // The same address as `fetch` may write it.
-  const written = addresses.flatMap((address) => [address, URL.parse(address)?.href ?? address]);
+  // The same address as isomorphic-git gets it, and as `fetch` may write it.
+  const written = addresses
+    .flatMap((address) => [address, withEscapes(address)])
+    .flatMap((address) => [address, URL.parse(address)?.href ?? address]);
   const logins = written.flatMap((address) => /:\/\/[^/]*@/.exec(address)?.[0] ?? []);
   // The longest first: one may begin another.
   logins.sort((a, b) => b.length - a.length);

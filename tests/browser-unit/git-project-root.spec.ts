@@ -152,6 +152,10 @@ console.log(JSON.stringify([fs.existsSync('node_modules'),fs.existsSync(claim)?f
       for (const op of ['apply', 'pop']) {
         await dirty();
         await compare('stash push -m edit');
+        // The line git reads: without `<>` it passes over the stash.
+        expect(await run('cat .git/logs/refs/stash')).toMatch(
+          / <[^<>]+> \d+ [+-]\d{4}\tOn main: edit$/,
+        );
         await compare(`stash ${op}`);
         await compare('reset --hard HEAD');
       }
