@@ -158,6 +158,11 @@ process.exitCode = process.getBuiltinModule('http') === http && http.createServe
     'gone.cjs': `const s = process.getBuiltinModule('http').createServer((q, r) => { r.on('close', () => process.exit(9)); s.close(); process.exit(12); }).listen(4575, () => require('node:child_process').spawn('node', ['ask.cjs']));`,
     'unref.cjs': `process.exitCode = 13; require('node:http').createServer().listen(4575).unref();`,
     'page.cjs': `require('node:http').get('http://localhost:4577', (r) => { r.resume(); process.exitCode = r.statusCode === 200 ? 10 : 11; }).on('error', () => process.exit(11));`,
+    // Takes the port of the page's server, which closes after one answer: from here it is the bin's.
+    'reuse.cjs': `const http = require('node:http');
+http.get('http://localhost:4577', (r) => r.resume().on('end', () => {
+  const s = http.createServer().listen(4577, () => setTimeout(() => s.close(() => { process.exitCode = 6; }), 300).unref());
+}));`,
     'wait.cjs': 'setTimeout(() => {}, 300);',
     // Its bind waits for the page's, still open, and would be refused in the next bin.
     'refused.cjs': `require('node:http').createServer().on('error', () => process.exit(9)).listen(4577); process.exit(5);`,
@@ -185,7 +190,7 @@ process.exitCode = process.getBuiltinModule('http') === http && http.createServe
         const binPath = `/app/node_modules/.bin/${name}`;
         return (await sandbox.toolchain.runBin({ cwd: '/app', binPath, args: [] })).exitCode;
       };
-      for (const name of [...names, 'wait', 'page', 'refused'])
+      for (const name of [...names, 'wait', 'page', 'refused', 'reuse'])
         await sandbox.fs.writeFile(
           `/app/node_modules/.bin/${name}`,
           `#!/usr/bin/env node\nimport('../../${name}.cjs');\n`,
@@ -193,9 +198,9 @@ process.exitCode = process.getBuiltinModule('http') === http && http.createServe
       const codes: number[] = [];
       for (const name of names) codes.push(await run(name));
       // A server of the page's own code, still binding when a bin starts, is not the bin's.
-      const listen = () =>
+      const listen = (then = '') =>
         sandbox.runtime.eval(
-          `require('node:http').createServer((q, s) => s.end('page')).listen(4577);`,
+          `const p = require('node:http').createServer((q, s) => { s.end('page'); ${then} }).listen(4577);`,
         );
       await listen();
       const refused = [await run('refused'), await run('wait')];
@@ -205,13 +210,19 @@ process.exitCode = process.getBuiltinModule('http') === http && http.createServe
       const beside: number[] = [];
       for (const name of ['wait', 'page', 'left', 'page', 'gone', 'page'])
         beside.push(await run(name));
+      await listen('p.close();');
+      const reused = [await run('reuse'), await run('page')];
       sandbox.dispose();
-      return { codes, refused, beside };
+      return { codes, refused, beside, reused };
     },
     { root, files, names },
   );
   expect(`${seen.codes.join('\n')}\n`).toBe(node.out);
-  expect(seen).toMatchObject({ refused: [5, 0], beside: [0, 10, 5, 10, 12, 11] });
+  expect(seen).toMatchObject({
+    refused: [5, 0],
+    beside: [0, 10, 5, 10, 12, 11],
+    reused: [6, 11],
+  });
 });
 
 test("no-COI: what a child's 'exit' listener queues, and a file a command's one writes", async ({

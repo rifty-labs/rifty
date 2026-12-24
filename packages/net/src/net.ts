@@ -297,7 +297,7 @@ function bind(server: Server, requested: number): void {
     }
   };
   // Out of the promise: what a listener throws is the program's `uncaughtException`.
-  void claimPort(requested).then((won) => deferTick(() => claimed(won)));
+  void claimPort(requested, { handler: serve }).then((won) => deferTick(() => claimed(won)));
 }
 
 /** `'connection'`, then `next`: also after a listener that threw, which is uncaught first. */

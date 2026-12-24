@@ -108,9 +108,9 @@ export function holdLoop(): () => void {
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<Request, () => void>();
 
-/** Open ports and holds, as `portsHoldLoop` takes those of an earlier program. */
-export function openHandles(): Set<unknown> {
-  return new Set<unknown>([...registrations.keys(), ...holds]);
+/** Handlers of the open ports, and holds, as `portsHoldLoop` takes those of an earlier program. */
+export function openHandles(): readonly unknown[] {
+  return [...[...registrations.values()].map(({ handler }) => handler), ...holds];
 }
 
 /**
@@ -119,8 +119,8 @@ export function openHandles(): Set<unknown> {
  */
 export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
   for (const hold of holds) if (!before?.has(hold)) return true;
-  for (const [port, { holdsLoop }] of registrations)
-    if (!before?.has(port) && (holdsLoop?.() ?? true)) return true;
+  for (const { handler, holdsLoop } of registrations.values())
+    if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
 
