@@ -49,7 +49,7 @@ export interface VmEngine {
    * Throws the engine's own error for `code` that is not a script; runs nothing. An engine that has it
    * also knows a script's offsets and `import()`; the dispatcher refuses these options otherwise.
    */
-  readonly checkSyntax?: (code: string) => void;
+  readonly checkSyntax?: (script: CompiledScript) => void;
   /**
    * Release engine state when the context is torn down. Reserved seam: no
    * dispatcher/public caller today — production teardown is GC-only (the

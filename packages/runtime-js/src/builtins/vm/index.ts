@@ -467,7 +467,7 @@ export class Script {
     assertSupportedScriptOptions(normalized, 'vm.Script');
     this.#script = toContextScript(asSource(code), normalized);
     const engine = selectEngine();
-    if (engine.checkSyntax) engine.checkSyntax(code);
+    if (engine.checkSyntax) engine.checkSyntax(this.#script);
     else refuseImportCallback(normalized, 'vm.Script');
   }
 

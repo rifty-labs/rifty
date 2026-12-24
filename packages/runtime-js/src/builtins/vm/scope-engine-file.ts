@@ -54,7 +54,7 @@ function engine(): VmEngine {
 
 export const scopeEngine: VmEngine = {
   name: 'rewrite',
-  checkSyntax: (code) => engine().checkSyntax?.(code),
+  checkSyntax: (script) => engine().checkSyntax?.(script),
   initContext: (context, codeGeneration) => engine().initContext(context, codeGeneration),
   run: (script, context) => engine().run(script, context),
   disposeContext: (context) => loaded?.disposeContext(context),

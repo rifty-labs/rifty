@@ -548,6 +548,100 @@ describe('code without spaces', () => {
   });
 });
 
+describe('a script that starts with comments', () => {
+  const heads = {
+    'a rule of slashes': `${'/'.repeat(3000)}\nvar x = 1;`,
+    'many block comments': `${'/* a **/ '.repeat(3000)}\nvar x = "/*"; // */`,
+    'comments between code': `var x = 1;${'/* a */ x = 2; // b\n'.repeat(1500)}`,
+  };
+  for (const [label, code] of Object.entries(heads))
+    it(label, { timeout: 2000 }, () => {
+      expect(() => new riftyVm.Script(code)).not.toThrow();
+      expect(() => new riftyVm.Script(`${code}\n'use strict' 010`)).toThrow(SyntaxError);
+      const text = `function f(x){ ${code}\n x = /* a */ 5; }`;
+      expect(riftyVm.runInNewContext(`${text}; f.toString()`)).toBe(text);
+    });
+});
+
+describe('names of top-level functions and of functions put on `this`', () => {
+  const heads = (code: string) => (vm: Vm) =>
+    frames(vm.runInNewContext(code, {}, { filename: '/a.js' }) as string).map((line) =>
+      line.replace(/:\d+:\d+/g, ''),
+    );
+  sameAsNode({
+    'a method the constructor makes':
+      heads(`function Counter(){ this.add = function(){ return new Error().stack } }
+      Counter.prototype.get = function(){ return this.add() }; new Counter().get()`),
+    'a method another method makes': heads(
+      'var o = { init(){ this.x = function(){ return new Error().stack } } }; o.init(); o.x()',
+    ),
+    'an async one': heads(
+      'function A(){ this.go = async function(){ return new Error().stack } } var r; new A().go(); (function run(){ return new Error().stack })()',
+    ),
+    'the parts of a call site': (vm) => {
+      const code = `Error.prepareStackTrace = (e, sites) => sites.slice(0, 2).map((s) => [s.getTypeName(), s.getMethodName()]);
+        function A(){ this.go = function(){ return new Error().stack } } A.prototype.run = function(){ return this.go() };
+        try { new A().run() } finally { delete Error.prepareStackTrace }`;
+      return vm.runInNewContext(code, {});
+    },
+    'a circular structure': 'function Node1(){ this.self = this } JSON.stringify(new Node1)',
+    'a read-only property':
+      '"use strict"; function P(){} P.prototype = Object.freeze({ a: 1, constructor: P }); new P().a = 2',
+    'a missing setter':
+      '"use strict"; function P(){} Object.defineProperty(P.prototype, "x", { get(){} }); new P().x = 2',
+  });
+});
+
+describe('the place of a syntax error', () => {
+  const head = (read: (vm: Vm, code: string) => unknown) => (vm: Vm) =>
+    [
+      'var a = 1;\nlet b;\n  let c = = 3;\n',
+      'let abc;\n\tlet abc',
+      'a "b c"',
+      'return 1',
+      'var x = {',
+      '"use strict"; with (a) {}',
+    ].map((code) => {
+      try {
+        return read(vm, code);
+      } catch (error) {
+        return (error as Error).stack?.split('\n    at')[0];
+      }
+    });
+  sameAsNode({
+    runInContext: head((vm, code) =>
+      vm.runInNewContext(code, {}, { filename: '/a.js', lineOffset: 10, columnOffset: 5 }),
+    ),
+    'a script without a name': head((vm, code) => vm.runInNewContext(code, {})),
+    'new Script': head((vm, code) => new vm.Script(code, { filename: '/a.js' })),
+    'direct eval': head((vm, code) => vm.runInNewContext('eval(code)', { code })),
+  });
+});
+
+describe("the program's global", () => {
+  const writes = [
+    'var x = 1; y = 2; this.z = 3; function f(){} { function g(){} } globalThis.w = 4',
+    'eval("var x = 1; y = 2; this.z = 3; function f(){} { function g(){} }")',
+    '(0, eval)("var x = 1; y = 2; this.z = 3; function f(){} { function g(){} }")',
+    'new Function("this.x = 1; y = 2; var z")(); (() => {}).constructor("this.x = 1; y = 2")()',
+    '(function(){ return eval("new.target || (this.x = 1, y = 2)") })()',
+    '(class { #p = 1; static m(q){ return eval("typeof y + q.#p; this.x = 1") } static t = this.m(new this) })',
+    '[1].map(function(){ this.x = 1; y = 2 }); "a".replace(/a/, function(){ this.z = 1 })',
+    '(function(){ var self = this; with (self) { x = 1; var y = 2 } })(); delete this.Array',
+    'Object.defineProperty(this, "x", { value: 1 }); Reflect.set(globalThis, "y", 2); Array = 1',
+    'setTimeout2 = this; setTimeout2.x = 1; [x, y] = [1, 2]; for (z in { a: 1 }); y++',
+  ];
+  for (const code of writes)
+    it(`is the same after ${code}`, () => {
+      const before = Object.getOwnPropertyDescriptors(globalThis);
+      riftyVm.runInNewContext(code);
+      const after = Object.getOwnPropertyDescriptors(globalThis);
+      expect(Reflect.ownKeys(after)).toEqual(Reflect.ownKeys(before));
+      for (const key of Reflect.ownKeys(before))
+        expect(after[key as 'Array'].value).toBe(before[key as 'Array'].value);
+    });
+});
+
 describe('found in review', () => {
   sameAsNode({
     'the column after an `=` on the next line': (vm) => {

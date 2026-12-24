@@ -33,7 +33,7 @@ import {
   hoistedNames,
   lexicalNames,
 } from './context-names.ts';
-import { END, PREFIX } from './context-text.ts';
+import { END, PREFIX, trivia } from './context-text.ts';
 import { type EditedSource, SourceEdits } from './source-edits.ts';
 
 /** How a helper uses its name: read (also after `new`, as a shorthand value), `typeof`, call, assign. */
@@ -51,6 +51,10 @@ export interface ContextSource extends EditedSource {
   readonly lexicals: readonly LexicalName[];
   readonly helpers: readonly (readonly [HelperKind, string])[];
 }
+
+const EQUALS = new RegExp(`${trivia()}=`, 'y');
+/** What opens a `switch`, after its value. */
+const BRACE = new RegExp(`${trivia(')')}\\{`, 'y');
 
 /** What the caller of a direct `eval` passes about the place of the call. */
 export const EvalSite = { strict: 1, inFunction: 2, sloppyThis: 4 } as const;
@@ -235,9 +239,8 @@ class Rewriter {
 
   /** Replaces `name =` before `value`, up to the `=`: `value` may be in parentheses. */
   #open(name: AnyNode, value: AnyNode, text: string): void {
-    const equals = /(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*=/y;
-    equals.lastIndex = name.end;
-    const end = equals.test(this.#source) ? equals.lastIndex : value.start;
+    EQUALS.lastIndex = name.end;
+    const end = EQUALS.test(this.#source) ? EQUALS.lastIndex : value.start;
     const lines = this.#source.slice(name.start, end).replace(/[^\n\r\u2028\u2029]/g, '');
     this.#edits.replace({ start: name.start, end }, text + lines);
     this.#edits.insert(end, ''); // the column there is the value's
@@ -680,10 +683,9 @@ class Rewriter {
           this.#edits.replace({ start: node.start, end: node.start + 6 }, `{const ${PREFIX}d=`);
         this.#walk(node.discriminant, place);
         if (open) {
-          const brace = /(?:[\s)]|\/\/.*|\/\*[\s\S]*?\*\/)*/y;
-          brace.lastIndex = node.discriminant.end;
-          brace.test(this.#source);
-          this.#edits.insert(brace.lastIndex, `;${open}switch(${PREFIX}d)`);
+          BRACE.lastIndex = node.discriminant.end;
+          BRACE.test(this.#source);
+          this.#edits.insert(BRACE.lastIndex - 1, `;${open}switch(${PREFIX}d)`);
         }
         this.#block(statements, node.cases, place);
         if (open) this.#edits.insert(node.end, '}}}');

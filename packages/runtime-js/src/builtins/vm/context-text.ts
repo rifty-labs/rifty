@@ -5,6 +5,9 @@ export const PREFIX = '$rvm';
 /** Ends an inserted wrapper; {@link originalText} finds it. */
 export const END = `/*${PREFIX}*/`;
 
+const COMMENT = '//.*(?!.)|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/';
+/** Spaces and comments, `extra` too. One way to match a text: it never backtracks into code. */
+export const trivia = (extra = ''): string => `(?:[\\s${extra}]|${COMMENT})*`;
 const NAME = '([\\p{ID_Start}$_][\\p{ID_Continue}$\\u200c\\u200d]*)';
 const VM = PREFIX.replace('$', '\\$');
 const COMMENT_END = END.replace(/[$*/]/g, '\\$&');
@@ -13,10 +16,7 @@ const UNDO: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`\\(${NAME}=${VM}[gnc]_\\1\\(\\)\\)`, 'gu'), '$1'],
   [
     // Between the `=` and the function an assignment names: spaces, comments, parentheses.
-    new RegExp(
-      `${VM}[sS]_${NAME}\\(/\\*([^]*?)\\*/(?:((?:[\\s(]|//.*|/\\*[^]*?\\*/)*)\\{\\["\\1"\\]:)?`,
-      'gu',
-    ),
+    new RegExp(`${VM}[sS]_${NAME}\\(/\\*([^]*?)\\*/(?:(${trivia('(')})\\{\\["\\1"\\]:)?`, 'gu'),
     '$2$3',
   ],
   [new RegExp(`\\(${COMMENT_END}${VM}\\.T\\(this\\)\\)`, 'gu'), 'this'],
@@ -48,6 +48,8 @@ const MESSAGE: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${VM}[gnt]_${NAME} is not a function or its return value`, 'gu'), '$1'],
   [new RegExp(`${VM}[gnctsS]_${NAME}\\(\\.\\.\\.\\)`, 'gu'), '$1'],
   [new RegExp(`${VM}\\.T\\(\\.\\.\\.\\)`, 'gu'), 'this'],
+  // A class by its constructor: `#<$rvmf_A>`.
+  [new RegExp(`${VM}f_`, 'gu'), ''],
   [new RegExp(`${VM}\\.[A-Za-z]\\(\\.\\.\\.\\)`, 'gu'), '(intermediate value)'],
 ];
 

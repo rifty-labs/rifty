@@ -292,7 +292,10 @@ Checked against live Node: `packages/runtime-js/src/builtins/vm/scope-engine.tes
 | `h()` inside `with (o) {}` when `h` is a host function not on `o` | ❌ | Called with the scope object as `this` (Node: `undefined`) |
 | The engine's message that quotes a name (`q is not a function`, `Cannot destructure property 'b' of 'q'`) | ✅ | Node's text wherever it is read |
 | The same with `this` of a sloppy function (`this.r()`), the object of `.constructor` (`x.constructor.r()`), an assignment (`(q = {}).r()`), a free name the script also writes by `++`, `\|\|=`, destructuring or a loop or reads in a `with`, and any free name of a script with a direct `eval` | ⚠️ | Node's text once caught by a `catch` in the context, thrown out of the script or read through `stack` (what an uncaught error, a rejection and jest print). Until then `message` has rifty's name for it (`$rvm.T(...).r is not a function`): in a rejection handler, and in the program's own `catch` around a call of a context's function |
-| `const [b] = q` with a free `q` that is not iterable | ⚠️ | `object is not iterable (cannot read property Symbol(Symbol.iterator))` (Node: `q is not iterable`) |
+| `const [b] = q` with a free `q` or a literal that is not iterable | ⚠️ | `object is not iterable (cannot read property Symbol(Symbol.iterator))` (Node: `q is not iterable`) |
+| A script refused at run time because it declares a name of an earlier script again | ⚠️ | `SyntaxError` as in Node, but where several names clash it may quote another one, and the script's other `var`s and functions are not on the context (Node: some are). `x = 1; var x` in one script, `let x` in a later one: refused (Node runs it) |
+| A write to a `const` whose initializer threw | ⚠️ | `ReferenceError` (Node: `TypeError`) |
+| A frame of `o.f = function () {}` with a free `o` | ⚠️ | `Object.f` (Node `o.f`) |
 | The last value a script read of a free name | ⚠️ | Kept from garbage collection while the script's functions live, until the script reads or writes the name again: dropped by the host or another script, it is not collected (Node: is) |
 | A frozen, sealed or non-extensible context object (both engines) | ❌ | `createContext` throws a `TypeError` (Node: runs) |
 | Property descriptor of a declared `var` without a value | ❌ | `configurable: true` (Node `false`); `delete` refuses it, as Node |

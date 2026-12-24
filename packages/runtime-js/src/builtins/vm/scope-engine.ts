@@ -93,7 +93,7 @@ function compile(code: string, script: CompiledScript | undefined): Compiled {
   try {
     source = script ? rewriteContextScript(text, mark) : rewriteIndirectEval(text, mark);
   } catch (error) {
-    throw unknownSyntax(code, error);
+    throw unknownSyntax(code, error, script);
   }
   const columns = { edits: source.columns, shifts: Int32Array.from(shifts) };
   const url =
@@ -210,7 +210,15 @@ function execute(
 
 export const scopeEngine: VmEngine = {
   name: 'rewrite',
-  checkSyntax,
+  checkSyntax(script) {
+    try {
+      checkSyntax(script.code);
+    } catch (refused) {
+      // Only for the place.
+      compile(script.code, script);
+      throw refused;
+    }
+  },
   initContext(context, codeGeneration) {
     contextOf(context, codeGeneration);
   },

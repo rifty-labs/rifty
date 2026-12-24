@@ -189,10 +189,11 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts | undefined): un
  */
 function evaluatedText(text: string): string {
   const own = apply(StringPrototypeStartsWith, text, ['Proxy.eval (']) ? 'Proxy.'.length : 0;
-  return apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
+  const named = apply(StringPrototypeReplace, apply(StringPrototypeSlice, text, [own]) as string, [
     CONTEXT_URL_RE,
     (url: string) => parseIdentity(url)?.name ?? url,
   ]) as string;
+  return withoutOwnNames(named);
 }
 
 const evaluatedHandler: ProxyHandler<CallSiteLike> = {
@@ -233,7 +234,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
           if (identity.context) return () => false;
           break;
         case 'getTypeName':
-          return () => (isBareFrame(identity, target) ? null : target.getTypeName());
+          return () => (isBareFrame(identity, target) ? null : typeName(identity, target));
         case 'isToplevel':
           return () => isBareFrame(identity, target) || target.isToplevel();
         case 'toString':
@@ -247,7 +248,24 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
 /** V8 names every nameless function of `eval`'d code `eval`; a context script is not that in Node. */
 function functionName(identity: ScriptIdentity, target: CallSiteLike): string | null {
   const name = target.getFunctionName();
-  return identity.context && name === 'eval' ? null : name;
+  if (!identity.context || name === null) return name;
+  return name === 'eval' ? null : withoutOwnNames(name);
+}
+
+/** `$rvmf_`: a script's top-level function; `$rvm.T.`: a function put on `this` (`context-source.ts`). */
+const OWN_NAMES_RE = /\$rvm(?:f_|\.T\.)/g;
+
+/** `type`: of the object V8 would name for `this`. */
+const withoutOwnNames = (text: string, type = ''): string =>
+  apply(StringPrototypeReplace, text, [
+    OWN_NAMES_RE,
+    (own: string) => (own === '$rvm.T.' ? type : ''),
+  ]) as string;
+
+/** The type of the frame's receiver as its author named it. */
+function typeName(identity: ScriptIdentity, target: CallSiteLike): string | null {
+  const name = target.getTypeName();
+  return identity.context && name !== null ? withoutOwnNames(name) : name;
 }
 
 /** A script's own top level, or a nameless function called on nothing: a bare location in Node. */
@@ -295,6 +313,10 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
   if (isBareFrame(identity, target))
     return apply(StringPrototypeStartsWith, text, ['async ']) ? `async ${location}` : location;
   let head = apply(StringPrototypeSlice, text, [0, at]) as string;
+  if (identity.context) {
+    const type = target.isConstructor() ? null : typeName(identity, target);
+    head = withoutOwnNames(head, type === null ? '' : `${type}.`);
+  }
   if (functionName(identity, target) === null) {
     const match = apply(RegExpPrototypeExec, EVAL_HEAD_RE, [head]) as RegExpExecArray | null;
     if (match) head = `${match[1]}${match[2] ?? '<anonymous>'} (`;
